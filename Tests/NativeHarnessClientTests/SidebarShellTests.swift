@@ -3,33 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The sidebar's shell: the person on this Mac at the bottom, whose menu holds Settings and the other
-/// app-wide places, with Settings and Feedback as icons beside it, projects as faint labels over tasks
-/// listed flush under them, and a width the person sets by dragging the line, kept across launches.
-/// Renders go to `.build/sidebar-ui-qa`, light and dark, in unshown windows. No provider, process,
-/// account or user data.
-///
-/// - `sidebar-240-*.png`, `sidebar-360-*.png`: the same sidebar at the standard width and wider,
-///   beside the line and a strip of the window's content: Pinned, Chats, three projects (one with a
-///   family of nested tasks and "Show more", one collapsed with a waiting task's mark, one empty
-///   with "No chats"), pull request glyphs, and the footer.
-/// - `sidebar-520-*.png`: the widest the line goes.
-/// - `sidebar-update-240-*.png`: the standard width with a staged build ready to install, "Restart to
-///   update" over the footer.
-/// - `account-button-*.png`: the account button and the two icons, at rest and each hovered, then the
-///   footer at 232 and 170 pt and with a long name, under the update strip at rest, hovered and while the
-///   update waits for tasks.
-/// - `.build/sidebar-grouping-qa/grouping-*.png`: the task list under the title bar with its grouping
-///   menu beside the search field, by project and by state at 240 and 360 pt, and where the menu opens.
 @MainActor
 final class SidebarShellTests: XCTestCase {
     fileprivate static let identity = SidebarAccountIdentity(fullName: "Alex Kim", userName: "alex")
     private let now = Date()
 
-    // MARK: - Account button and menu
-
-    /// The button names the person signed in to this Mac: the full name, else the user name, else
-    /// "Settings" as the Codex app's footer does without a profile; the mark is the first letter.
     func testTheAccountButtonNamesThePersonOnThisMac() {
         let full = SidebarAccountIdentity(fullName: "  Alex Kim ", userName: "alex")
         XCTAssertEqual(full.name, "Alex Kim")
@@ -41,7 +19,6 @@ final class SidebarShellTests: XCTestCase {
         let none = SidebarAccountIdentity(fullName: nil, userName: " ")
         XCTAssertEqual(none.name, L10n.string("Settings"))
         XCTAssertEqual(none.initial, "")
-        // A test run (and a visual fixture) names a made-up person, so no render shows whose Mac drew it.
         XCTAssertEqual(SidebarAccountIdentity.current(), .fixture)
     }
 
@@ -53,10 +30,6 @@ final class SidebarShellTests: XCTestCase {
                                  detail: "Codex · 5h 97% left"),
     ]
 
-    /// Settings with ⌘, first, as both apps' menus have it; then the Settings sections reached from
-    /// elsewhere (Accounts, which the old footer row opened, Connectors, Remote, Harnesses), each
-    /// account's usage, Archived tasks (the other old footer row), Task Resource Usage, the two
-    /// imports and Install Update. Only Settings has a shortcut, the app menu's own.
     func testTheAccountMenuHoldsEveryAppWidePlaceWithItsShortcut() throws {
         let menu = SidebarAccountMenu.make(
             settingsSections: SettingsSection.available(hasAccounts: true, hasConnectors: true, hasRemote: true),
@@ -83,9 +56,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertEqual(menu.items[5].help, Self.usage[0].help)
         XCTAssertEqual(menu.items[5].harness, .claudeCode)
 
-        // A window without Connectors or Remote leaves them out, and without readings there is no
-        // Usage heading but one Usage item, which opens the accounts with their usage. Every place
-        // is still there.
         let bare = SidebarAccountMenu.make(
             settingsSections: SettingsSection.available(hasAccounts: true, hasConnectors: false))
         XCTAssertEqual(bare.items.map(\.destination), [
@@ -98,8 +68,6 @@ final class SidebarShellTests: XCTestCase {
         let bareMenu = SidebarAccountMenuController(content: bare) { _ in }.menu
         XCTAssertTrue(bareMenu.items.filter { $0.action != nil }.allSatisfy { $0.image != nil })
 
-        // The places the person asked the menu to hold, whatever the window offers: Settings ⌘,,
-        // the accounts, archived tasks, connectors, remote, usage and updates.
         for menu in [menu, bare] {
             let destinations = Set(menu.items.map(\.destination))
             XCTAssertTrue(destinations.isSuperset(of: [.settings, .settingsSection(.accounts), .addAccount,
@@ -111,8 +79,6 @@ final class SidebarShellTests: XCTestCase {
                                                                           .settingsSection(.remote)]))
     }
 
-    /// Add account… sits at the end of the Usage section whenever Harness Accounts is offered,
-    /// whether or not usage readings are present, and is omitted when Harness Accounts is absent.
     func testAddAccountAppearsOnlyWhenAccountsSectionIsOffered() throws {
         let withAccounts = SettingsSection.available(hasAccounts: true, hasConnectors: false)
         for usage in [[], Self.usage] {
@@ -129,7 +95,6 @@ final class SidebarShellTests: XCTestCase {
         let menu = SidebarAccountMenu.make(settingsSections: withoutAccounts, usage: Self.usage)
         XCTAssertFalse(menu.items.contains { $0.destination == .addAccount })
 
-        // Opening Settings › Harness Accounts with startsAddingAccount enters the existing Add Account flow.
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-add-account-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("SidebarAccountAdd")))
@@ -152,8 +117,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertTrue(elements.contains { $0.label == L10n.string("Continue to sign in") }, elements.description)
     }
 
-    /// The menu AppKit shows: Settings with ⌘, first as in the app
-    /// menu, a Usage heading with each harness's mark, and every item calling back with its place.
     func testTheAccountMenuIsAnAppKitMenuThatOpensEachPlace() throws {
         let menu = SidebarAccountMenu.make(
             settingsSections: SettingsSection.available(hasAccounts: true, hasConnectors: true, hasRemote: true),
@@ -161,7 +124,6 @@ final class SidebarShellTests: XCTestCase {
         let chosen = Chosen()
         let controller = SidebarAccountMenuController(content: menu) { chosen.destinations.append($0) }
         let items = controller.menu.items
-        // No heading naming the person on this Mac: the menu starts at Settings.
         XCTAssertFalse(items[0].isSectionHeader)
         XCTAssertEqual(items[0].title, L10n.string("Settings…"))
         XCTAssertTrue(items.contains { $0.isSectionHeader && $0.title == L10n.string("Usage") })
@@ -173,7 +135,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertEqual(settings.keyEquivalentModifierMask, .command)
         XCTAssertTrue(actionable.allSatisfy { $0.image != nil && $0.isEnabled })
         XCTAssertEqual(actionable[5].toolTip, Self.usage[0].help)
-        // A Usage line names its harness and what is left under the account, in the item's subtitle.
         XCTAssertEqual(actionable[5].subtitle, Self.usage[0].detail)
         for item in actionable { controller.choose(item) }
         for _ in 0..<50 where chosen.destinations.count < actionable.count {
@@ -182,10 +143,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertEqual(chosen.destinations, menu.items.map(\.destination))
     }
 
-    // MARK: - Width
-
-    /// The width stays between the Codex app's bounds (240 to 520), starts at Yardlet's 240, is
-    /// kept across launches, and narrows in a narrow window so the content keeps a pane's minimum.
     func testTheSidebarWidthStaysInBoundsAndIsKeptAcrossLaunches() throws {
         XCTAssertEqual(SidebarWidth.standard, ParityTheme.sidebarWidth)
         XCTAssertEqual(SidebarWidth.clamped(100), 240)
@@ -207,7 +164,6 @@ final class SidebarShellTests: XCTestCase {
         defaults.set("wide", forKey: SidebarWidth.defaultsKey)
         XCTAssertEqual(SidebarWidth.stored(in: defaults), 240, "A value that is not a width is the standard one")
 
-        // The window's width follows a drag within bounds and is kept only once the drag ends.
         defaults.removeObject(forKey: SidebarWidth.defaultsKey)
         let state = SidebarWidthState(defaults: defaults)
         XCTAssertEqual(state.width, 240)
@@ -220,7 +176,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertEqual(state.shown(inWindowWidth: 760), 300)
         XCTAssertEqual(state.shown(inWindowWidth: 600), 279, "600 - 1 - 320")
 
-        // The window decides how much of the set width fits: 760 - 1 - 320 = 439.
         XCTAssertEqual(SidebarWidth.fitting(520, windowWidth: 760), 439)
         XCTAssertEqual(SidebarWidth.fitting(300, windowWidth: 760), 300)
         XCTAssertEqual(SidebarWidth.fitting(520, windowWidth: 1_400), 520)
@@ -229,12 +184,6 @@ final class SidebarShellTests: XCTestCase {
         XCTAssertEqual(SidebarWidth.fitting(9_999, windowWidth: nil), 520)
     }
 
-    // MARK: - Flat rows
-
-    /// Rows under a project start where rows in Pinned start: the mark in the first 32 pt, nothing
-    /// indented for the project (the Claude app's `--df-row-indent: 0`). A task started from another
-    /// still sits one family indent in, its guide under the parent's mark. The projection that lists
-    /// them is the one it was: the same sections, rows, families and keyboard order.
     func testRowsUnderAProjectStartWhereRowsInPinnedStartAndTheProjectionIsUnchanged() throws {
         let alpha = URL(filePath: "/tmp/sidebar-ui-qa/alpha", directoryHint: .isDirectory)
         let projects = ProjectStore(chatWorkspaceHome: URL(filePath: "/tmp/sidebar-ui-qa/home", directoryHint: .isDirectory))
@@ -258,8 +207,6 @@ final class SidebarShellTests: XCTestCase {
         let capture = try WindowlessRender.hosted(view, size: size, appearance: .light)
         let bands = Self.contentBands(in: capture.bitmap, scale: capture.backingScaleFactor,
                                       from: 72, to: size.height - 46)
-        // Pinned title, the pinned row, Projects title, the project's label, the parent row, the
-        // child row, the plain row.
         XCTAssertEqual(bands.count, 7, "\(bands)")
         let childBand = try XCTUnwrap(bands.max { $0.minX < $1.minX })
         XCTAssertEqual(childBand.minX, SidebarMetrics.rowInset + SidebarRowLeading<EmptyView>.guideX(level: 1), accuracy: 1.5,
@@ -273,8 +220,6 @@ final class SidebarShellTests: XCTestCase {
                        SidebarMetrics.gutterWidth + SidebarMetrics.familyIndent)
     }
 
-    /// A horizontal stretch of the bitmap holding content, and where its leftmost content is, in
-    /// points from the sidebar's left edge.
     private struct Band: Equatable, CustomStringConvertible {
         let top: CGFloat
         let bottom: CGFloat
@@ -282,8 +227,6 @@ final class SidebarShellTests: XCTestCase {
         var description: String { "\(Int(top))–\(Int(bottom)) @\(minX)" }
     }
 
-    /// The stretches between `from` and `to` (points from the top) where something besides the
-    /// background is drawn, split where a pixel row is blank.
     private static func contentBands(in bitmap: NSBitmapImageRep, scale: CGFloat, from: CGFloat, to: CGFloat) -> [Band] {
         guard let background = bitmap.colorAt(x: bitmap.pixelsWide - 2, y: Int(from * scale))?.usingColorSpace(.sRGB)
         else { return [] }
@@ -346,14 +289,11 @@ final class SidebarShellTests: XCTestCase {
         }
     }
 
-    // MARK: - Renders
-
     func testTheSidebarRendersAtTwoWidthsWithProjectsFamiliesAndTheAccountButton() throws {
         let fixture = try Fixture(now: now)
         let directory = try WindowlessRender.directory("sidebar-ui-qa")
         for width: CGFloat in [240, 360, 520] {
             let size = NSSize(width: width + 1 + 140, height: 820)
-            // The column the window lays out, at a width the person dragged to.
             let suite = testDefaultsSuite("SidebarShellTests")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             SidebarWidth.store(width, in: defaults)
@@ -367,7 +307,6 @@ final class SidebarShellTests: XCTestCase {
                     }
                     ParityTheme.canvas
                 }
-                // The window's content lies over the canvas, as in `MainWindow`.
                 .background(ParityTheme.canvas)
                 .environment(\.colorScheme, appearance.colorScheme)
                 .frame(width: size.width, height: size.height, alignment: .top)
@@ -375,7 +314,6 @@ final class SidebarShellTests: XCTestCase {
             XCTAssertTrue(captures.allSatisfy { WindowlessRender.drawsContent($0.bitmap, step: 6) })
         }
 
-        // A staged build ready to install: the strip over the account button.
         let chosen = Chosen()
         var feedback: [PrivateFeedbackContext] = []
         let ready = SidebarAccountMenuContext(identity: Self.identity, update: { .ready(build: "abc1234") },
@@ -394,8 +332,6 @@ final class SidebarShellTests: XCTestCase {
         }
         XCTAssertTrue(update.allSatisfy { WindowlessRender.drawsContent($0.bitmap, step: 6) })
 
-        // What the sidebar exposes: the account button by the person's name, Settings and Feedback each
-        // its own button, the projects as headings, and "Restart to update" while a staged build is ready.
         let host = WindowlessRender.Host(
             fixture.sidebar(accountMenu: ready)
                 .environment(\.yardletSendFeedback, YardletSendFeedbackAction { feedback.append($0) })
@@ -405,7 +341,6 @@ final class SidebarShellTests: XCTestCase {
         host.settle()
         let elements = host.accessibilityElements()
         XCTAssertTrue(elements.contains { $0.label == L10n.format("Account menu, %@", "Alex Kim") }, "\(elements)")
-        // Settings opens the Settings window itself, not the menu; Feedback opens the note.
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Settings")))
         XCTAssertEqual(chosen.destinations, [.settings])
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Send Feedback")))
@@ -417,8 +352,6 @@ final class SidebarShellTests: XCTestCase {
         let renamingRow = try XCTUnwrap(elements.first { $0.label.hasPrefix(fixture.renaming.title) }, "\(elements)")
         XCTAssertTrue(renamingRow.value.contains(L10n.string("Renaming…")), "\(renamingRow)")
 
-        // "Rename from Recent Conversation" beside Rename… in the row's menu and the title's, as macOS
-        // lists the items; offered once at a time, and only for a harness that can name a task.
         for (name, session) in [("claude", fixture.renaming), ("codex", Self.copy(of: fixture.renaming, harness: .codex)),
                                 ("renaming", fixture.renaming)] {
             let renaming: Set<UUID> = name == "renaming" ? [session.id] : []
@@ -433,7 +366,6 @@ final class SidebarShellTests: XCTestCase {
                     VStack(alignment: .leading, spacing: 8) { row.menuContents }
                     VStack(alignment: .leading, spacing: 8) { TaskTitleMenu(session: session, actions: actions).menuContents }
                 }
-                // Borderless items dim when disabled, as the menu's do.
                 .buttonStyle(.borderless).font(.system(size: 13))
                 .environment(\.renamingTaskIDs, renaming)
                 .environment(\.colorScheme, appearance.colorScheme)
@@ -469,8 +401,6 @@ final class SidebarShellTests: XCTestCase {
                     SidebarIconButtonLabel(systemName: "gearshape", isHovering: true)
                     SidebarIconButtonLabel(systemName: "bubble.left", isHovering: true)
                 }
-                // The footer as the sidebar lays it out, at the standard width and at its narrowest, and
-                // with a long name, which is cut short before either icon gives way.
                 SidebarFooter(context: SidebarAccountMenuContext(identity: Self.identity)).frame(width: 232)
                 SidebarFooter(context: SidebarAccountMenuContext(identity: Self.identity)).frame(width: 170)
                 SidebarFooter(context: SidebarAccountMenuContext(identity: SidebarAccountIdentity(
@@ -486,13 +416,6 @@ final class SidebarShellTests: XCTestCase {
         }
     }
 
-    // MARK: - Grouping
-
-    /// The grouping menu sits beside the search field and groups the task list by project, the list
-    /// exactly as it was, or by state: Pinned, then the states in the Claude app's order, each row with
-    /// its project under its title, and no Chats or Projects heading. Renders show both at the
-    /// standard width and wider, and where the menu opens: a picture of the macOS menu at the button's
-    /// frame, since a real menu would come onto the screen.
     func testTheTaskListGroupsByProjectOrByStateFromTheMenuBesideItsSearch() throws {
         let fixture = try Fixture(now: now)
         let directory = try WindowlessRender.directory("sidebar-grouping-qa")
@@ -541,7 +464,6 @@ final class SidebarShellTests: XCTestCase {
             XCTAssertTrue(captures.allSatisfy { WindowlessRender.drawsContent($0.bitmap, step: 6) })
         }
 
-        // Where the menu opens: under the button, its right edge on the button's.
         let size = NSSize(width: 240 + 1 + 160, height: 820)
         let host = WindowlessRender.Host(window(.state, width: 240, .light).frame(width: size.width, height: size.height,
                                                                                   alignment: .top), size: size)
@@ -555,7 +477,6 @@ final class SidebarShellTests: XCTestCase {
         }
     }
 
-    /// The frame of the element labelled `label`, in the window with its origin at the top left.
     private static func frame<Content: View>(labelled label: String, in host: WindowlessRender.Host<Content>) -> NSRect? {
         host.settle()
         let window = host.window.frame
@@ -564,7 +485,6 @@ final class SidebarShellTests: XCTestCase {
             func find(_ node: AnyObject) -> NSRect? {
                 for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
                     guard visited.insert(ObjectIdentifier(child)).inserted else { continue }
-                    // A menu button is named by its title, which it hands back as attributed text.
                     let title = child.responds(to: NSSelectorFromString("accessibilityTitle"))
                         ? child.perform(NSSelectorFromString("accessibilityTitle"))?.takeUnretainedValue() : nil
                     let name = (child.accessibilityLabel?() ?? nil) ?? (title as? NSAttributedString)?.string
@@ -579,8 +499,6 @@ final class SidebarShellTests: XCTestCase {
             return find(host.hosting)
         }
     }
-
-    // MARK: - Fixture
 
     private static func copy(of session: SessionRecord, harness: HarnessKind) -> SessionRecord {
         SessionRecord(harness: harness, workspaceURL: session.workspaceURL,
@@ -609,7 +527,6 @@ final class SidebarShellTests: XCTestCase {
             .background(ParityTheme.sidebar)
     }
 
-    /// Several projects, families, Pinned, Chats and pull requests, for the renders.
     @MainActor
     private struct Fixture {
         let projects: ProjectStore
@@ -620,7 +537,6 @@ final class SidebarShellTests: XCTestCase {
         let disclosure: SidebarDisclosureStore
         let details: [UUID: TaskAttentionDetail]
         let waiting: Set<UUID>
-        /// A task being renamed from its recent conversation, whose row shows it at work.
         let renaming: SessionRecord
         let pullRequests = TaskPullRequestMonitor()
         let resources = TaskResourceMonitor(table: FakeProcessTable())
@@ -681,7 +597,6 @@ final class SidebarShellTests: XCTestCase {
                                                         state: .merged), for: merged.id)
         }
 
-        /// The layout the window makes for `grouping`.
         @MainActor
         func layout(by grouping: SidebarGrouping) -> SidebarProjection.Layout {
             let details = details
@@ -691,8 +606,6 @@ final class SidebarShellTests: XCTestCase {
                 state: grouping == .state ? { TaskAttentionProjection.state(of: $0, detail: details[$0.id]) } : nil)
         }
 
-        /// The sidebar as the window shows it, with its section words and the grouping menu; nil
-        /// `grouping` leaves the menu out, as before it was added.
         @MainActor
         func sidebar(grouping: SidebarGrouping?) -> some View {
             TaskSidebar(layout: layout(by: grouping ?? .project), allGroups: groups, isRestoring: false,
@@ -730,8 +643,6 @@ private final class Chosen {
     var destinations: [SidebarAccountMenu.Destination] = []
 }
 
-/// A picture of the grouping menu as macOS draws it, for the renders: the real menu comes onto the
-/// screen and holds the keyboard and mouse while open.
 private struct GroupingMenuPicture: View {
     let chosen: SidebarGrouping
 

@@ -2,14 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Long Codex subagents streaming states into the app, as `startAgentRun` hands each state to
-/// `acceptAgentRun`: one subagent of four streams while the others hold long finished work, each
-/// latest turn hundreds of MCP cards with large results; the streaming one's latest turn goes on
-/// past its answer with larger MCP results and notes. Per state the app reads whether its
-/// subagents wait on the person, the window reads the requests they hold (`sessionToolRequests`),
-/// and the streaming subagent's card reads its line (`progressLine`); its latest answer is read when
-/// a tool asks for it (`currentAnswer`).
-/// Building the states is not measured; every result read is kept, so none is optimized away.
 @MainActor
 final class SubagentStatePerformanceTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
@@ -43,7 +35,6 @@ final class SubagentStatePerformanceTests: XCTestCase {
         }
         for (index, run) in runs.enumerated() {
             var state = longThread(id: "run-\(index)")
-            // One of the others waits on the person, so the host keeps waiting throughout.
             if index == 1 {
                 state.approvalsByID["waiting"] = CodexApprovalState(
                     id: "waiting", method: "item/commandExecution/requestApproval", threadID: "run-1",
@@ -53,8 +44,6 @@ final class SubagentStatePerformanceTests: XCTestCase {
         }
         XCTAssertEqual(model.sessionToolRequests(in: host.id).map(\.id), ["waiting"])
 
-        // The states the first subagent streams: its latest turn goes on past its answer, by a card
-        // with a large result, then a note.
         var states: [CodexTaskState] = []
         var streaming = longThread(id: "run-0")
         for step in 0..<streamedStates {
@@ -78,7 +67,6 @@ final class SubagentStatePerformanceTests: XCTestCase {
         }
         XCTAssertEqual(runs[0].state, .running)
         XCTAssertEqual(runs[0].progressLine, "Reading part \(streamedStates - 1) of the survey.")
-        // One that still works has not answered yet; what it said so far reads the same.
         XCTAssertNil(runs[0].currentAnswer)
         XCTAssertEqual(runs[0].latestAnswer, "Surveyed run-0.")
         XCTAssertGreaterThan(kept, 0)
@@ -118,7 +106,6 @@ final class SubagentStatePerformanceTests: XCTestCase {
         run.state = .completed
         let clock = ContinuousClock()
         let handed = clock.measure { center.keep(run) }
-        // The live run can change before the writer has finished. It saves the state it was handed.
         run.codexState = nil
         let disk = try clock.measure {
             let kept = try XCTUnwrap(center.keptRun(run.id, hostTaskID: host))
@@ -128,16 +115,11 @@ final class SubagentStatePerformanceTests: XCTestCase {
                      cardsPerLatestTurn + earlierTurns * cardsPerEarlierTurn, cardsPerLatestTurn, handed.milliseconds, disk.milliseconds))
         XCTAssertLessThan(handed, .milliseconds(20))
 
-        // Discarding the task immediately after a save must remove the queued conversation too.
         center.keep(run)
         center.forget(host)
         XCTAssertNil(center.keptRun(run.id, hostTaskID: host))
     }
 
-    // MARK: - Fixtures
-
-    /// Earlier finished turns and a latest running turn of MCP cards with large results, ending on
-    /// an answer it said to the person.
     private func longThread(id: String) -> CodexTaskState {
         var thread = decoder.thread(from: .object(["id": .string(id)]))!
         let result = String(repeating: "x", count: resultCharacters)

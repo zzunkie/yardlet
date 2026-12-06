@@ -1,28 +1,17 @@
 import Foundation
 
-/// A schedule the Claude app or the Codex app keeps, read for importing. The
-/// files are the apps' own and undocumented, so they are only read, and any key may be missing.
-/// Importing copies a schedule into Yardlet; the original stays as it is in its app, which runs it
-/// while that app is open.
 struct ImportableSchedule: Identifiable, Equatable, Sendable {
-    /// What a run of the original goes on with.
     enum Link: Equatable, Sendable {
         case none
-        /// The Claude app session the task reports to (`notifySessionId`, `local_…`).
         case claudeAppSession(String)
-        /// The Codex thread a heartbeat sends to (`target_thread_id`).
         case codexThread(String)
     }
 
     let origin: ScheduleOrigin
     let name: String
-    /// Nil when the prompt could not be read; such a row cannot be imported.
     let prompt: String?
-    /// Nil when Yardlet has no trigger for the original's repeat rule (`rule`).
     let trigger: ScheduleTrigger?
-    /// The original's cron expression or RRULE, as written.
     let rule: String?
-    /// On in its app.
     let isEnabled: Bool
     let harness: HarnessKind
     let workspacePath: String?
@@ -34,10 +23,8 @@ struct ImportableSchedule: Identifiable, Equatable, Sendable {
 
     var id: String { "\(origin.app.rawValue):\(origin.sourceID)" }
 
-    /// Whether it can come into Yardlet at all.
     var canImport: Bool { prompt != nil && trigger != nil }
 
-    /// On in its app and still ahead: a repeating schedule, or a one-off whose moment has not passed.
     func isUpcoming(now: Date) -> Bool {
         guard isEnabled, let trigger else { return false }
         if case let .once(moment) = trigger { return moment > now }
@@ -45,15 +32,10 @@ struct ImportableSchedule: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Reads the two apps' schedule files and turns each into a Yardlet schedule.
 enum OtherAppScheduleImport {
     static let maximumFileBytes = 4 * 1_048_576
     static let maximumPromptBytes = 1_048_576
 
-    // MARK: - Claude app
-
-    /// One `scheduled-tasks.json` (`claude-code-sessions/<account>/<organization>/`). `prompt` reads a
-    /// task's prompt file (`filePath`, a `SKILL.md`). Unknown or malformed entries are left out.
     static func claudeSchedules(from data: Data, prompt: (_ filePath: String?, _ id: String) -> String?) -> [ImportableSchedule] {
         guard data.count <= maximumFileBytes,
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -85,7 +67,6 @@ enum OtherAppScheduleImport {
         }
     }
 
-    /// A `SKILL.md`'s frontmatter `name` and `model`, and its body as the prompt.
     static func skillPrompt(_ text: String) -> (name: String?, model: String?, prompt: String) {
         var lines = text.components(separatedBy: "\n")
         var fields: [String: String] = [:]
@@ -106,16 +87,12 @@ enum OtherAppScheduleImport {
         return (fields["name"].flatMap { $0.isEmpty ? nil : $0 }, fields["model"].flatMap { $0.isEmpty ? nil : $0 }, prompt)
     }
 
-    /// The Claude app's mode in the spelling Yardlet's Claude Code menu keeps (`default` is Manual).
     static func claudePermissionMode(_ mode: String?) -> String? {
         guard let mode else { return nil }
         if mode == "default" { return ClaudePermissionMode.manual }
         return ClaudePermissionMode.selectable.contains(mode) ? mode : nil
     }
 
-    /// A five-field cron expression in local time, where Yardlet has the same trigger: a minute at one
-    /// or more hours every day or on some weekdays ("55 9-17/2 * * 1-5"), or every N hours (`*` or `*/N`,
-    /// N dividing a day). Anything else is nil.
     static func cronTrigger(_ expression: String, calendar: Calendar = .autoupdatingCurrent) -> ScheduleTrigger? {
         let fields = expression.split(whereSeparator: \.isWhitespace).map(String.init)
         guard fields.count == 5, fields[2] == "*", fields[3] == "*",
@@ -132,14 +109,11 @@ enum OtherAppScheduleImport {
             let times = hours.map { ScheduleTime(hour: $0, minute: minute) }
             return days == ScheduleWeekday.everyDay ? .daily(times) : .weekly(days: days, times: times)
         }
-        // Cron's hours divisible by N: counted from a midnight, at the minute.
         let anchor = calendar.date(bySettingHour: 0, minute: minute, second: 0,
                                    of: calendar.startOfDay(for: Date(timeIntervalSince1970: 0))) ?? Date(timeIntervalSince1970: 0)
         return .interval(hours: step, anchor: anchor, days: days == ScheduleWeekday.everyDay ? [] : days)
     }
 
-    /// Cron's hour field as the hours it names, earliest first: numbers 0–23, ranges, a step after a range
-    /// or `*` ("9-17/2", "*/5"), and lists of them ("8,12-14").
     static func cronHours(_ field: String) -> [Int]? {
         var hours = Set<Int>()
         for part in field.split(separator: ",", omittingEmptySubsequences: false) {
@@ -155,7 +129,6 @@ enum OtherAppScheduleImport {
             }
             var step = 1
             if pieces.count == 2 {
-                // As in cron, a step follows a range or `*`: "9/2" is not one.
                 guard range == "*" || range.contains("-"), let value = Int(pieces[1]), value > 0 else { return nil }
                 step = value
             }
@@ -164,7 +137,6 @@ enum OtherAppScheduleImport {
         return hours.isEmpty ? nil : hours.sorted()
     }
 
-    /// Cron's day-of-week field: `*`, numbers 0–7 (0 and 7 are Sunday), names, lists and ranges.
     static func cronDays(_ field: String) -> Set<ScheduleWeekday>? {
         if field == "*" { return ScheduleWeekday.everyDay }
         let names = ["sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6]
@@ -180,7 +152,6 @@ enum OtherAppScheduleImport {
                 guard let day = number(bounds[0]) else { return nil }
                 days.insert(ScheduleWeekday(rawValue: day + 1)!)
             case 2:
-                // The end may be 7 (Sunday), so "1-7" runs Monday to Sunday.
                 guard let start = number(bounds[0]), let end = Int(bounds[1]) ?? names[bounds[1].lowercased()],
                       (0...7).contains(end), start <= end else { return nil }
                 for day in start...end { days.insert(ScheduleWeekday(rawValue: day % 7 + 1)!) }
@@ -191,11 +162,6 @@ enum OtherAppScheduleImport {
         return days.isEmpty ? nil : days
     }
 
-    // MARK: - Codex app
-
-    /// One `automation.toml` (`$CODEX_HOME/automations/<id>/`). Only version 1 files with a kind the
-    /// Codex app itself reads are taken: a `heartbeat` that names its thread, or a `cron` that names
-    /// its folders.
     static func codexSchedule(fromTOML text: String) -> ImportableSchedule? {
         guard text.utf8.count <= maximumFileBytes, let values = try? MinimalTOML.parse(text) else { return nil }
         if let version = values["version"]?.integer, version != 1 { return nil }
@@ -229,9 +195,6 @@ enum OtherAppScheduleImport {
             startsInNewWorktree: values["execution_environment"]?.string == "worktree", link: link)
     }
 
-    /// An RRULE the Codex app writes, where Yardlet has the same trigger: `FREQ=DAILY` or `WEEKLY`
-    /// at one `BYHOUR`/`BYMINUTE` (with `BYDAY`), or `FREQ=HOURLY;INTERVAL=N` (1–24) at a minute.
-    /// An hourly rule counts from the hour it was created, at its minute.
     static func rruleTrigger(_ text: String, createdAt: Date, calendar: Calendar = .autoupdatingCurrent) -> ScheduleTrigger? {
         guard let line = text.components(separatedBy: .newlines)
                 .map({ $0.trimmingCharacters(in: .whitespaces) })
@@ -286,11 +249,6 @@ enum OtherAppScheduleImport {
         }
     }
 
-    // MARK: - Into Yardlet
-
-    /// The Yardlet schedule an imported one becomes. `linkedTask` is the Yardlet task the original
-    /// goes on with (the Claude session it reports to, the Codex thread a heartbeat sends to), when
-    /// that conversation is in Yardlet; `projectID` the project owning its folder.
     static func schedule(from item: ImportableSchedule, linkedTask: UUID?, projectID: UUID?) -> ScheduledTask? {
         guard let prompt = item.prompt, let trigger = item.trigger else { return nil }
         var destination = ScheduleDestination(
@@ -315,7 +273,6 @@ enum OtherAppScheduleImport {
                              isEnabled: item.isEnabled, origin: item.origin)
     }
 
-    /// What the import sheet says under a row.
     static func notes(for item: ImportableSchedule, linkedTask: UUID?, isImported: Bool) -> [String] {
         if isImported { return [L10n.string("Already in Yardlet")] }
         var notes: [String] = []
@@ -335,7 +292,6 @@ enum OtherAppScheduleImport {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Epoch milliseconds. A JSON boolean reads as a number too; no real moment is that small.
     private static func milliseconds(_ value: Any?) -> Date? {
         guard let number = value as? NSNumber, number.doubleValue > 1_000_000 else { return nil }
         return Date(timeIntervalSince1970: number.doubleValue / 1_000)

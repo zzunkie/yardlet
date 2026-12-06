@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Automatic account assignment (docs/NATIVE_SESSION_STORAGE.md, "Choosing an additional account"): which accounts it may use by default and after
-/// the person's answer, and the rule that picks one of them from the plan limits, their resets and
-/// the tasks already running.
 @MainActor final class AccountRoutingTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private var roots: [URL] = []
@@ -15,8 +12,6 @@ import XCTest
         super.tearDown()
     }
 
-    /// Room that a reset soon would waste counts for more: 60% left of a week that resets tomorrow beats
-    /// 80% left of one that resets in six days. Tasks already running on an account spread the next ones.
     func testThePaceOfEachWindowDecidesAndRunningTasksSpreadTheStarts() throws {
         let soon = choice("soon", windows: [session(used: 0), weekly(used: 0.4, resetsIn: 1)])
         let later = choice("later", windows: [session(used: 0), weekly(used: 0.2, resetsIn: 6)])
@@ -32,9 +27,6 @@ import XCTest
                        "A window whose reset has passed is full again, whatever the last reading said")
     }
 
-    /// An account with a window at or under 10% left is chosen only when every account is, and then the
-    /// one that frees up first, an account with a window used up only when every account has one; an
-    /// account without a reading comes before the nearly spent.
     func testNearlySpentAccountsComeLastAndTheOneThatFreesUpFirstWins() throws {
         let spentSoon = choice("spent-soon", windows: [session(used: 0.95, resetsIn: 3 / 24), weekly(used: 0.1, resetsIn: 5)])
         let spentLong = choice("spent-long", windows: [session(used: 0.2), weekly(used: 0.92, resetsIn: 2)])
@@ -54,7 +46,6 @@ import XCTest
         XCTAssertEqual(assignment.freesUpAt, now.addingTimeInterval(3 * 3600))
         XCTAssertEqual(assignment.usedFraction, 0.95, "The reason names the window that is nearly spent")
 
-        // The reason outlives the app, and an agent starts its task without the main thread waiting for the disk.
         let root = FileManager.default.temporaryDirectory.appending(path: "AccountRoutingTests-\(UUID().uuidString)")
         roots.append(root)
         let file = root.appending(path: AccountAssignmentLog.fileName)
@@ -75,7 +66,6 @@ import XCTest
                        "used-up", "When every account has a window used up, the one that frees up first")
     }
 
-    /// A limit of one model counts for a task on that model, and for one whose model is not known.
     func testAModelsOwnLimitCountsOnlyForThatModel() {
         let fableSpent = choice("fable-spent", windows: [session(used: 0), weekly(used: 0, resetsIn: 6),
                                                          weekly(used: 1, resetsIn: 6, model: "Fable")])
@@ -86,9 +76,6 @@ import XCTest
         XCTAssertEqual(AccountRouting.pick(candidates, model: nil, now: now)?.choice.id, "half")
     }
 
-    /// A limit of a group of models counts for a task on a model in that group, and not for one in
-    /// another group. A model in no group of the reading could be in any, so every group's limit counts;
-    /// a limit without a group counts for every model.
     func testAGroupsLimitCountsOnlyForTheModelsInIt() throws {
         func basis(_ windows: [AccountUsageMetric], _ model: String?) -> AccountRouting.Basis? {
             AccountRouting.pick([candidate(choice("account", windows: windows))], model: model, now: now)?.basis
@@ -127,9 +114,6 @@ import XCTest
         XCTAssertEqual(basis(sparkSpent, "gpt-6-astra"), .nearlySpent)
     }
 
-    /// A harness has room when any of its models does: a limit of one model or group of models stops
-    /// only those, a limit every model shares stops them all, and an account without a reading is
-    /// no room at all. The most left wins, across the accounts too.
     func testMostRoomReadsEachGroupOfModelsApart() throws {
         func most(_ choices: AccountChoice...) -> AccountRouting.Window? {
             AccountRouting.mostRoom(choices.map { candidate($0) }, now: now)
@@ -152,10 +136,6 @@ import XCTest
         XCTAssertEqual(most(unread, choice("half", windows: [weekly(used: 0.5, resetsIn: 6)]), fableSpent)?.usedFraction, 0.3)
     }
 
-    /// Moving a task while its prompt cache lives writes its conversation again on the other account,
-    /// so a task on a nearly spent account moves only once its cache has expired, and one a limit
-    /// stopped waits for a reset that comes before then. Without room elsewhere nothing moves, and a
-    /// stopped task waits for a reset the CLI named.
     func testATaskMovesOnlyWhenItsCacheIsLostAnywayOrALimitStoppedIt() {
         let hour = AccountRouting.promptCacheLifetime
         let alive = now.addingTimeInterval(10 * 60), expired = now.addingTimeInterval(-60)
@@ -177,9 +157,6 @@ import XCTest
         XCTAssertEqual(move(.stoppedByLimit(resetsAt: nil), expires: alive, room: false), .stay)
     }
 
-    /// By default automatic assignment uses the default login and the accounts that keep their
-    /// conversations with it; a login with its own history stays out until the person includes it, and an
-    /// answer equal to the default is forgotten. Antigravity CLI's accounts are never in it.
     func testAccountsSharingTheDefaultLoginsHistoryAreInByDefaultAndThePersonDecidesTheRest() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "account-routing-\(UUID().uuidString)")
         roots.append(root)
@@ -220,8 +197,6 @@ import XCTest
         let reopened = ProviderConnectionStore(defaults: defaults)
         XCTAssertEqual(reopened.automaticAssignment, ["codex-other": true, "shared": false])
 
-        // Antigravity's consumer terms don't support automated account rotation: no Antigravity CLI account is
-        // ever in automatic assignment, with two signed in and an answer stored from before, and none is kept.
         try store.save(ProviderConnection(id: "agy-work", name: "agy-work", harness: .antigravityCLI, providerID: nil,
                                           homePath: nil, credentialSelector: nil))
         defaults.set(["codex-other": true, "shared": false, "agy-work": true, AccountChoice.nativeID(for: .antigravityCLI): true],
@@ -249,9 +224,6 @@ import XCTest
                      "Answers equal to the default leave nothing behind")
     }
 
-    /// The person's new tasks start on Automatic once more than one account is in automatic assignment.
-    /// An account the person chooses then stands until they choose Automatic again; with one account
-    /// nothing changes. Turned off in Settings, the menu is as before and only the setting is kept.
     func testThePersonsNewTasksStartOnAutomaticUntilTheyChooseAnAccountOrTurnItOff() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "account-routing-\(UUID().uuidString)")
         roots.append(root)
@@ -293,8 +265,6 @@ import XCTest
         XCTAssertTrue(store.startsNewTasksAutomatically(for: .claudeCode))
         XCTAssertNil(defaults.object(forKey: ProviderConnectionStore.picksNewTaskAccountKey))
     }
-
-    // MARK: - Fixtures
 
     private func session(used: Double, resetsIn days: Double? = nil) -> AccountUsageMetric {
         metric("session", label: "5 hour limit", used: used, resetsIn: days ?? 4.5 / 24, minutes: 300)

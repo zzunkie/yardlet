@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// The browser host contract is JSON on the wire; a host in another language (the CEF host, a
-/// future WebView2 host) matches these shapes, so they are pinned here.
 final class BrowserHostProtocolTests: XCTestCase {
     private func json<T: Encodable>(_ value: T) throws -> String {
         let encoder = JSONEncoder()
@@ -86,7 +84,6 @@ final class BrowserHostProtocolTests: XCTestCase {
                                                                    receivedBytes: 5, totalBytes: 5)))
         XCTAssertEqual(try decoder.decode(BrowserHostEvent.self, from: Data(#"{"navigationBlocked":{"tab":3,"url":"chrome://version"}}"#.utf8)).tab, 3)
         XCTAssertEqual(try decoder.decode(BrowserHostEvent.self, from: Data(#"{"tooltip":{"tab":3}}"#.utf8)), .tooltip(tab: 3, text: nil))
-        // Other apps' addresses and a person's close.
         XCTAssertEqual(try json(BrowserHostCommand.requestClose(tab: 3)), #"{"requestClose":{"tab":3}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.allowExternalApp(tab: 3, origin: "https://zoom.us", scheme: "zoommtg")),
                        #"{"allowExternalApp":{"origin":"https://zoom.us","scheme":"zoommtg","tab":3}}"#)
@@ -99,7 +96,6 @@ final class BrowserHostProtocolTests: XCTestCase {
                        .newDocument(tab: 3, url: "https://a.test/"))
         XCTAssertEqual(try decoder.decode(BrowserHostEvent.self, from: Data(#"{"navigationRequest":{"tab":3}}"#.utf8)),
                        .navigationRequest(tab: 3))
-        // The memory saver's discards, which the host's TabDiscarder answers by hand (BROWSER_HOST section 3, "Memory saver").
         XCTAssertEqual(try json(BrowserHostCommand.prepareDemotion(tab: 3, urgent: false, allowAgentForm: true)),
                        #"{"prepareDemotion":{"allowAgentForm":true,"tab":3,"urgent":false}}"#)
         XCTAssertEqual(try decoder.decode(BrowserHostEvent.self, from: Data(#"{"demotionReady":{"tab":3}}"#.utf8)), .demotionReady(tab: 3))
@@ -110,7 +106,6 @@ final class BrowserHostProtocolTests: XCTestCase {
                        .editableField(tab: 3, kind: BrowserEditableField.url.rawValue, focusMoved: true))
         XCTAssertEqual(try decoder.decode(BrowserHostEvent.self, from: Data(#"{"discardRefused":{"tab":3,"reason":"media"}}"#.utf8)),
                        .discardRefused(tab: 3, reason: "media"))
-        // Chromium's own windows over their tabs (BROWSER_HOST section 3, "Chromium's windows and tabs").
         XCTAssertEqual(try json(BrowserHostCommand.presentChromiumWindows(placements: [
             BrowserChromiumWindowPlacement(window: 7, frame: BrowserRect(x: 10, y: 20, width: 300, height: 200), above: 3),
             BrowserChromiumWindowPlacement(window: 8, above: 3)
@@ -137,7 +132,6 @@ final class BrowserHostProtocolTests: XCTestCase {
             BrowserContextMenuItem(commandID: nil, title: "", isEnabled: true, isChecked: false)
         ])))
         XCTAssertEqual(menu.tab, 1)
-        // A submenu carries its items, and the menu what it was opened on.
         XCTAssertEqual(try decode(#"{"contextMenu":{"tab":1,"menu":{"id":2,"x":3,"y":4,"linkURL":"https://a.test/","isImage":false,"isEditable":false,"items":[{"commandID":300,"title":"Spelling","isEnabled":true,"isChecked":false,"children":[{"commandID":301,"title":"Check","isEnabled":true,"isChecked":true}]}]}}}"#),
                        .contextMenu(tab: 1, menu: BrowserContextMenu(id: 2, x: 3, y: 4, items: [
                            BrowserContextMenuItem(commandID: 300, title: "Spelling", isEnabled: true, isChecked: false, children: [
@@ -322,7 +316,6 @@ final class BrowserHostClientTests: XCTestCase {
         let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { _ in true }
         let page = BrowserAgentPage(cdp: devTools, tabID: 1)
 
-        // Initial main-frame commit and vault fill in doc-1.
         devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-1","url":"https://a.test/login"}}}"#)
         devTools.receive(#"{"method":"Page.loadEventFired","params":{}}"#)
         page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("https://a.test/login")])])]),
@@ -332,7 +325,6 @@ final class BrowserHostClientTests: XCTestCase {
         let snapshotMark = devTools.eventCount
         page.replaceRefs(["@e1": .init(node: 1, session: nil)], eventMark: snapshotMark)
 
-        // Subframe navigates to a file:// URL, then 500 noisy events evict both the initial commit and subframe navigation.
         devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"sub","parentId":"main","url":"file:///tmp/secret.txt"}}}"#)
         for index in 0..<500 {
             devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"noise-\#(index)"}]}}"#)
@@ -351,7 +343,6 @@ final class BrowserHostClientTests: XCTestCase {
                        "evicted subframe file:// navigation is preserved for shownFiles()")
         XCTAssertEqual(devTools.lastMainNavigation?.loaded, true)
 
-        // Navigate main frame to an unfilled document, then flood 500 more events so the navigation is evicted.
         devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main","url":"https://a.test/dashboard"}}"#)
         let pendingStartMark = devTools.eventCount - 1
         for index in 0..<200 {
@@ -376,14 +367,12 @@ final class BrowserHostClientTests: XCTestCase {
                        "console withholding lifts for an unfilled document after eviction")
         XCTAssertEqual(page.shownFiles(), [], "main-frame navigation clears prior subframe file:// entries")
 
-        // Cursor-based reads with events(since:) return exact slices after trimming.
         let recentMark = devTools.eventCount
         devTools.receive(#"{"method":"WebAuthn.credentialAsserted","params":{"authenticatorId":"a1"}}"#)
         let recent = devTools.events(since: recentMark)
         XCTAssertEqual(recent.count, 1)
         XCTAssertEqual(recent.first?.method, "WebAuthn.credentialAsserted")
 
-        // browserReleased() resets all event-log state.
         devTools.browserReleased()
         XCTAssertTrue(devTools.events.isEmpty)
         XCTAssertEqual(devTools.eventBaseOffset, 0)
@@ -407,7 +396,6 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(client?.eventBaseOffset, 0)
         XCTAssertEqual(client?.eventCount, 0)
 
-        // Populate again and drop directly to exercise deinit's background release path.
         for _ in 0..<2_000 {
             client?.receive(payload)
         }
@@ -423,7 +411,6 @@ final class BrowserHostClientTests: XCTestCase {
         page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("file:///workspace/index.html")])])]),
                         eventMark: devTools.eventCount)
 
-        // Disallowed file: iframe f0 followed by 300 non-file frame churn + console noise must never evict f0.
         devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"f0","parentId":"main","url":"file:///outside/secret.txt"}}}"#)
         for index in 0..<300 {
             devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"web-\#(index)","parentId":"main","url":"https://example.test/\#(index)"}}}"#)
@@ -437,7 +424,6 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertTrue(page.shownFiles().contains("file:///outside/secret.txt"),
                       "non-file frame churn must never drop an evicted file: frame")
 
-        // Now flood more than maxEvictedFileFrameUpdates distinct file: iframes so overflow triggers fail-closed refresh.
         let beforeFloodMark = devTools.eventCount
         page.seedFrames(.object(["frameTree": .object(["frame": .object(["id": .string("main"), "url": .string("file:///workspace/index.html")])])]),
                         eventMark: beforeFloodMark)
@@ -454,7 +440,6 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertTrue(page.needsFrameTreeRefreshForShownFiles,
                       "exceeding the evicted file: frame cap must force a Page.getFrameTree re-seed")
 
-        // A main-frame navigation clears the evicted file: frame map and overflow flag once evicted.
         devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"main","loaderId":"doc-2","url":"https://example.test/"}}}"#)
         for index in 0..<200 {
             devTools.receive(#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"post-nav-\#(index)"}]}}"#)
@@ -467,7 +452,6 @@ final class BrowserHostClientTests: XCTestCase {
     func testDevToolsClientEvictedMainNavWithoutFrameIDAndPendingNavBeforeMainFrameKnown() {
         let devTools = BrowserDevToolsClient(maxRetainedEvents: 20) { _ in true }
 
-        // While mainFrameID is nil, a subframe starting navigation must not shadow the main frame's pending navigation.
         devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"sub-1","url":"https://ads.test/frame"}}"#)
         devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main-1","url":"https://app.test/next"}}"#)
         let mainStartMark = devTools.eventCount - 1
@@ -479,7 +463,6 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(pending?.index, mainStartMark)
         XCTAssertEqual(pending?.url, "https://app.test/next")
 
-        // A main-frame commit without frame.id clears pending navigations and stays symmetric across eviction.
         devTools.receive(#"{"method":"Page.frameNavigated","params":{"frame":{"loaderId":"doc-no-id","url":"https://app.test/landed"}}}"#)
         XCTAssertNil(devTools.pendingNavigation())
         XCTAssertEqual(devTools.lastMainNavigation?.loaderID, "doc-no-id")
@@ -491,9 +474,6 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(devTools.lastEvictedMainNavigation?.url, "https://app.test/landed")
     }
 
-    /// The panel's context menu is Chrome's for what it is on: a link's and an image's items first, a search for the
-    /// selection after the page's own, the page's Back, Forward, Reload and Print only on the page itself, and never
-    /// CEF's View Source, whose `view-source:` page the browser refuses.
     @MainActor
     func testTheContextMenuOffersChromesItemsForWhatItIsOn() {
         let page = [
@@ -515,7 +495,6 @@ final class BrowserHostClientTests: XCTestCase {
             .openLinkInNewTab("https://a.test/next"), .copyLinkAddress("https://a.test/next"),
             .openImageInNewTab("https://a.test/i.png"), .saveImage("https://a.test/i.png"), .copyImage("https://a.test/i.png")
         ])
-        // A video's address is no image's.
         XCTAssertEqual(BrowserPageMenuAction.actions(for: BrowserContextMenu(id: 1, x: 0, y: 0, items: [],
                                                                            sourceURL: "https://a.test/v.mp4", isImage: false), pageURL: "https://a.test/"), [])
 

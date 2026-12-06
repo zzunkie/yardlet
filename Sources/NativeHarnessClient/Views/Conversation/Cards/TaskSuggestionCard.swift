@@ -1,37 +1,20 @@
 import SwiftUI
 
-/// What a conversation's suggested-task chips ask of the app, bound to the task they appear in.
 struct TaskSuggestionActions {
-    /// What became of a suggestion. A chip reads it as it draws, so a change draws it again.
     var resolution: @MainActor (String) -> TaskSuggestionResolution?
-    /// What Start or Do it here is doing for a suggestion, or why it did not happen.
     var progress: @MainActor (String) -> TaskSuggestionStore.Progress? = { _ in nil }
-    /// Start: the task starts now, nested under this one, in its project and folder
-    /// (`AppModel.startTaskSuggestion`).
     var start: @MainActor (ConversationTaskSuggestion) -> Void
-    /// Do it here: the suggestion goes to this task as the person's message.
     var doHere: @MainActor (ConversationTaskSuggestion) -> Void = { _ in }
-    /// Options: what Start starts the suggestion with and where, to change in a popover
-    /// (`TaskSuggestionOptionsPopover`); nil where it cannot start now.
     var optionsContext: @MainActor (ConversationTaskSuggestion) -> (any TaskSuggestionOptionsSource)? = { _ in nil }
-    /// Why Options is not offered where the chip is shown, as its help: a Mac too old to take
-    /// another device's choices starts a suggestion with its own. Nil where it is.
     var optionsUnavailable: String? = nil
-    /// Where Start starts the suggestion, as the row's summary leads with it.
     var startPlace: @MainActor (ConversationTaskSuggestion) -> TaskSuggestionStartPlace = {
         TaskSuggestionStartPlace(startsInWorktree: $0.startsInNewWorktree)
     }
-    /// ✕: the chip leaves the conversation for good.
     var dismiss: @MainActor (String) -> Void
-    /// Opens the task a suggestion started; nil where it is gone.
     var openTask: (@MainActor (UUID) -> Void)?
-    /// Whether the task a suggestion started is still there to open.
     var canOpenTask: @MainActor (UUID) -> Bool = { _ in false }
 }
 
-/// Where a suggestion starts and with what, in the words its row leads the summary with: the place
-/// the agent named ("Starts in web-app", "As a subtask of ‘Release notes’"), "In a worktree", then
-/// quietly the harness, model and permissions ("Claude Code · Opus High · Bypass permissions").
 struct TaskSuggestionStartPlace: Equatable {
     var label: String? = nil
     var startsInWorktree: Bool
@@ -43,21 +26,12 @@ private struct TaskSuggestionActionsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The task's suggested-task actions. Nil where the conversation cannot start a task; a chip
-    /// then shows its suggestion without Start or ✕.
     var taskSuggestionActions: TaskSuggestionActions? {
         get { self[TaskSuggestionActionsKey.self] }
         set { self[TaskSuggestionActionsKey.self] = newValue }
     }
 }
 
-/// Suggested tasks in the Claude app's chip (`code.spawn_tasks`, desktop 3.1623.3): an outlined
-/// card at most 480 pt wide, a band reading "New session" over one suggestion or "N suggested
-/// tasks · N started" over several, and a row per suggestion — its title (which shows the prompt),
-/// the summary under it, ✕, and Options, Do it here and Start. A suggestion being started is a quiet
-/// row reading "Starting…"; a started one reads "Started" and opens its task; one sent here reads
-/// "Sent to this session", and a card of that one alone is gone, as the message shows it; a
-/// dismissed one is gone.
 struct TaskSuggestionCard: View {
     let items: [ConversationItem]
 
@@ -108,7 +82,6 @@ struct TaskSuggestionCard: View {
         }
     }
 
-    /// "New session" over one suggestion, "N suggested tasks" over several, with how many started.
     private func band(count: Int, started: Int) -> some View {
         HStack(spacing: 8) {
             Text(count == 1 ? L10n.string("New session") : Self.countText(count))
@@ -131,8 +104,6 @@ struct TaskSuggestionCard: View {
         count == 1 ? L10n.string("1 suggested task") : L10n.format("%lld suggested tasks", count)
     }
 
-    /// The rows a card draws: not the dismissed ones, and none when the one left was sent here,
-    /// as the Claude app drops a card whose one suggestion went to its own session.
     static func shownRows(
         _ rows: [(ConversationTaskSuggestion, TaskSuggestionResolution?)]
     ) -> [(ConversationTaskSuggestion, TaskSuggestionResolution?)] {
@@ -141,9 +112,6 @@ struct TaskSuggestionCard: View {
     }
 }
 
-/// A suggestion waiting for the person: its title over its summary and ✕, then Options on the
-/// leading side and Do it here and Start on the trailing one, as the Claude app lays them out. Why
-/// the last Start or Do it here did not happen shows under the summary.
 private struct TaskSuggestionRow: View {
     let suggestion: ConversationTaskSuggestion
     let actions: TaskSuggestionActions?
@@ -156,7 +124,6 @@ private struct TaskSuggestionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // ✕ on the title's first line, not the top of the row.
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Button {
                     showsPrompt.toggle()
@@ -247,19 +214,15 @@ private struct TaskSuggestionRow: View {
         actions?.startPlace(suggestion) ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
     }
 
-    /// Where Start starts it: the place the agent named, then "In a worktree" when Start makes one.
     private var placeWords: [String] {
         let place = startPlace
         return [place.label, place.startsInWorktree ? L10n.string("In a worktree") : nil].compactMap { $0 }
     }
 
-    /// The summary line's words, for assistive apps.
     private var summaryWords: String {
         (placeWords + [startPlace.settings, suggestion.tldr].compactMap { $0 }).joined(separator: " · ")
     }
 
-    /// Where it starts and, quieter, with what, before the summary, as the Claude app leads the line
-    /// with where the session will start ("In a worktree · …").
     private var summary: Text? {
         let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.primary),
                      startPlace.settings.map { Text($0).foregroundStyle(.tertiary) },
@@ -270,8 +233,6 @@ private struct TaskSuggestionRow: View {
     }
 }
 
-/// A suggestion being started, or sent here: its title and what is happening, quiet, without
-/// controls, as the Claude app's status rows are.
 private struct TaskSuggestionStatusRow: View {
     let suggestion: ConversationTaskSuggestion
     let status: String
@@ -300,7 +261,6 @@ private struct TaskSuggestionStatusRow: View {
     }
 }
 
-/// A suggestion that started a task: its title, quiet, and "Started"; it opens that task.
 private struct TaskSuggestionStartedRow: View {
     let suggestion: ConversationTaskSuggestion
     let resolution: TaskSuggestionResolution
@@ -347,10 +307,6 @@ private struct TaskSuggestionStartedRow: View {
     }
 }
 
-/// A suggestion still waiting for the person, on the session rail: its title (which shows the prompt,
-/// as the chip's does) over where and with what Start starts it, and Start and ✕ on the title's line.
-/// It reads and acts through the chip's own actions, so starting or dismissing it in either place
-/// changes both; a started suggestion leaves the rail and its task is a row of the Agents card.
 struct TaskSuggestionRailRow: View {
     let suggestion: ConversationTaskSuggestion
 
@@ -443,8 +399,6 @@ struct TaskSuggestionRailRow: View {
         (placeWords + [startPlace.settings, suggestion.tldr].compactMap { $0 }).joined(separator: " · ")
     }
 
-    /// Where it starts and, quieter, with what: the chip's summary without its sentences, which the
-    /// rail has no room for (the title's popover has the prompt).
     private var summary: Text? {
         let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.secondary),
                      startPlace.settings.map { Text($0).foregroundStyle(.tertiary) }].compactMap { $0 }
@@ -454,7 +408,6 @@ struct TaskSuggestionRailRow: View {
     }
 }
 
-/// The title's popover: "Suggested task", the title and the prompt the new task would send.
 private struct TaskSuggestionPromptPopover: View {
     let title: String?
     let prompt: String

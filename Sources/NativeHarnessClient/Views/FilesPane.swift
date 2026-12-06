@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The local task and new-task screen share the explorer and document tabs.
 struct TaskFilesPane: View {
     let workspaceURL: URL
     let workspace: TaskWorkspaceState
@@ -26,9 +25,7 @@ struct FilesPane: View {
     let workspaceURL: URL
     @Bindable var state: WorkspaceFilesState
     let onClose: () -> Void
-    /// Opens a page in the task's browser panel; nil where the task has none.
     var openInBrowser: (@MainActor (URL) -> Void)?
-    /// The local panel's file or explorer tab. The remote panel browses and reads in one pane.
     var tab: WorkSurfaceTab?
     var openFile: ((URL) -> Void)?
     var openExplorer: (() -> Void)?
@@ -41,7 +38,6 @@ struct FilesPane: View {
     @State private var mountedReader: UUID?
     @State private var panelWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
-    /// The tasks that edited or read the open file.
     @State private var fileTasks = FileTasks()
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -53,8 +49,6 @@ struct FilesPane: View {
                 .focusEffectDisabled()
                 .focused($isReaderFocused)
                 .focusedValue(\.yardletCloseFileTab, onClose)
-                // The source editor takes focus itself. A preview or error page can take it here,
-                // and native descendants such as PDFView and the editor share the same close action.
                 .taskFocus(.files, isFocused: $isReaderFocused, enabled: previewTakesFocus)
         } else {
             pane
@@ -67,7 +61,6 @@ struct FilesPane: View {
                 title: tab?.title ?? state.preferences.selectedPath.map { URL(filePath: $0).lastPathComponent } ?? L10n.string("Files"),
                 systemName: tab?.systemName ?? (state.preferences.selectedPath == nil ? "folder" : "doc.text"),
                 workspaceURL: isExplorer ? workspaceURL : state.preferences.selectedPath.map(fileURL) ?? workspaceURL,
-                // Closes the tab as every tab's close does; the folder button goes back to the list.
                 onClose: onClose
             ) {
                 if tab == nil || isExplorer { fileControls }
@@ -133,7 +126,6 @@ struct FilesPane: View {
         }
         if let error = state.fileError {
             WorkSurfaceEmptyState(title: L10n.string("File unavailable"), message: error, systemName: "doc.badge.ellipsis") {
-                // A file the panel cannot show (an image, a folder, an app) is still a click away.
                 if state.isLocal, let path = state.preferences.selectedPath {
                     FileElsewhereButtons(url: fileURL(path)).controlSize(.small)
                 }
@@ -170,7 +162,6 @@ struct FilesPane: View {
             let viewTitle = L10n.string("File view")
             let source = showsSource(document)
             Group {
-                // Leave room for the file title and Save when the sidebar is narrow.
                 if panelWidth < (state.isDirty ? 460 : 355) {
                     Button(source ? previewTitle : sourceTitle) { selectFileView(source ? .preview : .source) }
                         .buttonStyle(.bordered)
@@ -194,7 +185,6 @@ struct FilesPane: View {
 
     private func allowsPreview(_ document: WorkspaceFileDocument) -> Bool {
         if state.previewKind == .markdown && document.isPartial { return false }
-        // Keep a size or rendering fallback for the life of this open file, including edits.
         if preview?.documentID == document.id, case .sourceOnly? = preview?.content { return false }
         return true
     }
@@ -218,7 +208,6 @@ struct FilesPane: View {
                     .background(ParityTheme.subtleFill)
             }
             ZStack {
-                // Keep the editor and its undo manager alive once it has been visited.
                 if isSource || mountedReader == document.id {
                     WorkspaceFileReader(document: document,
                         bookmark: state.preferences.bookmarks[document.path] ?? .init(),
@@ -331,8 +320,6 @@ struct FilesPane: View {
                                     Image(systemName: "doc.text").foregroundStyle(.secondary)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(URL(filePath: path).lastPathComponent).foregroundStyle(.primary)
-                                        // The folder it is in tells files of one name apart; a file at the
-                                        // top of the folder has none, and its name stays on one line.
                                         if let folder = Self.folder(of: path) {
                                             Text(folder).font(.caption).foregroundStyle(.secondary)
                                         }
@@ -357,7 +344,6 @@ struct FilesPane: View {
         .taskFocus(.files, isFocused: $isSearchFocused)
     }
 
-    /// A listed file's right-click menu: its app and Finder on this Mac, and its path either way.
     @ViewBuilder
     private func fileMenu(_ path: String) -> some View {
         let url = fileURL(path)
@@ -375,17 +361,14 @@ struct FilesPane: View {
         Button(L10n.string("Copy relative path")) { TranscriptClipboard.copy(path) }
     }
 
-    /// A path the panel holds: relative to the task's folder, or absolute for a file outside it.
     private func fileURL(_ path: String) -> URL {
         WorkspaceFileLocation.url(for: path, in: workspaceURL)
     }
 
-    /// The page an HTML file of this Mac is, for the task's browser panel; nil for another file or a host's.
     func webPage(_ path: String) -> URL? {
         state.isLocal ? WorkspaceFileLocation.webPage(fileURL(path), in: workspaceURL) : nil
     }
 
-    /// The folder a listed file is in, relative to the workspace; nil for a file at its top.
     nonisolated static func folder(of path: String) -> String? {
         guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return nil }
         return String(path[..<slash])
@@ -403,9 +386,6 @@ struct FilesPane: View {
     }
 }
 
-/// One line over a file the panel does not show as usual: past 2 MB without colors or editing, past
-/// 20 MB only its beginning, outside the task's folder or not UTF-8 read-only, with the file's own app
-/// and Finder for the rest.
 private struct FileNotice: View {
     let document: WorkspaceFileDocument
     let url: URL
@@ -433,8 +413,6 @@ private struct FileNotice: View {
     }
 }
 
-/// The file in its own app and in Finder, for what the panel does not do. A program is only shown in
-/// Finder: its own app would run it.
 struct FileElsewhereButtons: View {
     let url: URL
 

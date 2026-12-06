@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Settings → Passwords, "Addresses and cards" (docs/BROWSER_VAULT_DESIGN.md §18): the switch for saving and filling
-/// them in the browser panel, the saved addresses and cards (a card by its network and last four digits), adding and
-/// editing one, and deleting them all. Rows follow the password list's.
 struct VaultWalletSection: View {
     @ObservedObject var vault: VaultCenter
     @State private var editing: Editing?
@@ -120,7 +117,6 @@ struct VaultWalletSection: View {
     }
 }
 
-/// The frame both wallet sheets share, as the item sheet's: a title, the fields, and Delete, Cancel and Save.
 private struct VaultWalletSheetFrame<Fields: View>: View {
     let title: String
     let canDelete: Bool
@@ -179,7 +175,6 @@ private func walletLabel(_ text: String) -> some View {
     Text(text).font(.callout).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
 }
 
-/// One address, as forms ask for it.
 struct VaultAddressSheet: View {
     @ObservedObject var vault: VaultCenter
     private let original: VaultAddress?
@@ -247,8 +242,6 @@ struct VaultAddressSheet: View {
     }
 }
 
-/// One card: the name on it, its number (kept unchanged when left empty), its expiry and a nickname. No security code
-/// is asked for or kept (design §18).
 struct VaultCardSheet: View {
     @ObservedObject var vault: VaultCenter
     private let original: VaultCard?
@@ -271,7 +264,6 @@ struct VaultCardSheet: View {
         _nickname = State(initialValue: card?.nickname ?? "")
     }
 
-    /// The card as saving leaves it, or nil while a field holds what no card could.
     private var card: VaultCard? {
         let digits = number.isEmpty ? original?.number ?? "" : VaultCard.digits(number)
         guard VaultCard.isCardNumber(digits), let month = Int(month), (1...12).contains(month),

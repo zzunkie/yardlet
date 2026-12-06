@@ -60,7 +60,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(readme.document?.text, "# Draft")
         XCTAssertNil(state.files.preferences.selectedPath)
 
-        // The next tab in strip order wins even when the previous visit was to the PDF.
         XCTAssertTrue(state.openFileTab(pdf, in: root))
         XCTAssertTrue(state.openFileTab(notes, in: root))
         state.closeSidePanelTabs([notesID])
@@ -81,7 +80,7 @@ final class WorkspaceFileTests: XCTestCase {
         let legacy = TaskWorkspaceSnapshot(panels: .init(trailingSurfaceID: "files"),
                                            files: .init(selectedPath: "lost.pdf", query: "lost"), panelsRevision: 3)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
-        json["panels"] = ["trailingSurfaceID": "files"] // No tab lists in early snapshots.
+        json["panels"] = ["trailingSurfaceID": "files"]
         let snapshot = try JSONDecoder().decode(TaskWorkspaceSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
         let state = TaskWorkspaceState(snapshot: snapshot.migrated)
         XCTAssertEqual(state.panels.trailingTabs, ["files", "file:lost.pdf"])
@@ -200,9 +199,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertThrowsError(try WorkspaceFileService.read(.init(relativePath: "../outside.txt"), in: root))
     }
 
-    /// Whether a path is in a folder is decided by whole names after `.` and `..`, never by a string prefix. On
-    /// Windows a path starts at a drive or a share, `\` and `/` both separate names, and names compare in any case
-    /// but keep their composition, as NTFS compares them; `\x` and `C:x` depend on where they are read from.
     func testPathsAreInsideAFolderByWholeNamesAndOnWindowsInAnyCase() {
         let posix = PathRules.posix
         XCTAssertEqual(posix.relativePath(of: "/work/app/./src//a.swift", in: "/work/app/"), "src/a.swift")
@@ -235,8 +231,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(windows.relativePath(of: "\\\\Server\\Share\\proj\\a", in: "//server/share/proj"), "a")
         XCTAssertEqual(windows.relativePath(of: "\\\\?\\UNC\\server\\share\\a", in: "\\\\server\\share"), "a")
         XCTAssertEqual(windows.relativePath(of: "C:\\Ä\\x", in: "C:\\ä"), "x")
-        // Windows drops the periods and spaces a name ends in and reads a device's name as the device, so a path with
-        // such a name is in no folder: its text does not say where it leads. POSIX reads every name as written.
         for name in [".. ", "...", ". .", "notes.", "notes ", "NUL", "nul.txt", "Con", "COM1", "com9:", "LPT\u{B9}", "aux .log"] {
             XCTAssertNil(windows.relativePath(of: "C:\\Users\\me\\proj\\\(name)\\x", in: "C:\\Users\\me\\proj"), name)
             XCTAssertNil(windows.relativePath(of: "C:\\Users\\me\\proj\\\(name)", in: "C:\\Users\\me\\proj"), name)
@@ -245,7 +239,6 @@ final class WorkspaceFileTests: XCTestCase {
         for name in [".gitignore", "a.b", "console", "COM10", "null", "auxiliary.txt", "..x", "x y"] {
             XCTAssertEqual(windows.relativePath(of: "C:\\proj\\\(name)", in: "C:\\proj"), name)
         }
-        // A `..` at a share's root stays there, as Windows reads it.
         XCTAssertEqual(windows.relativePath(of: "\\\\server\\share\\..\\other\\x", in: "\\\\server\\share\\other"), "x")
         for (path, folder) in [("C:\\Users\\me\\project", "C:\\Users\\me\\proj"), ("C:\\Users\\me\\proj\\..\\other", "C:\\Users\\me\\proj"),
                                ("D:\\Users\\me\\proj\\a", "C:\\Users\\me\\proj"), ("\\\\server\\other\\a", "\\\\server\\share"),
@@ -253,8 +246,6 @@ final class WorkspaceFileTests: XCTestCase {
                                ("C:\\e\u{301}\\x", "C:\\\u{E9}"), ("C:\\SS\\x", "C:\\ß"), ("C:\\Users\\me\\proj\\a", "C:")] {
             XCTAssertNil(windows.relativePath(of: path, in: folder), "\(path) in \(folder)")
         }
-        // A boundary another device's request must not cross compares POSIX names byte for byte, as a file system that
-        // keeps names as bytes does; Windows' already compare as NTFS does.
         XCTAssertEqual(posix.relativePath(of: "/work/caf\u{E9}/x", in: "/work/cafe\u{301}"), "x")
         XCTAssertNil(posix.comparingBytes.relativePath(of: "/work/caf\u{E9}/x", in: "/work/cafe\u{301}"))
         XCTAssertEqual(posix.comparingBytes.relativePath(of: "/work/app/./src//a.swift", in: "/work/app/"), "src/a.swift")
@@ -262,12 +253,10 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertNil(windows.comparingBytes.relativePath(of: "C:\\e\u{301}\\x", in: "C:\\\u{E9}"))
         XCTAssertEqual(windows.path(of: URL(string: "file://server/share/x")!), "//server/share/x")
         XCTAssertEqual(posix.path(of: URL(string: "file://server/share/x")!), "/share/x")
-        // A path as a program is given it: Windows' own form, without a trailing separator but a drive root's.
         XCTAssertEqual(windows.nativePath(of: URL(string: "file:///C:/Users/me/proj/")!), "C:\\Users\\me\\proj")
         XCTAssertEqual(windows.nativePath(of: URL(string: "file:///C:/")!), "C:\\")
         XCTAssertEqual(windows.nativePath(of: URL(string: "file://server/share/x/")!), "\\\\server\\share\\x")
         XCTAssertEqual(windows.nativePath("C:/Users/me/"), "C:\\Users\\me")
-        // Never escaped as a URL's `path()` is, which names no file: a space and a non-ASCII name stay as they are.
         XCTAssertEqual(windows.nativePath(of: URL(string: "file:///C:/Users/%EC%82%AC%EC%9A%A9%EC%9E%90/My%20Code/")!),
                        "C:\\Users\\사용자\\My Code")
         XCTAssertEqual(posix.nativePath(of: URL(filePath: "/work/app/")), "/work/app")
@@ -275,7 +264,6 @@ final class WorkspaceFileTests: XCTestCase {
                        "/Users/me/Library/Application Support/사용자")
         XCTAssertEqual(posix.nativePath(of: URL(filePath: "/")), "/")
 
-        // One folder is one key however it is written, which is what makes it one project; a Mac's key is the path.
         for path in ["/Work/App", "/work/app/", "C:\\Repo"] { XCTAssertEqual(posix.key(path), path) }
         let repo = windows.key("C:\\Users\\Me\\Repo")
         for path in ["c:/users/me/repo", "/C:/Users/me/Repo/", "\\\\?\\C:\\Users\\Me\\Repo", "C:\\Users\\Me\\src\\..\\Repo"] {
@@ -287,8 +275,6 @@ final class WorkspaceFileTests: XCTestCase {
         }
     }
 
-    /// A link the person clicks opens any file on the Mac, as the Codex and Claude apps do: one outside
-    /// the task's folder by its absolute path, read-only, and one inside through `/private` all the same.
     func testAPersonOpensAFileOutsideTheFolderReadOnly() throws {
         let root = try workspace(), outside = try workspace()
         let inside = try write("Sources/a.swift", text: "a\n", in: root)
@@ -341,7 +327,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(try WorkspaceFileService.read(.init(relativePath: "utf16.txt"), in: root).text, exact)
         _ = try write("empty.txt", text: "", in: root)
         XCTAssertEqual(try WorkspaceFileService.read(.init(relativePath: "empty.txt"), in: root).lineStarts, [0])
-        // Text that is not UTF-8 (zsh's history keeps Korean in its own bytes) reads with U+FFFD, read-only.
         try Data("echo ".utf8 + [0x83, 0xED, 0x95] + Array("\nls\n".utf8)).write(to: root.appending(path: ".zsh_history"))
         let history = try WorkspaceFileService.read(.init(relativePath: ".zsh_history"), in: root)
         XCTAssertTrue(history.text.hasPrefix("echo \u{FFFD}"))
@@ -353,7 +338,6 @@ final class WorkspaceFileTests: XCTestCase {
     func testMissingBinaryAndDirectoryReadsFail() throws {
         let root = try workspace()
         try Data([0x01, 0x00, 0xFF]).write(to: root.appending(path: "binary.bin"))
-        // A large image is a file the panel cannot show, not a text shown in part.
         var image = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])
         image.append(Data(repeating: 65, count: WorkspaceFileService.wholeTextBytes))
         try image.write(to: root.appending(path: "large.png"))
@@ -366,8 +350,6 @@ final class WorkspaceFileTests: XCTestCase {
         }
     }
 
-    /// Up to 2 MB a file is colored and editable; up to 20 MB it opens whole, plain and read only;
-    /// past that the panel shows its first 2 MB, cut after a line break.
     func testTextOpensWholeTo20MBColoredAndEditableTo2MBAndShowsTheBeginningPastThat() throws {
         let root = try workspace()
         let line = "let value = \"글자\" // 42\n"
@@ -406,7 +388,6 @@ final class WorkspaceFileTests: XCTestCase {
 
     func testTheBeginningOfALargeFileEndsOnAWholeCharacter() throws {
         let root = try workspace()
-        // No line break: the cut falls inside a three-byte character, which is left out.
         try Data(String(repeating: "가", count: WorkspaceFileService.wholeTextBytes / 3 + 1).utf8)
             .write(to: root.appending(path: "korean.txt"))
         let korean = try WorkspaceFileService.read(.init(relativePath: "korean.txt"), in: root)
@@ -415,7 +396,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertTrue(korean.text.allSatisfy { $0 == "가" })
         XCTAssertEqual(korean.lineStarts, [0])
 
-        // UTF-16 without a line break: half of a surrogate pair is left out.
         let emoji = String(repeating: "😀", count: WorkspaceFileService.wholeTextBytes / 4 + 1)
         try XCTUnwrap(WorkspaceFileEncoding.utf16LittleEndian.data(emoji)).write(to: root.appending(path: "emoji.txt"))
         let wide = try WorkspaceFileService.read(.init(relativePath: "emoji.txt"), in: root)
@@ -424,7 +404,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(wide.text.count, (WorkspaceFileService.partialBytes - 2) / 4)
         XCTAssertTrue(wide.text.allSatisfy { $0 == "😀" })
 
-        // UTF-16 with line breaks ends after the last one.
         let lines = String(repeating: "줄 👩🏽‍💻\n", count: WorkspaceFileService.wholeTextBytes / 20 + 1)
         try XCTUnwrap(WorkspaceFileEncoding.utf16BigEndian.data(lines)).write(to: root.appending(path: "lines.txt"))
         let big = try WorkspaceFileService.read(.init(relativePath: "lines.txt"), in: root)
@@ -459,7 +438,7 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertFalse(state.isLoading)
         XCTAssertEqual(state.document?.text, "new")
         state.open(.init(relativePath: "second.txt"), in: root, refresh: true)
-        XCTAssertNil(state.document) // Do not consume a new line link against the stale document.
+        XCTAssertNil(state.document)
         state.open(.init(relativePath: "second.txt", line: 1), in: root)
         try await waitUntil { !state.isLoading }
         XCTAssertEqual(state.document?.text, "new")
@@ -498,7 +477,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(colored.revision, edited.revision)
         XCTAssertEqual(colored.tokens, TranscriptCodeSyntax.tokens(in: text, language: "swift"))
 
-        // A newer edit wins over colors still being worked out for an older text.
         state.edit("let c = 3\n")
         state.edit("let d = 4\n")
         try await waitUntil { state.document?.tokens.isEmpty != true }
@@ -519,7 +497,6 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertNil(state.preferences.drafts)
         XCTAssertEqual(state.document?.utf16Length, text.utf16.count)
 
-        // A draft written while the file was small stays editable and says the file changed.
         state.preferences.drafts = ["large.txt": .init(text: "draft", originalText: "small", digest: "old", encoding: .utf8)]
         state.open(.init(relativePath: "large.txt"), in: root, refresh: true)
         try await waitUntil { !state.isLoading }
@@ -544,7 +521,6 @@ final class WorkspaceFileTests: XCTestCase {
         await state.loadIndex(in: root, force: true)
         XCTAssertNil(state.fileError)
         XCTAssertTrue(state.matches.isEmpty)
-        // A file outside the folder opens too; one that is not there says so.
         state.open(URL(filePath: "/outside-workspace.txt"), in: root)
         try await waitUntil { !state.isLoading }
         XCTAssertNotNil(state.fileError)

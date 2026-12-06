@@ -4,11 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Yardlet's Apple connectors (docs/CONNECTORS.md, "Apple"): App Store Connect with the person's API
-/// key, the Mac's calendars, reminders, and contacts, and Xcode's own MCP server through
-/// `mcpbridge`. App Store Connect is a local fake that checks each token's signature, the Mac's
-/// data a store of the test's own, and Xcode's bridge a fake server or a small shell script: no
-/// request leaves the machine, no privacy prompt or keychain item appears, and Xcode never starts.
 @MainActor
 final class AppleConnectorTests: XCTestCase {
     nonisolated private static let seoul = TimeZone(identifier: "Asia/Seoul")!
@@ -53,10 +48,6 @@ final class AppleConnectorTests: XCTestCase {
         try JSONDecoder().decode(ToolJSON.self, from: XCTUnwrap(request.httpBody))
     }
 
-    // MARK: - App Store Connect: the key and its tokens
-
-    /// A team key's token names its issuer, an individual key's says `sub: user`; both are ES256
-    /// over the header and payload, live at most 20 minutes, and verify with the key's public half.
     func testTokensAreSignedForTeamAndIndividualKeys() throws {
         let privateKey = P256.Signing.PrivateKey()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -96,9 +87,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertThrowsError(try AppStoreConnectKey(id: "2X9R4HXF34", issuer: nil, pem: privateKey.pemRepresentation, signer: nil))
     }
 
-    /// The key goes to the secure store only: `connectors.json` has its key ID and nothing else of
-    /// it. Connecting reads the app list once with a signed token; the tools then reach every task.
-    /// Adding the same key again replaces it, and removing it leaves nothing behind.
     func testAKeyLivesInTheKeychainOnlyAndConnectsWithOneRead() async throws {
         let apple = FakeAppStoreConnect()
         let credentials = InMemoryConnectorCredentialStore()
@@ -140,7 +128,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertTrue(repository.records.isEmpty)
     }
 
-    /// Each tool's request and the answer it makes of Apple's JSON:API.
     func testToolsAskAppStoreConnectWhatTheySay() async throws {
         let apple = FakeAppStoreConnect()
         let center = makeCenter(http: apple)
@@ -215,7 +202,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(feedback["feedback"]?.arrayValue?.last?["screenshots"]?.arrayValue?.first,
                        .object(["url": .string("https://example.test/s.png"), "width": .integer(10)]))
 
-        // Writes.
         _ = try json(try await call(center, "app_store_connect_add_beta_tester",
                                     ["groupId": .string("g1"), "email": .string("tester@example.test"), "firstName": .string("Minsu")]))
         let invite = try body(try XCTUnwrap(apple.requests.last))
@@ -237,7 +223,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(reply["data"]?["attributes"]?["responseBody"], .string("Fixed in the update."))
         XCTAssertEqual(reply["data"]?["relationships"]?["review"]?["data"]?["id"], .string("r1"))
 
-        // Submitting reuses the app's submission not sent yet, adds the version, and sends it.
         apple.answers["GET /v1/appStoreVersions/v7"] = (200, .object(["data": .object([
             "type": .string("appStoreVersions"), "id": .string("v7"),
             "attributes": .object(["platform": .string("IOS"), "versionString": .string("1.2.0")]),
@@ -259,7 +244,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(try body(apple.requests[before + 3])["data"]?["attributes"]?["submitted"], .bool(true))
         XCTAssertEqual(submitted["submission"]?["state"], .string("WAITING_FOR_REVIEW"))
 
-        // With none open, a new submission for the version's platform.
         apple.answers["GET /v1/reviewSubmissions"] = (200, .object(["data": .array([])]))
         apple.answers["POST /v1/reviewSubmissions"] = (201, .object(["data": .object(["type": .string("reviewSubmissions"),
                                                                                        "id": .string("rs2")])]))
@@ -270,7 +254,6 @@ final class AppleConnectorTests: XCTestCase {
                         "POST /v1/reviewSubmissionItems", "PATCH /v1/reviewSubmissions/rs2"])
         XCTAssertEqual(try body(apple.requests[fresh + 2])["data"]?["attributes"]?["platform"], .string("IOS"))
 
-        // Apple's own error words, and an ID refused before any request.
         apple.answers["GET /v1/apps/404/appStoreVersions"] = (404, .object(["errors": .array([.object([
             "status": .string("404"), "code": .string("NOT_FOUND"), "title": .string("The specified resource does not exist"),
             "detail": .string("There is no resource of type 'apps' with id '404'")
@@ -284,8 +267,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(apple.requests.count, count)
     }
 
-    /// Apple refusing a fresh token too means the key is gone: the connector needs a new key, and
-    /// the call says where to add one.
     func testARefusedKeyNeedsANewKey() async throws {
         let apple = FakeAppStoreConnect()
         let center = makeCenter(http: apple)
@@ -306,10 +287,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.status, .signInRequired)
     }
 
-    // MARK: - Writes ask
-
-    /// Reads go without asking; each write asks every time, with the Yardlet wording in Claude
-    /// Code's card and annotations Codex reads.
     func testWritesAskEveryTime() throws {
         func annotations(_ tools: [ToolJSON]) -> [String: ToolJSON] {
             Dictionary(uniqueKeysWithValues: tools.compactMap { tool in tool["name"]?.stringValue.map { ($0, tool["annotations"] ?? .null) } })
@@ -363,10 +340,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertNil(LocalConnectorApproval.request(toolName: "mcp__yardlet__apple_calendar_list_events", input: .object([:]), labels: labels))
     }
 
-    // MARK: - The Mac's calendars, reminders, and contacts
-
-    /// Turning a Mac connector on asks macOS once; once allowed, connecting again asks nothing. Where
-    /// macOS said no, connecting says where to allow it and brings up no prompt.
     func testTurningOnAsksMacOSOnce() async throws {
         let store = FakeMacData()
         store.permissions = [.calendars: .notDetermined, .reminders: .denied, .contacts: .granted]
@@ -395,7 +368,6 @@ final class AppleConnectorTests: XCTestCase {
         let names = await center.connectorTools(for: ConnectorToolContext()).compactMap { $0["name"]?.stringValue }
         XCTAssertEqual(names, MacCalendarToolCatalog.tools.compactMap { $0["name"]?.stringValue }.map { "apple_calendar_\($0)" })
 
-        // Taken away in System Settings later: the call says so and where to allow it again.
         store.permissions[.calendars] = .denied
         let refused = try await call(center, "apple_calendar_list_calendars")
         XCTAssertTrue(refused.isError)
@@ -406,9 +378,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertEqual(store.prompts, [.calendars])
     }
 
-    /// The calendar tools: the range, the words, an all-day event's days, a time without an offset
-    /// read in the Mac's zone or the call's, alerts, moving only the start, and one occurrence of a
-    /// recurring event by its ID.
     func testCalendarToolsReadAndWriteThroughTheStore() async throws {
         let store = FakeMacData()
         let now = Date(timeIntervalSince1970: 1_793_000_000)
@@ -506,11 +475,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertTrue(none.isError)
     }
 
-    // MARK: - Xcode
-
-    /// Xcode's bridge is found by path, never by running `xcrun`: `DEVELOPER_DIR`, then the
-    /// `xcode-select` link, then `/Applications`. A Mac without one is not offered Xcode, and a
-    /// harness's own `xcrun mcpbridge` is suggested for Yardlet.
     func testXcodeIsOfferedOnlyWithItsBridge() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcode-bridge-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -553,9 +517,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertTrue(suggestion.connectsInOneClick)
     }
 
-    /// Xcode's tools come from its bridge, which Yardlet starts on the first need and starts again
-    /// after it stops; a call's answer passes through, and a bridge that stopped says why and what
-    /// Xcode needs. Removing the connector ends the bridge.
     func testXcodeToolsComeThroughTheBridge() async throws {
         let bridge = FakeStdioServer()
         let center = makeCenter(bridge: bridge)
@@ -594,8 +555,6 @@ final class AppleConnectorTests: XCTestCase {
         XCTAssertTrue(bridge.channels.allSatisfy(\.terminated), "Removing ends the bridge")
     }
 
-    /// Requests meet their replies by ID whatever the order, a request from the server gets an
-    /// answer, and a cancelled request is cancelled at the server.
     func testTheStdioClientMatchesRepliesAndCancels() async throws {
         let server = FakeStdioServer()
         let client = MCPStdioClient(launcher: server, clientVersion: "9.9")
@@ -621,9 +580,6 @@ final class AppleConnectorTests: XCTestCase {
         await client.close()
     }
 
-    /// A real child process over pipes: a reply holding U+2028 stays one message, closing the server
-    /// ends what it started too, and the reason a server writes to standard error before it exits is
-    /// the error.
     func testTheStdioClientSpeaksToARealProcess() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "stdio-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -657,7 +613,6 @@ final class AppleConnectorTests: XCTestCase {
         await client.close()
         try await waitUntil { kill(child, 0) != 0 }
         if kill(child, 0) == 0 { kill(child, SIGKILL) }
-        // The next request starts the server again.
         do {
             _ = try await client.callTool(name: "BuildProject", arguments: .object([:]))
             XCTFail("The server exits")
@@ -668,7 +623,6 @@ final class AppleConnectorTests: XCTestCase {
     }
 }
 
-/// Fails unless `expression` throws.
 @MainActor
 private func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async throws -> T,
                                           file: StaticString = #filePath, line: UInt = #line) async {
@@ -678,10 +632,6 @@ private func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async th
     } catch {}
 }
 
-// MARK: - Fakes
-
-/// App Store Connect for tests: every request's token must verify with the key's public half; a
-/// request's answer is the test's, or an empty page.
 final class FakeAppStoreConnect: ConnectorHTTPTransport, @unchecked Sendable {
     static let base = URL(string: "https://asc.fake.test/")!
     static let issuer = "57246542-96fe-1a63-e053-0824d011072a"
@@ -718,7 +668,6 @@ final class FakeAppStoreConnect: ConnectorHTTPTransport, @unchecked Sendable {
                                       headerFields: ["Content-Type": "application/json"])!)
     }
 
-    /// A token's header and payload, after its signature verified.
     static func decode(_ token: String, verifyingWith key: P256.Signing.PublicKey) throws -> (header: ToolJSON, payload: ToolJSON) {
         let parts = token.split(separator: ".").map(String.init)
         guard parts.count == 3 else { throw URLError(.userAuthenticationRequired) }
@@ -737,8 +686,6 @@ final class FakeAppStoreConnect: ConnectorHTTPTransport, @unchecked Sendable {
     }
 }
 
-/// The Mac's data for tests, with macOS's answer per kind; `prompts` counts the prompts macOS would
-/// have shown.
 final class FakeMacData: MacDataStoring, @unchecked Sendable {
     private let lock = NSLock()
     var permissions: [MacDataKind: MacDataAccess] = [.calendars: .granted, .reminders: .granted, .contacts: .granted]
@@ -850,9 +797,6 @@ final class FakeMacData: MacDataStoring, @unchecked Sendable {
                                   birthday: DateComponents(month: 3, day: 14))
 }
 
-/// Xcode's bridge for tests: answers `initialize`, lists two tools, builds at once, and holds a
-/// `Slow` call until released. It can stop as `mcpbridge` does, with its reason on standard error,
-/// or stop as soon as it starts.
 final class FakeStdioServer: MCPStdioLaunching, @unchecked Sendable {
     static let path = URL(filePath: "/Applications/Xcode.app/Contents/Developer/usr/bin/mcpbridge")
 
@@ -942,7 +886,6 @@ final class FakeStdioChannel: MCPStdioChannel, @unchecked Sendable {
         }
     }
 
-    /// A request from the server to the client.
     func ask(_ message: ToolJSON) {
         continuation.yield(String(decoding: (try? JSONEncoder().encode(message)) ?? Data(), as: UTF8.self))
     }

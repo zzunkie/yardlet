@@ -10,17 +10,13 @@ private final class DotsRedirectPolicy: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// The runtime owns sign-in and renewal. Credentials are confined to this
-/// transport actor, never published to views, saved, or included in errors.
 actor DotsService: PersonalAgentClient {
     struct Identity: Equatable { let account: String; let user: String }
     struct Credential { let identity: Identity; let token: String; let expires: TimeInterval? }
     private let mayReadLogin: (@Sendable (Bool) async -> Bool)?
     private let transport: any CodexTransport
     private let session: URLSession
-    /// The same policy with room for a 20 MiB file on a slow connection.
     private let uploadSession: URLSession
-    /// The room-live stream's session: the same policy, read for as long as the observer lasts.
     let streamSession: URLSession
     let liveTiming: DotsLiveTiming
     private let makeSocket: @Sendable (URL, URLSession) -> any DotsEventSocket
@@ -33,20 +29,12 @@ actor DotsService: PersonalAgentClient {
     private var eventTask: Task<Void, Never>?
     private var eventSocket: (any DotsEventSocket)?
     private var watchID: UUID?
-    /// The user's event socket once its first commands are sent, which the room-live topic rides on.
     var openSocket: (any DotsEventSocket)?
     var live: DotsRoomLive?
-    /// Commands after the socket's own two (connect, then the messaging topic).
     var nextCommand: Int64 = 3
-    /// What this reader itself read for each dot: its profile's current root thread, and the tasks its
-    /// Activity listed. A task's execution record is read only for a task listed here, so a value made
-    /// elsewhere opens nothing.
     private var profileRoots: [PersonalAgentIdentity: String] = [:]
     private var listedTasks: [PersonalAgentIdentity: Set<String>] = [:]
-    /// The product each task's thread belongs to, as its read metadata says (`productSKU`).
     private var threadProducts: [PersonalAgentIdentity: [String: String]] = [:]
-    /// The threads each dot's Outputs may read: its root and bound threads as its profile listed them,
-    /// and the children whose metadata named one of those as parent, with that parent.
     private var outputScopes: [PersonalAgentIdentity: Set<String>] = [:]
     private var outputParents: [PersonalAgentIdentity: [String: String]] = [:]
     private let makeDurableSocket: @Sendable (URLRequest, URLSession) -> any DotsEventSocket
@@ -75,7 +63,6 @@ actor DotsService: PersonalAgentClient {
         uploads.timeoutIntervalForRequest = 60
         uploads.timeoutIntervalForResource = 600
         uploadSession = URLSession(configuration: uploads, delegate: redirectPolicy, delegateQueue: nil)
-        // The stream idles up to a minute between events, as the provider's client allows it.
         let stream = config.copy() as! URLSessionConfiguration
         stream.timeoutIntervalForRequest = 60
         stream.timeoutIntervalForResource = 7 * 24 * 60 * 60
@@ -95,8 +82,6 @@ actor DotsService: PersonalAgentClient {
 
     func agents() async throws -> [PersonalAgent] {
         let auth = try await credentials()
-        // The primary selection does not depend on the list, so it is read beside the list's pages, which
-        // follow each other. A failure of either fails the read, the list's first, as when they ran in turn.
         async let primaryRead = read("/tbo/primary")
         var items: [JSONValue] = [], cursor: String?, seen = Set<String>()
         repeat {
@@ -125,7 +110,6 @@ actor DotsService: PersonalAgentClient {
         let path = "/messaging/rooms/" + component(agent.id.roomID)
         var query = [URLQueryItem(name: "limit", value: "20")]
         if let before { query.append(.init(name: "before", value: before)) }
-        // The room and its page are read side by side and checked together, the room's failure first.
         async let roomRead = read(path)
         async let pageRead = read(path + "/messages", query: query)
         let room = try await roomRead
@@ -137,8 +121,6 @@ actor DotsService: PersonalAgentClient {
         return projected
     }
 
-    /// One page of a reply thread, read as the provider's room reads it: the room's binding is
-    /// checked, and only `before` pages back. An unchanged cursor ends the thread, as a missing one does.
     func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
         guard !rootID.isEmpty else { throw PersonalAgentFailure.invalidResponse }
         try await verify(agent)
@@ -157,14 +139,10 @@ actor DotsService: PersonalAgentClient {
     }
 
     func send(_ submission: PersonalAgentSubmission, to agent: PersonalAgent) async throws -> PersonalAgentMessage {
-        // An ordinary reply and an option answer are told apart before anything is read; a request
-        // that is neither, or half of one, is not sent.
         guard !submission.isEmpty, let reply = submission.reply else { throw PersonalAgentFailure.sendRejected }
         try await verify(agent)
         let path = "/messaging/rooms/" + component(agent.id.roomID)
         let room = try await read(path)
-        // Check the room binding, and for files or an ordinary reply that the room takes them, before
-        // the only message-writing request. The provider gates both on the same lifecycle.
         if case .ordinary = reply {
             try DotsProjection.attachmentRoom(room, agent: agent, refusal: .repliesNotAllowed)
         } else if submission.attachments.isEmpty {
@@ -182,10 +160,8 @@ actor DotsService: PersonalAgentClient {
         ]
         switch reply {
         case .message: break
-        // An ordinary reply names the message it answers, and nothing else.
         case let .ordinary(parent):
             body["reply_to"] = .object(["message_id": .string(parent)])
-        // An option question's answer replies to it, naming the option chosen; nothing else is passed through.
         case let .option(question, selection):
             body["reply_to"] = .object(["message_id": .string(question)])
             body["message_metadata"] = .object(["option_picker": .object(["selection": .integer(Int64(selection))])])
@@ -198,14 +174,10 @@ actor DotsService: PersonalAgentClient {
         return message
     }
 
-    /// The provider composer's ordinary upload: one multipart `file` field, answered with the file's
-    /// ID. No upload URL, storage write or reservation; a failure leaves nothing to clean up here,
-    /// and nothing is deleted on the provider when the person removes the file.
     func upload(_ file: PersonalAgentPreparedFile, to agent: PersonalAgent) async throws -> PersonalAgentUploadedFile {
         guard PersonalAgentFileRules.accepts(size: file.data.count) else { throw PersonalAgentFailure.attachmentLimit }
         try await verify(agent)
         let path = "/messaging/rooms/" + component(agent.id.roomID)
-        // The same room binding and attachment gate the send checks, before the file goes anywhere.
         try DotsProjection.attachmentRoom(try await read(path), agent: agent)
         let boundary = "YardletFormBoundary" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let value: JSONValue
@@ -223,8 +195,6 @@ actor DotsService: PersonalAgentClient {
         return .init(fileID: id, name: file.name, mimeType: file.mimeType, sizeBytes: file.data.count)
     }
 
-    /// The form a browser sends for one file: its name with quotes and line breaks percent-escaped,
-    /// UTF-8 otherwise.
     static func multipart(_ file: PersonalAgentPreparedFile, boundary: String) -> Data {
         let name = file.name.replacingOccurrences(of: "\"", with: "%22")
             .replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
@@ -240,14 +210,11 @@ actor DotsService: PersonalAgentClient {
         try await roomFile(attachment, for: agent, imageOnly: false)
     }
 
-    /// A picture for its thumbnail: the same room file read, refused unless storage answers with a picture.
     func image(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> Data {
         guard attachment.isImage else { throw PersonalAgentFailure.attachmentUnavailable }
         return try await roomFile(attachment, for: agent, imageOnly: true).data
     }
 
-    /// A file of the dot's room: its metadata from the room, then its bytes from where that names,
-    /// bounded, with the account credential only on the provider's own API path.
     private func roomFile(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent,
                           imageOnly: Bool) async throws -> PersonalAgentDownload {
         try await verify(agent)
@@ -335,10 +302,6 @@ actor DotsService: PersonalAgentClient {
         return try DotsRequestInspection(value)
     }
 
-    /// One POST of an answer, never repeated. Credentials may be renewed and the account is checked
-    /// before it leaves; any failure up to then is `notDispatched`. From the moment the request is
-    /// handed to the network, every outcome but an `applied` status is uncertain: an expired login,
-    /// a rejection, a server error, a lost connection, a cancellation or a changed account.
     func respond(_ result: DotsInputResult, fingerprint: String, in messageID: String,
                  for agent: PersonalAgent) async throws -> DotsResponseOutcome {
         var request: URLRequest
@@ -391,10 +354,6 @@ actor DotsService: PersonalAgentClient {
         "/messaging/rooms/" + component(agent.id.roomID) + "/messages/" + component(messageID) + "/elicitation"
     }
 
-    // MARK: Activity history
-
-    /// Where the provider's own app reads a task's execution history: a host of its own, not the
-    /// ChatGPT API. Only these reads, and only this exact host, carry the credential there.
     private static let historyOrigin = "https://codex-cloud-backend.chatgpt.com"
 
     func activityThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
@@ -402,15 +361,11 @@ actor DotsService: PersonalAgentClient {
         return try await threadMetadata(threadID, for: agent)
     }
 
-    /// A task this reader saw in the dot's own Activity, read under the same login.
     private func verifyListed(_ threadID: String, for agent: PersonalAgent) async throws {
         try await verify(agent)
         guard listedTasks[agent.id]?.contains(threadID) == true else { throw PersonalAgentFailure.accessDenied }
     }
 
-    /// The product a read names for its thread, as the provider's own app names it: the dot's current
-    /// root is its own; another thread is unknown until its metadata says it is the dot's (`aeon`) or
-    /// not (`codex`). It is a label, never a permission: a refused read is not retried under another.
     private func productSKU(_ threadID: String, for agent: PersonalAgent) -> String {
         if profileRoots[agent.id] == threadID { return "aeon" }
         return threadProducts[agent.id]?[threadID] ?? "unknown"
@@ -427,7 +382,6 @@ actor DotsService: PersonalAgentClient {
         return try await threadItems(threadID, turnID: turnID, cursor: cursor, for: agent)
     }
 
-    /// A thread's metadata from the execution-history host, which must name the thread asked for.
     private func threadMetadata(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
         let value = try await requestJSON("/v1/threads/" + component(threadID), origin: Self.historyOrigin,
                                           product: productSKU(threadID, for: agent))
@@ -448,8 +402,6 @@ actor DotsService: PersonalAgentClient {
         return page
     }
 
-    /// A page of one turn's items. A page too large to carry is asked for again from the same cursor
-    /// with half as many items, down to one, as the provider's own app does.
     private func threadItems(_ threadID: String, turnID: String, cursor: String?,
                              for agent: PersonalAgent) async throws -> CodexItemPage {
         var limit = PersonalAgentActivityHistory.itemPageSize
@@ -469,17 +421,10 @@ actor DotsService: PersonalAgentClient {
         }
     }
 
-    // MARK: Outputs
-
-    /// The dot's execution threads its Outputs are read from: its current root, whose profile must
-    /// name this dot and this root, and the threads the profile binds. This list is apart from the
-    /// Activity's, which it never widens; a spawned thread joins it only through `outputChild`.
     func outputThreads(for agent: PersonalAgent) async throws -> [String] {
         try await boundThreads(for: agent).map(\.id)
     }
 
-    /// The listing behind `outputThreads`, with each binding's parent and time; the threads it names
-    /// are the ones the `output` reads admit.
     func boundThreads(for agent: PersonalAgent) async throws -> [PersonalAgentThreadBinding] {
         try await verify(agent)
         guard let root = agent.rootThreadID, !root.isEmpty, profileRoots[agent.id] == root else { return [] }
@@ -500,7 +445,6 @@ actor DotsService: PersonalAgentClient {
                     id: id, parentID: item["parent_thread_id"]?.stringValue.flatMap { $0.isEmpty || $0 == id ? nil : $0 },
                     attachedAt: DotsProjection.time(item["attached_at"]))
                 if let index = bindings.firstIndex(where: { $0.id == id }) {
-                    // The root keeps its place first; what the listing says of it is kept.
                     if index == 0, id == root { bindings[0] = .init(id: root, parentID: nil, attachedAt: binding.attachedAt) }
                 } else {
                     bindings.append(binding)
@@ -528,7 +472,6 @@ actor DotsService: PersonalAgentClient {
     func outputChild(_ threadID: String, of parentID: String, for agent: PersonalAgent) async throws -> CodexThreadState? {
         try await verifyOutput(parentID, for: agent)
         let thread = try await threadMetadata(threadID, for: agent)
-        // A thread whose metadata names another parent, or none, is not this one's child.
         guard PersonalAgentOutputEnvironment.parent(of: thread.raw) == parentID else { return nil }
         outputScopes[agent.id, default: []].insert(threadID)
         outputParents[agent.id, default: [:]][threadID] = parentID
@@ -546,10 +489,6 @@ actor DotsService: PersonalAgentClient {
         return try await threadItems(threadID, turnID: turnID, cursor: cursor, for: agent)
     }
 
-    /// A file a task of the dot presented on its computer. The thread's computer is read again from
-    /// its metadata, or its verified parent's when it names none, and must be the one the file was
-    /// found on; the file is then read over the execution host's socket, never from this Mac. A failure
-    /// there is a `DotsRemoteFileError`, naming its step.
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         try await verifyOutput(file.threadID, for: agent)
         guard file.path.hasPrefix("/"), PersonalAgentOutputScan.normalized(file.path) == file.path else {
@@ -581,13 +520,10 @@ actor DotsService: PersonalAgentClient {
             defer { group.cancelAll(); socket.cancel(with: .normalClosure, reason: nil) }
             return try await group.next()!
         }
-        // Bytes that outlive the login they were read under are not shown.
         try await verify(agent)
         return .init(data: data, name: file.name)
     }
 
-    /// One bounded read of a file or picture. Only the provider API path gets the account credential;
-    /// signed storage gets none, and a redirect is refused by the session's delegate.
     private func fetch(_ location: DotsAttachmentLocation, limit: Int, imageOnly: Bool = false) async throws -> Data {
         var request = URLRequest(url: location.url)
         request.setValue("Yardlet/PersonalAgents", forHTTPHeaderField: "User-Agent")
@@ -626,7 +562,6 @@ actor DotsService: PersonalAgentClient {
             switch event {
             case .connected:
                 pair.continuation.yield(.connected)
-                // Cover messages that arrived between the initial read and subscription.
                 pair.continuation.yield(.changed)
             case .changed: pair.continuation.yield(.changed)
             case .reconnecting: pair.continuation.yield(.reconnecting)
@@ -638,7 +573,6 @@ actor DotsService: PersonalAgentClient {
     }
 
     func roomUpdates(for agents: [PersonalAgent]) async -> AsyncStream<PersonalAgentRoomUpdate> {
-        // Every room is the same account's; a list that mixes logins watches nothing.
         guard let first = agents.first?.id,
               agents.allSatisfy({ $0.id.accountID == first.accountID && $0.id.userID == first.userID }) else {
             return AsyncStream { $0.finish() }
@@ -651,8 +585,6 @@ actor DotsService: PersonalAgentClient {
         return pair.stream
     }
 
-    /// Takes the reader's one watch for `rooms` of `identity`'s account, ended by `stopWatching(ifCurrent:)`
-    /// with the returned ID.
     private func startWatch(_ identity: PersonalAgentIdentity, rooms: Set<String>, finish: @escaping @Sendable () -> Void,
                             emit: @escaping @Sendable (PersonalAgentRoomUpdate) -> Void) -> UUID {
         stopWatching()
@@ -782,7 +714,6 @@ actor DotsService: PersonalAgentClient {
             if http.statusCode == 401 { throw PersonalAgentFailure.signInRequired }
             if http.statusCode == 403 { throw writing ? PersonalAgentFailure.verificationRequired : .accessDenied }
             if http.statusCode == 404, origin == Self.historyOrigin { throw PersonalAgentFailure.missing }
-            // The provider's own words for a page too large to decode; only these, in its structured error.
             if origin == Self.historyOrigin, !(200...299).contains(http.statusCode),
                let error = try? JSONDecoder().decode(JSONValue.self, from: data),
                error["error"]?["message"]?.stringValue?.contains("decoded message length too large") == true {
@@ -802,7 +733,6 @@ actor DotsService: PersonalAgentClient {
                   let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
                 throw writing ? PersonalAgentFailure.deliveryUnknown : .invalidResponse
             }
-            // A read that outlives an account switch must never populate the old view.
             _ = try await credentials()
             return value
         }
@@ -852,7 +782,6 @@ actor DotsService: PersonalAgentClient {
                     guard let value = try? JSONDecoder().decode(JSONValue.self, from: data),
                           case let .array(frames) = value else { continue }
                     for frame in frames {
-                        // A reply names its command by id; the room-live topic's are its own.
                         if let command = frame["id"], let reply = frame["reply"] {
                             if command == .integer(2) {
                                 if reply["type"]?.stringValue == "subscribe" {
@@ -864,7 +793,6 @@ actor DotsService: PersonalAgentClient {
                             }
                         }
                         if frame["topic_id"]?.stringValue == topic {
-                            // The topic is the user's; only the rooms asked for are reported.
                             if let room = frame["payload"]?["payload"]?["room_id"]?.stringValue, rooms.contains(room) {
                                 emit(.changed(roomID: room))
                             }

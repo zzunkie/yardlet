@@ -4,33 +4,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The conversation never draws blank — neither the empty canvas nor the window's gray behind it —
-/// while the person switches tasks, sends and reads a response as it streams, or opens a long
-/// conversation and reads back through it. The whole window (`MainWindow` over an `AppModel`) is
-/// mounted, at the size the person's window has (900 × 600), in a window that is never shown, and
-/// every frame Core Animation commits is read (`BlankFrameProbe`). The tasks are long working
-/// conversations (`LongConversationFixture`); fake adapters stand in for the providers, and nothing the
-/// person owns is read or written.
-///
-/// Each measurement prints `[blank-frames] <name>: <frames>, <blank> blank in <runs> run(s), longest
-/// <ms>`; `NHC_BLANK_FRAMES_DUMP=1` also prints every frame, the scroll geometry and an image of the
-/// first blank frame of each run under `.build/blank-frames`.
-///
-/// A switch between loaded tasks and the first open of a task whose history is not read yet run with
-/// the quick tests (`ConversationSwitchFrameTests`), on this fixture.
 @MainActor
 final class ConversationBlankFrameTests: XCTestCase {
     static let size = NSSize(width: 900, height: 600)
 
-    // MARK: - Switching tasks
-
-    /// What opening a long conversation again costs: from choosing it to the first frame that draws
-    /// it, the window's layout passes until it settles, and the main thread's time for both, beside a
-    /// short and a middling one. Run with `NHC_PERF_BENCH=1`; it prints the numbers and checks nothing
-    /// else. `NHC_PERF_BENCH_ACCESSIBILITY=1` switches with the accessibility tree built, as when an
-    /// assistive app or a window manager is attached, `NHC_PERF_BENCH_SIDEBAR_TASKS` lists that many
-    /// more tasks in the sidebar (default none), and `NHC_PERF_BENCH_ROUNDS` sets the rounds measured
-    /// (default 3).
     func testBenchmarkSwitchingToALongConversation() throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["NHC_PERF_BENCH"] == "1" else {
@@ -69,11 +46,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         }
     }
 
-    /// What a published fragment costs the whole window while a task answers under 1, 9 and 300
-    /// finished turns (the turn window draws 10). The same answer streams twice into the task, once
-    /// while the window shows it and once while it shows another task; the difference in the main
-    /// thread's time, per publication of the shown task, is what drawing it costs. Run with
-    /// `NHC_PERF_BENCH=1`; it prints the numbers and checks nothing else.
     func testBenchmarkStreamingInTheWholeWindow() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the window streaming benchmark")
@@ -118,15 +90,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         for line in lines { print("[window-streaming] \(line)") }
     }
 
-    /// What a turn of tool calls costs the whole window at the end of a 300-turn conversation, from the
-    /// message that starts it to its end, when each call's input and output run to 10,000 to 60,000
-    /// characters (a scheduled task's whole prompt, a task read back), beside the same turn with short
-    /// calls: thinking, text, and six calls, each started, finished and followed by the provider's
-    /// report that a plan limit is close and by more text, as Claude Code streams them. The main thread's
-    /// time for the turn and by kind of event, the turns drawn again, laid out anew and made; the
-    /// longest pass of the main run loop, the passes over 50 ms, and those the app's hang log would
-    /// write, over 250 ms and over a second. Run with `NHC_PERF_BENCH=1`; it prints the numbers and
-    /// checks nothing else.
     func testBenchmarkLargeToolCallsStreamingInTheWholeWindow() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the window streaming benchmark")
@@ -139,7 +102,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         let passBegins = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, -1_000_000) { _, _ in
             passStart = CFAbsoluteTimeGetCurrent()
         }
-        // After the probe's display cycle (1,900,000), so a pass counts its layout and drawing.
         let passEnds = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 3_000_000) { _, _ in
             if let start = passStart { passes.append(CFAbsoluteTimeGetCurrent() - start) }
             passStart = nil
@@ -157,7 +119,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             let lengths = [10_000, 25_000, 40_000, 60_000]
             let prompt = large ? String(repeating: words + "\\n", count: lengths[index % lengths.count] / (words.count + 2))
                 : "Check the replies."
-            // A call's ID is its own: one an earlier turn's call had would run that call again.
             return HarnessActivity(id: "toolu_\(large ? "large" : "short")_\(round)_\(index)", kind: tool, title: tool,
                                    input: "{\n  \"prompt\" : \"\(prompt)\"\n}")
         }
@@ -203,7 +164,6 @@ final class ConversationBlankFrameTests: XCTestCase {
                 let cpu = steps.filter { kinds.contains($0.kind) }.map(\.cpu).sorted()
                 return cpu[cpu.count / 2] * 1000
             }
-            // Publications gather events, so the whole turn's time says more than its median event's.
             let total = steps.reduce(0) { $0 + $1.cpu } * 1000, longest = (steps.map(\.cpu).max() ?? 0) * 1000
             let hangs = passes.count { $0 >= 0.25 }, longHangs = passes.count { $0 >= 1 }
             let name = large ? "large calls" : "short calls"
@@ -233,7 +193,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         for line in lines { print("[window-large-calls] \(line)") }
     }
 
-    /// The task opened was being read at an earlier turn: it opens there.
     func testSwitchingToATaskReadAtAnEarlierTurnNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .claude("Long", turns: 80), .codex("Codex", turns: 60)])
         defer { window.close() }
@@ -248,7 +207,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The task opened is streaming a long answer, and keeps streaming after it opens.
     func testSwitchingToARunningTaskNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Running", turns: 40), .claude("Other", turns: 20)])
         defer { window.close() }
@@ -271,8 +229,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The pointer rested on the task's row before it was clicked: its saved conversation was read
-    /// then, and the task opens on it, with no frame of anything else.
     func testOpeningATaskAfterRestingThePointerOnItDrawsItsConversationAtOnce() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .savedClaude("Saved", turns: 80)])
         defer { window.close() }
@@ -289,8 +245,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The same task, when the reading cache still holds what Yardlet streamed earlier under other
-    /// IDs: the cache shows at once and the provider's read replaces it in place.
     func testOpeningASavedTaskOverItsReadingCacheNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .savedClaude("Saved", turns: 80, snapshot: 80)])
         defer { window.close() }
@@ -299,8 +253,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// A Codex task opened for the first time this launch shows what the reading cache kept of its
-    /// thread, and the thread read through the App Server (its newest turns) takes its place.
     func testOpeningASavedCodexTaskOverItsReadingCacheNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .savedCodex("Saved", turns: 60, cached: true)])
         defer { window.close() }
@@ -313,8 +265,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The same with nothing in the reading cache: the conversation says it is loading until the
-    /// thread's newest turns arrive, then draws them, and earlier pages arrive above the reader.
     func testOpeningASavedCodexTaskWithNoReadingCacheShowsItLoading() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .savedCodex("Saved", turns: 60, cached: false)])
         defer { window.close() }
@@ -334,13 +284,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         try readBack(window, loads: 3)
     }
 
-    /// What reading saved conversations costs the window once the reads arrive, with no answer being
-    /// written: 828 tasks in 10 projects, the shown one a finished Codex conversation, and 8 saved
-    /// Codex tasks nothing has read yet this launch at the top of their projects. The sidebar scrolls
-    /// 240 steps, each laying out and drawing the window and turning the run loop for 16 ms; in the
-    /// second run the pointer rests on one of the 8 every 30 steps, which reads its newest turns
-    /// (`prefetchSavedConversation`), and in the third on the same 8 again. Run with
-    /// `NHC_PERF_BENCH=1`; it prints the numbers and checks nothing else.
     func testBenchmarkHoverReadsArrivingWhileTheSidebarScrolls() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the hover read benchmark")
@@ -390,13 +333,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         for line in lines { print("[hover-reads] \(line)") }
     }
 
-    /// What an earlier page costs the window as it arrives: a saved Codex task of 60 turns opened on
-    /// its newest 5 and read up near their top, 120 steps, each laying out and drawing the window and
-    /// turning the run loop for 16 ms. The reader moves the view a little each of the first 30 steps;
-    /// at step 30 their mouse wheel reaches the top, which brings in the 10 turns before them. Then
-    /// they read where they are, holding the view still, or keep turning the wheel up a notch a step,
-    /// which brings in more at each top. Each round opens the task anew. Run with `NHC_PERF_BENCH=1`;
-    /// it prints the numbers and checks nothing else.
     func testBenchmarkAnEarlierPageArriving() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the earlier page benchmark")
@@ -420,7 +356,6 @@ final class ConversationBlankFrameTests: XCTestCase {
                     scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
                     scroll.reflectScrolledClipView(scroll.contentView)
                 }
-                // One notch of a classic mouse wheel toward the top, which SwiftUI reports as the reader's.
                 func wheelUp() {
                     guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3,
                                               wheel2: 0, wheel3: 0), let wheel = NSEvent(cgEvent: event) else { return }
@@ -469,11 +404,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
-    // MARK: - Sending and responding
-
-    /// A message sent in a Codex task that was only read: the task connects, the App Server's resumed
-    /// thread (its newest turns and the new one) takes the place of the turns read before, and the
-    /// answer streams in and finishes.
     func testSendingInACodexTaskThatWasOnlyReadNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .codex("Codex", turns: 60)])
         defer { window.close() }
@@ -504,8 +434,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// Sent at the end, then a turn that works through ten calls and streams a long answer, in the
-    /// person's narrow window: the conversation follows it to the end and keeps drawing.
     func testStreamingALongAnswerNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -518,10 +446,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// A trackpad swipe toward the end while the answer streams, its momentum included: what arrives
-    /// under the reader's gesture is not the reader leaving the end, so following goes on and the
-    /// conversation ends at the end. (Following stopped a fragment short of the end, under the
-    /// gesture, and fell further behind with every word after it.)
     func testSwipingTowardTheEndWhileItStreamsKeepsFollowing() throws {
         let window = try makeWindow([.claude("Long", turns: 12)])
         defer { window.close() }
@@ -537,7 +461,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The turn finishes and its work folds: the conversation gets much shorter under the reader.
     func testFinishingAndFoldingNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -550,9 +473,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The reader is partway up the running turn, which pauses following — they went back to it from
-    /// another task while it ran — as the answer streams on below them and the turn finishes and
-    /// folds under them.
     func testStreamingAndFoldingWhileReadingTheRunningTurnNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40), .claude("Other", turns: 5)])
         defer { window.close() }
@@ -574,8 +494,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The same, with the reader's own scroll up a little from the end while the answer streams.
-    /// Scroll gestures do not move while the screen is locked; the test is skipped then.
     func testStreamingAndFoldingAfterScrollingUpNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -590,8 +508,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// A request to approve arrives while the answer streams, then is answered; then messages are
-    /// queued behind the running turn, which raises the composer.
     func testApprovalsAndQueuedMessagesNeverDrawABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -613,7 +529,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The composer grows line by line while the answer streams, and shrinks back when sent.
     func testTheComposerGrowingNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -631,9 +546,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    /// The session rail goes away and comes back beside a long running turn, which reflows every line.
-    /// The answer's text in view also lays out its lines there at each width: at the person's narrow
-    /// width the "Show more" and working lines alone draw enough to pass for a conversation.
     func testTogglingTheRailNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Long", turns: 40)])
         defer { window.close() }
@@ -641,7 +553,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.send(0, "Run the parser tests.")
         window.streamWork(0, calls: 10)
         window.streamText(0, paragraphs: 12)
-        // The rail is pressed once the whole answer is in the conversation, not while it still arrives.
         window.waitForAnswer(0, containing: "Paragraph 11: ")
         XCTAssertEqual(window.proseInViewWithoutLines, [], "Streamed")
         window.measure("hide the rail", seconds: 0.6) { XCTAssertTrue(window.pressRailToggle()) }
@@ -651,11 +562,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report()
     }
 
-    // MARK: - Long conversations
-
-    /// A long Claude Code conversation, more than its first read takes, opened for the first time;
-    /// then read back from its first drawn turn, earlier turns arriving above the reader (the
-    /// window's next turns, then more of Claude Code's file); then "Latest response".
     func testReadingALongSavedConversationBackNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .savedClaude("Saved", turns: 220, snapshot: 3)])
         defer { window.close() }
@@ -664,7 +570,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         try readBack(window, loads: 8)
     }
 
-    /// A Codex thread longer than the turns drawn at first, read back the same way.
     func testReadingALongCodexThreadBackNeverDrawsABlankConversation() throws {
         let window = try makeWindow([.claude("Short", turns: 3), .codex("Codex", turns: 120)])
         defer { window.close() }
@@ -673,19 +578,14 @@ final class ConversationBlankFrameTests: XCTestCase {
         try readBack(window, loads: 8)
     }
 
-    /// Goes to the first turn drawn, as the turn rail does, then brings earlier turns in above it
-    /// `loads` times, as scrolling up to the top or the rail's "Load more history" does, and returns
-    /// with "Latest response".
     private func readBack(_ window: Window, loads: Int, file: StaticString = #filePath, line: UInt = #line) throws {
         window.measure("go to the first turn drawn", seconds: 0.6) {
-            // The rail's first mark, "Turn 1 of <drawn turns>".
             let isFirstTurn = { (label: String) in
                 (1...400).contains { label == L10n.format("Turn %lld of %lld", Int64(1), Int64($0)) }
             }
             XCTAssertTrue(window.press(isFirstTurn), file: file, line: line)
         }
         XCTAssertGreaterThan(window.distanceFromEnd, 48, "The reader is at the first turn drawn", file: file, line: line)
-        // Until every turn is drawn, when the rail no longer offers more.
         var loaded = 0
         for load in 1...loads {
             var pressed = false
@@ -703,25 +603,16 @@ final class ConversationBlankFrameTests: XCTestCase {
         window.report(file: file, line: line)
     }
 
-    // MARK: - Fixture
-
     struct TaskSpec {
         enum Content {
             case claude(Int), codex(Int), empty
-            /// A Claude Code task not connected this launch, whose conversation is read from Claude
-            /// Code's saved file when it opens; `snapshot` is what Yardlet's reading cache still
-            /// holds for it (nothing for an imported task, or the entries it streamed earlier).
             case savedClaude(Int, snapshot: Int?)
-            /// A Codex task not connected this launch, whose thread is read through a fake App Server
-            /// when it opens (the newest 5 turns, then 10 at a time); `cached` says whether Yardlet's
-            /// reading cache still holds the thread as it was flattened when the task last closed.
             case savedCodex(Int, cached: Bool)
         }
         let title: String
         let content: Content
         var status: SessionStatus = .completed
         var unread = false
-        /// The folder the task works in, which tasks of one project share; by default one of its own.
         var folder: String?
 
         static func claude(_ title: String, turns: Int) -> Self { .init(title: title, content: .claude(turns)) }
@@ -742,7 +633,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         let probe: BlankFrameProbe
         private(set) var measurements: [(name: String, result: BlankFrameProbe.Summary, loads: Bool)] = []
 
-        /// What the app's own blank-viewport log wrote (`ConversationBlankViewportLog`).
         private(set) var logLines: [String] = []
         private let wasLogging = ConversationBlankViewportLog.isEnabled
         private let logWrite = ConversationBlankViewportLog.write
@@ -771,7 +661,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         let adapters: [HarnessKind: FakeHarnessAdapter]
         private var sequence: UInt64 = 1
 
-        /// Sends as the composer does.
         func send(_ index: Int, _ text: String) {
             let task = tasks[index]
             Task { await model.send(HarnessUserInput(text: text), to: task) }
@@ -787,8 +676,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             probe.run(String("\(payload)".prefix(40)), for: wait)
         }
 
-        /// The Codex thread's state, as an attached App Server publishes it; before the task attaches,
-        /// the state its App Server answers with once it does.
         func emitCodex(_ index: Int, _ state: CodexTaskState, wait: TimeInterval = 0.04) {
             let task = tasks[index]
             guard let adapter = adapters[.codex] else { return }
@@ -796,7 +683,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             probe.run("codex state", for: wait)
         }
 
-        /// A running turn's thinking, text and `calls` tool calls, as a provider streams them.
         func streamWork(_ index: Int, calls: Int) {
             emit(index, .reasoningDelta("Reading the parser before changing it. "))
             emit(index, .assistantDelta("I'll read the parser and run its tests."))
@@ -812,7 +698,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             for word in 0..<20 { emit(index, .assistantDelta("word\(word) "), wait: 0.02) }
         }
 
-        /// More of the running turn's text, `paragraphs` long.
         func streamText(_ index: Int, paragraphs: Int) {
             for paragraph in 0..<paragraphs {
                 let words = String(repeating: "Words that wrap across the line. ", count: 12)
@@ -820,7 +705,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             }
         }
 
-        /// Turns the run loop until the task's latest answer holds `text`, then lets the window lay it out.
         func waitForAnswer(_ index: Int, containing text: String, file: StaticString = #filePath, line: UInt = #line) {
             let deadline = Date().addingTimeInterval(5)
             while !(model.transcriptBySessionID[tasks[index].id]?.last { entry in
@@ -833,19 +717,15 @@ final class ConversationBlankFrameTests: XCTestCase {
             host.settle(passes: 10, interval: 0.03)
         }
 
-        /// How far the conversation is from its end.
         var distanceFromEnd: CGFloat {
             conversation.map(BlankFrameProbe.distance) ?? -1
         }
 
-        /// What the conversation draws now (`BlankFrameProbe.ink`).
         var conversationInk: Double {
             host.hosting.layoutSubtreeIfNeeded()
             return conversation.map(BlankFrameProbe.ink) ?? 0
         }
 
-        /// The message texts in view (`TranscriptProseTextView`) whose viewport lays out no lines, by
-        /// their length: a text the conversation shows that draws nothing.
         var proseInViewWithoutLines: [Int] {
             host.hosting.layoutSubtreeIfNeeded()
             guard let clip = conversation?.contentView else { return [] }
@@ -856,7 +736,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             }
             visit(clip)
             return texts.compactMap { text in
-                // The text view's own visible rect is not clipped to it; what of it the conversation shows.
                 let shown = clip.convert(text.bounds, from: text).intersection(clip.bounds)
                 guard shown.height > 1, let length = text.textStorage?.length, length > 0 else { return nil }
                 return text.textLayoutManager?.textViewportLayoutController.viewportRange == nil ? length : nil
@@ -867,9 +746,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             BlankFrameProbe.conversationScrollView(in: host.hosting, minX: SidebarWidth.minimum)
         }
 
-        /// The reader's own scrolling toward earlier content, `points` far, with a classic mouse wheel,
-        /// which SwiftUI reports as interacting. (A trackpad gesture's phased events wait for the
-        /// gesture's end while the screen is locked.)
         func userScroll(up points: CGFloat) {
             guard let scroll = conversation else { return }
             let start = scroll.contentView.bounds.minY
@@ -883,9 +759,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             probe.run("scrolled", for: 0.2)
         }
 
-        /// The reader's trackpad swipe toward the end, and its momentum, while the running turn's answer
-        /// streams on: phased events, which SwiftUI reports as the reader's scrolling until the
-        /// momentum ends.
         func swipeTowardTheEnd(_ index: Int) {
             guard let scroll = conversation else { return }
             func swipe(_ delta: Int32, phase: Int64 = 0, momentum: Int64 = 0) {
@@ -903,8 +776,6 @@ final class ConversationBlankFrameTests: XCTestCase {
                 emit(index, .assistantDelta(fragment.isMultiple(of: 4) ? "\n\nParagraph \(fragment): "
                     : "some more words that wrap along the line \(fragment) "), wait: 0)
             }
-            // Fingers on the trackpad, then toward the end (began, changed, ended), then the momentum
-            // (begin, continue, end).
             swipe(0, phase: 128)
             swipe(-4, phase: 1)
             for _ in 0..<6 { swipe(-8, phase: 2); words() }
@@ -917,19 +788,16 @@ final class ConversationBlankFrameTests: XCTestCase {
             swipe(0, momentum: 3)
         }
 
-        /// The running turn's answer and its end, which folds its work.
         func finishTurn(_ index: Int) {
             emit(index, .assistantMessageCompleted(LongConversationFixture.answer(3)))
             emit(index, .turnCompleted)
             emit(index, .sessionStatusChanged(.ready))
         }
 
-        /// The title bar's session rail button.
         func pressRailToggle() -> Bool {
             press { [L10n.string("Hide session rail"), L10n.string("Show session rail")].contains($0) }
         }
 
-        /// Presses the first accessibility element whose label `matches`, as a click does.
         @discardableResult
         func press(_ matches: (String) -> Bool) -> Bool {
             host.hosting.layoutSubtreeIfNeeded()
@@ -958,22 +826,16 @@ final class ConversationBlankFrameTests: XCTestCase {
             return visit(host.hosting)
         }
 
-        /// Opens a task as a sidebar click does.
         func select(_ index: Int) {
             model.splits.activate(.session(tasks[index].id))
         }
 
         struct SwitchCost: CustomStringConvertible {
-            /// From choosing the task to the end of the first layout pass that draws its conversation.
             let firstFrame: TimeInterval
-            /// The main thread's time until then.
             let firstFrameCPU: TimeInterval
-            /// Turns of the run loop that updated the window (over 1 ms of the main thread), in the 1.5 s
-            /// after choosing it.
             let passes: Int
             let cpu: TimeInterval
             let layers: Int
-            /// Turns drawn, and turn hosting views made rather than found kept with the task.
             var turnsDrawn = 0
             var hostingsMade = 0
 
@@ -988,8 +850,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             }
         }
 
-        /// Opens a task the way a sidebar click does, and times the turns of the run loop until the
-        /// conversation drawn is the new task's.
         func switchCost(to index: Int) -> SwitchCost {
             let hosting = host.hosting
             let old = conversation
@@ -1000,8 +860,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             let start = Date()
             let startCPU = Self.mainThreadCPU()
             var lastCPU = startCPU
-            // After Core Animation's commit (2,000,000) and the probe's display cycle: a turn of the run
-            // loop that kept the main thread busy for over a millisecond updated the window.
             let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true,
                                                               2_200_000) { [weak self] _, _ in
                 let now = Self.mainThreadCPU()
@@ -1050,14 +908,11 @@ final class ConversationBlankFrameTests: XCTestCase {
                 + Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000
         }
 
-        /// Opens a task and lets it settle.
         func show(_ index: Int) {
             select(index)
             host.settle(passes: 30, interval: 0.03)
         }
 
-        /// Reads frames while a task's history is on its way, until the conversation draws it, which
-        /// takes its own time, then for `seconds` more.
         func readUntilDrawn(then seconds: TimeInterval) {
             let deadline = Date().addingTimeInterval(testWaitLimitSeconds)
             while !probe.frames.contains(where: { $0.ink >= BlankFrameProbe.blankInk }), Date() < deadline {
@@ -1066,19 +921,11 @@ final class ConversationBlankFrameTests: XCTestCase {
             probe.run("drawn", for: seconds)
         }
 
-        /// Reads every frame while `change` runs and for `seconds` after, and on to the first frame when
-        /// none came by then, and on until `settled` holds.
-        /// - Parameter loads: the conversation is loading when the measurement starts: it may draw
-        ///   nothing (a loading spinner) until its history arrives, and never again after.
-        /// - Parameter settled: what the change brings in its own time, such as a read that replaces
-        ///   the cache; its frames are read too.
         func measure(_ name: String, seconds: TimeInterval = 1.5, loads: Bool = false,
                      settled: () -> Bool = { true }, _ change: () -> Void) {
             probe.record(name)
             change()
             if seconds > 0 { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
-            // A loaded Mac can spend the whole window without a display cycle (a CI runner drew no frame
-            // in 1.5 s of a switch); the window then reads on to the first frame the change drew.
             let deadline = Date().addingTimeInterval(testWaitLimitSeconds)
             while probe.frames.isEmpty || !settled(), Date() < deadline { probe.run(probe.action, for: 0.01) }
             probe.stop()
@@ -1114,7 +961,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         try Self.makeWindow(specs, for: self)
     }
 
-    /// The whole window over tasks made from `specs`, cleaned up when `testCase` ends.
     static func makeWindow(_ specs: [TaskSpec], for testCase: XCTestCase) throws -> Window {
         let suite = testDefaultsSuite("ConversationBlankFrames")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1124,8 +970,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-blank-frames-\(UUID().uuidString)")
         testCase.addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        // Saved Codex tasks read their threads through the product route (YHP over the App Server
-        // adapter) from a fake App Server, which a runtime of their own names.
         let savedCodexRuntime = root.appending(path: "codex")
         try Data("#!/bin/sh\nprintf 'codex-cli 0.163.0\\n'\n".utf8).write(to: savedCodexRuntime)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: savedCodexRuntime.path)
@@ -1172,7 +1016,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             sessions.append(session)
             switch spec.content {
             case let .savedClaude(_, snapshot):
-                // Streamed earlier: the same kind of turns under the IDs Yardlet gave them then.
                 if let snapshot {
                     transcripts[session.id] = LongConversationFixture.claude(turns: snapshot, seed: "streamed-\(index)",
                                                                              tag: "\(spec.title) ")
@@ -1185,7 +1028,6 @@ final class ConversationBlankFrameTests: XCTestCase {
                 codex[session.id] = state
                 transcripts[session.id] = LongConversationFixture.claude(turns: 1, seed: "snapshot-\(index)")
             case let .savedCodex(turns, cached):
-                // What the reading cache kept when the task last closed: the thread, flattened.
                 if cached {
                     transcripts[session.id] = CodexTranscriptSnapshotProjection.entries(from: LongConversationFixture.codex(
                         turns: turns, threadID: "thread-\(index)", tag: "\(spec.title) "))

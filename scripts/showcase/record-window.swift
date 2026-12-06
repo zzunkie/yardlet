@@ -1,24 +1,3 @@
-// Captures one app's window, for scripts/showcase/capture.sh. Built with `swiftc -O`.
-//
-//   record-window shot <pid> <output.png> [--size <w>x<h>]
-//       A still of the process's main window (its largest), with its sheets and popovers on it.
-//       With --size it waits for the window to be that many points wide and high.
-//   record-window record <pid> <output.mp4> [--size <w>x<h>] [--seconds <s>] [--wait-loop] [--fps <n>]
-//       The same, recorded to an H.264 MP4 with a constant frame rate (60 by default). With
-//       --wait-loop it starts on the showcase playback's next "Yardlet.showcase.loopStarted"
-//       distributed notification and, unless --seconds says otherwise, records that round's
-//       length, so the file loops without a seam.
-//
-// Both draw only the process's own windows, from the display, cut to the main window's frame at
-// the display's scale: no shadow, no wallpaper, nothing that covers it, no pointer. The filter is
-// the display less every other application, not the process's windows: a filter that names
-// windows or applications makes macOS mark them as shared (a purple badge in place of the window
-// buttons) for as long as a recording runs. Leaving others out misses what a process started after
-// the filter was made shows over the window, so a recording makes its filter again every second,
-// and the window's frame is watched for any window of a process the filter does not leave out: a
-// still waits until none is over it, and a recording that had one starts again on the next round.
-// The window has to be on the display, and the screen unlocked. Outside the window's rounded
-// corners both are black, the same in a still and a video.
 import AppKit
 import AVFoundation
 import CoreGraphics
@@ -36,13 +15,10 @@ struct Target {
     let configuration: SCStreamConfiguration
     let width: Int
     let height: Int
-    /// The main window's frame in global coordinates, and the processes the filter leaves out.
     let frame: CGRect
     let pid: pid_t
     let excludedProcesses: Set<pid_t>
 
-    /// A window over the frame that the filter draws though it is not the process's own: one of a
-    /// process that was not there to leave out when the filter was made.
     func intruder() -> String? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
@@ -61,8 +37,6 @@ struct Target {
     }
 }
 
-/// The process's windows on the display that holds its main window, cut to that window. Waits up
-/// to ten seconds for the window to come on screen, at `size` when one is given.
 func makeTarget(pid: pid_t, size: CGSize?, fps: Int32) async -> Target {
     var content: SCShareableContent?
     var main: SCWindow?
@@ -127,8 +101,6 @@ func shot(pid: pid_t, size: CGSize?, to output: URL) async {
     fail("another window stayed over the window")
 }
 
-/// Writes the newest frame at every tick of a fixed rate, so the file has a constant frame rate
-/// however rarely the window changes. Each take writes a new file.
 final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
     let width: Int
     let height: Int
@@ -158,10 +130,8 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
 
     var hasFrame: Bool { lock.withLock { latest != nil } }
 
-    /// Forgets the frame on hand, so the next one is the first the window draws from now on.
     func dropFrame() { lock.withLock { latest = nil } }
 
-    /// Starts a take into `output`, its time zero at `time`.
     func begin(_ output: URL, at time: CMTime) throws {
         try? FileManager.default.removeItem(at: output)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
@@ -195,7 +165,6 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
         }
     }
 
-    /// Appends the newest frame for every tick up to `now`.
     func tick(now: CMTime) {
         lock.lock()
         defer { lock.unlock() }
@@ -224,7 +193,6 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
         if writer.status != .completed { fail("writing failed: \(writer.error?.localizedDescription ?? "unknown")") }
     }
 
-    /// Throws the take away.
     func discard(_ output: URL) {
         let writer = lock.withLock { () -> AVAssetWriter? in
             defer { start = nil; self.writer = nil }
@@ -237,7 +205,6 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
 
 func hostNow() -> CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
 
-/// The playback's next round starting, and its length in seconds.
 func nextRound() async -> Double {
     await withCheckedContinuation { continuation in
         let center = DistributedNotificationCenter.default()
@@ -266,8 +233,6 @@ func record(pid: pid_t, size: CGSize?, to output: URL, seconds requested: Double
         if waitsForLoop {
             let round = await nextRound()
             seconds = requested ?? round
-            // A round starts on the app's next frame: the one on hand is the end of the last round.
-            // The take ends a little before the next round's first frame could arrive.
             recorder.dropFrame()
             seconds -= 0.15
         }
@@ -287,7 +252,6 @@ func record(pid: pid_t, size: CGSize?, to output: URL, seconds requested: Double
                 lastLook = hostNow()
                 intruder = intruder ?? target.intruder()
             }
-            // Processes started since leave the picture too.
             if CMTimeGetSeconds(CMTimeSubtract(hostNow(), lastFilter)) >= 1 {
                 lastFilter = hostNow()
                 let next = await makeTarget(pid: pid, size: size, fps: fps)
@@ -310,7 +274,6 @@ func record(pid: pid_t, size: CGSize?, to output: URL, seconds requested: Double
     fail("another window kept coming over the window")
 }
 
-// ScreenCaptureKit needs the window server connection an app has.
 _ = NSApplication.shared
 let arguments = Array(CommandLine.arguments.dropFirst())
 let usage = "usage: record-window shot <pid> <output.png> [--size <w>x<h>] | record <pid> <output.mp4> [--size <w>x<h>] [--seconds <s>] [--wait-loop] [--fps <n>]"

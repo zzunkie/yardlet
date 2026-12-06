@@ -2,13 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Keeps the four desktop windows on one set of screens (docs/ARCHITECTURE.md, "Desktop cross-surface parity" and
-/// "Checks that only tighten"): another computer's window draws the platform's own screens through an adapter, not a
-/// screen of its own, and the engine's projections reach the Mac's views and the Windows app alike. The existing
-/// exceptions are listed here and may only shrink.
 final class SurfaceParityLintTests: XCTestCase {
-    /// Another computer's screens of their own beside the local ones, which `DesktopSurfaceRegistry` names too. Remove
-    /// an entry when its screen gives way to the local one, and lower the ceiling with it; never add one.
     private static let allowedParallelRemoteScreens: Set<String> = [
         "Views/Remote/RemoteBrowserPanel.swift",
         "Views/Remote/RemoteCommandPalette.swift",
@@ -23,11 +17,8 @@ final class SurfaceParityLintTests: XCTestCase {
         "WinUI/RemoteTaskPane.swift"
     ]
 
-    /// Lower this when an entry leaves the list above; never raise it.
     private static let parallelRemoteScreenCeiling = 11
 
-    /// The remote files that draw a local screen from the host's facts, or that only a remote window has (connecting,
-    /// its banner and footer, Settings › Remote). A new remote file goes here only when it is one of these.
     private static let remoteAdapters: Set<String> = [
         "Views/Remote/RemoteAccountMacList.swift",
         "Views/Remote/RemoteComposerMentionChips.swift",
@@ -51,8 +42,6 @@ final class SurfaceParityLintTests: XCTestCase {
         "WinUI/RemoteSettingsPane.swift"
     ]
 
-    /// The engine's projections that decide what a desktop screen shows; the Mac's views read each of them, and so
-    /// does the Windows app unless it is listed in `windowsPendingProjections`.
     private static let desktopProjections = Set([
         "AccountListProjection",
         "BackgroundTasksProjection",
@@ -70,7 +59,6 @@ final class SurfaceParityLintTests: XCTestCase {
         "TranscriptRecoveryProjection"
     ]).union(windowsPendingProjections)
 
-    /// Projections the Windows app does not read yet. Remove an entry when it does; never add one.
     private static let windowsPendingProjections: Set<String> = [
         "DeskProjection",
         "NewTaskModelProjection",
@@ -147,16 +135,12 @@ final class SurfaceParityLintTests: XCTestCase {
         XCTAssertTrue(Self.references("NewTaskHomeListsProjection", in: code))
     }
 
-    // MARK: Sources
-
     private static var root: URL {
         URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources/NativeHarnessClient", directoryHint: .isDirectory).standardizedFileURL
     }
 
-    /// The Mac's remote screens (everything in `Views/Remote/`) and the Windows app's (`WinUI/Remote*.swift`), by path
-    /// under `Sources/NativeHarnessClient/`.
     private static func remoteScreenFiles() throws -> Set<String> {
         Set(try swiftFiles(in: ["Views/Remote/", "WinUI/"]).keys.filter {
             $0.hasPrefix("Views/Remote/") || $0.hasPrefix("WinUI/Remote")

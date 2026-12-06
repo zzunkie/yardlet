@@ -7,12 +7,7 @@ import Glibc
 import WinSDK
 #endif
 
-/// A file of the remote's that only its owner may read: paired devices, saved hosts, limits, uploads.
 enum RemotePrivateFile {
-    /// Replaces `fileURL` with `data` through a temporary file beside it, synced and then renamed over it, so a
-    /// reader sees the old contents or the new ones; the folder is made, private, when it is missing. On macOS and
-    /// Linux the temporary file is readable by its owner alone (0600) from the moment it is created: a file written
-    /// and then narrowed has the process's default permissions until it is narrowed.
     static func write(_ data: Data, to fileURL: URL) throws {
         let folder = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,

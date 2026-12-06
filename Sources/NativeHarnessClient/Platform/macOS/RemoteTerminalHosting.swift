@@ -6,7 +6,6 @@ final class RemoteTerminalHosting: TerminalHosting {
     var onOutput: ((ArraySlice<UInt8>) -> Void)?
     var onExit: ((Int32?) -> Void)?
     var onReady: (() -> Void)?
-    /// The shell's size the host took, before the output written at it.
     var onResize: ((TerminalGrid) -> Void)?
     var workspaceURL: URL? { stream.workspaceURL }
     var processID: Int32? { nil }

@@ -3,33 +3,11 @@ import AppKit
 import Foundation
 import YardletAgentTools
 
-/// DEBUG-only scene for Yardlet's public screenshots and videos (`--ui-fixture=showcase`): an
-/// ordinary working day, in English, with a made-up person, projects and accounts. Nothing in it is
-/// a test case; there are no failures, prompts or diagnostics on screen.
-///
-/// - Sidebar: three projects under `--ui-fixture-workspace=<root>` (`acme-web`, `payments-api`,
-///   `design-system`) with Codex, Claude Code and OpenCode tasks, some running, some unread.
-/// - The selected task is a Codex task whose latest turn adds a dark mode toggle: the request, the
-///   folded exploring, the file changes (+50 −4), the tests and the answer. Its rail shows that
-///   uncommitted work and pull request #128 with every check passed.
-/// - `--ui-fixture-split=right` puts the running Claude Code task beside it.
-/// - `--ui-fixture-settings-section=accounts|connectors` opens Settings on the same accounts and
-///   connectors.
-/// - `--ui-fixture-playback` plays, over and over, the dark mode task being started on the Codex
-///   account with room left, beside the running Claude Code task (`ShowcasePlayback`).
-///
-/// Conversations go through the providers' own decoders: the Codex task is App Server items and
-/// notifications through `CodexTaskReducer`, the Claude Code task stream-json lines through
-/// `ClaudeSessionProjection`. Git is not faked: scripts/showcase/make-projects.sh makes the
-/// projects as repositories whose uncommitted work is the same diff, and the rail reads them.
-/// Nothing reaches a provider, `gh` or a connector's server.
 enum ShowcaseFixture {
     static let argument = "--ui-fixture=showcase"
 
     static var isRequested: Bool { CommandLine.arguments.contains(argument) }
     static var isPlaybackRequested: Bool { isRequested && CommandLine.arguments.contains("--ui-fixture-playback") }
-
-    // MARK: Tasks
 
     static let darkModeTaskID = UUID(uuidString: "5C0A5E00-0000-0000-0000-000000000001")!
     static let flakyCheckoutTaskID = UUID(uuidString: "5C0A5E00-0000-0000-0000-000000000002")!
@@ -43,15 +21,12 @@ enum ShowcaseFixture {
     static let codexThreadID = "019a2f4e-7c1d-7d40-9b5e-3f1c0a8e2d61"
     static let latestTurnID = "turn-dark-mode"
 
-    /// Where the projects are: `--ui-fixture-workspace=<root>`, else a folder in the temporary
-    /// directory (which then holds no repositories, so the rail reads no Git).
     static func root(arguments: [String] = CommandLine.arguments) -> URL {
         arguments.first(where: { $0.hasPrefix("--ui-fixture-workspace=") })
             .map { URL(filePath: String($0.dropFirst("--ui-fixture-workspace=".count)), directoryHint: .isDirectory) }
             ?? FileManager.default.temporaryDirectory.appending(path: "yardlet-showcase", directoryHint: .isDirectory)
     }
 
-    /// The three projects' folders, as tasks store them (no trailing slash).
     static func projects(root: URL) -> (web: URL, api: URL, design: URL) {
         let root = root.standardizedFileURL
         return (root.appending(path: "acme-web").standardizedFileURL,
@@ -62,7 +37,6 @@ enum ShowcaseFixture {
     static func scenario(root: URL) -> VisualFixtureScenario {
         let now = Date()
         let (web, api, design) = projects(root: root)
-        // Yardlet's own place for the worktrees it makes, beside the projects' parent (the QA home).
         let worktree = root.deletingLastPathComponent()
             .appending(path: ".yardlet/worktrees/acme-web/fix-flaky-checkout").standardizedFileURL
         let cli = URL(filePath: "/usr/bin/true")
@@ -81,7 +55,6 @@ enum ShowcaseFixture {
                 connection: connection, branch: branch)
         }
 
-        // Made in a worktree of acme-web, so the sidebar lists it there with its worktree line.
         let flakyCheckout = SessionRecord(
             id: flakyCheckoutTaskID, harness: .claudeCode, workspaceURL: worktree, runtimeExecutableURL: cli,
             title: "Fix the flaky checkout test", titleOrigin: .automatic, status: .running,
@@ -90,8 +63,6 @@ enum ShowcaseFixture {
             originWorkspacePath: web.path(percentEncoded: false), worktreeName: "fix-flaky-checkout",
             branch: "fix/flaky-checkout")
 
-        // The first two are the split's panes (`--ui-fixture-split=right`). The dark mode task runs
-        // on the personal Codex account, the one with room left.
         let sessions = [
             task(darkModeTaskID, .codex, web, "Add a dark mode toggle to settings", .completed,
                  minutesAgo: 1, connection: Accounts.codexPersonal, branch: "feat/settings-sections"),
@@ -159,8 +130,6 @@ enum ShowcaseFixture {
         return scenario
     }
 
-    /// Settings for the scene, emptied at every launch, so it neither reads nor changes the
-    /// person's own.
     static func preferences() -> UserDefaults {
         let name = "NativeHarnessClient.ShowcaseFixture"
         let defaults = UserDefaults(suiteName: name) ?? .standard
@@ -168,16 +137,10 @@ enum ShowcaseFixture {
         return defaults
     }
 
-    /// What the model takes beyond the scenario: the connectors, the rail's order, the models, and
-    /// the tasks' pull requests as GitHub would answer.
     @MainActor
     static func prepare(_ model: AppModel, root: URL) {
         let web = projects(root: root).web
-        // In place before any window, so Settings and the composers read these, not the app's own.
         model.connectorCenter = connectorCenter()
-        // While a script captures the windows (`--ui-fixture-ignore-pointer`), the app drops every
-        // pointer event from before its first window, so wherever the person's pointer is, nothing
-        // shows a hover or takes a click.
         if CommandLine.arguments.contains("--ui-fixture-ignore-pointer") {
             HoverRevealedActionsCapture.hidesActions = true
             pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [
@@ -185,12 +148,10 @@ enum ShowcaseFixture {
                 .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp
             ]) { _ in nil }
         }
-        // The rail leads with the work to review and the plan, as a person may order it.
         model.sessionRailPreferences.update {
             $0 = SessionRailPreferences(order: [.changes, .progress]
                 + SessionRailCardKind.defaultOrder.filter { $0 != .changes && $0 != .progress })
         }
-        // The models each account's CLI would list, and the ones the tasks run on.
         let codexModels = [
             CodexModelOption(id: "gpt-5.6-codex", model: "gpt-5.6-codex", displayName: "GPT-5.6-Codex",
                              defaultReasoningEffort: "medium", supportedReasoningEfforts: ["low", "medium", "high"], isDefault: true),
@@ -211,7 +172,6 @@ enum ShowcaseFixture {
         state.mergeMethods = .all
         state.lastAsked = Date()
         model.pullRequestDetails.setState(state, for: darkModeTaskID)
-        // Answered already, so the card does not ask about auto-fix.
         model.pullRequestDetails.setAutoFix(false, taskID: darkModeTaskID)
         model.pullRequests.setPullRequest(
             TaskPullRequest(number: 57, url: URL(string: "https://github.com/acme/payments-api/pull/57")!,
@@ -247,13 +207,10 @@ enum ShowcaseFixture {
 
     @MainActor private static var pointerMonitor: Any?
 
-    /// Once the window is up: the playback when asked for, and a pointer that passes through.
     @MainActor
     static func install(in model: AppModel) {
         guard isRequested, model.usesVisualFixture else { return }
         if isPlaybackRequested { ShowcasePlayback.start(model: model) }
-        // While a script captures the windows, clicks pass through them to the person's own windows,
-        // and each goes behind those, out of their way (the capture draws it whatever covers it).
         if CommandLine.arguments.contains("--ui-fixture-ignore-pointer") {
             Task { @MainActor in
                 var placed = Set<ObjectIdentifier>()
@@ -262,8 +219,6 @@ enum ShowcaseFixture {
                         window.ignoresMouseEvents = true
                         guard window.isVisible, window.sheetParent == nil, window.parent == nil,
                               placed.insert(ObjectIdentifier(window)).inserted else { continue }
-                        // Only its place in the order: hiding and showing it again would hand its
-                        // keyboard focus to the first control, which then shows its actions.
                         window.orderBack(nil)
                     }
                     try? await Task.sleep(for: .milliseconds(500))
@@ -272,12 +227,6 @@ enum ShowcaseFixture {
         }
     }
 
-    // MARK: Accounts and connectors
-
-    /// The person's accounts. Codex and Claude Code each have their own home's login (work,
-    /// jordan@example.com), which Settings › Harness Accounts lists first, and a saved personal account;
-    /// OpenCode has the provider it is set up with. Each shows the usage its harness reports: the
-    /// work Codex login has 6% of its five-hour limit left, the personal one 88%.
     enum Accounts {
         static let codexPersonal = ProviderConnection(id: "showcase-codex-personal", name: "Personal", harness: .codex,
             providerID: "openai-codex", homePath: "/tmp/yardlet-showcase-accounts/codex-personal", credentialSelector: nil)
@@ -295,8 +244,6 @@ enum ShowcaseFixture {
             ]
         }
 
-        /// The fixtures' default logins (`VisualFixtureScenario.harnessCenterSnapshots`) with Codex's
-        /// and Claude Code's in the person's name.
         static func defaultSnapshots(replacing base: [HarnessAccountSnapshot]) -> [HarnessAccountSnapshot] {
             let now = Date()
             let own = [
@@ -336,8 +283,6 @@ enum ShowcaseFixture {
         }
     }
 
-    /// Settings › Connectors and the composer's connectors: services already connected, in memory,
-    /// with their tools as the servers listed them. Nothing connects, signs in or fetches.
     @MainActor
     static func connectorCenter() -> ConnectorCenter {
         func tools(_ names: [String]) -> [ToolJSON] {
@@ -377,8 +322,6 @@ enum ShowcaseFixture {
         }
     }
 
-    // MARK: Composer options
-
     static let codexCapabilities = CodexCapabilityState(
         modes: [
             CodexCollaborationPreset(name: "Default", mode: "default", model: "gpt-5.6-codex", reasoningEffort: "high"),
@@ -400,12 +343,8 @@ enum ShowcaseFixture {
             ])
     ])
 
-    // MARK: The Codex task
-
     static let latestRequest = "Add a dark mode toggle to the settings page. Follow the system appearance by default and remember the choice."
 
-    /// The dark mode task's thread: an earlier turn that opened #128, then, unless the playback is
-    /// about to play it, the latest turn complete.
     static func darkModeState(workspacePath: String, includesLatestTurn: Bool) -> CodexTaskState {
         let reducer = CodexTaskReducer()
         let started = Date().addingTimeInterval(-40 * 60).timeIntervalSince1970
@@ -449,8 +388,6 @@ enum ShowcaseFixture {
             params["threadId"] = .string(codexThreadID)
             _ = reducer.applyNotification(method: method, params: .object(params), sequence: sequence, to: &state)
         }
-        // The earlier turn's plan and the context so far stay the same with or without the latest
-        // turn, so a playback round ends and starts with the rail as it was.
         notify("turn/plan/updated", ["turnId": .string("turn-sections"), "plan": .array(
             ["Read the settings page", "Split it into sections", "Open a pull request"].map {
                 .object(["step": .string($0), "status": .string("completed")])
@@ -464,7 +401,6 @@ enum ShowcaseFixture {
         return state
     }
 
-    /// The dark mode task as the playback starts it: a new thread with nothing in it yet.
     static func newTaskState(workspacePath: String) -> CodexTaskState {
         var state = CodexTaskState.empty
         _ = CodexTaskReducer().applySnapshot(.object([
@@ -475,7 +411,6 @@ enum ShowcaseFixture {
         return state
     }
 
-    /// The playback shows the turn's seconds counting from 4 to 14; the still says the same.
     static let latestTurnDurationMs = 14_400
 
     static let latestPlan = [
@@ -500,8 +435,6 @@ enum ShowcaseFixture {
         return .object(["total": usage, "last": usage, "modelContextWindow": .integer(272_000)])
     }
 
-    /// The latest turn after its request, in the order the playback shows them. The playback's new
-    /// task has no pull request yet, so its answer offers to open one (`newTaskAnswer`).
     static func latestTurnItems(workspacePath: String, answer: String = latestAnswer) -> [JSONValue] {
         [
             agentMessage("note-dark-mode-1", "I’ll look at how the theme is set and where the settings page leaves room for it.",
@@ -562,8 +495,6 @@ enum ShowcaseFixture {
         latestAnswer.replacingOccurrences(of: "I’ll push them to #128.", with: "I’ll open a pull request.")
     }
 
-    /// The dark mode change as App Server's `fileChange` item has it: hunks for an update, the
-    /// whole text for an added file. It is the diff make-projects.sh leaves uncommitted.
     static func fileChange(_ id: String, workspacePath: String, status: String = "completed") -> JSONValue {
         func change(_ path: String, _ kind: String, _ diff: String) -> JSONValue {
             .object(["path": .string(workspacePath + "/" + path),
@@ -619,7 +550,6 @@ enum ShowcaseFixture {
         ])
     }
 
-    /// The turn's diff, for the review panel's Last turn.
     static var latestTurnDiff: String {
         """
         diff --git a/src/lib/theme.ts b/src/lib/theme.ts
@@ -715,7 +645,6 @@ enum ShowcaseFixture {
 
         """
 
-    /// A second Codex task, mid-turn: it has read the route and is writing the reference.
     static func refundDocsState(workspacePath: String) -> CodexTaskState {
         var state = CodexTaskState.empty
         _ = CodexTaskReducer().applySnapshot(.object([
@@ -737,8 +666,6 @@ enum ShowcaseFixture {
         return state
     }
 
-    // MARK: App Server items
-
     static func userMessage(_ id: String, _ text: String) -> JSONValue {
         .object(["id": .string(id), "type": .string("userMessage"),
                  "content": .array([.object(["type": .string("text"), "text": .string(text)])])])
@@ -748,7 +675,6 @@ enum ShowcaseFixture {
         .object(["id": .string(id), "type": .string("agentMessage"), "phase": .string(phase), "text": .string(text)])
     }
 
-    /// A command as Codex runs it, in its login shell, with what the server parsed it into.
     static func command(_ id: String, _ script: String, in workspacePath: String, output: String?,
                         actions: [JSONValue] = [], durationMs: Int = 800, status: String = "completed") -> JSONValue {
         var item: [String: JSONValue] = [
@@ -776,11 +702,6 @@ enum ShowcaseFixture {
                  "command": .string("rg -n \"\(query)\" \(path)")])
     }
 
-    // MARK: The Claude Code task
-
-    /// The running Claude Code task, as its stream-json would have it so far: it reproduced the
-    /// failure, found the fixed wait, replaced it, and is running the test fifty times. `finished`,
-    /// as the playback ends it: the fifty runs passed and it says so.
     static func flakyCheckoutTranscript(worktree: URL, finished: Bool = false) -> [TranscriptEntry] {
         let folder = worktree.path(percentEncoded: false)
         var projection = ClaudeSessionProjection()
@@ -862,7 +783,6 @@ enum ShowcaseFixture {
         return builder.entries
     }
 
-    /// A finished task's request and answer.
     static func shortTranscript(_ request: String, _ answer: String) -> [TranscriptEntry] {
         [TranscriptEntry(content: .user(text: request)), TranscriptEntry(content: .assistant(text: answer, isStreaming: false))]
     }

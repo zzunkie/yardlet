@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The common menu geometry with the provider's actual option identity and wording.
 struct ComposerProviderOptionMenu: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let selector: ProviderCapabilitySelector
@@ -44,7 +43,6 @@ struct ComposerOptionChoiceLabel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // A described choice is taller than the row; this keeps it apart from the next one.
             .padding(.vertical, description == nil ? 0 : 5)
             Spacer(minLength: 8)
             Image(systemName: "checkmark").font(.system(size: 10 * interfaceScale, weight: .semibold))

@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Chats, like the Codex app's: a task in no project the person registered is listed under Chats,
-/// above the projects, whether its folder is one a harness app makes for a conversation
-/// (`ChatWorkspaces`) or one of the person's own. A missing project ID alone does not make one.
 final class ChatSidebarTests: XCTestCase {
     private let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
     private let base = Date(timeIntervalSince1970: 1_000)
@@ -32,11 +29,8 @@ final class ChatSidebarTests: XCTestCase {
         let projects = [notesProject, alphaProject]
         let codex = task("Ask about the weather", in: codexChat, minutesAgo: 2, harness: .codex)
         let claude = task("Plan a trip", in: claudeChat, minutesAgo: 1)
-        // A chat's folder the person made a project stays a project.
         let inProjectChatFolder = task("Notes in a project", in: yardletChat, minutesAgo: 3)
-        // An old task stored no project ID; its folder is a project's, so it is not a chat.
         let legacy = task("Legacy task", in: alpha, minutesAgo: 4)
-        // A folder of the person's own that is no project is a chat's too.
         let folderTask = task("Folder task", in: beta, minutesAgo: 5)
         let pinnedChat = task("Pinned chat", in: home.appending(path: "Documents/Codex/2026-10-09/new-chat-2"),
                               minutesAgo: 6, isPinned: true)
@@ -63,7 +57,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(layout.chats?.rows.map(\.id), [.session(claude.id), .session(codex.id), .session(folderTask.id)])
         XCTAssertEqual(layout.chats?.hiddenRowCount, 0)
         XCTAssertEqual(layout.sections.map(\.group.displayName), ["Notes", "Alpha"])
-        // Keyboard order: Pinned, then Chats, then each project's tasks.
         XCTAssertEqual(layout.rows.map(\.id), [pinnedChat, claude, codex, folderTask, inProjectChatFolder, legacy]
             .map { .session($0.id) })
         XCTAssertEqual(SidebarProjection.adjacentRow(in: layout, selected: .session(folderTask.id), offset: 1),
@@ -72,11 +65,9 @@ final class ChatSidebarTests: XCTestCase {
                        .session(claude.id))
         XCTAssertNil(SidebarProjection.section(holding: .session(codex.id), in: layout), "Chats never collapse")
 
-        // Without chats there is no section.
         let none = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
         XCTAssertNil(none.chats)
 
-        // A hidden project's tasks stay hidden with it: neither a group nor chats.
         let hiddenProjects = [notesProject, Project(name: "Alpha", primaryRoot: alpha, isHidden: true)]
         XCTAssertFalse(ProjectProjection.isChat(legacy, in: hiddenProjects))
         XCTAssertEqual(ProjectProjection.visibleGroups(sessions: sessions, projects: hiddenProjects).map(\.displayName),
@@ -99,7 +90,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(once.rows.count, 15)
         let twice = try XCTUnwrap(layout(SidebarDisclosure(revealedPages: [SidebarChats.disclosureKey: 2], rowLimit: 5)).chats)
         XCTAssertEqual(twice.hiddenRowCount, 0)
-        // The shown chat stays listed past the limit.
         let selected = try XCTUnwrap(layout(SidebarDisclosure(rowLimit: 5), selection: .session(many[12].id)).chats)
         XCTAssertEqual(selected.rows.map(\.title), (0..<5).map { "Chat \($0)" } + ["Chat 12"])
     }
@@ -123,9 +113,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(withSplit.chats?.rows.map(\.id), [.split(split.id)], "The split's tasks are not listed again")
     }
 
-    /// A chat's folder name (`new-chat-4`) is generated and says nothing about the task, so a chat's
-    /// fallback title leaves it out, and a title Yardlet stored with it before reads without it from
-    /// the index, for every place that shows the task's title.
     func testAChatsTitleLeavesOutItsFolderName() async throws {
         XCTAssertEqual(SessionTitleProjection.fallbackTitle(firstUserMessage: "디스크 좀 비우자",
                                                             workspaceURL: yardletChat, home: home), "디스크 좀 비우자")
@@ -157,9 +144,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(SidebarProjection.chatRowTitle(for: SidebarRow(content: .session(provider))), "new-chat · kept")
     }
 
-    /// The folder settings from before projects, and the folders of the tasks there were, convert
-    /// once, with no project for a chat's folder or a task already shown in a project. After that a
-    /// task's folder makes no project, at a relaunch or anywhere else; a folder the person adds does.
     @MainActor
     func testFoldersBecomeProjectsOnlyOnceAndThenOnlyWhenAdded() {
         let repository = InMemoryProjectRepository()
@@ -168,7 +152,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(store.projects.map(\.name), ["beta"], "A chat's folder never became a group of its own")
         XCTAssertTrue(store.didImportFolderPreferences)
 
-        // Later launches convert nothing more, though new tasks run in folders that are no project.
         store.importFolderPreferences(LegacyProjectFolderPreferences(
             pinnedPaths: [], aliasesByPath: [:], hiddenPaths: [], registeredPaths: [alpha.path(percentEncoded: false)]),
                                       sessionWorkspaceURLs: [alpha, codexChat])
@@ -179,7 +162,6 @@ final class ChatSidebarTests: XCTestCase {
         XCTAssertEqual(relaunched.projects.map(\.name), ["beta"], "The saved projects stay as they were")
         XCTAssertEqual(relaunched.chats(sessions: [task("Alpha", in: alpha, minutesAgo: 0)]).count, 1)
 
-        // Added explicitly, a chat's folder is a project, and its tasks join it.
         let added = relaunched.ensureProject(forRoot: yardletChat)
         XCTAssertEqual(relaunched.project(for: task("Notes", in: yardletChat, minutesAgo: 0))?.id, added.id)
     }
@@ -192,9 +174,6 @@ final class ChatSidebarTests: XCTestCase {
     }
 }
 
-/// Renders the sidebar with a Chats section offscreen into `.build/sidebar-qa`, light and dark:
-/// chats from Codex, Claude Code and Yardlet with running and unread marks, a pinned chat, "Show
-/// more", and a project below. No provider, window server interaction, or app launch.
 @MainActor
 final class ChatSidebarRenderingTests: XCTestCase {
     func testTheSidebarDrawsChatsAboveProjects() throws {
@@ -255,7 +234,6 @@ final class ChatSidebarRenderingTests: XCTestCase {
                 .background(ParityTheme.sidebar)
         }
 
-        // What the sidebar exposes, in reading order: Pinned, Chats with its rows, then Projects.
         let host = WindowlessRender.Host(
             TaskSidebar(layout: layout, allGroups: groups, isRestoring: false, selection: .session(selected.id),
                 searchText: .constant(""), onNewTask: {}, onActivate: { _ in }, onNewTaskInProject: { _ in },

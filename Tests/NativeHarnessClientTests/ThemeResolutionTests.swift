@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The theme's accent roles and surfaces (`ThemeResolution`) come out as AppKit resolves the colors they
-/// are made of, and are worked out once for each theme and appearance.
 final class ThemeResolutionTests: XCTestCase {
     func testThemeBytesResolveAsSwiftUIResolvesTheirColor() {
         var environment = EnvironmentValues()
@@ -17,8 +15,6 @@ final class ThemeResolutionTests: XCTestCase {
         XCTAssertEqual(rgb.resolved, rgb.color.resolve(in: environment))
     }
 
-    /// Each role and surface equals what the colors behind it resolve to through AppKit, under the
-    /// default theme, each preset and a person's own colors, in both appearances.
     func testResolutionMatchesTheColorsResolvedThroughAppKit() throws {
         var custom = MacColorTheme(preset: .ink)
         custom.light = ThemeColors(accent: ThemeRGB("#E0E0E0"), background: ThemeRGB("#F3EFE8"), text: ThemeRGB("#222222"))
@@ -49,8 +45,6 @@ final class ThemeResolutionTests: XCTestCase {
         }
     }
 
-    /// Repeated draws in one appearance reuse a resolution; another theme or color scheme, or a change of
-    /// macOS's system colors or accessibility display options, works out a new one.
     func testRepeatedResolutionsReuseOneUntilTheThemeAppearanceOrSystemColorsChange() {
         var theme = MacColorTheme(preset: .nord)
         theme.light.accent = ThemeRGB("#123456")
@@ -77,7 +71,6 @@ final class ThemeResolutionTests: XCTestCase {
         theme.dark.accent = ThemeRGB("#654321")
         environment.yardletColorTheme = theme
         XCTAssertEqual(made(drawAll), 1)
-        // The interface font does not change a color.
         theme.font = .serif
         environment.yardletColorTheme = theme
         XCTAssertEqual(made(drawAll), 0)
@@ -87,7 +80,6 @@ final class ThemeResolutionTests: XCTestCase {
         XCTAssertEqual(made(drawAll), 1)
     }
 
-    /// The colors as resolved before `ThemeResolution`, each through AppKit.
     private static func appKitResolution(_ theme: MacColorTheme, mode: ThemeMode, in environment: EnvironmentValues)
         -> (surfaces: [Color.Resolved], accent: Color.Resolved, text: Color.Resolved, onAccent: Color.Resolved,
             buttonFill: Color.Resolved, onButton: Color.Resolved, innerRail: Color.Resolved, userBubble: Color.Resolved) {

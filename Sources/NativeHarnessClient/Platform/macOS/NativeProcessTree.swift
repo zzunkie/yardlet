@@ -1,14 +1,7 @@
 import Darwin
 import Foundation
 
-/// Bounded cleanup for app-owned process trees. Native surfaces may launch a wrapper
-/// (`script`, a shell, or a PTY host) whose children outlive the wrapper's termination
-/// signal, so cleanup snapshots and signals descendants directly before reaping the root.
 enum NativeProcessTree {
-    /// Starts a process Yardlet may end with `terminate(process:)`. On macOS the tree is found when it
-    /// ends, so the process just runs; the Windows layer also puts it in a job object. An agent (a harness, or a
-    /// local MCP server started for one) starts through `AgentLaunch`, so macOS asks for its privacy permissions as
-    /// Yardlet Agents rather than giving it Yardlet's.
     static func run(_ process: Process, asAgent: Bool = false) throws {
         if asAgent {
             try AgentLaunch.run(process, helper: AgentLaunch.helper)
@@ -17,8 +10,6 @@ enum NativeProcessTree {
         }
     }
 
-    /// Stops a process the way Control-C would, for a CLI whose turn is the process itself and that has no request
-    /// to cancel one: SIGINT, which lets it end the turn and save it.
     static func interrupt(process: Process) {
         process.interrupt()
     }
@@ -33,8 +24,6 @@ enum NativeProcessTree {
         _ = Darwin.waitpid(rootPID, &status, 0)
     }
 
-    /// A forkpty session can outlive its leader when a background job holds the slave open.
-    /// Session membership, not a dead/reused parent PID, identifies the remaining owned processes.
     static func terminatePTYSession(_ sessionID: pid_t) {
         guard sessionID > 1, sessionID != getsid(0) else { return }
         for _ in 0..<3 {
@@ -52,18 +41,12 @@ enum NativeProcessTree {
         }
     }
 
-    /// Terminates a Foundation-owned process tree and lets `Process` reap its own child.
-    /// Calling `waitpid` separately would leave Foundation believing the task is still running
-    /// and makes `terminationStatus` raise an Objective-C exception.
     @discardableResult
     static func terminate(process: Process) -> Int32 {
         guard process.isRunning else { return process.terminationStatus }
         let rootPID = process.processIdentifier
         let descendants = descendantProcessIDs(of: rootPID)
         signalTermination(rootPID: rootPID, descendants: descendants)
-        // Not `waitUntilExit`, which depends on a run loop (`ProcessExit`): Foundation
-        // reaps the child on its own queue while the caller's wait is bounded.
-        // -1 means unconfirmed.
         let deadline = ContinuousClock.now + .seconds(2)
         while process.isRunning, ContinuousClock.now < deadline {
             Darwin.usleep(10_000)
@@ -72,8 +55,6 @@ enum NativeProcessTree {
     }
 
     private static func signalTermination(rootPID: pid_t, descendants: [pid_t]) {
-        // Drain descendants while the root is still parented. Killing the wrapper first can
-        // reparent a just-launched child before a single process-tree snapshot reaches it.
         var pending = descendants
         var consecutiveEmptyScans = 0
         for _ in 0..<6 {

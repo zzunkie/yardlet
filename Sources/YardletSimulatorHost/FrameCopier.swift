@@ -5,9 +5,6 @@ import Metal
 import MetalPerformanceShaders
 import YardletSurfacePort
 
-/// Copies a device's screen into the helper's own surfaces with the GPU, scaled to the size Yardlet asked for. The
-/// simulator draws in place into one IOSurface; a copy of each drawn frame keeps Yardlet's layer from showing a frame
-/// half drawn, and the scaling keeps the copy no larger than the panel that shows it.
 final class FrameCopier: @unchecked Sendable {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
@@ -20,7 +17,6 @@ final class FrameCopier: @unchecked Sendable {
         scaler = MPSImageLanczosScale(device: device)
     }
 
-    /// Starts copying `source` into `target` and calls `completion` on Metal's thread once the copy is done.
     func copy(_ source: IOSurfaceRef, into target: IOSurfaceRef, completion: @escaping @Sendable (Bool) -> Void) {
         guard let format = Self.pixelFormat(of: source), Self.pixelFormat(of: target) == format,
               let sourceTexture = texture(source, format: format, usage: [.shaderRead]),
@@ -51,8 +47,8 @@ final class FrameCopier: @unchecked Sendable {
         return device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0)
     }
 
-    static let bgra: OSType = 0x4247_5241  // 'BGRA'
-    static let rgba: OSType = 0x5247_4241  // 'RGBA'
+    static let bgra: OSType = 0x4247_5241
+    static let rgba: OSType = 0x5247_4241
 
     static func pixelFormat(of surface: IOSurfaceRef) -> MTLPixelFormat? {
         switch IOSurfaceGetPixelFormat(surface) {
@@ -62,7 +58,6 @@ final class FrameCopier: @unchecked Sendable {
         }
     }
 
-    /// The largest size of the screen's shape within every box asked for, and never larger than the screen.
     static func targetSize(screen: CGSize, boxes: [CGSize]) -> (width: Int, height: Int)? {
         guard screen.width > 0, screen.height > 0, !boxes.isEmpty else { return nil }
         let width = boxes.map(\.width).max()!, height = boxes.map(\.height).max()!
@@ -71,8 +66,6 @@ final class FrameCopier: @unchecked Sendable {
     }
 }
 
-/// Three same-sized surfaces used in turn for one device's frames, skipping the newest (Yardlet may not have shown it
-/// yet) and any the window server still shows. Each goes to Yardlet over the Mach port once.
 final class SurfacePool {
     static let capacity = 3
     let width: Int
@@ -108,7 +101,6 @@ final class SurfacePool {
         return surface
     }
 
-    /// Sends the surface's port the first time; true when it was sent now.
     func sendIfNew(_ surface: IOSurfaceRef, through port: SurfacePort) -> Bool? {
         guard let index = surfaces.firstIndex(where: { $0.surface === surface }) else { return nil }
         if surfaces[index].sent { return false }
@@ -118,7 +110,6 @@ final class SurfacePool {
     }
 }
 
-/// The send side of the Mach port Yardlet checked in for this launch.
 final class SurfacePort: @unchecked Sendable {
     private let remotePort: mach_port_t
     private let token: [UInt8]

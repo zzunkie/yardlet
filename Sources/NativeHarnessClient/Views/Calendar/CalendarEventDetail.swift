@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The chosen event beside the days: when and in which calendar, an invitation to answer for Google and Outlook,
-/// who comes and where to join, the hand-off to an agent, and the event in its own service.
 struct CalendarEventDetail: View {
     let event: CalendarEvent
     let info: CalendarInfo?
@@ -76,8 +74,6 @@ struct CalendarEventDetail: View {
         return info.name == where_ ? info.name : info.name + " · " + where_
     }
 
-    // MARK: - Invitation
-
     private var invitation: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
             Text(answerText).font(.system(size: 13 * scale))
@@ -124,8 +120,6 @@ struct CalendarEventDetail: View {
         }
     }
 
-    // MARK: - Details
-
     private var details: some View {
         VStack(alignment: .leading, spacing: 6 * scale) {
             if !event.attendees.isEmpty {
@@ -170,8 +164,6 @@ struct CalendarEventDetail: View {
         }
     }
 
-    // MARK: - The service
-
     @ViewBuilder
     private var openInService: some View {
         if let account, let (title, open) = serviceLink(account) {
@@ -188,7 +180,6 @@ struct CalendarEventDetail: View {
         }
     }
 
-    /// Google and Outlook open the event on their web app; the Mac's calendars open Calendar.
     private func serviceLink(_ account: CalendarAccount) -> (String, () -> Void)? {
         switch account.provider {
         case .google:

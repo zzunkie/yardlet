@@ -1,10 +1,6 @@
 import Foundation
 import Security
 
-/// Vault secrets as generic passwords in the login keychain, one item per vault item: service
-/// `<bundle identifier>.vault`, account the item's ID, labelled without the site's name. An item the
-/// app adds trusts the app's designated requirement, which for a team-signed build names the team
-/// (docs/BROWSER_VAULT_DESIGN.md §4.3); a QA bundle's own identifier keeps its items apart.
 struct KeychainVaultSecretStore: VaultSecretStoring {
     struct KeychainError: Error, LocalizedError {
         var status: OSStatus
@@ -62,7 +58,6 @@ struct KeychainVaultSecretStore: VaultSecretStoring {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
 
-    /// The person's addresses and cards (design §18): one item of this service, account `wallet`.
     private var walletQuery: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "wallet"]
     }
@@ -84,7 +79,6 @@ struct KeychainVaultSecretStore: VaultSecretStoring {
         }
     }
 
-    /// Saves the wallet, or deletes its item when there is none (nil or empty).
     func saveWallet(_ wallet: VaultWallet?) throws {
         guard let wallet, !wallet.isEmpty else {
             let status = SecItemDelete(walletQuery as CFDictionary)
@@ -105,9 +99,6 @@ struct KeychainVaultSecretStore: VaultSecretStoring {
         }
     }
 
-    /// Whether the person stopped hiding keys and tokens from agents: an item of its own service, which emptying the
-    /// vault leaves, there only while they are shown. Yardlet's preferences would not do, since a task's commands
-    /// can write them.
     private var showsCredentialsQuery: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "\(service).settings", kSecAttrAccount: "shows-credentials"]
     }
@@ -139,7 +130,6 @@ struct KeychainVaultSecretStore: VaultSecretStoring {
         guard status == errSecSuccess || status == errSecDuplicateItem else { throw KeychainError(status: status) }
     }
 
-    /// Every item of this service, the wallet's too: on macOS a delete removes all that match.
     func deleteAll() throws {
         let status = SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }

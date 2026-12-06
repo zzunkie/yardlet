@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the sidebar's task states and the activity view offscreen into `.build/attention-qa`,
-/// light and dark.
 @MainActor
 final class AttentionRenderingTests: XCTestCase {
     @MainActor
@@ -128,7 +126,6 @@ final class AttentionRenderingTests: XCTestCase {
             XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6))
         }
 
-        // Assistive apps hear the state, not "Running", for a task that waits.
         let host = WindowlessRender.Host(sidebar(fixture).frame(width: size.width, height: size.height, alignment: .top),
                                          size: size)
         defer { host.close() }
@@ -172,7 +169,6 @@ final class AttentionRenderingTests: XCTestCase {
         let size = NSSize(width: width, height: 600 + ParityTheme.titleBarHeight)
         let captures = try WindowlessRender.hostedInBothAppearances("activity", in: directory, size: size) { appearance in
             HStack(alignment: .top, spacing: 0) {
-                // The window as the shell puts it together: the title bar's activity button on.
                 ActivityWindowShowcase(sidebar: sidebar(fixture, activity: activity))
                     .frame(width: windowWidth, height: size.height, alignment: .top)
                 Rectangle().fill(ParityTheme.separator).frame(width: 1)
@@ -207,8 +203,6 @@ final class AttentionRenderingTests: XCTestCase {
     }
 }
 
-/// The title bar over the sidebar and an empty content area, as `MainWindow` puts them, with the
-/// activity view on.
 private struct ActivityWindowShowcase<Sidebar: View>: View {
     let sidebar: Sidebar
     @State private var panels = TaskSurfaceNavigationProjection.PanelState()

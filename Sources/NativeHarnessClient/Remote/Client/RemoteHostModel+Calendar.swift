@@ -1,11 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// The host's calendar in this window (docs/REMOTE_PROTOCOL.md §15.38): this Mac's own calendar views over a calendar
-/// whose accounts are the host's, each call made through the host's connection to the host's own transport.
 extension RemoteHostModel {
-    /// Whether the host's calendar is on and this device may read it, then the host's accounts; told again by
-    /// `mailCalendarChanged` while the window is open.
     func readMailCalendarState() async {
         guard offersHostCalendar || offersHostMail, isConnected else {
             if !offersHostCalendar && !offersHostMail {
@@ -22,8 +18,6 @@ extension RemoteHostModel {
         await followHostMail()
     }
 
-    /// The calendar shows while the host's is on; it holds the host's accounts while this device may read them, and
-    /// none otherwise, so the window says where the permission is.
     private func followHostCalendar() async {
         guard offersHostCalendar, let state = mailCalendarState, state.calendar else {
             calendar.setEnabled(false)
@@ -48,10 +42,8 @@ extension RemoteHostModel {
         })
     }
 
-    /// The host's calendar is on but this device may not read it.
     var needsMailCalendarPermission: Bool { mailCalendarState.map { !$0.permitted } ?? false }
 
-    /// One call of the host's calendar; a refusal in the calendar's own words.
     func calendarCall(_ action: String, _ data: Data?) async throws -> Data {
         let answer = await response(to: .calendar(action: action, data: data))
         if answer.ok { return answer.data ?? Data() }
@@ -67,7 +59,6 @@ extension RemoteHostModel {
     }
 }
 
-/// One of the host's calendar accounts, reached through the host (§15.38).
 struct RemoteCalendarTransport: CalendarAccountTransport {
     let accountID: UUID
     let call: @Sendable (String, Data?) async throws -> Data

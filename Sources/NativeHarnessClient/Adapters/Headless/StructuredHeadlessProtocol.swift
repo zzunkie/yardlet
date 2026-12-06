@@ -10,16 +10,12 @@ enum StructuredHeadlessFlavor: Equatable, Sendable {
         }
     }
 
-    /// `trustsWorkspace` adds Cursor's `--trust`, which records the folder as trusted; it is passed only after
-    /// the person answered Cursor's trust question on its card (`StructuredHeadlessAdapter`).
     func arguments(
         prompt: String,
         providerSessionID: String,
         options: StructuredHeadlessSessionOptions = .init(),
         trustsWorkspace: Bool = false
     ) -> [String] {
-        // The prompt is one argument among the CLI's options. One that began with "-" would be read as an
-        // option, so it goes behind a line break, which changes nothing in what it asks.
         let prompt = prompt.hasPrefix("-") ? "\n" + prompt : prompt
         switch self {
         case .cursor:
@@ -42,14 +38,11 @@ enum StructuredHeadlessFlavor: Equatable, Sendable {
 
 struct StructuredHeadlessSessionOptions: Equatable, Sendable {
     var model: String?
-    /// Cursor's `--mode`.
     var mode: String?
     var reviewPolicy: String?
     var sandbox: String?
 }
 
-/// The option names Cursor's and Antigravity's tasks keep their choices under (Antigravity's over ACP,
-/// `AntigravityACPOptions`).
 enum StructuredHeadlessOptionID {
     static let model = "model"
     static let executionMode = "executionMode"
@@ -57,8 +50,6 @@ enum StructuredHeadlessOptionID {
     static let agent = "agent"
     static let reviewPolicy = "reviewPolicy"
     static let sandbox = "sandbox"
-    /// Antigravity's permission mode. Tasks saved before it kept the same values under
-    /// `executionMode`, which is still read.
     static let permissionMode = AntigravityPermissionMode.optionID
 }
 
@@ -131,8 +122,6 @@ struct StructuredHeadlessEventProjector: Sendable {
                 title: humanize(name),
                 detail: compactJSON(value["tool_call"]),
                 input: body?["args"]?.readableText,
-                // The card keeps the provider's whole result; only the legacy single-slot
-                // detail stays truncated.
                 output: body?["result"]?.readableText ?? value["tool_call"]?.readableText
             )
             let payload: HarnessEventPayload = value["subtype"]?.stringValue == "completed"

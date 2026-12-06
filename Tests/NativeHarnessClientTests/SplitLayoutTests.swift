@@ -3,7 +3,6 @@ import XCTest
 
 @MainActor
 final class SplitLayoutTests: XCTestCase {
-    // MARK: - Split tree
 
     func testSplittingAlongTheSameAxisAddsASiblingAndAcrossTheAxisNests() throws {
         let a = SplitPane(), b = SplitPane(), c = SplitPane(), d = SplitPane()
@@ -106,8 +105,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(inner, [0.25, 0.75])
     }
 
-    // MARK: - Store
-
     func testSplittingOneTaskMakesASplitViewWithTheTaskAndAnEmptyPane() throws {
         let store = SplitStore()
         store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
@@ -146,7 +143,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(store.selection, .split(split.id))
         XCTAssertEqual(store.focusedSessionID, a)
 
-        // The mirror from the task index does the same, without duplicating the task.
         store.focusSession(b)
         XCTAssertEqual(store.focusedSessionID, b)
         XCTAssertEqual(store.activeSplit?.panes.count, 2)
@@ -170,8 +166,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(store.selection, .session(a))
     }
 
-    /// Maximize pane shows the focused pane alone without changing the split view's tree, and the split view
-    /// comes back as it was: on Restore, when the focus moves to another pane, and after the panes go down to one.
     func testMaximizingAPaneKeepsTheSplitTreeAndRestoresIt() throws {
         let store = SplitStore()
         store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
@@ -192,18 +186,15 @@ final class SplitLayoutTests: XCTestCase {
         store.moveFocus(.up)
         XCTAssertNil(store.maximizedPane, "moving the focus shows every pane again")
         XCTAssertEqual(store.activeSplit?.root, tree)
-        // Coming back to the pane does not maximize it again.
         store.focusPane(focused)
         XCTAssertNil(store.maximizedPane, "the pane comes back in the split view, not alone")
 
-        // A pane without the focus maximized from its own header: it takes the focus, then shows alone.
         let other = try XCTUnwrap(store.activeSplit?.panes.first { $0.id != focused }?.id)
         store.toggleMaximizedPane()
         store.focusPane(other)
         store.toggleMaximizedPane()
         XCTAssertEqual(store.maximizedPane?.id, other, "the other pane's button maximizes that pane")
 
-        // Another tab and back: the split view shows all its panes.
         let split = try XCTUnwrap(store.activeSplit?.id)
         store.newTab()
         store.selectTab(.split(split))
@@ -232,24 +223,20 @@ final class SplitLayoutTests: XCTestCase {
         let second = try XCTUnwrap(store.activeSplit)
         XCTAssertEqual(second.sessionIDs, [d, c])
 
-        // Moving `a` into the second split ends the first, which is left with `b` alone.
         store.add(a, to: second.id)
         XCTAssertEqual(store.splits.map(\.id), [second.id])
         XCTAssertEqual(store.activeSplit?.sessionIDs.sorted { $0.uuidString < $1.uuidString },
                        [d, c, a].sorted { $0.uuidString < $1.uuidString })
 
-        // Dropping on a task that is already in a split joins that split.
         store.combine(b, with: a)
         XCTAssertEqual(store.activeSplit?.sessionIDs.count, 4)
 
-        // A drop beside a pane of the shown split lands on that side.
         let paneID = try XCTUnwrap(store.activeSplit?.pane(hosting: d)?.id)
         store.place(b, beside: paneID, direction: .left)
         let panes = try XCTUnwrap(store.activeSplit?.panes.map(\.sessionID))
         XCTAssertEqual(panes.firstIndex(of: b).map { $0 + 1 }, panes.firstIndex(of: d))
         XCTAssertEqual(store.activeSplit?.sessionIDs.count, 4)
 
-        // A pane dragged within a split of two moves without ending it, and onto the other's middle swaps.
         let e = UUID(), f = UUID()
         store.combine(f, with: e)
         let two = try XCTUnwrap(store.activeSplit)
@@ -278,7 +265,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(store.selection, .session(a))
         XCTAssertEqual(published.last, a)
 
-        // A task shown on its own stays selected; the task index picks the next task itself.
         store.activate(.session(single))
         store.removeSession(single)
         XCTAssertEqual(store.selection, .session(single))
@@ -313,7 +299,6 @@ final class SplitLayoutTests: XCTestCase {
         var published: [UUID?] = []
         store.onFocusedSessionChange = { published.append($0) }
 
-        // Restoring the remembered task must not fill the saved split's empty pane.
         store.focusSession(remembered)
         XCTAssertEqual(store.activeSplit?.sessionIDs, [a])
 
@@ -405,7 +390,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: desksURL.path(percentEncoded: false)))
         XCTAssertEqual(try Data(contentsOf: desksURL), Data(desks.utf8))
 
-        // A single-pane workspace only carries its task as the window's selection.
         let single = """
         {"version":1,"activeDeskID":"\(release.uuidString)","desks":[
           {"id":"\(release.uuidString)","name":"Workspace 1","panes":[{"column":0,"row":0,"sessionID":"\(d.uuidString)"}]}]}
@@ -414,8 +398,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertTrue(migrated.splits.isEmpty)
         XCTAssertEqual(migrated.selection, .session(d))
     }
-
-    // MARK: - Sidebar rows
 
     func testASplitRowSitsInItsFirstTasksProjectAndHidesItsTasks() throws {
         let projectA = URL(filePath: "/tmp/split-sidebar-a"), projectB = URL(filePath: "/tmp/split-sidebar-b")
@@ -447,16 +429,12 @@ final class SplitLayoutTests: XCTestCase {
             .session(c.id)
         )
 
-        // A search that matches only B still shows the split, in A's project; B's project, whose
-        // only match sits in that split, is not listed as an empty heading.
         let filtered = [WorkspaceGroup(workspaceURL: projectB, sessions: [b])]
         let searched = SidebarProjection.layout(visibleGroups: filtered, allGroups: groups, splits: [split], isFiltering: true)
         XCTAssertTrue(searched.pinned.isEmpty)
         XCTAssertEqual(searched.sections.map(\.group.workspaceURL), [projectA])
         XCTAssertEqual(searched.rows.map(\.id), [.split(split.id)])
 
-        // A group can list tasks from other folders (a project's roots, a worktree's origin); the
-        // split row follows the group that lists its first task.
         let worktree = session("W", in: URL(filePath: "/tmp/split-sidebar-a-worktree"), updated: now)
         var worktreeSplit = SplitGroup(root: .pane(SplitPane(sessionID: worktree.id)))
         worktreeSplit.split(.right, placing: c.id)
@@ -470,8 +448,6 @@ final class SplitLayoutTests: XCTestCase {
         let pinnedSplit = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [split], isFiltering: false)
         XCTAssertEqual(pinnedSplit.pinned.map(\.id), [.split(split.id), .session(pinned.id)])
     }
-
-    // MARK: - App model
 
     func testTwoPanesHoldDistinctSessionsWithIndependentStateWithoutProviderWake() async throws {
         let fixture = VisualFixtureScenario.conversation
@@ -499,7 +475,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertFalse(approvalState.panels.isTerminalPresented)
         XCTAssertTrue(approvalState.keyboardFocus !== otherState.keyboardFocus)
 
-        // Selecting the task elsewhere moves focus to its pane instead of duplicating it.
         model.store.selectedSessionID = approval.id
         XCTAssertEqual(model.splits.activeSplit?.focusedPaneID, approvalPane.id)
         XCTAssertEqual(model.splits.activeSplit?.panes.count, 2)
@@ -563,9 +538,6 @@ final class SplitLayoutTests: XCTestCase {
         await model.shutdown()
         XCTAssertEqual(splits.snapshot?.splits.first?.sessionIDs, [a.id, b.id])
 
-        // A launch whose task index could not be opened knows no tasks, so it keeps everything beside
-        // the index in memory, never counts as restored (the launch work that compares saved state
-        // with the tasks waits for that), and says why for the whole run.
         let failed = AppModel.storageUnavailable(CocoaError(.fileReadCorruptFile), codexEnvironmentManager: nil)
         await failed.restoreIndex()
         XCTAssertFalse(failed.hasRestoredIndex)
@@ -573,8 +545,6 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertNotNil(failed.storageFailure)
         await failed.shutdown()
     }
-
-    // MARK: - Helpers
 
     private func session(_ title: String, in workspace: URL, updated: Date, pinned: Bool = false) -> SessionRecord {
         SessionRecord(

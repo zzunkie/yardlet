@@ -1,28 +1,16 @@
 import Foundation
 import Observation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// New task on another computer, as the Mac's host window draws it (`RemoteNewTaskView`), with the window's own New
-/// task pieces (`NewTaskTitle`, `NewTaskParts`, `ComposerCard`, `ComposerOptionChips`, `ComposerAttachments`,
-/// `NewTaskHomeListsView`): over the composer the host's projects with what their tasks need, read from the lists the
-/// sidebar reads (`RemoteHostModel.newTaskHomeActivity`), or while none has anything to show, the host's recent tasks;
-/// the title naming the host's project the task starts in, whose name is the menu of the host's projects and Chat (no
-/// project); and the composer card, whose bottom row holds "+" where the harness takes files, New worktree where the
-/// host can make one, the host's harnesses, its accounts, the settings the host's new-task composer offers, and Start.
-/// What is chosen, read from the host and started is the engine's (`RemoteNewTaskForm`), as the Mac's is: the choices
-/// apply to this task only, a choice the host asks about first is asked about here in the host's words, and once the
-/// host started the task the window shows it. The words wait in the window's drafts (`RemoteComposerDrafts.newTask`).
 @MainActor
 final class RemoteNewTaskPane {
     let view = Grid()
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
-    /// The form while the pane shows; a new one each time it is shown, as the Mac's screen starts afresh.
     private var form: RemoteNewTaskForm?
     private let card = ComposerCard(metrics: .newTask)
     private let chips = ComposerOptionChips()
@@ -33,31 +21,24 @@ final class RemoteNewTaskPane {
     private let listScroll = ScrollViewer()
     private let bottom = StackPanel()
     private let heroTitle = NewTaskTitle()
-    /// What the host says about the accounts the task can start on, over the bottom row.
     private let accountLine = TextBlock()
-    /// What the host refused last, in orange under the composer.
     private let refusal = TextBlock()
     private let worktree = CheckBox()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
     private var generation = 0
-    /// What each part last drew, so a change redraws only its part: the host's tasks change with every turn's status.
     private var shownTitle: Title?
     private var shownControls: Controls?
     private var shownRecent: [String]?
     private var shownRefusal: String?
     private var textInDraft: String?
-    /// The choices the host's options were last read for.
     private var readKey: RemoteNewTaskForm.OptionsKey?
-    /// The setting asked about before the start, while its question is up.
     private var asking: String?
     private var loggedReady = false
-    /// The columns and lines per project the window's size gives the projects.
     private var listsSize: (columns: Int, rowLimit: Int) = (1, 3)
     private var ticking: Task<Void, Never>?
     private var autosave: Task<Void, Never>?
 
-    /// The window "+"'s dialogs belong to, as an `HWND`'s value.
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
         set { attachments.windowHandle = newValue }
@@ -94,7 +75,6 @@ final class RemoteNewTaskPane {
         }
     }
 
-    /// What the pane reads of the form and the host at once.
     private struct Reading {
         var title: Title
         var controls: Controls
@@ -113,7 +93,6 @@ final class RemoteNewTaskPane {
         self.drafts = drafts
         self.log = log
         attachments = ComposerAttachments(log: log)
-        // The host's folders and pull requests are the host's: the lists read neither, as the Mac's host window's.
         lists = NewTaskHomeListsView(pullRequests: nil, readsFolders: false, log: log)
         make()
     }
@@ -126,8 +105,6 @@ final class RemoteNewTaskPane {
         view.rowDefinitions.append(listsRow)
         view.rowDefinitions.append(bottomRow)
 
-        // Over the composer, as New task's: the area takes the view's width, capped by its widest, rather than
-        // stretching to it (`NewTaskPane`).
         over.maxWidth = Double(NewTaskHomeLayout.composerWidth)
         over.horizontalAlignment = .center
         over.margin = Thickness(left: 28, top: 28, right: 28, bottom: 16)
@@ -208,7 +185,6 @@ final class RemoteNewTaskPane {
         chips.prepare = { [weak self] in await self?.form?.readOptions() }
     }
 
-    /// Shows New task on the host, its words as they were left and its choices read anew from the host.
     func show() {
         let form = RemoteNewTaskForm(model: model, draft: drafts.newTask)
         if let chosen = drafts.newTaskProjectID {
@@ -234,7 +210,6 @@ final class RemoteNewTaskPane {
         _ = try? card.field.focus(.programmatic)
     }
 
-    /// The window shows something else: the pane stops following the host until it is shown again.
     func hide() {
         generation += 1
         ticking?.cancel()
@@ -244,7 +219,6 @@ final class RemoteNewTaskPane {
         drafts.save()
     }
 
-    /// The times the lists show read again each minute.
     private func tick() {
         ticking?.cancel()
         ticking = Task { [weak self] in
@@ -256,7 +230,6 @@ final class RemoteNewTaskPane {
         }
     }
 
-    /// The columns and lines per project for the window's size now; true when they changed.
     private func measureLists() -> Bool {
         let height = view.xamlRoot.map { Double($0.size.height) } ?? view.actualHeight
         let size = (columns: NewTaskHomeLayout.columns(width: CGFloat(view.actualWidth)),
@@ -266,10 +239,6 @@ final class RemoteNewTaskPane {
         return true
     }
 
-    // MARK: Following the host
-
-    /// Follows the form, the draft and the host's lists through Observation while the pane shows, and draws what
-    /// changed; the host's choices are read again whenever what they are read for changes.
     private func follow() {
         generation += 1
         let current = generation
@@ -335,9 +304,6 @@ final class RemoteNewTaskPane {
                        confirmation: form.startConfirmation)
     }
 
-    // MARK: Over the composer
-
-    /// The host's recent tasks while none of its projects has anything to show, as the Mac's host window lists them.
     private func showRecent(_ sessions: [SessionRecord]) {
         guard !sessions.isEmpty || shownRecent != [] else { return }
         let names = Dictionary(model.sidebar.groups.flatMap { group in group.sessions.map { ($0.id, group.displayName) } },
@@ -360,9 +326,6 @@ final class RemoteNewTaskPane {
         }
     }
 
-    /// What a line of the host's projects does, as the Mac's host window does it: a project's name starts the task
-    /// there and gives the composer the keyboard, and a task opens; answering one in the composer's place is the local
-    /// home's alone for now.
     private func perform(_ action: NewTaskHomeAction) {
         guard let form else { return }
         switch action {
@@ -389,17 +352,12 @@ final class RemoteNewTaskPane {
         _ = try? card.field.focus(.programmatic)
     }
 
-    // MARK: The title
-
-    /// The title naming the host's project the task starts in, its name the project menu; with no project, Chat (no
-    /// project) under it, as the Mac's host window shows it.
     private func showTitle(_ title: Title) {
         let chip: (title: String, glyph: String)? = title.isChat ? (L10n.string("Chat (no project)"), "\u{E8BD}") : nil
         heroTitle.show(title.kind, chip: chip) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
         heroTitle.fit(width: view.actualWidth)
     }
 
-    /// The host's projects, then Chat (no project), the one the task starts in checked.
     private func projectMenu() -> MenuFlyout {
         let menu = MenuFlyout()
         guard let form else { return menu }
@@ -429,11 +387,6 @@ final class RemoteNewTaskPane {
         return menu
     }
 
-    // MARK: The composer's row
-
-    /// The bottom row, as the Mac's host window's: "+", New worktree, the harness, the account and the settings, then
-    /// Start; where the host names its settings' roles, the composer's own controls (`ComposerOptionChips`), the model
-    /// beside Start.
     private func showControls() {
         guard let controls = shownControls else { return }
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
@@ -476,7 +429,6 @@ final class RemoteNewTaskPane {
         }
     }
 
-    /// The account the task starts on, and a menu of the host's accounts for the harness, read again as it opens.
     private func accountControl(_ controls: Controls) -> Button {
         let accounts = controls.accounts
         let title = accounts.first { $0.id == controls.accountID }?.name
@@ -505,7 +457,6 @@ final class RemoteNewTaskPane {
         return control
     }
 
-    /// A setting the host names no role for, as the Mac's host window draws it: its choice, and a menu of its choices.
     private func settingControl(_ setting: RemoteSetting, value: String) -> Button {
         let control = ComposerParts.control(title: setting.choices.first { $0.value == value }?.name ?? value,
                                             chevron: true, tint: WindowsTheme.text, name: setting.name)
@@ -529,10 +480,6 @@ final class RemoteNewTaskPane {
         return control
     }
 
-    // MARK: Typing and starting
-
-    /// What the person types goes to the new task's draft, saved a moment after the typing stops, as the Mac's window
-    /// saves it.
     private func textChanged() {
         let text = card.field.text
         guard text != textInDraft else { return }
@@ -548,7 +495,6 @@ final class RemoteNewTaskPane {
 
     private func start() {
         guard let form else { return }
-        // The draft takes the text as shown, the syllable being composed included.
         if form.draft.text != card.field.text {
             form.draft.text = card.field.text
             textInDraft = form.draft.text
@@ -558,7 +504,6 @@ final class RemoteNewTaskPane {
         form.start()
     }
 
-    /// A choice the host asks about first that stands chosen, asked about in the host's words before the task starts.
     private func ask(_ setting: RemoteSetting, form: RemoteNewTaskForm) {
         guard let confirm = setting.choices.first(where: { $0.value == setting.value })?.confirm else {
             form.startConfirmation = nil

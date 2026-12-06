@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The same validation runs before the Appearance page or a settings tool writes anything.
 enum ThemeContrast {
     struct Failure: Equatable {
         let mode: ThemeMode
@@ -23,7 +22,6 @@ enum ThemeContrast {
         return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
 
-    /// Composite in sRGB before linearizing for WCAG relative luminance.
     private static func over(_ foreground: Color.Resolved, _ background: Color.Resolved, opacity: Float = 1) -> Color.Resolved {
         let alpha = foreground.opacity * opacity
         return Color.Resolved(red: foreground.red * alpha + background.red * (1 - alpha),
@@ -31,13 +29,10 @@ enum ThemeContrast {
                               blue: foreground.blue * alpha + background.blue * (1 - alpha))
     }
 
-    /// The ground of a split pane that does not have the focus: the canvas under the pane's wash.
     static func unfocusedPaneCanvas(in environment: EnvironmentValues) -> Color.Resolved {
         over(ParityTheme.paneWash.resolve(in: environment), ThemeSurface.canvas.resolve(in: environment))
     }
 
-    /// The opacity, from `preferred` up to 1, at which the theme's text keeps 4.5:1 over an unfocused pane's
-    /// ground, so a title shown faded still reads under every preset and a person's own colors.
     static func fadedTextOpacity(_ preferred: Float, in environment: EnvironmentValues) -> Double {
         let mode = ThemeMode(environment.colorScheme)
         let text = (environment.yardletColorTheme[mode].text?.color ?? .primary).resolve(in: environment)
@@ -47,12 +42,10 @@ enum ThemeContrast {
         return Double(min(opacity, 1))
     }
 
-    /// Whether `accent` keeps 4.5:1 over each of the theme's `surfaces`, so it can color text.
     static func accentReadsAsText(_ accent: Color.Resolved, over surfaces: [Color.Resolved]) -> Bool {
         surfaces.allSatisfy { ratio(accent, $0) >= 4.5 }
     }
 
-    /// TextKit keeps an adaptive color, so the system accent can change while a message is open.
     static func linkText(_ theme: MacColorTheme) -> NSColor {
         NSColor(name: nil) { appearance in
             let mode: ThemeMode = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
@@ -71,8 +64,6 @@ enum ThemeContrast {
         }
     }
 
-    /// Adjusts a tinted text color toward the theme's label color only as much as needed to reach 4.5:1
-    /// contrast over `background`, preserving hue across all color presets.
     static func readableTint(_ color: Color, over background: Color.Resolved,
                              in environment: EnvironmentValues, minimum: Float = 4.5) -> Color {
         let base = color.resolve(in: environment)
@@ -100,9 +91,6 @@ enum ThemeContrast {
         return Color(red: Double(best.red), green: Double(best.green), blue: Double(best.blue))
     }
 
-    /// Resolves a filled accent button's background and foreground so saturated mid-luminance accents
-    /// (such as macOS's default blue, luminance ~0.21) darken slightly to pair with crisp white labels
-    /// at >= 4.5:1 instead of falling back to black text on bright blue, while light accents keep black text.
     static func accentButtonColors(for accent: Color.Resolved,
                                    in environment: EnvironmentValues) -> (fill: Color.Resolved, foreground: Color.Resolved) {
         let white = Color.white.resolve(in: environment)
@@ -110,8 +98,6 @@ enum ThemeContrast {
         let lum = luminance(accent)
         if lum <= 0.179 { return (accent, white) }
         if lum >= 0.30 { return (accent, black) }
-        // Gently calm overly saturated mid-luminance accents (such as macOS system blue) before
-        // darkening to 4.5:1 so filled accent controls read cleanly rather than harsh cobalt.
         let toned = Color.Resolved(
             red: accent.red * 0.84 + 0.36 * 0.16,
             green: accent.green * 0.84 + 0.36 * 0.16,
@@ -186,7 +172,6 @@ enum ThemeContrast {
                         ]
                     }
                     let nativeAccent = Color(nsColor: ParityTheme.accentColor(for: theme.preset)).resolve(in: original)
-                    // Each row is compared with the same row on its default background.
                     let comparisons = zip(rows(environment, accent: accent), rows(original, accent: nativeAccent)).map {
                         (actual: ratio(signal, $0.0), floor: min(3, ratio(signal, $0.1)))
                     }

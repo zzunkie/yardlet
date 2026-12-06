@@ -3,21 +3,15 @@ import SwiftUI
 import YardletMobileCore
 import YardletRemote
 
-/// Main connected mobile shell: top MacHeader, 3-tab bottom bar (`Tasks · Mail · Calendar`),
-/// compact `Home` / `Projects` view switch, monochrome surface-ladder task rows, thumb-reachable
-/// `NewTaskBar`, and `MacSheet` for Mac switching, Scheduled Tasks, Host Settings / Connectors,
-/// Yardlet Account, and App Settings.
 struct HomeView: View {
     @Environment(PhoneModel.self) private var model
     let session: HostSession
-    /// Tasks by their ID, and the Schedules screen.
     @State private var path = NavigationPath()
     @State private var selectedTab: MobileTab = .tasks
     @State private var view = ListView.home
     @State private var isSearching = false
     @State private var search = ""
     @FocusState private var isSearchFocused: Bool
-    /// The mail tab's search field has the keyboard.
     @State private var isMailSearchFocused = false
     @State private var expanded: Set<String> = []
     @State private var activeSheet: ActiveSheet?
@@ -177,7 +171,6 @@ struct HomeView: View {
                 }
             }
             #if DEBUG
-            // Screenshots without touching the screen: `-sheet newTask`, `-sheet settings` or `-sheet schedules` at launch.
             .task {
                 guard let sheet = UserDefaults.standard.string(forKey: "sheet") else { return }
                 try? await Task.sleep(for: .seconds(1.5))
@@ -190,8 +183,6 @@ struct HomeView: View {
                 guard let taskID else { return }
                 model.taskToOpen = nil
                 selectedTab = .tasks
-                // Pushed on the main actor's next turn, not while the stack draws its first frame: a notification
-                // that launched the app sets the task before the home screen has appeared.
                 Task { @MainActor in path = NavigationPath([taskID]) }
             }
             .onChange(of: selectedTab) { _, tab in
@@ -242,14 +233,11 @@ struct HomeView: View {
                 session.endWatchingMailCalendarV2()
             }
         }
-        // A task a conversation's link or a schedule's run names opens as the list opens it.
         .environment(\.openTask, OpenTaskAction {
             selectedTab = .tasks
             path.append($0)
         })
     }
-
-    // MARK: - Tasks Tab
 
     private var tasksTab: some View {
         VStack(spacing: 0) {
@@ -285,7 +273,6 @@ struct HomeView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            // Room under the last row, so the list's end clears the bars below it instead of meeting them.
             .contentMargins(.bottom, 24, for: .scrollContent)
             .contentMargins(.top, 0, for: .scrollContent)
             .background(YardletPalette.background)
@@ -371,8 +358,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Bottom Chrome
-
     private var bottomChrome: some View {
         VStack(spacing: 0) {
             if session.commandError != nil {
@@ -380,7 +365,6 @@ struct HomeView: View {
                     .padding(.bottom, 8)
             }
             if !isSearching && !(isMailSearchFocused && selectedTab == .mail) {
-                // One band: the new task field and the tabs under a single hairline.
                 VStack(spacing: 0) {
                     if selectedTab == .tasks {
                         NewTaskBar(
@@ -403,8 +387,6 @@ struct HomeView: View {
             }
         }
     }
-
-    // MARK: - Sections
 
     enum ListView: Hashable {
         case home
@@ -499,7 +481,6 @@ struct HomeView: View {
 
     private typealias Row = MobileTaskList.Row
 
-    /// Each project's tasks in the Mac's sidebar order, top-level ones by recent activity.
     private var projectsWithTasks: [(project: RemoteProject, rows: [Row])] {
         MobileTaskList.projects(session.tasks, projects: session.projects, expanded: expanded,
                                 otherName: String(localized: "Other"))
@@ -561,8 +542,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Empty & Demo States
-
     private var emptyState: some View {
         MonochromeCard(fill: YardletPalette.surfaceContainerLow, padding: 24) {
             VStack(alignment: .leading, spacing: 10) {
@@ -603,10 +582,6 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Task Row
-
-/// One task as a full-width list row: status mark, title, relative age, pending summary, and harness metadata. The
-/// list draws the hairline between rows, from the title's leading edge.
 struct TaskRow: View {
     let task: RemoteTask
     let session: HostSession
@@ -614,7 +589,6 @@ struct TaskRow: View {
     var showsProject = false
     var children = 0
     var isExpanded = false
-    /// When the row says it last moved: a folded parent shows its latest subtask's time.
     var activityAt: Int64?
     var open: () -> Void = {}
     var toggle: () -> Void = {}
@@ -683,7 +657,6 @@ struct TaskRow: View {
                     }
                 }
             }
-            // The divider under the row starts where its words do, as the system's lists draw it.
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -700,8 +673,6 @@ struct TaskRow: View {
         }
     }
 
-    /// The row's state from its mark, which stands outside the row's button, and what it runs on where the subtasks'
-    /// line shows that outside the button too.
     private var accessibilityValue: Text {
         let parts = [TaskMark.label(task.indicator), children > 0 ? Text(subtitle) : nil].compactMap { $0 }
         guard var value = parts.first else { return Text(verbatim: "") }
@@ -709,7 +680,6 @@ struct TaskRow: View {
         return value
     }
 
-    /// What it runs on, after its project or Chats where the list mixes them.
     private var subtitle: String {
         var parts = [task.harnessName]
         if showsProject, let project = session.project(task.projectId) { parts.insert(project.name, at: 0) }
@@ -717,9 +687,6 @@ struct TaskRow: View {
     }
 }
 
-// MARK: - Bottom New Task Bar
-
-/// Thumb-reachable bar above the 3-tab bottom bar for starting a task in the current default project.
 struct NewTaskBar: View {
     let projectName: String?
     let isEnabled: Bool
@@ -764,10 +731,6 @@ struct NewTaskBar: View {
     }
 }
 
-// MARK: - Mac Sheet
-
-/// Bottom sheet opened from `MacHeaderBar`: Mac switcher + Add Mac, Scheduled Tasks,
-/// Host Settings, Connectors, Yardlet Account, and App Settings.
 struct MacSheet: View {
     @Environment(PhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -780,7 +743,6 @@ struct MacSheet: View {
     let onScanQR: () -> Void
     let onPasteLink: () -> Void
     let onOpenAccountMacs: () -> Void
-    /// The rows' height, for a first detent that shows them all rather than cutting the last one in half.
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
@@ -807,14 +769,12 @@ struct MacSheet: View {
                 }
             }
         }
-        // The rows and the title bar above them; the sheet still opens to full height for more.
         .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 72), .large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .task { await model.account.refreshProviders() }
     }
 
     private var macsSection: some View {
-        // The sheet's title already says Macs, so the first group goes without a title of its own.
         VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
                 ForEach(Array(model.hosts.enumerated()), id: \.element.id) { index, host in
@@ -1087,9 +1047,6 @@ struct MacSheet: View {
     }
 }
 
-// MARK: - Mail & Calendar Tab Placeholders (Track C Ready)
-
-/// Mail tab in the unified 3-tab mobile shell, checking live host capabilities and `mailCalendar` permission state.
 struct MailTabPlaceholderView: View {
     let session: HostSession
     var onOpenConnectors: () -> Void = {}
@@ -1103,7 +1060,6 @@ struct MailTabPlaceholderView: View {
     }
 }
 
-/// Calendar tab in the unified 3-tab mobile shell, checking live host capabilities and `mailCalendar` permission state.
 struct CalendarTabPlaceholderView: View {
     let session: HostSession
     var onOpenConnectors: () -> Void = {}

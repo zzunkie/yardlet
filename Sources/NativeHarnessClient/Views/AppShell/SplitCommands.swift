@@ -1,13 +1,10 @@
 import SwiftUI
 
-/// A pinned sidebar row the menu can open with `⌃1`–`⌃9`.
 struct PinnedRowMenuItem: Identifiable, Equatable {
     let id: WindowItem
     let title: String
 }
 
-/// The window-layer actions the shell exposes to the menu bar. Panes have no toolbar of their
-/// own; the menu, the command palette, and the sidebar rows are the entry points.
 struct YardletSplitCommandSet {
     var canSplitRight = false
     var canSplitDown = false
@@ -18,20 +15,17 @@ struct YardletSplitCommandSet {
     var splitDown: () -> Void = {}
     var closePane: () -> Void = {}
     var dissolve: () -> Void = {}
-    /// The shown split view's sidebar row actions, which its window tab's name also opens.
     var isSplitPinned = false
     var renameSplit: () -> Void = {}
     var togglePinnedSplit: () -> Void = {}
     var archiveSplit: () -> Void = {}
     var focusPane: (PaneFocusDirection) -> Void = { _ in }
-    /// The focused pane is shown alone over its split view for now.
     var isPaneMaximized = false
     var toggleMaximizedPane: () -> Void = {}
     var activate: (WindowItem) -> Void = { _ in }
     var tabs = YardletTabCommandSet()
 }
 
-/// The window's task tabs (`SplitStore.tabs`) for the File and Window menus.
 struct YardletTabCommandSet {
     var canCloseTab = false
     var canReopenClosedTab = false
@@ -41,7 +35,6 @@ struct YardletTabCommandSet {
     var selectPreviousTab: () -> Void = {}
     var reopenClosedTab: () -> Void = {}
 
-    /// File › Close uses the focused file, then a window tab, then the window itself.
     func closeAction(focusedFile: (() -> Void)?) -> (() -> Void)? {
         focusedFile ?? (canCloseTab ? closeTab : nil)
     }
@@ -136,7 +129,6 @@ enum SplitCommandTitle {
         }
     }
 
-    /// Maximize pane, or Restore split view while a pane is shown alone.
     static func maximize(isMaximized: Bool) -> String {
         L10n.string(isMaximized ? "Restore split view" : "Maximize pane")
     }

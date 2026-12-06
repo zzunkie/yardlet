@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The address field's box, for the suggestions under it.
 struct BrowserAddressFieldBounds: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
 
@@ -9,10 +8,6 @@ struct BrowserAddressFieldBounds: PreferenceKey {
     }
 }
 
-/// Chrome's omnibox dropdown under the address field (docs/BROWSER_HOST.md, "Address suggestions"): a page shows
-/// its title and address, a search its words with what follows the typed text in bold; the selected row is lit,
-/// and a row from the history has a remove button while selected or under the pointer. Rows take no keyboard
-/// focus, so the field keeps it.
 struct BrowserAddressSuggestionList: View {
     let autocomplete: BrowserAddressAutocomplete
     let onOpen: (Int) -> Void
@@ -71,7 +66,6 @@ struct BrowserAddressSuggestionList: View {
         .accessibilityAction { onOpen(index) }
     }
 
-    /// Chrome's icons: a page, a past search (its history clock), a search.
     private func icon(for row: BrowserAddressSuggestion) -> String {
         switch row.kind {
         case .page: "globe"
@@ -79,8 +73,6 @@ struct BrowserAddressSuggestionList: View {
         }
     }
 
-    /// A page's title and address share the row, each cut at its end when it is narrow; a search's words, and the
-    /// engine's name after what was typed, which is never cut.
     @ViewBuilder
     private func text(for row: BrowserAddressSuggestion) -> some View {
         switch row.kind {
@@ -102,7 +94,6 @@ struct BrowserAddressSuggestionList: View {
         }
     }
 
-    /// What the person typed stays plain, and the rest of the suggestion is bold.
     private func searchText(_ fill: String) -> Text {
         let typed = autocomplete.typed.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty, fill.lowercased().hasPrefix(typed.lowercased()) else { return Text(fill) }

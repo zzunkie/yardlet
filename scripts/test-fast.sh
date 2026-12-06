@@ -1,16 +1,4 @@
 #!/bin/zsh
-# The quick check for small changes: every test except the windowless renders, QA fixtures and
-# performance runs (about 3 minutes after the build, where the whole suite takes about 15 serially).
-# Run the whole suite (`swift test --build-system native`) before a release.
-# `--excluded` runs only the tests the quick check leaves out, as the nightly CI run does
-# (.github/workflows/full-tests.yml); some of them open windows or menus of their own.
-# XCTest tests run in batches, four xctest processes at a time (scripts/xctest-batches.py), rather
-# than in a process for each test as `swift test --parallel` runs them; Swift Testing's run after,
-# in one process. `-v` prints every test's output, `--filter` and `--skip` select tests as they do
-# for `swift test`, `--num-workers` sets how many processes run at a time, `--skip-build` reuses the
-# existing test bundle, and `--times-file` sets where test durations are read and saved for LPT
-# batch scheduling (default `.build/xctest-times.tsv`).
-# On a Mac it first waits for the shared heavy-build lock (scripts/heavy-lock.sh).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 arguments=("$@")

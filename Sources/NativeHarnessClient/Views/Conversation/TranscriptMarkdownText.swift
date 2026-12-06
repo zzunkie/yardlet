@@ -6,7 +6,6 @@ struct TranscriptMarkdownText: View {
     @Environment(\.conversationFindSlot) private var findSlot
     let text: String
     let initialCharacterLimit: Int
-    /// A Codex message also draws the directives the Codex app draws (`CodexMessageDirectives`).
     let dialect: TranscriptMarkdownDialect
     @State private var showsAll = false
 
@@ -44,7 +43,6 @@ struct TranscriptMarkdownText: View {
         TranscriptMarkdownDocumentView(source: visibleText, fullSource: text, dialect: dialect)
     }
 
-    /// Shows more of a long message when find's current match is past what it shows.
     private func revealFindMatch(_ active: ConversationFindLocation?, in window: TranscriptRenderWindow) {
         guard window.hasMore, let active, let query = findSlot?.query else { return }
         let shown = ConversationFindEngine.markdownSegments(window.text, dialect: dialect).first { $0.key == active.key }
@@ -57,8 +55,6 @@ private struct TranscriptMarkdownDocumentView: View {
     let source: String
     let fullSource: String
     let dialect: TranscriptMarkdownDialect
-    /// The source last read and its blocks: the view is drawn again for more than new words (find, the
-    /// theme, the width), and the same words need not be parsed again. Nothing observes it.
     @State private var last = LastReading()
 
     var body: some View {
@@ -73,7 +69,6 @@ private struct TranscriptMarkdownDocumentView: View {
 
         func blocks(_ source: String, dialect: TranscriptMarkdownDialect) -> [TranscriptMarkdownBlock] {
             if source == self.source, dialect == self.dialect { return blocks }
-            // The blocks read before, which a streaming message's next words and a row back in view keep.
             blocks = TranscriptMarkdownDocument(source, dialect: dialect, readings: .shared).blocks
             self.source = source
             self.dialect = dialect
@@ -82,8 +77,6 @@ private struct TranscriptMarkdownDocumentView: View {
     }
 }
 
-/// Blocks one after another: each run of prose (`isProse`) as one text that a drag selects across,
-/// and the blocks drawn on their own — tables, the Codex cards — between them.
 private struct TranscriptMarkdownBlocksView: View {
     let blocks: [TranscriptMarkdownBlock]
     let fullSource: String
@@ -126,7 +119,6 @@ private struct TranscriptMarkdownBlocksView: View {
     }
 }
 
-/// A run of prose blocks in one text view, with the look and find marks of the message around it.
 private struct TranscriptProseRun: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletColorTheme) private var theme
@@ -146,7 +138,6 @@ private struct TranscriptProseRun: View {
             blocks: blocks, fullSource: fullSource, dialect: dialect,
             style: TranscriptProseStyle(scale: interfaceScale, isDark: colorScheme == .dark, workspaceURL: workspaceURL,
                                         codeFont: codeFont, uiFont: theme.font, text: theme[ThemeMode(colorScheme)].text),
-            // Only the message holding the current match follows find's scroll requests.
             find: TranscriptProseFind(query: findSlot?.query, active: active,
                                       scrollToken: active == nil ? nil : conversationFind?.scrollRequest?.token,
                                       model: conversationFind),
@@ -155,9 +146,6 @@ private struct TranscriptProseRun: View {
     }
 }
 
-/// A sent message's words, as written, in the conversation's text view: selectable on into the
-/// answers around it (`ConversationSelection`), as wide as its longest line, and marked by find as
-/// the message's one text.
 struct TranscriptPlainText: View {
     @Environment(\.yardletColorTheme) private var theme
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -188,7 +176,6 @@ private struct TranscriptCopyDetailsKey: EnvironmentKey {
 extension EnvironmentValues {
     @Entry var transcriptMarkdownPreview: String?
 
-    /// "Copy item details" for the message drawn below, which its text's context menu offers.
     var transcriptCopyDetails: String? {
         get { self[TranscriptCopyDetailsKey.self] }
         set { self[TranscriptCopyDetailsKey.self] = newValue }
@@ -204,8 +191,6 @@ struct TranscriptMarkdownBlockView: View {
     let fullSource: String
     let dialect: TranscriptMarkdownDialect
     let path: [Int]
-    /// When the block is some items of a longer list, as a file's preview lays out a long list: the first item's
-    /// place in the whole list, and how many items it has, whose widest number the numbers' column keeps.
     var listItemOffset = 0
     var listItemCount: Int? = nil
 
@@ -267,8 +252,6 @@ struct TranscriptMarkdownBlockView: View {
             CodexReviewCommentsCard(comments: comments)
 
         case let .visualization(visualization):
-            // One row's page, kept across redraws (and while its message streams) by the message it is in and
-            // where it stands there.
             CodexVisualizationView(visualization: visualization,
                                    key: "codex-visualization:\(itemID ?? String(fullSource.hashValue)):\(path):\(visualization.file)")
         }
@@ -285,13 +268,6 @@ struct TranscriptMarkdownBlockView: View {
     }
 
     private func list(_ items: [TranscriptMarkdownListItem], start: Int?, isLoose: Bool) -> some View {
-        // `.firstTextBaseline` aligns the bullet's baseline with the item's first text baseline, which
-        // works when both columns report a text baseline. The right column is a non-text block
-        // (`TranscriptMarkdownBlocksView`), a table, an image or a `TranscriptProseText` whose
-        // `NSViewRepresentable` does not publish a first-text baseline, so SwiftUI falls back to the
-        // view's top (0pt) as its baseline and the bullet floats a line above the first row of text.
-        // Top-aligning the row keeps the bullet next to the first line in every case; a text block's
-        // first line and the leading `•` the font puts right under its top are a close visual match.
         Grid(alignment: .leading, horizontalSpacing: 9, verticalSpacing: (isLoose ? 15 : 10) * interfaceScale) {
             ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                 GridRow(alignment: .top) {
@@ -315,7 +291,6 @@ struct TranscriptMarkdownBlockView: View {
         }
     }
 
-    // Type erase only the recursive edge so arbitrarily mixed containers share one native view.
     private func children(_ blocks: [TranscriptMarkdownBlock], path: [Int]) -> AnyView {
         AnyView(TranscriptMarkdownBlocksView(blocks: blocks, fullSource: fullSource, dialect: dialect, path: path))
     }
@@ -341,11 +316,8 @@ struct TranscriptInlineMarkdownText: View, Equatable {
     @Environment(\.colorScheme) private var colorScheme
     let text: TranscriptInlineContent
     let font: Font
-    /// Where this text sits in its message, for find's marks.
     var findKey: ConversationFindSegmentKey? = nil
-    /// A table cell scrolls inside its table, so the table places the scroll target instead.
     var placesFindAnchor = true
-    /// Between lines, before the interface scale.
     var lineSpacing = ParityTheme.proseLineSpacing
 
     var body: some View {
@@ -365,10 +337,6 @@ struct TranscriptInlineMarkdownText: View, Equatable {
     }
 }
 
-/// A Markdown table: fitted to the message by wrapping its cells, and scrolled sideways, its edge
-/// fading, when even its narrowest does not fit (`TranscriptTableLayout`). As both apps offer,
-/// "Expand table" (a sheet with the whole table) and the Codex app's "Copy table" on hover, which
-/// copies the table as Markdown and as an HTML table that documents and spreadsheets paste as a table.
 private struct TranscriptMarkdownTable: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.conversationFindSlot) private var findSlot
@@ -378,7 +346,6 @@ private struct TranscriptMarkdownTable: View {
     let rows: [[TranscriptInlineContent]]
     let alignments: [TranscriptTableAlignment]
     var path: [Int] = []
-    /// Drawn in the expanded sheet: wider columns, no actions of its own.
     var isExpanded = false
     let copy: () -> Void
     @State private var isHovering = false
@@ -387,7 +354,6 @@ private struct TranscriptMarkdownTable: View {
 
     var body: some View {
         if isExpanded {
-            // In the sheet the cells select as text does, to copy a part of the table.
             grid(maximumColumnWidth: 520 * interfaceScale, words: longestWords)
                 .textSelection(.enabled)
         } else {
@@ -399,7 +365,6 @@ private struct TranscriptMarkdownTable: View {
         let words = longestWords
         return ViewThatFits(in: .horizontal) {
             grid(maximumColumnWidth: nil, words: words)
-            // Its narrowest is wider than the message: it scrolls, its edges fading where it goes on.
             ScrollView(.horizontal) {
                 grid(maximumColumnWidth: 280 * interfaceScale, words: words)
             }
@@ -460,7 +425,6 @@ private struct TranscriptMarkdownTable: View {
         showsExpanded = true
     }
 
-    /// `words`: each cell's longest word, the header's first (`longestWords`).
     private func grid(maximumColumnWidth: CGFloat?, words: [[CGFloat]]) -> some View {
         TranscriptTableLayout(columns: columnCount, maximumColumnWidth: maximumColumnWidth,
                               minimumColumnWidth: 120 * interfaceScale) {
@@ -480,7 +444,6 @@ private struct TranscriptMarkdownTable: View {
         .padding(10)
     }
 
-    /// The current match's row, when it is in this table.
     private var findAnchorFraction: Double? {
         guard findSlot?.query != nil, case let .cell(cellPath, row, _)? = findSlot?.active?.key,
               cellPath == path else { return nil }
@@ -497,7 +460,6 @@ private struct TranscriptMarkdownTable: View {
         .frame(maxWidth: .infinity, alignment: cellAlignment(column))
     }
 
-    /// Each cell's longest word in the font it is drawn in, the header's row first.
     private var longestWords: [[CGFloat]] {
         ([headers] + rows).enumerated().map { row, cells in
             (0..<columnCount).map { column in
@@ -549,8 +511,6 @@ struct TranscriptRenderWindow: Equatable, Sendable {
         var end = text.startIndex
         var characterCount = 0
         var lineCount = 1
-        // Short lines can create a very tall SwiftUI Text well before the character cap.
-        // Bound both dimensions, preserving the original Unicode and line endings.
         while end < text.endIndex, characterCount < boundedLimit {
             if text[end].isNewline {
                 if lineCount == max(1, lineLimit) { break }
@@ -567,8 +527,6 @@ struct TranscriptRenderWindow: Equatable, Sendable {
     }
 }
 
-/// Fades a horizontal scroller's content out at an edge it goes on past, which the scroller's own bar,
-/// overlaid until one scrolls, does not show.
 private struct TranscriptScrollEdgeFade: ViewModifier {
     private struct Edges: Equatable {
         var leading = false
@@ -600,7 +558,6 @@ private struct TranscriptScrollEdgeFade: ViewModifier {
     }
 }
 
-/// A small icon button in a block's corner (a table, a visualization), shown on hover.
 struct TranscriptBlockButton: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let systemName: String
@@ -622,8 +579,6 @@ struct TranscriptBlockButton: View {
     }
 }
 
-/// A table copied as the Codex app copies one: its Markdown as plain text, and an HTML table that a
-/// document or a spreadsheet pastes as a table.
 enum TranscriptTableCopy {
     static func markdown(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
                          alignments: [TranscriptTableAlignment]) -> String {

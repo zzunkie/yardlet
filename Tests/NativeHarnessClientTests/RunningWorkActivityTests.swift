@@ -15,8 +15,6 @@ import YardletLidSleep
         XCTAssertFalse(activity.isHolding)
     }
 
-    /// The display is held only while tasks work with the setting on, and lets go on a low battery,
-    /// which it says; a hot Mac keeps it (docs/SLEEP_PREVENTION.md).
     func testTheScreenStaysOnOnlyWhileWorkingWithTheSettingOnAndPowerToSpare() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RunningWorkActivity")))
         var conditions = PowerConditions(onBattery: true, batteryPercent: 80)
@@ -40,12 +38,6 @@ import YardletLidSleep
         XCTAssertFalse(activity.isHolding)
     }
 
-    /// "Keep tasks working with the lid closed" with the helper's registration and connection faked:
-    /// a helper left registered is removed, turning it on asks macOS once, nothing is asked before
-    /// macOS allows it, and the lid is kept awake only while tasks work on enough power. A hot Mac with
-    /// its lid closed says so once and keeps working; a critical heat or a low battery lets it sleep and
-    /// says so once, until it cools down or is on power; turning the setting off ends the connection
-    /// and removes the helper (§13.78).
     func testTheLidStaysAwakeOnlyWhileWorkingWithTheHelperAllowedAndSaysWhenItCannot() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RunningWorkActivity")))
         var conditions = PowerConditions(onBattery: true, batteryPercent: 80)
@@ -69,7 +61,6 @@ import YardletLidSleep
 
         backend.current = .ready
         activity.checkAgain()
-        // The status is read off the main thread, and the lid kept awake once it says allowed.
         try await waitUntil { backend.sent == [true] }
         XCTAssertTrue(helper.isKeepingAwake)
         XCTAssertTrue(activity.isHolding, "The idle-sleep assertion stays as before")
@@ -124,8 +115,6 @@ import YardletLidSleep
     }
 
     func testDeferredInitialStatusAvoidsSyncReadAtLaunchAndReconcilesWhenLoaded() async throws {
-        // Case 1: preference ON and helper already ready -> zero sync `status()` calls on init or turnOn,
-        // and keeps Mac awake once async `readStatus()` resolves.
         let defaultsOn = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("LidDeferredOn")))
         defaultsOn.set(true, forKey: LidClosedWorkPreference.key)
         let backendOn = FakeLidSleepHelperBackend(status: .ready, deferReadStatus: true)
@@ -149,7 +138,6 @@ import YardletLidSleep
         XCTAssertEqual(backendOn.syncStatusReads, 0, "Already-ready helper needs no sync status() read")
         XCTAssertTrue(helperOn.isKeepingAwake)
 
-        // Case 2: preference OFF while an earlier run left helper ready -> unregisters once async status loads.
         let defaultsOff = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("LidDeferredOff")))
         let backendOff = FakeLidSleepHelperBackend(status: .ready, deferReadStatus: true)
         let helperOff = LidSleepHelper(backend: backendOff, readsStatusOnInit: true)
@@ -168,8 +156,6 @@ import YardletLidSleep
         try await waitUntil { helperOff.status == .off }
         XCTAssertEqual(backendOff.syncStatusReads, 0)
 
-        // Case 3: desktop Mac calling turnOff() before initial read completes (without retaining helper)
-        // still unregisters an active helper once async readStatus() completes.
         let backendDesktop = FakeLidSleepHelperBackend(status: .ready, deferReadStatus: true)
         do {
             let helperDesktop = LidSleepHelper(backend: backendDesktop, readsStatusOnInit: true)
@@ -180,7 +166,6 @@ import YardletLidSleep
         try await waitUntil { backendDesktop.calls == ["disconnect", "unregister"] }
         XCTAssertEqual(backendDesktop.syncStatusReads, 0)
 
-        // Case 4: user toggles setting ON before initial status finishes -> still opens System Settings.
         let defaultsToggled = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("LidDeferredToggle")))
         let backendToggled = FakeLidSleepHelperBackend(status: .off, deferReadStatus: true)
         let helperToggled = LidSleepHelper(backend: backendToggled, readsStatusOnInit: true)

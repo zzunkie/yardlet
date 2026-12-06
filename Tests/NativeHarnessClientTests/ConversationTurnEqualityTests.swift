@@ -1,7 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// `ConversationTurn`'s own `==` compares its cheap parts first; it must still compare every part.
 final class ConversationTurnEqualityTests: XCTestCase {
     func testEveryStoredPropertyIsCompared() {
         let turn = ConversationTurn(id: "turn", status: .running, timing: ConversationTurnTiming())
@@ -18,7 +17,6 @@ final class ConversationTurnEqualityTests: XCTestCase {
         base.recordOrder = ["a"]
         XCTAssertEqual(base, base)
         XCTAssertTrue(base.isUnchanged(from: base))
-        // The same turn in storage of its own is equal, and reads as changed to the quick comparison.
         var copied = base
         copied.work = base.work.map { $0 }
         XCTAssertEqual(copied, base)

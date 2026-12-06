@@ -113,8 +113,6 @@ final class TaskCommandTargetsTests: XCTestCase {
         XCTAssertNil(TaskAttentionProjection.nextSession(in: [newerWaiting], excluding: newerWaiting.id),
                      "The task already shown is never the target")
 
-        // A running turn has no finished result to read yet, even with an older one unread; a Codex
-        // turn that asked a question waits though its status still says running.
         let runningUnread = task("Running, unread", at: 70, status: .running, unread: true)
         XCTAssertNil(TaskAttentionProjection.nextSession(in: [running, runningUnread, read], excluding: nil))
         let asking = task("Asking", at: 5, status: .running)

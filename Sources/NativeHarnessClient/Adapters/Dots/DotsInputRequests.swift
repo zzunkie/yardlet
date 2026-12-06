@@ -1,19 +1,9 @@
 import Foundation
 
-/// An input request a dot's message carries (`content.elicitation`): the provider's own request,
-/// kept as it was sent, and what Yardlet can do with it.
-///
-/// This is not the coding runtime's MCP request. Its identity is the message's request, thread and
-/// optional turn, it is answered through the room message it came in, and the answer is bound to a
-/// fingerprint read just before sending (`DotsService.respond`). The classification follows the
-/// provider's own order of checks: a request is a form, an approval, or something Yardlet shows but
-/// cannot answer. Nothing that needs setup, verification or a capability Yardlet lacks becomes an
-/// approval, and no approval kind Yardlet does not know is answered as an empty form.
 struct DotsInputRequest: Equatable, Sendable {
     let requestID: String
     let threadID: String
     let turnID: String?
-    /// The status the message carries; the request's live status comes from its inspection.
     let status: String?
     let params: JSONValue
     let kind: Kind
@@ -24,14 +14,10 @@ struct DotsInputRequest: Equatable, Sendable {
         case unsupported(DotsUnsupportedRequest)
     }
 
-    /// Which mode named the form. The OpenAI forms are taken only where their schema is the strict
-    /// subset the ordinary form validator reads, with no extensions or confirmation.
     enum FormVariant: Equatable, Sendable { case ordinary, openAIForm, legacyOpenAIForm }
 
-    /// Whether the message's own status already closes the request.
     var isClosedByMessage: Bool { status == "resolved" || status == "expired" }
 
-    /// The request in `value`, or nil when its identity is incomplete or inconsistent.
     init?(_ value: JSONValue) {
         guard let request = value["request_id"]?.stringValue, !request.trimmed.isEmpty,
               let thread = value["thread_id"]?.stringValue, !thread.trimmed.isEmpty,
@@ -56,12 +42,9 @@ struct DotsInputRequest: Equatable, Sendable {
         kind = Self.classify(params)
     }
 
-    /// The journal's identity for this request in a room, for an account and user.
     func key(accountID: String, userID: String, roomID: String) -> DotsResponseKey {
         .init(accountID: accountID, userID: userID, roomID: roomID, threadID: threadID, turnID: turnID, requestID: requestID)
     }
-
-    // MARK: - Classification
 
     private static func classify(_ params: JSONValue) -> Kind {
         let meta = params["_meta"]
@@ -74,7 +57,6 @@ struct DotsInputRequest: Equatable, Sendable {
             return .unsupported(.init(reason: .userVerification, message: params["title"]?.stringValue,
                                       detail: params["description"]?.stringValue))
         }
-        // A browser sign-in is read before any other mode, and only a form can be one.
         if approvalKind == "browser_auth" {
             return mode == nil || mode == "form" ? .unsupported(.init(reason: .browserSignIn, message: message)) : unrecognized
         }
@@ -82,7 +64,6 @@ struct DotsInputRequest: Equatable, Sendable {
         case "url":
             return .unsupported(.init(reason: .link, message: message))
         case "openaiForm", "openai/form":
-            // An approval kind is never answered as a plain form, in any form mode.
             if approvalKind != nil { return .unsupported(.init(reason: .unknownApproval, message: message)) }
             guard params["serverName"]?.stringValue != nil, message != nil,
                   meta?["openai/confirmation"] == nil, let schema = params["requestedSchema"],
@@ -115,7 +96,6 @@ struct DotsInputRequest: Equatable, Sendable {
             return .unsupported(.init(reason: .toolSetup, message: meta?["tool_name"]?.stringValue ?? message,
                                       detail: meta?["suggest_reason"]?.stringValue))
         case "mcp_tool_call":
-            // Metadata the tool-approval schema does not take is not downgraded to a plain approval.
             return .unsupported(.init(reason: .unknownApproval, message: message))
         case .some:
             return .unsupported(.init(reason: .unknownApproval, message: message))
@@ -128,7 +108,6 @@ struct DotsInputRequest: Equatable, Sendable {
         if meta?["openai/elicitation"] != nil { return .unsupported(.init(reason: .openAIForm, message: message)) }
         if meta?["openai/confirmation"] != nil { return .unsupported(.init(reason: .form, message: message)) }
         if isEmpty {
-            // An empty form is an approval only when it says what it asks.
             guard !text.trimmed.isEmpty else { return unrecognized }
             return .approval(.init(family: .generic, message: text, presentation: presentation))
         }
@@ -139,8 +118,6 @@ struct DotsInputRequest: Equatable, Sendable {
     }
 }
 
-/// A request Yardlet shows, with the provider's own words, but cannot answer: answering it needs a
-/// setup, a verification or a capability that only the provider's own surfaces have.
 struct DotsUnsupportedRequest: Equatable, Sendable {
     enum Reason: Equatable, Sendable {
         case location, userVerification, link, openAIForm, form, wallet, browserSignIn, emailCode, toolSetup
@@ -151,7 +128,6 @@ struct DotsUnsupportedRequest: Equatable, Sendable {
     var detail: String?
 }
 
-/// An approval to allow or deny: a plain one, or a tool call a connector asks to make.
 struct DotsApproval: Equatable, Sendable {
     enum Family: Equatable, Sendable { case generic, tool }
     enum Persist: String, Equatable, Sendable, CaseIterable { case session, always }
@@ -161,12 +137,10 @@ struct DotsApproval: Equatable, Sendable {
         let value: String
     }
 
-    /// The provider's own presentation hints, which are not part of any answer.
     struct Presentation: Equatable, Sendable {
         var isHighRisk = false
         var subtitle: String?
 
-        /// Both hints, or neither when either is malformed, as the provider reads them.
         init(_ meta: JSONValue? = nil) {
             let risk = meta?["riskLevel"], subtitle = meta?["subtitle"]
             guard [nil, .null, .string("low"), .string("high")].contains(risk),
@@ -179,20 +153,15 @@ struct DotsApproval: Equatable, Sendable {
     let family: Family
     let message: String
     var presentation = Presentation()
-    /// The scopes an allow can be remembered for, only as the request offered them.
     var persist: [Persist] = []
     var connectorName: String?
     var toolName: String?
     var origin: String?
     var details: [Detail] = []
-    /// The tool's complete parameters, for the person to read in full.
     var parameters: JSONValue?
-    /// One operation that must be allowed alone, never remembered.
     var isExecutionBound = false
-    /// Allowing is off: the request does not carry what allowing it would bind to.
     var approveDisabled = false
 
-    /// Allowing, remembered for `persist` when one was offered; nil when allowing is not available.
     func allow(_ persist: Persist? = nil) -> DotsInputResult? {
         guard !approveDisabled else { return nil }
         if let persist {
@@ -202,8 +171,6 @@ struct DotsApproval: Equatable, Sendable {
                      meta: persist.map { .object(["persist": .string($0.rawValue)]) } ?? .null)
     }
 
-    /// Denying. A dot cancels a tool call the person denies, saying the person chose it, rather
-    /// than declining it as a coding session does.
     var deny: DotsInputResult {
         switch family {
         case .generic: .init(action: .decline, content: .null, meta: .null)
@@ -212,18 +179,14 @@ struct DotsApproval: Equatable, Sendable {
         }
     }
 
-    /// Dismissing without deciding; a tool approval offers its full parameters instead.
     var cancel: DotsInputResult? {
         family == .generic ? .init(action: .cancel, content: .null, meta: .null) : nil
     }
-
-    // MARK: Recognition
 
     static func tool(params: JSONValue, message: String, sites: DotsSitesDatabaseApproval.Recognition?,
                      presentation: Presentation) -> DotsApproval? {
         let meta = params["_meta"]
         guard let valid = toolMetadata(meta) else {
-            // A recognized database change with metadata the schema does not take stays visible, not allowable.
             guard let sites else { return nil }
             return .init(family: .tool, message: message, presentation: presentation, toolName: sites.toolName,
                          details: sites.details, isExecutionBound: true, approveDisabled: true)
@@ -246,7 +209,6 @@ struct DotsApproval: Equatable, Sendable {
         return approval
     }
 
-    /// A browser approval the provider gives without a form: an origin and the scopes it can be kept for.
     static func browser(params: JSONValue, message: String, isEmpty: Bool, presentation: Presentation) -> DotsApproval? {
         let meta = params["_meta"]
         guard ["browser", "browser-use"].contains(params["serverName"]?.stringValue ?? ""), isEmpty,
@@ -261,7 +223,6 @@ struct DotsApproval: Equatable, Sendable {
 
     private struct ToolMetadata { let connectorID: String; let parameters: JSONValue; let persist: [Persist] }
 
-    /// The tool-approval metadata, all of whose named fields have the types the provider's schema gives them.
     private static func toolMetadata(_ meta: JSONValue?) -> ToolMetadata? {
         guard meta?["codex_approval_kind"]?.stringValue == "mcp_tool_call",
               let connector = meta?["connector_id"]?.stringValue,
@@ -277,7 +238,6 @@ struct DotsApproval: Equatable, Sendable {
         return .init(connectorID: connector, parameters: parameters, persist: persist)
     }
 
-    /// The offered scopes: absent, one scope, or a list of one or two. Nil when malformed.
     static func persistOffer(_ value: JSONValue?) -> [Persist]? {
         switch value {
         case nil: return []
@@ -290,7 +250,6 @@ struct DotsApproval: Equatable, Sendable {
         }
     }
 
-    /// The provider's display list for the parameters, when every row of it is readable.
     private static func displayList(_ value: JSONValue?) -> [Detail]? {
         guard let rows = value?.arrayValue else { return nil }
         var details: [Detail] = []
@@ -311,7 +270,6 @@ struct DotsApproval: Equatable, Sendable {
     }
 }
 
-/// The answer to an input request: `{action, content, _meta}`, sent as the provider's result.
 struct DotsInputResult: Equatable, Sendable {
     enum Action: String, Equatable, Sendable { case accept, decline, cancel }
     let action: Action
@@ -320,10 +278,8 @@ struct DotsInputResult: Equatable, Sendable {
 
     var json: JSONValue { .object(["action": .string(action.rawValue), "content": content, "_meta": meta]) }
 
-    /// The scope an accepted answer was kept for, as its acknowledgement records it.
     var persist: DotsApproval.Persist? { meta["persist"]?.stringValue.flatMap(DotsApproval.Persist.init(rawValue:)) }
 
-    /// A form's answer: what its fields hold, only while every field is valid.
     static func submit(_ form: CodexMCPElicitationForm, _ input: [String: CodexMCPElicitationFieldValue]) -> DotsInputResult? {
         form.content(input).map { .init(action: .accept, content: $0, meta: .null) }
     }
@@ -332,7 +288,6 @@ struct DotsInputResult: Equatable, Sendable {
     static let cancel = DotsInputResult(action: .cancel, content: .null, meta: .null)
 }
 
-/// What the provider says of a request when asked just before an answer is sent.
 struct DotsRequestInspection: Equatable, Sendable {
     let request: JSONValue
     let canRespond: Bool
@@ -347,7 +302,6 @@ struct DotsRequestInspection: Equatable, Sendable {
         fingerprint = value["request_fingerprint"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Whether this is still exactly the request the message showed: the same identity and parameters.
     func matches(_ shown: DotsInputRequest) -> Bool {
         guard request["request_id"]?.stringValue == shown.requestID,
               request["thread_id"]?.stringValue == shown.threadID else { return false }
@@ -363,11 +317,8 @@ struct DotsRequestInspection: Equatable, Sendable {
     var isClosed: Bool { runtimeStatus == "resolved" || runtimeStatus == "expired" }
 }
 
-/// A question a dot asks with options (`message_metadata.option_picker`). It is answered by an
-/// ordinary reply carrying the chosen option's exact text, not through the input-request endpoint.
 struct DotsOptionPicker: Equatable, Sendable {
     let options: [String]
-    /// The option the provider records as chosen; -1 is a question closed without one.
     let selected: Int?
 
     init?(metadata: JSONValue?) {
@@ -385,7 +336,6 @@ struct DotsOptionPicker: Equatable, Sendable {
         self.options = options
     }
 
-    /// The option a reply chose, from its own metadata.
     static func selection(_ metadata: JSONValue?) -> Int? {
         guard let value = metadata?["option_picker"]?["selection"], let index = integer(value), index >= 0 else { return nil }
         return index
@@ -400,8 +350,6 @@ struct DotsOptionPicker: Equatable, Sendable {
     }
 }
 
-/// The journal's identity of one provider request: the same account, user, room, thread, turn and
-/// request in every window and account home, so one request can be claimed only once.
 struct DotsResponseKey: Hashable, Sendable {
     let accountID: String
     let userID: String
@@ -410,7 +358,6 @@ struct DotsResponseKey: Hashable, Sendable {
     let turnID: String?
     let requestID: String
 
-    /// The identity as the provider's own history keys it, with an absent turn as null.
     var serialized: String {
         let parts: [JSONValue] = [.string(accountID), .string(userID), .string(roomID), .string(threadID),
                                   turnID.map(JSONValue.string) ?? .null, .string(requestID)]
@@ -418,20 +365,16 @@ struct DotsResponseKey: Hashable, Sendable {
     }
 }
 
-/// What an applied answer was: the fingerprint it answered, its action and remembered scope.
 struct DotsResponseAcknowledgement: Codable, Equatable, Sendable {
     let fingerprint: String
     let action: String
     let persist: String?
 }
 
-/// A request's local history: claimed before its answer was sent, then acknowledged once applied.
-/// A claim without an acknowledgement may already have reached the provider; it is never resent.
 enum DotsResponseRecord: Equatable, Sendable {
     case claimed
     case acknowledged(DotsResponseAcknowledgement)
 
-    /// The record as stored: no form values, no message or parameters.
     struct Stored: Codable, Equatable {
         var version = 1
         var acknowledgement: DotsResponseAcknowledgement?
@@ -443,26 +386,18 @@ enum DotsResponseRecord: Equatable, Sendable {
     }
 }
 
-/// The durable claim-and-acknowledge journal every window and account home shares. Each call is
-/// atomic: a claim succeeds only for a request with no record, and only an unsent claim is
-/// released. A storage failure throws, and the answer is then not sent.
 protocol DotsResponseJournal: AnyObject, Sendable {
     func record(for key: DotsResponseKey) throws -> DotsResponseRecord?
-    /// Records an unsent claim; false when the request already has a record.
     func claim(_ key: DotsResponseKey) throws -> Bool
-    /// Removes a claim known not to have been sent; throws for any other record.
     func release(_ key: DotsResponseKey) throws
-    /// Turns the claim into an acknowledgement, keeping one already there.
     func acknowledge(_ key: DotsResponseKey, _ acknowledgement: DotsResponseAcknowledgement) throws
 }
 
 enum DotsResponseJournalFailure: Error, Equatable { case missingClaim, unreadable }
 
-/// The journal kept in memory, for renders and tests; the app keeps it in files.
 final class DotsMemoryResponseJournal: DotsResponseJournal, @unchecked Sendable {
     private let lock = NSLock()
     private var records: [DotsResponseKey: DotsResponseRecord] = [:]
-    /// Makes every operation fail, as an unwritable store does.
     var fails = false
 
     init() {}
@@ -501,7 +436,6 @@ final class DotsMemoryResponseJournal: DotsResponseJournal, @unchecked Sendable 
     }
 }
 
-/// JSON as the card shows a value: text as it is, anything else compact.
 enum DotsJSONText {
     static func plain(_ value: JSONValue) -> String {
         if case let .string(text) = value { return text }

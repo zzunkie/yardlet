@@ -1,21 +1,9 @@
 import Foundation
 
-/// A Codex file change card's rows, as the Codex app lists a patch: one row per file with a verb
-/// for the change's state, the file's name, `+n −m`, and a diff folded until the reader opens it.
-///
-/// The Codex app keys a patch's files by path (a later change to the same path replaces the
-/// earlier one in place), builds each file's diff from the App Server `FileUpdateChange`, and
-/// declines to preview a diff over 1 MiB. Rows keep the path as their identity so that
-/// `item/fileChange/patchUpdated`, which replaces the whole list while the model writes the
-/// patch, leaves an opened row open.
 enum CodexFileChangeCardProjection {
-    /// The Codex app's preview limit for one file's diff.
     static let fileByteLimit = 1_048_576
-    /// All previews of one card together; files past it read as too large.
     static let cardByteLimit = 4 * 1_048_576
-    /// Diff lines a row draws; the rest are counted and left to the Changes panel.
     static let previewLineLimit = 1_000
-    /// Characters of one diff line a row draws.
     static let lineCharacterLimit = 1_000
 
     enum Kind: Equatable, Sendable {
@@ -23,19 +11,15 @@ enum CodexFileChangeCardProjection {
     }
 
     enum State: Equatable, Sendable {
-        /// The provider is still writing or applying the patch.
         case inProgress
-        /// The turn ended before the patch was applied.
         case stopped
         case applied
-        /// Declined or failed; the Codex app calls both rejected.
         case rejected
     }
 
     enum PreviewAvailability: Equatable, Sendable {
         case available
         case tooLarge
-        /// The provider sent no diff for this file, so there is nothing to unfold.
         case missing
     }
 
@@ -45,30 +29,20 @@ enum CodexFileChangeCardProjection {
     }
 
     struct Row: Equatable, Identifiable, Sendable {
-        /// The provider path the change is keyed by.
         let id: String
         let change: JSONValue
-        /// Inside the task's folder, relative to it; the destination for a moved file.
         let displayPath: String
         let fileName: String
         let kind: Kind
         let state: State
-        /// Nil when there is no diff to count, as the Codex app hides counts it cannot preview.
         let lineCounts: LineCounts?
         let preview: PreviewAvailability
-        /// The file the name opens (`openableURL`): inside the task's folder, or elsewhere by its absolute path.
         let fileURL: URL?
-        /// The lines a harness activity's edit draws, worked out from the text it replaced
-        /// (`PermissionRequestPreviewProjection`); nil where `change` carries a diff to read or
-        /// `deferredTextDiff` builds the preview lazily on demand.
         var precomputedPreview: Preview? = nil
-        /// Source text diff for non-hunk harness file changes, computed lazily when a row expands
-        /// or a remote client asks for `itemDetail` (`previewLines`).
         var deferredTextDiff: HarnessActivityDiff? = nil
 
         var canExpand: Bool { preview != .missing }
 
-        /// The lines the row's diff box draws.
         var previewLines: Preview {
             if let precomputedPreview { return precomputedPreview }
             if let deferredTextDiff { return ConversationFileChangeProjection.preview(for: deferredTextDiff) }
@@ -90,8 +64,6 @@ enum CodexFileChangeCardProjection {
             }
         }
 
-        /// An opened, applied row names the change on its own line and moves the file name and
-        /// counts to the diff's header, as the Codex app does.
         var expandedTitle: String? {
             guard state == .applied, preview == .available else { return nil }
             switch kind {
@@ -111,21 +83,17 @@ enum CodexFileChangeCardProjection {
         struct Line: Equatable, Identifiable, Sendable {
             enum Kind: Equatable, Sendable {
                 case addition, deletion, context
-                /// Between two hunks, drawn as a rule rather than the `@@` header.
                 case separator
             }
 
             let id: Int
             let kind: Kind
             let number: Int?
-            /// The line without its diff marker, cut at `lineCharacterLimit`.
             let text: String
         }
 
         let lines: [Line]
-        /// Lines past `previewLineLimit`, not drawn.
         let hiddenLineCount: Int
-        /// Where opening the file lands: the first added line, else the first removed one.
         let firstChangedLine: Int?
 
         static let empty = Preview(lines: [], hiddenLineCount: 0, firstChangedLine: nil)
@@ -174,8 +142,6 @@ enum CodexFileChangeCardProjection {
         }
     }
 
-    /// App Server statuses are `inProgress`, `completed`, `failed` and `declined`. A change still
-    /// in progress when its turn has ended was stopped.
     static func state(for status: String, isTurnFinished: Bool) -> State {
         switch status.lowercased() {
         case "inprogress", "in_progress": isTurnFinished ? .stopped : .inProgress
@@ -230,8 +196,6 @@ enum CodexFileChangeCardProjection {
         return Preview(lines: lines, hiddenLineCount: hidden, firstChangedLine: firstAddition ?? firstDeletion)
     }
 
-    /// App Server paths are absolute; a relative one is read against the task's folder. Either
-    /// way the file must lie inside that folder.
     static func fileURL(for path: String, workspaceURL: URL) -> URL? {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !PathRules.current.names(trimmed).contains("..") else { return nil }
@@ -240,8 +204,6 @@ enum CodexFileChangeCardProjection {
         return PathRules.current.isStrictlyInside(candidate, folder: root) ? candidate : nil
     }
 
-    /// The file a row's name opens for the person: inside the task's folder as `fileURL` reads it,
-    /// or a file the task changed elsewhere by its absolute path, which the files panel shows read-only.
     static func openableURL(for path: String, workspaceURL: URL) -> URL? {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         return fileURL(for: trimmed, workspaceURL: workspaceURL)

@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Apple Calendar: the calendars on this Mac (iCloud's and every account's the Calendar app has),
-/// shaped as the Google Calendar connector's tools where EventKit can do the same. EventKit cannot
-/// invite people or answer invitations, so there is no attendee field or `respond_to_event`.
-/// Creating, changing, and deleting an event ask the person before every call.
 enum MacCalendarToolCatalog {
     static let listCalendars = "list_calendars"
     static let listEvents = "list_events"
@@ -94,14 +90,11 @@ enum MacCalendarToolCatalog {
     fileprivate static func tool(_ name: String, _ title: String, _ description: String,
                                  properties: [String: ToolJSON], required: [String] = [],
                                  readOnly: Bool, destructive: Bool = false) -> ToolJSON {
-        // A change reaches the account's server (iCloud, Google, Exchange) as the Mac syncs it.
         ConnectorToolSchema.tool(name, title, description, properties: properties, required: required,
                               readOnly: readOnly, destructive: destructive, openWorld: !readOnly)
     }
 }
 
-/// Apple Reminders: the reminder lists on this Mac. Adding a reminder and marking one done ask the
-/// person before every call.
 enum MacRemindersToolCatalog {
     static let listReminderLists = "list_reminder_lists"
     static let listReminders = "list_reminders"
@@ -150,7 +143,6 @@ enum MacRemindersToolCatalog {
     private static func string(_ description: String) -> ToolJSON { ConnectorToolSchema.string(description) }
 }
 
-/// Apple Contacts: the contacts on this Mac, read only.
 enum MacContactsToolCatalog {
     static let searchContacts = "search_contacts"
     static let getContact = "get_contact"

@@ -1,15 +1,10 @@
 import SwiftUI
 import YardletRemote
 
-/// What the latest turn asks of the person once Codex is done with it, above the composer as the Codex app keeps its
-/// panel there (docs/REMOTE_PROTOCOL.md §15.31): the questions it asked, answered as Codex's reply, or else the plan it
-/// offers to implement. A waiting request comes first, as on the Mac, and a Mac that does not take `nextStep` shows
-/// neither. Typing in the composer instead still answers with a message of the person's own.
 struct NextStepDock: View {
     let session: HostSession
     let taskID: String
     let conversation: ConversationState
-    /// Turns whose step the person took here, kept out of view until the conversation moves past them.
     @State private var taken: Set<String> = []
 
     var body: some View {
@@ -18,7 +13,6 @@ struct NextStepDock: View {
             let turnID = header.turnId
             if let questions = header.nextQuestions, !questions.isEmpty {
                 CodexQuestionsDock(questions: questions) { reply in
-                    // The turn named when the person chose, so an answer never reaches a newer turn.
                     let action: RemoteNextStep = header.status == "running" ? .answerWhileWorking : .answer
                     guard let reply else {
                         taken.insert(turnID)
@@ -40,8 +34,6 @@ struct NextStepDock: View {
     }
 }
 
-/// Codex's questions, one at a time as the Mac's panel asks them: one of its options or the person's own words, or
-/// skipped. Sending gives `send` Codex's reply, or nil when every question was skipped.
 private struct CodexQuestionsDock: View {
     let questions: [RemoteNextQuestion]
     let send: (String?) async -> Bool
@@ -51,7 +43,6 @@ private struct CodexQuestionsDock: View {
     @State private var skipped: Set<String> = []
     @State private var isSending = false
 
-    /// `text` is at most 4,000 characters (§15.3).
     private static let maxText = 4_000
 
     private var question: RemoteNextQuestion { questions[min(index, questions.count - 1)] }
@@ -68,7 +59,6 @@ private struct CodexQuestionsDock: View {
                 .font(.body.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
             if !question.options.isEmpty {
-                // As tall as the options, scrolling past a few lines so the conversation stays in view.
                 ScrollView { options }
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(maxHeight: 220)
@@ -143,12 +133,10 @@ private struct CodexQuestionsDock: View {
             || !(written[question.itemID] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Every question answered or skipped.
     private var isComplete: Bool {
         questions.allSatisfy { skipped.contains($0.itemID) || isAnswered($0) }
     }
 
-    /// Leaves the question out and moves on; on the last one, sends what was answered.
     private func skip() {
         skipped.insert(question.itemID)
         picked[question.itemID] = nil
@@ -173,7 +161,6 @@ private struct CodexQuestionsDock: View {
     }
 }
 
-/// Codex's plan, once its turn ended on one: "Implement this plan?", as the Mac asks it.
 private struct ImplementPlanDock: View {
     let implement: () async -> Void
     @State private var isSending = false
@@ -204,9 +191,6 @@ private struct ImplementPlanDock: View {
     }
 }
 
-/// The Codex app's reply to a turn's questions, which the Mac takes as `nextStep`'s `text` (§15.31): one message, its
-/// whole text the answers as a JSON array of `{questionItemId, question, answer}` between
-/// `<send_user_message_question_reply>` and its closing tag, only the questions answered.
 enum CodexQuestionReply {
     struct Answer {
         let questionItemID: String
@@ -222,7 +206,6 @@ enum CodexQuestionReply {
         return "<send_user_message_question_reply>\n[\(entries.joined(separator: ","))]\n</send_user_message_question_reply>"
     }
 
-    /// `text` as a JSON string, as JavaScript's `JSON.stringify` writes it.
     private static func json(_ text: String) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: text, options: [.fragmentsAllowed, .withoutEscapingSlashes]),
               let encoded = String(data: data, encoding: .utf8) else { return "\"\"" }

@@ -102,8 +102,6 @@ final class ActivityContentSeparationTests: XCTestCase {
         XCTAssertEqual(activity.diff?.newText, "# New")
     }
 
-    /// An edit with several hunks sends a diff for each (Antigravity 1.5.22's `edit_file`); every hunk
-    /// stays with its file, every file keeps its change, and an update without diffs keeps them all.
     func testACPKeepsEveryDiffOfAToolCall() {
         func diff(_ path: String, _ old: String?, _ new: String) -> JSONValue {
             var item: [String: JSONValue] = ["type": .string("diff"), "path": .string(path), "newText": .string(new)]
@@ -133,7 +131,6 @@ final class ActivityContentSeparationTests: XCTestCase {
                                         "status": .string("completed")])
         XCTAssertEqual(projector.activity(from: later, fallback: activity)?.diffs, activity.diffs)
 
-        // The file change card lists each file once, counting every hunk of the edited one.
         let rows = ConversationActivityProjection.kind(activity, harness: .antigravityCLI, phase: .completed,
                                                        isApproved: false)
         guard case let .fileChange(change) = rows else { return XCTFail("expected a file change") }
@@ -204,8 +201,6 @@ final class ActivityContentSeparationTests: XCTestCase {
     }
 }
 
-/// Minimal adapter that replays one completed tool call so the compatibility bridge round trip
-/// can be asserted without a provider process.
 private actor RecordedActivityAdapter: HarnessAdapter {
     nonisolated let kind = HarnessKind.openCode
     private let activity: HarnessActivity

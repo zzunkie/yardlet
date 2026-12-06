@@ -1,18 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Which view the home shows: the desk ("Now") or the projects. The home opens on the one chosen last, and on
-/// the desk until one is chosen; its header offers "Now | Projects" once there is a project or a task.
 enum NewTaskHomeView: String, CaseIterable, Sendable {
     case now
     case projects
 
-    /// Where the choice is kept.
     static let key = "YardletHomeView"
 }
 
-/// Where the home's header stands, the same in both views so it stays put as they switch: over the
-/// columns of a wide home, over the single column of a narrow one.
 struct DeskHeaderPlacement: ViewModifier {
     let width: CGFloat
 
@@ -33,11 +28,8 @@ struct DeskHeaderPlacement: ViewModifier {
     }
 }
 
-/// The wide desk's columns, and the header over them: `margin` from the home's sides and no wider than the
-/// projects' grid, so a wider home keeps them in its middle rather than stretching their lines.
 struct DeskColumnsPlacement: ViewModifier {
     static let margin: CGFloat = 30
-    /// The width the columns and their margins take at most.
     static let maxWidth = NewTaskHomeLayout.gridWidth + 2 * margin
 
     func body(content: Content) -> some View {
@@ -48,7 +40,6 @@ struct DeskColumnsPlacement: ViewModifier {
     }
 }
 
-/// The home's header: today's date, what the view counts, and the view switch.
 struct DeskHeader<Trailing: View>: View {
     let date: Date
     var summary: String?
@@ -58,7 +49,6 @@ struct DeskHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                // Shorter where the home is narrow, as a split pane makes it, so the header stays inside it.
                 ViewThatFits(in: .horizontal) {
                     dateText(.dateTime.month(.wide).day().weekday(.wide))
                     dateText(.dateTime.month(.abbreviated).day().weekday(.abbreviated))
@@ -88,7 +78,6 @@ struct DeskHeader<Trailing: View>: View {
     }
 }
 
-/// "Now | Projects", the home's two views.
 struct NewTaskHomeViewSwitch: View {
     @Binding var selection: NewTaskHomeView
 
@@ -103,45 +92,26 @@ struct NewTaskHomeViewSwitch: View {
     }
 }
 
-/// The desk, the home's "Now" view: what waits on the person, what runs and what just finished, and
-/// today, from what the home already reads (`DeskProjection`). Choosing a line that waits on the person
-/// or holds a result answers it in the composer's place (`NewTaskHomeAction.reply`); a family opens its
-/// task, a scheduled run its schedule. The lines keep their places while the desk shows, and a new one
-/// joins the end of its zone. The layout follows the home's own width (`DeskLayout.choose`) and changes
-/// only with it. The keyboard goes through the zones as it goes through the projects
-/// (`NewTaskHomeListKeyboard`). While the calendar is on, the desk asks it to read today as long as the desk
-/// shows (`CalendarCenter.show`), lists today's events with the runs, and with room lays today on a time axis.
 struct DeskHome<Switch: View, Bottom: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let activity: NewTaskHomeActivity
-    /// The home's own size.
     let size: CGSize
-    /// The task the composer answers now, whose line stays marked.
     var replyTaskID: UUID?
     let onAction: (NewTaskHomeAction) -> Void
     @Binding var keyboard: NewTaskHomeListKeyboard
     var focus: FocusState<NewTaskHomeLists.Part?>.Binding
-    /// The lines the desk lists now, in the keyboard's order.
     let onListed: ([NewTaskHomeListKeyboard.Entry]) -> Void
     let onReturnToComposer: () -> Void
     @ViewBuilder let viewSwitch: () -> Switch
-    /// What stands under the desk: the notices, the folder's rows, the title and the composer, or the
-    /// composer answering a task.
     @ViewBuilder let bottom: () -> Bottom
 
     @Environment(TaskPullRequestMonitor.self) private var pullRequests: TaskPullRequestMonitor?
     @Environment(\.calendarCenter) private var calendarCenter
-    /// This desk's reading of today in the calendar.
     @State private var calendarViewer = UUID()
-    /// Each zone's lines in the places they had since the desk appeared.
     @State private var places: [DeskZone: [String]] = [:]
-    /// This screen's own set of tasks in the pull request lookup.
     @State private var screenID = UUID()
-    /// "Show more" under the results just finished was chosen.
     @State private var showsAllFinished = false
-    /// The line of today's runs that already ran was chosen: a list of today shows them.
     @State private var showsRanToday = false
-    /// The line of today's recurring runs to come was chosen: today shows them at their times.
     @State private var showsRecurringToday = false
 
     var body: some View {
@@ -179,10 +149,8 @@ struct DeskHome<Switch: View, Bottom: View>: View {
 
     private var calendarOn: Bool { calendarCenter?.isEnabled == true }
 
-    /// The home's width the wide layouts share among their columns: no more than the columns stand in.
     private var columnsWidth: CGFloat { min(size.width, DeskColumnsPlacement.maxWidth) }
 
-    /// The desk as it stands, its lines in their places, with today's events while the calendar is on.
     private func projected(today: DateInterval) -> Desk {
         var desk = kept(DeskProjection.desk(
             sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
@@ -193,13 +161,10 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         return desk
     }
 
-    // MARK: - Layouts
-
     private func header(_ desk: Desk) -> some View {
         DeskHeader(date: activity.now, summary: Self.summary(desk), trailing: viewSwitch)
     }
 
-    /// Two columns: what waits over the composer, and beside them today, what runs and what finished.
     private func two(_ desk: Desk) -> some View {
         VStack(spacing: 0) {
             header(desk)
@@ -223,8 +188,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    /// Three zones over the composer, with the calendar on and the room for them: what waits with what just
-    /// finished under it, what runs, and today on a time axis.
     private func zones(_ desk: Desk) -> some View {
         VStack(spacing: 0) {
             header(desk)
@@ -239,8 +202,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 .frame(maxWidth: .infinity)
                 DeskScroll { familiesZone(desk, showsMembers: true).padding(.bottom, 16) }
                     .frame(width: max(280, (columnsWidth * 0.26).rounded()))
-                // Today takes about a quarter, so two events at the same hour each keep room for a short title.
-                // At the narrowest, what waits keeps the width the two columns give it at theirs.
                 todayZone(desk, onAxis: true)
                     .frame(width: max(280, (columnsWidth * 0.24).rounded()))
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -250,7 +211,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    /// One column: the zones over the composer, families without their members.
     private func one(_ desk: Desk) -> some View {
         VStack(spacing: 0) {
             header(desk)
@@ -273,7 +233,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    /// A quiet day: nothing waits, runs or is unread. Today and the composer, as the two apps' homes.
     private func quiet(_ desk: Desk) -> some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -300,7 +259,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
             .frame(maxWidth: .infinity)
     }
 
-    /// The part of the desk that holds the keyboard: the zones the person goes through with ↑ and ↓.
     private func keyboardZones<Content: View>(_ desk: Desk, @ViewBuilder _ content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,8 +273,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 return handle(.tab, in: desk)
             }
     }
-
-    // MARK: - Zones
 
     private func waitingZone(_ desk: Desk, detailLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -350,7 +306,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    /// What runs, and under it what just finished: the second column of two, or the single column.
     @ViewBuilder
     private func runningZone(_ desk: Desk, showsMembers: Bool) -> some View {
         if !desk.families.isEmpty || !desk.finished.isEmpty {
@@ -384,7 +339,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
     private func finishedZone(_ desk: Desk) -> some View {
         if !desk.finished.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                // A result is done: its zone has no dot, and each line keeps the unread dot.
                 DeskSectionTitle(title: L10n.string("Just finished"), count: "\(desk.finished.count)")
                 ForEach(shownFinished(desk)) { session in
                     let entry = NewTaskHomeListKeyboard.Entry.row(.desk(.finished), session.id.uuidString)
@@ -422,42 +376,31 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                       onToggleRan: { showsRanToday.toggle() }, onToggleRecurring: { showsRecurringToday.toggle() })
     }
 
-    /// The desk stands as three zones, with today on a time axis: wide with the calendar on, unless the day is quiet.
     private func standsInZones(_ desk: Desk) -> Bool {
         !desk.isQuiet && DeskLayout.choose(width: size.width, calendarOn: calendarOn) == .zones
     }
 
-    // MARK: - Lines and keyboard
-
-    /// Where a task is listed, and "Subtask" for one started from another.
     private func place(of session: SessionRecord) -> String {
         let name = activity.placeName(session)
         return session.parentTaskID == nil ? name : name + " · " + L10n.string("Subtask")
     }
 
-    /// A task that waits or holds a result is answered in the composer's place unless `opens`.
     static func action(_ session: SessionRecord, opens: Bool) -> NewTaskHomeAction {
         opens ? .openTask(session.id) : .reply(session.id)
     }
 
-    /// The results just finished the desk lists: the most recent few, all once "Show more" is chosen.
     private func shownFinished(_ desk: Desk) -> [SessionRecord] {
         showsAllFinished ? desk.finished : Array(desk.finished.prefix(DeskLines.finished))
     }
 
-    /// The desk's lines in the keyboard's order: the zones as they stand, today's lines last.
     private func entries(_ desk: Desk) -> [NewTaskHomeListKeyboard.Entry] {
         let waiting = desk.waiting.map { NewTaskHomeListKeyboard.Entry.row(.desk(.waiting), $0.id.uuidString) }
         let running = desk.families.map { NewTaskHomeListKeyboard.Entry.row(.desk(.running), $0.id.uuidString) }
         let finished = shownFinished(desk).map { NewTaskHomeListKeyboard.Entry.row(.desk(.finished), $0.id.uuidString) }
             + (desk.finished.count > DeskLines.finished ? [.toggle(.desk(.finished))] : [])
-        // In three zones what just finished stands under what waits.
         return waiting + (standsInZones(desk) ? finished + running : running + finished) + today(desk)
     }
 
-    /// Today's lines in the keyboard's order: on the axis its all-day lines, the line of recurring runs to come,
-    /// "Show less" while the runs that ran show, then its blocks; in the list its lines, then the line of recurring
-    /// runs to come and the line of runs that ran.
     private func today(_ desk: Desk) -> [NewTaskHomeListKeyboard.Entry] {
         let row = { (id: String) in NewTaskHomeListKeyboard.Entry.row(.desk(.today), id) }
         let recurring = desk.recurringToday > 0 ? [row(DeskTodayZone.recurringLineID)] : []
@@ -510,7 +453,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 case let .run(run): onAction(.openSchedule(run.schedule.id))
                 case let .event(event): onAction(.openEvent(event))
                 case nil:
-                    // An hour of runs that ran, folded on the axis.
                     guard case .ran = desk.axisItems(showsRan: showsRanToday, showsRecurring: showsRecurringToday)
                         .first(where: { $0.id == id }) else { return .ignored }
                     showsRanToday = true
@@ -520,7 +462,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    /// The zones' lines in the places they had since the desk appeared.
     private func kept(_ desk: Desk) -> Desk {
         var desk = desk
         desk.waiting = NewTaskHomeListsProjection.keepingPlaces(places[.waiting] ?? [], of: desk.waiting) { $0.id.uuidString }
@@ -529,15 +470,11 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         return desk
     }
 
-    /// The tasks the pull request lookup is asked about while the desk shows: the most recent ones.
     private var pullRequestTargets: [TaskPullRequestTarget] {
         NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: activity.sessions)
             .map { TaskPullRequestTarget(session: $0) }
     }
 
-    // MARK: - Words
-
-    /// "3 waiting · 4 running · 2 left today": the header's counts, each the zone's own.
     static func summary(_ desk: Desk) -> String {
         var parts = [desk.waiting.isEmpty ? L10n.string("Nothing waiting") : L10n.format("%lld waiting", desk.waiting.count)]
         if desk.running > 0 { parts.append(L10n.format("%lld running now", desk.running)) }
@@ -549,7 +486,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
     }
 }
 
-/// A zone's scroll area, faded at its foot where more of it scrolls, so a cut line reads as one that goes on.
 struct DeskScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -564,10 +500,6 @@ struct DeskScroll<Content: View>: View {
     }
 }
 
-/// What waits on the person over what just finished, the first of the three zones, each in its own scroll area.
-/// While both fit, each stands as tall as its lines, the results right under what waits. When they do not, the
-/// results keep their lines at the column's foot, up to half of it, and what waits scrolls in the rest: neither is
-/// pushed off the screen, and what waits keeps at least half.
 struct DeskWaitingOverFinished: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
@@ -593,17 +525,12 @@ struct DeskWaitingOverFinished: Layout {
     }
 }
 
-/// How many lines the desk gives what could grow long.
 enum DeskLines {
-    /// The members a family lists; its counts say all of them.
     static let members = 4
-    /// The unread threads the today zone names; its count says all of them.
     static let mail = 3
-    /// The results just finished it lists before "Show more", as a project lists its lines.
     static let finished = 5
 }
 
-/// The ids each zone lists, which the desk keeps the places of.
 private struct DeskPlaces: Equatable {
     let zones: [DeskZone: [String]]
 
@@ -616,7 +543,6 @@ private struct DeskPlaces: Equatable {
     }
 }
 
-/// A zone's title and its count.
 struct DeskSectionTitle: View {
     let title: String
     var count: String?
@@ -625,7 +551,6 @@ struct DeskSectionTitle: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 7) {
-            // A zone without a dot keeps its place, so every title starts where the others do.
             Circle()
                 .fill(dotColor ?? .clear)
                 .frame(width: 7 * interfaceScale, height: 7 * interfaceScale)
@@ -643,12 +568,6 @@ struct DeskSectionTitle: View {
     }
 }
 
-// MARK: - Lines
-
-/// A line of "Waiting on you": the state, the task and where it is, then what it needs on its own line
-/// (the question, the command to approve, the error, the report's first line). A long command ends in
-/// an ellipsis; its approval card in the composer's place shows it whole. Equal when it would show the
-/// same line, so a home redraw that changed nothing it shows leaves it alone.
 struct DeskWaitingRow: View, @MainActor Equatable {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.self) private var environment
@@ -659,7 +578,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
     var isAnswering = false
     let answerLine: (UUID) -> String?
     let requestLine: (SessionRecord) -> NewTaskHomeRequestLine?
-    /// Chosen: true to open the task rather than answer it in place (a double-click).
     let onChoose: (Bool) -> Void
     let onMarkRead: (() -> Void)?
 
@@ -683,7 +601,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
                     .padding(.vertical, 2)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    // The place goes before the title is cut.
                     ViewThatFits(in: .horizontal) {
                         firstLine(showsPlace: true, request: request)
                         firstLine(showsPlace: false, request: request)
@@ -699,8 +616,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         .accessibilityAddTraits(isAnswering ? .isSelected : [])
     }
 
-    /// The sidebar's colors: green for an approval, orange for a question or anything else that waits, red for
-    /// what failed.
     private func statusBarColor(_ request: NewTaskHomeRequestLine?) -> Color {
         switch item.kind {
         case let .request(status): status.asking(request) == .awaitingApproval ? .green : .orange
@@ -710,7 +625,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         }
     }
 
-    /// What the newest request asks, for a line that waits on one.
     private var requestDetail: NewTaskHomeRequestLine? {
         if case .request = item.kind { return requestLine(item.session) }
         return nil
@@ -758,7 +672,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         }
     }
 
-    /// The state's name; a question its task reports as an approval is named as a question.
     private func label(_ request: NewTaskHomeRequestLine?) -> String {
         switch item.kind {
         case let .request(status): status.asking(request).homeName
@@ -768,7 +681,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         }
     }
 
-    /// What the line says under the title: a command to approve as code, anything else as a sentence.
     private func detail(_ request: NewTaskHomeRequestLine?) -> (text: String, isCommand: Bool)? {
         switch item.kind {
         case .request:
@@ -810,9 +722,6 @@ struct DeskWaitingRow: View, @MainActor Equatable {
     }
 }
 
-/// A family in "Running": its top task, what its tasks do by state ("2 running · 1 to approve"), and,
-/// with room, its members with their marks and how long each has run. A task running alone says how
-/// long it has run instead.
 struct DeskFamilyView: View, @MainActor Equatable {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let family: DeskFamily
@@ -873,7 +782,6 @@ struct DeskFamilyView: View, @MainActor Equatable {
         if let status = family.status {
             SidebarTaskStatusView(status: status)
         } else {
-            // The top task does nothing itself while its family works.
             Circle().strokeBorder(.tertiary, lineWidth: 1).frame(width: 7, height: 7).frame(width: 14, height: 14)
         }
     }
@@ -886,7 +794,6 @@ struct DeskFamilyView: View, @MainActor Equatable {
                     .font(.parity(.caption, scale: interfaceScale))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // Under "Running" a running member says how long instead of its state again.
                 if DeskProjection.runs(member.status) {
                     if let since = latestTurn(member.id)?.startedAt { NewTaskHomeElapsed(since: since) }
                 } else {
@@ -907,12 +814,10 @@ struct DeskFamilyView: View, @MainActor Equatable {
         .accessibilityLabel(member.session.title + ", " + member.status.accessibilityName)
     }
 
-    /// What the family's tasks do, by state; a task alone, its state's name. Then its agents.
     static func facts(_ family: DeskFamily) -> [String] {
         var facts: [String] = []
         func count(_ value: Int, _ key: String) { if value > 0 { facts.append(L10n.format(key, value)) } }
         if family.members.isEmpty {
-            // Under "Running" a task that runs needs no state's name; one that stopped to wait says so.
             if let status = family.status, !DeskProjection.runs(status) { facts.append(status.homeName) }
         } else {
             let statuses = family.members.map(\.status) + [family.status].compactMap { $0 }
@@ -926,7 +831,6 @@ struct DeskFamilyView: View, @MainActor Equatable {
     }
 }
 
-/// A line of "Just finished": a result that asks nothing, with its answer's first line.
 struct DeskFinishedRow: View, @MainActor Equatable {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let session: SessionRecord
@@ -973,27 +877,15 @@ struct DeskFinishedRow: View, @MainActor Equatable {
     }
 }
 
-/// "Today": today's scheduled runs and, while the calendar is on, its events, in time order, then the inboxes'
-/// unread threads while the mailbox is on. It reads the mailbox and the calendars' colors in its own body, so new
-/// mail redraws this zone alone. Empty, it is not there. The recurring runs still to come fold into one line, which
-/// shows them at their times when chosen, as the calendar sums them up in its all-day row. As a list, the runs that
-/// already ran fold into one line after the others, which shows them when chosen, as "Show more" does under the
-/// results just finished. On the time axis (`onAxis`, the three zones) the mail folds to one line, all-day events and
-/// the line of recurring runs stay lines, and the one-off runs and timed events stand at their times.
 struct DeskTodayZone: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let items: [DeskTodayItem]
-    /// The time axis's blocks, with `onAxis`: the timed lines, the runs that ran folded by the hour unless `showsRan`.
     var axis: [DeskAxisItem] = []
-    /// How many runs already ran, which `items` leaves out unless `showsRan`: the folded line's count.
     var ran = 0
     var showsRan = false
-    /// How many recurring runs are still to come today, which `items` leaves out unless `showsRecurring`.
     var recurring = 0
     var showsRecurring = false
-    /// The title's "N left": one-off runs still to come and timed events not ended.
     let left: Int
-    /// The calendar is on, so `left` counts events too.
     var countsEvents = false
     let now: Date
     var onAxis = false
@@ -1039,10 +931,8 @@ struct DeskTodayZone: View {
         }
     }
 
-    /// The keyboard's place of the line of recurring runs to come.
     static let recurringLineID = "recurring"
 
-    /// The recurring runs still to come, folded: how many, or "Fold recurring runs" once they show.
     private var recurringLine: some View {
         NewTaskHomeRow(isHighlighted: highlightedID == Self.recurringLineID, showsChevron: false,
                        action: onToggleRecurring) {
@@ -1060,7 +950,6 @@ struct DeskTodayZone: View {
         }
     }
 
-    /// The runs that already ran, folded: their count, or "Show less" once they show.
     private var ranLine: some View {
         NewTaskHomeRow(isHighlighted: highlighted == .toggle(.desk(.today)), showsChevron: false, action: onToggleRan) {
             timeText("")
@@ -1080,7 +969,6 @@ struct DeskTodayZone: View {
                          : countsEvents ? L10n.format("%lld left with the calendar", left) : L10n.format("%lld left", left))
     }
 
-    /// The line the keyboard is on, when it is one of today's.
     private var highlightedID: String? {
         guard case let .row(.desk(.today), id) = highlighted else { return nil }
         return id
@@ -1112,8 +1000,6 @@ struct DeskTodayZone: View {
         }
     }
 
-    /// An event: its time (or All day), its calendar's color, its title, and whether it ended, is under way or
-    /// starts soon, after "Not replied" for an invitation not answered.
     private func eventLine(_ event: CalendarEvent, color: Color) -> some View {
         let isPast = event.end <= now
         let start = max(event.start, DeskProjection.today(of: now).start)
@@ -1126,7 +1012,6 @@ struct DeskTodayZone: View {
                 .frame(width: 14)
             titleText(CalendarText.title(event), isPast: isPast)
             Spacer(minLength: 6)
-            // The title goes first; an invitation's note is cut to "Not replied" where it would cut the title.
             ViewThatFits(in: .horizontal) {
                 noteText(Self.note(event, now: now))
                 if event.awaitsAnswer, !isPast { noteText(L10n.string("Not replied")) }
@@ -1157,7 +1042,6 @@ struct DeskTodayZone: View {
             .layoutPriority(1)
     }
 
-    /// The inboxes' unread threads: their count, and the first few senders and subjects unless `compact`.
     private func mailBlock(_ mail: [MailThreadSummary], compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -1196,7 +1080,6 @@ struct DeskTodayZone: View {
         }
     }
 
-    /// "17:40": the run's time on the day's clock.
     static func time(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
@@ -1210,7 +1093,6 @@ struct DeskTodayZone: View {
         }
     }
 
-    /// "Ended", "Under way" or "in 1 hour", after "Not replied" for an invitation not answered that has not ended.
     static func note(_ event: CalendarEvent, now: Date) -> String {
         let when: String? = if event.end <= now {
             L10n.string("Event ended")
@@ -1225,6 +1107,5 @@ struct DeskTodayZone: View {
         return [L10n.string("Not replied"), when].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// "in 1 hour".
     private static let soon = RelativeDateTimeFormatter()
 }

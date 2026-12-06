@@ -12,7 +12,6 @@ extension ThemeRGB {
                 blue: CGFloat(value & 255) / 255, alpha: 1)
     }
     var color: Color { Color(nsColor: nsColor) }
-    /// `color` resolved, from its sRGB bytes without going through AppKit: the same components.
     var resolved: Color.Resolved {
         Color.Resolved(red: Float(CGFloat(value >> 16) / 255), green: Float(CGFloat(value >> 8 & 255) / 255),
                        blue: Float(CGFloat(value & 255) / 255))
@@ -51,7 +50,6 @@ struct ThemeColors: Hashable, Codable {
 }
 
 extension YardletAccentPreference {
-    /// The accent bridges to AppKit as an adaptive NSColor. Empty fields use native surface and label colors.
     private static let colors: [Self: (light: ThemeColors, dark: ThemeColors)] = {
         func swatch(_ accent: String, _ background: String? = nil, _ text: String? = nil) -> ThemeColors {
             ThemeColors(accent: ThemeRGB(accent), background: background.flatMap(ThemeRGB.init),
@@ -109,7 +107,6 @@ struct MacColorTheme: Hashable, Codable {
         set { if mode == .light { light = newValue } else { dark = newValue } }
     }
 
-    /// The accent stays adaptive until an override replaces it. Surface and text colors inherit from the preset.
     subscript(mode: ThemeMode) -> ThemeColors {
         var colors = self[overrides: mode]
         let base = preset.colors(in: mode)
@@ -133,8 +130,6 @@ struct MacColorTheme: Hashable, Codable {
     }
 
     func persist(in defaults: UserDefaults) {
-        // The old key belongs to a build with only paired presets. Removing it before the last
-        // override disappears keeps a reset from bringing that old preset back on relaunch.
         if self == Self() {
             defaults.removeObject(forKey: YardletPreferenceKeys.accent)
             defaults.removeObject(forKey: Self.key)
@@ -162,15 +157,14 @@ extension EnvironmentValues {
 enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
     case canvas, sidebar, elevated, input, review
 
-    /// The native surface in `mode`: a fixed sRGB color, except the review surface, the system's text background.
     func native(in mode: ThemeMode) -> NSColor {
         switch (self, mode) {
-        case (.canvas, .dark): NSColor(srgbRed: 0.098, green: 0.100, blue: 0.108, alpha: 1) // #191A1B
-        case (.canvas, .light): NSColor(srgbRed: 0.988, green: 0.988, blue: 0.990, alpha: 1) // #FCFCFC
-        case (.sidebar, .dark): NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1) // #202124
-        case (.sidebar, .light): NSColor(srgbRed: 0.957, green: 0.961, blue: 0.969, alpha: 1) // #F4F5F7
-        case (.elevated, .dark): NSColor(srgbRed: 0.153, green: 0.157, blue: 0.173, alpha: 1) // #27282C
-        case (.input, .dark): NSColor(srgbRed: 0.173, green: 0.176, blue: 0.192, alpha: 1) // #2C2D31
+        case (.canvas, .dark): NSColor(srgbRed: 0.098, green: 0.100, blue: 0.108, alpha: 1)
+        case (.canvas, .light): NSColor(srgbRed: 0.988, green: 0.988, blue: 0.990, alpha: 1)
+        case (.sidebar, .dark): NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1)
+        case (.sidebar, .light): NSColor(srgbRed: 0.957, green: 0.961, blue: 0.969, alpha: 1)
+        case (.elevated, .dark): NSColor(srgbRed: 0.153, green: 0.157, blue: 0.173, alpha: 1)
+        case (.input, .dark): NSColor(srgbRed: 0.173, green: 0.176, blue: 0.192, alpha: 1)
         case (.elevated, .light), (.input, .light): .white
         case (.review, _): .textBackgroundColor
         }
@@ -190,7 +184,6 @@ enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
         ThemeResolution.current(in: environment)[self]
     }
 
-    /// `resolve(in:)` worked out anew: only the review surface goes through AppKit.
     func resolveUncached(in environment: EnvironmentValues) -> Color.Resolved {
         let mode = ThemeMode(environment.colorScheme)
         let base = self == .review ? original.resolve(in: environment) : Self.fixed[mode]![self]!
@@ -198,8 +191,6 @@ enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
         return Self.shifted(base, onto: background, in: mode)
     }
 
-    /// `surface`, a native surface in `mode`, on the theme's `background` instead of the native canvas: the
-    /// brightness steps between the native surfaces, including the raised composer, are kept.
     static func shifted(_ surface: Color.Resolved, onto background: ThemeRGB, in mode: ThemeMode) -> Color.Resolved {
         let canvas = fixed[mode]![.canvas]!
         let chosen = background.resolved
@@ -211,13 +202,10 @@ enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
                               blue: shifted(chosen.blue, surface.blue, canvas.blue))
     }
 
-    /// A fixed color as SwiftUI resolves it, which does not depend on the environment.
     static func resolvedFixed(_ color: NSColor) -> Color.Resolved {
         Color(nsColor: color).resolve(in: EnvironmentValues())
     }
 
-    /// The native surfaces other than review, resolved once for each mode as their adaptive colors resolve,
-    /// which can differ from the fixed color they pick in the last bit.
     private static let fixed: [ThemeMode: [ThemeSurface: Color.Resolved]] = Dictionary(
         uniqueKeysWithValues: ThemeMode.allCases.map { mode in
             var environment = EnvironmentValues()
@@ -228,7 +216,6 @@ enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
         })
 }
 
-/// A window, task hosting or reply hosting reapplies the same inherited text design and color.
 struct MacThemeContent: ViewModifier {
     let theme: MacColorTheme
     @Environment(\.colorScheme) private var scheme

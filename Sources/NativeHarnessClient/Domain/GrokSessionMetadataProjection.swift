@@ -1,7 +1,5 @@
 import Foundation
 
-/// Read-only projection of Grok's provider-owned session metadata. This is used for detached
-/// sessions because opening a conversation must not silently launch or resume its runtime.
 struct GrokSessionMetadataSnapshot: Equatable, Sendable {
     let usage: HarnessProtocolUsage?
     let modelID: String?

@@ -1,49 +1,21 @@
 import Foundation
 
-// The directives the Codex app draws in a message as something other than their text (Codex desktop
-// app 26.1007, bundle `com.openai.codex`). Its conversation
-// Markdown reads remark-directive syntax — `:name[label]{attributes}` in a line, `::name[label]{…}` as
-// a line of its own, `:::name{…}` … `:::` around lines — and draws each name its table knows
-// (`$ol` in `app-initial`, overridden for a local conversation's message by `xx` in
-// `sites-end-resource`):
-// - `:codex-file-citation{path=… line_range_start=…}` and `【F:path†L3-L5】` as a link to the file
-//   at its line, named "file (line 3)" (`zol`, `wol`, `CGn`);
-// - `:codex-followup[phrase]{prompt=…}` as its phrase (`hx`, while its clickable form is switched off);
-// - `::code-comment{…}` lines, consecutive ones together, as a card of review comments (`bb`, `rb`);
-// - `:::task-stub{title=…}` as a "Suggested task" card whose "Use suggestion" opens a new task with
-//   its prompt (`qol`);
-// - `:::github-details{summary=… open=…}` as a disclosure of its Markdown (`Hol`);
-// - `::codex-inline-vis{file=…}` as an inline visualization (`Erl`): an HTML file the model wrote, which
-//   Yardlet draws in a sandbox (`CodexVisualizationView`). A model writes it as the `visualize` skill
-//   teaches, `\u{E200}visualize\u{E202}{"path":…,"title":…,"mode":"wide"}\u{E201}`, which the app reads into
-//   that directive (`v0rv.qY` in 26.1106) and Yardlet reads the same way.
-// The directives it acts on rather than draws are `CodexDirectiveMarkup`'s. Everything here applies to
-// a Codex message only; code blocks and code spans stay literal, and a name the app does not draw
-// stays as its text.
-
 extension TranscriptMarkdownDialect {
-    /// How a harness's messages read: a Codex message also holds the directives the Codex app draws.
     init(messagesOf harness: HarnessKind) {
         self = harness == .codex ? .codex : .standard
     }
 
-    /// What "Copy response" copies of a message read this way: a Codex message as the app copies it.
     func copyText(_ text: String) -> String {
         self == .codex ? CodexMessageDirectives.copyText(text) : text
     }
 }
 
-/// A directive's name, label and attributes as remark-directive writes them.
 struct CodexDirectiveSyntax: Equatable, Sendable {
     let name: String
-    /// The `[label]`; nil when there is none.
     let label: String?
     let attributes: [String: String]
-    /// Where the directive ends in the text it was read from.
     let end: String.Index
 
-    /// Reads `name[label]{attributes}` from `start`, the character after the colons. A directive has
-    /// a label or attributes or both; an unclosed label, quote or brace is no directive.
     static func read(_ text: String, from start: String.Index) -> Self? {
         var index = start
         guard index < text.endIndex, text[index].isASCII, text[index].isLetter else { return nil }
@@ -84,8 +56,6 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
         return Self(name: name, label: label, attributes: attributes, end: index)
     }
 
-    /// The attributes up to the closing brace: `key="value"`, `key='value'`, `key=value`, a bare
-    /// `key` (true), `#id` and `.class`, apart by spaces. A quoted value may hold braces and `\"`.
     private static func readAttributes(_ text: String, from start: String.Index) -> ([String: String], String.Index)? {
         var attributes: [String: String] = [:]
         var index = start
@@ -143,8 +113,6 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
         character.isASCII && (character.isLetter || character.isNumber || character == "-" || character == "_")
     }
 
-    /// The directive a whole line is: up to three spaces, `colons` colons and no more, the directive,
-    /// then nothing but spaces.
     static func wholeLine(_ line: String, colons: Int) -> Self? {
         let indent = line.prefix { $0 == " " }
         guard indent.count <= 3 else { return nil }
@@ -156,7 +124,6 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
         return directive
     }
 
-    /// A container's closing line: up to three spaces, three or more colons, then nothing but spaces.
     static func isContainerClose(_ line: String) -> Bool {
         let body = line.drop { $0 == " " }
         guard line.count - body.count <= 3 else { return false }
@@ -164,7 +131,6 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
         return colons.count >= 3 && body.dropFirst(colons.count).allSatisfy(\.isWhitespace)
     }
 
-    /// A container's opening line, `:::name…`, whether or not this reads it as a directive.
     static func opensContainer(_ line: String) -> Bool {
         let body = line.drop { $0 == " " }
         guard line.count - body.count <= 3, body.hasPrefix(":::") else { return false }
@@ -173,27 +139,20 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
     }
 }
 
-/// A file a message cites: `:codex-file-citation{…}` or `【F:path†L3-L5】`.
 struct CodexFileCitation: Equatable, Sendable {
     enum Target: Equatable, Sendable {
-        /// A file on this Mac, opened in the task's file viewer.
         case file
-        /// A web address (a Google Drive document among them), opened as any web link is.
         case web(URL)
-        /// A live document session of the Codex app, which Yardlet has no viewer for.
         case artifactSession
     }
 
     let path: String
     let target: Target
-    /// The `label` or `title` the citation names itself by.
     let label: String?
     let lineStart: Int?
     let lineEnd: Int?
-    /// Where in a document the citation points, as the Codex app names it ("page 3", "slide 2").
     let documentLocation: String?
 
-    /// The Codex app's reading of the attributes (`Lxr`): a path, and lines or a document place.
     init?(attributes: [String: String]) {
         guard let path = attributes["path"]?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else {
             return nil
@@ -216,7 +175,6 @@ struct CodexFileCitation: Equatable, Sendable {
         documentLocation = Self.documentLocation(attributes, label: label)
     }
 
-    /// `【F:path†L3】` or `【F:path†L3-L5】`; without `F:` the path must be absolute (`CGn`, `oGn`).
     init?(bracketPath: String, lineStart: Int, lineEnd: Int?) {
         let hasPrefix = bracketPath.hasPrefix("F:")
         let raw = (hasPrefix ? String(bracketPath.dropFirst(2)) : bracketPath).trimmingCharacters(in: .whitespaces)
@@ -230,8 +188,6 @@ struct CodexFileCitation: Equatable, Sendable {
         documentLocation = nil
     }
 
-    /// The name drawn: "file (line 3)", "file (lines 3-5)", "file (page 2)", or the file alone (`Eol`).
-    /// A web citation reads its label or address; a live document its label or path.
     var displayLabel: String {
         switch target {
         case .web: return label ?? path
@@ -240,11 +196,9 @@ struct CodexFileCitation: Equatable, Sendable {
         }
         let fileName = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
         guard let location = documentLocation ?? lineLabel else { return fileName }
-        // The app writes the place in parentheses in every language (`markdown.fileCitation.lineLabelDisplay`).
         return "\(fileName) (\(location))"
     }
 
-    /// "line 3" or "lines 3-5"; nothing for line 1 of a file that is not code (`jol`).
     private var lineLabel: String? {
         guard let lineStart else { return nil }
         if let lineEnd, lineEnd != lineStart { return L10n.format("lines %lld-%lld", lineStart, lineEnd) }
@@ -252,8 +206,6 @@ struct CodexFileCitation: Equatable, Sendable {
         return L10n.format("line %lld", lineStart)
     }
 
-    /// The link the citation opens: the file with its line as `#L3` or `#L3-L5`, which the file viewer
-    /// reads; a web address as it is; nil for a live document.
     var destination: String? {
         switch target {
         case let .web(url): return Self.encoded(url.absoluteString, keeping: Self.urlCharacters)
@@ -268,22 +220,17 @@ struct CodexFileCitation: Equatable, Sendable {
         }
     }
 
-    /// The citation as Markdown: a link, or the label alone where there is nothing to open.
     var markdown: String {
         let text = CodexMessageDirectives.escaped(displayLabel)
         guard let destination else { return text }
         return "[\(text)](\(destination))"
     }
 
-    /// What "Copy response" puts in place of a bracket citation (`nSr`): `path:3-5`, `path:3`, or the
-    /// path for line 1.
     var copyText: String {
         guard let lineStart else { return path }
         if let lineEnd, lineEnd != lineStart { return "\(path):\(lineStart)-\(lineEnd)" }
         return lineStart == 1 ? path : "\(path):\(lineStart)"
     }
-
-    // MARK: - Reading
 
     private static func text(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -295,7 +242,6 @@ struct CodexFileCitation: Equatable, Sendable {
         return number
     }
 
-    /// A document, slide or sheet the citation points into (`Uxr`, `Dol`).
     private static func documentLocation(_ attributes: [String: String], label: String?) -> String? {
         switch attributes["artifact_kind"]?.trimmingCharacters(in: .whitespaces) {
         case "document":
@@ -316,7 +262,6 @@ struct CodexFileCitation: Equatable, Sendable {
         }
     }
 
-    /// The Codex app names line 1 only for code (`yol`, `Mol`).
     private static func isCode(_ path: String) -> Bool {
         let name = (path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path).lowercased()
         if codeNames.contains(name) { return true }
@@ -336,8 +281,6 @@ struct CodexFileCitation: Equatable, Sendable {
         "webmanifest", "xhtml", "xml", "yaml", "yml", "zsh"
     ]
 
-    // MARK: - Links
-
     private static let pathCharacters = CharacterSet(charactersIn:
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/!$&'*+,;=:@")
     private static let urlCharacters = pathCharacters.union(CharacterSet(charactersIn: "?#%"))
@@ -347,12 +290,8 @@ struct CodexFileCitation: Equatable, Sendable {
     }
 }
 
-/// One review comment a `::code-comment{…}` line leaves on the diff (`zii`): its title, its words, and
-/// the file and lines it is about.
 struct CodexReviewComment: Equatable, Sendable {
-    /// The title without its `[P1]` mark.
     let title: String
-    /// "P0" to "P9", from the title's mark or the `priority` attribute.
     let priority: String?
     let body: String
     let file: String
@@ -375,7 +314,6 @@ struct CodexReviewComment: Equatable, Sendable {
         endLine = max(start, end)
         self.body = body
         self.file = file
-        // The app marks the title with the priority, then reads the mark back off its first line.
         let marked = integer("priority").map { priority in
             Self.mark(in: title) == nil ? "[P\(priority)] \(title)" : title
         } ?? title
@@ -388,14 +326,11 @@ struct CodexReviewComment: Equatable, Sendable {
         }
     }
 
-    /// `path:12` or `path:10-14`, the place the card names (`ub`).
     func location(relativeTo workspace: URL?) -> String {
         let lines = startLine == endLine ? "\(endLine)" : "\(startLine)-\(endLine)"
         return "\(Self.displayPath(file, workspace: workspace)):\(lines)"
     }
 
-    /// The file at its first line, for the task's file viewer: an absolute path, or a path in the
-    /// task's folder, which may begin with the folder's own name.
     func link(relativeTo workspace: URL?) -> URL? {
         let url: URL
         if PathRules.current.isAbsolute(file) {
@@ -410,7 +345,6 @@ struct CodexReviewComment: Equatable, Sendable {
         return components?.url
     }
 
-    /// `[P1] title`, with any `<sub>` around the mark: the priority and the rest (`Iii`, `lb`).
     private static func mark(in title: String) -> (String, String)? {
         guard let match = title.firstMatch(of: /^(?:<sub>\s*)*\[([pP]\d)\](?:\s*<\/sub>)*\s*(.*)$/) else { return nil }
         return (String(match.1).uppercased(), String(match.2).trimmingCharacters(in: .whitespaces))
@@ -425,7 +359,6 @@ struct CodexReviewComment: Equatable, Sendable {
         return pathInWorkspace(file, workspace: workspace)
     }
 
-    /// A relative path, without the task folder's own name when it begins with it.
     private static func pathInWorkspace(_ file: String, workspace: URL) -> String {
         let folder = workspace.standardizedFileURL.lastPathComponent
         let components = file.split(separator: "/", omittingEmptySubsequences: true)
@@ -434,17 +367,14 @@ struct CodexReviewComment: Equatable, Sendable {
     }
 }
 
-/// A `task-stub` card: a follow-up task the model suggests, and the prompt it would start with.
 struct CodexSuggestedTask: Equatable, Sendable {
     let title: String
     let prompt: String
 }
 
-/// A `codex-inline-vis` visualization: the HTML the Codex app runs in the conversation.
 struct CodexVisualization: Equatable, Sendable {
     let title: String
     let file: String
-    /// `mode: wide`: as wide as the conversation, for a calendar or a desktop mockup.
     var isWide = false
 
     init(title: String, file: String, isWide: Bool = false) {
@@ -453,7 +383,6 @@ struct CodexVisualization: Equatable, Sendable {
         self.isWide = isWide
     }
 
-    /// The title a visualization without one is named by: its file's name without `.html`.
     static func title(_ title: String?, file: String) -> String {
         let written = title?.trimmingCharacters(in: .whitespaces) ?? ""
         if !written.isEmpty { return written }
@@ -461,8 +390,6 @@ struct CodexVisualization: Equatable, Sendable {
         return name.hasSuffix(".html") ? String(name.dropLast(5)) : name
     }
 
-    /// The reference a model writes on a line of its own, in the `visualize` skill's private-use marks or
-    /// without them: `{"path": …}` with an HTML file, an optional title and `"mode": "wide"`.
     init?(referenceLine line: String) {
         var text = line.trimmingCharacters(in: .whitespaces)
         if text.hasPrefix(Self.referenceStart), text.hasSuffix(Self.referenceEnd) {
@@ -484,7 +411,6 @@ struct CodexVisualization: Equatable, Sendable {
     static let referenceMiddle = "\u{E202}"
     static let referenceEnd = "\u{E201}"
 
-    /// `text` with each private-use reference on a line of its own, where a model wrote one inside a line.
     static func separatingReferences(_ text: String) -> String {
         guard text.contains(referenceStart) else { return text }
         var result = ""
@@ -501,14 +427,10 @@ struct CodexVisualization: Equatable, Sendable {
     }
 }
 
-/// The parts of a Codex message: Markdown, and the directive blocks drawn as cards.
 enum CodexMessageBlock: Equatable, Sendable {
-    /// Markdown, its inline directives already written as Markdown (`CodexMessageDirectives.inlineMarkdown`).
     case markdown(String)
     case suggestedTask(CodexSuggestedTask)
-    /// A `github-details` disclosure: its summary, whether it starts open, and its Markdown.
     case details(summary: String, isOpen: Bool, body: String)
-    /// Consecutive `code-comment` lines, as one card. Lines without a title, body or file are dropped.
     case reviewComments([CodexReviewComment])
     case visualization(CodexVisualization)
 }
@@ -522,23 +444,15 @@ enum CodexMessageDirectives {
     static let inlineVisualization = "codex-inline-vis"
     static let liveVisualization = "codex-live-vis"
 
-    /// The names that are a line of their own (`::name{…}`) and draw as a card.
     static let lineNames: Set<String> = [codeComment, suggestedTask, details, inlineVisualization]
-    /// The names whose `:::name{…}` … `:::` lines draw as a card.
     static let containerNames: Set<String> = [suggestedTask, details]
-    /// The names drawn inside a line.
     static let inlineNames: Set<String> = [fileCitation, followUp]
 
-    /// Whether `text` may hold anything this draws, so most messages skip the scan.
     static func mayHoldDirectives(_ text: String) -> Bool {
         text.contains(":") && (text.contains("::") || text.contains(":codex-")) || text.contains("【")
             || text.contains(CodexVisualization.referenceStart) || text.contains("visualize{")
     }
 
-    // MARK: - Blocks
-
-    /// The message as Markdown and cards. A directive line inside a code block is text, as is a
-    /// container whose closing line never comes.
     static func blocks(_ text: String) -> [CodexMessageBlock] {
         locatedBlocks(text).map(\.block)
     }
@@ -555,8 +469,6 @@ enum CodexMessageDirectives {
             let first = index - pending.count
             let markdown = pending.joined(separator: "\n")
             pending = []
-            // Blank lines between cards draw nothing, and comments a blank line apart stay one card (the
-            // app groups a run of them).
             guard !markdown.allSatisfy(\.isWhitespace) else { return }
             blocks.append((.markdown(inlineMarkdown(markdown)), first))
         }
@@ -610,7 +522,6 @@ enum CodexMessageDirectives {
             index += 1
         }
         flush()
-        // A run of comments none of which could be read draws nothing.
         blocks.removeAll { entry in
             if case let .reviewComments(comments) = entry.block { return comments.isEmpty }
             return false
@@ -626,8 +537,6 @@ enum CodexMessageDirectives {
         return blocks.map { ($0.block, offsets[$0.line]) }
     }
 
-    /// The closing line of the container opened at `index`: containers inside it close first; lines in
-    /// a code block do not count.
     private static func containerClose(after index: Int, in lines: [String]) -> Int? {
         var depth = 1
         var fence: Fence?
@@ -678,11 +587,6 @@ enum CodexMessageDirectives {
         }
     }
 
-    // MARK: - Inside lines
-
-    /// Markdown with its inline directives as Markdown: a file citation becomes a link to the file at
-    /// its line, a follow-up its phrase. Code blocks and code spans stay as they are; a citation that
-    /// cannot be read draws nothing, as in the app; any other name stays as its text.
     static func inlineMarkdown(_ text: String) -> String {
         rewritingInline(text) { kind in
             switch kind {
@@ -693,9 +597,6 @@ enum CodexMessageDirectives {
         }
     }
 
-    /// What "Copy response" copies of a Codex message, as the app copies it: a follow-up as its phrase,
-    /// a bracket citation as `path:line`, and no visualization lines (`n` in `inline-followup-markdown`,
-    /// `nSr`, `Orl`). Everything else is as the model wrote it.
     static func copyText(_ text: String) -> String {
         guard mayHoldDirectives(text) else { return text }
         var lines: [String] = []
@@ -728,14 +629,11 @@ enum CodexMessageDirectives {
     }
 
     enum InlineDirective {
-        /// `:codex-file-citation{…}`; nil when its attributes name no file.
         case citation(CodexFileCitation?)
         case bracketCitation(CodexFileCitation)
-        /// `:codex-followup[phrase]{…}`'s phrase, empty when it has none.
         case followUp(String)
     }
 
-    /// `text` with each inline directive outside code replaced by `replacement`'s text.
     private static func rewritingInline(
         _ text: String, keepingCitations: Bool = false, _ replacement: (InlineDirective) -> String
     ) -> String {
@@ -768,7 +666,6 @@ enum CodexMessageDirectives {
         while index < line.endIndex {
             let character = line[index]
             if character == "`" {
-                // A code span runs to the next run of as many backticks; without one the run is text.
                 let run = line[index...].prefix { $0 == "`" }
                 let after = run.endIndex
                 if let close = line[after...].range(of: String(run)),
@@ -812,7 +709,6 @@ enum CodexMessageDirectives {
         return result
     }
 
-    /// `【path†L3】` or `【path†L3-L5】` from `start` (`CGn`, `wGn`).
     private static func bracketCitation(in line: String, at start: String.Index) -> (CodexFileCitation, String.Index)? {
         let rest = line[line.index(after: start)...]
         guard let dagger = rest.range(of: "†L"), let close = rest[dagger.upperBound...].firstIndex(of: "】") else {
@@ -826,7 +722,6 @@ enum CodexMessageDirectives {
         return (citation, line.index(after: close))
     }
 
-    /// Text that reads literally in Markdown: every ASCII punctuation mark escaped.
     static func escaped(_ text: String) -> String {
         var result = ""
         for character in text {
@@ -836,9 +731,6 @@ enum CodexMessageDirectives {
         return result
     }
 
-    // MARK: - Code blocks
-
-    /// A fenced code block's opening line, which the line that closes it must match.
     struct Fence {
         let marker: Character
         let length: Int

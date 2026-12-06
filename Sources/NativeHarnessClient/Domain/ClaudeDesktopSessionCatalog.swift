@@ -1,41 +1,23 @@
 import Foundation
 
-/// The Code sessions the Claude desktop app keeps, read from the file it writes for each one:
-/// `claude-code-sessions/<organization>/<account>/local_<id>.json` in its Application Support
-/// folder. The files are the app's own and undocumented, so they are only read, each within a size
-/// limit, and any key may be missing. The conversation itself is the Claude Code transcript the
-/// session names (`cliSessionId`), which is the provider session ID Yardlet keeps.
 enum ClaudeDesktopSessionCatalog {
-    /// A session file is a few hundred kilobytes; anything far larger is not read.
     static let maximumFileBytes = 4 * 1_048_576
     static let maximumFiles = 2_000
 
-    /// One session file's fields that importing uses.
     struct Session: Equatable, Sendable {
         let cliSessionID: String
         let title: String?
         let workspaceURL: URL
-        /// The repository a worktree session was started from (`originCwd`), only when the
-        /// session runs in a folder inside it, as the app's `<repo>/.claude/worktrees/<name>` do.
         let originWorkspaceURL: URL?
         let worktreeName: String?
         let branch: String?
-        /// The full model ID (for example `claude-opus-5-5`), the effort level and the permission
-        /// mode, in the app's own spelling.
         let model: String?
         let effort: String?
         let permissionMode: String?
         let isArchived: Bool
         let lastActivityAt: Date?
-        /// The app's own ID for the session (`sessionId`, `local_…`), which links name.
         var desktopSessionID: String? = nil
-        /// The session this one nests under in the app's sidebar, by the app's ID: the session that
-        /// started it (`spawnedFrom.sessionId`), else the one it was forked from
-        /// (`forkedFromSessionId`), as the app's sidebar picks it. Nil once the person moved it to
-        /// top level (`lineageDetached`).
         var startedFromDesktopSessionID: String? = nil
-        /// The other folders the session was given besides `cwd` (`additionalDirectories`), as the
-        /// app's "Add folder" adds them.
         var additionalDirectories: [URL] = []
     }
 
@@ -43,11 +25,7 @@ enum ClaudeDesktopSessionCatalog {
         home.appending(path: "Library/Application Support/Claude/claude-code-sessions", directoryHint: .isDirectory)
     }
 
-    /// One session file, or nil when it names no CLI session or folder. Only the top-level keys
-    /// below are read; a value of an unexpected type counts as missing.
     static func session(from data: Data) -> Session? {
-        // `JSONSerialization` reads a few hundred files of a few hundred kilobytes each in a
-        // fraction of the time decoding every nested value would take.
         guard data.count <= maximumFileBytes,
               let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let id = text(value["cliSessionId"]), UUID(uuidString: id) != nil,
@@ -61,7 +39,6 @@ enum ClaudeDesktopSessionCatalog {
             return PathRules.current.isStrictlyInside(folder, folder: base) ? origin : nil
         }
         let activity = (value["lastActivityAt"] as? NSNumber).flatMap { number -> Date? in
-            // A JSON boolean is an NSNumber too; it is not a time.
             guard !number.isJSONBoolean, number.doubleValue > 0 else { return nil }
             return Date(timeIntervalSince1970: number.doubleValue / 1_000)
         }
@@ -78,8 +55,6 @@ enum ClaudeDesktopSessionCatalog {
             additionalDirectories: additionalDirectories(value["additionalDirectories"], besides: workspace))
     }
 
-    /// The absolute folders of an `additionalDirectories` array, each once and without the session's
-    /// own folder. Anything else in the array is skipped.
     private static func additionalDirectories(_ value: Any?, besides workspace: URL) -> [URL] {
         var seen: Set<String> = [ProjectSidebarPresentation.folderKey(for: workspace)]
         return ((value as? [Any]) ?? []).prefix(64).compactMap { item -> URL? in
@@ -89,9 +64,6 @@ enum ClaudeDesktopSessionCatalog {
         }
     }
 
-    /// Each session's parent by provider session ID (child `cliSessionId` → parent `cliSessionId`),
-    /// for the sessions another session started and that still nest under it. The parent may be
-    /// archived in the app; whether it is in Yardlet is the caller's question.
     static func parentSessionIDs(of sessions: [Session]) -> [String: String] {
         let cliByDesktop = Dictionary(
             sessions.compactMap { session in session.desktopSessionID.map { ($0, session.cliSessionID) } },
@@ -105,8 +77,6 @@ enum ClaudeDesktopSessionCatalog {
         return parents
     }
 
-    /// Every session file under `root` (`<organization>/<account>/local_*.json`). Links, other
-    /// files and files that do not parse are skipped.
     static func sessions(in root: URL) -> [Session] {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
@@ -133,9 +103,6 @@ enum ClaudeDesktopSessionCatalog {
         return files.compactMap { file in (try? Data(contentsOf: file)).flatMap(session(from:)) }
     }
 
-    /// The session whose app ID (`local_…`) is `desktopSessionID`, from its own file under any
-    /// organization and account: the one file is read, not the whole folder. Nil for anything that
-    /// is not such an ID, so a link cannot name a path.
     static func session(desktopSessionID: String, in root: URL) -> Session? {
         guard desktopSessionID.wholeMatch(of: /local_[A-Za-z0-9-]{1,64}/) != nil else { return nil }
         let manager = FileManager.default
@@ -159,9 +126,6 @@ enum ClaudeDesktopSessionCatalog {
         return nil
     }
 
-    /// The sessions the app has open (not archived) whose transcript is in this account's history,
-    /// most recently active first, as conversations to import. A session listed twice (the app
-    /// keeps a file per organization and account) is offered once.
     static func conversations(root: URL, configDirectory: URL) -> [ImportableConversation] {
         let running = ClaudeConversationCatalog.runningSessionIDs(configDirectory: configDirectory)
         var seen = Set<String>()
@@ -176,10 +140,6 @@ enum ClaudeDesktopSessionCatalog {
             }
     }
 
-    /// Every session whose transcript is in this account's history, open or archived in the app,
-    /// for following the app's list (`SessionListFollow`). A session the app keeps under several
-    /// organizations or accounts counts as open while any of its files is, and is listed once:
-    /// from its most recently active open file, else its most recently active one.
     static func followedConversations(root: URL, configDirectory: URL) -> [SessionListFollow.Entry] {
         let running = ClaudeConversationCatalog.runningSessionIDs(configDirectory: configDirectory)
         var seen = Set<String>()
@@ -199,8 +159,6 @@ enum ClaudeDesktopSessionCatalog {
             }
     }
 
-    /// One session as a conversation to import, when its transcript is in this account's history
-    /// and it has a title (the app's, else the transcript's).
     private static func conversation(
         for session: Session, parents: [String: String], running: Set<String>, configDirectory: URL
     ) -> ImportableConversation? {
@@ -225,8 +183,6 @@ enum ClaudeDesktopSessionCatalog {
         return conversation
     }
 
-    /// The model, effort and permission mode the session ran with, under Yardlet's option keys.
-    /// Claude's `default` permission mode is Yardlet's Manual; any other mode keeps its own name.
     static func providerOptions(for session: Session) -> [String: String] {
         var options: [String: String] = [:]
         if let model = session.model { options[ClaudeLaunchOption.model] = model }

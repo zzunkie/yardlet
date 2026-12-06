@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A detached Claude task reads only the newest part of its saved transcript (`ClaudeTranscriptTail`,
-/// docs/NATIVE_SESSION_STORAGE.md): 1 MiB at first, then further back each time the person asks for
-/// earlier turns (doubled up to 8 MiB, then 8 MiB more each time) until the file's start, parsing only
-/// what the reads had not covered. The first paint does not grow with the history; the entries keep
-/// their IDs as the reads grow, and following the file reads only its newest part again.
 @MainActor
 final class ClaudeTranscriptTailTests: XCTestCase {
     private static let sessionID = "8F7C2A51-3E0B-4C47-9C2D-6A1B0E4F9D33"
@@ -21,11 +16,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    // MARK: - The reader
-
-    /// The read takes only the file's newest budget: a record at the start of a large transcript that
-    /// the reader would refuse (another session's) is never parsed, while a read of the whole file
-    /// refuses it. The turns read begin with a request, and the file holds earlier ones.
     func testTheFirstReadTakesOnlyTheNewestBudgetOfALargeTranscript() throws {
         let config = root.appending(path: "config")
         let file = try writeTranscript(in: config, turns: 600, poisoned: true)
@@ -47,7 +37,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertThrowsError(try reader.readConversation(sessionID: Self.sessionID),
                              "a read that reaches the start parses the record the tail never touched")
 
-        // Read in parts, the same: the newest part opens, and only the read that reaches the start refuses.
         var read = try XCTUnwrap(try reader.readNewest(sessionID: Self.sessionID, bytes: ClaudeTranscriptTail.initialBytes))
         XCTAssertEqual(read.entries, tail.entries)
         while read.window.bytes < 4 << 20 {
@@ -57,9 +46,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertThrowsError(try reader.readEarlier(read.window, bytes: 8 << 20))
     }
 
-    /// Entries keep the IDs they were read with as the reads grow: each read further back puts its
-    /// turns before the ones shown, which stay as they were, and what the parts add up to is what one
-    /// read of the same budget shows. The reads go on past 8 MiB to the file's start.
     func testEntriesKeepTheirIDsAsTheReadsGrow() throws {
         let config = root.appending(path: "config")
         let file = try writeTranscript(in: config, turns: 900)
@@ -89,8 +75,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(read.window.start, 0)
     }
 
-    /// Nothing earlier is offered when the read reached the conversation's start, or when the entry
-    /// limit of a read that is not in parts cut it.
     func testAConversationReadToItsStartHasNoEarlierRecords() throws {
         let config = root.appending(path: "config")
         try writeTranscript(in: config, turns: 20)
@@ -110,10 +94,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertFalse(limited.hasEarlierRecords, "a larger read cannot show more past the entry limit")
     }
 
-    /// A compaction in the middle of the file does not end the conversation shown: reading further
-    /// back crosses it to the turns before it, as the Claude app shows a saved conversation. It reads
-    /// as one compaction marker after the turn it followed, its summary is not shown as a request,
-    /// and the reads end at the file's start with the IDs one read of the whole file gives.
     func testACompactionInTheMiddleIsCrossedAsThePersonScrollsUp() throws {
         let config = root.appending(path: "config")
         try writeTranscript(in: config, turns: 600, compactedAfter: 300)
@@ -146,8 +126,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
                        "the IDs one read of the whole file gives")
     }
 
-    /// A transcript of more than 20,000 lines, which a read once refused, opens and reads to its
-    /// start, its conversation keeping more than the 2,000 entries a read once kept.
     func testATranscriptOfMoreThan20000LinesOpensAndReadsToItsStart() async throws {
         let fixture = try makeFixture(turns: 12_000, answerWords: 2)
         let lines = try Data(contentsOf: fixture.file).reduce(0) { $1 == 10 ? $0 + 1 : $0 }
@@ -166,11 +144,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertFalse(model.hasEarlierClaudeHistory(task))
     }
 
-    /// Reading a large transcript in parts: each request for earlier turns parses no more than a step
-    /// of the file, the reads reach its start, and the parts show what one read of the whole file
-    /// does, tool calls and their results included. The times and the memory the reads take are
-    /// printed (`NHC_HISTORY_PAGING_SYNTHETIC_MB`, 24 MB; a whole read of each budget for comparison
-    /// with `NHC_HISTORY_PAGING_DOUBLING=1`).
     func testALargeTranscriptReadsInBoundedParts() throws {
         let environment = ProcessInfo.processInfo.environment
         let megabytes = Int(environment["NHC_HISTORY_PAGING_SYNTHETIC_MB"] ?? "") ?? 24
@@ -236,10 +209,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         }
     }
 
-    // MARK: - The budget
-
-    /// The budget doubles up to a step of 8 MiB and then grows by it, so no request for earlier
-    /// turns parses more than a step however long the conversation is.
     func testTheBudgetDoublesToAStepAndThenGrowsByIt() {
         let tail = ClaudeTranscriptTail(providerSessionID: Self.sessionID)
         XCTAssertEqual(tail.bytes, 1_048_576)
@@ -250,11 +219,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(zip(budgets, budgets.dropFirst()).map { $1 - $0 }.max(), ClaudeTranscriptTail.stepBytes)
     }
 
-    // MARK: - A detached task
-
-    /// Opening reads the newest 1 MiB and offers earlier turns; asking for them reads further back,
-    /// past the 8 MiB a read once stopped at, each read keeping the entries already shown, until the
-    /// file's start, where the conversation stops offering earlier turns.
     func testADetachedTaskReadsItsHistoryAsThePersonAsksForIt() async throws {
         let fixture = try makeFixture(turns: 900)
         let model = fixture.model, task = fixture.task
@@ -284,8 +248,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(calls, [], "reading started no Claude process")
     }
 
-    /// A turn longer than the doubled budget brings in no earlier turn by itself: asking for earlier
-    /// turns reads further back until one arrives, so every ask shows more.
     func testAskingForEarlierTurnsReadsPastATurnLongerThanTheBudget() async throws {
         let fixture = try makeFixture(turns: 50, longTurn: 39)
         let model = fixture.model, task = fixture.task
@@ -301,12 +263,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertLessThan(Self.requestNumbers(read).first ?? .max, 39)
     }
 
-    /// A last turn longer than the first read is read in part, without its request. Reading earlier
-    /// turns goes back to its request and puts the whole turn, with the turns before it, in place of
-    /// that part rather than in front of it: no step of the turn shows twice, and the entries are the
-    /// ones one read of the same bytes gives. Opening the task reads that far before it shows
-    /// anything: the part alone drew a conversation shorter than its view, its latest message well
-    /// above the composer.
     func testALastTurnLongerThanTheFirstReadReadsWholeInPlaceOfItsPart() async throws {
         let config = root.appending(path: "config")
         try writeTranscript(in: config, turns: 40, longTurn: 40)
@@ -326,18 +282,12 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         reader.maximumEntries = TranscriptBuilder.maximumEntryLimit
         XCTAssertEqual(shown, try XCTUnwrap(try reader.readConversation(sessionID: Self.sessionID)).entries)
 
-        // The task opens on the whole turn and the turns before it, never on the part.
         let fixture = try makeFixture(turns: 40, longTurn: 40)
         await fixture.model.refreshConversationStatus(for: fixture.task)
         XCTAssertEqual(fixture.model.transcriptBySessionID[fixture.task.id] ?? [], shown)
         XCTAssertFalse(fixture.model.hasEarlierClaudeHistory(fixture.task))
     }
 
-    /// The newest read can begin inside a turn whose end is in it: a deploy turn's last command, the
-    /// session's metadata lines Claude wrote before the answer, the final answer, and the background
-    /// command's notice and Claude's reply to it, then the next request. That end shows above the next
-    /// request rather than being left out (a real task lost two final reports this way, in the
-    /// conversation and `read_task`), and a read further back puts the whole turn in its place.
     func testTheEndOfTheTurnTheFirstReadBeganInsideShowsAboveTheNextRequest() throws {
         let config = root.appending(path: "config")
         let (file, insideDeploy) = try writeNoticeTranscript(in: config)
@@ -353,8 +303,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(texts.firstIndex(of: Self.deployAnswer)),
                           try XCTUnwrap(texts.firstIndex(of: "Answer 31.")))
         XCTAssertNotNil(newest.window.partialEntry)
-        // The conversation (and `read_task`, which reads the same presentation) shows the deploy turn's
-        // end with its final answer as the answer, and the notice opening a turn of its own.
         let presentation = TranscriptConversationProjection.presentation(
             from: newest.entries, harness: .claudeCode, status: .ready, latestTurnIsComplete: true)
         func answers(_ turn: ConversationTurn) -> [String] {
@@ -366,7 +314,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(answers(presentation.turns[1]), [Self.noticeReply])
         XCTAssertEqual(answers(presentation.turns[2]), ["Answer 31."])
 
-        // A read further back puts the whole deploy turn, from its request, in place of its end.
         let earlier = try XCTUnwrap(try reader.readEarlierTurns(newest.window))
         XCTAssertEqual(earlier.replacesThrough, newest.window.partialEntry)
         let shown = earlier.applied(to: newest.entries)
@@ -374,15 +321,12 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(Self.assistantTexts(shown).filter { $0 == Self.deployAnswer }.count, 1, "once")
         XCTAssertEqual(Set(shown.map(\.id)).count, shown.count, "no step twice")
 
-        // Following the file again keeps the whole turn, the end the newest read holds included once.
         let followed = try XCTUnwrap(try reader.refreshConversation(sessionID: Self.sessionID, window: earlier.window,
                                                                     shown: shown, keeping: nil))
         XCTAssertEqual(Self.assistantTexts(followed.entries).filter { $0 == Self.deployAnswer }.count, 1)
         XCTAssertEqual(Self.requestNumbers(followed.entries).suffix(2), [30, 31])
     }
 
-    /// Following the file reads only its newest part and puts it in place of the turns shown from its
-    /// first one on: the earlier turns the person brought in stay, and the new answer arrives.
     func testFollowingReadsOnlyTheNewestPart() async throws {
         let fixture = try makeFixture(turns: 400)
         let model = fixture.model, task = fixture.task
@@ -415,9 +359,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertTrue(model.hasEarlierClaudeHistory(task))
     }
 
-    /// Following a conversation whose last turn is longer than the newest read: the newest part meets
-    /// the turns shown only at the turn's request, so the read goes back to it, and the turns the
-    /// person brought in stay with their IDs; no step shows twice.
     func testFollowingALongLastTurnMeetsTheTurnsShownAtItsRequest() async throws {
         let fixture = try makeFixture(turns: 40, longTurn: 40)
         let model = fixture.model, task = fixture.task
@@ -448,8 +389,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertFalse(model.hasEarlierClaudeHistory(task))
     }
 
-    /// A place the person was reading that the newest 1 MiB leaves out keeps them there: the read
-    /// goes further back until it holds it.
     func testASavedPlaceBeforeTheNewestPartIsKept() async throws {
         let config = root.appending(path: "config")
         try writeTranscript(in: config, turns: 600)
@@ -472,8 +411,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
                           ClaudeTranscriptTail.placeBytes, "only as far back as the place")
     }
 
-    /// An attached task keeps what its runtime streamed and takes the earlier turns a larger read
-    /// finds before its first turn. Nothing is sent.
     func testAnAttachedTaskTakesEarlierTurnsBeforeItsFirst() async throws {
         let fixture = try makeFixture(turns: 400)
         let model = fixture.model, task = fixture.task
@@ -492,10 +429,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(calls, ["resume \(Self.sessionID)"], "nothing was sent")
     }
 
-    /// An archived task's conversation opens from the archived list the way a detached task's does,
-    /// the newest part first and earlier parts as the person scrolls up, into the window's reading
-    /// alone: the task stays archived, no Claude process starts, and none of the model's per-task
-    /// state (the conversation, its reading cache, the read budget) is written for it.
     func testAnArchivedTaskReadsItsHistoryInPartsWithoutUnarchivingIt() async throws {
         let fixture = try makeFixture(turns: 900)
         let model = fixture.model, task = fixture.task
@@ -529,7 +462,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         let calls = await fixture.claude.calls
         XCTAssertEqual(calls, [], "reading started no Claude process")
 
-        // The provider's file is gone: the reading says it found nothing, rather than an empty chat.
         try FileManager.default.removeItem(at: fixture.file)
         let gone = ArchivedTaskReading(record: record)
         await model.readArchivedConversation(gone)
@@ -561,8 +493,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         XCTAssertEqual(unchanged.entries, [first])
     }
 
-    // MARK: - Fixtures
-
     private struct Fixture {
         let model: AppModel
         let task: SessionRecord
@@ -570,7 +500,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         let file: URL
     }
 
-    /// A saved, detached Claude task whose account's config holds a transcript of `turns` turns.
     private func makeFixture(turns: Int, cached: [TranscriptEntry]? = nil, longTurn: Int? = nil,
                              answerWords: Int = 480) throws -> Fixture {
         let config = root.appending(path: "config")
@@ -607,9 +536,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         return Fixture(model: model, task: task, claude: claude, file: file)
     }
 
-    /// `turns` turns of about 10 KB each (`answerWords`), each a request and its answer, chained as
-    /// Claude saves them. `poisoned` starts the file with another session's record, which a read
-    /// refuses if it parses it.
     @discardableResult
     private func writeTranscript(in config: URL, turns: Int, workspace: URL? = nil, poisoned: Bool = false,
                                  compactedAfter: Int? = nil, longTurn: Int? = nil,
@@ -630,8 +556,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         var parent: String?
         for index in 1...turns {
             if index == compactedAfter.map({ $0 + 1 }) {
-                // As Claude saves a compaction: the boundary starts a chain of its own, linked to the
-                // record before it only logically, and the summary the model goes on from follows it.
                 try append(["type": .string("system"), "subtype": .string("compact_boundary"), "uuid": .string("compact"),
                             "parentUuid": .null, "logicalParentUuid": parent.map(JSONValue.string) ?? .null,
                             "sessionId": .string(Self.sessionID),
@@ -645,7 +569,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
             }
             try append(Self.user(Self.request(index), uuid: "u-\(index)", parent: parent))
             parent = "u-\(index)"
-            // A long turn: the agent's many steps, all after one request.
             for step in 0..<(index == longTurn ? 250 : 0) {
                 try append(Self.assistant("Step \(step). " + String(repeating: "Words of the step. ", count: 520),
                                           uuid: "s-\(index)-\(step)", parent: parent!))
@@ -660,8 +583,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         return file
     }
 
-    /// About `megabytes` of turns shaped like a long agent session's: a request, a command call, its
-    /// long output (saved twice, in the result and in `toolUseResult`, as Claude does), and the answer.
     private func writeToolTranscript(in config: URL, megabytes: Int) throws -> URL {
         let workspace = root.appending(path: "project")
         let folder = config.appending(path: "projects/\(ClaudeConversationCatalog.projectFolderName(for: workspace))")
@@ -701,11 +622,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
     static let noticeReply = "The local server started in the background was stopped; nothing else changed."
     static let noticeSummary = "Background command \"Run the local API server\" was stopped after reaching its time limit"
 
-    /// Thirty turns, then a deploy turn shaped as Claude saved that real one: a command whose long
-    /// output follows, the session's metadata lines written before the answer (`last-prompt` naming the
-    /// command as its leaf), the final answer, the queue's lines, the notice that a background command
-    /// finished (`origin.kind` "task-notification") and Claude's reply, then one more turn. Returns the
-    /// file and an offset inside the deploy turn, after its request.
     private func writeNoticeTranscript(in config: URL) throws -> (URL, Int) {
         let workspace = root.appending(path: "project")
         let folder = config.appending(path: "projects/\(ClaudeConversationCatalog.projectFolderName(for: workspace))")
@@ -759,7 +675,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
         return (file, insideDeploy)
     }
 
-    /// The assistant texts, in order.
     private static func assistantTexts(_ entries: [TranscriptEntry]) -> [String] {
         entries.compactMap { entry in
             guard case let .assistant(text, _) = entry.content else { return nil }
@@ -789,7 +704,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
                              "content": .array([.object(["type": .string("text"), "text": .string(text)])])])]
     }
 
-    /// The requests' numbers, in order.
     private static func requestNumbers(_ entries: [TranscriptEntry]) -> [Int] {
         entries.compactMap { entry in
             guard case let .user(text, _) = entry.content, text.hasPrefix("Request ") else { return nil }
@@ -807,7 +721,6 @@ final class ClaudeTranscriptTailTests: XCTestCase {
     }
 }
 
-/// A Claude runtime that records what it is asked and streams nothing.
 private actor ClaudeRuntimeRecorder: HarnessAdapter {
     nonisolated let kind = HarnessKind.claudeCode
     private(set) var calls: [String] = []

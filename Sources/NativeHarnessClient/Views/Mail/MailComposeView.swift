@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A message the person writes, in the thread's place: who it goes to, its subject, files and words.
-/// It is saved to the account's Drafts as it is written and when it is closed, so nothing of it stays
-/// here; Send waits `MailWindowState.undoWindow`, while Undo takes it back.
 struct MailComposeView: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
@@ -51,7 +48,6 @@ struct MailComposeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .disabled(window.sendsAt != nil || window.isSending)
             }
-            // Saved to Drafts ten seconds after the last change.
             .task(id: composition.content) {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled else { return }
@@ -89,7 +85,6 @@ struct MailComposeView: View {
         .frame(height: ParityTheme.paneToolbarHeight)
     }
 
-    /// The account it is sent from: a menu while it is new and there are several.
     @ViewBuilder private func fromAccount(_ composition: MailComposition) -> some View {
         let address = center.account(composition.accountID)?.address ?? ""
         if composition.kind == .new, composition.draftID == nil, center.accounts.count > 1 {
@@ -179,7 +174,6 @@ struct MailComposeView: View {
                 set: { window.composition?[keyPath: path] = $0 })
     }
 
-    /// Files the person picks, attached as they are.
     private func attach() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true

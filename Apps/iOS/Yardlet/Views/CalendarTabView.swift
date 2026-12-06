@@ -1,7 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// Live Calendar tab consuming `mailCalendarV2` over the connected Mac's remote channel.
 struct CalendarTabView: View {
     let session: HostSession
     let store: MailCalendarStore
@@ -45,8 +44,6 @@ struct CalendarTabView: View {
             }
         }
     }
-
-    // MARK: - Ready State
 
     private var readyContent: some View {
         VStack(spacing: 0) {
@@ -134,7 +131,6 @@ struct CalendarTabView: View {
                             .foregroundStyle(isSelected ? YardletPalette.onPrimary.opacity(0.85) : YardletPalette.onSurfaceVariant)
                             .lineLimit(1)
 
-                        // The number alone: a day's format adds "일" in Korean, which the week strip doesn't need.
                         Text(verbatim: String(cal.component(.day, from: day)))
                             .font(.subheadline.weight(isSelected || isToday ? .semibold : .regular))
                             .monospacedDigit()
@@ -309,7 +305,6 @@ struct CalendarTabView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        // Room under the last row, so the list's end clears the bars below it instead of meeting them.
         .contentMargins(.bottom, 24, for: .scrollContent)
         .background(YardletPalette.background)
         .refreshable {
@@ -317,8 +312,6 @@ struct CalendarTabView: View {
         }
     }
 
-    /// One event as a full-width row: its times in a column at the leading edge, its calendar's color as a bar, then
-    /// its title, place, calendar and the person's answer as words.
     private func eventRow(_ event: RemoteCalendarV2Event) -> some View {
         Button {
             selectedEventSheet = EventSheetItem(id: event.compositeKey, snapshot: event)
@@ -367,7 +360,6 @@ struct CalendarTabView: View {
         .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     }
 
-    /// Room for "오전 11:00" or "12:00 PM" at the footnote size.
     private static let timeColumnWidth: CGFloat = 70
 
     @ViewBuilder
@@ -395,7 +387,6 @@ struct CalendarTabView: View {
         .padding(.top, 2)
     }
 
-    /// The calendar's name, and the person's answer to an invitation after it.
     private func calendarLine(for event: RemoteCalendarV2Event) -> String {
         guard let answer = rsvpLabel(for: event.responseStatus) else { return event.calendarName }
         return "\(event.calendarName) · \(answer)"
@@ -429,8 +420,6 @@ struct CalendarTabView: View {
         case .none: nil
         }
     }
-
-    // MARK: - Gate Cards
 
     private var gateContent: some View {
         ScrollView {
@@ -561,8 +550,6 @@ struct CalendarTabView: View {
         }
     }
 }
-
-// MARK: - Event Detail Sheet
 
 private struct CalendarEventDetailSheet: View {
     let store: MailCalendarStore

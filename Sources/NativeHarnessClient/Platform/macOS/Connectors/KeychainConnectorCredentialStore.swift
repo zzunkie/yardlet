@@ -1,10 +1,6 @@
 import Foundation
 import Security
 
-/// Connector credentials as generic passwords in the login keychain, one item per connector:
-/// service `<bundle identifier>.connectors`, account the connector's ID. The app's designated
-/// requirement stays the same across ad-hoc rebuilds (scripts/build-app.sh), so an update keeps
-/// access without a keychain prompt; a QA bundle's own identifier keeps its items apart.
 struct KeychainConnectorCredentialStore: ConnectorCredentialStoring {
     struct KeychainError: Error, LocalizedError {
         var status: OSStatus

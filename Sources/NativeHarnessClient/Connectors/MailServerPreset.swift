@@ -1,9 +1,6 @@
 import Foundation
 
-/// Where a mail account's IMAP and SMTP servers are and whom to sign in as. Nothing here is secret;
-/// the password is in the secure store under the account's connector.
 struct MailServerSettings: Codable, Equatable, Sendable {
-    /// The preset it came from (`MailServerPreset.id`); nil for servers the person typed.
     var preset: String?
     var imapHost: String
     var imapPort: Int
@@ -14,14 +11,11 @@ struct MailServerSettings: Codable, Equatable, Sendable {
     var smtpSecurity: MailSocketSecurity
     var smtpUsername: String
 
-    /// The servers the password goes to, which it is bound to (`ConnectorRecord.credentialDestination`).
     var credentialDestination: String {
         "mail:\(imapHost.lowercased()):\(imapPort),\(smtpHost.lowercased()):\(smtpPort)"
     }
 }
 
-/// A mail service that is reached over IMAP and SMTP with an app password, as its own help pages give
-/// it: the servers, the user name, and what the person turns on first on the service's website.
 struct MailServerPreset: Identifiable, Hashable, Sendable {
     struct Server: Hashable, Sendable {
         var host: String
@@ -29,9 +23,7 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
         var security: MailSocketSecurity
     }
 
-    /// One thing to do on the service before connecting, with where to do it.
     struct Step: Hashable, Sendable {
-        /// Localized with `L10n.string`.
         var text: String
         var link: URL?
         var createsAppPassword = false
@@ -39,15 +31,12 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
 
     let id: String
     let name: String
-    /// Addresses at these domains pick this preset.
     let domains: [String]
     let imap: Server
     let smtp: Server
-    /// iCloud takes the address's name part as the IMAP user name; everyone else the whole address.
     var imapUsesNamePart = false
     let steps: [Step]
 
-    /// The settings for an account at `address`.
     func settings(for address: String) -> MailServerSettings {
         let name = address.split(separator: "@", maxSplits: 1).first.map(String.init) ?? address
         return MailServerSettings(preset: id, imapHost: imap.host, imapPort: imap.port, imapSecurity: imap.security,
@@ -57,14 +46,12 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
 
     var appPasswordStepIndex: Int? { steps.firstIndex(where: \.createsAppPassword) }
 
-    /// The service's password setup page. Google can select a signed-in account by its full address.
     func appPasswordURL(for address: String? = nil) -> URL? {
         guard let index = appPasswordStepIndex, let url = steps[index].link else { return nil }
         guard id == "gmail", let address = address?.trimmingCharacters(in: .whitespacesAndNewlines),
               Self.isAccountAddress(address),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         components.queryItems = [URLQueryItem(name: "authuser", value: address)]
-        // Google decodes the query as form data, where a literal plus would become a space.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url ?? url
     }
@@ -82,13 +69,11 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
 
     static func preset(id: String) -> MailServerPreset? { all.first { $0.id == id } }
 
-    /// The preset whose domain the address is at.
     static func matching(_ address: String) -> MailServerPreset? {
         guard let domain = address.split(separator: "@").last.map({ $0.lowercased() }), address.contains("@") else { return nil }
         return all.first { $0.domains.contains(domain) }
     }
 
-    /// Addresses whose service has its own connector, which reads it better than IMAP.
     static func connectorService(for address: String) -> LocalConnectorService? {
         guard let domain = address.split(separator: "@").last.map({ $0.lowercased() }), address.contains("@") else { return nil }
         if ["outlook.com", "hotmail.com", "live.com", "msn.com"].contains(domain) { return .outlookMail }
@@ -103,8 +88,6 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
         Step(text: text, link: URL(string: link), createsAppPassword: true)
     }
 
-    /// The services, most used here first. Servers and ports are those the services' help pages give
-    /// (docs/MAILBOX.md, "Mail accounts over IMAP").
     static let all: [MailServerPreset] = [
         MailServerPreset(
             id: "gmail", name: "Gmail", domains: ["gmail.com", "googlemail.com"],

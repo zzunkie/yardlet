@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Review images of the one composer: the task composer for Codex, Claude Code and an ACP agent,
-/// and the new-task composer, in both appearances, under `.build/composer-unify-qa/`.
 @MainActor
 final class ComposerSessionControlsRenderingTests: XCTestCase {
     private static let folder = "composer-unify-qa"
@@ -17,10 +15,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
         }
     }
 
-    /// The bottom row reads the same for every harness: the same controls in the same order,
-    /// each with the provider's own value. The differences are listed here and are the intended
-    /// ones: Codex's Plan indicator (only while Plan mode is on) and Skills (from Codex's
-    /// `skills/list`), and an ACP agent's own mode selector, labelled as the agent names it.
     func testTheBottomRowIsTheSameForEveryHarnessApartFromTheListedDifferences() throws {
         typealias F = ComposerUnificationFixtures
         let composers: [(String, AnyView)] = [
@@ -58,13 +52,11 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
             XCTAssertEqual(labels.filter { !(intended[name] ?? []).contains($0) }, shared, "\(name): \(row)")
             XCTAssertEqual(Set(labels).subtracting(shared), intended[name], name)
         }
-        // The places differ only by the listed controls, which sit where Codex puts its own.
         XCTAssertEqual(rows["codex"]?.map(\.label), [L10n.string("Add files and more"),
             L10n.string("Plan mode indicator"), L10n.string("Permissions"), L10n.string("Skills"),
             L10n.string("Context window"), L10n.string("Model"), L10n.string("Send")])
         XCTAssertEqual(rows["opencode"]?.map(\.label), [L10n.string("Add files and more"), "Mode",
             L10n.string("Permissions"), L10n.string("Context window"), L10n.string("Model"), L10n.string("Send")])
-        // Each value is the provider's own.
         func value(_ name: String, _ label: String) -> String? { rows[name]?.first { $0.label == label }?.value }
         XCTAssertEqual(value("codex", L10n.string("Permissions")), CodexRunLocation.approveForMe.shortName)
         XCTAssertEqual(value("claude", L10n.string("Permissions")), L10n.string("Accept edits"))
@@ -72,11 +64,8 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
         XCTAssertEqual(value("codex", L10n.string("Model")), "GPT-6.1-Sol, \(L10n.string("High"))")
         XCTAssertEqual(value("claude", L10n.string("Model")), "Opus, High")
         XCTAssertEqual(value("opencode", L10n.string("Model")), "Sonnet, Medium")
-        // The Claude app's numbers: "64k / 256k (25%)".
         XCTAssertEqual(value("codex", L10n.string("Context window"))?.hasSuffix("(25%)"), true)
         XCTAssertEqual(value("claude", L10n.string("Context window"))?.hasSuffix("(60%)"), true)
-        // In a pane too narrow for the row, Send stays in view: the model control drops its effort and
-        // then shortens, as both apps' do, rather than push Send past the composer's edge.
         for (name, view) in composers {
             let size = NSSize(width: 220, height: 220)
             let host = WindowlessRender.Host(view.frame(width: size.width, height: size.height, alignment: .bottom), size: size)
@@ -87,7 +76,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
         }
     }
 
-    /// The screen frame of the first element the accessibility tree names `label`.
     private static func frame(of label: String, in root: NSView) -> NSRect? {
         WindowlessRender.withAccessibilityTree {
             func find(_ node: AnyObject) -> NSRect? {
@@ -140,17 +128,13 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
                     onCreate: { _ in nil }))
             }
             let elements = try ComposerUnificationFixtures.render(scenario, into: directory)
-            // The same session controls as the task composer, for what the task can start with:
-            // Claude Code's permission mode (its launch flag) and Codex's permission (its thread's).
             let permissions = elements.first { $0.label == L10n.string("Permissions") }
             let expected: [HarnessKind: String] = [.claudeCode: L10n.string("Manual"), .codex: L10n.string("Ask for approval")]
             XCTAssertEqual(permissions?.value, expected[harness], harness.rawValue)
             XCTAssertEqual(elements.contains { $0.label == L10n.string("Model") }, harness != .openCode, harness.rawValue)
-            // The task composer's "+", for files before the task exists, as in a new chat in both apps.
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Add files and more") }, harness.rawValue)
         }
 
-        // Codex with Full access chosen, and its menu as the control opens it: the Codex app's choices.
         let draft = NewTaskDraft()
         draft.workspaceURL = ComposerUnificationFixtures.workspace
         draft.projectID = project.id
@@ -177,9 +161,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label.contains(location.displayName) }, location.rawValue)
         }
 
-        // In a split pane the row wraps, and the model shortens, rather than widen the screen past the
-        // pane or run past the composer's edges: half of a 1360 point window beside the sidebar, and the
-        // narrowest pane.
         connections.publishDefaults([HarnessAccountSnapshot(
             id: HarnessKind.codex.rawValue, harness: .codex, providerID: "openai-codex", state: .signedIn,
             accountLabel: "jordan.at.work@example.com", accountPlan: "Pro", detail: "", credentialOwner: "Codex CLI",
@@ -214,7 +195,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
         }
     }
 
-    /// The frame, from the window's left edge, of the element labelled `label`.
     private func frame(of label: String, in host: WindowlessRender.Host<some View>) -> NSRect? {
         host.hosting.layoutSubtreeIfNeeded()
         return WindowlessRender.withAccessibilityTree {
@@ -229,9 +209,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
         }
     }
 
-    /// A running Codex task's permission menu as its control opens it: the Codex app's choices with their
-    /// descriptions, and the same menu where `config.toml` sets permissions of its own (Custom) and turns
-    /// Approve for me off.
     func testACodexTasksPermissionMenuDrawsInBothAppearances() throws {
         typealias F = ComposerUnificationFixtures
         let standard = ComposerSessionOptionsProjection.codexPermission(.approveForMe, config: CodexPermissionConfig())
@@ -260,7 +237,6 @@ final class ComposerSessionControlsRenderingTests: XCTestCase {
     }
 }
 
-/// The permission control's menu drawn on its own, as its popover shows it, so a render needs no window of its own.
 private struct PermissionMenuPreview: View {
     let slot: ComposerPermissionSlot
     @FocusState private var focused: String?

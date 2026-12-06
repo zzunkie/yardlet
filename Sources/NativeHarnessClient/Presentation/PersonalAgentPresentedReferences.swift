@@ -1,20 +1,11 @@
 import Foundation
 
-// MARK: - What a message presents
-
-/// The Codex app's directive syntax and code-block rules, read here for what a dot's messages and
-/// tasks present as results; the conversation's own drawing of them is untouched.
 enum PersonalAgentPresentedReferences {
-    /// A file or page a message points to, as the Codex app collects a turn's results from it: a
-    /// `:codex-file-citation`, with the purpose and the page (`page_id`) it names, or a Markdown link
-    /// with its destination.
     enum PresentedReference: Equatable, Sendable {
         case citation(CodexFileCitation, purpose: String?, pageID: String?)
         case link(label: String?, destination: String)
     }
 
-    /// The citations and links of `text` outside code blocks, code spans, inline HTML and images, in
-    /// order. A citation inside a link's text is the link's, as Markdown reads it.
     static func references(_ text: String) -> [PresentedReference] {
         guard text.contains(":codex-") || text.contains("](") else { return [] }
         var found: [PresentedReference] = []
@@ -61,7 +52,6 @@ enum PersonalAgentPresentedReferences {
                 index = line.index(index, offsetBy: 2)
                 continue
             }
-            // Inline HTML: a tag runs to its closing bracket and holds no reference.
             if character == "<", let next = line[line.index(after: index)...].first, next.isLetter || next == "/" || next == "!",
                let close = line[index...].firstIndex(of: ">") {
                 index = line.index(after: close)
@@ -88,8 +78,6 @@ enum PersonalAgentPresentedReferences {
         return found
     }
 
-    /// A block of raw HTML, which Markdown passes through as it is: from a line that begins with a tag,
-    /// a comment or a declaration to its end, as CommonMark ends each kind.
     private struct HTMLBlock {
         enum End: Equatable { case closingTag(String), text(String), blankLine }
         let end: End
@@ -109,14 +97,12 @@ enum PersonalAgentPresentedReferences {
                 end = .closingTag("</" + name)
             } else if Self.blockNames.contains(String(name))
                         || body.trimmingCharacters(in: .whitespaces).wholeMatch(of: /<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/) != nil {
-                // A block-level tag, or any tag alone on its line; a tag inside text is inline HTML.
                 end = .blankLine
             } else {
                 return nil
             }
         }
 
-        /// CommonMark's block-level tag names, whose block runs to a blank line.
         static let blockNames: Set<String> = [
             "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col",
             "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure",
@@ -135,8 +121,6 @@ enum PersonalAgentPresentedReferences {
         }
     }
 
-    /// `[label](destination)` or `![alt](destination)` from `start`: the label without its brackets, the
-    /// destination without a title or angle brackets.
     private static func link(in line: String, at start: String.Index) -> (String?, String, String.Index)? {
         var index = start
         if line[index] == "!" {

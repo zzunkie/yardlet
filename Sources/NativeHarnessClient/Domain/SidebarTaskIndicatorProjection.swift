@@ -1,31 +1,15 @@
 import Foundation
 
-/// A task's state at the end of its sidebar row, drawn as the Claude app's Code session list draws
-/// it: one small mark at the row's end (`status-dot`, 6 pt), named in the Claude app's words except the
-/// two waits, which say what they need. The states and their order came from the Codex app's task row
-/// (`codex.localTaskRow.*`). The cases run from the most urgent; a collapsed project or a split view
-/// shows its most urgent task's.
 enum SidebarTaskStatus: Equatable, Sendable {
-    /// A command, file change or permission waits on an approval: "Needs approval".
     case awaitingApproval
-    /// The task asked a question: "Needs answer".
     case needsInput
-    /// A tab of the task's browser waits on the person (`TaskAttentionDetail.browserWait`).
     case waitingInBrowser
-    /// The latest turn failed: the Claude app's warning mark, with the Codex app's words, since the
-    /// Claude app names each kind of error on its own.
     case failed(message: String?)
-    /// A plan limit stopped the latest turn: the Claude app's usage gauge, named as the limit card.
     case usageLimit(HarnessRateLimit)
-    /// A turn is running: the Claude app's blinking gray dot, "Running".
     case running
-    /// A lost connection cut the latest turn off and it continues once the network is back, in the
-    /// word Yardlet's and the Codex app's reconnect lines use, "Reconnecting".
     case reconnecting
-    /// A finished result is unread: the Claude app's blue dot, "Unread response".
     case unread
 
-    /// 0 is the most urgent.
     var urgency: Int {
         switch self {
         case .awaitingApproval: 0
@@ -39,8 +23,6 @@ enum SidebarTaskStatus: Equatable, Sendable {
         }
     }
 
-    /// The name the mark's help and assistive technologies read, in the Claude app's words where it
-    /// has them (`tM90hqjWj0`, `L+gTSub4gg`, `nDyaq/M7Oj`, `74N95hPFV6`).
     var accessibilityName: String {
         switch self {
         case .awaitingApproval: L10n.string("Needs approval")
@@ -55,7 +37,6 @@ enum SidebarTaskStatus: Equatable, Sendable {
         }
     }
 
-    /// The line a row's help adds: the name, and the error or the limit's reset when known.
     var help: String {
         switch self {
         case let .failed(message?) where ProviderSignIn.asksToSignIn(message):
@@ -71,24 +52,15 @@ enum SidebarTaskStatus: Equatable, Sendable {
     }
 }
 
-/// One mark at the end of a sidebar row. The row draws `SidebarTaskIndicatorProjection
-/// .trailingItems` in order, so a new mark is one more case there, placed by that function.
 enum SidebarRowTrailingItem: Equatable, Sendable {
-    /// The task was started by a scheduled task.
     case scheduled
-    /// The Codex worktree mark: the task runs in a linked worktree.
     case worktree
-    /// The task's pull request while it still needs something (`TaskPullRequestRowMark`).
     case pullRequest(TaskPullRequestRowMark)
-    /// Task resource usage: the row's tasks keep using a lot of CPU.
     case cpu(Int)
     case status(SidebarTaskStatus)
 }
 
 enum SidebarTaskIndicatorProjection {
-    /// The state a task row shows. A request waiting on the person comes first; then a turn still
-    /// working (a bash-mode command counts, whatever the provider status); then how the latest turn
-    /// ended, a plan limit before another failure; then an unread result.
     static func status(
         of session: SessionRecord,
         detail: TaskAttentionDetail? = nil,
@@ -108,7 +80,6 @@ enum SidebarTaskIndicatorProjection {
         return nil
     }
 
-    /// A row holding several tasks (a collapsed project, a split view) shows the most urgent.
     static func summary(of sessions: [SessionRecord], details: [UUID: TaskAttentionDetail] = [:],
                         shellBusy: Set<UUID> = []) -> SidebarTaskStatus? {
         sessions
@@ -116,8 +87,6 @@ enum SidebarTaskIndicatorProjection {
             .min { $0.urgency < $1.urgency }
     }
 
-    /// Everything a row shows at its end, in order: the worktree mark, the pull request, the CPU,
-    /// then the state.
     static func trailingItems(
         isScheduledRun: Bool = false,
         isWorktree: Bool = false,
@@ -134,9 +103,6 @@ enum SidebarTaskIndicatorProjection {
         return items
     }
 
-    /// The CPU a row shows for its tasks: the sum of those whose processes keep using a lot of CPU
-    /// (`busyCPU`, in percent), or nil when none does. A task row passes its own task; a collapsed
-    /// project or a split view passes the tasks it holds, as it shows their state.
     static func cpuPercent(for taskIDs: some Sequence<UUID>, busyCPU: [UUID: Int]) -> Int? {
         guard !busyCPU.isEmpty else { return nil }
         var total: Int?

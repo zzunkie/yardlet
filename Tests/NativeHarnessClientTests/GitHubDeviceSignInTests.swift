@@ -3,10 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// GitHub's device sign-in with Yardlet's own GitHub OAuth app (docs/CONNECTORS.md, "GitHub sign-in"): the code
-/// request, polling through `authorization_pending` and `slow_down`, the refusals, and a GitHub
-/// connector that signs in this way instead of taking a pasted token. GitHub and the MCP server
-/// are local fakes: no request leaves the machine.
 @MainActor
 final class GitHubDeviceSignInTests: XCTestCase {
     static let endpoints = GitHubDeviceSignIn.Endpoints(
@@ -68,7 +64,6 @@ final class GitHubDeviceSignInTests: XCTestCase {
                 XCTAssertEqual(failure, expected)
             }
         }
-        // A code that runs out on Yardlet's side stops polling.
         let github = FakeGitHub(pendingPolls: 1_000)
         let code = try await GitHubDeviceSignIn.requestCode(clientID: Self.clientID, endpoints: Self.endpoints, http: github)
         let clock = Clock()
@@ -81,9 +76,6 @@ final class GitHubDeviceSignInTests: XCTestCase {
         }
     }
 
-    /// The GitHub connector signs in on GitHub's device page: the code goes to the clipboard and
-    /// beside the connector, the browser opens the device page, and the token GitHub issues reaches
-    /// the MCP server as a bearer token.
     func testTheGitHubConnectorSignsInWithYardletsApp() async throws {
         let server = FakeConnectorServer()
         let github = FakeGitHub(pendingPolls: 1, mcp: server)
@@ -120,7 +112,6 @@ final class GitHubDeviceSignInTests: XCTestCase {
         XCTAssertFalse(server.requests.contains { $0.url?.path() == "/register" }, "No dynamic registration")
     }
 
-    /// Without Yardlet's app in the build, GitHub still asks for a token first, as before.
     func testWithoutTheAppGitHubTakesAToken() async throws {
         let center = ConnectorCenter(environment: ConnectorCenter.Environment(
             repository: InMemoryConnectorRepository(), credentials: InMemoryConnectorCredentialStore(),
@@ -147,8 +138,6 @@ private final class Clock: @unchecked Sendable {
     func advance(_ duration: Duration) { lock.withLock { value += TimeInterval(duration.components.seconds) } }
 }
 
-/// GitHub's device endpoints, answering as github.com does (JSON, HTTP 200 for the pending
-/// states), and everything else passed to the MCP server stand-in.
 private final class FakeGitHub: ConnectorHTTPTransport, @unchecked Sendable {
     static let token = "gho_device-token"
     private let lock = NSLock()

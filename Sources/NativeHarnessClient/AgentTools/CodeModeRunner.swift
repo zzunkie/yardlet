@@ -4,19 +4,11 @@ import YardletAgentTools
 import JavaScriptCore
 #endif
 
-/// Settings › General › Tasks › MCP Code Mode: `Auto` (the default) or `Off`. Auto gates all Yardlet
-/// tools behind `search_yardlet_tools` + `call_yardlet_tool` (+ `run_yardlet_script` on platforms
-/// with JavaScriptCore), keeping the upfront tool count to five. Off lists every tool flat, as the
-/// escape hatch. Off leaves nothing behind.
 enum CodeModePreference {
     static let key = "YardletAgentCodeMode"
 
-    /// Whether `run_yardlet_script` (the JavaScriptCore sandbox gate) is available on this platform.
-    /// Code Mode gating itself (`search_yardlet_tools` + `call_yardlet_tool`) works everywhere.
     static var isSupported: Bool { CodeModeToolCatalog.scriptIsSupported }
 
-    /// Settings › General › Tasks › MCP Code Mode. `auto` (the default) gates tools; `off` lists them flat.
-    /// The former `on` reads as `auto`, since the diet makes the distinction unnecessary.
     enum Mode: String, CaseIterable {
         case auto, off
 
@@ -28,9 +20,6 @@ enum CodeModePreference {
         }
     }
 
-    /// The chosen mode. Before it had three values the setting was a switch, saved only once the person
-    /// turned it: a saved `true` or `"on"` reads as `auto` and a saved `false` as `off`, and no value
-    /// at all as `auto`.
     static func mode(in defaults: UserDefaults = .yardlet) -> Mode {
         switch defaults.object(forKey: key) {
         case let value as String:
@@ -40,8 +29,6 @@ enum CodeModePreference {
         }
     }
 
-    /// Saves a switch or the former `"on"` string from before the setting had three values as the
-    /// mode it reads as, so Settings, which reads the value as text, shows it.
     static func convertSavedSwitch(in defaults: UserDefaults = .yardlet) {
         let saved = defaults.object(forKey: key)
         if saved is Bool || (saved as? String).flatMap({ Mode(rawValue: $0) }) == nil && saved != nil {
@@ -49,9 +36,6 @@ enum CodeModePreference {
         }
     }
 
-    /// Whether a task of this harness gets Code Mode (the five-gate structure). In `auto`, Codex and
-    /// Pi never do (each runs its own code mode; Pi's reaches an MCP server's tools by default,
-    /// docs/mcp.md "Control tool exposure"); every other harness does, regardless of connector count.
     static func isOn(_ mode: Mode, harness: HarnessKind?) -> Bool {
         switch mode {
         case .off: return false
@@ -64,14 +48,6 @@ enum CodeModePreference {
     }
 }
 
-/// Runs model-authored JavaScript inside an isolated `JavaScriptCore` sandbox with a synchronous
-/// `callTool(name, args)` bridge into `AgentToolBroker`. No filesystem, network, or shell APIs are
-/// exposed; every underlying tool call keeps Yardlet's token, approval, and scrubbing boundaries.
-///
-/// Trade-off: in-process `JavaScriptCore` has no public Swift cancellation API for pure infinite JS
-/// loops (`while (true) {}`). Tool calls, timeouts, and outer task cancellation are enforced at
-/// every bridge boundary and via an async deadline timer so the caller is never blocked past the
-/// script timeout.
 enum CodeModeRunner {
     static let maxCalls = 20
     static let defaultTimeoutSeconds: Double = 30
@@ -83,8 +59,6 @@ enum CodeModeRunner {
 
     typealias ToolDispatcher = @Sendable (_ tool: String, _ arguments: ToolJSON) async -> AgentToolResult
 
-    /// Runs `code` for up to `timeoutSeconds`, not counting the time a call it makes waits for the person on a card
-    /// (`ApprovalWait.whilePersonReads`), and never past `latestEnd`, when the harness's call must have answered.
     static func run(
         code: String,
         timeoutSeconds: Double?,
@@ -108,7 +82,6 @@ enum CodeModeRunner {
 #endif
     }
 
-    /// Truncates `text` to at most `maxBytes` UTF-8 bytes without splitting Unicode scalars.
     static func truncateUTF8(_ text: String, maxBytes: Int) -> String {
         guard maxBytes > 0 else { return "" }
         guard text.utf8.count > maxBytes else { return text }
@@ -133,8 +106,6 @@ enum CodeModeRunner {
         var cancelled = false
         var activeCallTask: Task<Void, Never>?
         var activeCallSemaphore: DispatchSemaphore?
-        /// The script's own end, moved later by each wait for the person. On the monotonic clock, which a change of the
-        /// Mac's time does not move.
         private var deadline: ContinuousClock.Instant
         private let latestEnd: ContinuousClock.Instant?
         private var personWaits = 0
@@ -161,8 +132,6 @@ enum CodeModeRunner {
             }
         }
 
-        /// Seconds until the script ends unless it finishes first: its own end, which does not come while a card waits
-        /// for the person, and the harness's call's end in any case; at most a day. Read under `lock`.
         var secondsLeft: Double {
             let now = ContinuousClock.now
             let own = personWaits > 0 ? nil : deadline
@@ -267,7 +236,6 @@ enum CodeModeRunner {
                 let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
                 timer.schedule(deadline: .now() + max(0, state.lock.withLock { state.secondsLeft }) + 0.25)
                 timer.setEventHandler { [weak timer] in
-                    // A card the script's call waits on moved its end: look again later.
                     let left = state.lock.withLock { state.secondsLeft }
                     if left > 0 {
                         timer?.schedule(deadline: .now() + min(left, 1) + 0.25)
@@ -279,8 +247,6 @@ enum CodeModeRunner {
                 gate.setTimer(timer)
                 timer.resume()
 
-                // Run JSContext on a dedicated non-cooperative thread so synchronous `callTool` bridges
-                // never starve Swift's cooperative pool or the main actor.
                 let worker = Thread {
                     let result = executeWorker(code: code, timeoutSeconds: timeoutSeconds, state: state, dispatch: dispatch)
                     gate.finish(with: result)
@@ -308,13 +274,11 @@ enum CodeModeRunner {
             capturedException = value?.toString() ?? "JavaScript execution error"
         }
 
-        // Accept optional JSValue so JS `null`/`undefined` never crashes ObjC-to-Swift bridging.
         let logBlock: @convention(block) (JSValue?) -> Void = { value in
             guard let value, !value.isNull, !value.isUndefined, let line = value.toString() else { return }
             state.appendLog(line)
         }
 
-        // Synchronous bridge returning a JSON-encoded envelope `{ok, value?, error?}` parsed inside JS.
         let callToolBlock: @convention(block) (JSValue?, JSValue?) -> String = { rawNameValue, rawArgsValue in
             let rawName = (rawNameValue?.isNull == false && rawNameValue?.isUndefined == false)
                 ? (rawNameValue?.toString() ?? "") : ""
@@ -373,7 +337,6 @@ enum CodeModeRunner {
             let callBox = CallBox()
             let callSemaphore = DispatchSemaphore(value: 0)
             let callTask = Task.detached(priority: .userInitiated) {
-                // A card the call waits on stops the script's clock (`ApprovalWait.whilePersonReads`).
                 callBox.value = await ApprovalWait.$clock.withValue(state) { await dispatch(name, parsedArgs) }
                 callSemaphore.signal()
             }
@@ -389,7 +352,6 @@ enum CodeModeRunner {
                 return encodeEnvelope(["error": "Script was cancelled."])
             }
 
-            // Waits until the call answers or the script's end, which a card the call waits on moves.
             var waitResult = DispatchTimeoutResult.timedOut
             while true {
                 let left = state.lock.withLock { state.secondsLeft }
@@ -423,7 +385,6 @@ enum CodeModeRunner {
             return encodeToolResult(name: name, toolResult: toolResult)
         }
 
-        // Bind bridge functions inside a closure and remove globals before running user code.
         context.setObject(logBlock, forKeyedSubscript: "__yardletLog" as NSString)
         context.setObject(callToolBlock, forKeyedSubscript: "__yardletCallTool" as NSString)
 

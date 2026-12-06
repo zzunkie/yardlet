@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Listing and replaying an ACP agent's saved conversations over a connection of their own:
-/// `session/list` and `session/load`, under the account's own folder, with no prompt.
 final class ACPSessionHistoryTests: XCTestCase {
     private let workspace = URL(filePath: "/tmp/acp-history-project", directoryHint: .isDirectory)
 
@@ -27,7 +25,6 @@ final class ACPSessionHistoryTests: XCTestCase {
                        try Date("2026-11-01T08:00:00Z", strategy: .iso8601).addingTimeInterval(0.25))
         XCTAssertEqual(page.conversations.first?.workspaceURL, workspace)
         XCTAssertEqual(page.nextCursor, "page-2")
-        // An agent that lists every folder's sessions (`agy acp` does) still shows only this folder's.
         let everyFolder = ScriptedACPAgent(sessions: agent.sessions, replays: [:], listsEveryFolder: true)
         let unfiltered = try await ACPSessionHistory(makeTransport: { _ in everyFolder.transport() }, timeout: .seconds(10))
             .sessions(of: .kimiCode, executableURL: URL(filePath: "/tmp/kimi"), connection: kimi, in: workspace, cursor: nil)
@@ -61,7 +58,6 @@ final class ACPSessionHistoryTests: XCTestCase {
         XCTAssertEqual(methods, ["initialize", "session/list", "initialize", "session/load"])
         let list = await connections[0].sent.first { $0["method"]?.stringValue == "session/list" }
         XCTAssertEqual(list?["params"]?["cwd"]?.stringValue, "/tmp/acp-history-project", "The folder as `pwd` gives it")
-        // On Windows as Windows writes it, not as a file URL's path does (`/C:/Users/me/proj/`).
         let windowsFolder = URL(string: "file:///C:/Users/me/proj/")!
         XCTAssertEqual(ACPProtocol.cwd(windowsFolder, rules: .windows), "C:\\Users\\me\\proj")
         XCTAssertEqual(ACPProtocol.listSessions(id: 1, workspaceURL: windowsFolder, rules: .windows)["params"]?["cwd"]?
@@ -104,9 +100,6 @@ final class ACPSessionHistoryTests: XCTestCase {
         XCTAssertTrue(stopped)
     }
 
-    /// Installed agents' own lists and replays, with no prompt. `NHC_ACP_HISTORY_LIVE` names
-    /// `harness=executable@folder` entries separated by `;`; set `NHC_ACP_HISTORY_REPLAY` to also
-    /// replay each folder's most recent conversation.
     func testLiveAgentsListAndReplayTheirConversations() async throws {
         guard let spec = ProcessInfo.processInfo.environment["NHC_ACP_HISTORY_LIVE"] else {
             throw XCTSkip("Set NHC_ACP_HISTORY_LIVE to harness=executable@folder entries")
@@ -142,10 +135,7 @@ final class ACPSessionHistoryTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
     static func session(_ id: String, _ title: String?, in folder: URL, updatedAt: String?) -> JSONValue {
-        // The folder as a CLI started there saves it: its real path, without a trailing slash.
         let saved = CanonicalPath.resolve(ACPProtocol.cwd(folder)) ?? ACPProtocol.cwd(folder)
         var session: [String: JSONValue] = ["sessionId": .string(id), "cwd": .string(saved)]
         if let title { session["title"] = .string(title) }
@@ -153,8 +143,6 @@ final class ACPSessionHistoryTests: XCTestCase {
         return .object(session)
     }
 
-    /// Two turns as an ACP agent replays them: the request in two chunks, thinking, a tool call
-    /// and its result, the answer, then a second request and answer.
     static let replay: [JSONValue] = [
         update(["sessionUpdate": .string("user_message_chunk"),
                 "content": .object(["type": .string("text"), "text": .string("Read the ")])]),
@@ -183,13 +171,10 @@ final class ACPSessionHistoryTests: XCTestCase {
     private static func update(_ fields: [String: JSONValue]) -> JSONValue { .object(fields) }
 }
 
-/// An ACP agent that answers through the message stream, in the order its process would write the
-/// answers and updates: each read Yardlet makes gets a connection of its own.
 final class ScriptedACPAgent: @unchecked Sendable {
     let sessions: [JSONValue]
     let replays: [String: [JSONValue]]
     let listsSessions: Bool
-    /// Lists every session whatever `cwd` asks, as `agy acp` does.
     let listsEveryFolder: Bool
     let loadsSessions: Bool
     private let lock = NSLock()
@@ -243,7 +228,6 @@ final class ScriptedACPAgent: @unchecked Sendable {
                 answer(id, .object(["protocolVersion": .integer(1), "agentCapabilities": .object([
                     "loadSession": .bool(agent.loadsSessions), "sessionCapabilities": .object(sessionCapabilities)])]))
             case "session/list":
-                // As OpenCode does, a `cwd` lists the sessions saved in exactly that folder.
                 let folder = agent.listsEveryFolder ? nil : value["params"]?["cwd"]?.stringValue
                 let sessions = agent.sessions.filter { folder == nil || $0["cwd"]?.stringValue == folder }
                 answer(id, .object(["sessions": .array(sessions), "nextCursor": .string("page-2")]))

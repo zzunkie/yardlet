@@ -6,17 +6,11 @@ import Glibc
 #endif
 import Foundation
 
-/// The Mac app's and the Linux host's part of saving a workspace file. The replacement goes through no-follow
-/// directory descriptors so a concurrent link swap cannot move the write outside the workspace, and it happens only
-/// while the file still holds the bytes the person reviewed. `authorize` runs last, immediately before the new file
-/// takes the old one's place, and stops the save by throwing.
 enum WorkspaceFileReplacement {
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     static func replace(path: String, in root: URL, with data: Data, expectedDigest: String, maximumBytes: Int,
                         authorize: () throws -> Void = {}) throws {
-        // Hold no-follow directory descriptors so a concurrent link replacement cannot move
-        // the write outside this workspace. Replace through the same parent descriptor.
         var parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { throw WorkspaceFileError.notWritable }
         defer { close(parent) }
@@ -56,13 +50,8 @@ enum WorkspaceFileReplacement {
         guard renameat(parent, temporary, parent, name) == 0 else { throw WorkspaceFileError.notWritable }
     }
 
-    /// Gives the new file what the old one had beyond its bytes: on the Mac everything `copyfile` copies as metadata and
-    /// the creation date, on Linux its permissions, which the process's umask may have narrowed when the new file was
-    /// made. As with an editor's save, the file is modified now, so tools that compare modification times see the change.
     private static func keepMetadata(of source: Int32, _ original: stat, on output: Int32) -> Bool {
         #if canImport(Darwin)
-        // Only `COPYFILE_STAT` carries the owner, mode and flags, and it also sets the old file's times, which lowers
-        // the creation date to the old modification date. Make the times the save's, then restore the creation date.
         guard fcopyfile(source, output, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0, futimens(output, nil) == 0 else {
             return false
         }
@@ -70,7 +59,7 @@ enum WorkspaceFileReplacement {
         attributes.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
         attributes.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
         var created = original.st_birthtimespec
-        _ = fsetattrlist(output, &attributes, &created, MemoryLayout<timespec>.size, 0) // Not every file system keeps one.
+        _ = fsetattrlist(output, &attributes, &created, MemoryLayout<timespec>.size, 0)
         return true
         #else
         fchmod(output, original.st_mode & 0o777) == 0

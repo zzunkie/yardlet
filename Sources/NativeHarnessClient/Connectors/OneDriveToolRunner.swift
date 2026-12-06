@@ -4,14 +4,8 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// Runs one OneDrive tool call against Microsoft Graph and answers with compact JSON text. A file's
-/// bytes come from the short-lived download address Graph gives in the item
-/// (`@microsoft.graph.downloadUrl`), which carries its own authorization, so the account's token is
-/// not sent there. Arguments are checked before any request; Graph's errors and a sign-in that
-/// ended are thrown to the connector center.
 struct OneDriveToolRunner {
     let api: GraphAPI
-    /// Fetches the download address, without the account's token.
     let http: any ConnectorHTTPTransport
 
     typealias Problem = ConnectorToolArguments.Problem
@@ -24,7 +18,6 @@ struct OneDriveToolRunner {
 
     private static let fields = "id,name,size,file,folder,webUrl,createdDateTime,lastModifiedDateTime,lastModifiedBy,parentReference,remoteItem"
 
-    /// Types read as text besides `text/*`.
     private static let textTypes: Set<String> = ["application/json", "application/xml", "application/javascript",
                                                  "application/x-yaml", "application/yaml", "application/x-sh",
                                                  "application/sql", "application/x-ndjson"]
@@ -55,14 +48,11 @@ struct OneDriveToolRunner {
         }
     }
 
-    // MARK: Reading
-
     private func search(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let list: ToolJSON
         if let token = Arguments.string(arguments, "pageToken") {
             list = try await api.get(page: token)
         } else {
-            // search(q='…'), a quote in the words doubled.
             let words = try Arguments.required(arguments, "query").replacingOccurrences(of: "'", with: "''")
             let encoded = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? words
             list = try await api.get(["me", "drive", "root", "search(q='\(encoded)')"], [
@@ -87,7 +77,6 @@ struct OneDriveToolRunner {
         return GraphShape.page(list, key: "items", Self.item)
     }
 
-    /// The item with its download address, which a folder or a file in another drive lacks.
     private func file(_ arguments: [String: ToolJSON]) async throws -> (item: ToolJSON, download: URL) {
         let id = try GraphAPI.segment(try Arguments.required(arguments, "itemId"))
         let item = try await api.get(["me", "drive", "items", id],
@@ -132,15 +121,12 @@ struct OneDriveToolRunner {
         return .object(fields)
     }
 
-    // MARK: Writing
-
     private func conflictBehavior(_ arguments: [String: ToolJSON]) throws -> String {
         let value = Arguments.string(arguments, "conflictBehavior") ?? "fail"
         guard Catalog.conflictBehaviors.contains(value) else { throw Problem.invalid("conflictBehavior is fail or rename.") }
         return value
     }
 
-    /// A file or folder name OneDrive takes, refused before the request otherwise.
     private func itemName(_ arguments: [String: ToolJSON]) throws -> String {
         let name = try Arguments.required(arguments, "name")
         guard name.count <= 255, !name.contains(where: { "/\\:*?\"<>|".contains($0) }),

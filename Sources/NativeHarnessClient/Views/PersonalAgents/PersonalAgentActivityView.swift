@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// A task from a dot's Activity, read in place of the dot's conversation, as the provider's own app
-/// previews it: the execution record only, in the one conversation renderer, with nothing that would
-/// resume, answer or change the task. The record arrives a page at a time; what is not read yet, or
-/// could not be, says so instead of passing for the whole record.
 struct PersonalAgentActivityView: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let agent: PersonalAgent
@@ -28,7 +24,6 @@ struct PersonalAgentActivityView: View {
             content
         }
         .background(ParityTheme.canvas)
-        // The task ran on the provider's computer: its web links open, a path names no file on this Mac.
         .environment(\.transcriptOpensLocalFiles, false)
         .environment(\.openURL, OpenURLAction { url in
             guard PersonalAgentActivityHistory.opensLink(url) else { return .discarded }
@@ -62,7 +57,6 @@ struct PersonalAgentActivityView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// What of a loaded record is missing: items of some turns, or the turns before them.
     @ViewBuilder
     private var notices: some View {
         if history.phase == .loaded {

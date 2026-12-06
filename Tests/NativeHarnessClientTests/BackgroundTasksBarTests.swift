@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The line above the composer while a task's background agents and tasks run: what it lists as
-/// Claude Code starts, reports and ends them, and "Stop all", which asks first and then stops each
-/// task through the same route as its card.
 final class BackgroundTasksBarTests: XCTestCase {
     func testTheBarListsBackgroundTasksFromStartThroughProgressToTheEnd() throws {
         var projection = ClaudeSessionProjection()
@@ -17,12 +14,10 @@ final class BackgroundTasksBarTests: XCTestCase {
         }
         func bar() -> BackgroundTasksProjection { BackgroundTasksProjection(entries: builder.entries) }
 
-        // A foreground agent runs inside the turn; it is the turn's own card, not a background task.
         try apply(#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"front","name":"Agent","input":{"description":"Read the lexer","prompt":"Read"}}]}}"#)
         try apply(#"{"type":"system","subtype":"task_started","task_id":"t-front","tool_use_id":"front","description":"Read the lexer","task_type":"local_agent","is_backgrounded":false}"#)
         XCTAssertFalse(bar().isShown)
 
-        // A background agent and a background shell start.
         try apply(#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"agent","name":"Agent","input":{"description":"Review the parser","prompt":"Review","run_in_background":true}}]}}"#)
         try apply(#"{"type":"system","subtype":"task_started","task_id":"t-agent","tool_use_id":"agent","description":"Review the parser","task_type":"local_agent","is_backgrounded":true}"#)
         try apply(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"agent","content":"Agent launched in the background"}]}}"#)
@@ -41,17 +36,14 @@ final class BackgroundTasksBarTests: XCTestCase {
         XCTAssertEqual(BackgroundTasksProjection.elapsedText(since: start, now: start.addingTimeInterval(3_900)),
                        L10n.format("%lldh %lldm", 1, 5))
 
-        // The turn ends: the foreground agent stops with it, the background ones keep running.
         try apply(#"{"type":"system","subtype":"task_notification","task_id":"t-front","status":"completed","summary":"Done"}"#)
         try apply(#"{"type":"result","is_error":false,"subtype":"success"}"#)
         XCTAssertEqual(bar().rows.map(\.id), ["agent", "shell"])
 
-        // Progress keeps the row and follows a new description.
         try apply(#"{"type":"system","subtype":"task_progress","task_id":"t-agent","usage":{"total_tokens":1200,"tool_uses":3,"duration_ms":4000},"last_tool_name":"Read"}"#)
         try apply(#"{"type":"system","subtype":"task_updated","task_id":"t-shell","patch":{"description":"swift test --parallel"}}"#)
         XCTAssertEqual(bar().rows.map(\.title), ["Review the parser", "swift test --parallel"])
 
-        // Each leaves as Claude Code ends it; with none running the line hides.
         try apply(#"{"type":"system","subtype":"task_notification","task_id":"t-agent","status":"completed","summary":"Reviewed"}"#)
         XCTAssertEqual(bar().rows.map(\.id), ["shell"])
         XCTAssertEqual(bar().countText, L10n.string("1 running task"))
@@ -88,16 +80,12 @@ final class BackgroundTasksBarTests: XCTestCase {
         XCTAssertEqual(stopped, ["a", "c"], "A task already stopping is not asked again")
         XCTAssertFalse(stopAll.isConfirming)
 
-        // Without a stop route (a detached task) it stops nothing.
         stopped = []
         let readOnly = HarnessActivityActions(open: { _ in }, stop: nil, isStopping: { _ in false }, error: { _ in nil })
         XCTAssertEqual(stopAll.confirm(projection, actions: readOnly), [])
         XCTAssertEqual(stopped, [])
     }
 
-    /// The real adapter on a fake CLI: "Stop all" sends Claude Code one `stop_task` per running
-    /// background task, through `AppModel.stopClaudeSubtask` as each card's stop does, and never
-    /// interrupts the conversation's turn.
     @MainActor
     func testStopAllSendsEachTaskItsOwnStopThroughTheCardsRoute() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -161,7 +149,6 @@ final class BackgroundTasksBarTests: XCTestCase {
         let subtypes = await transport.requestSubtypes
         XCTAssertFalse(subtypes.contains("interrupt"), "Stopping the tasks does not interrupt the conversation")
 
-        // The CLI's own terminal events take the rows away, and the line hides.
         await transport.emit(.object(["type": .string("system"), "subtype": .string("task_notification"),
                                       "task_id": .string("t-agent"), "status": .string("stopped")]))
         await transport.emit(.object(["type": .string("system"), "subtype": .string("task_updated"),

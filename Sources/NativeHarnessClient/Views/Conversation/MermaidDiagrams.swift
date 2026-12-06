@@ -3,13 +3,6 @@ import ImageIO
 import UniformTypeIdentifiers
 @preconcurrency import WebKit
 
-// Mermaid diagrams in an answer (docs/CONVERSATION_MEDIA.md, "Mermaid diagrams"). The Mermaid release Yardlet ships
-// (`Resources/Mermaid/mermaid.min.js`, THIRD_PARTY_NOTICES.md) runs in one offscreen web view that has nothing of
-// Yardlet's and no network; its SVG stays there, and only a picture of it, a PNG, leaves. Pictures are kept in memory
-// by their source and appearance, so a diagram is drawn by Mermaid once and every block with the same source shows
-// it without a web view.
-
-/// A drawn diagram: a PNG with a transparent background, and its size in points.
 final class MermaidDiagram: Sendable {
     let png: Data
     let size: CGSize
@@ -19,7 +12,6 @@ final class MermaidDiagram: Sendable {
         self.size = size
     }
 
-    /// The bitmap, decoded off the main thread.
     func bitmap() async -> MermaidBitmap? {
         let png = png
         return await Task.detached(priority: .userInitiated) {
@@ -30,8 +22,6 @@ final class MermaidDiagram: Sendable {
         }.value
     }
 
-    /// The diagram on an opaque background of its appearance, with a margin, as a PNG: for the image viewer, whose
-    /// backdrop is dark, and for the pasteboard, whose reader may have any background.
     func opaquePNG(isDark: Bool) async -> Data? {
         let png = png, size = size
         return await Task.detached(priority: .userInitiated) {
@@ -43,7 +33,6 @@ final class MermaidDiagram: Sendable {
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
                   let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                           space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-            // The conversation's canvas (`ParityTheme.canvas`).
             context.setFillColor(CGColor(gray: isDark ? 0.075 : 0.995, alpha: 1))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             context.draw(image, in: CGRect(x: margin, y: margin, width: CGFloat(image.width), height: CGFloat(image.height)))
@@ -52,12 +41,10 @@ final class MermaidDiagram: Sendable {
     }
 }
 
-/// A decoded diagram, handed from the decoding thread to the view.
 struct MermaidBitmap: @unchecked Sendable {
     let image: CGImage
 }
 
-/// The diagrams drawn so far and the one web view that draws them, one at a time, for the blocks on screen.
 @MainActor
 final class MermaidDiagrams {
     static let shared = MermaidDiagrams()
@@ -69,22 +56,16 @@ final class MermaidDiagrams {
 
     enum Result: Sendable {
         case diagram(MermaidDiagram)
-        /// Mermaid could not draw it: the block stays its code.
         case failed
     }
 
-    /// The pictures kept, oldest first out past this many bytes of PNG (hundreds of diagrams) or this many results.
     static let keptBytes = 32 * 1_048_576
     static let keptCount = 1_000
-    /// A source past Mermaid's own limit (`maxTextSize`) is not drawn.
     static let maximumSourceLength = 50_000
-    /// How long the web view may take over one diagram before it is let go and the block stays its code.
     static let renderLimit: Duration = .seconds(10)
-    /// How long the web view is kept after the last diagram, so a scroll through several does not start it again.
     static let idleLimit: Duration = .seconds(30)
 
     private var results: [Key: Result] = [:]
-    /// Keys by when they were kept, for letting the oldest go.
     private var order: [Key] = []
     private var keptPNGBytes = 0
 
@@ -94,21 +75,17 @@ final class MermaidDiagrams {
     }
 
     private var waiters: [Key: [Waiter]] = [:]
-    /// Diagrams asked for and not yet started, in the order asked.
     private var queue: [Key] = []
     private var current: Key?
     private var renderer: MermaidRenderer?
     private var idle: Task<Void, Never>?
 
-    /// How many diagrams the web view has drawn (tests).
     private(set) var renderCount = 0
 
     func cached(_ key: Key) -> Result? {
         results[key]
     }
 
-    /// The diagram for `key`, drawn if it has not been. Nil when the task is cancelled before it is drawn: a block
-    /// that leaves the screen withdraws its request, and one no block waits for is not drawn.
     func result(for key: Key) async -> Result? {
         if let cached = results[key] { return cached }
         let id = UUID()
@@ -186,7 +163,6 @@ final class MermaidDiagrams {
         return 0
     }
 
-    /// `image` as a PNG that says its resolution, so an app that pastes it or the image viewer sizes it in points.
     nonisolated static func png(_ image: CGImage, scale: CGFloat) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
@@ -198,19 +174,11 @@ final class MermaidDiagrams {
     }
 }
 
-/// The offscreen web view Mermaid runs in. It has nothing of Yardlet's: its own non-persistent data store, one
-/// document from its own scheme under a Content Security Policy that loads nothing (`default-src 'none'`) and runs
-/// no script of the page's own, and Mermaid in an isolated content world, read from the app's resources as text. It
-/// navigates nowhere else and opens no window, dialog, download, camera or microphone. Mermaid runs with
-/// `securityLevel: "strict"`: labels' HTML is sanitized and click callbacks are off.
 @MainActor
 private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let scheme = "yardlet-mermaid"
-    /// The width diagrams are laid out in: the conversation's column.
     static let layoutWidth: CGFloat = 768
-    /// Pixels per point of the picture, a Retina screen's.
     static let pictureScale: CGFloat = 2
-    /// The largest picture, in pixels; a larger diagram is pictured at a lower resolution.
     static let maximumPixels: CGFloat = 16_000_000
 
     private var webView: WKWebView?
@@ -218,8 +186,6 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
     private var loading: Task<WKWebView?, Never>?
     private var loaded: CheckedContinuation<Bool, Never>?
 
-    /// The diagram, or `.failed` when Mermaid cannot draw it or does not within `MermaidDiagrams.renderLimit`, after
-    /// which the web view is let go, stopping it.
     func render(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result {
         let outcome = Outcome()
         return await withCheckedContinuation { continuation in
@@ -235,7 +201,6 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
         }
     }
 
-    /// The first of a drawing and its watchdog to finish.
     private final class Outcome {
         var continuation: CheckedContinuation<MermaidDiagrams.Result, Never>?
         var watchdog: Task<Void, Never>?
@@ -260,7 +225,6 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
             let size = CGSize(width: width.rounded(.up), height: height.rounded(.up))
             let pixelScale = min(Self.pictureScale, (Self.maximumPixels / (size.width * size.height)).squareRoot())
             guard size.width * pixelScale >= 1, size.height * pixelScale >= 1 else { return .failed }
-            // The whole diagram must be inside the view to be pictured.
             webView.frame = NSRect(x: 0, y: 0, width: max(Self.layoutWidth, size.width), height: max(600, size.height))
             _ = try await webView.callAsyncJavaScript("return 0", arguments: [:], in: nil, contentWorld: world)
             let configuration = WKSnapshotConfiguration()
@@ -281,7 +245,6 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
         }
     }
 
-    /// The web view with Mermaid loaded, made the first time; nil when it cannot be.
     private func ready() async -> WKWebView? {
         if let webView, loading == nil { return webView }
         if let loading { return await loading.value }
@@ -334,15 +297,12 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
         world = nil
     }
 
-    /// The release Yardlet ships. A packaged app reads its own Resources only (`PublicSuffixList.bundled`).
     static func scriptURL() -> URL? {
         let packaged = Bundle.main.bundleURL.pathExtension == "app"
         return Bundle.main.url(forResource: "mermaid.min", withExtension: "js")
             ?? (packaged ? nil : Bundle.module.url(forResource: "mermaid.min", withExtension: "js"))
     }
 
-    /// Runs in Mermaid's world: draws `source` in the page, sized as Mermaid sized it, and says its size, or what went
-    /// wrong. The page's own world runs nothing.
     private static let renderScript = """
     const out = document.getElementById('diagram');
     out.replaceChildren();
@@ -374,11 +334,8 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
     return { width: rect.width, height: rect.height, scale: window.devicePixelRatio || 1 };
     """
 
-    // MARK: Navigation and the page's requests
-
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.shouldPerformDownload { return .cancel }
-        // The one document, once.
         guard action.request.url?.scheme == Self.scheme, action.targetFrame?.isMainFrame == true,
               loaded != nil else { return .cancel }
         return .allow
@@ -420,7 +377,6 @@ private final class MermaidRenderer: NSObject, WKNavigationDelegate, WKUIDelegat
                  initiatedByFrame frame: WKFrameInfo) async -> String? { nil }
 }
 
-/// Serves the renderer's one document, under a policy that loads nothing and runs no script of its own.
 private final class MermaidSchemeHandler: NSObject, WKURLSchemeHandler {
     static let policy = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; "
         + "object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"

@@ -3,9 +3,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Antigravity CLI's own conversation files as Yardlet reads them: the `/resume` index, the
-/// per-folder last conversation, and each conversation's log. The fixtures have the keys, columns
-/// and value types `agy` 1.4.0 wrote on this Mac (read 2026-10-16, names only) and made-up values.
 @MainActor
 final class AntigravityImportAndHistoryTests: XCTestCase {
     private var root: URL!
@@ -32,14 +29,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
     private static let j = "04000000-0000-4000-8000-000000000004"
     private static let k = "05000000-0000-4000-8000-000000000005"
 
-    // MARK: - The index
-
-    /// What the CLI can continue by ID is offered: its own conversations (not the desktop app's,
-    /// which it copies before continuing), not subagents', with steps and a folder — from the row
-    /// or, for a row the CLI kept without one, from `last_conversations.json`. A row with several
-    /// folders (a shared `agy acp` process lists every folder it served, sorted) is found in each,
-    /// unless `last_conversations.json` names its own. A row whose conversation file is gone (earlier
-    /// CLIs kept only the newest 500) is not, even when its `-wal` file is left.
     func testTheIndexOffersWhatTheCLICanContinue() throws {
         let fixture = try makeStore()
         let listed = try fixture.store.conversations()
@@ -51,10 +40,8 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertNil(first.parentProviderSessionID)
         XCTAssertFalse(first.isOpenElsewhere)
         XCTAssertEqual(first.updatedAt, AntigravityConversationStore.date("2026-10-16 05:41:41.331209+00:00"))
-        // No title: the preview's first line.
         XCTAssertEqual(listed.first { $0.providerSessionID == Self.b }?.title, "Fixture preview line")
         XCTAssertEqual(listed.first { $0.providerSessionID == Self.b }?.workspaceURL, fixture.otherProject)
-        // A conversation the CLI started from another names it.
         XCTAssertEqual(listed.first { $0.providerSessionID == Self.e }?.parentProviderSessionID, Self.a)
 
         XCTAssertEqual(listed.first { $0.providerSessionID == Self.h }?.workspaceURL, fixture.otherProject)
@@ -69,8 +56,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertNil(fixture.store.title(conversationID: "missing-conversation"))
         XCTAssertNil(fixture.store.title(conversationID: "../escape"))
 
-        // An uncheckpointed WAL row is visible to both listing and direct title lookup without
-        // writing into Antigravity's folder.
         let walID = "09000000-0000-4000-8000-000000000009"
         try Data().write(to: fixture.store.root.appending(path: "conversations/\(walID).db"))
         let dbURL = fixture.store.root.appending(path: "conversation_summaries.db")
@@ -100,8 +85,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(try listing(fixture.store.root), beforeWALRead)
     }
 
-    /// The index is read from a private copy: Antigravity's folder gets no new file (no `-wal`,
-    /// no `-shm`) and keeps every byte and time.
     func testReadingTheIndexWritesNothingInAntigravitysFolder() throws {
         let fixture = try makeStore()
         let before = try listing(fixture.store.root)
@@ -117,8 +100,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertNil(store.transcriptURL(conversationID: "../escape"))
     }
 
-    /// The removed `--add-dir` folder a development run may have left goes at launch; the rest of
-    /// Yardlet's caches stay, and a launch with nothing left behind does nothing.
     func testLaunchRemovesTheLeftoverAddDirFolderOnly() throws {
         let caches = root.appending(path: "Caches", directoryHint: .isDirectory)
         let leftover = AntigravityLeftoverFolder.url(cachesDirectory: caches)
@@ -136,9 +117,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertFalse(AntigravityLeftoverFolder.removeIfPresent(cachesDirectory: nil))
     }
 
-    /// Only the copies `agy` names `yardlet_<hex>` go, and only once no running `agy` can have written
-    /// them: `mcp/yardlet/`, other servers' folders, other names and a copy with a file written since
-    /// stay, and nothing goes while the process table does not list Yardlet itself.
     func testSchemaCopiesGoOnlyOnceNoRunningAgyCanHaveWrittenThem() throws {
         let mcp = root.appending(path: "mcp", directoryHint: .isDirectory)
         let now = Date()
@@ -174,12 +152,9 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(copies.removeUnused(), unused.sorted())
         XCTAssertEqual(try listing(), Set(kept + ["yardlet_8f50b571", "yardlet_921068d5"]))
 
-        // A process of the executable Yardlet runs counts as `agy` too; with none running, every copy goes.
         table.remove(agy)
         table.set(agy &+ 1, parent: 1, start: microseconds(old.addingTimeInterval(-60)), name: "agy-nightly")
         XCTAssertEqual(copies.counting(URL(filePath: "/opt/bin/agy-nightly")).removeUnused(), [])
-        // Run through a link, the process carries the name of the file the link leads to; launch
-        // counts every install found so (`AppModel.live`).
         let target = root.appending(path: "versions/agy-nightly")
         let link = root.appending(path: "bin/agy")
         for folder in [target, link] {
@@ -192,18 +167,12 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(try listing(), Set(kept))
     }
 
-    // MARK: - The log
-
-    /// The log's records as the conversation: the request inside `<USER_REQUEST>` (not the CLI's
-    /// metadata), thinking, the words before its calls, each tool call with its command, the failed step after it, and the
-    /// answer; the CLI's system messages are not shown. A second read gives the same IDs.
     func testTheLogBecomesTheConversation() throws {
         let fixture = try makeStore()
         let read = try fixture.store.readTranscript(conversationID: Self.a)
         let contents = read.entries.map(\.content)
         XCTAssertEqual(read.requestCount, 2)
         XCTAssertEqual(contents.first, .user(text: "Fixture request one"))
-        // A response's thinking, then its words, then its calls, as the model wrote them and the live stream shows them.
         XCTAssertEqual(Array(contents[1...2]), [.reasoning(text: "Fixture thinking", isStreaming: false),
                                                 .assistant(text: "Fixture note", isStreaming: false)])
         if case .activity = contents[3] {} else { XCTFail("the calls follow the words: \(contents)") }
@@ -222,14 +191,9 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertFalse(contents.contains { if case let .user(text, _) = $0 { text.contains("ADDITIONAL_METADATA") || text.contains("local time") } else { false } })
         XCTAssertFalse(contents.contains { if case let .assistant(text, _) = $0 { text.contains("SYSTEM_MESSAGE") } else { false } })
         XCTAssertEqual(try fixture.store.readTranscript(conversationID: Self.a).entries.map(\.id), read.entries.map(\.id))
-        // The untruncated log is preferred to the cut one.
         XCTAssertEqual(fixture.store.transcriptURL(conversationID: Self.a)?.lastPathComponent, "transcript_full.jsonl")
     }
 
-    // MARK: - Import, open and follow
-
-    /// Importing adds a detached task with the conversation's ID and the native scope, and starts
-    /// nothing; opening it reads the log; another client's writes are followed while it is shown.
     func testImportingAddsADetachedTaskAndOpeningAndFollowingReadTheLog() async throws {
         let fixture = try makeStore()
         let app = try makeModel(store: fixture.store)
@@ -245,7 +209,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertNil(task.connection)
         XCTAssertEqual(task.workspaceURL, fixture.project)
         XCTAssertFalse(app.model.isAttached(task.id))
-        // Importing again opens the same task.
         let reimported = await app.model.importConversation(conversation, connection: nil)
         let again = try XCTUnwrap(reimported)
         XCTAssertEqual(again.id, task.id)
@@ -273,7 +236,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(after, [])
     }
 
-    /// A conversation the CLI started from another one, imported after it, sits under its task.
     func testAnImportedConversationIsNestedUnderTheOneItCameFrom() async throws {
         let fixture = try makeStore()
         let app = try makeModel(store: fixture.store)
@@ -288,8 +250,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(app.model.store.sessions.first { $0.id == child.id }?.parentTaskID, parent.id)
     }
 
-    /// Yardlet's own cache has the tool output the log lacks, so it stays while the log has no
-    /// more requests; once the conversation goes on elsewhere, the log replaces it.
     func testYardletsOwnConversationStaysUntilTheLogHasMore() async throws {
         let fixture = try makeStore()
         let cached = [
@@ -313,9 +273,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(app.model.transcriptBySessionID[task.id]?.last?.content, .user(text: "Fixture request three"))
     }
 
-    /// The bulk sheet lists Antigravity's conversations beside the Claude and Codex apps'. One Yardlet
-    /// started, for a task or a subagent, is in the folder Yardlet opened it in, whatever other folders its
-    /// shared `agy acp` process served or the CLI last continued it in, and in no other folder's list.
     func testTheOtherAppsListHasAntigravitysConversations() async throws {
         let fixture = try makeStore()
         let task = SessionRecord(harness: .antigravityCLI, workspaceURL: fixture.otherProject,
@@ -344,7 +301,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
                        "Claude 앱과 Codex 앱, 그 밖에서 실행한 Claude Code·Codex, Antigravity CLI의 대화입니다. 기록은 원래 자리에 그대로 둡니다.")
     }
 
-    /// The task's title is the one the CLI generated, read from the index.
     func testTheTaskTitleIsTheOneTheCLIGenerated() throws {
         let fixture = try makeStore()
         let session = SessionRecord(harness: .antigravityCLI, workspaceURL: fixture.project,
@@ -353,7 +309,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
                                               openCodeDatabaseURL: root.appending(path: "none.db"),
                                               kimiSessionsRoot: root, antigravityRoot: fixture.store.root)
         XCTAssertEqual(ProviderSessionTitleResolver.title(for: session, paths: paths), "Fixture conversation title")
-        // Before its first prompt a task has only its stand-in ID and no conversation.
         let freshID = UUID()
         let fresh = SessionRecord(id: freshID, harness: .antigravityCLI, workspaceURL: fixture.project,
                                   runtimeExecutableURL: URL(filePath: "/tmp/agy"), title: "Local",
@@ -361,8 +316,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertNil(ProviderSessionTitleResolver.title(for: fresh, paths: paths))
     }
 
-    /// The new-task screen's list is read through the runtime's own listing commands — no prompt —
-    /// and kept folded; a detached task's menu names its saved choice until it attaches.
     func testTheNewTaskListIsReadWithoutAPromptAndDetachedTasksNameTheirChoice() async throws {
         let fixture = try makeStore()
         let runtime = root.appending(path: "agy-lists")
@@ -423,8 +376,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         XCTAssertEqual(modelSelector.choices.map(\.value), ["default", "fixture-flash", "fixture-pro", "saved-preview"])
     }
 
-    // MARK: - Fixtures
-
     private struct StoreFixture {
         let store: AntigravityConversationStore
         let project: URL
@@ -432,7 +383,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         let log: URL
     }
 
-    /// `agy`'s data folder with the index's real table, its last-conversation cache and one log.
     private func makeStore() throws -> StoreFixture {
         let cli = root.appending(path: "antigravity-cli", directoryHint: .isDirectory)
         let project = root.appending(path: "project", directoryHint: .isDirectory).standardizedFileURL
@@ -443,8 +393,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         let uri = #"["\#(project.absoluteString)"]"#
         let both = #"["\#(otherProject.absoluteString)","\#(project.absoluteString)"]"#
         try writeIndex(cli.appending(path: "conversation_summaries.db"), rows: [
-            // conversation_id, title, preview, step_count, last_modified_time, workspace_uris,
-            // parent_conversation_id, nesting_depth, app_data_dir
             (Self.a, "Fixture conversation title", "Fixture preview", 10, "2026-10-16 05:41:41.331209+00:00", uri, "", 0, "antigravity-cli"),
             (Self.b, "", "Fixture preview line\nsecond line", 5, "2026-09-02 09:52:23.66662+00:00", "", "", 0, "antigravity-cli"),
             (Self.c, "", "App preview", 238, "2025-12-30 09:47:12.564415+00:00", uri, "", 0, "antigravity"),
@@ -457,7 +405,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
             (Self.j, "Removed by the CLI", "Removed", 9, "2026-10-17 00:00:00.000000+00:00", uri, "", 0, "antigravity-cli"),
             (Self.k, "Only its WAL left", "WAL", 3, "2026-10-17 01:00:00.000000+00:00", uri, "", 0, "antigravity-cli")
         ])
-        // Each conversation's own file, but `j`'s and `k`'s (only a `-wal`); `b` in the format older CLIs saved.
         let saved = cli.appending(path: "conversations", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
         for id in [Self.a, Self.c, Self.d, Self.e, Self.f, Self.g, Self.h, Self.i] {
@@ -493,7 +440,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
                     "Cwd": .string("/tmp/fixture"), "WaitMsBeforeAsync": .string("1000"),
                     "toolAction": .string("Running"), "toolSummary": .string("Fixture summary")])]
             ], usage: true),
-            // Step 2 was `list_dir`'s result, which succeeded and is not logged; step 3 is the second call's.
             Self.record(index: 3, type: "GENERIC", source: "MODEL", status: "ERROR", content: "fixture step content",
                         error: "fixture tool error"),
             Self.record(index: 4, type: "SYSTEM_MESSAGE", source: "SYSTEM", content: "<SYSTEM_MESSAGE>fixture</SYSTEM_MESSAGE>"),
@@ -534,7 +480,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         }
     }
 
-    /// The index with the table `agy` 1.4.0 creates (its CREATE statement, verbatim).
     private func writeIndex(
         _ url: URL,
         rows: [(String, String, String, Int, String, String, String, Int, String)]
@@ -565,7 +510,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
             XCTAssertEqual(sqlite3_step(statement), SQLITE_DONE)
             sqlite3_finalize(statement)
         }
-        // `agy` keeps its index in WAL mode.
         XCTAssertEqual(sqlite3_exec(handle, "PRAGMA journal_mode=WAL;", nil, nil, nil), SQLITE_OK)
     }
 
@@ -613,7 +557,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
         addTeardownBlock { await model.shutdown() }
         model.runtimeSelections.select(runtime, for: .antigravityCLI)
         model.antigravityConversationStore = store
-        // The Claude app's folder is empty, and Codex is not installed here.
         model.claudeDesktopSessionsRoot = root.appending(path: "claude-desktop")
         return ModelFixture(model: model, recorder: recorder, runtime: runtime)
     }
@@ -621,7 +564,6 @@ final class AntigravityImportAndHistoryTests: XCTestCase {
 
 private let antigravityTestTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Records whatever Yardlet asks of an Antigravity runtime; the tests expect nothing.
 private actor AntigravityRecorder: HarnessAdapter {
     nonisolated let kind = HarnessKind.antigravityCLI
     private(set) var calls: [String] = []

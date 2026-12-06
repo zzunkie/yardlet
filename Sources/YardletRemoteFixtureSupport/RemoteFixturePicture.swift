@@ -1,12 +1,8 @@
 import Foundation
 
-/// A small drawing of flat colors and bitmap text, written as PNG without any image library, so the fixture's browser
-/// tab (§15.25) draws the same on every platform. Each row is filtered against the one above and runs are deflated as
-/// matches one byte back, so a page of flat colors is a few kilobytes.
 struct RemoteFixturePicture {
     let width: Int
     let height: Int
-    /// Palette indexes, row by row.
     private(set) var pixels: [UInt8]
     let palette: [(UInt8, UInt8, UInt8)]
 
@@ -26,7 +22,6 @@ struct RemoteFixturePicture {
         }
     }
 
-    /// A rectangle's outline, `thickness` pixels wide.
     mutating func frame(x: Int, y: Int, width: Int, height: Int, color: UInt8, thickness: Int = 1) {
         fill(x: x, y: y, width: width, height: thickness, color: color)
         fill(x: x, y: y + height - thickness, width: width, height: thickness, color: color)
@@ -34,12 +29,10 @@ struct RemoteFixturePicture {
         fill(x: x + width - thickness, y: y, width: thickness, height: height, color: color)
     }
 
-    /// The width `text` takes at `scale`.
     static func width(of text: String, scale: Int) -> Int {
         text.count * 6 * scale - scale
     }
 
-    /// ASCII text in a 5×8 font, each dot `scale` pixels; a character outside it draws as a box.
     mutating func text(_ text: String, x: Int, y: Int, scale: Int, color: UInt8) {
         var left = x
         for character in text {
@@ -57,7 +50,6 @@ struct RemoteFixturePicture {
         self.text(text, x: (width - Self.width(of: text, scale: scale)) / 2, y: y, scale: scale, color: color)
     }
 
-    /// The picture shrunk by `factor` (≤ 1), each pixel the one under its center.
     func scaled(by factor: Double) -> RemoteFixturePicture {
         guard factor < 1 else { return self }
         let scaledWidth = max(1, Int((Double(width) * factor).rounded()))
@@ -72,8 +64,6 @@ struct RemoteFixturePicture {
         return scaled
     }
 
-    // MARK: - PNG
-
     var png: Data {
         var data = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         var header = Data()
@@ -82,7 +72,6 @@ struct RemoteFixturePicture {
         header.append(contentsOf: [8, 3, 0, 0, 0])
         Self.chunk("IHDR", header, into: &data)
         Self.chunk("PLTE", Data(palette.flatMap { [$0.0, $0.1, $0.2] }), into: &data)
-        // Each row filtered "Up": a row like the one above is all zeros.
         var raw: [UInt8] = []
         raw.reserveCapacity((width + 1) * height)
         for row in 0..<height {
@@ -116,7 +105,6 @@ struct RemoteFixturePicture {
         return crc ^ 0xFFFF_FFFF
     }
 
-    /// zlib around one deflate block of fixed codes: literals, and runs as matches one byte back (RFC 1950, 1951).
     private static func zlib(_ bytes: [UInt8]) -> Data {
         var bits = BitWriter()
         bits.write(1, count: 1)
@@ -153,7 +141,6 @@ struct RemoteFixturePicture {
         private var current: UInt32 = 0
         private var filled = 0
 
-        /// Writes `count` bits of `value`, the lowest first (header fields and extra bits).
         mutating func write(_ value: Int, count: Int) {
             for bit in 0..<count {
                 current |= UInt32((value >> bit) & 1) << filled
@@ -162,7 +149,6 @@ struct RemoteFixturePicture {
             }
         }
 
-        /// Writes a Huffman code, its highest bit first.
         mutating func writeCode(_ code: Int, count: Int) {
             for bit in stride(from: count - 1, through: 0, by: -1) { write((code >> bit) & 1, count: 1) }
         }
@@ -199,9 +185,6 @@ struct RemoteFixturePicture {
         }
     }
 
-    // MARK: - Font
-
-    /// Columns of the 5×8 font, lowest bit at the top, for ASCII 32 to 126.
     private static func glyph(_ character: Character) -> [UInt8] {
         guard let value = character.asciiValue, (32...126).contains(value) else { return [0x7F, 0x41, 0x41, 0x41, 0x7F] }
         let start = Int(value - 32) * 5

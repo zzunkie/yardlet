@@ -5,23 +5,9 @@ import CSQLite
 import Foundation
 import Security
 
-/// Another browser's sign-ins for the sites a person chooses, brought into Yardlet's browser
-/// (docs/BROWSER_SESSION_ISOLATION.md 10). A site that signs in only with a passkey kept by another browser (iCloud
-/// Keychain, Whale, Chrome) cannot be signed in to here; its cookies from that browser can be brought over, and the
-/// person may then add a Yardlet passkey on the site. Chromium browsers list their profiles in `Local State` and keep a
-/// profile's cookies in a `Cookies` database, values encrypted under a key made from a password in the login keychain
-/// (`<browser> Safe Storage`); Firefox browsers list theirs in `profiles.ini` and keep cookies in plain text in
-/// `cookies.sqlite`. macOS 27 lets only Chrome, Edge, Brave and Firefox themselves read their folders, unless the person
-/// allows Yardlet in Privacy & Security; such a browser is offered with the way to allow it. Safari keeps its cookies in
-/// a format of its own where only an app with Full Disk Access reads them, so it is not offered. Listing a
-/// profile's sites reads hosts only; the keychain is read when the person imports, and the key lives in memory for that
-/// import alone. Values go to the browser host and nowhere else. The same profiles' visit history (Chromium's `History`,
-/// Firefox's `places.sqlite`) can come along into the address field's history (`history(in:since:now:)`), with no key.
 enum BrowserLoginImport {
-    /// A browser to import from: its folder under Application Support, how it keeps cookies, and its app.
     struct Browser: Hashable, Sendable {
         enum Kind: Hashable, Sendable {
-            /// Encrypts cookie values under the password of the login keychain item with this service.
             case chromium(keychainService: String)
             case firefox
         }
@@ -29,7 +15,6 @@ enum BrowserLoginImport {
         var name: String
         var folder: String
         var kind: Kind
-        /// The app's bundle identifier, for its icon.
         var bundleID: String
 
         var keychainService: String? {
@@ -38,9 +23,6 @@ enum BrowserLoginImport {
         }
     }
 
-    /// The Chromium browsers and then the Firefox ones, each as its own bundle names its folder (`CrProductDirName`,
-    /// `application.ini`'s `Profile` or `Name`) and its keychain item; the evidence for each is in
-    /// docs/BROWSER_SESSION_ISOLATION.md 10. Opera GX shares Opera's item name. `find` puts the Mac's default browser first.
     static let knownBrowsers: [Browser] = [
         ("Chrome", "Google/Chrome", "Chrome Safe Storage", "com.google.Chrome"),
         ("Edge", "Microsoft Edge", "Microsoft Edge Safe Storage", "com.microsoft.edgemac"),
@@ -62,23 +44,16 @@ enum BrowserLoginImport {
         ("Waterfox", "Waterfox", "net.waterfox.waterfox")
     ].map { Browser(name: $0.0, folder: $0.1, kind: .firefox, bundleID: $0.2) }
 
-    /// A browser profile that keeps cookies.
     struct Profile: Hashable, Identifiable, Sendable {
         var browser: Browser
-        /// The profile's folder (`Default`, `Profile 1`; `Profiles/x.default-release` for Firefox; empty when the
-        /// browser keeps its first profile in its folder itself, as Opera does).
         var folder: String
-        /// The name the browser shows for it.
         var name: String
         var cookies: URL
-        /// The profile's visit history (`History`, `places.sqlite`), when it has one.
         var history: URL?
         var id: String { browser.name + "/" + folder }
         var title: String { folder.isEmpty ? browser.name : "\(browser.name) · \(name)" }
     }
 
-    /// What the sheet offers to import from: a profile that keeps cookies, or a browser with a folder here that macOS
-    /// keeps from Yardlet until the person allows it.
     enum Choice: Hashable, Identifiable, Sendable {
         case profile(Profile)
         case unreadable(Browser)
@@ -90,7 +65,6 @@ enum BrowserLoginImport {
             }
         }
 
-        /// A profile's id holds a slash; a browser's name does not.
         var id: String {
             switch self {
             case .profile(let profile): profile.id
@@ -106,8 +80,6 @@ enum BrowserLoginImport {
         }
     }
 
-    /// The profiles on this Mac that keep cookies and the browsers Yardlet may not read, in the order the sheet
-    /// offers them.
     struct Found: Sendable {
         var choices: [Choice]
 
@@ -120,23 +92,17 @@ enum BrowserLoginImport {
         }
     }
 
-    /// A site with cookies in a profile.
     struct Site: Hashable, Identifiable, Sendable {
-        /// The registrable domain (`naver.com`), or the host itself when it has none (`localhost`, an IP address).
         var domain: String
-        /// When the browser last sent one of its cookies, in Chromium's microseconds since 1601.
         var lastUsed: Int64
         var id: String { domain }
     }
 
     enum Failure: LocalizedError, Equatable {
-        /// The database could not be read, as the browser was writing it each time it was copied.
         case unreadable
-        /// The same, for the visit history.
         case historyUnreadable
         case keychainMissing(browser: String)
         case keychainDenied(browser: String)
-        /// No cookie decrypted: the key is not this profile's.
         case undecryptable
         case hostDidNotAnswer
 
@@ -158,30 +124,19 @@ enum BrowserLoginImport {
         }
     }
 
-    /// The person's Application Support. QA runs give Yardlet a home of its own, which `NSHomeDirectory` follows.
     static var applicationSupport: URL {
         URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory).appending(path: "Library/Application Support", directoryHint: .isDirectory)
     }
 
-    /// The bundle identifier of the app macOS opens web links with, asked of Launch Services without starting it.
     static func defaultBrowserID() -> String? {
         guard let link = URL(string: "https://example.com"),
               let app = NSWorkspace.shared.urlForApplication(toOpen: link) else { return nil }
         return Bundle(url: app)?.bundleIdentifier
     }
 
-    /// Privacy & Security › Files & Folders, where macOS 27 lists under Yardlet each protected browser whose folder it
-    /// refused, and Full Disk Access, which opens them all (docs/BROWSER_SESSION_ISOLATION.md 10).
     static let filesAndFoldersSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!
     static let fullDiskAccessSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
-    // MARK: Browsers and sites
-
-    /// The browsers on this Mac with a profile that keeps cookies, the one with `defaultBrowser` for its bundle
-    /// identifier first and the rest in `browsers` order, each one's last used profile first and then the browser's own
-    /// order. A browser whose list of profiles cannot be read for want of permission is `unreadable`: macOS 27 keeps
-    /// Chrome's, Edge's, Brave's and Firefox's folders to themselves without asking, and may refuse to say even whether
-    /// a file in them exists.
     static func find(in applicationSupport: URL = BrowserLoginImport.applicationSupport,
                      browsers: [Browser] = knownBrowsers, defaultBrowser: String? = nil) -> Found {
         var ordered = browsers
@@ -209,8 +164,6 @@ enum BrowserLoginImport {
         return found
     }
 
-    /// Whether reading failed for want of permission (`EPERM` from a sandbox rule, `EACCES` from the file's mode)
-    /// rather than for a missing file.
     private static func isRefused(_ error: Error) -> Bool {
         if (error as? CocoaError)?.code == .fileReadNoPermission { return true }
         guard let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
@@ -226,10 +179,8 @@ enum BrowserLoginImport {
         if let last = profile["last_used"] as? String, let index = folders.firstIndex(of: last) {
             folders.insert(folders.remove(at: index), at: 0)
         }
-        // Opera keeps its first profile in the browser's folder itself.
         if !folders.contains("") { folders.append("") }
         return folders.compactMap { folder in
-            // Chromium moved the database into `Network` (Chrome 96); Whale and Comet keep it beside the profile.
             let profileRoot = folder.isEmpty ? root : root.appending(path: folder, directoryHint: .isDirectory)
             let candidates = ["Network/Cookies", "Cookies"].map { profileRoot.appending(path: $0) }
             guard let cookies = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) })
@@ -241,8 +192,6 @@ enum BrowserLoginImport {
         }
     }
 
-    /// `profiles.ini`'s profiles: the one each installation uses first, then the one marked default, then the file's
-    /// order. A profile's `Path` is under the browser's folder when `IsRelative=1`.
     private static func firefoxProfiles(_ browser: Browser, root: URL, list: Data) -> [Profile] {
         var sections: [(name: String, values: [String: String])] = []
         for line in String(decoding: list, as: UTF8.self).split(whereSeparator: \.isNewline) {
@@ -275,14 +224,11 @@ enum BrowserLoginImport {
         FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
     }
 
-    /// The sites the profile has cookies for (unpartitioned and not expired), most recently used first. Reads hosts
-    /// and times only.
     static func sites(in profile: Profile, suffixes: PublicSuffixList = .bundled, now: Date = Date()) throws -> [Site] {
         let hosts = try reading(profile.cookies) { handle -> [String: Int64]? in
             let sql: String
             if profile.browser.kind == .firefox {
                 guard let table = MozTable(handle) else { return nil }
-                // Firefox's times are microseconds since 1970.
                 sql = """
                     SELECT host, MAX(lastAccessed) + \(chromiumEpochOffset) FROM moz_cookies
                     WHERE \(table.unpartitioned) AND \(table.unexpired(now)) GROUP BY host
@@ -306,7 +252,6 @@ enum BrowserLoginImport {
             .sorted { $0.lastUsed != $1.lastUsed ? $0.lastUsed > $1.lastUsed : $0.domain < $1.domain }
     }
 
-    /// The site a cookie's host belongs to: its registrable domain, or the host when it has none.
     static func site(of hostKey: String, suffixes: PublicSuffixList = .bundled) -> String {
         let host = (hostKey.hasPrefix(".") ? String(hostKey.dropFirst()) : hostKey).lowercased()
         let isAddress = host.contains(":") || host.split(separator: ".").allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
@@ -314,11 +259,6 @@ enum BrowserLoginImport {
         return suffixes.registrableDomain(of: host) ?? host
     }
 
-    // MARK: Cookies
-
-    /// The profile's cookies of `sites` and their subdomains, decrypted with the browser's password (a Firefox
-    /// browser's need none): unpartitioned cookies that have not expired, each as Chromium stores it. A cookie that
-    /// does not decrypt is left out; when none does, the password is not this profile's.
     static func cookies(in profile: Profile, sites: [String], password: Data, now: Date = Date()) throws -> [BrowserImportedCookie] {
         if profile.browser.kind == .firefox { return try firefoxCookies(in: profile, sites: sites, now: now) }
         guard var key = cookieKey(password: password) else { throw Failure.undecryptable }
@@ -349,7 +289,6 @@ enum BrowserLoginImport {
                 found.append(BrowserImportedCookie(
                     name: text(statement, 1), value: value, domain: host, path: text(statement, 4),
                     secure: sqlite3_column_int64(statement, 6) != 0, httpOnly: sqlite3_column_int64(statement, 7) != 0,
-                    // Chromium stores SameSite from -1 (unspecified) and priority from 0 (low); CEF counts from 0 and -1.
                     sameSite: min(max(Int(sqlite3_column_int64(statement, 8)) + 1, 0), 3),
                     priority: min(max(Int(sqlite3_column_int64(statement, 9)) - 1, -1), 1),
                     expires: hasExpires ? sqlite3_column_int64(statement, 5) : nil))
@@ -360,8 +299,6 @@ enum BrowserLoginImport {
         return cookies
     }
 
-    /// Firefox's cookies of `sites` in Chromium's shape. Firefox keeps no session cookie on disk, so each has an
-    /// expiry; it has no priority, so each is medium.
     private static func firefoxCookies(in profile: Profile, sites: [String], now: Date) throws -> [BrowserImportedCookie] {
         try reading(profile.cookies) { handle -> [BrowserImportedCookie]? in
             guard let table = MozTable(handle) else { return nil }
@@ -385,15 +322,11 @@ enum BrowserLoginImport {
         }
     }
 
-    /// Whether a cookie's host key belongs to `site`: the site itself or one of its subdomains.
     static func covers(_ site: String, _ hostKey: String) -> Bool {
         let host = (hostKey.hasPrefix(".") ? String(hostKey.dropFirst()) : hostKey).lowercased()
         return host == site || host.hasSuffix("." + site)
     }
 
-    /// The browser's cookie password from the login keychain, found by its service alone (each browser keeps one
-    /// item under it). The item is the browser's, so macOS asks the person first ("Yardlet wants to use your
-    /// confidential information stored in “Whale Safe Storage”").
     static func keychainPassword(for browser: Browser) throws -> Data {
         guard let service = browser.keychainService else { throw Failure.keychainMissing(browser: browser.name) }
         let query: [CFString: Any] = [
@@ -415,8 +348,6 @@ enum BrowserLoginImport {
         }
     }
 
-    /// Chromium's cookie key on macOS: PBKDF2-HMAC-SHA1 of the keychain password, salt "saltysalt", 1003 rounds,
-    /// 16 bytes (`os_crypt_mac.mm`).
     static func cookieKey(password: Data) -> Data? {
         var key = Data(count: kCCKeySizeAES128)
         let salt = Array("saltysalt".utf8)
@@ -430,8 +361,6 @@ enum BrowserLoginImport {
         return status == Int32(kCCSuccess) ? key : nil
     }
 
-    /// A `v10` value: AES-128-CBC with sixteen spaces for its IV and PKCS#7 padding. From database version 24 the
-    /// plaintext starts with the SHA-256 of the cookie's host key (`kEncryptedDomainHashVersion`), which must match.
     static func decrypt(_ encrypted: Data, key: Data, hostKey: String, version: Int) -> Data? {
         let prefix = Data("v10".utf8)
         guard encrypted.count > prefix.count, encrypted.prefix(prefix.count) == prefix else { return nil }
@@ -456,18 +385,9 @@ enum BrowserLoginImport {
         return Data(output.dropFirst(hash.count))
     }
 
-    // MARK: Visit history
-
-    /// The profile's visits after `since` (an earlier import's newest) and within the address history's 90 days, in
-    /// the address history's shape (`BrowserAddressHistory.Importer`). Only the visits each browser shows in its own
-    /// history count: Chromium's visible visits (`VisitDatabase::GetVisibleVisitsInRange`: the end of a redirect
-    /// chain, no frame or keyword visit) without reloads, typed when their core transition is `TYPED`; Firefox's
-    /// visits of pages not hidden, without embeds, frames, downloads and reloads (the ones its `visit_count` leaves
-    /// out), typed when `TRANSITION_TYPED`. Read newest first from a copy, as cookies are; no key is needed.
     static func history(in profile: Profile, since: Date?, now: Date = Date()) throws -> BrowserAddressHistory.Imported {
         guard let database = profile.history else { return BrowserAddressHistory.Imported() }
         let start = BrowserAddressHistory.Importer(now: now, since: since)
-        // Rounded up, a visit an earlier import brought is never read again.
         let after = Int64((start.after.timeIntervalSince1970 * 1_000_000).rounded(.up))
         do {
             return try reading(database) { handle -> BrowserAddressHistory.Imported? in
@@ -478,7 +398,6 @@ enum BrowserLoginImport {
                     guard columns(handle, "moz_places").isSuperset(of: ["id", "url", "title", "hidden"]),
                           columns(handle, "moz_historyvisits").isSuperset(of: ["place_id", "visit_date", "visit_type"])
                     else { return nil }
-                    // nsINavHistoryService: 2 typed, 4 embed, 7 download, 8 framed link, 9 reload.
                     sql = """
                         SELECT p.url, p.title, v.visit_date, v.visit_type = 2 FROM moz_historyvisits v
                         JOIN moz_places p ON p.id = v.place_id
@@ -489,8 +408,6 @@ enum BrowserLoginImport {
                 } else {
                     guard columns(handle, "urls").isSuperset(of: ["id", "url", "title", "hidden"]),
                           columns(handle, "visits").isSuperset(of: ["url", "visit_time", "transition"]) else { return nil }
-                    // ui::PageTransition: the core type in the low byte (1 typed, 3 and 4 frames, 8 reload, 10
-                    // keyword generated), CHAIN_END 0x20000000.
                     sql = """
                         SELECT u.url, u.title, v.visit_time, (v.transition & 255) = 1 FROM visits v
                         JOIN urls u ON u.id = v.url
@@ -519,16 +436,11 @@ enum BrowserLoginImport {
         return columns
     }
 
-    // MARK: The database
-
-    /// The `cookies` table's columns that vary between Chromium versions, as SQL.
     private struct Table {
         let sameSite: String
         let priority: String
         let hasExpires: String
         let lastAccess: String
-        /// A cookie partitioned under a top-level site (CHIPS) cannot be set through CEF without becoming every
-        /// site's cookie, so it stays behind.
         let unpartitioned: String
 
         init?(_ handle: OpaquePointer) {
@@ -544,25 +456,18 @@ enum BrowserLoginImport {
             unpartitioned = columns.contains("top_frame_site_key") ? "top_frame_site_key = ''" : "1"
         }
 
-        /// Chromium's times are microseconds since 1601.
         func expired(_ now: Date) -> String {
             let chromiumNow = Int64(now.timeIntervalSince1970 * 1_000_000) + chromiumEpochOffset
             return "\(hasExpires) != 0 AND expires_utc <= \(chromiumNow)"
         }
     }
 
-    /// Microseconds from 1601, where Chromium's times start, to 1970.
     private static let chromiumEpochOffset: Int64 = 11_644_473_600 * 1_000_000
 
-    /// Firefox's `moz_cookies` (`CookiePersistentStorage.cpp`), whose columns and units vary with its schema version.
     private struct MozTable {
-        /// Expiry in milliseconds from schema 16, seconds before.
         let expiryPerSecond: Int64
         let sameSite: String
-        /// Before schema 15 a cookie sent without SameSite was stored as Lax with a raw None.
         let rawSameSite: String
-        /// Only the default identity's first-party cookies: `originAttributes` names a partition (`partitionKey`), a
-        /// container (`userContextId`) or a private window otherwise.
         let unpartitioned: String
 
         init?(_ handle: OpaquePointer) {
@@ -582,13 +487,10 @@ enum BrowserLoginImport {
             "expiry > \(Int64(now.timeIntervalSince1970 * Double(expiryPerSecond)))"
         }
 
-        /// The expiry in Chromium's microseconds since 1601, held at the year 9999.
         func chromiumExpiry(_ expiry: Int64) -> Int64 {
             min(expiry, 253_402_300_799 * expiryPerSecond) * (1_000_000 / expiryPerSecond) + chromiumEpochOffset
         }
 
-        /// Firefox's SameSite (0 none, 1 lax, 2 strict, 256 unset) as CEF counts it (0 unspecified, 1 none, 2 lax,
-        /// 3 strict). Chromium refuses None on a cookie that is not Secure, so such a cookie stays unspecified.
         static func sameSite(_ value: Int, raw: Int, secure: Bool) -> Int {
             switch value {
             case 0: secure ? 1 : 0
@@ -599,9 +501,6 @@ enum BrowserLoginImport {
         }
     }
 
-    /// Reads a copy of the database, made with its journal in a private temporary folder and removed after it is
-    /// read: the browser may be writing the original, which stays untouched. The copy opens read-only; a copy taken
-    /// in the middle of a write cannot be read so, and is taken again.
     private static func reading<T>(_ database: URL, _ body: (OpaquePointer) throws -> T?) throws -> T {
         let manager = FileManager.default
         for attempt in 0..<3 {
@@ -629,7 +528,6 @@ enum BrowserLoginImport {
         throw Failure.unreadable
     }
 
-    /// Runs `sql`, calling `each` for every row: the number of rows, nil on an error.
     @discardableResult
     private static func query(_ handle: OpaquePointer, _ sql: String, each: (OpaquePointer) -> Void) -> Int? {
         var statement: OpaquePointer?

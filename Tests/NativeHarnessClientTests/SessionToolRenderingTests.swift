@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the session tools as the conversation draws them, offscreen into
-/// `.build/session-tools-qa/`, light and dark.
 @MainActor
 final class SessionToolRenderingTests: XCTestCase {
     private static let workspace = URL(filePath: "/work/uploader", directoryHint: .isDirectory)
@@ -59,7 +57,6 @@ final class SessionToolRenderingTests: XCTestCase {
         asking.state = .waitingForApproval
         asking.builder.appendUser(asking.prompt)
         asking.builder.apply(.permissionRequested(request))
-        // One waits for room to start: it reads Pending and can be stopped.
         let queued = AgentRun(callerID: host, hostTaskID: host, harness: .codex, model: "gpt-5.5",
                               prompt: "Update the upload retry doc", workspaceURL: Self.workspace, depth: 1)
         queued.state = .queued
@@ -80,7 +77,6 @@ final class SessionToolRenderingTests: XCTestCase {
         XCTAssertNotNil(working.progressLine)
         for drawing in drawings {
             let texts = drawing.elements.map(\.description).joined(separator: "\n")
-            // Each is named by what it was asked, with its harness and model, as the rail's Agents card names it.
             XCTAssertTrue(texts.contains(working.prompt) && texts.contains("Claude Code · sonnet"), texts)
             XCTAssertTrue(texts.contains(asking.prompt) && texts.contains("OpenCode · kimi-k2"), texts)
             XCTAssertTrue(texts.contains("UploadQueue.swift"), "The working one's step is its line:\n\(texts)")
@@ -100,8 +96,6 @@ final class SessionToolRenderingTests: XCTestCase {
         run.state = .completed
         run.answer = "`flush()` reads `pending` without a lock. At line 214, wrap it in `queue.sync`."
         let result = AppModel.agentRunResultText(run)
-        // The caller's turn goes on after its subagent answered: the card stays in view after what the
-        // caller said before it, and once the turn ends, folds into the turn's work like any call.
         let entries = transcript([
             .user(text: "Have Codex look for the upload queue's concurrency bug"),
             .assistant(text: "Asking Codex to look.", isStreaming: false),
@@ -150,7 +144,6 @@ final class SessionToolRenderingTests: XCTestCase {
             XCTAssertTrue(texts.contains(L10n.string("Send a message to another project's task")), texts)
         }
 
-        // Reading another project's task, and listing every project's tasks, ask on the same card.
         let reads = [
             ("read-approval-card", "read_task", #"{"task_id":"5D0F…"}"#, L10n.string("Read another project's task"),
              L10n.format("%@ → %@", "Upload limits doc", "Payment webhook retries") + " · billing"),
@@ -179,9 +172,6 @@ final class SessionToolRenderingTests: XCTestCase {
         }
     }
 
-    /// `update_setting` on a setting that asks every time: the task's card names the setting, where it is in
-    /// Settings, the change and the setting's help; once allowed, the call is a row with Open that stays when
-    /// the turn folds.
     func testASettingChangeAsksOnTheCallersCardAndStaysAsARowOnceMade() throws {
         let caller = UUID()
         let setting = YardletSetting.keepCookies
@@ -232,8 +222,6 @@ final class SessionToolRenderingTests: XCTestCase {
         XCTAssertTrue(opened.isEmpty)
     }
 
-    /// The first use of a device in a task asks on the task's card, which says the approval holds for this task alone;
-    /// a real device's also says what an agent can reach on it.
     func testASimulatorsFirstUseAsksOnTheTasksCard() throws {
         let caller = UUID()
         let devices = [
@@ -266,8 +254,6 @@ final class SessionToolRenderingTests: XCTestCase {
             }
         }
     }
-
-    // MARK: - Fixtures
 
     private func runAgent(harness: String, model: String, prompt: String, result: String? = nil) -> HarnessActivity {
         let arguments: JSONValue = .object(["harness": .string(harness), "model": .string(model), "prompt": .string(prompt)])

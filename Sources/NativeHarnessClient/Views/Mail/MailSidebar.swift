@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The mailbox's inner left rail inside the detail surface: the search field, and either the accounts
-/// and their folders or the chosen mailbox's message list. Typing narrows the list at once; a pause
-/// asks each service's own search so older mail is found without being kept here.
 struct MailListRail: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
@@ -47,7 +44,6 @@ struct MailListRail: View {
                             }
                         }
                         if rows.isEmpty { emptyLine }
-                        // The list goes on as its end comes into view.
                         if !rows.isEmpty, window.searchResults == nil, window.searchText.isEmpty,
                            center.hasMore(window.mailbox) {
                             HStack { Spacer(); ProgressView().controlSize(.mini); Spacer() }
@@ -66,7 +62,6 @@ struct MailListRail: View {
         .background(ParityTheme.innerRail)
     }
 
-    /// Google accounts connected for agent tools only, which Mail signs in to separately, and the way to add them.
     private var googleNote: some View {
         let accounts = googleAccountsMissingFromMail
         let text = accounts.count == 1
@@ -89,8 +84,6 @@ struct MailListRail: View {
         .padding(.bottom, 10)
     }
 
-    /// Back to the folders, the mailbox listed and its account, and for spam or the trash what happens
-    /// to mail there.
     private var listHeading: some View {
         VStack(alignment: .leading, spacing: 4 * scale) {
             HStack(spacing: 8) {
@@ -166,16 +159,11 @@ struct MailListRail: View {
     }
 }
 
-/// The accounts and their folders: every inbox together first, then each account's inbox, starred,
-/// sent, drafts, all mail, spam and trash as its service names them, and its labels, each account and
-/// its labels folding as the person leaves them.
 struct MailFolderTree: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
     @Environment(\.yardletInterfaceScale) private var scale
 
-    /// One line of the tree. Folder IDs repeat across accounts (every Gmail account has `INBOX`), so a
-    /// line is known by its account too.
     private enum Line: Identifiable {
         case account(MailAccount, folded: Bool)
         case folder(MailFolder, MailAccount, depth: Int)
@@ -275,7 +263,6 @@ struct MailFolderTree: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// An account's or its labels' heading, which folds what is under it.
     private func disclosure(_ title: String, folded: Bool, depth: Int, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
             HStack(spacing: 5) {
@@ -299,7 +286,6 @@ struct MailFolderTree: View {
     }
 }
 
-/// The symbols of the folders, as Mail draws them, and what the mailbox says about spam and the trash.
 enum MailFolderIcon {
     static func name(_ role: MailFolderRole?, all: Bool) -> String {
         guard let role else { return all ? "tray.2" : "magnifyingglass" }
@@ -325,14 +311,10 @@ enum MailFolderIcon {
     }
 }
 
-/// A thread in the list: its senders and time, the subject, and the account with the first words.
 struct MailThreadRow: View {
     let thread: MailThreadSummary
-    /// The address of the thread's account, named "me".
     let me: String?
-    /// The thread's account, named when the list mixes several.
     let account: MailAccount?
-    /// Spam or the trash: drawn dimmer, so the list reads as mail set aside.
     var isSetAside = false
     let isSelected: Bool
     let onSelect: () -> Void
@@ -418,7 +400,6 @@ struct MailThreadRow: View {
 }
 
 extension MailThreadRow {
-    /// Unread, the subject, the account when named, and the time.
     fileprivate var accessibilityValue: String {
         var parts: [String] = []
         if thread.isUnread { parts.append(L10n.string("Unread")) }
@@ -429,8 +410,6 @@ extension MailThreadRow {
     }
 }
 
-/// The mailbox the window's sidebar words read: the Mail word shows while it is on, with a mark for mail
-/// that came since it was last shown.
 private struct MailboxKey: EnvironmentKey {
     static let defaultValue: MailboxCenter? = nil
 }
@@ -442,7 +421,6 @@ extension EnvironmentValues {
     }
 }
 
-/// The dot after the Mail word. It reads the mailbox itself, so a new mark redraws only it.
 struct MailUnseenMark: View {
     let mailbox: MailboxCenter
     @Environment(\.yardletInterfaceScale) private var scale

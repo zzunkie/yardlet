@@ -1,9 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// Settings › CLI Updates: the automatic-update switch and each installed harness's install
-/// method, versions, and a check button. Where the person chose a harness's runtime and a newer
-/// install is elsewhere on this Mac, its row says so with a button that uses it.
 struct CLIUpdateSettingsView: View {
     struct RemoteContext {
         var state: RemoteHostSettings.CLIUpdates
@@ -122,7 +119,7 @@ struct CLIUpdateSettingsView: View {
                         harnessRow(row)
                             .settingsAnchor(row.id == rows.first?.id ? SettingsSearch.Anchor.cliVersions : nil)
                         if row.id != rows.last?.id {
-                            Divider().padding(.leading, 28 + 12) // under the words, past the logo and the gap
+                            Divider().padding(.leading, 28 + 12)
                         }
                     }
                 }
@@ -130,7 +127,6 @@ struct CLIUpdateSettingsView: View {
                 .parityCard()
             }
         }
-        // Only installs whose file changed since they were last read run `--version`.
         .task { await runtimes?.findNewest() }
     }
 

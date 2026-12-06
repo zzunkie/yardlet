@@ -1,14 +1,10 @@
 import Foundation
 import Observation
 
-/// What Yardlet remembers about one harness's install between launches.
 struct CLIUpdateRecord: Codable, Equatable, Sendable {
-    /// The installed version that last passed Yardlet's check, and where its runtime was.
     var verifiedVersion: String?
     var verifiedExecutable: String?
-    /// A version that failed the check; it is not tried again.
     var failedVersion: String?
-    /// The version before the last update, kept to go back to.
     var previous: CLIPreviousVersion?
     var lastCheck: Date?
 }
@@ -16,15 +12,12 @@ struct CLIUpdateRecord: Codable, Equatable, Sendable {
 struct CLIPreviousVersion: Codable, Equatable, Sendable {
     var version: String
     var executable: String
-    /// A copy in Yardlet's own folder, rather than a version the installer kept.
     var isCopy: Bool
 }
 
-/// A notice for the main window: a new version failed Yardlet's check.
 struct CLIUpdateNotice: Equatable, Sendable {
     let harness: HarnessKind
     let failedVersion: String
-    /// The earlier version Yardlet went back to; nil when there was none.
     let restoredVersion: String?
 
     var message: String {
@@ -37,11 +30,6 @@ struct CLIUpdateNotice: Equatable, Sendable {
     }
 }
 
-/// Checks each installed harness CLI for updates at launch and every six hours, and, when CLI
-/// automatic updates are on, updates it with its install method's own updater while none of its
-/// tasks is running. Before an update the current version must pass Yardlet's check (no model
-/// turn); after it the new one must too, or Yardlet goes back to the version before (product
-/// document 13.22). Turning automatic updates off drops what Yardlet kept for going back.
 @MainActor
 @Observable
 final class CLIUpdateCenter {
@@ -56,9 +44,6 @@ final class CLIUpdateCenter {
     enum Outcome: Equatable, Sendable {
         case updated(from: String, to: String)
         case failedWithoutPrevious(String)
-        /// The current version failed the check where the failure could not be its own: before an
-        /// update, or after one made outside Yardlet that no earlier version passes in place of. No
-        /// update ran and nothing is held or marked failed.
         case couldNotVerifyCurrent(String)
         case updateFailed(String)
     }
@@ -77,22 +62,18 @@ final class CLIUpdateCenter {
     }
 
     struct Dependencies {
-        /// The selected runtime of each installed harness.
         var runtimes: @MainActor () -> [HarnessKind: URL]
-        /// Harnesses with a running task.
         var busyHarnesses: @MainActor () -> Set<HarnessKind>
         var runner: any CLICommandRunning
         var verifier: any CLIVerifying
         var overrides: CLIRuntimeOverrides
         var defaults: UserDefaults
-        /// Where Yardlet keeps copies of earlier versions (`~/.yardlet/cli-previous`).
         var previousVersionsDirectory: URL
         var environment: [String: String] = ProcessInfo.processInfo.environment
         var now: @MainActor () -> Date = { Date() }
         var sleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(for: .seconds(seconds), clock: .continuous)
         }
-        /// After Yardlet's runtime for a harness changed (updated, or back to an earlier version).
         var runtimeChanged: @MainActor (HarnessKind, URL) async -> Void = { _, _ in }
     }
 
@@ -119,9 +100,6 @@ final class CLIUpdateCenter {
         refreshRows()
     }
 
-    /// What Yardlet kept for a harness removed from the catalog goes with it: its record, the
-    /// earlier version held in place of its install, and Yardlet's copies of that version. The
-    /// copies are a backup, so they go to the Trash rather than away for good.
     private func forgetRetiredHarnesses() {
         for harness in HarnessCatalog.retired {
             if dependencies.overrides.entry(for: harness) != nil { dependencies.overrides.set(nil, for: harness) }
@@ -137,14 +115,11 @@ final class CLIUpdateCenter {
         }
     }
 
-    // MARK: - Public
-
     func setAutoUpdate(_ enabled: Bool) {
         guard enabled != isAutoUpdateEnabled else { return }
         isAutoUpdateEnabled = enabled
         dependencies.defaults.set(enabled, forKey: Self.enabledKey)
         guard !enabled else { return }
-        // Off leaves nothing of Yardlet's: no earlier version in place of an install, no copies.
         let held = HarnessCatalog.builtIns.map(\.id).filter { dependencies.overrides.entry(for: $0) != nil }
         dependencies.overrides.removeAll()
         try? FileManager.default.removeItem(at: dependencies.previousVersionsDirectory)
@@ -161,8 +136,6 @@ final class CLIUpdateCenter {
         Task { for harness in held { if let url = runtimes[harness] { await dependencies.runtimeChanged(harness, url) } } }
     }
 
-    /// Starts the checks: one now, then every six hours, with a look every ten minutes at updates
-    /// that wait for tasks to finish.
     func start(delaysFirstCheck: Bool = true) {
         guard loop == nil else { return }
         startedAt = delaysFirstCheck ? dependencies.now() : nil
@@ -201,7 +174,6 @@ final class CLIUpdateCenter {
         }
     }
 
-    /// The Settings button: checks one harness now and, when automatic updates are on, updates it.
     func check(_ harness: HarnessKind) async {
         refreshRows()
         await enqueue { await self.evaluate(harness, refreshesLatest: true) }
@@ -219,14 +191,11 @@ final class CLIUpdateCenter {
 
     func record(for harness: HarnessKind) -> CLIUpdateRecord? { records[harness.rawValue] }
 
-    /// The earlier version Yardlet runs in place of this harness's install, if any.
     func heldVersion(for harness: HarnessKind) -> CLIRuntimeOverrides.Entry? {
         dependencies.overrides.entry(for: harness)
     }
 
     var isBusy: Bool { rows.contains { $0.phase != .idle && $0.phase != .waitingForTasks } }
-
-    // MARK: - One harness
 
     private func evaluate(_ harness: HarnessKind, refreshesLatest: Bool) async {
         guard let launcher = dependencies.runtimes()[harness] else {
@@ -259,13 +228,11 @@ final class CLIUpdateCenter {
         if isAutoUpdateEnabled, let installed, dependencies.verifier.canVerify(harness) {
             let record = records[harness.rawValue] ?? CLIUpdateRecord()
             if record.verifiedVersion == nil {
-                // The version found when Yardlet first looks is the one it works with now.
                 modifyRecord(harness) {
                     $0.verifiedVersion = installed
                     $0.verifiedExecutable = Self.resolvedPath(launcher)
                 }
             } else if installed != record.verifiedVersion, installed != record.failedVersion {
-                // Updated outside Yardlet (by hand, or by the CLI itself): check the new version.
                 guard !isBusy else { return wait(harness) }
                 await verifyOutsideUpdate(plan, installed: installed, record: record)
             }
@@ -292,13 +259,9 @@ final class CLIUpdateCenter {
         update(harness) { $0.phase = .verifying }
         guard case let .failed(reason) = await dependencies.verifier.verify(harness, executable: plan.launcher) else {
             accept(plan, version: installed, previous: record.previous)
-            // The runtimes Yardlet started before run the version this replaced.
             await dependencies.runtimeChanged(harness, plan.launcher)
             return
         }
-        // The version that worked, where its installer kept it, or else the copy Yardlet made
-        // before its last update (a CLI such as `agy` updates itself between Yardlet's checks).
-        // The failure is the new version's only when one of these passes in its place.
         var candidates: [CLIPreviousVersion] = []
         if let verifiedVersion = record.verifiedVersion, let earlier = record.verifiedExecutable {
             candidates.append(CLIPreviousVersion(version: verifiedVersion, executable: earlier, isCopy: false))
@@ -312,8 +275,6 @@ final class CLIUpdateCenter {
                 return
             }
         }
-        // Nothing earlier passes either, so the check cannot blame the new version: the CLI may be
-        // signed out or offline. Nothing is held or marked failed, and the next check looks again.
         update(harness) { $0.outcome = .couldNotVerifyCurrent(reason) }
     }
 
@@ -323,22 +284,18 @@ final class CLIUpdateCenter {
         let held = dependencies.overrides.entry(for: harness)
         let running = held.map { URL(filePath: $0.target) } ?? plan.launcher
 
-        // The version Yardlet runs now must pass first, so a failure afterwards is the new version's.
         update(harness) { $0.phase = .verifying }
         if case let .failed(reason) = await dependencies.verifier.verify(harness, executable: running) {
             update(harness) { $0.outcome = .couldNotVerifyCurrent(reason) }
             return
         }
         if held == nil, let installed, installed != records[harness.rawValue]?.verifiedVersion {
-            // The install passes now, so an earlier failure was not this version's (a sign-in since
-            // restored, say), and the copy kept below is of a version that works.
             accept(plan, version: installed, previous: records[harness.rawValue]?.previous)
         }
 
         update(harness) { $0.phase = .updating }
         let previous: CLIPreviousVersion?
         if let held {
-            // Already on an earlier version: that one stays the one to go back to.
             previous = records[harness.rawValue]?.previous
                 ?? CLIPreviousVersion(version: held.version, executable: held.target, isCopy: false)
         } else if let installed {
@@ -351,7 +308,6 @@ final class CLIUpdateCenter {
                     update(harness) { $0.outcome = .updateFailed(L10n.string("Yardlet could not keep the current version")) }
                     return
                 }
-                // Kept whatever the updater does: the version that works now is the one to go back to.
                 modifyRecord(harness) { $0.previous = previous }
             case .none:
                 return
@@ -368,7 +324,6 @@ final class CLIUpdateCenter {
         let after = await version(of: plan)
         update(harness) { $0.installed = after }
         guard let after, after != installed else {
-            // The updater found nothing newer.
             update(harness) { $0.latest = .upToDate }
             return
         }
@@ -387,7 +342,6 @@ final class CLIUpdateCenter {
         }
     }
 
-    /// The new version works: Yardlet runs the install again and keeps only `previous`.
     private func accept(_ plan: CLIUpdatePlan, version: String, previous: CLIPreviousVersion?) {
         let harness = plan.harness
         dependencies.overrides.set(nil, for: harness)
@@ -407,10 +361,8 @@ final class CLIUpdateCenter {
         update(harness) { $0.outcome = nil }
     }
 
-    /// The new version failed: Yardlet runs `previous` in its place, or says none is left.
     private func goBack(_ plan: CLIUpdatePlan, failed: String, to previous: CLIPreviousVersion?) async {
         let harness = plan.harness
-        // Turned off while the update ran: the install stays as its updater left it, nothing held.
         guard isAutoUpdateEnabled else {
             dependencies.overrides.set(nil, for: harness)
             try? FileManager.default.removeItem(at: dependencies.previousVersionsDirectory)
@@ -434,8 +386,6 @@ final class CLIUpdateCenter {
         await dependencies.runtimeChanged(harness, plan.launcher)
     }
 
-    // MARK: - Commands
-
     private func version(of plan: CLIUpdatePlan) async -> String? {
         let result = await dependencies.runner.run(plan.versionCommand)
         return result.succeeded ? CLIVersion.parse(result.stdout + "\n" + result.stderr) : nil
@@ -444,12 +394,10 @@ final class CLIUpdateCenter {
     private func latest(_ plan: CLIUpdatePlan, installed: String?) async -> CLILatest {
         let commands = plan.checkCommands(environment: dependencies.environment)
         guard let last = commands.last else { return .unknown }
-        // Homebrew's own metadata refresh may fail (offline); the check reads what it has.
         for command in commands.dropLast() { _ = await dependencies.runner.run(command) }
         return plan.latest(from: await dependencies.runner.run(last), installed: installed)
     }
 
-    /// A copy of `root` under `<previous versions>/<harness>/<version>/`, an APFS clone where it can be.
     private func keepCopy(of root: URL, executable: URL, version: String, harness: HarnessKind) async -> CLIPreviousVersion? {
         let folder = dependencies.previousVersionsDirectory
             .appending(path: harness.rawValue, directoryHint: .isDirectory)
@@ -482,8 +430,6 @@ final class CLIUpdateCenter {
             try? FileManager.default.removeItem(at: folder.appending(path: entry))
         }
     }
-
-    // MARK: - State
 
     private func refreshRows() {
         let runtimes = dependencies.runtimes()
@@ -525,7 +471,6 @@ final class CLIUpdateCenter {
         }
     }
 
-    /// One harness at a time, in the order asked: two Homebrew commands at once would wait on its lock.
     private func enqueue(_ work: @escaping @MainActor () async -> Void) async {
         let previous = queue
         let task = Task { @MainActor in
@@ -541,7 +486,6 @@ final class CLIUpdateCenter {
     }
 }
 
-/// The words of one harness's row in Settings › CLI Updates.
 struct CLIUpdateRowPresentation: Equatable {
     var method: String
     var versions: String
@@ -584,7 +528,6 @@ struct CLIUpdateRowPresentation: Equatable {
             status = L10n.format("%@ did not pass Yardlet's check", version)
             return
         case let .couldNotVerifyCurrent(reason)?:
-            // The CLI's own words: a signed-out CLI says to sign in.
             isWarning = true
             status = L10n.format("Yardlet could not check the current version, so it did not update it: %@", reason)
             return
@@ -622,7 +565,6 @@ struct CLIUpdateRowPresentation: Equatable {
         }
     }
 
-    /// A newer install than the runtime the person chose, and where it comes from.
     static func newerInstallText(_ install: RuntimeSelectionStore.Install, harness: HarnessKind) -> String {
         L10n.format("Newer version installed: %1$@ · %2$@", install.version,
                     methodText(CLIInstallDetector.detect(harness: harness, executable: install.url)))

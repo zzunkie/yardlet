@@ -3,13 +3,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Claude task's bash-mode shell, as the Claude app keeps one per session: one login shell per
-/// task in a pseudo-terminal that runs the task's commands one after another. The shells are the
-/// Mac's own (zsh, bash, dash, ksh, tcsh) in temporary folders, with startup files from temporary
-/// folders where a test needs them to print or misbehave; commands are `cd`, `pwd`, `printf`,
-/// `export` and `sleep`.
 @MainActor final class ClaudeBashShellTests: XCTestCase {
-    // MARK: - Marks
 
     func testMarksAreFoundAcrossReadsAndOtherOutputPassesThrough() {
         var marks = ShellOutputMarks(nonce: "n0nce")
@@ -19,7 +13,6 @@ import XCTest
         let title = Array("\u{1B}]0;title\u{07}".utf8)
         let stream = Array("before".utf8) + start + Array("out".utf8) + title + foreign + Array("put".utf8) + end + Array("after".utf8)
         var events: [ShellOutputMarks.Event] = []
-        // One byte at a time: every mark is split across reads.
         for byte in stream { events += marks.feed([byte][...]) }
         var output: [UInt8] = []
         var marksSeen: [String] = []
@@ -34,8 +27,6 @@ import XCTest
                        "before|out\u{1B}]0;title\u{07}\u{1B}]6973;E;other;0\u{07}put|after",
                        "Another nonce, and any other escape, is output")
     }
-
-    // MARK: - State carries over
 
     func testTheUsersLoginShellKeepsItsDirectoryVariablesAndFunctionsBetweenCommands() async throws {
         let folder = try temporaryFolder()
@@ -145,8 +136,6 @@ import XCTest
         let late = try await run("sleep 1; echo late", in: shell)
         XCTAssertEqual(late.output, "late", "A quiet program still holding the terminal is still running")
         XCTAssertNil(late.exitCode, "An unmarked shell does not say")
-        // The main thread held from the middle of the program to past its output, as on a loaded Mac: the
-        // watch did not see that time, so it is not quiet, and the output that came in it is read.
         let held = shell.command("sleep 1; echo late", note: nil)
         var heldResult: ShellCommandResult?
         held.onFinish = { heldResult = $0 }
@@ -158,8 +147,6 @@ import XCTest
         try await expectStop("echo started; sleep 30", in: shell)
         try await expect("/bin/pwd -P", in: shell, output: sub)
     }
-
-    // MARK: - Starting
 
     func testAShellStillStartingCanBeStoppedAndOneThatNeverGetsReadyIsEnded() async throws {
         let folder = try temporaryFolder()
@@ -185,8 +172,6 @@ import XCTest
         XCTAssertFalse(slow.isAlive)
     }
 
-    // MARK: - The task's folder
-
     func testATaskWhoseFolderChangedGetsANewShellThereUnlessItsShellStillRunsProcesses() async throws {
         let first = try temporaryFolder(), second = try temporaryFolder(), third = try temporaryFolder()
         let zdotdir = try temporaryFolder()
@@ -204,7 +189,6 @@ import XCTest
             + "so the environment was reset)\n\(try physicalPath(second)):", "The Claude app's note, then the output")
         XCTAssertFalse(original.isAlive, "The old shell was closed")
 
-        // A shell running a process of its own stays where it is, and says so once.
         _ = try await run("sleep 30 &", in: shells, task: task, folder: second)
         let busy = try XCTUnwrap(shells.shell(for: task) as? TaskShellProcess)
         try await waitUntil { busy.hasOwnProcesses }
@@ -276,8 +260,6 @@ import XCTest
         func terminate() {}
     }
 
-    // MARK: - Helpers
-
     private func expect(
         _ command: String, in shell: TaskShellProcess, output: String, _ message: String = "",
         file: StaticString = #filePath, line: UInt = #line
@@ -288,7 +270,6 @@ import XCTest
         XCTAssertFalse(result.wasStopped, file: file, line: line)
     }
 
-    /// Runs a command that prints `started` and keeps running, then stops it.
     @discardableResult
     private func expectStop(
         _ command: String, in shell: TaskShellProcess, file: StaticString = #filePath, line: UInt = #line
@@ -325,7 +306,6 @@ import XCTest
         return try XCTUnwrap(finished)
     }
 
-    /// Keeps the main thread busy, as a loaded Mac can.
     private func holdTheMainThread(for seconds: TimeInterval) {
         Thread.sleep(forTimeInterval: seconds)
     }

@@ -1,9 +1,6 @@
 #if DEBUG
 import AppKit
 
-/// QA without screen or accessibility access: with `YARDLET_QA_TAB_KEYS=<file>`, a fixture launch
-/// lists the menu bar's key equivalents (and any two items sharing one), then sends the menu bar
-/// the key events a keyboard sends for the tab and split keys and writes what each did.
 @MainActor
 enum WindowTabsKeyQA {
     static func runIfRequested(model: AppModel) {

@@ -1,28 +1,18 @@
 import Foundation
 
-/// The Markdown a composer reads as the person types, for its look and its list keys. The draft stays
-/// plain Markdown text; this only reads it. Ranges are UTF-16, as `NSString` and `NSTextView` count.
 enum ComposerMarkdown {
-    /// The spaces a Tab adds before a list line, and Shift-Tab takes away.
     static let indentUnit = "  "
 
-    /// One line's list or quote prefix: its leading spaces, its marker and the space after it.
     struct LinePrefix: Equatable {
         enum Marker: Equatable {
-            /// `-`, `*` or `+`.
             case bullet(Character)
-            /// `1.` or `1)`.
             case ordered(Int, delimiter: Character)
-            /// `>`.
             case quote
         }
 
-        /// The leading spaces (a Tab counts as `indentUnit`).
         var indent: Int
         var marker: Marker
-        /// From the line's start to the end of the space after the marker.
         var length: Int
-        /// The line holds nothing after its prefix.
         var isEmpty: Bool
 
         var isList: Bool {
@@ -30,7 +20,6 @@ enum ComposerMarkdown {
             return true
         }
 
-        /// The prefix the next line of the same list starts with: the next number for an ordered list.
         var continued: String {
             let spaces = String(repeating: " ", count: indent)
             switch marker {
@@ -41,7 +30,6 @@ enum ComposerMarkdown {
         }
     }
 
-    /// The prefix of `line`, which excludes its line break, when it starts a list item or a quote.
     static func prefix(of line: Substring) -> LinePrefix? {
         var indent = 0, offset = 0
         var index = line.startIndex
@@ -77,7 +65,6 @@ enum ComposerMarkdown {
             return nil
         }
         if index == line.endIndex {
-            // A quote may end at its marker; a list marker needs its space ("-" alone is not a list yet).
             guard case .quote = marker else { return nil }
             return LinePrefix(indent: indent, marker: marker, length: offset, isEmpty: true)
         }
@@ -85,7 +72,6 @@ enum ComposerMarkdown {
         offset += 1
         index = line.index(after: index)
         let rest = line[index...]
-        // A rule ("- - -", "* * *") is not a list.
         if case .bullet = marker, rest.allSatisfy({ $0 == character || $0 == " " }), rest.contains(character) {
             return nil
         }
@@ -93,24 +79,16 @@ enum ComposerMarkdown {
                           isEmpty: rest.allSatisfy { $0 == " " || $0 == "\t" })
     }
 
-    /// A change to the text: `range` (in the text before it) becomes `replacement`, and `selection` is the
-    /// selection after it, in the changed text.
     struct Edit: Equatable {
         var range: NSRange
         var replacement: String
         var selection: NSRange
 
-        /// `text` with this edit applied.
         func applied(to text: String) -> String {
             (text as NSString).replacingCharacters(in: range, with: replacement)
         }
     }
 
-    // MARK: - Return
-
-    /// A line break at the selection that carries the list on: on a list item that holds something, the
-    /// next item at the same depth (an ordered list renumbers the items after it); on an empty item, the
-    /// list ends and its marker goes. Nil where a plain line break does.
     static func newline(in text: String, selection: NSRange) -> Edit? {
         let string = text as NSString
         guard NSMaxRange(selection) <= string.length else { return nil }
@@ -120,7 +98,6 @@ enum ComposerMarkdown {
               let prefix = prefix(of: Substring(string.substring(with: content))),
               selection.location >= content.location + prefix.length else { return nil }
         if prefix.isEmpty {
-            // An empty item ends the list: the line keeps no marker. A nested one steps out a level first.
             if prefix.indent > 0, prefix.isList {
                 return outdent(lines: [content], in: string, selection: selection)
             }
@@ -129,7 +106,6 @@ enum ComposerMarkdown {
         }
         var insertion = "\n" + prefix.continued
         var range = selection
-        // The rest of the line moves to the new item, and the items after it count on.
         if case let .ordered(number, delimiter) = prefix.marker {
             let following = renumbered(after: line, in: string, indent: prefix.indent, from: number + 2,
                                        delimiter: delimiter)
@@ -144,8 +120,6 @@ enum ComposerMarkdown {
         return Edit(range: range, replacement: insertion, selection: NSRange(location: caret, length: 0))
     }
 
-    /// The ordered items after `line` in the same list at `indent`, numbered from `start`: the range
-    /// from the next line to the last item's end and its renumbered text. Nil when none needs a new number.
     private static func renumbered(after line: NSRange, in string: NSString, indent: Int, from start: Int,
                                    delimiter: Character) -> (range: NSRange, text: String)? {
         var location = NSMaxRange(line)
@@ -159,7 +133,6 @@ enum ComposerMarkdown {
             let lineText = string.substring(with: next)
             guard let prefix = prefix(of: Substring(string.substring(with: content))) else { break }
             if prefix.indent > indent {
-                // A nested item belongs to the item above it.
                 text += lineText
             } else if prefix.indent == indent, case let .ordered(old, mark) = prefix.marker, mark == delimiter {
                 let spaces = String(repeating: " ", count: indent)
@@ -177,10 +150,6 @@ enum ComposerMarkdown {
         return (NSRange(location: NSMaxRange(line), length: end - NSMaxRange(line)), text)
     }
 
-    // MARK: - Tab and Shift-Tab
-
-    /// Tab on a list line, or with a selection over more than one line: each line moves in a level.
-    /// Shift-Tab moves them out. Nil where Tab keeps its other uses (a single line that is not a list).
     static func indent(in text: String, selection: NSRange, outdent: Bool) -> Edit? {
         let string = text as NSString
         guard NSMaxRange(selection) <= string.length else { return nil }
@@ -205,7 +174,6 @@ enum ComposerMarkdown {
             if index > 0 { text += string.substring(with: NSRange(location: NSMaxRange(lines[index - 1]),
                                                                   length: line.location - NSMaxRange(lines[index - 1]))) }
             let content = string.substring(with: line)
-            // Blank lines in a selection stay empty.
             if lines.count > 1, content.allSatisfy({ $0 == " " || $0 == "\t" }) {
                 text += content
                 continue
@@ -215,7 +183,6 @@ enum ComposerMarkdown {
             if line.location <= selection.location { start += unit }
             if line.location <= NSMaxRange(selection) { end += unit }
         }
-        // Only blank lines selected: nothing to move.
         guard changed else { return nil }
         if selection.length == 0 { end = start }
         return Edit(range: range, replacement: text, selection: NSRange(location: start, length: end - start))
@@ -240,7 +207,6 @@ enum ComposerMarkdown {
         return Edit(range: range, replacement: text, selection: NSRange(location: start, length: end - start))
     }
 
-    /// The leading spaces one level out takes from a line: up to `indentUnit`, or one Tab.
     private static func outdentWidth(of content: NSString) -> Int {
         var removed = 0
         while removed < (indentUnit as NSString).length, removed < content.length {
@@ -250,8 +216,6 @@ enum ComposerMarkdown {
         return removed
     }
 
-    /// Where `location` lands once each of `lines` moves out a level. An edge inside the removed spaces
-    /// moves to the line's new start.
     private static func shifted(_ location: Int, lines: [NSRange], in string: NSString) -> Int {
         var result = location
         for line in lines where line.location < location {
@@ -261,10 +225,6 @@ enum ComposerMarkdown {
         return result
     }
 
-    // MARK: - Backspace
-
-    /// Backspace right after a list marker: a nested item moves out a level, a top-level one loses its
-    /// marker and keeps its text. Nil where Backspace deletes a character as usual.
     static func deleteBackward(in text: String, selection: NSRange) -> Edit? {
         guard selection.length == 0 else { return nil }
         let string = text as NSString
@@ -283,23 +243,17 @@ enum ComposerMarkdown {
         return Edit(range: removed, replacement: "", selection: NSRange(location: removed.location, length: 0))
     }
 
-    // MARK: - ⌘B, ⌘I, ⌘E
-
-    /// The inline marks the format keys put around a selection.
     enum InlineMark: String, CaseIterable {
         case bold = "**"
         case italic = "*"
         case code = "`"
     }
 
-    /// Puts `mark` around the selection, or takes it away when the selection already has it around or
-    /// inside its edges. With no selection, the marks go in with the caret between them.
     static func toggle(_ mark: InlineMark, in text: String, selection: NSRange) -> Edit {
         let string = text as NSString
         let marker = mark.rawValue
         let width = (marker as NSString).length
         let selected = string.substring(with: selection)
-        // The marks are inside the selection: `**word**` selected.
         if selection.length >= 2 * width, selected.hasPrefix(marker), selected.hasSuffix(marker),
            isExactly(mark, inner: (selected as NSString).substring(with: NSRange(location: width,
                                                                                   length: selection.length - 2 * width))) {
@@ -307,8 +261,6 @@ enum ComposerMarkdown {
             return Edit(range: selection, replacement: inner,
                         selection: NSRange(location: selection.location, length: (inner as NSString).length))
         }
-        // Italic's star is the odd one out of the stars around the selection: one in `*word*`, the third in
-        // `***word***`, none in `**word**`.
         if mark == .italic {
             let left = stars(endingAt: selection.location, in: string)
             let right = stars(startingAt: NSMaxRange(selection), in: string)
@@ -319,7 +271,6 @@ enum ComposerMarkdown {
             return Edit(range: selection, replacement: marker + selected + marker,
                         selection: NSRange(location: selection.location + width, length: selection.length))
         }
-        // The marks are just outside it: `word` selected in `**word**`.
         let before = NSRange(location: selection.location - width, length: width)
         let after = NSRange(location: NSMaxRange(selection), length: width)
         if before.location >= 0, NSMaxRange(after) <= string.length,
@@ -345,13 +296,9 @@ enum ComposerMarkdown {
 
     private static func isExactly(_ mark: InlineMark, inner: String) -> Bool {
         guard mark == .italic else { return true }
-        // `**word**` selected is bold, not italic around `*word*`.
         return !(inner.hasPrefix("*") && inner.hasSuffix("*"))
     }
 
-    // MARK: - Lines
-
-    /// A line's range without its line break.
     static func lineContent(_ line: NSRange, in string: NSString) -> NSRange {
         var end = NSMaxRange(line)
         while end > line.location {
@@ -362,8 +309,6 @@ enum ComposerMarkdown {
         return NSRange(location: line.location, length: end - line.location)
     }
 
-    /// The lines a selection touches, without their line breaks. A selection that ends at the start of
-    /// a line does not take that line.
     static func selectedLines(_ selection: NSRange, in string: NSString) -> [NSRange] {
         var lines: [NSRange] = []
         var location = selection.location

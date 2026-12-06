@@ -25,10 +25,6 @@ enum SessionTitleProjection {
         return String(title.prefix(maximumLength))
     }
 
-    /// Providers without title metadata still receive a stable, local title after the first turn.
-    /// This is deliberately deterministic: title generation must not consume a hidden model turn.
-    /// A chat's folder (`ChatWorkspaces`) is a generated name such as `new-chat-4` that says nothing
-    /// about the task, so a chat's title is made from its request alone.
     static func fallbackTitle(firstUserMessage: String, workspaceURL: URL,
                               home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
         let provisional = provisionalTitle(from: firstUserMessage)
@@ -48,10 +44,6 @@ enum SessionTitleProjection {
         return String("\(workspace) · \(provisional)".prefix(maximumLength))
     }
 
-    /// The title a row shows under a project it already names. Only a title Yardlet made itself
-    /// (`automatic` or `provisional`) loses the leading folder name `fallbackTitle` gives it; a
-    /// provider's, the user's, or an older title shows as stored. The stored title is unchanged
-    /// and keeps the project for the window title and anywhere else without the project row.
     static func titleUnderProject(_ session: SessionRecord, projectNames: [String]) -> String {
         guard session.titleOrigin == .automatic || session.titleOrigin == .provisional else {
             return session.title
@@ -66,10 +58,6 @@ enum SessionTitleProjection {
         return session.title
     }
 
-    /// The title a task in the index reads with. A title Yardlet made for a chat (`automatic` or
-    /// `provisional`) before `fallbackTitle` left a chat's folder out, `new-chat-4 · …`, reads
-    /// without the folder's name, so the sidebar, the window title, the task tools and the remote
-    /// windows all show it the way a new chat's title is made. Any other title reads as stored.
     static func storedTitle(_ title: String, origin: SessionTitleOrigin, workspaceURL: URL,
                             home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
         guard origin == .automatic || origin == .provisional,
@@ -80,8 +68,6 @@ enum SessionTitleProjection {
 
     private static let koreanOperationCheck = "작동 상태 확인"
 
-    /// `title` without the folder or project `name` that `fallbackTitle` put before it, or nil
-    /// when the title does not start with it or nothing would be left.
     private static func removingLeadingName(_ name: String, from title: String) -> String? {
         guard !name.isEmpty else { return nil }
         if title.hasPrefix(name + " · ") {

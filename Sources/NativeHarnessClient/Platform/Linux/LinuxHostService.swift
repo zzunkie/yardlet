@@ -4,14 +4,8 @@ import FoundationNetworking
 #endif
 import Glibc
 
-/// `yardlet host service install` and `uninstall` (docs/LINUX_HOST.md, "Keeping it running"): the host as a systemd
-/// user service, `yardlet-host.service` in `~/.config/systemd/user/`, which starts it now and at every boot. Linger keeps
-/// the person's systemd running while they are logged out, so the service also runs after they log out and before
-/// they log in; `install` turns it on when it is off and writes that it did in the unit (`X-YardletEnabledLinger`, a key
-/// systemd ignores), and `uninstall` turns it off only then. `uninstall` removes the unit and lists what stays.
 enum LinuxHostService {
     static let unitName = "yardlet-host.service"
-    /// The unit's own record that Yardlet turned linger on.
     static let lingerKey = "X-YardletEnabledLinger"
 
     static func unitFile(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
@@ -20,7 +14,6 @@ enum LinuxHostService {
         return config.appending(path: "systemd/user", directoryHint: .isDirectory).appending(path: unitName)
     }
 
-    /// The unit for a host started as `yardlet host start` with `options`, from `executable`.
     static func unit(executable: String, options: [String], enabledLinger: Bool) -> String {
         let command = ([executable, "host", "start"] + options).map(quoted).joined(separator: " ")
         return """
@@ -45,7 +38,6 @@ enum LinuxHostService {
         """
     }
 
-    /// A word of ExecStart, quoted as systemd reads it when it holds a space, a quote or a backslash.
     static func quoted(_ word: String) -> String {
         guard word.contains(where: { " \t\"'\\".contains($0) }) else { return word }
         return "\"" + word.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
@@ -68,7 +60,6 @@ enum LinuxHostService {
             HostOutput.error("A Yardlet host already runs (process \(pid)). Stop it first: the service would start a second one.")
             return 1
         }
-        // A unit installed before keeps its record of who turned linger on.
         let previous = (try? String(contentsOf: unitFile(), encoding: .utf8)) ?? ""
         var enabledLinger = previous.contains("\(lingerKey)=yes")
         var lingerNote: String?
@@ -130,7 +121,6 @@ enum LinuxHostService {
         return 0
     }
 
-    /// What `uninstall` leaves, for the person to keep or remove.
     static func whatStays() -> String {
         let home = LinuxHostPaths.home().path(percentEncoded: false)
         func short(_ path: String) -> String {
@@ -152,7 +142,6 @@ enum LinuxHostService {
         systemctl(["is-active", "--quiet", unitName], quiet: true) == 0
     }
 
-    /// Whether linger is on for this account, nil when loginctl cannot say.
     static func linger() -> Bool? {
         let (code, output) = run("/usr/bin/env", ["loginctl", "show-user", userName, "--property=Linger", "--value"])
         guard code == 0 else { return nil }
@@ -179,7 +168,6 @@ enum LinuxHostService {
         run("/usr/bin/env", ["loginctl"] + arguments).code
     }
 
-    /// Runs a system command to its end and returns its exit code with what it wrote, both streams together.
     static func run(_ executable: String, _ arguments: [String]) -> (code: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(filePath: executable)
@@ -195,10 +183,6 @@ enum LinuxHostService {
     }
 }
 
-/// `yardlet host update` (docs/LINUX_HOST.md, "Updating"): runs the installer of the latest release, as installing did,
-/// which replaces the program when the release's package differs from the one installed and restarts the service when
-/// it runs. The installer and the package come from GitHub Releases over HTTPS, the package checked against the
-/// SHA-256 the release lists beside it; `YARDLET_HOST_DOWNLOAD` names another place, for a check of the update.
 enum LinuxHostUpdate {
     static let defaultDownload = "https://github.com/zzunkie/yardlet/releases/latest/download"
     static let installerName = "yardlet-host-install.sh"
@@ -231,7 +215,6 @@ enum LinuxHostUpdate {
         return process.terminationStatus
     }
 
-    /// The body of a GET, refused unless it is a 200.
     static func download(_ url: URL) throws -> Data {
         if url.isFileURL { return try Data(contentsOf: url) }
         final class Outcome: @unchecked Sendable {

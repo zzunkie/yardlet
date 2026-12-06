@@ -1,8 +1,6 @@
 import CoreServices
 import Foundation
 
-/// Tells which transcript files changed under the ledger's folders (FSEvents, file events, a couple of
-/// seconds' latency so a streaming turn's many writes come as one batch).
 final class TokenUsageWatcher: TokenUsageWatching, @unchecked Sendable {
     private var stream: FSEventStreamRef?
     private let queue = DispatchQueue(label: "Yardlet.TokenUsageWatcher", qos: .utility)
@@ -33,7 +31,6 @@ final class TokenUsageWatcher: TokenUsageWatching, @unchecked Sendable {
         FSEventStreamStart(stream)
     }
 
-    /// The watch the app hands `TokenUsageCenter`.
     static func watch(_ roots: [URL], onChange: @escaping @Sendable (_ paths: [String], _ rescan: Bool) -> Void)
         -> (any TokenUsageWatching)? {
         TokenUsageWatcher(roots: roots, onChange: onChange)

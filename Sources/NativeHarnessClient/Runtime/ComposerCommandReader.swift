@@ -1,7 +1,5 @@
 import Foundation
 
-/// An explicit home-menu lookup owns a temporary provider handle, never a Yardlet task/index
-/// record. No prompt, model change, permission change or resume is dispatched by this reader.
 enum ComposerCommandReader {
     static func read(using adapter: any HarnessAdapter, workspaceURL: URL) async throws -> [ProviderComposerCommand] {
         guard let provider = adapter as? any ProviderCapabilityProviding else { return [] }

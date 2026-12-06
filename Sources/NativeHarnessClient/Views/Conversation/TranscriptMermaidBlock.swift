@@ -1,11 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A Mermaid block of an answer (`TranscriptMarkdownBlock.mermaid`), drawn as its diagram, as the Codex and Claude apps
-/// draw one: a picture Mermaid made in its sandbox (`MermaidDiagrams`), asked for only once the block is on screen,
-/// as wide as the message at most and never larger than its own size. Until it is drawn, when Mermaid cannot draw it,
-/// while find's current match is in it, or when the person asks for its source, the block is the code block it was.
-/// On hover: "Copy code", "Show source" and "Expand diagram", which opens it in the image viewer.
 struct TranscriptMermaidBlock: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let text: String
@@ -18,7 +13,6 @@ struct TranscriptMermaidBlock: View {
     @Environment(\.pauseTranscriptFollowing) private var pauseFollowing
     @Environment(\.revealsSentMessageActions) private var revealsActions
     @State private var isOnScreen = false
-    /// What this block was told last; the shared cache holds it too, but a view is not told when that changes.
     @State private var drawn: (key: MermaidDiagrams.Key, result: MermaidDiagrams.Result)?
     @State private var showsSource = false
     @State private var isHovering = false
@@ -32,12 +26,9 @@ struct TranscriptMermaidBlock: View {
         let key = MermaidDiagrams.Key(source: text, isDark: colorScheme == .dark)
         let result = drawn.flatMap { $0.key == key ? $0.result : nil } ?? MermaidDiagrams.shared.cached(key)
         let diagram: MermaidDiagram? = if case let .diagram(diagram)? = result { diagram } else { nil }
-        // Find marks its matches in the code; a diagram has none to mark.
         let findIsHere = findSlot?.query != nil && findSlot?.active?.key == findKey
-        // Drawn in the other appearance and being drawn in this one: its place, empty, rather than its code.
         let redrawing: MermaidDiagram? = if result == nil,
             case let .diagram(diagram)? = MermaidDiagrams.shared.cached(.init(source: text, isDark: !key.isDark)) { diagram } else { nil }
-        // One stack, so the signal behind it stays the same view whichever the block shows.
         VStack(alignment: .leading, spacing: 0) {
             if let diagram, !showsSource, !findIsHere {
                 picture(diagram, isDark: key.isDark)
@@ -132,7 +123,6 @@ struct TranscriptMermaidBlock: View {
         .help(L10n.string("Show diagram"))
     }
 
-    /// The diagram in the image viewer, on its appearance's background, which the viewer's dark backdrop needs.
     private func expand(_ diagram: MermaidDiagram, isDark: Bool) {
         pauseFollowing()
         Task {
@@ -143,8 +133,6 @@ struct TranscriptMermaidBlock: View {
     }
 }
 
-/// A diagram's picture, decoded while it is on screen and let go once it leaves, as a picture's bitmap is
-/// (`TranscriptPictureBitmapView`).
 private struct TranscriptMermaidBitmap: NSViewRepresentable {
     let diagram: MermaidDiagram
 
@@ -177,12 +165,10 @@ final class TranscriptMermaidBitmapView: ConversationOnScreenView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// The button around the diagram takes the clicks.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override var wantsUpdateLayer: Bool { true }
 
-    /// Whether the diagram's bitmap is drawn now.
     var isDrawn: Bool { layer?.contents != nil }
 
     func show(_ diagram: MermaidDiagram) {
@@ -213,15 +199,12 @@ final class TranscriptMermaidBitmapView: ConversationOnScreenView {
     }
 }
 
-/// Tells when its place in the conversation comes on screen and leaves it (`ConversationOnScreenView`).
 private struct TranscriptOnScreenSignal: NSViewRepresentable {
     let changed: @MainActor (Bool) -> Void
 
     func makeNSView(context: Context) -> TranscriptOnScreenSignalView {
         let view = TranscriptOnScreenSignalView()
         view.onScreenChanged = { [weak view] _ in
-            // Told while SwiftUI places the view, which may not change its state then; by then a view that left the
-            // window has nothing to tell.
             Task { @MainActor in
                 guard let view, view.window != nil else { return }
                 changed(view.isOnScreen)
@@ -233,7 +216,6 @@ private struct TranscriptOnScreenSignal: NSViewRepresentable {
     func updateNSView(_ view: TranscriptOnScreenSignalView, context: Context) {}
 }
 
-/// Behind the block, never in the way of its clicks.
 final class TranscriptOnScreenSignalView: ConversationOnScreenView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

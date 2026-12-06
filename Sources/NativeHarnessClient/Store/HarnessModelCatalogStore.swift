@@ -2,13 +2,9 @@ import Foundation
 import Observation
 import Synchronization
 
-/// Where each harness keeps the settings that name its default model, by account.
 struct HarnessModelSettingsLocations: Equatable, Sendable {
-    /// Claude Code's config folder when a task runs on the default login.
     var claudeConfigDirectory: URL
-    /// Codex's home for native tasks on the default login.
     var codexHome: URL
-    /// Codex's home for tasks kept in Yardlet's own environment.
     var codexYardletHome: URL
 
     static func live(environment: [String: String] = ProcessInfo.processInfo.environment) -> Self {
@@ -20,8 +16,6 @@ struct HarnessModelSettingsLocations: Equatable, Sendable {
                     codexYardletHome: codex.runtimeHomeURL)
     }
 
-    /// The folder whose settings a task on this account and scope runs with. A saved account
-    /// brings its own folder; other harnesses have no model settings Yardlet reads.
     func folder(for harness: HarnessKind, connection: ProviderConnection?,
                 scope: SessionEnvironmentScope = .native) -> URL? {
         switch harness {
@@ -35,9 +29,6 @@ struct HarnessModelSettingsLocations: Equatable, Sendable {
     }
 }
 
-/// The model lists runtimes last advertised, by harness and account, kept across launches so a
-/// composer can name and offer models before its task connects, and what each account's settings
-/// files say its default is. Nothing here starts a runtime or writes a provider's files.
 @MainActor
 @Observable
 final class HarnessModelCatalogStore {
@@ -46,29 +37,16 @@ final class HarnessModelCatalogStore {
         var claude: [String: [HarnessModelOption]] = [:]
         var codex: [String: [CodexModelOption]] = [:]
         var codexThreads: [UUID: CodexModelSelection]? = nil
-        /// Antigravity CLI's list, its effort variants folded (it has one sign-in, so no accounts).
         var antigravity: [HarnessModelOption]? = nil
-        /// Antigravity CLI's permission menu as a session last listed it (an earlier build leaves it out).
         var antigravityModes: [ProviderCapabilityChoice]? = nil
-        /// The context window Claude Code last reported for each model it ran (an earlier build
-        /// leaves it out).
         var claudeContextWindows: [String: UInt64]? = nil
     }
 
     private(set) var claude: [String: [HarnessModelOption]] = [:]
-    /// The models Antigravity CLI last listed, with each one's effort variants as its levels.
     private(set) var antigravity: [HarnessModelOption] = []
-    /// The permission menu an Antigravity session last offered, with the session modes the CLI gives
-    /// this account (`AntigravityPermissionMode.askingSelector`), for the menus of a task before it attaches.
     private(set) var antigravityModes: [ProviderCapabilityChoice] = []
     private(set) var codex: [String: [CodexModelOption]] = [:]
-    /// The window Claude Code's `get_context_usage` last gave for each model, by the model as it
-    /// names it (`claude-opus-5-5`, `claude-opus-4-8[1m]`). Claude Code takes a window from its own
-    /// model registry (`Vf`) and saves none in a conversation, so a saved conversation read before
-    /// its task reports again is given the window its model last had here.
     private(set) var claudeContextWindows: [String: UInt64] = [:]
-    /// The model and effort each Codex task's thread last reported, by task. Codex keeps a thread's
-    /// own settings, so this is what the task resumes on unless it chose another.
     private(set) var codexThreads: [UUID: CodexModelSelection] = [:]
     private(set) var defaults: [String: HarnessModelDefaults] = [:]
     @ObservationIgnored let locations: HarnessModelSettingsLocations
@@ -77,9 +55,7 @@ final class HarnessModelCatalogStore {
 
     @ObservationIgnored private var modelRefreshes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var refreshedAt: [String: Date] = [:]
-    /// Import order and provider freshness are independent: a newer disk list still needs a provider read.
     @ObservationIgnored private var importedAt: [String: Date] = [:]
-    /// Shared with the serial writer so a local save is never mistaken for an external edit.
     private final class FileStamp: Sendable {
         let date = Mutex<Date?>(nil)
     }
@@ -100,8 +76,6 @@ final class HarnessModelCatalogStore {
 
     func reloadIfChangedOnDisk() {
         guard let fileURL else { return }
-        // During our own atomic write the in-memory snapshot already includes its contents.
-        // A menu or provider event never has to wait for the writer.
         let changed = modificationStamp.date.withLockIfAvailable { stamp -> (Snapshot, Date)? in
             guard let date = Self.modificationDate(fileURL), date != stamp,
                   let data = try? Data(contentsOf: fileURL),
@@ -167,7 +141,6 @@ final class HarnessModelCatalogStore {
         await refresh.value
     }
 
-    /// Keeps the window Claude Code reported for `model`.
     func recordClaudeContextWindow(_ tokens: UInt64, model: String) {
         guard tokens > 0, !model.isEmpty, claudeContextWindows[model] != tokens else { return }
         reloadIfChangedOnDisk()
@@ -175,9 +148,6 @@ final class HarnessModelCatalogStore {
         save()
     }
 
-    /// The window for a response of `model` (the API model ID a saved conversation records) in a
-    /// task that runs `chosenModel`: Claude Code gives a model chosen with the `[1m]` suffix the
-    /// million-token window (`sf`: `/\[1m\]/i`), so such a task looks up the model with it.
     func claudeContextWindow(forResponseModel model: String, chosenModel: String?) -> UInt64? {
         let suffix = "[1m]"
         let base = model.lowercased().hasSuffix(suffix) ? String(model.dropLast(suffix.count)) : model
@@ -203,8 +173,6 @@ final class HarnessModelCatalogStore {
 
     static func scope(for connection: ProviderConnection?) -> String { connection?.id ?? "default" }
 
-    /// The models Claude Code last listed for this account, or, before it ever has, for another
-    /// account on this Mac: the list belongs to the CLI more than to the login.
     func claudeModels(for connection: ProviderConnection?) -> [HarnessModelOption] {
         Self.preferred(claude, scope: Self.scope(for: connection))
     }
@@ -213,12 +181,6 @@ final class HarnessModelCatalogStore {
         Self.preferred(codex, scope: Self.scope(for: connection))
     }
 
-    /// Whether a task on `model` can run on this account, by the lists the harness reported for each
-    /// account: a plan that does not offer a model leaves it out of its list (Claude Code lists Mythos
-    /// only to the plans that have it). False when the account's own list leaves out a model another
-    /// account's list names. Nil when Yardlet cannot tell: no model is named, the account has not
-    /// reported a list of its own yet, or no list names the model (an alias or an ID the CLI resolves
-    /// itself). Antigravity CLI has one sign-in, so there is nothing to compare.
     func offers(_ model: String?, harness: HarnessKind, connection: ProviderConnection?) -> Bool? {
         guard let wanted = model.map(Self.comparableModel), !wanted.isEmpty else { return nil }
         let scope = Self.scope(for: connection)
@@ -239,7 +201,6 @@ final class HarnessModelCatalogStore {
         return lists.values.contains(where: namesModel) ? false : nil
     }
 
-    /// A model's name as lists compare it; Claude Code's `[1m]` names the same model with a longer window.
     private static func comparableModel(_ name: String) -> String {
         let model = name.trimmingCharacters(in: .whitespaces).lowercased()
         return model.hasSuffix("[1m]") ? String(model.dropLast(4)) : model
@@ -266,7 +227,6 @@ final class HarnessModelCatalogStore {
         save()
     }
 
-    /// Keeps what a Codex task's App Server reported, models and the thread's model alike.
     func recordCodex(_ catalog: CodexModelCatalog, for session: SessionRecord) {
         recordCodex(catalog.models, for: session.connection)
         guard let selection = catalog.selection, codexThreads[session.id] != selection else { return }
@@ -274,15 +234,11 @@ final class HarnessModelCatalogStore {
         save()
     }
 
-    /// The defaults last read for this account and project; nil until a composer asked for them.
     func defaults(for harness: HarnessKind, connection: ProviderConnection?,
                   scope: SessionEnvironmentScope = .native, workspaceURL: URL?) -> HarnessModelDefaults? {
         key(harness, connection, scope, workspaceURL).flatMap { defaults[$0] }
     }
 
-    /// Rereads the account's settings files. Called when a composer appears, so an edit made in
-    /// the provider's own settings shows the next time a task or the new-task screen opens. The files
-    /// are read off the main thread: a project's folder can be slow to read.
     @discardableResult
     func refreshDefaults(for harness: HarnessKind, connection: ProviderConnection?,
                          scope: SessionEnvironmentScope = .native, workspaceURL: URL?) async -> HarnessModelDefaults? {
@@ -293,7 +249,6 @@ final class HarnessModelCatalogStore {
         let environment = environment
         let value = await Task.detached(priority: .userInitiated) {
             harness == .claudeCode
-                // A saved account's process runs with only its own folder named, as the CLI is told.
                 ? HarnessModelDefaultsReader.claude(configDirectory: folder, workspaceURL: workspaceURL,
                                                     environment: environment)
                 : HarnessModelDefaultsReader.codex(home: folder)
@@ -305,7 +260,6 @@ final class HarnessModelCatalogStore {
     private func key(_ harness: HarnessKind, _ connection: ProviderConnection?, _ scope: SessionEnvironmentScope,
                      _ workspaceURL: URL?) -> String? {
         guard let folder = locations.folder(for: harness, connection: connection, scope: scope) else { return nil }
-        // Codex reads no project settings for these values; Claude Code does.
         let project = harness == .claudeCode ? workspaceURL?.standardizedFileURL.path(percentEncoded: false) ?? "" : ""
         return [harness.rawValue, folder.standardizedFileURL.path(percentEncoded: false), project]
             .joined(separator: "\u{1F}")
@@ -317,8 +271,6 @@ final class HarnessModelCatalogStore {
         return lists.keys.sorted().first.flatMap { lists[$0] } ?? []
     }
 
-    /// Encoded and written on `StateFileWriter`'s queue: a task's runtime reports its models as it starts, and the
-    /// main thread must not wait for the disk. A list that cannot be kept is read again from the runtime next time.
     private func save() {
         guard let fileURL else { return }
         let snapshot = Snapshot(claude: claude, codex: codex, codexThreads: codexThreads.isEmpty ? nil : codexThreads,

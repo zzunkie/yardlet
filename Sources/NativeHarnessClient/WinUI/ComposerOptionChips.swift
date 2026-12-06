@@ -1,40 +1,22 @@
 import Foundation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 
-/// The session controls in a composer's bottom row, as the Mac's (`ComposerSessionControls`):
-///
-///     [+][mode | Plan][permissions] … [context ring][model][queue/steer][Send | Stop]
-///
-/// Which controls show, their choices, names and values come from `ComposerSessionOptions`, the same reading for a
-/// task and for New task; a choice goes back through `choose` with the path its provider applies it by. A control that
-/// cannot choose yet reads its choices first (`prepare`), as opening the Mac's does, and opens once they are read. A
-/// choice the provider asks about first, such as skipping permission prompts, is asked about in the Mac's words. Each
-/// menu is Windows' own menu.
 @MainActor
 final class ComposerOptionChips {
-    /// Applies a choice by the path its control names.
     var choose: (_ id: String, _ value: String, _ apply: ComposerApplyPath) -> Void = { _, _, _ in }
-    /// Reads the choices a control does not have yet: a detached task's settings, or a model list. Nothing starts.
     var prepareModels: ((_ hasChoices: Bool) async -> Void)?
     var prepare: () async -> Void = {}
-    /// Turns Codex's Plan mode off; without it the Plan indicator is not drawn.
     var turnOffPlanMode: (() -> Void)?
-    /// Called when the controls must be drawn again: while their choices are read, and once they are.
     var redraw: () -> Void = {}
 
     private var isPreparing = false
-    /// The control to open once its choices are read.
     private var opensAfterPreparing: String?
-    /// Opens the model menu last drawn.
     private var openModel: (() -> Void)?
 
-    /// The current model label, for the task footer to fit between the fixed-size actions.
     private(set) var modelLabel: ComposerParts.ControlLabel?
 
-    /// The controls after + : the mode or Plan indicator, the permissions, and while choices are read, a spinner.
     func leading(_ options: ComposerSessionOptions) -> [UIElement] {
         var controls: [UIElement] = []
         switch options.mode {
@@ -70,7 +52,6 @@ final class ComposerOptionChips {
                     return self.menu(selector, apply: permission.apply, confirmations: permission.confirmations,
                                      anchor: control)
                 }
-                // Nothing to choose here: the menu says the policy and how it changes, as the Mac's does.
                 let menu = MenuFlyout()
                 let current = MenuFlyoutItem()
                 current.text = permission.title
@@ -107,7 +88,6 @@ final class ComposerOptionChips {
         return controls
     }
 
-    /// The controls before the queue and Send: the model menu, beside Send as both reference apps place it.
     func trailing(_ options: ComposerSessionOptions) -> [UIElement] {
         openModel = nil
         modelLabel = nil
@@ -131,16 +111,10 @@ final class ComposerOptionChips {
         return [control]
     }
 
-    /// Opens the model menu as a click on it does, for the Mac's Open Model Menu key
-    /// (`TaskCommandShortcut.openModelMenu`); nothing when the composer has no model menu.
     func openModelMenu() {
         openModel?()
     }
 
-    // MARK: Menus
-
-    /// Gives `control` its menu, made when it opens, or where the choices are not read yet, reads them first and then
-    /// opens it.
     private func attach(key: String, to control: Button, canChoose: Bool, menu: @escaping () -> MenuFlyout?) {
         guard canChoose else {
             control.click.addHandler { [weak self] _, _ in self?.prepareThenOpen(key) }
@@ -156,7 +130,6 @@ final class ComposerOptionChips {
         control.flyout = made
         if opensAfterPreparing == key {
             opensAfterPreparing = nil
-            // The control as the event passes it: the Swift wrapper here is gone once its row holds it.
             control.loaded.addHandler { sender, _ in
                 guard let control = sender as? Button else { return }
                 try? control.flyout?.showAt(control)
@@ -180,7 +153,6 @@ final class ComposerOptionChips {
         }
     }
 
-    /// A selector's choices, the current one checked; a choice's description is its tooltip.
     private func menu(_ selector: ProviderCapabilitySelector, apply: ComposerApplyPath,
                       confirmations: [String: ComposerPermissionSlot.Confirmation], anchor: Button) -> MenuFlyout {
         let menu = MenuFlyout()
@@ -207,8 +179,6 @@ final class ComposerOptionChips {
         }
     }
 
-    /// The model menu (`HarnessIntelligencePicker`): the models, then the effort under its name, then the speed, which
-    /// turns on and off.
     private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath, anchor: Button) -> MenuFlyout {
         let flyout = MenuFlyout()
         if let model = menu.model { append(model, to: flyout, apply: apply, confirmations: [:], anchor: anchor) }
@@ -258,7 +228,6 @@ final class ComposerOptionChips {
         dialog.xamlRoot = anchor?.xamlRoot
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
-                // The menu showed the choice as made; drawn again, it shows what still holds.
                 redraw()
                 return
             }

@@ -1,36 +1,14 @@
 import Foundation
 
-// How a request card's answers reach the provider, for every harness (plan B4, M12a): one card
-// draws `ConversationRequest.responses`, and each one it sends goes by one route
-// (`ConversationActions.respond(_:_:)`). The routes keep each provider's own answers: the shared
-// transcript's decisions, provider options and form answers, and Codex's per-kind responses
-// (`CodexRequestResponseProjection`).
-
-/// What the person entered on a request's form before answering, by each question's
-/// `ConversationQuestionStep.id`: the provider's question text (Claude Code, Muse) or its ID (Codex).
 struct ConversationRequestFormInput: Equatable, Sendable {
-    /// The options picked per question.
     var selections: [String: Set<String>] = [:]
-    /// The words typed per question: a free-text question's answer, or the person's own answer
-    /// besides the options.
     var text: [String: String] = [:]
-    /// What to change, typed on a plan review.
     var reason = ""
-    /// What was entered per MCP form field, by the field's name.
     var fields: [String: CodexMCPElicitationFieldValue] = [:]
-    /// The questions the person skipped.
     var skipped: Set<String> = []
 }
 
 extension ConversationRequest {
-    /// The route `response` takes with what the form collected, or nil while the form cannot be
-    /// sent yet: a question neither answered nor skipped (`ConversationQuestionStepper`).
-    ///
-    /// - A question form returns the picked options in the provider's question and option order and
-    ///   the person's own words after them, leaving out a question the person skipped.
-    /// - "Keep planning" carries the reason typed on the card, or is a plain deny without one.
-    /// - A Codex form answers each question under its ID with its one option or the words, as the
-    ///   Codex app does, leaving out a question the person skipped.
     func route(for response: ConversationRequestResponse, input: ConversationRequestFormInput) -> ConversationRequestRoute? {
         guard response.route == .structured else { return response.route }
         switch form {
@@ -60,10 +38,6 @@ extension ConversationRequest {
         }
     }
 
-    /// The answers a host offers: `responses`, unless one needs a route the host cannot carry. A
-    /// host that cannot return a form's answer (`canAnswer`) or the provider's own option
-    /// (`canChooseOption`) offers the plain answers instead, so nothing the person picks is
-    /// dropped on the way back.
     func offeredResponses(canChooseOption: Bool, canAnswer: Bool) -> [ConversationRequestResponse] {
         let needsAnswer = responses.contains { response in
             guard response.route == .structured else { return false }
@@ -78,18 +52,12 @@ extension ConversationRequest {
     }
 }
 
-/// The answers of a shared-transcript request.
 enum ConversationRequestResponses {
-    /// One control of the card's row: an answer's own button, or the wider allows as one split button.
     enum AnswerControl {
         case answer(ConversationRequestResponse)
         case widerAllows([ConversationRequestResponse])
     }
 
-    /// The answers as the row draws them. The wider allows (the secondary answers between the denials and
-    /// "Allow") become one split button when Yardlet can name their scope or there are several, as the
-    /// Claude app keeps "Always allow" short and its scopes in the button's menu; otherwise each keeps its
-    /// own button.
     static func controls(_ responses: [ConversationRequestResponse]) -> [AnswerControl] {
         let wider = responses.filter { $0.role == .secondary }
         guard let first = wider.first, wider.count > 1 || ConversationAllowScope(first) != nil
@@ -105,13 +73,10 @@ enum ConversationRequestResponses {
         return controls
     }
 
-    /// A question form: submit what was picked.
     static var questions: [ConversationRequestResponse] {
         [.init(LocalizedText("Submit answers"), role: .primary, route: .structured)]
     }
 
-    /// A plan review: keep planning (with the reason typed on the card, or a plain deny), or
-    /// approve.
     static var planReview: [ConversationRequestResponse] {
         [
             .init(LocalizedText("Keep planning"), role: .destructive, route: .structured),
@@ -119,8 +84,6 @@ enum ConversationRequestResponses {
         ]
     }
 
-    /// The provider's own options, denials first and the narrowest allow prominent and last, as both apps
-    /// end the row with "Allow once"; or deny and allow when it sent none.
     static func plain(providerActions: [PermissionRequestAction]) -> [ConversationRequestResponse] {
         guard !providerActions.isEmpty else {
             return [
@@ -140,9 +103,6 @@ enum ConversationRequestResponses {
     }
 }
 
-/// How a broad allow reads on the card, as both apps show one: a short name on the button ("Always allow")
-/// and its scope under it in the button's menu ("Saves to local project settings on this Mac"). Read from
-/// the words Yardlet gave the answer; nil for words it does not know, which the button keeps as they are.
 struct ConversationAllowScope: Equatable {
     let name: String
     let scope: String
@@ -162,8 +122,6 @@ struct ConversationAllowScope: Equatable {
             guard let mode = argument else { return nil }
             return (LocalizedText("Allow and switch"), LocalizedText("Switches this session to %@ mode", mode))
         case "Always allow in this project (saved to %@)":
-            // One settings file, by the name `ClaudePermissionSuggestions.placeName` gave it; several keep
-            // the words that name them all.
             switch argument?.key {
             case ".claude/settings.local.json":
                 #if os(macOS)
@@ -190,27 +148,19 @@ struct ConversationAllowScope: Equatable {
     }
 }
 
-// MARK: - Words
-
 extension ConversationRequest {
-    /// What the request was about, on its outcome line: the provider's own words (a Codex request's reason or
-    /// question) when it gave any, otherwise the request's detail.
     var outcomeDetail: String? {
         if let message = codexContext?.messages.first { return message }
         if let detail, !detail.isEmpty { return detail }
         return nil
     }
 
-    /// The headline is the provider's description of a call (Claude Code's "Run the unit tests") when it gave
-    /// one, under the tool's name; otherwise the request's own title.
     var descriptionHeadline: String? {
         guard form == nil, case let .command(_, description)? = preview,
               let description, !description.isEmpty else { return nil }
         return description
     }
 
-    /// What the card says above the request's title, for every platform's card: a question or form
-    /// reads as the answer it got, a plan review as the plan's fate, anything else as an approval.
     var stateTitle: String {
         switch (form, state) {
         case (.choices?, .pending), (.freeText?, .pending), (.mcpForm?, .pending): L10n.string("Answer required")
@@ -229,12 +179,7 @@ extension ConversationRequest {
     }
 }
 
-// MARK: - Order
-
 extension ConversationRequest {
-    /// The order of a turn's requests when the provider gives them no order of its own (Codex keeps
-    /// them by ID): by the position of the item each asks about (`itemPositions`, from the turn),
-    /// then by ID, numbers by value. The same requests always draw in the same order.
     static func providerOrder(
         _ lhs: ConversationRequest, _ rhs: ConversationRequest, itemPositions: [String: Int]
     ) -> Bool {

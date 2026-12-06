@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code 2.1.291's model list and a Codex catalog, as the fakes report them.
 enum ModelVisibilityFixtures {
     static let claudeModels: [HarnessModelOption] = [
         .init(value: "default", name: "Default (recommended)", description: "Opus 5.5 · Best for everyday, complex tasks",
@@ -13,7 +12,6 @@ enum ModelVisibilityFixtures {
         .init(value: "haiku", name: "Haiku", description: "Haiku 4.5")
     ]
 
-    /// The `initialize` answer's models, in the CLI's own shape.
     static var claudeInitialize: JSONValue {
         .object(["models": .array(claudeModels.map { option in
             var model: [String: JSONValue] = ["value": .string(option.value), "displayName": .string(option.name)]
@@ -35,7 +33,6 @@ enum ModelVisibilityFixtures {
 final class ModelVisibilityTransportLog: @unchecked Sendable {
     private let lock = NSLock()
     private var transports: [FakeClaudeTransport] = []
-    /// What each fake CLI answers to `initialize` and `get_settings`.
     private let initializeResponse: JSONValue
     private let effectiveSettings: [String: JSONValue]
     private let appliedSettings: [String: JSONValue]
@@ -56,8 +53,6 @@ final class ModelVisibilityTransportLog: @unchecked Sendable {
     var all: [FakeClaudeTransport] { lock.withLock { transports } }
 }
 
-/// A Claude task saved on an account folder that has not connected this launch, behind the
-/// product route with a fake CLI.
 @MainActor
 struct ClaudeFixture {
     let root: URL
@@ -109,8 +104,6 @@ struct ClaudeFixture {
     }
 }
 
-/// A Codex task that has not connected this launch, with a fake App Server and a Codex home of
-/// its own.
 @MainActor
 struct CodexFixture {
     let root: URL

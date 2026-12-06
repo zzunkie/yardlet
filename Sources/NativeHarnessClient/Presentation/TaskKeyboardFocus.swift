@@ -3,9 +3,7 @@ import Observation
 
 enum TaskFocusTarget: Equatable {
     case chat, diff, terminal, browser, sideChat, files, features, permissions, intelligence, taskActions
-    /// The side panel's launcher, and another task's conversation shown as a side-panel tab.
     case launcher, taskTab
-    /// Not a focus: the composer's model menu opens (the Codex app's `composer.openModelPicker`, ⌃⇧M).
     case modelMenu
 
     static func destination(for surface: TaskSurface,
@@ -33,7 +31,6 @@ enum TaskFocusTarget: Equatable {
     }
 }
 
-/// A task owns its pending keyboard handoff. Requests are consumed once and are never persisted.
 @MainActor @Observable
 final class TaskKeyboardFocus {
     struct Request: Equatable {

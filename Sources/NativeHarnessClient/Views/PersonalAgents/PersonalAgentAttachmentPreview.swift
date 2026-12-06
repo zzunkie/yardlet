@@ -2,8 +2,6 @@ import AppKit
 import Quartz
 import SwiftUI
 
-/// A preview owns only its private temporary copy. Closing it never removes the
-/// provider's attachment or a copy the person explicitly saved elsewhere.
 final class PersonalAgentPreviewFile: Identifiable {
     let id = UUID()
     let url: URL

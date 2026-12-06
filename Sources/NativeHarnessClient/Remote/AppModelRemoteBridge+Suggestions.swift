@@ -1,10 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// A suggested task's Options from another device (docs/REMOTE_PROTOCOL.md §15.9): what the chip's Start starts with
-/// after the client's picks, read as the Mac's Options shows it, and Start with those picks, through the path the
-/// Mac's Options and Start take (`TaskSuggestionStartOptions`, `AppModel.startTaskSuggestion`). The picks are checked
-/// as `createTask` checks the same choices (§15.16): a choice the Mac asks to confirm starts only with `confirmed`.
 extension AppModelRemoteBridge {
     func suggestionOptions(taskID: String, suggestionID: String, harness: String?, settings: [String: String],
                            projectID: String?, accountID: String?, composer: Bool) async -> Result<RemoteNewTaskOptions, RemoteError> {
@@ -25,7 +21,6 @@ extension AppModelRemoteBridge {
             settings: composer ? Self.taskSettings(options) : Self.settings(options),
             worktree: folder.map(SuggestedTaskPlace.isInRepository) == true ? choice.place.startsInNewWorktree : nil)
         if composer {
-            // The Mac's Options lists the new-task screen's accounts for the harness by the names its control shows.
             let accounts = model.connections.choices(for: [choice.harness])
             result.accounts = accounts.map { account in
                 RemoteAccount(id: account.id, name: account.composerTitle, detail: account.subtitle,
@@ -34,7 +29,6 @@ extension AppModelRemoteBridge {
             }
         }
         if let folder {
-            // A listed project, as the sidebar names it; a folder the agent named outside them goes by its name only.
             let groups = model.projects.visibleGroups(sessions: model.store.sessions)
             let group = groups.first { group in
                 choice.place.project.map { group.project?.id == $0.id } ?? (group.project == nil && Project.isSamePath(group.workspaceURL, folder))
@@ -47,9 +41,6 @@ extension AppModelRemoteBridge {
         return .success(result)
     }
 
-    /// Start with the chip's Options: the client's choices become the chip's, as the Mac's Options keeps them for
-    /// its Start, and the task starts as that Start starts it. The chip says what became of it (`starting`, `failed`,
-    /// `started`).
     func startSuggestion(taskID: String, suggestionID: String, with start: RemoteSuggestionStart) async -> RemoteError? {
         guard let model else { return RemoteError(.unavailable, "Yardlet is closing") }
         let found: SuggestionChoice
@@ -76,13 +67,6 @@ extension AppModelRemoteBridge {
         var choice: TaskSuggestionStartChoice
     }
 
-    /// What the chip's Start starts with after the client's picks, made as the Mac's Options makes them: another
-    /// harness takes that harness's options at the task's permission level and its account, another project moves
-    /// the place, an account replaces the account, the settings apply as the new-task menus take them, then the
-    /// worktree. Without `allowsConfirmed`, a setting that names a choice the Mac asks to confirm is refused, and one
-    /// the chip holds from the task it nests under gives way to the harness's default (§15.16). `opening` reads what
-    /// opening the Mac's Options reads first: the harness's model list where none is known yet, and with
-    /// `checksAccounts` its accounts.
     func suggestionChoice(taskID: String, suggestionID: String, harness named: String?, settings picks: [String: String],
                           projectID: String?, accountID: String?, worktree: Bool?, allowsConfirmed: Bool,
                           opening: Bool, checksAccounts: Bool) async -> Result<SuggestionChoice, RemoteError> {
@@ -116,7 +100,6 @@ extension AppModelRemoteBridge {
             }
         }
         if opening, checksAccounts {
-            // This starts no sign-in or model turn; concurrent reads join the store's check.
             let harness = choice.harness
             await RemoteServer.waitAtMost(8) { @MainActor in
                 await model.connections.checkNewTaskAccounts(for: harness, runtimeSelections: model.runtimeSelections)

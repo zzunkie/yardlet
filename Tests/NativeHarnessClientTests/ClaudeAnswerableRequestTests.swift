@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code's `AskUserQuestion` and `ExitPlanMode` arrive as permission requests whose input
-/// is the question form or the plan itself. These cover reading that input, returning the answer
-/// in the shape the CLI accepts, and carrying both across the YHP route the app ships.
 final class ClaudeAnswerableRequestTests: XCTestCase {
     private var questionInput: JSONValue {
         .object([
@@ -43,8 +40,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         .object(["plan": .string("## Steps\n1. Read the adapter\n2. Add the card")])
     }
 
-    // MARK: - Reading the provider's own request
-
     func testQuestionInputIsReadAsTheProviderWroteIt() throws {
         guard case let .questions(questions)? = ClaudeProtocol.structure(
             toolName: "AskUserQuestion",
@@ -81,7 +76,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
             toolName: "Bash",
             input: .object(["command": .string("git status")])
         ))
-        // A malformed or empty form is not answerable and must stay a plain approval.
         XCTAssertNil(ClaudeProtocol.structure(
             toolName: "AskUserQuestion",
             input: .object(["questions": .array([])])
@@ -95,8 +89,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
             input: .object(["plan": .string("   ")])
         ))
     }
-
-    // MARK: - The shape the answer goes back in
 
     func testAnswersRideOnUpdatedInputBesideTheProvidersOwnKeys() throws {
         let response = ClaudeProtocol.permissionResponse(
@@ -117,8 +109,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         let payload = try XCTUnwrap(response["response"]?["response"])
         XCTAssertEqual(payload["behavior"]?.stringValue, "allow")
         let updated = try XCTUnwrap(payload["updatedInput"])
-        // Only `answers` is added; everything the provider sent comes back untouched, which is
-        // what the CLI admits.
         XCTAssertEqual(
             updated.objectValue?.keys.sorted(),
             ["answers", "questions", "title"]
@@ -126,14 +116,10 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(updated["questions"], questionInput["questions"])
         XCTAssertEqual(updated["title"], questionInput["title"])
         let answers = try XCTUnwrap(updated["answers"])
-        // A single-select question answers with its one label as a plain string.
         XCTAssertEqual(
             answers["Which library should we use for date formatting?"],
             .string("date-fns")
         )
-        // A multi-select question answers with the picked labels as an array, which is the only
-        // kind of question the CLI accepts one from. Joining them here would be the caller
-        // guessing at a quoting rule the CLI owns.
         XCTAssertEqual(
             answers["Which features do you want to enable?"],
             .array([.string("Dark mode"), .string("Telemetry")])
@@ -192,9 +178,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         )
     }
 
-    /// The person's own answer ("Other") goes where a label would, as the CLI takes it: the string
-    /// itself for a question that takes one answer, the array's last entry after the labels for a
-    /// multiple-selection question (the CLI takes one more entry than the options).
     func testAnOwnAnswerGoesWhereALabelWould() throws {
         let response = ClaudeProtocol.permissionResponse(
             requestID: "permission-5",
@@ -213,10 +196,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
                        .array([.string("Dark mode"), .string("Keyboard shortcuts")]))
     }
 
-    /// The answers the call's result recorded (`tool_use_result`, saved as `toolUseResult`) read back
-    /// as the options picked and the person's own words, a multiple-selection answer split as the
-    /// CLI joined it (an entry with ", " or a quote is a JSON string), the CLI's placeholders as no
-    /// answer.
     func testTheRecordedAnswersReadBackFromTheCallsResult() throws {
         let result: JSONValue = .object([
             "questions": questionInput["questions"] ?? .null,
@@ -274,7 +253,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(payload["message"]?.stringValue, "Split step 2 into its own turn")
         XCTAssertEqual(payload["interrupt"]?.boolValue, false)
 
-        // No reason keeps the denial wording the plain deny has always sent.
         let withoutReason = ClaudeProtocol.permissionResponse(
             requestID: "permission-2",
             decision: .deny,
@@ -286,8 +264,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
             "User denied this action"
         )
     }
-
-    // MARK: - Saved transcripts
 
     func testSavedPermissionCardsWithoutAnAnswerableFormKeepDecoding() throws {
         let legacy = Data("""
@@ -369,8 +345,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(declinedState, .denied)
     }
 
-    // MARK: - Adapter
-
     func testTheAdapterPublishesTheFormAndAnswersItOnTheWire() async throws {
         let transport = FakeClaudeTransport()
         let adapter = ClaudeAdapter(
@@ -399,7 +373,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         ))
         let request = try await waitForPermission(in: recorder)
         XCTAssertEqual(request.id, "question-1")
-        // The form's own heading stands in for a description the request did not send.
         XCTAssertEqual(request.detail, "Before I build your deck")
         guard case let .questions(questions)? = request.structured else {
             return XCTFail("the adapter did not publish the question form")
@@ -423,7 +396,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
             answered["updatedInput"]?["answers"]?["Which features do you want to enable?"],
             .array([.string("Dark mode"), .string("Telemetry")])
         )
-        // The same request cannot be answered twice.
         do {
             try await adapter.respond(to: "question-1", decision: .allow, in: handle)
             XCTFail("a resolved request accepted a second answer")
@@ -478,8 +450,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(declined["message"]?.stringValue, "Split step 2 into its own turn")
         await adapter.close(handle)
     }
-
-    // MARK: - The route the app ships
 
     func testTheFormAndItsAnswerCrossTheYHPRouteTheAppShips() async throws {
         let transport = FakeClaudeTransport()
@@ -542,7 +512,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         let sent = await transport.sentValues
         let answered = try XCTUnwrap(sent.last?["response"]?["response"])
         XCTAssertEqual(answered["behavior"]?.stringValue, "allow")
-        // The picked labels cross YHP unjoined, so each kind of question keeps its own shape.
         XCTAssertEqual(
             answered["updatedInput"]?["answers"]?[
                 "Which library should we use for date formatting?"
@@ -557,9 +526,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         await routed.close(handle)
     }
 
-    /// An own answer crosses YHP to the wire, and the answers the call's result recorded cross back
-    /// on the call's card, which the answered question card reads, with when the result was written,
-    /// which a quote of the answer names.
     func testAnOwnAnswerAndTheRecordedAnswersCrossTheYHPRouteTheAppShips() async throws {
         let transport = FakeClaudeTransport()
         let routed = YHPProviderCompatibilityAdapter(
@@ -613,7 +579,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(answers["Which features do you want to enable?"],
                        .array([.string("Telemetry"), .string("Undo, and redo")]))
 
-        // The CLI's result for the call, with the answers as it records them.
         await transport.emit(.object([
             "type": .string("user"),
             "timestamp": .string("2026-11-16T12:31:20.123Z"),
@@ -691,7 +656,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         XCTAssertEqual(declined["behavior"]?.stringValue, "deny")
         XCTAssertEqual(declined["message"]?.stringValue, "Split step 2 into its own turn")
 
-        // A plain deny over the same route keeps sending no reason of its own.
         await transport.emit(canUseTool(
             requestID: "plan-yhp-2",
             toolName: "ExitPlanMode",
@@ -706,8 +670,6 @@ final class ClaudeAnswerableRequestTests: XCTestCase {
         )
         await routed.close(handle)
     }
-
-    // MARK: - Helpers
 
     private func canUseTool(
         requestID: String,

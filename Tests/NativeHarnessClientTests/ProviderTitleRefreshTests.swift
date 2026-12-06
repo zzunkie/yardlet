@@ -13,8 +13,6 @@ final class ProviderTitleRefreshTests: XCTestCase {
         let source = DelayedTitleSource()
         let model = try makeModel(repository: repository, resolver: { _ in source.read() })
         let restore = Task { await model.restoreIndex() }
-        // The list shows the index's titles while the harness's are read: a hundred long Claude Code
-        // histories kept "Restoring tasks…" up for about 15 seconds.
         try await waitUntil { source.readCount == 1 }
         XCTAssertFalse(model.isRestoringIndex)
         XCTAssertTrue(model.hasRestoredIndex)

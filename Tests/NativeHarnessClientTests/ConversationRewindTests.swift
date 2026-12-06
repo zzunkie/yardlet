@@ -179,7 +179,6 @@ final class ConversationRewindTests: XCTestCase {
             catch let error as RemoteError { XCTAssertEqual(error.code, .notAllowed) }
             let requests = await transport.requestedValues
             XCTAssertFalse(requests.contains { $0["request"]?["dry_run"] == .bool(false) })
-            // A refusal sent no write and must not poison the adapter as an uncertain restore.
             _ = try await controller.restoreFiles(userMessageID: userID, expecting: preview, in: handle)
             let retried = await transport.requestedValues
             XCTAssertEqual(retried.filter { $0["request"]?["dry_run"] == .bool(false) }.count, 1)

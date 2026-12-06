@@ -1,22 +1,8 @@
 import Foundation
 import YardletRemote
 
-/// A task's conversation as the phone draws it (docs/REMOTE_PROTOCOL.md §6), read from the one
-/// conversation model the Mac's `ConversationTimeline` draws for every harness. Nothing is
-/// interpreted again: each turn keeps the Mac's order (what was sent, notices, the header, the plan
-/// and work, the answers, the outcome, the requests still waiting), each call reads the line the
-/// Mac shows (`ConversationLineWording`), and each request offers only the answers the Mac's card
-/// offers that the phone may give (`RemoteApprovalPolicy`). Outputs, file contents and diffs are left
-/// out, and fetched one line at a time by `itemDetail` (§15.8); text is capped.
-///
-/// A subscription's full detail (§15.24) adds what the Mac's own cards read beyond a line: a sent message's
-/// pictures as small previews, a subagent's card, a compaction's marker, a provider's notice and a plan limit's
-/// windows, each from the same normalized item, and text capped far higher. What a turn offers to do (its next
-/// steps, stopping or opening a subagent, a created schedule's row) comes in either detail.
 enum RemoteConversationProjection {
-    /// What full detail reads from the app beside a turn.
     struct Full {
-        /// Previews of the turn's sent pictures, by their URL; a picture without one counts in `imageCount` only.
         var previews: [URL: Data] = [:]
     }
 
@@ -26,15 +12,12 @@ enum RemoteConversationProjection {
         }
     }
 
-    /// The conversation with its turns projected by `project`, which a caller uses to keep the turns
-    /// that did not change since it last projected them.
     static func conversation(
         _ presentation: ConversationPresentation, workspaceURL: URL?, project: (ConversationTurn) -> RemoteTurn
     ) -> RemoteConversation {
         RemoteConversation(turns: uniqued(presentation.turns.map(project)), hasEarlier: presentation.earlier != .none)
     }
 
-    /// `childTasks`: the listed tasks the turn's Codex child threads run in, by thread ID, which "Open child task" opens.
     static func turn(_ turn: ConversationTurn, harness: HarnessKind, workspaceURL: URL?, full: Full? = nil,
                      childTasks: [String: String] = [:]) -> RemoteTurn {
         var items: [RemoteItem] = []
@@ -44,7 +27,6 @@ enum RemoteConversationProjection {
                           childTasks: childTasks))
         }
         let headerIndex = items.count
-        // A running turn keeps its plan in view while its work folds, as the Mac draws it.
         if let plan = turn.plan { add(self.plan(plan, turnID: turn.id, inWork: turn.status != .running)) }
         let kept = Set(turn.workKeptWhenFolded.map(\.id))
         for item in turn.work {
@@ -65,10 +47,6 @@ enum RemoteConversationProjection {
         return RemoteTurn(id: turn.id, items: items)
     }
 
-    /// Messages waiting in the task's follow-up queue — on the Mac, the queue chips above the composer
-    /// — as `queued` user items at the end of the last turn, with the chip's actions (§15.15). Each
-    /// leaves when the provider takes it, and the message then reads as an ordinary sent message in its
-    /// turn. A message another task sent is not the person's to manage, so it offers none.
     static func queued(_ followUps: [QueuedFollowUp], policy: FollowUpPolicy? = nil,
                        into conversation: RemoteConversation) -> RemoteConversation {
         guard !followUps.isEmpty else { return conversation }
@@ -105,8 +83,6 @@ enum RemoteConversationProjection {
         return conversation
     }
 
-    /// A tab the agent handed to the person and waits on, as a waiting request at the end of the last
-    /// turn (§15.18): the site, the agent's reason, and the bar's two answers.
     static func handoff(_ wait: BrowserHandoffWait, site: String?, into conversation: RemoteConversation) -> RemoteConversation {
         var conversation = conversation
         if conversation.turns.isEmpty { conversation.turns.append(RemoteTurn(id: "handoff", items: [])) }
@@ -118,13 +94,10 @@ enum RemoteConversationProjection {
         item.title = RemoteText.short(site ?? L10n.string("Browser"), RemoteText.titleLimit)
         item.detail = RemoteText.short(wait.reason, RemoteText.requestDetailLimit)
         item.options = [RemoteHandoffAnswer.done.rawValue, RemoteHandoffAnswer.decline.rawValue]
-        // The tab `watchTab` shows (§15.25).
         item.tabId = wait.tabKey?.uuidString
         conversation.turns[last].items.append(item)
         return conversation
     }
-
-    // MARK: - Turn
 
     private static func header(_ turn: ConversationTurn, workCount: Int) -> RemoteItem {
         var item = RemoteItem(id: "turn:\(turn.id)", turnId: turn.id, kind: .turn)
@@ -152,8 +125,6 @@ enum RemoteConversationProjection {
         }
         return item
     }
-
-    // MARK: - Items
 
     static func item(
         _ item: ConversationItem, turnID: String, harness: HarnessKind, workspaceURL: URL?, inWork: Bool, full: Full? = nil,
@@ -202,7 +173,6 @@ enum RemoteConversationProjection {
         case let .proposedPlan(text, isWriting):
             assistant(&result, text, role: "proposedPlan", isStreaming: isWriting, isFull: full != nil)
         case let .reasoning(summary, detail, isStreaming):
-            // The Mac draws a summary row, or a "Thinking" line while it streams or has a body.
             let summary = RemoteText.short(summary, full == nil ? RemoteText.detailLimit : RemoteText.fullTextLimit)
             guard summary != nil || isStreaming || detail?.isEmpty == false else { return nil }
             let verb = isStreaming ? L10n.string("Thinking") : L10n.string("Thought process")
@@ -244,7 +214,6 @@ enum RemoteConversationProjection {
             activity(&result, "subagent", subagent.title, item.phase)
             result.detail = RemoteText.short(subagent.detail ?? subagent.status, RemoteText.detailLimit)
             if subagent.isApproved { result.approved = true }
-            // What the card does comes in either detail: Stop, and Open child task; what it reads, in full detail.
             var card = full == nil ? RemoteSubagent() : self.subagent(subagent)
             for route in subagent.routes {
                 switch route {
@@ -262,14 +231,11 @@ enum RemoteConversationProjection {
         case let .taskSuggestion(suggestion):
             activity(&result, "taskSuggestion", suggestion.title ?? firstLine(suggestion.prompt), item.phase)
             result.detail = RemoteText.short(suggestion.tldr, RemoteText.detailLimit)
-            // What became of it is the app's, set after projection (`AppModelRemoteBridge`).
             result.suggestionId = suggestion.id
         case let .scheduleCreated(creation):
-            // A tool line on the phone, which has no Scheduled tasks to open.
             activity(&result, "tool", L10n.format("Created scheduled task: %@", creation.name), item.phase)
             result.schedule = RemoteScheduleCreation(id: creation.scheduleID.uuidString, name: creation.name)
         case let .settingChanged(change):
-            // A tool line on the phone, which has no Settings to open.
             activity(&result, "tool", L10n.format("Changed setting: %@", change.title), item.phase)
             result.detail = RemoteText.short(L10n.format("%@ → %@", change.from, change.to), RemoteText.detailLimit)
         case let .notice(notice):
@@ -312,9 +278,6 @@ enum RemoteConversationProjection {
         if isStreaming { item.streaming = true }
     }
 
-    /// Who sent a message that is not the person's (§6.2), in either detail: another task, by its ID when it is another
-    /// Yardlet task and with the person's words it passed on, cut as the message's text is, or a background command's
-    /// notice.
     private static func sender(of item: ConversationItem, textLimit: Int) -> RemoteSender? {
         if let message = item.taskMessage {
             let relation = switch message.relation {
@@ -336,7 +299,6 @@ enum RemoteConversationProjection {
         return nil
     }
 
-    /// A subagent's card as the Mac draws it (§15.24): what it was asked and reported, and its model.
     private static func subagent(_ subagent: ConversationSubagent) -> RemoteSubagent {
         RemoteSubagent(
             kind: subagent.kind, detail: RemoteText.short(subagent.detail, RemoteText.requestDetailLimit),
@@ -345,7 +307,6 @@ enum RemoteConversationProjection {
             model: subagent.model, harnessLabel: subagent.harnessLabel, background: subagent.isBackground ? true : nil)
     }
 
-    /// A line's words as the Mac draws them (§6.4), each part capped as the title is.
     private static func words(_ lines: [ConversationLineWords]) -> [RemoteLineWords]? {
         let words = lines.prefix(8).map { line in
             RemoteLineWords(leading: RemoteText.short(oneLine(line.leading), RemoteText.titleLimit),
@@ -373,8 +334,6 @@ enum RemoteConversationProjection {
         if capped.truncated { item.truncated = true }
     }
 
-    // MARK: - Requests, plans, outcomes
-
     static func request(_ request: ConversationRequest, turnID: String, inWork: Bool, isFull: Bool = false) -> RemoteItem {
         var item = RemoteItem(id: "req:\(request.id)", turnId: turnID, kind: .approval)
         if inWork { item.inWork = true }
@@ -395,12 +354,9 @@ enum RemoteConversationProjection {
         }
         item.title = RemoteText.short(request.title, RemoteText.titleLimit)
         item.detail = RemoteText.short(request.detail, isFull ? RemoteText.fullTextLimit : RemoteText.requestDetailLimit)
-        // The sentences the card shows above its form or answers, such as the one an MCP form asks with (§6.5).
         item.message = RemoteText.short(request.codexContext?.messages.joined(separator: "\n\n"),
                                         isFull ? RemoteText.fullTextLimit : RemoteText.requestDetailLimit)
         if let command = RemoteText.short(request.command, .max) {
-            // A phone must not take a cut command for the whole one (§6). A pending one comes as whole as full detail
-            // sends it, since the person reads it to answer; an answered one is history and keeps the shorter cap.
             let whole = isFull || request.state == .pending
             let capped = RemoteText.capped(command, whole ? RemoteText.fullTextLimit : RemoteText.commandLimit)
             item.command = capped.text
@@ -429,7 +385,6 @@ enum RemoteConversationProjection {
             item.choices = RemoteApprovalPolicy.choices(for: request)
             if case let .mcpForm(form)? = request.form, item.choices != nil { item.formFields = form.fields.map(formField) }
             if formAnswers.contains(RemoteProtocol.answerSecretOption) {
-                // A phone that masks a secret answers it; one that does not reads it as the Mac's (§15.19).
                 item.questionSteps = request.form?.questionSteps.map(questionStep)
                 item.moreOnMac = true
                 item.macNote = RemoteText.short(L10n.string("This question takes a secret answer. Answer it on the Mac."),
@@ -458,7 +413,6 @@ enum RemoteConversationProjection {
             secret: step.isSecret ? true : nil)
     }
 
-    /// An MCP form field as the phone draws it (§15.19), with the limits the card checks.
     private static func formField(_ field: CodexMCPElicitationForm.Field) -> RemoteFormField {
         var result = RemoteFormField(id: field.id, label: RemoteText.capped(field.label, RemoteText.titleLimit).text, type: "text")
         result.description = RemoteText.short(field.description, RemoteText.questionLimit)
@@ -519,7 +473,6 @@ enum RemoteConversationProjection {
         case let .error(error):
             item.errorKind = "error"
             item.title = RemoteText.short(error.title, RemoteText.titleLimit)
-            // The card's details and copy keep the provider's whole text.
             item.message = isFull ? RemoteText.short(error.message, RemoteText.fullTextLimit)
                 : RemoteText.short(error.summary.isEmpty ? error.message : error.summary, RemoteText.errorLimit)
             item.recoverable = error.isRecoverable
@@ -533,7 +486,6 @@ enum RemoteConversationProjection {
         return item
     }
 
-    /// The limit as the provider reported it, which the card words in the reader's language (§15.24).
     private static func limit(_ limit: HarnessRateLimit) -> RemoteLimit {
         RemoteLimit(
             status: limit.status.rawValue, window: limit.window?.rawValue, model: limit.model, usedFraction: limit.usedFraction,
@@ -545,9 +497,6 @@ enum RemoteConversationProjection {
             message: RemoteText.short(limit.message, RemoteText.errorLimit))
     }
 
-    // MARK: - Text
-
-    /// The first line that is not empty, read no further: a command's whole script may follow it.
     private static func firstLine(_ text: String) -> String {
         text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? text
     }
@@ -556,8 +505,6 @@ enum RemoteConversationProjection {
         text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
-    /// Item IDs are unique across the conversation, as the phone's changes name items by ID. A repeat
-    /// (one provider ID drawn twice) gets a suffix by its order.
     private static func uniqued(_ turns: [RemoteTurn]) -> [RemoteTurn] {
         var seen: [String: Int] = [:]
         return turns.map { turn in
@@ -573,11 +520,6 @@ enum RemoteConversationProjection {
     }
 }
 
-/// The answers the phone may give a waiting request (§4.4 `answerApproval`, §15.13): "Allow once", the
-/// narrowest allow the Mac's card offers — the same one the Mac notification's "Allow once" gives
-/// (`NotificationApprovalProjection`) —, the card's allow for the rest of the session, and its plain
-/// deny. Questions, plan reviews and forms go their own ways (§15.2); answers that write a standing
-/// rule to a file or policy, and requests for more permissions, stay on the Mac.
 enum RemoteApprovalPolicy {
     static func answers(for request: ConversationRequest) -> [RemoteApprovalAnswer] {
         [allowOnce(request) == nil ? nil : RemoteApprovalAnswer.allowOnce,
@@ -593,10 +535,6 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// The card's allow that lasts for the rest of the task's session: Codex's "Allow for session" on
-    /// a command or file change, Claude Code's suggestion kept for the session (which may switch its
-    /// mode for the session too). Nil where the card has none, where its broader allow is kept in a
-    /// settings file or a policy, and for a mode switch or a Codex request for more permissions.
     static func allowForSession(_ request: ConversationRequest) -> ConversationRequestRoute? {
         guard request.state == .pending, request.form == nil else { return nil }
         let route: ConversationRequestRoute
@@ -617,13 +555,9 @@ enum RemoteApprovalPolicy {
         case .codexApproval:
             return nil
         }
-        // Only an answer the card itself offers.
         return request.responses.contains { $0.route == route } ? route : nil
     }
 
-    /// Every answer the Mac's card gives a request without a question or plan form (§15.19), in its order and
-    /// words, marking those that leave a rule beyond the task. Nil where the phone answers another way (questions
-    /// and plan reviews), for one Yardlet answers nothing for, and for an MCP form Yardlet cannot fill.
     static func choices(for request: ConversationRequest) -> [RemoteChoice]? {
         guard request.state == .pending, request.unanswerableReason == nil, !request.responses.isEmpty else { return nil }
         switch request.form {
@@ -642,9 +576,6 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// The answer approves later calls nobody has seen yet, beyond this task: a rule kept in a settings file or a
-    /// policy, a Codex exec or network policy amendment, an MCP tool allowed for good. A one-time answer, one for
-    /// the session, and a denial for this call only do not.
     static func leavesStandingRule(_ route: ConversationRequestRoute) -> Bool {
         switch route {
         case let .providerAction(action):
@@ -665,9 +596,6 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// The answer allows more than the one call it answers: for the rest of the session, or by a rule kept beyond the
-    /// task. A device chooses one only with its Terminal permission (§15.28); a one-time answer and a denial for this
-    /// call need none.
     static func allowsBeyondCall(_ route: ConversationRequestRoute) -> Bool {
         if leavesStandingRule(route) { return true }
         switch route {
@@ -689,15 +617,12 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// A provider action that names the session as its scope and no standing rule.
     private static func isSessionScoped(_ action: PermissionRequestAction) -> Bool {
         let token = [action.kind ?? "", action.id].joined(separator: " ").lowercased()
         return token.contains("session") && !token.contains("always") && !token.contains("policy")
             && !token.contains("forever")
     }
 
-    /// What only the Mac's card does, in one line (§15.13): the card's own reason when Yardlet answers
-    /// nothing for it, the form or secret answer the phone does not take, or the answers it does not give.
     static func macNote(_ request: ConversationRequest, phoneAnswers: [RemoteApprovalAnswer]) -> String? {
         if let reason = request.unanswerableReason { return reason }
         switch request.form {
@@ -744,8 +669,6 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// What a v2 phone may answer a form with (§15.2): a question form's answers, unless one is a
-    /// secret, and a plan review's two answers. MCP forms stay on the Mac.
     static func formAnswers(for request: ConversationRequest) -> [String] {
         guard request.state == .pending, request.unanswerableReason == nil else { return [] }
         let structured = request.responses.contains { $0.route == .structured }
@@ -753,7 +676,6 @@ enum RemoteApprovalPolicy {
         case .choices?, .freeText?:
             let steps = request.form?.questionSteps ?? []
             guard structured, !steps.isEmpty else { return [] }
-            // Only a phone that masks a secret answer is offered it (§15.19).
             return [steps.contains(where: \.isSecret) ? RemoteProtocol.answerSecretOption : RemoteProtocol.answerOption]
         case .planReview?:
             let approves = request.responses.contains { $0.route == .decision(.allow) }
@@ -763,7 +685,6 @@ enum RemoteApprovalPolicy {
         }
     }
 
-    /// The Mac's card offers more than the phone does.
     static func hasMoreOnMac(_ request: ConversationRequest, phoneAnswers: Int) -> Bool {
         guard request.state == .pending else { return false }
         return request.form != nil || request.unanswerableReason != nil || request.responses.count > phoneAnswers
@@ -771,7 +692,6 @@ enum RemoteApprovalPolicy {
 }
 
 extension RemoteLocalizedText {
-    /// Words the Mac made from its catalog, as a client reads them (§15.19).
     init(_ text: LocalizedText) {
         self.init(key: text.isVerbatim ? nil : text.key, text: text.isVerbatim ? text.key : nil,
                   args: text.args.isEmpty ? nil : text.args.map(RemoteLocalizedText.init))
@@ -779,7 +699,6 @@ extension RemoteLocalizedText {
 }
 
 extension LocalizedText {
-    /// Words another Mac sent with their key; nil when they carry neither a key nor words.
     init?(_ remote: RemoteLocalizedText) {
         if let key = remote.key {
             var args: [LocalizedText] = []

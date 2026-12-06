@@ -1,7 +1,5 @@
 import Foundation
 
-/// Claude owns the list and executes its tools. This is only a view of successful tool results,
-/// never a second task store or an optimistic application of a model's proposed tool input.
 struct ClaudeTaskListProjection: Sendable {
     private struct Item: Equatable, Sendable {
         let id: String

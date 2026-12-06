@@ -1,9 +1,5 @@
 import Foundation
 
-/// Reads the part of TOML a Codex app automation file uses (`automation.toml`): `key = value` lines
-/// with basic, literal and multi-line strings, integers, floats, booleans, arrays and inline tables,
-/// comments, and `[table]` headers (their keys come back as `table.key`). It only reads; it is not a
-/// general TOML library, and anything it does not understand ends the reading with an error.
 enum MinimalTOML {
     indirect enum Value: Equatable, Sendable {
         case string(String)
@@ -24,7 +20,6 @@ enum MinimalTOML {
         let offset: Int
     }
 
-    /// The document's keys, with a table's keys as `table.key`.
     static func parse(_ text: String) throws -> [String: Value] {
         var reader = Reader(Array(text.unicodeScalars))
         var result: [String: Value] = [:]
@@ -93,7 +88,6 @@ enum MinimalTOML {
             }
         }
 
-        /// Whitespace, newlines and comments inside an array.
         mutating func skipInsideArray() {
             while true {
                 skipSpaces()
@@ -256,13 +250,11 @@ enum MinimalTOML {
             while let scalar = peek {
                 if scalar == "\"", peek(1) == "\"", peek(2) == "\"" {
                     advance(3)
-                    // Up to two quotes may close the string's content.
                     while peek == "\"" { text.append("\""); advance() }
                     return text
                 }
                 advance()
                 if scalar == "\\" {
-                    // A backslash at a line's end trims the newline and the next line's indent.
                     if peek == "\n" || peek == "\r" || peek == " " || peek == "\t" {
                         while let next = peek, next == " " || next == "\t" || next == "\n" || next == "\r" { _ = next; advance() }
                     } else {

@@ -7,7 +7,6 @@ struct CodexReviewTargetSheet: View {
     @State private var usesBranch = false
     @State private var branches: [String] = []
     @State private var branch = ""
-    /// The two targets hold the keyboard: ↑ and ↓ choose one, Return starts the review.
     @FocusState private var isTargetsFocused: Bool
 
     var body: some View {

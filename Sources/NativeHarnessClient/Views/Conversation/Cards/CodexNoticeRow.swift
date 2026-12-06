@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A provider notice the App Server sent during the turn, as one quiet line.
 struct CodexNoticeRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let notice: CodexNoticeItem

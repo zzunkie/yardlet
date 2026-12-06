@@ -1,11 +1,5 @@
 import Foundation
 
-/// The simulator tools: an agent sees and drives the iOS simulators, Android emulators and Android devices its task
-/// attached, the devices the task's Simulator tabs show (docs/SIMULATOR.md, "Agent tools"). Every tool but
-/// `simulator_list` and `simulator_attach` acts on an attached device only, the one its `device` names or, without one,
-/// the task's only device or that of its Simulator tab used last, and none attaches one by itself: a device
-/// that is on may be one the person uses in Simulator.app or another task's QA device. Building, installing, launching
-/// and logs stay with the agent's own tools, which take the device's id these tools give.
 package enum SimulatorToolCatalog {
     package static let list = "simulator_list"
     package static let attach = "simulator_attach"
@@ -18,22 +12,14 @@ package enum SimulatorToolCatalog {
     package static let handoff = "simulator_handoff"
     package static let snapshot = "simulator_snapshot"
 
-    /// The longest a tap, a swipe or a press may last, in seconds.
     package static let longestDuration = 10.0
-    /// The most times one `simulator_press` presses.
     package static let mostPresses = 50
-    /// The most characters one `simulator_type` enters.
     package static let longestText = 1_000
-    /// A tap held longer than this is a long press.
     package static let longPress = 0.5
-    /// How long a swipe lasts when the call does not say.
     package static let defaultSwipeDuration = 0.3
-    /// How long `simulator_handoff` waits when the call does not say, in seconds, as `browser_handoff` does.
     package static let defaultHandoffWait = 600.0
 
-    /// The buttons `simulator_press` takes: iOS's and Android's (each platform takes its own).
     package static let buttons = ["home", "lock", "volume_up", "volume_down", "action", "back", "recents", "power"]
-    /// The keys `simulator_press` takes.
     package static let keys = ["return", "delete", "tab", "escape", "space", "up", "down", "left", "right", "select_all"]
 
     package static func definition(named name: String) -> AgentToolDefinition? {
@@ -68,14 +54,12 @@ package enum SimulatorToolCatalog {
 
     private static let coordinate = "in the last simulator_screenshot image, from its top-left"
 
-    /// The optional `device` of the tools that act on an attached device.
     private static let target: ToolJSON = .object([
         "type": .string("string"),
         "description": .string("Which attached device, by id or name; omit when the task has one, or for the one its "
             + "Simulator tab used last.")
     ])
 
-    /// A tool's properties with the optional `device`.
     private static func onDevice(_ properties: [String: ToolJSON]) -> [String: ToolJSON] {
         properties.merging(["device": target]) { own, _ in own }
     }

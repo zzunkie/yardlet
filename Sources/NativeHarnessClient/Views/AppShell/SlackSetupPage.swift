@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Connectors → Set up Slack: Slack's own MCP server, through a Slack app of the
-/// person's own that Yardlet's manifest creates (`SlackAppManifest`). One button opens Slack's
-/// create-from-manifest page filled in; the person picks a workspace and presses Create, pastes the
-/// client ID here (checked as it is typed), and signs in.
 struct SlackSetupPage: View {
     let center: ConnectorCenter
     @State private var clientID = ""
@@ -14,7 +10,6 @@ struct SlackSetupPage: View {
     @State private var error: String?
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
-    /// - Parameter clientID: the field starts with this (review renders).
     init(center: ConnectorCenter, clientID: String = "") {
         self.center = center
         _clientID = State(initialValue: clientID)
@@ -142,7 +137,6 @@ struct SlackSetupPage: View {
         .padding(.top, 2)
     }
 
-    /// A new client ID that checks out, or the one saved already.
     private var canSignIn: Bool {
         if !clientID.isEmpty { return idValidation.isValid && (clientSecret.isEmpty || secretValidation.isValid) }
         return slack?.usesRegisteredClient == true

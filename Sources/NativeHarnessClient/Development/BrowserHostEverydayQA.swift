@@ -2,13 +2,6 @@
 import AppKit
 import Foundation
 
-/// QA for the panel's everyday browsing against the real browser host and the real panel, run by
-/// `run-check.sh … --ui-fixture-browser-check-only=everyday` on the QA server's `/everyday` page: a link's address
-/// shows at the lower left while the pointer is over it; a Command-click and a middle click on it open the link in a tab
-/// behind; the page's menu says what it is on (the link, the image, the selection) without View Source; zooming shows
-/// in the address field and resets; a reload ignoring the cache loads the page again; Match Case finds fewer matches;
-/// and the panel's keys act from its address field. The page's menu is caught before the panel would show it, so no
-/// real menu opens. Checks land in `result.json`.
 @MainActor
 final class BrowserHostEverydayQA {
     private let output: URL
@@ -44,7 +37,6 @@ final class BrowserHostEverydayQA {
         await finish()
     }
 
-    /// The link's address shows while the pointer is over it, and goes when it leaves.
     private func hover(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         mouse(tab, .move, x: 50, y: 30)
         let shown = await waitUntil(.seconds(5)) { controller.statusText?.hasSuffix("/second?everyday") == true }
@@ -54,7 +46,6 @@ final class BrowserHostEverydayQA {
         check("hover: it goes when the pointer leaves the link", gone, controller.statusText ?? "none")
     }
 
-    /// A Command-click and a middle click open the link in a new tab behind; the page stays where it was.
     private func newTabClicks(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         for (name, button, modifiers) in [("Command-click", BrowserMouseButton.left, BrowserModifiers.command),
                                           ("middle click", .middle, [])] {
@@ -71,7 +62,6 @@ final class BrowserHostEverydayQA {
             added.forEach { client.closeTab($0) }
             _ = await waitUntil(.seconds(5)) { self.client.tabs(forSession: self.session).count == before.count }
         }
-        // A web page's link to a local file opens no tab, as Chromium keeps web pages from local files.
         let before = client.tabs(forSession: session).count
         mouse(tab, .down, x: 450, y: 30, button: .left, modifiers: .command)
         mouse(tab, .up, x: 450, y: 30, button: .left, modifiers: .command)
@@ -80,8 +70,6 @@ final class BrowserHostEverydayQA {
               "tabs \(client.tabs(forSession: session).map { $0.currentURL ?? "-" })")
     }
 
-    /// The page's menu on the link, on the image, on selected text and on the page; each is answered with nothing
-    /// chosen, as a menu the person closes is.
     private func contextMenus(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         let handler = tab.eventHandler
         var menu: BrowserContextMenu?
@@ -116,7 +104,6 @@ final class BrowserHostEverydayQA {
         }
         let onLink = await rightClick(50, 30)
         record["menu-link"] = .string(describe(onLink))
-        // The right click selects the link's word, as on the Mac it does: Copy and a search come too, as in Chrome.
         let pageCommands: Set<Int> = [100, 101, 102, 131, 132]
         check("menu on a link: Open Link in New Tab and Copy Link Address, no page navigation",
               onLink.map { Array(BrowserPageMenuAction.actions(for: $0, pageURL: tab.currentURL).prefix(2)) == [
@@ -149,7 +136,6 @@ final class BrowserHostEverydayQA {
                                          timeout: .seconds(5))
     }
 
-    /// Zooming in shows the zoom in the address field; resetting takes it away.
     private func zoom(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         tab.send(.zoom(tab: tab.id, action: .zoomIn))
         let zoomed = await waitUntil(.seconds(5)) { controller.zoomPercent == 110 }
@@ -159,8 +145,6 @@ final class BrowserHostEverydayQA {
         check("zoom: its button resets the page to 100%", reset, "\(controller.zoomPercent)%")
     }
 
-    /// The panel as drawn with the page zoomed, the find bar's Match Case on and a link's address at the lower left,
-    /// as `panel.png`, for the record.
     private func drawn(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         tab.send(.zoom(tab: tab.id, action: .zoomIn))
         controller.isFindVisible = true
@@ -185,7 +169,6 @@ final class BrowserHostEverydayQA {
         _ = await waitUntil(.seconds(5)) { controller.zoomPercent == 100 && controller.statusText == nil }
     }
 
-    /// Shift-Command-R loads the page again.
     private func hardReload(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         var loads = 0
         _ = tab.addEventObserver { if case .loading(_, true, _, _) = $0 { loads += 1 } }
@@ -194,7 +177,6 @@ final class BrowserHostEverydayQA {
         check("reload ignoring the cache loads the page again", reloaded, "loads \(loads)")
     }
 
-    /// Match Case keeps to the matches of the same case.
     private func matchCase(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         controller.isFindVisible = true
         controller.findText = "yardlet"
@@ -209,7 +191,6 @@ final class BrowserHostEverydayQA {
         controller.closeFind()
     }
 
-    /// From the address field, Command-T opens a tab in the panel instead of going on to the window's menu.
     private func panelKeys(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         guard let view = controller.view, let window = view.window else { return check("keys: the panel's window", false, "none") }
         controller.isEditingAddress = true
@@ -225,8 +206,6 @@ final class BrowserHostEverydayQA {
         check("keys: Command-T in the address field opens a tab in the panel", focused && handled && opened,
               "focused \(focused), handled \(handled), new tab \(opened)")
     }
-
-    // MARK: Support
 
     private func mouse(_ tab: BrowserTab, _ kind: BrowserMouseInput.Kind, x: Double, y: Double,
                        button: BrowserMouseButton? = nil, modifiers: BrowserModifiers = []) {

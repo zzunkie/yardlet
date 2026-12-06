@@ -4,17 +4,11 @@ import CoreImage.CIFilterBuiltins
 import Foundation
 import YardletAgentTools
 
-/// QA for the vault for agents against the real browser host (docs/BROWSER_VAULT_DESIGN.md): CDP's virtual
-/// authenticator in this CEF, the agent's fills and the refusals that keep values away from it, Yardlet's passkeys,
-/// and the person's side in the panel, run by `run-check.sh … --ui-fixture-browser-check-only=vault`. The vault is
-/// the app's own, in memory for this run (`MacVault`), and holds made-up test sign-ins for the QA server only.
-/// Every call goes through the Yardlet MCP broker, as a harness's would. Checks land in `result.json`.
 @MainActor
 final class BrowserHostVaultQA {
     private let output: URL
     private let base: String
     private let session = UUID()
-    /// The task the QA window shows, whose browser panel the person's side is checked in.
     private let panelSession: UUID
     private var record: [String: JSONValue] = [:]
     private var checks: [JSONValue] = []
@@ -22,17 +16,14 @@ final class BrowserHostVaultQA {
     private var broker: AgentToolBroker { MacAgentToolService.shared.broker }
     private var vault: VaultCenter { MacAgentToolService.shared.vault }
     private var token = ""
-    /// The last `serve`'s interception being turned off.
     private var servingStopped: Task<Void, Never>?
 
-    /// Made-up values for the QA server; nothing here signs in anywhere.
     private static let username = "ada@example.test"
     private static let password = "qa-vault-Passw0rd-not-real"
 
     init(output: URL, base: String, panelSession: UUID) {
         self.output = output
         self.panelSession = panelSession
-        // WebAuthn needs a domain for its relying party, so the vault pages load from localhost.
         self.base = base.replacingOccurrences(of: "127.0.0.1", with: "localhost")
     }
 
@@ -44,8 +35,6 @@ final class BrowserHostVaultQA {
             return await finish()
         }
         token = launch.environment[AgentToolEnvironment.token] ?? ""
-        // The tasks sign in with the vault throughout: each takes its profile of its own first, as its first fill would
-        // (docs/BROWSER_SESSION_ISOLATION.md 3), so every fill here goes in at once.
         for task in [session, panelSession] { _ = MacBrowserHost.shared.takeOwnProfile(for: task, site: "localhost", how: "vault QA") }
         let origin = VaultSite.origin(of: base) ?? base
         let item = VaultItem(name: "QA sign-in", sites: [origin], username: Self.username, policy: .always)
@@ -76,16 +65,11 @@ final class BrowserHostVaultQA {
         await finish()
     }
 
-    // MARK: Fills
-
     private func savedSecret(_ item: VaultItem?) async -> VaultSecret? {
         guard let item else { return nil }
         return await vault.secret(of: item.id)
     }
 
-    /// An agent's new password for a sign-up (design §15): Yardlet makes one within the field's passwordrules,
-    /// fills it and its confirmation, saves it as a new item with the form's username, and gives no value back;
-    /// a page script cannot read it, and a username already saved for the site is refused.
     private func exerciseNewPasswords() async {
         await navigate("vault/signup")
         let snapshot = await call(AgentToolCatalog.snapshot)
@@ -121,7 +105,6 @@ final class BrowserHostVaultQA {
             check("an agent gets no new password for an account already saved", refused.isError && untouched
                     && vault.items.filter { $0.username == "agent@example.test" }.count == 1, refused.text)
         }
-        // The site's items stay as the later stages expect them (a passkey goes into the site's only item).
         if let saved { try? await vault.delete(saved.id) }
     }
 
@@ -159,7 +142,6 @@ final class BrowserHostVaultQA {
         let reloaded = await call(AgentToolCatalog.evaluate, ["function": .string("() => document.title")])
         check("browser_evaluate stays refused once the filled fields are empty, and runs again after a reload",
               emptied.isError && !reloaded.isError, emptied.text + " / " + reloaded.text)
-        // The agent's own script ran on the page: an "always" item's fill asks the person first (the QA answers no).
         let again = await call(AgentToolCatalog.snapshot)
         let field = Self.ref(in: again.text, role: "textbox", name: "Password") ?? "@e1"
         let asked = await call(VaultToolCatalog.fillCredential, ["ref": .string(field)])
@@ -168,8 +150,6 @@ final class BrowserHostVaultQA {
               asked.isError && asked.text.contains("ran your own scripts") && left == .string(""), asked.text)
     }
 
-    /// A same-site window the filled page opens keeps `window.opener`, through which a script could read the filled
-    /// field: the agent's scripts do not run there either while the filled page is shown.
     private func exerciseLinkedPopup() async {
         guard let opener = client.tab(forSession: session) else { return check("linked popup: the task's tab", false, "no tab") }
         _ = try? await opener.devTools.send("Runtime.evaluate", [
@@ -194,19 +174,12 @@ final class BrowserHostVaultQA {
         _ = await call(AgentToolCatalog.tabSelect, ["tabId": .string(String(opener.id))])
     }
 
-    /// How many requests reached the QA server's landing page (`/vault/landed`) so far, as the server says over
-    /// loopback (`/qa/landed`): none may come from a refused sign-in. -1 when it does not answer.
     private func landedRequests() async -> Int {
         guard let url = URL(string: base + "qa/landed"),
               let (data, _) = try? await URLSession.shared.data(from: url) else { return -1 }
         return Int(String(decoding: data, as: UTF8.self)) ?? -1
     }
 
-    /// A filled password stays out of addresses and other sites (docs/BROWSER_VAULT_DESIGN.md, "Filled values and
-    /// addresses"), on the real host: a form sent by GET is filled but not submitted; its button, a script that builds
-    /// such an address and one that puts it inside another's query are each refused before the request leaves, so the
-    /// server never hears of them, and the next result says so; no result and nothing the tab remembers carries the
-    /// password. A form that posts to the other site is not filled. A navigation without the password still goes.
     private func exerciseAddresses() async {
         await navigate("vault/get")
         var texts: [String] = []
@@ -257,8 +230,6 @@ final class BrowserHostVaultQA {
         check("addresses: a navigation without the password still goes", arrived == 1, "landed \(arrived)")
     }
 
-    /// A sign-in's first step asks for the email alone: the username is no secret, so the agent's
-    /// scripts keep running on the page.
     private func exerciseUsernameStep() async {
         await navigate("vault/step")
         let snapshot = await call(AgentToolCatalog.snapshot)
@@ -279,7 +250,6 @@ final class BrowserHostVaultQA {
         guard let ref = Self.ref(in: snapshot.text, role: "textbox", name: nil) else {
             return check("the controlled page's snapshot has a field", false, snapshot.text)
         }
-        // Its form has no method: the fill leaves it unsent and the agent clicks the page's button, as the result says.
         let filled = await call(VaultToolCatalog.fillCredential, ["ref": .string(ref), "submit": .bool(true)])
         if let button = Self.ref(in: (await call(AgentToolCatalog.snapshot)).text, role: "button", name: "Sign in") {
             _ = await call(AgentToolCatalog.click, ["ref": .string(button)])
@@ -312,7 +282,6 @@ final class BrowserHostVaultQA {
               !read.isError && shown.isEmpty && read.text.components(separatedBy: "\"<redacted>\"").count - 1 >= 7,
               shown.joined(separator: " | ") + " / " + String(read.text.prefix(600)))
 
-        // A code field that says only "code" in a label after it, in a dialog that asks for a two-step code (design §14.3).
         await navigate("vault/otp/dialog")
         let dialog = await call(AgentToolCatalog.snapshot)
         guard let field = Self.ref(in: dialog.text, role: "textbox", name: "코드") else {
@@ -338,7 +307,6 @@ final class BrowserHostVaultQA {
               decoys.count == 9 && taken.isEmpty && untouched == .bool(true),
               "\(decoys.count) fields, filled \(taken), untouched \(untouched == .bool(true))")
 
-        // The rule itself, on fields of other sites and languages, each alone on the page.
         await navigate("vault/otp/cases")
         let cases = await pageValue("(() => { \(VaultPageScripts.codeFieldTests) "
             + "return window.qa.read(isCodeField, looksLikeCodeField); })()")
@@ -370,7 +338,6 @@ final class BrowserHostVaultQA {
             _ = await call(VaultToolCatalog.fillCredential, ["ref": .string(again)])
             _ = await pageValue("(() => { document.getElementById('show').click(); return true })()")
         }
-        // The person's own capture of the panel for comparison: the page shows the password in the panel.
         let plain = try? await client.tab(forSession: session)?.devTools.send("Page.captureScreenshot",
                                                                                ["format": .string("png")], timeout: .seconds(10))
         if let data = plain?["data"]?.stringValue, let png = Data(base64Encoded: data) {
@@ -379,7 +346,6 @@ final class BrowserHostVaultQA {
     }
 
     private func exerciseRefusals(strict: VaultItem) async {
-        // Another host serving the same page: not a site the item is for.
         await navigate("vault/login", host: "127.0.0.1")
         let snapshot = await call(AgentToolCatalog.snapshot)
         let ref = Self.ref(in: snapshot.text, role: "textbox", name: "Password") ?? "@e1"
@@ -395,8 +361,6 @@ final class BrowserHostVaultQA {
         let unconfirmed = await call(VaultToolCatalog.fillCredential, ["ref": .string(strictRef), "item": .string("QA strict")])
         check("an every-time item that the person does not confirm is not filled",
               unconfirmed.isError && unconfirmed.text.contains("did not confirm"), unconfirmed.text)
-        // Two items for the site and none named: the account the page's username field holds, else the item this task
-        // filled on this host last, and the result says which.
         _ = await pageValue("document.getElementById('user').value = 'strict@example.test'")
         let byField = await call(VaultToolCatalog.fillCredential, ["ref": .string(strictRef)])
         check("of two items for a site, a fill that names none takes the account in the page's username field",
@@ -416,23 +380,14 @@ final class BrowserHostVaultQA {
         try? await vault.delete(strict.id)
     }
 
-    // MARK: Frames
-
-    /// The same-site QA sign-in: a page and its sign-in frame on two hosts of one registrable domain, served at https
-    /// addresses under the reserved `.test` name (`serve`), and an item for that site.
     private static let framesTop = "https://account.qa-frames.test/"
     private static let framesSignIn = "https://idmsa.qa-frames.test/"
     private static let framesPassword = "qa-frames-not-real"
 
-    /// `top`'s page holding the frame at `frame` (`/vault/frame`).
     private static func framePage(_ top: String, _ frame: String) -> String {
         top + "vault/frame?src=" + (frame.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? frame)
     }
 
-    /// An agent's fill into a sign-in inside a frame (docs/BROWSER_VAULT_DESIGN.md, "Binding to sites"): a frame of the
-    /// item's site in a page of that site fills, and its password stays out of snapshots and the page's scripts. A
-    /// frame of the item's origin inside another site's page does not, nor does a chain with another site's frame in it
-    /// (localhost and 127.0.0.1 are two sites, so those frames render in processes of their own).
     private func exerciseFrames() async {
         guard let agentTab = client.tab(forSession: session) else { return check("frames: an agent's tab", false, "no tab") }
         let item = VaultItem(name: "QA Frames", sites: ["qa-frames.test"], username: "frames@example.test", policy: .always)
@@ -466,7 +421,6 @@ final class BrowserHostVaultQA {
         check("frames: the filled frame's password stays out of snapshots and the page is closed to the agent's scripts",
               after.text.contains("<redacted>") && !after.text.contains(Self.framesPassword) && script.isError, script.text)
 
-        // localhost's page holding a sign-in from 127.0.0.1, with an item for 127.0.0.1's origin named.
         let loopback = base.replacingOccurrences(of: "localhost", with: "127.0.0.1")
         let foreignItem = VaultItem(name: "QA Loopback", sites: [VaultSite.origin(of: loopback) ?? loopback],
                                     username: "loopback@example.test", policy: .always)
@@ -481,7 +435,6 @@ final class BrowserHostVaultQA {
             check("frames: the snapshot reaches the field of a frame from another site", false, "no field")
         }
 
-        // localhost → 127.0.0.1 → localhost: the item's origin at both ends, another site between them.
         if let nested = await open(Self.framePage(base, Self.framePage(loopback, base + "vault/frame-signin"))) {
             let refused = await call(VaultToolCatalog.fillCredential, ["ref": .string(nested), "item": .string("QA sign-in")])
             try? await Task.sleep(for: .milliseconds(500))
@@ -496,10 +449,6 @@ final class BrowserHostVaultQA {
         await navigate("vault/login")
     }
 
-    /// The person's key button on a page whose sign-in is in a frame of its own site (Apple's `account.apple.com`
-    /// showing `idmsa.apple.com` on its own target): the fill reaches the trusted same-site subframe without a click
-    /// into it, its list reads the frame's field, and its fill goes into the frame. A frame from another site in the
-    /// item's page takes nothing, the same as before.
     private func exercisePanelFrames(_ controller: BrowserHostPaneController) async {
         guard let tab = controller.tab else { return check("panel frames: a tab", false, "no tab") }
         let item = VaultItem(name: "QA Frames", sites: ["qa-frames.test"], username: "frames@example.test")
@@ -522,8 +471,6 @@ final class BrowserHostVaultQA {
         }
 
         let loaded = await open(Self.framePage(Self.framesTop, Self.framesSignIn + "vault/frame-signin"))
-        // The frame is same-site to the item but a different origin from the page: the fill reaches it without a click
-        // into the iframe first, since the person already picked the item from the key button.
         let kind = await VaultPageScripts.personFieldKind(tab.devTools, sites: item.sites, timeout: .seconds(5))
         controller.fillForPerson(item)
         let filled = await waitUntilAsync(.seconds(5)) {
@@ -545,8 +492,6 @@ final class BrowserHostVaultQA {
               foreign && left == .null, "loaded \(foreign), \(String(describing: left))")
         try? await vault.delete(item.id)
     }
-
-    // MARK: CDP's virtual authenticator in this CEF
 
     private func exerciseVirtualAuthenticator() async {
         await navigate("vault/webauthn")
@@ -618,10 +563,6 @@ final class BrowserHostVaultQA {
               signedIn?["ok"]?.boolValue == true && asserted, "get \(String(describing: signedIn)), event \(asserted)")
     }
 
-    // MARK: Yardlet's passkeys
-
-    /// The person makes a Yardlet passkey on the page (the right-click item's work), then the agent signs
-    /// in with it without a dialog; the authenticator answers once and goes, and another site gets nothing.
     private func exercisePasskeys() async {
         await navigate("vault/webauthn")
         guard let tab = client.tab(forSession: session) else { return check("passkeys: the task's tab", false, "no tab") }
@@ -671,11 +612,6 @@ final class BrowserHostVaultQA {
         """
     }
 
-    // MARK: The person's side in the panel
-
-    /// In the task's panel: the person signs in (typed, trusted input) and the save bar offers the password;
-    /// saving makes an item; the key button's fill puts it back; the page's menu has the vault's two items;
-    /// an agent's fill shows "Passwords" in the header. Each state is drawn to a PNG.
     private func exercisePanel() async {
         let previous = BrowserHostPaneController.current
         NotificationCenter.default.post(name: BrowserHostQAFixture.openBrowserPanel, object: nil)
@@ -695,7 +631,6 @@ final class BrowserHostVaultQA {
                                                       timeout: .seconds(10))
             return result?["result"]?["value"]
         }
-        // The person types: trusted text input, as the panel's keyboard gives the page.
         for (field, text) in [("user", "person@example.test"), ("pass", "person-typed-not-real")] {
             _ = await page("document.getElementById('\(field)').focus()")
             _ = try? await tab.devTools.send("Input.insertText", ["text": .string(text)], timeout: .seconds(10))
@@ -720,7 +655,6 @@ final class BrowserHostVaultQA {
         }
         check("panel: the key button's fill puts the saved sign-in into the form", refilled,
               "\(String(describing: await page("document.getElementById('user').value")))")
-        // The person's fill closes the page to the agent's scripts, as an agent's fill does.
         if let launch = broker.agentToolServer(for: panelSession, workspaceRoots: []),
            let panelToken = launch.environment[AgentToolEnvironment.token] {
             let evaluated = await broker.handle(AgentToolCall(
@@ -730,9 +664,7 @@ final class BrowserHostVaultQA {
                   evaluated.isError && evaluated.text.contains("password or code"), evaluated.text)
         }
 
-        // The strong password item shows only while a password field has the focus.
         let menuItems = controller.pageMenuItemsForQA.filter { $0.title != L10n.string("Use Strong Password") && $0.title != L10n.string("Fill Saved Sign-In") }
-        // The vault's three, then the browser's own import of another browser's sign-ins.
         check("panel: the page's menu has the vault's three items", menuItems.count == 4
                 && menuItems[2].title == L10n.string("Add Two-Factor Code from QR Code")
                 && menuItems[3].title == L10n.string("Import from Another Browser…"),
@@ -769,8 +701,6 @@ final class BrowserHostVaultQA {
         await exercisePanelFrames(controller)
     }
 
-    /// The person's key-button fill holds the page's addresses too: a GET form's submission is refused before it is
-    /// sent, the panel says so over the page, and the tab remembers the page before it.
     private func exercisePanelAddress(_ controller: BrowserHostPaneController, item: VaultItem?) async {
         guard let item else { return check("panel: an item to fill the GET sign-in with", false, "none") }
         controller.addressInput = base + "vault/get"
@@ -798,13 +728,6 @@ final class BrowserHostVaultQA {
               "notice \(controller.notice ?? "none"); landed \(landed - before); at \(tab.lastPageURL ?? "nil")")
     }
 
-    /// The person's two-factor codes in the panel (design §14): a code field on a site whose item has a
-    /// code offers the code bar, whose fill (and the key button's, into one-digit boxes) passes the page's
-    /// check, as does a two-step dialog's field that only a label names, while fields that only look like
-    /// one offer nothing until a code field joins them; a site's setup QR code offers its code for the site's
-    /// item of that account, and saving it fills the first code the page asks for; an authenticator app's
-    /// export QR code offers its accounts,
-    /// again from the page's menu, and imports each as an item of its own. Values are the QA server's.
     private func exercisePanelCodes(_ controller: BrowserHostPaneController) async {
         func open(_ path: String) async -> BrowserTab? {
             controller.addressInput = base + path
@@ -859,8 +782,6 @@ final class BrowserHostVaultQA {
               "offered \(dialogOffered), filled \(dialogFilled), checked \(dialogTaken)")
 
         guard let decoys = await open("vault/otp/decoys") else { return }
-        // Longer than the watch takes to look at the page and say what it saw; then a code field joins the page, which
-        // shows the watch was looking.
         try? await Task.sleep(for: .seconds(3))
         let quiet = controller.vaultCodeOffer == nil
         _ = await page(decoys, "document.body.insertAdjacentHTML('beforeend', "
@@ -917,9 +838,6 @@ final class BrowserHostVaultQA {
         await exerciseUnlinkedCode(controller, page: page)
     }
 
-    /// A setup the agent's code fill finds (design §20): the panel's setup bar asks the person, saying the agent set it
-    /// up; Save keeps the code for the site and the agent's fill puts in its first code, which the page takes; Not Now
-    /// keeps nothing, and the agent hears that the person did not save it.
     private func exerciseAgentSetup(_ controller: BrowserHostPaneController, open: @escaping (String) async -> BrowserTab?,
                                     page: @escaping (BrowserTab, String) async -> JSONValue?) async {
         func agent(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult? {
@@ -931,7 +849,6 @@ final class BrowserHostVaultQA {
         let first = Data("QA agent key 1".utf8)
         for (path, key, saves) in [("vault/otp/agent-setup", first, true), ("vault/otp/agent-setup?second", Data("QA agent key 2".utf8), false)] {
             guard let tab = await open(path) else { return }
-            // The QR code of the page's test key, drawn in as a site's setup page shows one.
             let address = "otpauth://totp/QA%20Agent:agent@example.test?secret=\(Base32.encode(key))&issuer=QA%20Agent"
             guard let png = Self.qrCode(address) else { return check("agent setup: a QR code is drawn", false, "no image") }
             _ = await page(tab, "document.getElementById('qr').innerHTML = '<img alt=\"QR code\" style=\"width:215px;height:215px;"
@@ -942,14 +859,11 @@ final class BrowserHostVaultQA {
                 return check("agent setup: the setup page's snapshot names its code field", false, snapshot?.text ?? "")
             }
             let fill = Task { await agent(VaultToolCatalog.fillCredential, ["ref": .string(ref), "kind": .string("one_time_code")]) }
-            // The panel's task asks the person, so Yardlet's card asks about the fill before it runs
-            // (`AgentToolBroker+Approvals`); the QA allows it as the person would, and answers no other card.
             let card = { BrowserHostQAFixture.model?.sessionTools.approvals(for: self.panelSession)
                 .first { $0.request.title == L10n.string("Allow this task to fill a saved sign-in?") } }
             _ = await waitUntilAsync(.seconds(20)) { card() != nil || controller.vaultSetupOffer?.ask != nil }
             let allowed = card().map { BrowserHostQAFixture.model?.sessionTools.answer($0.id, allow: true) == true } ?? false
             let asked = await waitUntilAsync(.seconds(20)) { controller.vaultSetupOffer?.ask != nil }
-            // A fill still waiting on a card would wait out the task's wait for the person; cancelled, it takes the card away.
             if !asked { fill.cancel() }
             let offer = controller.vaultSetupOffer
             capture(controller, named: saves ? "vault-panel-agent-setup-bar.png" : "vault-panel-agent-setup-replace.png")
@@ -978,7 +892,6 @@ final class BrowserHostVaultQA {
         }
     }
 
-    /// A QR code of `text`, as a page draws a setup's.
     private static func qrCode(_ text: String) -> Data? {
         let generator = CIFilter.qrCodeGenerator()
         generator.message = Data(text.utf8)
@@ -986,12 +899,6 @@ final class BrowserHostVaultQA {
         return NSBitmapImageRep(ciImage: image).representation(using: .png, properties: [:])
     }
 
-    /// A code brought over with no site (design §14.3): an agent's fill of it is refused with a failure that names it
-    /// and points to the settings list; on a page of the site its name names, the code bar offers it with the site it
-    /// will keep, and filling it saves that site. A code imported for an account whose sign-in is saved takes that
-    /// sign-in's site at once: the code bar offers it there as the site's own, and an agent fills it there. The QA
-    /// server's code page is served at https addresses under the reserved `.test` name (`serve`), so the page has a
-    /// registrable domain and nothing leaves the Mac.
     private func exerciseUnlinkedCode(_ controller: BrowserHostPaneController,
                                       page: @escaping (BrowserTab, String) async -> JSONValue?) async {
         guard let tab = controller.tab else { return check("panel: a tab for the code with no site", false, "no tab") }
@@ -1070,9 +977,6 @@ final class BrowserHostVaultQA {
               agentFill.text + " (\(value.count) digits, \(current.contains(value) ? "current" : "not current"))")
     }
 
-    /// Serves the QA server's pages at the given https addresses in one tab through CDP request interception
-    /// (`Fetch.fulfillRequest`), so a page has a registrable domain and nothing leaves the Mac. Returns how to stop;
-    /// the next stage's serving waits for the stop, so that it does not turn off the interception that one turns on.
     private func serve(_ hosts: [String], on tab: BrowserTab) async -> () -> Void {
         await servingStopped?.value
         let base = base
@@ -1098,11 +1002,6 @@ final class BrowserHostVaultQA {
         }
     }
 
-    /// The person's strong passwords in the panel (design §15): an empty new-password field offers one; taking
-    /// it fills the field and its confirmation within the site's passwordrules and saves an item at once, which
-    /// submitting completes with the form's username. On a change form the made password is kept beside the
-    /// saved item, which updating after the change replaces while keeping its old password; and the page's
-    /// menu offers one while a password field has the focus.
     private func exercisePanelPasswords(_ controller: BrowserHostPaneController) async {
         func open(_ path: String) async -> BrowserTab? {
             controller.addressInput = base + path
@@ -1188,13 +1087,6 @@ final class BrowserHostVaultQA {
               focused && menu.first?.title == L10n.string("Use Strong Password"), menu.map(\.title).joined(separator: ", "))
     }
 
-    /// What keeps a made password in the vault (design §15): a fill the page does not answer in time keeps its item, and
-    /// so does emptying the fields that hold it;
-    /// a dialog that changes the password from a [role=button] with the page's own request counts as sent once its
-    /// fields go, and not on an error, its close button or Cancel, for a made password and a typed one alike; there and
-    /// on a recovery's form with no username the bar asks to update the site's one sign-in; and each step is in the
-    /// usage log without the value. Clicks and keys are trusted input, as the panel gives the page. Pages of other
-    /// sites are the QA server's, served at https `.test` addresses (`serve`).
     private func exercisePanelMadePasswordsKept(_ controller: BrowserHostPaneController) async {
         guard let first = controller.tab else { return check("panel: a tab for the made password checks", false, "no tab") }
         let dialogSite = "https://www.qa-change.test/"
@@ -1228,7 +1120,6 @@ final class BrowserHostVaultQA {
             _ = try? await tab.devTools.send("Input.insertText", ["text": .string(text)], timeout: .seconds(10))
         }
         func press(_ tab: BrowserTab, _ id: String) async {
-            // In view first, as a person's click and the agent's are: a bar takes its room from the page.
             let point = await page(tab, "(() => { const e = document.getElementById('\(id)'); e.scrollIntoView({block: 'nearest'}); "
                 + "const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")?.arrayValue
             guard let x = point?.first?.doubleValue, let y = point?.last?.doubleValue else {
@@ -1240,7 +1131,6 @@ final class BrowserHostVaultQA {
                 _ = try? await tab.devTools.send("Input.dispatchMouseEvent", event, timeout: .seconds(10))
             }
         }
-        // The person empties a field: its text selected, then Backspace.
         func empty(_ tab: BrowserTab, _ id: String) async {
             _ = await page(tab, "(() => { const f = document.getElementById('\(id)'); f.focus(); f.select(); return true })()")
             for kind in ["rawKeyDown", "keyUp"] {
@@ -1256,7 +1146,6 @@ final class BrowserHostVaultQA {
         }
         func logged(_ id: UUID?) -> [VaultUse] { vault.allUses().filter { $0.itemID == id && $0.kinds == ["new_password"] } }
 
-        // A fill the page does not answer within the fill's 10 seconds keeps its item.
         guard let slow = await open(base + "vault/signup?slow") else { return }
         await type(slow, "user", "slow@example.test")
         _ = await page(slow, "document.getElementById('pass').focus()")
@@ -1272,7 +1161,6 @@ final class BrowserHostVaultQA {
                 && logged(slowItem?.id).contains { $0.reason?.contains("no answer") == true },
               "tied \(tied), item \(slowItem?.name ?? "none"), log \(logged(slowItem?.id).compactMap(\.reason))")
 
-        // A change dialog: an error that keeps its fields, and its close button, are no submission.
         guard let failing = await open(dialogSite + "vault/change-dialog?fail") else { return }
         await type(failing, "current", memberOld)
         _ = await page(failing, "document.getElementById('fresh').focus()")
@@ -1301,8 +1189,6 @@ final class BrowserHostVaultQA {
                 && passwordAfterClose == firstValue,
               "error \(refused), kept \(afterError), closed \(closed), offer \(controller.vaultOffer != nil)")
 
-        // Emptying the fields that hold the made password leaves its item as it is: the log says so once both are empty,
-        // not after the confirmation alone.
         guard let dialog = await open(dialogSite + "vault/change-dialog") else { return }
         await type(dialog, "current", memberOld)
         _ = await page(dialog, "document.getElementById('fresh').focus()")
@@ -1322,8 +1208,6 @@ final class BrowserHostVaultQA {
               keptAfterConfirmation && emptied && passwordAfterClearing == secondValue && previous.first == firstValue,
               "kept after the confirmation \(keptAfterConfirmation), logged \(emptied), previous \(previous.count)")
 
-        // Sending the dialog from its [role=button] counts once its fields go, and the bar asks to update the site's
-        // one sign-in, as the form has no username.
         controller.useStrongPassword()
         _ = await waitUntilAsync(.seconds(5)) { await page(dialog, "fresh.value !== '' && fresh.value === again.value") == .bool(true) }
         let thirdValue = await page(dialog, "fresh.value")?.stringValue ?? ""
@@ -1350,7 +1234,6 @@ final class BrowserHostVaultQA {
                 && !vault.allUses().contains { use in values.contains { !$0.isEmpty && (use.reason ?? "").contains($0) } },
               madeLog.map { "\($0.outcome.rawValue): \($0.reason ?? "")" }.joined(separator: " | "))
 
-        // A typed new password in the same dialog: Cancel sends nothing, Change password offers it.
         let typedPassword = "qa-typed-new-not-real"
         guard let cancelled = await open(dialogSite + "vault/change-dialog?typed") else { return }
         for (field, text) in [("current", thirdValue), ("fresh", typedPassword), ("again", typedPassword)] {
@@ -1373,7 +1256,6 @@ final class BrowserHostVaultQA {
               "cancelled \(cancelledClosed), no offer then \(noOffer), offered \(typedOffered)")
         controller.vaultOffer = nil
 
-        // A recovery's new password form with no username: the bar asks to update the site's one sign-in.
         guard let recover = await open(recoverSite + "vault/recover") else { return }
         _ = await page(recover, "document.getElementById('pass').focus()")
         let recoverOffered = await waitUntilAsync(.seconds(5)) { controller.vaultPasswordOffer != nil }
@@ -1392,13 +1274,6 @@ final class BrowserHostVaultQA {
               "offered \(recoverOffered), presaved \(presaved != nil), sent \(recoverSent), asked \(recoverAsked)")
     }
 
-    /// A password reset dialog with no form and no username, shaped like a cloud console's (the QA server's
-    /// `/vault/reset-dialog`, served at an https `.test` address): the person types a new password and sends it with a
-    /// formless `<button type=submit>`, the page's script sends it and removes the dialog. The site holds sign-ins with
-    /// and without a username. Cancel and Close modal send nothing; Reset password asks, as Chrome does, to update the
-    /// site's sign-in with no username (the one used last of two), and its menu offers all three; the one the person
-    /// picks takes the password and keeps its old one, and the others stay as they were. A password typed while the page
-    /// shows it ("Show password" makes its field a text field) is offered the same way, and never as another field.
     private func exercisePanelFormlessReset(_ controller: BrowserHostPaneController) async {
         guard let first = controller.tab else { return check("panel: a tab for the reset dialog checks", false, "no tab") }
         let console = "https://us-east-1.console.qa-reset.test/"
@@ -1420,7 +1295,6 @@ final class BrowserHostVaultQA {
             return result?["result"]?["value"]
         }
         func press(_ tab: BrowserTab, _ id: String) async {
-            // In view first, as a person's click and the agent's are: a bar takes its room from the page.
             let point = await page(tab, "(() => { const e = document.getElementById('\(id)'); e.scrollIntoView({block: 'nearest'}); "
                 + "const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")?.arrayValue
             guard let x = point?.first?.doubleValue, let y = point?.last?.doubleValue else {
@@ -1432,7 +1306,6 @@ final class BrowserHostVaultQA {
                 _ = try? await tab.devTools.send("Input.dispatchMouseEvent", event, timeout: .seconds(10))
             }
         }
-        /// The dialog opened and the person's new password typed into its field, shown as text first with `showing`.
         func openDialog(_ tab: BrowserTab, typing text: String, showing: Bool = false) async -> Bool {
             await press(tab, "manage")
             guard await waitUntilAsync(.seconds(5), { await page(tab, "!!document.getElementById('dialog')") == .bool(true) }) else {
@@ -1507,18 +1380,11 @@ final class BrowserHostVaultQA {
         controller.vaultOffer = nil
     }
 
-    /// Sign-ins in steps and with an account beside the username (design §17): the username typed on a step that asks
-    /// for it alone goes with the password the next step takes, a hidden field marked as the username first; an item
-    /// saved without a username is offered it, and takes it only when the person saves; the item filled on the first
-    /// step comes first in the key button's list on the next, in that tab and site only, and fills the password there;
-    /// an account field beside the username is kept with the item, tells two accounts of one username apart in the list
-    /// and the bar, and fills back. Pages are the QA server's, served at https `.test` addresses (`serve`).
     private func exercisePanelSignInSteps(_ controller: BrowserHostPaneController) async {
         guard let first = controller.tab else { return check("panel: a tab for the sign-in step checks", false, "no tab") }
         let steps = "https://signin.qa-steps.test/"
         let blankSite = "https://signin.qa-blank.test/"
         let iam = "https://signin.qa-iam.test/"
-        // Saved first, so that only the earlier step puts the person's item before it.
         let decoy = VaultItem(name: "QA steps decoy", sites: ["qa-steps.test"], username: "decoy@example.test")
         let blank = VaultItem(name: "QA blank", sites: ["qa-blank.test"], username: "")
         try? await vault.save(decoy, secret: VaultSecret(password: "qa-decoy-not-real"))
@@ -1549,7 +1415,6 @@ final class BrowserHostVaultQA {
             _ = try? await tab.devTools.send("Input.insertText", ["text": .string(text)], timeout: .seconds(10))
         }
         func press(_ tab: BrowserTab, _ id: String) async {
-            // In view first, as a person's click and the agent's are: a bar takes its room from the page.
             let point = await page(tab, "(() => { const e = document.getElementById('\(id)'); e.scrollIntoView({block: 'nearest'}); "
                 + "const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")?.arrayValue
             guard let x = point?.first?.doubleValue, let y = point?.last?.doubleValue else { return }
@@ -1559,7 +1424,6 @@ final class BrowserHostVaultQA {
                 _ = try? await tab.devTools.send("Input.dispatchMouseEvent", event, timeout: .seconds(10))
             }
         }
-        /// The first step typed and sent, then the password typed and sent on the second.
         func signInInSteps(_ site: String, email: String, password: String, second: String = "vault/second") async -> Bool {
             guard let firstStep = await open(site + "vault/first") else { return false }
             await type(firstStep, "user", email)
@@ -1576,7 +1440,6 @@ final class BrowserHostVaultQA {
             return await waitUntilAsync(.seconds(5)) { controller.vaultOffer != nil }
         }
 
-        // The username typed on the first step goes with the password the second takes.
         controller.vaultOffer = nil
         let offered = await signInInSteps(steps, email: "steps@example.test", password: "qa-steps-not-real")
         let offer = controller.vaultOffer
@@ -1586,7 +1449,6 @@ final class BrowserHostVaultQA {
         await controller.acceptVaultOffer()
         let saved = vault.items.first { $0.username == "steps@example.test" }
 
-        // A hidden field marked as the username on the password step comes first.
         controller.vaultOffer = nil
         let hiddenOffered = await signInInSteps(steps, email: "steps@example.test", password: "qa-hidden-not-real",
                                                 second: "vault/second?hidden")
@@ -1595,7 +1457,6 @@ final class BrowserHostVaultQA {
               "offer \(controller.vaultOffer?.username ?? "none")")
         controller.vaultOffer = nil
 
-        // The item filled on the first step comes first in the key button's list on the second, and fills its password.
         guard let saved, let firstStep = await open(steps + "vault/first") else {
             return check("panel: the two-step sign-in was saved", false, "none")
         }
@@ -1619,9 +1480,6 @@ final class BrowserHostVaultQA {
               emailFilled && listed.first == saved.id && listed.contains(decoy.id) && elsewhere == nil && passwordFilled,
               "email \(emailFilled), first \(listed.first == saved.id), elsewhere \(String(describing: elsewhere)), password \(passwordFilled)")
 
-        // A password step offers the account its page names, without case, over the earlier step's: a hidden email
-        // field, or an account chip as after an account chooser (never the hidden password field beside it). An
-        // account no item holds leaves the earlier step's.
         func signInOffer(_ query: String) async -> (items: [UUID], first: UUID?)? {
             controller.vaultSignInOffer = nil
             guard let tab = await open(steps + "vault/second?" + query) else { return nil }
@@ -1637,7 +1495,6 @@ final class BrowserHostVaultQA {
                 && identifier?.first == saved.id && unknown?.items == [saved.id] && unknown?.first == saved.id,
               "chip \(String(describing: chip)), identifier \(String(describing: identifier)), unknown \(String(describing: unknown))")
 
-        // A username typed on the first step, with other case, is the account its password step offers.
         if let typedStep = await open(steps + "vault/first") {
             await type(typedStep, "user", "STEPS@example.test")
             await press(typedStep, "next")
@@ -1653,7 +1510,6 @@ final class BrowserHostVaultQA {
               typedOffered && typedItems == [saved.id] && typedFirst == saved.id,
               "offered \(typedOffered), items \(String(describing: typedItems)), first \(String(describing: typedFirst))")
 
-        // An item saved without a username is offered the username, and keeps none until the person saves it.
         controller.vaultOffer = nil
         let blankOffered = await signInInSteps(blankSite, email: "blank@example.test", password: "qa-blank-not-real")
         let untouched = vault.items.first { $0.id == blank.id }?.username == ""
@@ -1668,7 +1524,6 @@ final class BrowserHostVaultQA {
                 && blankPassword == "qa-blank-not-real",
               "offer \(addOffer.map { "\($0.account) adds \($0.addsAccount)" } ?? "none")")
 
-        // An account beside the username: two accounts of one username are two items, told apart and filled back.
         let accounts = [("111122223333", "qa-iam-one-not-real"), ("444455556666", "qa-iam-two-not-real")]
         var offers: [BrowserVaultSaveOffer] = []
         for (account, password) in accounts {
@@ -1703,7 +1558,6 @@ final class BrowserHostVaultQA {
         let passwordBack = await page(form, "password.value") == .string("qa-iam-two-not-real")
         check("panel: the key button's fill puts the item's account back beside the username and password",
               filled && passwordBack, "\(String(describing: await page(form, "window.qa.values().join(' ')")))")
-        // The same account signs in with a new password: the bar names the account it updates.
         controller.vaultOffer = nil
         _ = await page(form, "password.value = ''")
         await type(form, "password", "qa-iam-two-changed-not-real")
@@ -1716,12 +1570,6 @@ final class BrowserHostVaultQA {
         controller.vaultOffer = nil
     }
 
-    /// A sign-in that asks for an organization's ID in a masked field and its password before the person's own ID and
-    /// password (design §17): its password fields get no strong password bar; sending it offers the person's ID and
-    /// password with the organization's two beside them as secrets, which the keychain secret keeps and the item's file
-    /// does not; the key button's fill from the organization's field puts all four back, and so does an agent's, whose
-    /// result names no value. A change form is still a change, labelled or not. Values are made up and never written to
-    /// `result.json`: it gets which field took which kind.
     private func exercisePanelSeveralSecrets(_ controller: BrowserHostPaneController) async {
         func open(_ path: String) async -> BrowserTab? {
             controller.addressInput = base + path
@@ -1747,7 +1595,6 @@ final class BrowserHostVaultQA {
         let ids = ["orgId", "orgPw", "userId", "userPw"]
         let values = ["qa-org-id-4821-not-real", "qa-org-pw-not-real", "org-user", "qa-user-pw-not-real"]
         let filledAll = "window.qa.values() === '\(values.joined(separator: "|"))'"
-        // Which field of the page a value was typed into, for the record: never the value itself.
         func which(_ value: String?) -> String {
             guard let value else { return "none" }
             return values.firstIndex(of: value).map { ids[$0] } ?? "other"
@@ -1796,7 +1643,6 @@ final class BrowserHostVaultQA {
                 && !file.contains("qa-") && !file.contains("Organization"),
               "\(record["severalSecretsSaved"].map { String(describing: $0) } ?? "")")
 
-        // The key button's fill from the organization's ID field.
         guard let again = await open("vault/org") else { return }
         _ = await page(again, "document.getElementById('orgId').focus()")
         controller.fillForPerson(item)
@@ -1804,7 +1650,6 @@ final class BrowserHostVaultQA {
         check("panel: the key button's fill from the organization's ID field puts all four fields back", personFilled,
               "\(String(describing: await page(again, "window.qa.values().split('|').map(v => v.length)")))")
 
-        // An agent's fill, by the item's username, from the organization's ID field.
         await navigate("vault/org")
         let snapshot = await call(AgentToolCatalog.snapshot)
         guard let ref = Self.ref(in: snapshot.text, role: "textbox", name: "Organization ID") else {
@@ -1821,8 +1666,6 @@ final class BrowserHostVaultQA {
         check("a snapshot after the fill shows none of the secrets",
               !values.filter { $0.hasPrefix("qa-") }.contains(where: after.text.contains), String(after.text.prefix(600)))
 
-        // A change form is still a change: labelled, and one whose fields say nothing, where the new password and its
-        // confirmation hold the same value.
         for (path, fields) in [("vault/change", ["current", "fresh", "again"]), ("vault/plain-change", ["p1", "p2", "p3"])] {
             guard let person = vault.items.first(where: { $0.username == "person@example.test" }),
                   let old = await vault.secret(of: person.id)?.password, let change = await open(path) else {
@@ -1844,11 +1687,6 @@ final class BrowserHostVaultQA {
         }
     }
 
-    /// Addresses and cards (design §18): an address sent in a form is offered for saving and fills an empty form back;
-    /// a card typed into a form with no autocomplete names is offered for saving without its security code, and closes
-    /// the page to the agent's scripts; filling it back waits for Touch ID, which a no stops, and then fills the
-    /// number, expiry and name but no code, leaving the page closed to the agent's scripts and its snapshot without
-    /// the number. Only a card network's published test number is used.
     private func exercisePanelWallet(_ controller: BrowserHostPaneController) async {
         func open(_ path: String) async -> BrowserTab? {
             controller.addressInput = base + path
@@ -1881,7 +1719,6 @@ final class BrowserHostVaultQA {
         controller.walletFillOffer = nil
         let expected = "Ada Lovelace|12 Example Street|Flat 3|Seoul|06236|KR|010-0000-0000"
 
-        // An address sent in a form is offered for saving, and fills an empty one back.
         guard let shipping = await open("vault/address") else { return }
         for (field, text) in [("fullname", "Ada Lovelace"), ("line1", "12 Example Street"), ("line2", "Flat 3"),
                               ("city", "Seoul"), ("zip", "06236"), ("phone", "010-0000-0000")] {
@@ -1906,9 +1743,7 @@ final class BrowserHostVaultQA {
         check("panel: an empty address form offers the saved address, which fills it",
               fillOffered && addressFilled, "\(String(describing: await page(again, "window.qa.values()")))")
 
-        // A card typed in is offered for saving without its security code, and closes the page to the agent's scripts.
         guard let checkout = await open("vault/card") else { return }
-        // The person's own use of the panel, as a scroll of no distance: typing a card in counts only then.
         checkout.send(.wheel(tab: checkout.id, input: BrowserWheelInput(x: 10, y: 10, deltaX: 0, deltaY: 0)))
         for (field, text) in [("holder", "Ada Lovelace"), ("number", "4242 4242 4242 4242"), ("expiry", "07 / 34"),
                               ("cvc", "123")] {
@@ -1927,7 +1762,6 @@ final class BrowserHostVaultQA {
                 && typedClosed?.isError == true,
               "offer \(offeredCard?.label ?? "none") \(offeredCard?.expiry ?? ""), evaluate \(typedClosed?.text.prefix(80) ?? "none")")
 
-        // Filling it back waits for Touch ID: a no fills nothing, a yes fills the number, expiry and name, never a code.
         guard let pay = await open("vault/card"), let card = vault.wallet.cards.first else { return }
         _ = await page(pay, "document.getElementById('number').focus()")
         let cardFillOffered = await waitUntilAsync(.seconds(5)) { controller.walletFillOffer?.which == .card }
@@ -1951,13 +1785,6 @@ final class BrowserHostVaultQA {
               "offered \(cardFillOffered), no \(refusedEmpty), filled \(cardFilled), evaluate \(evaluated?.isError == true)")
     }
 
-    /// What the person picks from the key button's list (design §16), without opening the list itself (a popover
-    /// would come onto the person's screen; the list is drawn by `VaultSettingsRenderingTests`): the key button shows
-    /// on a site with nothing saved; a sign-in with no code fills its account's code, for the person and for an
-    /// agent; a code saved for another site fills there and the bar offers that site, which saving keeps; another
-    /// site's password waits for Touch ID, which this run answers no, and nothing goes in; and a code with no field
-    /// on the page is copied, concealed, to the run's own pasteboard. Pages of other sites are the QA server's,
-    /// served at https `.test` addresses (`serve`).
     private func exercisePanelPicks(_ controller: BrowserHostPaneController) async {
         guard let first = controller.tab else { return check("panel: a tab for the key button's list", false, "no tab") }
         let origin = VaultSite.origin(of: base) ?? base
@@ -2047,7 +1874,6 @@ final class BrowserHostVaultQA {
         barTrail.append("after the move: \(controller.vaultCodeOffer?.page ?? "none")")
         try? await Task.sleep(for: .seconds(1))
         barTrail.append("a second later: \(controller.vaultCodeOffer?.page ?? "none")")
-        // The code page, left with its code field shown, may tell of it as the tab moves on.
         check("panel: the code bar of a page left does not stay over the next one", controller.vaultCodeOffer == nil,
               barTrail.joined(separator: ", "))
         _ = await page(otherLogin, "document.getElementById('pass').focus()")
@@ -2077,8 +1903,6 @@ final class BrowserHostVaultQA {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appending(path: name))
     }
 
-    // MARK: Pieces
-
     private func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
         await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
     }
@@ -2096,7 +1920,6 @@ final class BrowserHostVaultQA {
         if result.isError { check("load \(path)", false, result.text) }
     }
 
-    /// A value from the page itself, read over the tab's own CDP connection (not an agent tool).
     private func pageValue(_ expression: String, awaitPromise: Bool = false) async -> JSONValue? {
         let result = try? await client.tab(forSession: session)?.devTools.send("Runtime.evaluate", [
             "expression": .string(expression), "returnByValue": .bool(true), "awaitPromise": .bool(awaitPromise)
@@ -2104,7 +1927,6 @@ final class BrowserHostVaultQA {
         return result?["result"]?["value"]
     }
 
-    /// What Chromium's accessibility tree says a password field holds.
     private func accessibilityValue(ofPasswordFieldIn path: String) async -> String? {
         let tree = try? await client.tab(forSession: session)?.devTools.send("Accessibility.getFullAXTree", [:],
                                                                             timeout: .seconds(20))

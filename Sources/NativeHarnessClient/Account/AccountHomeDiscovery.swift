@@ -1,45 +1,30 @@
 import Foundation
 
-/// A Claude or Codex folder with a login or conversations that Yardlet has not saved as an account.
-/// It is offered in Settings › Harness Accounts and in the import sheets; adding it saves `connection`,
-/// which names the folder as it is. Nothing in the folder is read but its identity.
 struct DiscoveredAccountHome: Identifiable, Equatable, Sendable {
     enum Source: Equatable, Sendable {
-        /// An account folder Session Switch made.
         case sessionSwitch
-        /// A `CLAUDE_CONFIG_DIR` or `CODEX_HOME` a shell file sets, by its path from home ("~/.zshrc").
         case shellFile(String)
-        /// Yardlet's own environment.
         case environment
-        /// The folder the Claude and Codex apps use (`~/.claude`, `~/.codex`) while the default
-        /// login is elsewhere.
         case appFolder
-        /// A folder in the home folder named like one (`~/.claude-work`, `~/.codex_personal`).
         case homeFolder
-        /// A folder of the same shape beside a saved account's, as a multi-account tool keeps
-        /// its account folders side by side.
         case besideSavedAccount
     }
 
     let connection: ProviderConnection
     let source: Source
-    /// The claude.ai account the folder's `.claude.json` names; nil for Codex and a signed-out folder.
     var email: String?
     var organization: String?
-    /// Whether the folder's `projects` is the default login's, so its tasks can move between them.
     var sharesConversations = false
 
     var id: String { connection.harness.rawValue + ":" + path }
     var harness: HarnessKind { connection.harness }
     var path: String { connection.homePath ?? "" }
 
-    /// The account the folder holds, as account rows name one, else the folder.
     var title: String {
         guard let email else { return ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path)) }
         return AccountIdentityProjection.organizationTitle(organization, of: email).map { "\(email) (\($0))" } ?? email
     }
 
-    /// Where the folder was found, then the folder unless the title already names it.
     var subtitle: String {
         let place: String = switch source {
         case .sessionSwitch: "Session Switch"
@@ -56,14 +41,6 @@ struct DiscoveredAccountHome: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Finds folders a person's own setup points Claude Code or Codex at: a `CLAUDE_CONFIG_DIR` or
-/// `CODEX_HOME` set in Yardlet's environment or written in a shell file (read only), the apps' own
-/// folders when the default login is elsewhere, folders in the home folder named like them,
-/// Session Switch's account folders, and folders of the same shape beside a saved account's (where
-/// a multi-account tool keeps the others). Only these places are looked at; the disk is not
-/// searched, and no tool but Session Switch is named. A folder found by its place alone (in the
-/// home folder or beside an account) must hold a login (`.claude.json`, `auth.json`); one a
-/// setting names may hold only history.
 enum AccountHomeDiscovery {
     static let shellFiles = [".zshenv", ".zprofile", ".zshrc", ".zlogin", ".bash_profile", ".bashrc", ".profile",
                              ".config/fish/config.fish"]
@@ -98,7 +75,6 @@ enum AccountHomeDiscovery {
         for folder in names(in: sessionSwitch) {
             candidates.append((.claudeCode, sessionSwitch.appending(path: folder), .sessionSwitch))
         }
-        // Not beside a folder in the home folder itself: that would look into every folder there.
         let home = ProjectSidebarPresentation.normalizedPath(for: homeURL)
         var parents = Set<String>()
         for connection in saved where [.claudeCode, .codex].contains(connection.harness) {
@@ -135,7 +111,6 @@ enum AccountHomeDiscovery {
         let path = ProjectSidebarPresentation.normalizedPath(for: url)
         var email: String?
         var organization: String?
-        // A folder found by its place alone must hold a login; one a setting names may hold only history.
         let needsLogin = source == .homeFolder || source == .besideSavedAccount
         switch harness {
         case .claudeCode:
@@ -165,9 +140,6 @@ enum AccountHomeDiscovery {
                                      sharesConversations: shares)
     }
 
-    /// The folders a shell file assigns `variable`: `export VAR=…`, `VAR=… command` (an alias body
-    /// too) and fish's `set -gx VAR …`. A value that needs more than `~` or `$HOME` to expand, or
-    /// stays relative, is left out; commented lines are skipped.
     static func assignments(of variable: String, in text: String, homeURL: URL) -> [URL] {
         let pattern = #"(?:^|[\s;'"(])(?:"# + variable + #"=|set\s+(?:-[a-zA-Z]+\s+)*"# + variable
             + #"\s+)("[^"]*"|'[^']*'|[^\s;'"|&)]+)"#

@@ -5,17 +5,12 @@ private struct OpenSettingsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Opens Settings at a destination: a section, and the row in it to scroll to and highlight. Nil where the
-    /// window has no Settings to open (a link to it is then left out).
     var openSettings: (@MainActor (SettingsDestination) -> Void)? {
         get { self[OpenSettingsKey.self] }
         set { self[OpenSettingsKey.self] = newValue }
     }
 }
 
-/// A setting an agent changed (`update_setting`), as one outlined row where the call happened, as a created
-/// schedule's row: a gear, the setting's name over what it went from and to, and Open, which shows its
-/// row in Settings, highlighted. The words are the ones the change was made in.
 struct SettingChangedRow: View {
     let change: ConversationSettingChange
 

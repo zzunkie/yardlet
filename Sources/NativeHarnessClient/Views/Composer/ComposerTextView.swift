@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// How the composer's text looks: its size, its face, the theme's text color and bash mode's plain
-/// monospaced text.
 struct ComposerTextStyle: Equatable {
     var scale: CGFloat = 1
     var font = InterfaceFont.system
     var codeFont = YardletCodeFont.standard
     var text: ThemeRGB?
     var isBashMode = false
-    /// Markdown shows as it is typed: lists hang, marks dim and bold reads bold. Off in bash mode.
     var showsMarkdown: Bool { !isBashMode }
 
     var size: CGFloat { (isBashMode ? 13 : ParityType.body.size) * scale }
@@ -18,7 +15,6 @@ struct ComposerTextStyle: Equatable {
         isBashMode ? .monospacedSystemFont(ofSize: size, weight: .regular) : font.font(size: size)
     }
 
-    /// The first line's baseline from the field's top, which the bash badge beside it lines up with.
     @MainActor var firstBaseline: CGFloat {
         Self.layout.defaultBaselineOffset(for: bodyFont)
     }
@@ -26,27 +22,14 @@ struct ComposerTextStyle: Equatable {
     @MainActor private static let layout = NSLayoutManager()
 }
 
-/// What the composer's text field asks of the composer around it. Each runs with no input method
-/// composing unless it says otherwise.
 @MainActor
 struct ComposerTextActions {
-    /// A key the text has not handled yet: true when the composer used it.
     var key: (NSEvent, ComposerMarkdownTextView) -> Bool = { _, _ in false }
-    /// A key pressed while an input method composes, which the input method handles first.
     var composingKey: (NSEvent) -> Void = { _ in }
-    /// A line break the input method passed on after committing its composition, or one the field was
-    /// asked for: true when the composer took it (to send, say) instead of a line.
     var newline: () -> Bool = { false }
-    /// An input method's composition ended (committed or cancelled): the caller updates its caret
-    /// and selection from the text view, since `didChangeSelectionNotification` is now suppressed
-    /// while composing.
     var compositionEnded: (ComposerMarkdownTextView) -> Void = { _ in }
 }
 
-/// The composer's text: an AppKit text view that shows its Markdown as it is typed (`ComposerMarkdownStyler`),
-/// carries lists on with Return, Tab and Backspace (`ComposerMarkdown`), and grows from its least lines to its
-/// most, then scrolls. The draft holds only what is typed; an input method's composition stays in the view
-/// until it is committed.
 struct ComposerTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
@@ -91,15 +74,12 @@ struct ComposerTextField: NSViewRepresentable {
         textView.setAccessibilityHelp(accessibilityHint)
         controller.isUpdatingFromSwiftUI = true
         defer { controller.isUpdatingFromSwiftUI = false }
-        // The draft changed from outside the field (a chosen command, a sent message): the field shows
-        // it. Its own typing reached the draft already, and a composition in progress is left alone.
         if !textView.hasMarkedText(), !textView.string.utf16.elementsEqual(text.utf16) {
             controller.replaceText(with: text)
         }
         controller.setEnabled(context.environment.isEnabled)
     }
 
-    /// As wide as offered, as a text field is; with no width offered, as wide as its longest line.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ComposerTextScrollView, context: Context) -> CGSize? {
         let controller = context.coordinator
         guard let width = proposal.width, width.isFinite else {
@@ -110,9 +90,6 @@ struct ComposerTextField: NSViewRepresentable {
     }
 }
 
-/// The text view's scroll view, which grows with its text up to the most lines and only then shows a
-/// scroller: a scroller that showed while the text grew would narrow it, wrap it again and make the
-/// composer jump a line too tall and back.
 final class ComposerTextScrollView: NSScrollView {
     let controller: ComposerTextController
 
@@ -143,7 +120,6 @@ final class ComposerTextScrollView: NSScrollView {
     }
 }
 
-/// The text view's delegate and the composer's hold on it: the draft, the look and the edits.
 @MainActor
 final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrency NSTextStorageDelegate {
     let textView: ComposerMarkdownTextView
@@ -153,17 +129,12 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
     var lineLimit: ClosedRange<Int> = 1...8
     var minHeight: CGFloat?
     private(set) var styler = ComposerMarkdownStyler(style: ComposerTextStyle())
-    /// The composer's own undo, so the window's undo never reaches into a draft that changed under it.
     private let undo = UndoManager()
-    /// The text the last edits touched, restyled once no input method composes.
     private var pendingStyle: NSRange?
     private var isStyling = false
     private var isReplacingText = false
     fileprivate var isUpdatingFromSwiftUI = false
-    /// How many fence lines the text holds, so an edit that makes or unmakes one restyles what follows.
     private var fenceCount = 0
-    /// A second layout of the same text at the width SwiftUI proposes, so measuring never moves the
-    /// text the person sees.
     private let measuring = NSLayoutManager()
     private let measuringContainer = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
 
@@ -180,8 +151,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         install()
     }
 
-    // MARK: - Size
-
     var lineHeight: CGFloat {
         measuring.defaultLineHeight(for: styler.baseFont)
     }
@@ -194,7 +163,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         max(minimumHeight, (CGFloat(lineLimit.upperBound) * lineHeight).rounded(.up))
     }
 
-    /// The longest line's width, or the placeholder's in an empty field.
     var idealWidth: CGFloat {
         let shown = textView.string.isEmpty ? textView.placeholder : textView.string
         let longest = shown.split(separator: "\n", omittingEmptySubsequences: false).lazy
@@ -203,12 +171,9 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         return ceil(longest) + 2 * textView.textContainerInset.width + 1
     }
 
-    /// The text's height at `width`, between the least lines and the most.
     func height(forWidth width: CGFloat) -> CGFloat {
         let inset = textView.textContainerInset
         let textWidth = max(1, width - 2 * inset.width)
-        // Past the most lines the height is the most lines', so the measuring stops there rather than
-        // laying out a long draft whole on every keystroke.
         let size = NSSize(width: textWidth, height: maxHeight + lineHeight)
         if measuringContainer.size != size { measuringContainer.size = size }
         measuring.ensureLayout(for: measuringContainer)
@@ -217,15 +182,10 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         return min(max((used + 2 * inset.height).rounded(.up), minimumHeight), maxHeight)
     }
 
-    // MARK: - Text
-
-    /// A disabled composer (`.disabled`, which reaches AppKit views only through the environment) takes no
-    /// typing, and lets go of the keyboard.
     func setEnabled(_ enabled: Bool) {
         guard textView.isEditable != enabled else { return }
         textView.isEditable = enabled
         textView.isSelectable = enabled
-        // At once, as a disabled text field ends its editing.
         guard !enabled, let window = textView.window, window.firstResponder === textView else { return }
         window.makeFirstResponder(nil)
     }
@@ -246,8 +206,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         scrollView?.invalidateIntrinsicContentSize()
     }
 
-    /// Shows `text` in place of what the field shows, with the caret at its end, as a text field does
-    /// when its value is set.
     func replaceText(with text: String) {
         guard let storage = textView.textStorage else { return }
         isReplacingText = true
@@ -268,8 +226,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         scrollView?.invalidateIntrinsicContentSize()
     }
 
-    /// Puts an edit through the text view, so undo and the delegate see it as typing.
-    /// Each is its own undo step.
     func perform(_ edit: ComposerMarkdown.Edit) {
         textView.breakUndoCoalescing()
         defer { textView.breakUndoCoalescing() }
@@ -282,9 +238,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         textView.scrollRangeToVisible(edit.selection)
     }
 
-    /// Once no input method composes: restyles what changed and gives the draft the committed text. A
-    /// composition committed by a click elsewhere or a send (`unmarkText`) changes the text without
-    /// `textDidChange`.
     func compositionEnded(hadMarkedText: Bool) {
         guard !isReplacingText, !textView.hasMarkedText() else { return }
         restylePending()
@@ -320,13 +273,10 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         textView.typingAttributes = styler.typingAttributes(in: storage, at: textView.selectedRange().location)
     }
 
-    // MARK: - NSTextStorageDelegate
-
     func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                      range editedRange: NSRange, changeInLength delta: Int) {
         guard !isStyling, editedMask.contains(.editedCharacters) else { return }
         var range = editedRange
-        // A fence opened or closed changes every line after it.
         let string = textStorage.string as NSString
         let fences = ComposerMarkdownSpans.fenceLineCount(in: string)
         if fences != fenceCount {
@@ -342,8 +292,6 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         pendingStyle = range
     }
 
-    // MARK: - NSTextViewDelegate
-
     func textDidChange(_ notification: Notification) {
         scrollView?.invalidateIntrinsicContentSize()
         guard !isReplacingText, !textView.hasMarkedText() else { return }
@@ -355,32 +303,23 @@ final class ComposerTextController: NSObject, NSTextViewDelegate, @preconcurrenc
         guard !textView.hasMarkedText(), let storage = textView.textStorage else { return }
         let selection = textView.selectedRange()
         textView.typingAttributes = styler.typingAttributes(in: storage, at: selection.location)
-        // The caret moved by the composer (a restored selection, a chosen file) comes into view, as one
-        // moved by a key does. A selection being extended scrolls as AppKit scrolls it.
         if selection.length == 0 { textView.scrollRangeToVisible(selection) }
     }
 
     func undoManager(for view: NSTextView) -> UndoManager? { undo }
 
-    /// The size follows text an input method composes too, which the draft does not hold yet.
     func markedTextChanged() {
         scrollView?.invalidateIntrinsicContentSize()
     }
 }
 
-/// The text view: Markdown's list keys and format keys, plain-text paste, a placeholder, and the keys
-/// the composer answers (`ComposerTextActions`). An input method's composition always has its keys.
 class ComposerMarkdownTextView: NSTextView {
     weak var controller: ComposerTextController?
     var placeholder = "" { didSet { if string.isEmpty { needsDisplay = true } } }
     var placeholderFont: NSFont?
-    /// The placeholder was drawn last: the whole field redraws when it comes or goes, as an edit redraws
-    /// only the text it changed.
     private var showsPlaceholder = true
     var markdownEditing = true
 
-    /// TextKit 1, for the measuring layout that shares this text (`ComposerTextController`). A text view
-    /// made around a container does not keep its text, so it keeps it here.
     private let ownedStorage: NSTextStorage
 
     init() {
@@ -419,8 +358,6 @@ class ComposerMarkdownTextView: NSTextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-    // MARK: - Keys
-
     override func keyDown(with event: NSEvent) {
         if hasMarkedText() {
             controller?.actions.composingKey(event)
@@ -428,7 +365,6 @@ class ComposerMarkdownTextView: NSTextView {
             return
         }
         if controller?.actions.key(event, self) == true || takeFormatKey(event) { return }
-        // Shift-Tab, which the composer leaves to the text: a list line steps out.
         if event.keyCode == 48, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
            event.modifierFlags.contains(.shift), indentMarkdown(outdent: true) { return }
         super.keyDown(with: event)
@@ -439,7 +375,6 @@ class ComposerMarkdownTextView: NSTextView {
         return true
     }
 
-    /// ⌘B, ⌘I and ⌘E, unless one of the app's shortcuts has the key.
     private func takeFormatKey(_ event: NSEvent) -> Bool {
         guard markdownEditing, !hasMarkedText(), event.type == .keyDown,
               event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .function]) == .command,
@@ -462,7 +397,6 @@ class ComposerMarkdownTextView: NSTextView {
         controller?.perform(ComposerMarkdown.toggle(mark, in: string, selection: selectedRange()))
     }
 
-    /// Tab or Shift-Tab on a list line or over several lines. False where Tab keeps its other uses.
     @discardableResult
     func indentMarkdown(outdent: Bool) -> Bool {
         guard markdownEditing, !hasMarkedText(),
@@ -485,7 +419,6 @@ class ComposerMarkdownTextView: NSTextView {
         insertLine()
     }
 
-    /// A line break, unless the composer takes it; on a list line, the next item or the list's end.
     private func insertLine() {
         guard !hasMarkedText() else { return super.insertNewlineIgnoringFieldEditor(nil) }
         if controller?.actions.newline() == true { return }
@@ -505,7 +438,6 @@ class ComposerMarkdownTextView: NSTextView {
         super.deleteBackward(sender)
     }
 
-    /// Tab and Shift-Tab the composer and the text left alone move the keyboard on, as in a text field.
     override func insertTab(_ sender: Any?) {
         window?.selectNextKeyView(self)
     }
@@ -513,8 +445,6 @@ class ComposerMarkdownTextView: NSTextView {
     override func insertBacktab(_ sender: Any?) {
         window?.selectPreviousKeyView(self)
     }
-
-    // MARK: - Composition
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         let storageLength = textStorage?.length ?? 0
@@ -560,16 +490,12 @@ class ComposerMarkdownTextView: NSTextView {
         return super.resignFirstResponder()
     }
 
-    /// Commits an active input method composition so the composed text is not lost, and syncs the draft.
     private func commitCompositionIfNeeded() {
         guard hasMarkedText() else { return }
         unmarkText()
         inputContext?.discardMarkedText()
     }
 
-    /// Clears an active composition and its IME coordinates before an external text reset.
-    /// Uses `super.unmarkText()` to avoid triggering `compositionEnded` → `syncDraft` with
-    /// the old text that `replaceText(with:)` is about to overwrite.
     func clearCompositionIfNeeded() {
         guard hasMarkedText() else { return }
         super.unmarkText()
@@ -577,9 +503,6 @@ class ComposerMarkdownTextView: NSTextView {
         inputContext?.invalidateCharacterCoordinates()
     }
 
-    /// When `safeRange` fell back to `{NSNotFound, 0}`, AppKit will use `markedRange()` or
-    /// `selectedRange()` instead. Ensure those are within bounds so the fallback itself does
-    /// not trip an `NSRangeException`.
     private func clampFallbackRangesIfNeeded(_ safeRange: NSRange, storageLength: Int) {
         guard safeRange.location == NSNotFound else { return }
         let limit = max(0, storageLength)
@@ -597,9 +520,6 @@ class ComposerMarkdownTextView: NSTextView {
         }
     }
 
-    /// Clamps `replacementRange` to the text storage length, mapping overflows, negative values
-    /// (ObjC `(NSUInteger)-1` bridges as `-1`) and out-of-bounds ranges to `{NSNotFound, 0}` so
-    /// AppKit falls back to `markedRange`/`selectedRange`.
     static func safeReplacementRange(_ range: NSRange, storageLength: Int) -> NSRange {
         let limit = max(0, storageLength)
         guard range.location != NSNotFound,
@@ -612,8 +532,6 @@ class ComposerMarkdownTextView: NSTextView {
         return range
     }
 
-    /// Clamps the `selectedRange` parameter of `setMarkedText` to the marked string's length,
-    /// mapping negative or out-of-bounds values to safe defaults.
     static func safeSelectedRange(_ range: NSRange, markedLength: Int) -> NSRange {
         let limit = max(0, markedLength)
         guard range.location != NSNotFound, range.location >= 0 else {
@@ -624,19 +542,10 @@ class ComposerMarkdownTextView: NSTextView {
         return NSRange(location: location, length: length)
     }
 
-    // MARK: - Paste and drop
-
-    /// Copied text arrives as its words, without the styles of where it came from. Files and pictures
-    /// are the composer's (`ComposerExternalInputTarget`).
     override func paste(_ sender: Any?) {
         pasteAsPlainText(sender)
     }
 
-    /// AppKit's own `-[NSTextView pasteAsPlainText:]` and its menu-item validation restrict the
-    /// `preferredPasteboardType` pick to the legacy `"NSStringPboardType"` (`paste:` sends no
-    /// restriction and relies on this list alone). Leaving the legacy type out makes
-    /// `pasteAsPlainText:`'s intersection empty, which silently drops every text paste
-    /// (`paste(_:)` forwards there) and grays out `Edit › Paste and Match Style`.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
         [.string, Self.legacyStringPasteboardType]
     }
@@ -646,8 +555,6 @@ class ComposerMarkdownTextView: NSTextView {
     }
 
     static let legacyStringPasteboardType = NSPasteboard.PasteboardType("NSStringPboardType")
-
-    // MARK: - Placeholder
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
@@ -669,7 +576,6 @@ class ComposerMarkdownTextView: NSTextView {
         updatePlaceholder()
     }
 
-    /// The whole text was set from outside.
     func textReplaced() {
         showsPlaceholder = string.isEmpty && !hasMarkedText()
         needsDisplay = true
@@ -683,8 +589,6 @@ class ComposerMarkdownTextView: NSTextView {
     }
 }
 
-/// Draws the Markdown a composer holds as it reads: the marks stay and are dimmed, bold reads bold, code
-/// in the code face, and a list item's wrapped lines hang under its text.
 @MainActor
 struct ComposerMarkdownStyler {
     let style: ComposerTextStyle
@@ -700,10 +604,8 @@ struct ComposerMarkdownStyler {
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.11) : NSColor(white: 0, alpha: 0.06)
     }
-    /// The width of one indent level (`ComposerMarkdown.indentUnit`), wider than its two spaces.
     private let levelWidth: CGFloat
 
-    /// Korean wraps at its spaces, as the rest of the app's text does.
     static let wrappingParagraph: NSParagraphStyle = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
@@ -725,7 +627,6 @@ struct ComposerMarkdownStyler {
         baseAttributes = [.font: baseFont, .foregroundColor: textColor, .paragraphStyle: Self.wrappingParagraph]
     }
 
-    /// Styles the lines `range` touches.
     func apply(to storage: NSTextStorage, in range: NSRange) {
         let string = storage.string as NSString
         let lines = string.paragraphRange(for: range)
@@ -778,14 +679,11 @@ struct ComposerMarkdownStyler {
         }
     }
 
-    /// What typing at `location` starts with: the plain text in its line's paragraph, so a wrapped list
-    /// line hangs as soon as it wraps.
     func typingAttributes(in storage: NSTextStorage, at location: Int) -> [NSAttributedString.Key: Any] {
         var attributes = baseAttributes
         guard storage.length > 0 else { return attributes }
         let string = storage.string as NSString
         var index = min(max(0, location - 1), storage.length - 1)
-        // At a line's start the line's own paragraph counts, not the one before its line break.
         if location > 0, [0x0A, 0x0D].contains(string.character(at: index)) {
             guard location < storage.length, ![0x0A, 0x0D].contains(string.character(at: location)) else { return attributes }
             index = location

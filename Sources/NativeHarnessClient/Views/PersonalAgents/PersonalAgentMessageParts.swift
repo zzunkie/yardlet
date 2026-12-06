@@ -1,13 +1,5 @@
 import SwiftUI
 
-// The small parts a dot's conversation draws around its messages, in the look a task's conversation
-// gives its own: the actions under a message, the line where a new day starts, the chips its files and
-// links show as, quiet text buttons, and the notices above the history and the composer.
-
-/// Under a message, as a task's message shows its actions (`SentUserMessage`, `ConversationAgentMessage`):
-/// its copy, Reply where the room takes one, and when it was sent (`ConversationMessageTime`), each shown
-/// while the pointer is over the message or one has keyboard focus. The row keeps its place, so showing
-/// it moves nothing. The person's own message reads its time first, as a sent request's does.
 struct PersonalAgentMessageActions: View {
     let copyText: String
     let sentAt: Date?
@@ -42,14 +34,10 @@ struct PersonalAgentMessageActions: View {
     }
 }
 
-/// Where a new day starts in the room: its name between two hairlines, "Today", "Yesterday" or its date.
 struct PersonalAgentDayDivider: View {
     let date: Date
     @Environment(\.yardletInterfaceScale) private var scale
 
-    /// The day each of `messages` starts, in one pass: a message's date when no message before it has a
-    /// time, or the last one that has was sent another day; nil otherwise. A message without a time starts
-    /// none, and is passed over when the next is weighed.
     static func days(in messages: [PersonalAgentMessage], calendar: Calendar = .current) -> [Date?] {
         var last: Date?
         return messages.map { message in
@@ -93,12 +81,9 @@ struct PersonalAgentDayDivider: View {
     }
 }
 
-/// A file, link or way out of the room under a message: its symbol and name on a quiet chip, the hover
-/// fill under the pointer. Without an action it only names the file.
 struct PersonalAgentChip: View {
     let title: String
     let systemName: String
-    /// A file or link the message holds, drawn on its own chip; else a quieter way out of the room.
     var isFile = false
     var alignsTrailing = false
     let action: (() -> Void)?
@@ -107,7 +92,6 @@ struct PersonalAgentChip: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        // Only the chip itself takes the pointer; the room beside it in the column does not.
         Group {
             if let action {
                 Button(action: action) { label }
@@ -145,8 +129,6 @@ struct PersonalAgentChip: View {
     }
 }
 
-/// A quiet text action inside a line of the conversation or its details: secondary at rest, primary
-/// under the pointer, never the system's blue link.
 struct PersonalAgentTextButton: View {
     let title: String
     let action: () -> Void
@@ -170,9 +152,6 @@ struct PersonalAgentTextButton: View {
     }
 }
 
-/// A fact about the room or the draft that waits on the person, over the history or the composer: a
-/// symbol (or a spinner while it is under way), its words, and its actions as small buttons, on the
-/// subtle fill with a hairline edge, as a task's notices stand (`TaskFolderMissingBanner`).
 struct PersonalAgentNotice<Actions: View>: View {
     let text: String
     var isWorking = false

@@ -1,12 +1,10 @@
 #!/bin/zsh
 
 set -euo pipefail
-# On a Mac, wait for the heavy-build lock that builds, tests and the bench share (scripts/heavy-lock.sh).
 source "${0:A:h}/heavy-lock.sh" && take_heavy_lock "${0:A}" "$@"
 
 PROJECT_ROOT=${0:A:h:h}
 CONFIGURATION=${1:-debug}
-# Keep the established SwiftPM resource layout when newer toolchains default to Swift Build.
 BUILD_SYSTEM=${YARDLET_BUILD_SYSTEM:-native}
 APP_DIR="$PROJECT_ROOT/.build/Yardlet.app"
 CONTENTS_DIR="$APP_DIR/Contents"
@@ -18,20 +16,8 @@ MACOS_ICON="$ICON_WORK_DIR/AppIcon-1024.png"
 
 FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
 
-# The CPU architectures the bundle's executables are built for: this Mac's by default, or
-# YARDLET_ARCHS, such as "x86_64" for Intel Macs or "arm64 x86_64" for a universal bundle, each
-# executable joined by lipo. A bundle with CEF carries the CEF build of its one architecture, so a
-# universal bundle is a debug bundle built with YARDLET_WITHOUT_CEF=1.
 ARCHS=(${=YARDLET_ARCHS:-})
 
-# Chromium for the in-window browser (docs/BROWSER_HOST.md). Bundles carry a pinned CEF build of their
-# architecture, verified before use. Apple silicon: CEF's minimal distribution built from source with
-# Chromium's H.264 and AAC decoders, which CEF's own downloads leave out, and with the keychain groups of
-# the team that signs releases, which Touch ID passkeys need (scripts/build-cef.sh made it).
-# Intel: CEF's own minimal distribution of the same version, from CEF's download site, so the browser
-# plays no H.264 or AAC on Intel Macs. YARDLET_WITHOUT_CEF=1 builds a debug bundle without CEF; its
-# browser panel falls back to the WebKit preview, like a plain `swift run`. YARDLET_DOWNLOAD_CEF=1
-# downloads a missing archive from its pinned address instead of stopping.
 CEF_VERSION="154.0.28+g564dd6c+chromium-154.0.8037.58"
 CEF_CACHE="$HOME/Library/Caches/Yardlet/CEF"
 CEF_DIR=""
@@ -93,13 +79,8 @@ EOF
         exit 1
     fi
 fi
-# Package.swift reads this: an empty value leaves the CEF targets out.
 export YARDLET_CEF_DIR="$CEF_DIR"
 
-# The scrcpy server the Android screen runs on the device (docs/SIMULATOR.md): the pinned release's file as
-# published, downloaded once into the cache and checked before every use. ScrcpyServer
-# (Sources/NativeHarnessClient/Simulator/Android/ScrcpyProtocol.swift) pins the same file and checks it again
-# before it pushes it to a device.
 SCRCPY_SERVER_URL="https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-server-v5.0.1"
 SCRCPY_SERVER_SHA256="764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
 SCRCPY_SERVER="$HOME/Library/Caches/Yardlet/scrcpy/${SCRCPY_SERVER_URL:t}"
@@ -114,7 +95,6 @@ if [[ "$(/usr/bin/shasum -a 256 "$SCRCPY_SERVER" | cut -d' ' -f1)" != "$SCRCPY_S
 fi
 
 cd "$PROJECT_ROOT"
-# swift build once for this Mac, or once for each of YARDLET_ARCHS.
 swift_build() {
     if (( ${#ARCHS} == 0 )); then
         swift build --build-system "$BUILD_SYSTEM" -c "$CONFIGURATION" "$@"
@@ -126,22 +106,16 @@ swift_build() {
     done
 }
 swift_build --product NativeHarnessClient
-# The Yardlet MCP server harnesses start over stdio (docs/AGENT_BROWSER_TOOLS.md).
 swift_build --product yardlet-mcp
-# The launch daemon behind "Keep tasks working with the lid closed" (docs/SLEEP_PREVENTION.md).
 swift_build --product yardlet-lid-helper
-# The helper that shows and drives iOS simulators through Xcode's SimulatorKit, which it opens at run time.
 swift_build --product YardletSimulatorHost
-# The helper that starts agents so macOS asks for their privacy permissions as Yardlet Agents (README "Permissions").
 swift_build --product YardletAgentHost
 if [[ -n "$CEF_DIR" ]]; then
     swift_build --product YardletCEFHelper
     swift_build --product YardletBrowserHost
 fi
 BIN_DIRS=("${(@f)$(swift_build --show-bin-path)}")
-# Resources are the same for every architecture and come from the first.
 BIN_DIR=$BIN_DIRS[1]
-# Puts a built executable in the bundle: one architecture's as built, several joined by lipo.
 install_executable() {
     local name=$1 destination=$2
     if (( ${#BIN_DIRS} > 1 )); then
@@ -154,18 +128,11 @@ install_executable() {
 
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$PROJECT_ROOT/Packaging/Info.plist" "$CONTENTS_DIR/Info.plist"
-# The commit the bundle is built from, which Help > Report a Problem… puts beside the version; "-dirty"
-# marks changes to tracked files that were not committed. None outside a git checkout.
 if SOURCE_COMMIT=$(git -C "$PROJECT_ROOT" rev-parse --short=8 HEAD 2>/dev/null); then
     [[ -z "$(git -C "$PROJECT_ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]] || SOURCE_COMMIT+="-dirty"
     /usr/libexec/PlistBuddy -c "Add :YardletSourceCommit string $SOURCE_COMMIT" "$CONTENTS_DIR/Info.plist"
 fi
 
-# Yardlet's own Google OAuth app (a Desktop client), so a person only signs in to connect Gmail,
-# Calendar, and Drive (docs/CONNECTORS.md, "Google"). The client stays out of git: the environment's
-# YARDLET_GOOGLE_CLIENT_ID and YARDLET_GOOGLE_CLIENT_SECRET, or Packaging/GoogleOAuthClient.json
-# (Google's downloaded client file, or {"client_id": …, "client_secret": …}). Without either the
-# bundle carries none and Settings asks for an app of the person's own.
 GOOGLE_CLIENT_FILE="$PROJECT_ROOT/Packaging/GoogleOAuthClient.json"
 GOOGLE_CLIENT_ID=${YARDLET_GOOGLE_CLIENT_ID:-}
 GOOGLE_CLIENT_SECRET=${YARDLET_GOOGLE_CLIENT_SECRET:-}
@@ -184,7 +151,6 @@ if [[ -n "$GOOGLE_CLIENT_ID" ]]; then
         /usr/libexec/PlistBuddy -c "Add :YardletGoogleOAuthClientSecret string $GOOGLE_CLIENT_SECRET" "$CONTENTS_DIR/Info.plist"
         echo "Google OAuth app: built in" >&2
     else
-        # Google's token endpoint refuses a Desktop client's code without its secret.
         echo "warning: Google OAuth app built in without its client secret; sign-in will fail" >&2
     fi
 else
@@ -192,11 +158,6 @@ else
 fi
 unset GOOGLE_CLIENT_SECRET
 
-# Yardlet's own Microsoft Entra app (a public client: no secret), so a person only signs in to
-# connect Outlook, OneDrive, and Teams (docs/CONNECTORS.md, "Microsoft 365"). The environment's
-# YARDLET_MICROSOFT_CLIENT_ID, or Packaging/MicrosoftOAuthClient.json ({"client_id": …}), which
-# stays out of git so that others build with their own. Without either the bundle carries no app,
-# and each person registers one.
 MICROSOFT_CLIENT_FILE="$PROJECT_ROOT/Packaging/MicrosoftOAuthClient.json"
 MICROSOFT_CLIENT_ID=${YARDLET_MICROSOFT_CLIENT_ID:-}
 if [[ -z "$MICROSOFT_CLIENT_ID" && -f "$MICROSOFT_CLIENT_FILE" ]]; then
@@ -209,16 +170,11 @@ else
     echo "Microsoft app: none built in (Packaging/MicrosoftOAuthClient.json is absent)" >&2
 fi
 
-# Sparkle updates (README "Updates") only in a bundle built with both the appcast's address and the
-# public EdDSA key, as scripts/release.sh builds it. Without them the bundle carries Sparkle's
-# framework unused: no Sparkle item, no update request, and Install Update… as before.
 SPARKLE_FEED_URL=${YARDLET_SPARKLE_FEED_URL:-}
 SPARKLE_PUBLIC_KEY=${YARDLET_SPARKLE_PUBLIC_KEY:-}
 if [[ -n "$SPARKLE_FEED_URL" || -n "$SPARKLE_PUBLIC_KEY" ]]; then
     [[ -n "$SPARKLE_FEED_URL" && -n "$SPARKLE_PUBLIC_KEY" ]] || {
         echo "error: Sparkle needs both YARDLET_SPARKLE_FEED_URL and YARDLET_SPARKLE_PUBLIC_KEY" >&2; exit 1; }
-    # Checking and downloading in the background are on by default, as in the Codex and Claude apps;
-    # Settings › General turns checking off.
     /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $SPARKLE_FEED_URL" \
         -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" \
         -c "Add :SUEnableAutomaticChecks bool true" \
@@ -228,10 +184,6 @@ if [[ -n "$SPARKLE_FEED_URL" || -n "$SPARKLE_PUBLIC_KEY" ]]; then
 else
     echo "Sparkle updates: off (no YARDLET_SPARKLE_FEED_URL and YARDLET_SPARKLE_PUBLIC_KEY)" >&2
 fi
-# The Yardlet relay for phones away from this network (relay/README.md):
-# YARDLET_RELAY_URL, which scripts/release.sh sets to https://relay.yardlet.app, or the first line of
-# Packaging/RelayURL (out of git, for other builds). Without either the bundle carries none and phones
-# reach the Mac directly.
 RELAY_URL=${YARDLET_RELAY_URL:-}
 if [[ -z "$RELAY_URL" && -f "$PROJECT_ROOT/Packaging/RelayURL" ]]; then
     RELAY_URL=$(head -n 1 "$PROJECT_ROOT/Packaging/RelayURL" | tr -d '[:space:]')
@@ -242,9 +194,6 @@ if [[ -n "$RELAY_URL" ]]; then
 else
     echo "Relay: none built in (Packaging/RelayURL is absent)" >&2
 fi
-# A second address of the same relay, which the Mac races against the first for its room
-# (docs/REMOTE_PROTOCOL.md §14.2): YARDLET_RELAY_ALTERNATE_URL or the first line of
-# Packaging/RelayAlternateURL (out of git). Only with a relay; without one the Mac uses the first alone.
 RELAY_ALTERNATE_URL=${YARDLET_RELAY_ALTERNATE_URL:-}
 if [[ -z "$RELAY_ALTERNATE_URL" && -f "$PROJECT_ROOT/Packaging/RelayAlternateURL" ]]; then
     RELAY_ALTERNATE_URL=$(head -n 1 "$PROJECT_ROOT/Packaging/RelayAlternateURL" | tr -d '[:space:]')
@@ -282,11 +231,7 @@ if [[ -d "$RESOURCE_BUNDLE" ]]; then
         [[ -d "$localization" ]] || continue
         /usr/bin/ditto "$localization" "$RESOURCES_DIR/${localization:t}"
     done
-    # Enumerate current sources so removed harness marks cannot survive in an
-    # incremental SwiftPM resource bundle or the previous application bundle.
-    # The vault for agents reads which hosts are public suffixes from here (VaultSite.swift).
     /usr/bin/ditto "$RESOURCE_BUNDLE/public_suffix_list.dat" "$RESOURCES_DIR/public_suffix_list.dat"
-    # The conversation draws Mermaid diagrams with this release (docs/CONVERSATION_MEDIA.md, "Mermaid diagrams").
     /usr/bin/ditto "$RESOURCE_BUNDLE/mermaid.min.js" "$RESOURCES_DIR/mermaid.min.js"
     rm -rf "$RESOURCES_DIR/HarnessLogos"
     logo_assets=("$PROJECT_ROOT/Sources/NativeHarnessClient/Resources/HarnessLogos"/*.png(N))
@@ -306,16 +251,12 @@ if [[ -d "$SWIFTTERM_BUNDLE" ]]; then
 fi
 
 cp "$PROJECT_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/THIRD_PARTY_NOTICES.md"
-# Unchanged, under the name ScrcpyServer.resourceName looks for.
 /usr/bin/ditto "$SCRCPY_SERVER" "$RESOURCES_DIR/scrcpy-server"
-# Chromium's own notices come with Chromium (THIRD_PARTY_NOTICES.md), so not in a bundle built without it.
 rm -f "$RESOURCES_DIR/CHROMIUM_CREDITS.html"
 
 HELPERS_DIR="$CONTENTS_DIR/Helpers"
 mkdir -p "$HELPERS_DIR"
 install_executable yardlet-mcp "$HELPERS_DIR/yardlet-mcp"
-# The lid helper and its launchd property list, named from the bundle identifier
-# (LidSleepHelperIdentity), which SMAppService.daemon(plistName:) finds in Contents/Library/LaunchDaemons.
 install_executable yardlet-lid-helper "$HELPERS_DIR/yardlet-lid-helper"
 LAUNCH_DAEMONS_DIR="$CONTENTS_DIR/Library/LaunchDaemons"
 rm -rf "$LAUNCH_DAEMONS_DIR"
@@ -324,7 +265,6 @@ LID_HELPER_LABEL="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$CON
 sed -e "s|@LABEL@|$LID_HELPER_LABEL|g" "$PROJECT_ROOT/Packaging/LidHelper-LaunchDaemon.plist" \
     > "$LAUNCH_DAEMONS_DIR/$LID_HELPER_LABEL.plist"
 /usr/bin/plutil -lint -s "$LAUNCH_DAEMONS_DIR/$LID_HELPER_LABEL.plist"
-# The simulator host, an app of its own with no Dock icon or menu bar (LSBackgroundOnly): SimulatorKit links AppKit.
 SIMULATOR_HOST_APP="$HELPERS_DIR/Yardlet Simulator Host.app"
 rm -rf "$SIMULATOR_HOST_APP"
 mkdir -p "$SIMULATOR_HOST_APP/Contents/MacOS"
@@ -334,9 +274,6 @@ sed -e "s|@BUNDLE_IDENTIFIER@|$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdent
     -e "s|@BUNDLE_VERSION@|$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$CONTENTS_DIR/Info.plist")|g" \
     "$PROJECT_ROOT/Packaging/SimulatorHost-Info.plist" > "$SIMULATOR_HOST_APP/Contents/Info.plist"
 /usr/bin/plutil -lint -s "$SIMULATOR_HOST_APP/Contents/Info.plist"
-# Yardlet Agents, the app the agents Yardlet starts ask for privacy permissions as (AgentLaunch): no Dock icon or menu
-# bar, Yardlet's icon in the system's prompts, and its usage descriptions in Yardlet's languages. Its identifier is the
-# app's with ".agents", which the helper reads to know which app may start it.
 AGENT_HOST_APP="$HELPERS_DIR/Yardlet Agents.app"
 rm -rf "$AGENT_HOST_APP"
 mkdir -p "$AGENT_HOST_APP/Contents/MacOS" "$AGENT_HOST_APP/Contents/Resources"
@@ -351,15 +288,11 @@ for localization in "$PROJECT_ROOT/Packaging/AgentHost"/*.lproj(N); do
     /usr/bin/ditto "$localization" "$AGENT_HOST_APP/Contents/Resources/${localization:t}"
 done
 
-# A previous CEF build must not leave Chromium inside a bundle built without it.
 if [[ -e "$FRAMEWORKS_DIR" ]]; then
     [[ ! -L "$FRAMEWORKS_DIR" ]]
     rm -rf "$FRAMEWORKS_DIR"
 fi
 if [[ -n "$CEF_DIR" ]]; then
-    # Chromium runs in its own app bundle inside Yardlet: the browser host, with the CEF framework
-    # and helper apps in its Contents/Frameworks as CEF's bundle layout expects. The helpers'
-    # sandbox only lets them read inside the host bundle, so nothing CEF needs may sit outside it.
     SHORT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$CONTENTS_DIR/Info.plist")
     BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$CONTENTS_DIR/Info.plist")
     BASE_IDENTIFIER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$CONTENTS_DIR/Info.plist")
@@ -372,10 +305,8 @@ if [[ -n "$CEF_DIR" ]]; then
     [[ -d "$CEF_FRAMEWORK_SOURCE" ]]
     cp "$CEF_DIR/CREDITS.html" "$RESOURCES_DIR/CHROMIUM_CREDITS.html"
     CEF_FRAMEWORK="$HOST_FRAMEWORKS/Chromium Embedded Framework.framework"
-    # Current Xcode requires a versioned framework layout; the distribution ships it flat.
     mkdir -p "$CEF_FRAMEWORK/Versions"
     /usr/bin/ditto "$CEF_FRAMEWORK_SOURCE" "$CEF_FRAMEWORK/Versions/A"
-    # Chromium's UI strings only for Yardlet's own languages (about 49 MB less).
     typeset -A cef_keep_lprojs=()
     for app_lproj in "$PROJECT_ROOT/Sources/NativeHarnessClient/Resources"/*.lproj(N); do
         lproj_code=${${app_lproj:t}%.lproj}
@@ -400,7 +331,6 @@ if [[ -n "$CEF_DIR" ]]; then
         ln -s "Versions/Current/$entry" "$CEF_FRAMEWORK/$entry"
     done
 
-    # CEF derives each process type's helper from the base helper path by these suffixes.
     for suffix in "" " (Alerts)" " (GPU)" " (Plugin)" " (Renderer)"; do
         helper_name="Yardlet Helper$suffix"
         helper_app="$HOST_FRAMEWORKS/$helper_name.app"
@@ -424,7 +354,5 @@ fi
 mkdir -p "$FRAMEWORKS_DIR"
 /usr/bin/ditto "$BIN_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/Sparkle.framework"
 
-# Inside out, ad-hoc unless YARDLET_SIGNING_IDENTITY names an identity (hardened runtime,
-# entitlements, and the browser host's provisioning profile; see the script).
 "$PROJECT_ROOT/scripts/sign-app.sh" "$APP_DIR"
 echo "$APP_DIR"

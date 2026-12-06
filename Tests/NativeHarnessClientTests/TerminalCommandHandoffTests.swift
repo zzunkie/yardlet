@@ -4,18 +4,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// "Run in terminal" on every harness's command card (plan B10) and on an answer's shell code block: a
-/// Codex command, a Claude Code Bash call and a Claude bash-mode command each offer it, and it opens the
-/// task's terminal and runs the command at its prompt, as the Claude app's runs what it types.
-///
-/// The shells are zsh with a temporary `ZDOTDIR` (`ShellLaunchEnvironment.isolatedZsh`), the commands
-/// are `printf`, and nothing typed reaches the person's `~/.zsh_history`. Review images:
-/// `.build/terminal-handoff-qa/`.
 @MainActor
 final class TerminalCommandHandoffTests: XCTestCase {
     private typealias Projection = TaskSurfaceNavigationProjection
 
-    /// A remote shell starts and receives output before any panel creates an AppKit terminal.
     func testSessionOwnsPTYWithoutAView() async throws {
         let folder = try temporaryFolder()
         let session = NativeTerminalSession(workspaceURL: folder, launch: .isolatedZsh(in: folder))
@@ -79,7 +71,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
                 _ = Darwin.kill(pid, SIGKILL)
             }
         }
-        // The job creates its PID file before it writes the PID, so wait for the PID itself.
         var written: Int32?
         try await waitUntil {
             written = (try? String(contentsOf: marker, encoding: .utf8)).flatMap { Int32($0) }
@@ -95,10 +86,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertTrue(other.process?.running == true)
     }
 
-    // MARK: - The cards
-
-    /// Every harness's command card offers the action and hands over its own command; other calls
-    /// (a Read) do not, and a conversation without a terminal (a side chat, a subtask) offers none.
     func testEveryHarnessCommandCardOffersRunInTerminal() throws {
         let workspace = try temporaryFolder()
         let directory = try WindowlessRender.directory("terminal-handoff-qa")
@@ -133,8 +120,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         }
     }
 
-    /// The three commands side by side, their actions shown, for review in both appearances: the Codex
-    /// and Claude Code commands' status lines and the bash-mode command's row.
     func testTheCommandCardsDrawTheAction() throws {
         let directory = try WindowlessRender.directory("terminal-handoff-qa")
         let run: (String) -> Void = { _ in }
@@ -163,10 +148,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         }
     }
 
-    // MARK: - The task's terminal
-
-    /// A click hands one command to the task's terminal: each click is its own request, closing the
-    /// terminal or leaving the task drops it, and the terminal says when it is done with one.
     func testTheTaskKeepsOneHandoffUntilItsTerminalIsDoneWithIt() {
         let state = TaskWorkspaceState()
         state.handOffToTerminal("ls")
@@ -196,9 +177,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertNil(TaskWorkspaceState(snapshot: state.snapshot).terminalHandoff, "Never saved")
     }
 
-    /// The whole path for each harness, in the task screen: pressing the card's "Run in terminal"
-    /// opens the task's terminal, starts its shell, and runs the command at the prompt: the command
-    /// line shows once, with its output after.
     func testRunInTerminalOpensTheTasksTerminalAndRunsTheCommandForEveryHarness() throws {
         let history = Self.personalHistory()
         let directory = try WindowlessRender.directory("terminal-handoff-qa")
@@ -234,8 +212,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
             XCTAssertEqual(buffer.components(separatedBy: "B10-%s").count - 1, 1,
                            "\(fixture.name): the command went in at the prompt, once: \(buffer)")
             XCTAssertNil(workspace.terminalHandoff, "\(fixture.name): the terminal is done with it")
-            // Drawn with the whole screen, SwiftTerm's text lands right of its view in an unshown
-            // window (its frame is the panel's); drawn alone, it is where the terminal shows it.
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "task-terminal-\(fixture.name)-light.png"))
             let terminal = try XCTUnwrap(host.hosting.terminalView)
@@ -245,10 +221,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertFalse(Self.added(to: history).contains("B10-%s"), "A test's command reached ~/.zsh_history")
     }
 
-    /// "Run in terminal" never types into a program that holds a tab's terminal (here `cat`, as a
-    /// sign-in waiting for its code would): the shown tab takes the command only at its prompt, else
-    /// another tab at its prompt shows and takes it, else a new tab opens for it, as the Claude app's
-    /// terminal takes a tab at its prompt. Closing asks first only for the tab where `cat` runs.
     func testRunInTerminalLeavesATabWhereAProgramRuns() throws {
         let history = Self.personalHistory()
         let launch = ShellLaunchEnvironment.isolatedZsh(in: try temporaryFolder())
@@ -294,8 +266,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertFalse(Self.added(to: history).contains("B10-%s"), "A test's command reached ~/.zsh_history")
     }
 
-    /// The Codex app's Control-` shows and hides the terminal as ⌘J does, with the terminal focused too,
-    /// whose shell would read it as Control-@.
     func testControlBacktickTogglesTheTerminalWithTheTerminalFocused() throws {
         var toggles = 0
         let workspace = TaskWorkspaceState()
@@ -324,10 +294,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertEqual(toggles, 2, "Control-Shift-` is not it")
     }
 
-    /// While the person shares the terminal, a selection in it goes to the task's message with ⌘⇧L (the
-    /// Claude app's key) or the terminal's right-click menu: a fenced block under the tab's name after what
-    /// the message says. Turned off in Settings, the terminal has no menu and the key does nothing. Review
-    /// images: `.build/terminal-tabs-qa/attach-*.png` and `settings-terminal-*.png`.
     func testASelectionInTheTerminalGoesToTheMessageWhileShared() throws {
         let directory = try WindowlessRender.directory("terminal-tabs-qa")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("TerminalSharing")))
@@ -348,7 +314,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
             )
             defer { host.close() }
             host.settle()
-            // The command and its output, as the person drags across them.
             func selectCommandAndOutput(in terminal: NativeTerminalView) throws {
                 let buffer = terminal.getTerminal()
                 let output = try XCTUnwrap((0..<buffer.rows).first {
@@ -385,9 +350,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
             XCTAssertTrue(draft.text.hasPrefix(heading), "An empty message starts with the block: \(draft.text)")
             XCTAssertTrue(draft.text.hasSuffix("printf 'B2-%s\\n' selected\nB2-selected\n```\n"), draft.text)
             XCTAssertEqual(draft.selection?.lowerBound, draft.text.endIndex, "the caret goes after the block")
-            // A window never shown never becomes key, so the composer's own step that puts the caret back
-            // (`ComposerEditor`, which reads the key window's field) leaves AppKit's select-all here; the
-            // field is drawn with the caret where that step puts it.
             Self.editableFields(in: host.hosting).forEach {
                 $0.setSelectedRange(NSRange(location: $0.string.utf16.count, length: 0))
             }
@@ -403,7 +365,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
             XCTAssertFalse(terminal.performKeyEquivalent(with: key))
             XCTAssertEqual(draft.text, attached, "and the key attaches nothing")
 
-            // ⌘K, Caps Lock on, clears the screen and scrollback and keeps the line the cursor is on.
             let clear = try XCTUnwrap(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [.command, .capsLock], timestamp: 0,
                 windowNumber: host.window.windowNumber, context: nil, characters: "K",
@@ -415,14 +376,12 @@ final class TerminalCommandHandoffTests: XCTestCase {
             XCTAssertFalse((0..<buffer.rows).contains {
                 buffer.getLine(row: $0)?.translateToString(trimRight: true) == "B2-selected"
             }, "The output is gone")
-            // The dark pass draws the command and its output again.
             shell.send("printf 'B2-%s\\n' selected\r")
             try waitForLine("B2-selected", in: host)
             defaults.removeObject(forKey: TerminalSharingPreference.key)
             host.settle()
         }
         workspace.endTerminal()
-        // After what the message says, one blank line apart.
         let block = L10n.format("Terminal (%@):", "yardlet") + "\n```\nB2\n```\n"
         XCTAssertEqual(TerminalSelectionText.appending("B2\n", from: "yardlet", to: "Why?"), "Why?\n\n" + block)
         XCTAssertEqual(TerminalSelectionText.appending("B2", from: "yardlet", to: "Why?\n"), "Why?\n\n" + block)
@@ -430,7 +389,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertEqual(TerminalSelectionText.appending("a ``` b", from: "t", to: ""),
                        L10n.format("Terminal (%@):", "t") + "\n````\na ``` b\n````\n", "A longer fence around one inside")
 
-        // The setting, below the browser tools' switch in Settings › General.
         for appearance in WindowlessRender.Appearance.allCases {
             let host = WindowlessRender.Host(
                 SettingsCenterView(notificationCenter: MenuBarQuietNotificationCenter())
@@ -450,10 +408,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         }
     }
 
-    /// With Settings' terminal location on the right, a terminal shown below moves to the side panel as its
-    /// Terminal tab, beside the panel's other tabs, with its own tabs in a row under the panel's strip; Run in
-    /// terminal types there; and back at Bottom it shows below again. Review images:
-    /// `.build/terminal-tabs-qa/right-*.png`.
     func testOnTheRightTheTerminalIsTheSidePanelsTerminalTab() throws {
         let directory = try WindowlessRender.directory("terminal-tabs-qa")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("TerminalLocation")))
@@ -504,9 +458,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         workspace.endTerminal()
     }
 
-    /// Split: a second tab beside the shown one below the conversation, one above the other as the side
-    /// panel's Terminal tab, each half under its tab's name, its shell started. Review images:
-    /// `.build/terminal-tabs-qa/split-*.png`.
     func testTheTerminalSplitsBelowAndInTheSidePanel() throws {
         let directory = try WindowlessRender.directory("terminal-tabs-qa")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("TerminalSplit")))
@@ -547,7 +498,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         defaults.removeObject(forKey: TerminalLocation.key)
     }
 
-    /// Three tabs, one renamed, in both appearances, for review: `.build/terminal-tabs-qa/`.
     func testTheTerminalDrawsItsTabs() throws {
         let directory = try WindowlessRender.directory("terminal-tabs-qa")
         let launch = ShellLaunchEnvironment.isolatedZsh(in: try temporaryFolder())
@@ -568,10 +518,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         }
     }
 
-    /// The window as the screen shows it. A capture of the window draws neither SwiftTerm's default
-    /// background, which it leaves to its layer, nor its text where it sits (drawn by an ancestor, the
-    /// text lands to the right of the view): the capture is laid over the terminal's background, and
-    /// each terminal, captured on its own, is put back in its place.
     static func asShown(_ host: WindowlessRender.Host<some View>,
                                 appearance: WindowlessRender.Appearance) throws -> NSBitmapImageRep {
         let window = try host.capture().bitmap
@@ -591,7 +537,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
                 return CGRect(x: rect.minX * scale, y: bottom * scale, width: rect.width * scale, height: rect.height * scale)
             }
             let place = placed(host.hosting.convert(terminal.bounds, from: terminal))
-            // A terminal laid out larger than its panel shows only what the panel's bounds hold.
             let panel = terminal.superview.map { placed(host.hosting.convert($0.bounds, from: $0)) } ?? place
             context.saveGState()
             context.clip(to: panel)
@@ -620,8 +565,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         )
     }
 
-    /// The terminal offers no command of its own: the command card has the action. The terminal here
-    /// waits for Start terminal.
     func testTheCommandCardNotTheTerminalOffersTheCommand() throws {
         let fixture = HandoffFixture.all(workspace: try temporaryFolder())[0]
         let workspace = TaskWorkspaceState()
@@ -640,8 +583,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertTrue(host.hosting.terminalText.isEmpty, "No shell started")
     }
 
-    /// A terminal waiting for "Start terminal" (a restored task) starts for a handoff; one whose shell
-    /// is running runs the next handoff in the same shell; one whose shell has exited starts a new one.
     func testTheTerminalStartsRestartsOrReusesItsShellForAHandoff() throws {
         let history = Self.personalHistory()
         let launch = ShellLaunchEnvironment.isolatedZsh(in: try temporaryFolder())
@@ -662,8 +603,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         workspace.handOffToTerminal(#"printf 'B10-%s-%s\n' same "$B10_SHELL""#)
         try waitForLine("B10-same-\(firstShell)", in: host)
 
-        // The pane learns the shell exited when SwiftTerm reports the process ended, which can come after
-        // SwiftTerm's own `process.running` turns false on the terminal closing.
         let shell = try XCTUnwrap(host.hosting.terminalView?.session)
         workspace.handOffToTerminal("exit")
         try waitUntilSettled(in: host) { !shell.isRunning }
@@ -675,11 +614,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertFalse(Self.added(to: history).contains("B10-%s"), "A test's command reached ~/.zsh_history")
     }
 
-    // MARK: - Code blocks
-
-    /// Which of an answer's code blocks offer "Run in terminal", and what each runs: a shell block whole, the
-    /// command lines of a `$ ` session without the prompts and the output, a block without a language only
-    /// when every line reads as a command, and no block that hides a formatting character.
     func testACodeBlockRunsWhatItsShellLanguageOrPromptsSay() {
         func command(_ language: String?, _ code: String) -> String? {
             TerminalCodeBlockCommand.command(language: language, code: code)
@@ -705,10 +639,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertNil(command("bash", "  \n"))
     }
 
-    /// An answer's bash and console blocks in the task screen offer "Run in terminal" beside "Copy code";
-    /// the console block's runs its command lines in the task's terminal, Return and all, and its output
-    /// shows there; a conversation without a terminal offers it on no block. Review images:
-    /// `.build/terminal-handoff-qa/code-blocks-*.png`.
     func testAnAnswersShellCodeBlockRunsInTheTasksTerminal() throws {
         let history = Self.personalHistory()
         let directory = try WindowlessRender.directory("terminal-handoff-qa")
@@ -769,7 +699,6 @@ final class TerminalCommandHandoffTests: XCTestCase {
         workspace.endTerminal()
         XCTAssertFalse(Self.added(to: history).contains("B2C-"), "A test's command reached ~/.zsh_history")
 
-        // Without a terminal (a side chat), no block offers it.
         let without = WindowlessRender.Host(fixture.conversation(actions: ConversationActions())
             .frame(width: 760, height: 560), size: NSSize(width: 760, height: 560), appearance: .light)
         defer { without.close() }
@@ -777,16 +706,11 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertFalse(without.accessibilityElements().contains(label: L10n.string("Run in terminal")))
     }
 
-    /// "Run in terminal" pastes the command as the shell takes a paste before its Return: its trailing
-    /// line breaks left out, and a command over several lines as a bracketed paste when the shell asked
-    /// for it, so the one Return runs every line.
     func testAHandedOffCommandGoesInAsAPaste() {
         XCTAssertEqual(NativeTerminalSession.pasteText("git status\n"), "git status")
         XCTAssertEqual(NativeTerminalSession.pasteText("a &&\nb", bracketedPaste: true), "\u{1B}[200~a &&\nb\u{1B}[201~")
         XCTAssertEqual(NativeTerminalSession.pasteText("a &&\nb", bracketedPaste: false), "a &&\nb")
     }
-
-    // MARK: - Helpers
 
     private func waitUntilSettled(in host: WindowlessRender.Host<some View>, _ condition: () -> Bool) throws {
         let deadline = ContinuousClock.now + testWaitLimit
@@ -825,13 +749,11 @@ final class TerminalCommandHandoffTests: XCTestCase {
         return folder
     }
 
-    /// The person's own zsh history as it is now, read only to check nothing of a test's is added.
     private static func personalHistory() -> Data {
         let path = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".zsh_history")
         return FileManager.default.contents(atPath: path.path(percentEncoded: false)) ?? Data()
     }
 
-    /// What the history file has now that it did not have before, as text.
     private static func added(to before: Data) -> String {
         let after = personalHistory()
         let new = after.starts(with: before) ? after.dropFirst(before.count) : after[...]
@@ -840,15 +762,11 @@ final class TerminalCommandHandoffTests: XCTestCase {
 }
 
 private extension TaskWorkspaceState {
-    /// A handoff where a new tab, if one is needed, opens in a scratch folder with the person's shell.
     func handOffToTerminal(_ command: String) {
         handOffToTerminal(command, in: FileManager.default.temporaryDirectory, launch: .userLoginShell(), taskID: nil)
     }
 }
 
-// MARK: - Fixtures
-
-/// One harness's conversation with one command and one other call, in a running turn.
 @MainActor
 private struct HandoffFixture {
     static let codexCommand = #"printf 'B10-%s\n' codex"#
@@ -877,8 +795,6 @@ private struct HandoffFixture {
                       title: "Run in terminal", status: .running)
     }
 
-    /// A Codex command that ran, in a running turn: the command's own line (a run of calls folds into
-    /// its summary while the turn runs, 2026-10-16).
     private static func codex(_ workspace: URL) -> HandoffFixture {
         let decoder = CodexTaskDecoder()
         var thread = decoder.thread(from: .object(["id": .string("thread-b10")]))!
@@ -897,8 +813,6 @@ private struct HandoffFixture {
                               codexTaskState: CodexTaskState(thread: thread))
     }
 
-    /// A Claude Code note, a Bash call and the note being written after it, in a running turn: the Bash
-    /// call after the finished note keeps its own line while the turn runs (2026-10-16).
     private static func claude(_ workspace: URL) -> HandoffFixture {
         let bash = HarnessActivity(id: "toolu_b10", kind: "Bash", title: "Bash", detail: claudeCommand,
                                    input: claudeCommand + "\n\ndescription: Print the marker", output: "B10-claude")
@@ -911,7 +825,6 @@ private struct HandoffFixture {
                               ])
     }
 
-    /// A Claude bash-mode command the person ran.
     private static func bashMode(_ workspace: URL) -> HandoffFixture {
         HandoffFixture(name: "bash", harness: .claudeCode, command: bashModeCommand, workspaceURL: workspace, entries: [
             TranscriptEntry(content: .user(text: "Print the marker")),
@@ -921,7 +834,6 @@ private struct HandoffFixture {
     }
 }
 
-/// The task screen as the window mounts it, with the fixture's conversation.
 private struct TaskTerminalHost: View {
     let fixture: HandoffFixture
     let workspace: TaskWorkspaceState
@@ -942,7 +854,6 @@ private struct TaskTerminalHost: View {
     }
 }
 
-/// The terminal panel alone, restored (it waits for Start terminal), handed commands by the task.
 private struct PaneHost: View {
     let folder: URL
     let workspace: TaskWorkspaceState
@@ -957,12 +868,10 @@ private struct PaneHost: View {
 }
 
 private extension NSView {
-    /// Every terminal view under this one: both halves of a split terminal.
     var terminalViews: [NativeTerminalView] {
         ((self as? NativeTerminalView).map { [$0] } ?? []) + subviews.flatMap(\.terminalViews)
     }
 
-    /// The terminal panel's view under this one, if any.
     var terminalView: NativeTerminalView? {
         if let view = self as? NativeTerminalView { return view }
         for subview in subviews {
@@ -971,15 +880,10 @@ private extension NSView {
         return nil
     }
 
-    /// What the terminal under this view shows, scrollback included, wrapped rows joined.
     var terminalText: String {
         terminalView?.getTerminal().unwrappedText ?? ""
     }
 
-    /// Presses every accessibility element under the view with this label (and a value holding
-    /// `value`, when given), as an assistive app would, and returns how many it pressed. SwiftUI builds
-    /// its accessibility tree only while an assistive app has announced itself (`AXEnhancedUserInterface`),
-    /// which this sets and puts back.
     func pressAccessibilityElements(labelled label: String, valueContaining value: String? = nil) -> Int {
         WindowlessRender.withAccessibilityTree {
             var found: [AnyObject] = []

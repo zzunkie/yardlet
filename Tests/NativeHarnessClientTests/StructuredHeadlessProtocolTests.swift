@@ -100,7 +100,6 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
         )
         XCTAssertEqual(completedWithText.payloads, [.reasoningCompleted("Inspecting diff carefully")])
 
-        // Empty completed thinking markers must not emit an empty completion that clears streamed text.
         let completedEmpty = projector.project(
             .object([
                 "type": .string("thinking"),
@@ -111,7 +110,6 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
         )
         XCTAssertEqual(completedEmpty.payloads, [])
 
-        // Assistant frames carrying inline thinking + text blocks project both in order.
         let mixedAssistant = projector.project(
             .object([
                 "type": .string("assistant"),
@@ -126,7 +124,6 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
         )
         XCTAssertEqual(mixedAssistant.payloads, [.reasoningDelta("Step 1"), .assistantDelta("Done")])
 
-        // Result usage (camelCase and snake_case) projects into .usageUpdated before .turnCompleted.
         let camelResult = projector.project(
             .object([
                 "type": .string("result"),

@@ -1,18 +1,11 @@
 import AppKit
 import Foundation
 
-/// The quit confirmation for running tasks. With Settings › General › "Continue running work after
-/// a restart" on, the tasks a quit only pauses (`RestartResumePolicy`) are named apart from those
-/// it stops, and the confirmation says they continue when Yardlet opens again.
 struct QuitConfirmation: Equatable {
     let title: String
     private(set) var message: String
     let quitButton: String
 
-    /// - Parameters:
-    ///   - active: the running tasks, in the order they are listed.
-    ///   - continuing: those among them that continue after the restart.
-    ///   - enabledSchedules: scheduled tasks that are on, which do not run while Yardlet is closed.
     init(active: [SessionRecord], continuing: Set<UUID>, enabledSchedules: Int = 0) {
         func list(_ sessions: [SessionRecord]) -> String {
             sessions.map { "• \($0.title) (\($0.harness.displayName))" }.joined(separator: "\n")
@@ -39,7 +32,6 @@ struct QuitConfirmation: Equatable {
         }
     }
 
-    /// The warning alert: quit first, Cancel second.
     @MainActor
     func alert() -> NSAlert {
         let alert = NSAlert()

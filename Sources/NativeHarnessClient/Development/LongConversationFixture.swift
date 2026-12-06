@@ -1,23 +1,14 @@
 #if DEBUG
 import Foundation
 
-/// Long working conversations, as a Claude Code task and a Codex thread have them after a day of
-/// work: requests, thinking, many tool calls (reads, searches, commands, edits), and answers with
-/// headings, lists, code blocks and tables, in turns of very different heights. Nothing here reads or
-/// writes the workspace it names. The tests and the performance bench (`PerfBenchFixture`) share them;
-/// product builds never compile them.
 enum LongConversationFixture {
     static let workspace = URL(filePath: "/tmp/yardlet-long-conversation", directoryHint: .isDirectory)
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// The request that opens turn `turn`.
     static func request(_ turn: Int, tag: String = "") -> String {
         "\(tag)Request \(turn): look at the parser module and fix the failing case."
     }
 
-    /// A Claude Code conversation of `turns` finished turns. Every entry's ID is derived from `seed`
-    /// and its place, so two calls with the same seed give the same conversation. With `links`, every
-    /// answer ends with a Markdown link and a bare address.
     static func claude(turns: Int, seed: String = "claude", tag: String = "", links: Bool = false) -> [TranscriptEntry] {
         var entries: [TranscriptEntry] = []
         var offset = 0.0
@@ -39,22 +30,18 @@ enum LongConversationFixture {
         return entries
     }
 
-    /// The ID the conversation gives turn `turn` of `claude(turns:seed:)`: its request's.
     static func claudeTurnID(seed: String = "claude", turn: Int) -> String {
         NameBasedUUID.make(namespace: namespace, name: "\(seed)|\(turn)|user").uuidString
     }
 
-    /// A Codex thread of `turns` finished turns, in the provider's own item shapes.
     static func codex(turns: Int, threadID: String = "thread-long", tag: String = "") -> CodexTaskState {
         codex(threadID: threadID, turns: (0..<turns).map { codexTurn($0, tag: tag) })
     }
 
-    /// A Codex thread of exactly `turns`, in the provider's item shapes (`codexTurn`).
     static func codex(threadID: String, turns: [JSONValue]) -> CodexTaskState {
         CodexTaskState(thread: CodexTaskDecoder().thread(from: codexThread(threadID: threadID, turns: turns)))
     }
 
-    /// The thread as the App Server describes it, not loaded (as a saved thread reads).
     static func codexThread(threadID: String, turns: [JSONValue]) -> JSONValue {
         .object([
             "id": .string(threadID), "preview": .string("Fix the parser"), "cwd": .string(workspace.path),
@@ -63,7 +50,6 @@ enum LongConversationFixture {
         ])
     }
 
-    /// A Codex turn still running: its request, `calls` commands, and `paragraphs` of answer so far.
     static func runningCodexTurn(_ turn: Int, request text: String, calls: Int, paragraphs: Int) -> JSONValue {
         var items: [JSONValue] = [
             .object(["id": .string("user-\(turn)"), "type": .string("userMessage"), "content": .array([
@@ -122,10 +108,6 @@ enum LongConversationFixture {
                         "durationMs": .integer(42_000)])
     }
 
-    // MARK: - A Codex task with many saved cards
-
-    /// Finished turns of `counts` commands each, every one with `outputLength` characters of build
-    /// output, in the App Server's item shapes: a day of builds in one task.
     static func codexCommandTurns(_ counts: [Int], outputLength: Int) -> [JSONValue] {
         let output = String(repeating: "Compiling module\n", count: outputLength / 17)
         return counts.enumerated().map { turn, count in
@@ -145,10 +127,6 @@ enum LongConversationFixture {
         }
     }
 
-    /// The turn the bench's fake Codex (scripts/perf-bench/fake-codex.py) leaves after
-    /// `perf stream <seconds> <commands>`: `commands` finished commands with 1,500 characters of output,
-    /// then reasoning, commands with output and answers, each streamed for a few seconds, in turn for
-    /// `seconds`.
     static func streamedCodexTurn(id turnID: String, commands: Int, seconds: Int) -> JSONValue {
         func text(_ length: Int, _ seed: String) -> String {
             let words = "\(seed) reads the module, checks the failing case and explains the change. "
@@ -165,7 +143,6 @@ enum LongConversationFixture {
             "content": .array([.object(["type": .string("text"), "text": .string("perf stream \(seconds) \(commands)")])])
         ])]
         items += (0..<commands).map { command("\(turnID)-done-\($0)", output: text(1_500, "\(turnID)-done-\($0)")) }
-        // (kind, fragments a second, seconds), as the fake streams them.
         let pattern: [(String, Int, Int)] = [("reasoning", 20, 2), ("commandExecution", 40, 4), ("agentMessage", 30, 4),
                                              ("commandExecution", 40, 2), ("agentMessage", 30, 2)]
         var elapsed = 0
@@ -194,7 +171,6 @@ enum LongConversationFixture {
                         "items": .array(items), "startedAt": .integer(1_800_000_000)])
     }
 
-    /// The cards Yardlet saved as the items of `turns` streamed in: every item but the requests.
     static func savedCards(of turns: [JSONValue]) -> [CodexPersistedTimelineItem] {
         turns.flatMap { turn -> [CodexPersistedTimelineItem] in
             let turnID = turn["id"]?.stringValue ?? ""
@@ -206,11 +182,6 @@ enum LongConversationFixture {
         }
     }
 
-    // MARK: - Claude Code's saved conversation
-
-    /// The same kind of conversation as Claude Code writes it to `<config>/projects/<folder>/<id>.jsonl`
-    /// (2.1.299 record shapes): a request, the answer's thinking, text and tool calls, each call's
-    /// result, and the final text, chained by `parentUuid`.
     static func claudeRecords(turns: Int, sessionID: String, workspace: URL, tag: String = "") -> [JSONValue] {
         var records: [JSONValue] = []
         var parent: String?
@@ -264,7 +235,6 @@ enum LongConversationFixture {
         return records
     }
 
-    /// Writes `records` where Claude Code keeps conversation `sessionID` of `workspace` under `config`.
     @discardableResult
     static func writeClaudeTranscript(_ records: [JSONValue], sessionID: String, config: URL,
                                       workspace: URL) throws -> URL {
@@ -281,11 +251,8 @@ enum LongConversationFixture {
         return file
     }
 
-    // MARK: - Pieces
-
     private static let namespace = UUID(uuidString: "6B1A2E58-31D4-4C33-9C69-5E3A4B0F1D27")!
 
-    /// Most turns call a few tools; every fifth works through a dozen, every eleventh through thirty.
     static func toolCount(_ turn: Int) -> Int {
         turn % 11 == 0 ? 30 : (turn % 5 == 0 ? 12 : 3)
     }
@@ -313,13 +280,10 @@ enum LongConversationFixture {
         }
     }
 
-    /// A line of links an answer can end with: a Markdown link and a bare address.
     static func linkLine(_ turn: Int) -> String {
         "\n\nSee [the parser notes](https://example.com/parser/\(turn)) and https://example.com/issues/\(1_000 + turn)."
     }
 
-    /// Answers of very different lengths: a line, a few paragraphs with a list, or a long write-up
-    /// with a code block and a table.
     static func answer(_ turn: Int) -> String {
         let paragraph = "The parser returned early on an empty input, so the lexer never saw the end token. "
             + String(repeating: "Some words that wrap across the line as an answer does. ", count: 5)

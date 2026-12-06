@@ -2,12 +2,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Codex permissions (as the Codex app 26.1027 sends them), MCP tool approvals and stopping (26.1016).
 final class CodexApprovalParityTests: XCTestCase {
-    // MARK: - Permissions
 
     func testEachPermissionSendsWhatTheCodexAppSends() {
-        // The app's agent modes (its `EX` table): a built-in profile, the policy and who reviews.
         let expected: [(CodexRunLocation, String?, String?, String?)] = [
             (.askForApproval, ":workspace", "on-request", "user"),
             (.approveForMe, ":workspace", "on-request", "guardian_subagent"),
@@ -25,20 +22,16 @@ final class CodexApprovalParityTests: XCTestCase {
                 XCTAssertEqual(request.params["permissions"]?.stringValue, profile, "\(location) \(request.method)")
                 XCTAssertEqual(request.params["approvalPolicy"]?.stringValue, policy, "\(location) \(request.method)")
                 XCTAssertEqual(request.params["approvalsReviewer"]?.stringValue, reviewer, "\(location) \(request.method)")
-                // A profile cannot be combined with a sandbox; Custom leaves both to config.toml.
                 XCTAssertNil(request.params["sandbox"])
                 XCTAssertNil(request.params["sandboxPolicy"])
             }
         }
-        // A task that chose nothing is Ask for approval, from its thread's start to every turn.
         XCTAssertEqual(CodexProtocol.startTurn(id: 4, threadID: "thread", prompt: "go").params["permissions"]?.stringValue,
                        ":workspace")
     }
 
     @MainActor
     func testATasksSavedPermissionIsItsLevelAndItsChildsOnCodex() {
-        // What earlier versions kept: no value and "automatic" (Default) and Workspace write started their
-        // threads in the workspace sandbox asking on request, as Ask for approval does.
         for stored in [nil, "automatic", "workspaceWrite", "nonsense"] {
             XCTAssertEqual(CodexRunLocation.restored(from: [CodexRunLocation.storageKey: stored].compactMapValues { $0 }),
                            .askForApproval, stored ?? "nil")
@@ -48,7 +41,6 @@ final class CodexApprovalParityTests: XCTestCase {
         XCTAssertNil(CodexRunLocation.askForApproval.storedValue)
         let saved = [CodexRunLocation.storageKey: CodexRunLocation.dangerFullAccess.rawValue]
         XCTAssertEqual(CodexRunLocation.restored(from: saved), .dangerFullAccess)
-        // Approve for me keeps the sandbox: a standard task, which a reviewer answers for as Auto's classifier does.
         XCTAssertEqual(TaskPermissionLevel.level(harness: .codex, options: [CodexRunLocation.storageKey: "approveForMe"]),
                        .standard)
         XCTAssertEqual(CodexRunLocation.approveForMe.freedom, ClaudePermissionMode.freedom(ClaudePermissionMode.auto))
@@ -59,7 +51,6 @@ final class CodexApprovalParityTests: XCTestCase {
         session.providerOptions = saved
         XCTAssertEqual(TaskPermissionLevel.level(of: session), .elevated)
 
-        // A Codex child of a Codex task starts with its permission; another harness does not.
         XCTAssertEqual(AppModel.inheritedOptions(saved, harness: .codex, chosen: [:])[CodexRunLocation.storageKey],
                        CodexRunLocation.dangerFullAccess.rawValue)
     }
@@ -90,9 +81,6 @@ final class CodexApprovalParityTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// As the Codex app does, a turn that may write gets its thread's visualization folder among its workspace roots,
-    /// dated in UTC by the thread's UUIDv7; unlike the app, a folder the turn made and left empty goes at its end, and
-    /// deleting the thread takes away only a folder Yardlet made.
     func testATurnThatMayWriteGetsItsThreadsVisualizationFolder() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: "yardlet-visualization-folders-\(UUID().uuidString)")
@@ -100,7 +88,6 @@ final class CodexApprovalParityTests: XCTestCase {
         let home = root.appending(path: "codex")
         try manager.createDirectory(at: home, withIntermediateDirectories: true)
         let folders = CodexVisualizationFolders(codexHome: home, listURL: root.appending(path: "yardlet/visualization-folders.txt"))
-        // 2026-11-18 23:30 UTC, already the 19th in Seoul.
         let thread = "01a1f0fe-e8c0-7abc-8def-0123456789ab"
         XCTAssertEqual(CodexVisualizationFolders.date(threadID: thread), "2026/11/18")
         XCTAssertNil(CodexVisualizationFolders.date(threadID: "4b0d4c7e-2a4e-4f5a-9a77-4cbe1c1a3f10"), "Not a UUIDv7")
@@ -127,28 +114,23 @@ final class CodexApprovalParityTests: XCTestCase {
             await transport.requests.last { $0.method == "turn/start" }?.params["runtimeWorkspaceRoots"]
         }
 
-        // Made as the turn starts, after the task's folder.
         try await adapter.send("Chart it.", to: handle)
         let sent = await roots()
         XCTAssertEqual(sent, .array([.string("/tmp/w"), .string(folder.standardizedFileURL.path(percentEncoded: false))]))
         XCTAssertTrue(manager.fileExists(atPath: folder.path(percentEncoded: false)))
-        // The turn wrote nothing in it: the folder goes, with the date folders it made.
         try await end("turn-1")
         XCTAssertFalse(manager.fileExists(atPath: home.appending(path: "visualizations").path(percentEncoded: false)))
 
-        // A turn that writes a visualization keeps it.
         try await adapter.send("Chart it again.", to: handle)
         try "<p>chart</p>".write(to: folder.appending(path: "chart.html"), atomically: true, encoding: .utf8)
         try await end("turn-2")
         XCTAssertTrue(manager.fileExists(atPath: folder.appending(path: "chart.html").path(percentEncoded: false)))
 
-        // A read-only turn gets none and leaves the thread's roots as they are.
         try await adapter.selectRunLocation(.readOnly, for: handle)
         try await adapter.send("Explain it.", to: handle)
         let readOnly = await roots()
         XCTAssertNil(readOnly)
 
-        // Another client's folder for another thread stays; deleting this thread takes away the folder Yardlet made.
         let other = try XCTUnwrap(folders.folder(threadID: "01a1f0fe-e8c0-7abc-8def-0123456789ac"))
         try manager.createDirectory(at: other, withIntermediateDirectories: true)
         folders.remove(threadID: "01a1f0fe-e8c0-7abc-8def-0123456789ac")
@@ -173,16 +155,12 @@ final class CodexApprovalParityTests: XCTestCase {
 
         let saved = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
         XCTAssertEqual(saved.providerOptions[CodexRunLocation.storageKey], "dangerFullAccess")
-        // What the composer and the session tools read once the in-memory state is gone (a restart).
         XCTAssertEqual(model.composerCodexCapabilities(for: saved).selectedRunLocation, .dangerFullAccess)
         XCTAssertEqual(model.sessionToolPermission(of: saved), .elevated)
-        // Ask for approval is kept as no value, as tasks from before kept their Default.
         await model.selectCodexRunLocation(.askForApproval, for: saved)
         XCTAssertNil(model.store.sessions.first { $0.id == task.id }?.providerOptions[CodexRunLocation.storageKey])
         await model.shutdown()
     }
-
-    // MARK: - MCP tool approvals
 
     private func elicitation(connector: String, persist: JSONValue?, thread: String = "thread",
                              turn: String = "turn") -> CodexServerRequestState {
@@ -226,7 +204,6 @@ final class CodexApprovalParityTests: XCTestCase {
                      "_meta": .object(["persist": .string("session")])])
         ])
 
-        // Without the persistent choice, the conversation is still the main answer.
         let sessionOnly = CodexRequestResponseProjection.responses(
             for: elicitation(connector: "computer-use", persist: .string("session")))
         XCTAssertEqual(sessionOnly.map(\.title), [L10n.string("Deny"), L10n.string("Allow this conversation")])
@@ -244,8 +221,6 @@ final class CodexApprovalParityTests: XCTestCase {
         XCTAssertEqual(noPersist.map(\.title), [L10n.string("Deny"), L10n.string("Allow once")])
     }
 
-    /// Codex's words name a Yardlet connector's tool; the card also names the account the call acts in,
-    /// which a tool its service's accounts share carries only in its input.
     @MainActor
     func testAYardletConnectorApprovalNamesTheAccountTheCallActsIn() {
         ConnectorToolLabels.shared.update([ConnectorRecord(
@@ -295,7 +270,6 @@ final class CodexApprovalParityTests: XCTestCase {
             manifest: HarnessProtocolCompatibilityManifest.codex())
         let handle = try await adapter.createSession(CreateHarnessSessionRequest(
             localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/w"), initialPrompt: nil))
-        // The routed presentation is read while something watches it, as the task view does.
         let presentation = try await adapter.presentationStates(for: handle)
         let watcher = Task { for await _ in presentation {} }
         defer { watcher.cancel() }
@@ -310,8 +284,6 @@ final class CodexApprovalParityTests: XCTestCase {
                                       "_meta": .object(["persist": .string("session")])]))
         await adapter.close(handle)
     }
-
-    // MARK: - Stopping
 
     func testStoppingDeclinesWhatWaitsBeforeTheTurnIsInterrupted() async throws {
         let transport = FakeCodexTransport(responses: [
@@ -343,7 +315,6 @@ final class CodexApprovalParityTests: XCTestCase {
         await transport.suspendNextRequest("turn/interrupt")
         let stop = Task { try await adapter.interrupt(handle) }
         try await waitUntil { await transport.isRequestSuspended }
-        // Both were answered before the interrupt went out.
         let answered = await transport.sentResponses.map(\.result)
         XCTAssertEqual(answered.count, 2)
         XCTAssertTrue(answered.contains(.object(["action": .string("decline")])))
@@ -357,9 +328,6 @@ final class CodexApprovalParityTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// A message the person sends while Codex waits on them goes into the turn first, as the Codex app's follow-up
-    /// steers once Deny has answered, and then what waits is declined as the Codex app's Stop declines it; the turn
-    /// goes on and reads the message after the declined call.
     @MainActor
     func testThePersonsMessageSteersIntoTheTurnAndThenDeclinesWhatWaits() async throws {
         for routed in [false, true] {
@@ -420,14 +388,12 @@ final class CodexApprovalParityTests: XCTestCase {
         let methods = await transport.requestMethods
         XCTAssertFalse(methods.contains("turn/interrupt"))
 
-        // Pressed again, Stop and the card's answer find nothing left to do: no failure, nothing sent.
         try await adapter.interrupt(handle)
         try await adapter.respond(to: "i:3", response: .mcpElicitation(action: .accept), in: handle)
         let sentAfter = await transport.sentResponses.count
         XCTAssertEqual(sentAfter, 1)
         let state = try await adapter.presentationState(for: handle)
         XCTAssertEqual(state.serverRequestsByID["i:3"]?.resolution, .resolved(.object(["action": .string("decline")])))
-        // A request the task never had is still refused.
         do {
             try await adapter.respond(to: "i:99", response: .mcpElicitation(action: .accept), in: handle)
             XCTFail("An unknown request was answered")
@@ -435,9 +401,6 @@ final class CodexApprovalParityTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// "Deny and stop" answers `cancel`, which ends the turn in Codex at once, so a Stop right after
-    /// it, or one sent as the turn ended, finds no turn running. That is the stop's outcome; only a
-    /// stop Codex refused for another reason is a failure.
     func testAStopThatArrivesAfterTheTurnEndedIsNotAFailure() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -470,10 +433,8 @@ final class CodexApprovalParityTests: XCTestCase {
         let answers = await transport.sentResponses.count
         XCTAssertEqual(answers, 1)
 
-        // The turn ends while the stop is on its way.
         try await adapter.send("again", to: handle)
         try await adapter.interrupt(handle)
-        // A stop Codex refuses because another turn runs is still reported.
         try await adapter.send("once more", to: handle)
         do {
             try await adapter.interrupt(handle)

@@ -4,8 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// New tasks in a worktree, from the composer's choice through archive and unarchive, against
-/// throwaway repositories and a stand-in harness. No runtime, account, or model is contacted.
 @MainActor
 final class TaskWorktreeTaskTests: XCTestCase {
     private var fixture: WorktreeFixture!
@@ -22,8 +20,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         fixture = nil
         super.tearDown()
     }
-
-    // MARK: - Starting
 
     func testANewWorktreeTaskRunsInItsWorktreeUnderTheChosenProject() async throws {
         let repository = try fixture.makeRepository()
@@ -89,7 +85,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         let creates = await adapter.createdWorkspaces
         XCTAssertTrue(creates.isEmpty)
 
-        // A start that would fail anyway does not make a worktree first.
         let repository = try fixture.makeRepository()
         let wrongAccount = ProviderConnection(id: "codex-account", name: "Codex", harness: .codex,
             providerID: nil, homePath: nil, credentialSelector: nil)
@@ -119,8 +114,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Archive and unarchive
-
     func testArchivingRemovesACleanWorktreeAndUnarchivingPutsItBack() async throws {
         let repository = try fixture.makeRepository()
         let (model, _) = makeModel()
@@ -147,7 +140,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         model.dismissWorktreeNotice()
         XCTAssertNil(model.worktreeNotice)
 
-        // Without its branch the worktree cannot come back; the task still does, and says why.
         await model.archive(task)
         try fixture.git(["branch", "-D", "yardlet/round-trip"], in: repository)
         try await model.store.loadArchivedSessions()
@@ -181,7 +173,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
                         committed.title, "yardlet/committed")
         ].joined(separator: "\n"))
 
-        // The next archive starts a fresh notice.
         let clean = try await startInWorktree(model, from: repository, projectID: project.id, prompt: "Clean")
         await model.archive(clean)
         XCTAssertNil(model.worktreeNotice)
@@ -193,7 +184,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         let (model, _) = makeModel()
         let project = model.projects.ensureProject(forRoot: repository)
         let first = try await startInWorktree(model, from: repository, projectID: project.id, prompt: "Shared")
-        // A second task started directly in the same worktree, as a side chat or fork would be.
         let created = await model.createSession(harness: harness, workspaceURL: first.workspaceURL,
                                                 runtimeExecutableURL: runtime, title: "Second look")
         let second = try XCTUnwrap(created)
@@ -208,10 +198,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A worktree Yardlet did not make is left by archive and unarchive alike. When it goes from under
-    /// its task (2026-10-23: an agent's clean-up removed its own folder), the task says so above its
-    /// composer, keeps what the person sends there and starts nothing; its worktree comes back in the
-    /// same place from its branch only when the person asks.
     func testATaskInAWorktreeYardletDidNotMakeIsLeftAndGetsItBackOnlyWhenAsked() async throws {
         let repository = try fixture.makeRepository()
         let own = fixture.root.appending(path: "my-own-worktree", directoryHint: .isDirectory)
@@ -254,7 +240,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         XCTAssertEqual(current.providerSessionID, task.providerSessionID)
         XCTAssertEqual(current.workspaceURL, task.workspaceURL)
 
-        // Above the composer: the fact, and the way back while the branch is there.
         var pressed = 0
         let notice = TaskFolderMissingNotice(missing: missing, isRecreating: false, recreateWorktree: { pressed += 1 })
         let directory = try WindowlessRender.directory("task-folder-qa")
@@ -280,7 +265,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         XCTAssertEqual(try fixture.git(["symbolic-ref", "--short", "HEAD"], in: own), "mine")
         XCTAssertNil(model.missingTaskFolders[task.id])
         XCTAssertEqual(model.worktreeNotice, L10n.format("Recreated the worktree of “%@” from %@.", task.title, "mine"))
-        // What stayed in the draft goes once the folder is back.
         XCTAssertNil(draft.notice)
         await model.sendDraft(of: task)?.value
         XCTAssertEqual(draft.text, "")
@@ -288,7 +272,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         prompts = await adapter.prompts
         XCTAssertEqual(prompts, ["Keep going"])
 
-        // A deleted branch can no longer be offered for checkout.
         try fixture.git(["worktree", "remove", own.path(percentEncoded: false)], in: repository)
         try fixture.git(["branch", "-D", "mine"], in: repository)
         await model.refreshTaskFolder(task.id)
@@ -362,7 +345,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         let plan = await model.missingFolderArchivePlan(in: [task])
         XCTAssertTrue(plan.tasks.isEmpty)
 
-        // A disk might also have been disconnected after the confirmation was shown.
         await model.archiveMissingFolderTasks(.init(tasks: [task]))
         XCTAssertEqual(model.store.sessions.map(\.id), [task.id])
         await model.shutdown()
@@ -381,8 +363,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         XCTAssertEqual(prompts, ["Start here"])
         await model.shutdown()
     }
-
-    // MARK: - The composer's choice
 
     func testTheChoiceIsRememberedPerProjectAndTravelsWithTheSubmission() throws {
         let first = UUID(), second = UUID()
@@ -470,7 +450,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
             return png
         }
 
-        // The images are what to look at; these only catch a control that silently stopped drawing.
         let outside = try render("not-git-light.png", project: plainProject, worktree: true)
         let outsideLocal = try render("not-git-local-light.png", project: plainProject, worktree: false)
         XCTAssertEqual(outside, outsideLocal, "A folder outside Git shows no choice, whatever was remembered")
@@ -485,8 +464,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
         XCTAssertNotEqual(failed, worktree)
     }
 
-    // MARK: - Fixtures
-
     private func makeModel(repository: (any SessionRepository)? = nil, harness: HarnessKind = .openCode)
         -> (AppModel, WorktreeRecordingAdapter) {
         let adapter = WorktreeRecordingAdapter(kind: harness)
@@ -494,7 +471,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
             store: SessionStore(repository: repository ?? InMemorySessionRepository()),
             runtimeSelections: RuntimeSelectionStore(defaults: UserDefaults(suiteName: testDefaultsSuite("TaskWorktree"))!,
                                                      discoversRuntimes: false, loadsPersistedSelections: false),
-            // The stand-in records where a harness would start: in the task's folder.
             registry: HarnessRegistry(factory: { _, _ in adapter }, startsHarnessesInTaskFolders: true),
             worktrees: fixture.service(),
             sessionTitleResolver: { _ in nil },
@@ -532,7 +508,6 @@ final class TaskWorktreeTaskTests: XCTestCase {
     }
 }
 
-/// Starts sessions without a runtime and records where and what it was asked to run.
 private actor WorktreeRecordingAdapter: HarnessAdapter, CodexBackgroundTerminalControlling {
     nonisolated let kind: HarnessKind
     private(set) var createdWorkspaces: [URL] = []
@@ -568,7 +543,6 @@ private actor WorktreeRecordingAdapter: HarnessAdapter, CodexBackgroundTerminalC
     func send(_ prompt: String, to session: HarnessSessionHandle) async throws { prompts.append(prompt) }
     func interrupt(_ session: HarnessSessionHandle) async throws {}
     func respond(to permissionRequestID: String, decision: PermissionDecision, in session: HarnessSessionHandle) async throws {}
-    /// Like a live provider, the stream stays open until the task is closed.
     private var streams: [UUID: AsyncStream<HarnessEventEnvelope>.Continuation] = [:]
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
         let (stream, continuation) = AsyncStream<HarnessEventEnvelope>.makeStream()
@@ -586,7 +560,6 @@ private final class QuietWorktreeNotificationCenter: SystemNotificationCenter {
     func post(title: String, body: String, identifier: String) async {}
 }
 
-/// An index that cannot record a new task, so the start fails before the task exists.
 private actor RefusingSessionRepository: SessionRepository {
     func loadSessions() async throws -> [SessionRecord] { [] }
     func upsert(_ session: SessionRecord) async throws {
@@ -692,7 +665,6 @@ extension TaskWorktreeTaskTests {
         for url in blocked {
             XCTAssertFalse(MissingTaskDirectory.canCreate(url), url.nativePath)
         }
-        // No write is attempted against a system path in this test.
         for url in blocked.suffix(3) { XCTAssertThrowsError(try MissingTaskDirectory.create(url)) }
         XCTAssertFalse(fixture.exists(missing))
     }

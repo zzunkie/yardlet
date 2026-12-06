@@ -2,14 +2,7 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-// What a conversation in full detail adds to the phone's (docs/REMOTE_PROTOCOL.md §15.24, §15.31): the pictures a
-// message or a tool line holds, a running command's newest output, what a line holds beyond its words, a subagent's
-// card, and the phone's own words for a compaction, a provider's notice and a limit's windows. A Mac that sends §6
-// only leaves all of it out, and the screens are as before.
-
 extension RemoteItem {
-    /// What the line holds opens at once, without asking the Mac (§15.31): a command's output, a thought process, a
-    /// tool's result and error. A file change still reads its diffs with `itemDetail`.
     var showsBody: Bool {
         guard let body, activity != "fileChange" else { return false }
         return [body.output, body.detail, body.error, body.reasoning].contains { $0?.isBlank == false }
@@ -17,7 +10,6 @@ extension RemoteItem {
             || body.widget != nil
     }
 
-    /// Tapping the line opens something: a subagent's card, what the line holds, or what `itemDetail` reads (§15.8).
     var opensDetail: Bool { subagent != nil || hasDetail == true || showsBody }
 }
 
@@ -25,10 +17,6 @@ private extension String {
     var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }
 
-// MARK: - Pictures
-
-/// Shows a picture's preview whole. The task's screen sets it, so the picture stays open while the conversation
-/// under it changes; elsewhere a strip opens its own.
 struct OpenPreviewAction {
     let open: (OpenedPreview) -> Void
 
@@ -40,7 +28,6 @@ extension EnvironmentValues {
     @Entry var openPreview: OpenPreviewAction?
 }
 
-/// A picture opened whole, either from a remote preview payload or a decoded inline Markdown image.
 struct OpenedPreview: Identifiable {
     enum Source {
         case preview(RemoteImagePreview)
@@ -54,8 +41,6 @@ struct OpenedPreview: Identifiable {
     init(image: UIImage, name: String?) { source = .image(image, name: name) }
 }
 
-/// A row of pictures' previews in the message's order; tapping one shows it whole. Previews the phone cannot read are
-/// left out, as the count beside the message still says how many were sent.
 struct PreviewStrip: View {
     let previews: [RemoteImagePreview]
     @Environment(\.openPreview) private var openPreview
@@ -86,7 +71,6 @@ struct PreviewStrip: View {
     }
 }
 
-/// A preview 88 points high, as wide as its picture within reason.
 private struct PreviewThumbnail: View {
     let image: UIImage
 
@@ -96,14 +80,12 @@ private struct PreviewThumbnail: View {
             .resizable()
             .scaledToFill()
             .frame(width: min(160, max(56, 88 * ratio)), height: 88)
-            // A picture as light as the page (a screenshot) still reads as one.
             .background(YardletPalette.surfaceContainerLow)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(YardletPalette.outlineVariant, lineWidth: 0.75))
     }
 }
 
-/// One picture as large as the screen allows, with its name.
 struct PreviewViewer: View {
     let source: OpenedPreview.Source
     @Environment(\.dismiss) private var dismiss
@@ -147,7 +129,6 @@ struct PreviewViewer: View {
     }
 }
 
-/// Previews decoded once, by their bytes: a line drawn again does not decode its pictures again.
 @MainActor
 enum PreviewImages {
     private static let cache = NSCache<NSData, UIImage>()
@@ -161,10 +142,6 @@ enum PreviewImages {
     }
 }
 
-// MARK: - A line's output and body
-
-/// A running command's newest output under its line (§15.31), its last three lines, as the Mac's command card shows
-/// it while it runs.
 struct LiveOutputTail: View {
     let output: String
 
@@ -182,8 +159,6 @@ struct LiveOutputTail: View {
         }
     }
 
-    /// The last `count` lines, read from the output's end, so a long output costs only what shows; a line a program
-    /// wrote over (`\r`) shows what it reads last. Empty when the output has nothing but blank space.
     static func lines(_ output: String, count: Int = 3) -> [String] {
         let scalars = output.unicodeScalars
         var end = scalars.endIndex
@@ -214,7 +189,6 @@ struct LiveOutputTail: View {
     }
 }
 
-/// Text that keeps its lines, in a fixed-width face that scrolls sideways: a command, an output, a tool's result.
 struct CodeBlock: View {
     let text: String
 
@@ -234,9 +208,6 @@ struct CodeBlock: View {
     }
 }
 
-/// What a line holds in full detail (§15.31), as the Mac's card reads it: the command and its output (the start and
-/// the newest part while it runs), the thought process, a tool's result with an MCP tool's words and pictures, and
-/// its error. Equal while the line is, so a sheet open on one line is not laid out again for another line's change.
 struct LineBodyView: View, @MainActor Equatable {
     let item: RemoteItem
 
@@ -298,7 +269,6 @@ struct LineBodyView: View, @MainActor Equatable {
     }
 }
 
-/// One block of an MCP tool's result (§15.31): its words, a picture, or a link it named, shown as words.
 private struct McpBlockView: View {
     let block: RemoteConversationBody.Block
 
@@ -318,16 +288,10 @@ private struct McpBlockView: View {
     }
 }
 
-// MARK: - Subagents
-
-/// A subagent's card (§15.24): what it was asked and what it answered, the harness it runs on, and what the Mac's card
-/// offers: the task a Codex subagent runs in, a Claude Code subagent's conversation (`subtask` read, §15.31) and,
-/// while it runs, Stop. It follows the line while it is open; why the Mac refused shows here, not under the sheet.
 struct SubagentSheet: View {
     let session: HostSession
     let taskID: String
     let item: RemoteItem
-    /// Opens the task a Codex subagent runs in, once the sheet has closed.
     let openTask: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var transcript: RemoteSubtaskTranscript?
@@ -371,7 +335,6 @@ struct SubagentSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    /// The harness or model it runs on, whether it runs in the background, and how it ended.
     private func about(_ item: RemoteItem, _ subagent: RemoteSubagent) -> String? {
         let status: String? = switch item.status {
         case "running": String(localized: "Running")
@@ -452,7 +415,6 @@ struct SubagentSheet: View {
     }
 }
 
-/// What a subagent was asked and what it answered, drawn only when they change.
 private struct SubagentWords: View, @MainActor Equatable {
     let input: String?
     let output: String?
@@ -472,8 +434,6 @@ private struct SubagentWords: View, @MainActor Equatable {
     }
 }
 
-/// A Claude Code subagent's conversation as the Mac read it, drawn as the task's own with every turn open and
-/// nothing to act on: a request it made shows as what became of it.
 struct SubtaskConversation: View {
     let items: [RemoteItem]
 
@@ -495,7 +455,6 @@ struct SubtaskConversation: View {
     }
 }
 
-/// An error in a conversation that is only read: its title and the provider's words.
 private struct ErrorLine: View {
     let item: RemoteItem
 
@@ -511,10 +470,6 @@ private struct ErrorLine: View {
     }
 }
 
-// MARK: - Notices and limits
-
-/// A notice beside a turn (§6.8). In full detail the phone words a compaction itself, and a provider's notice says
-/// why on a line of its own (§15.24); otherwise the notice reads in the Mac's words.
 struct NoticeView: View {
     let item: RemoteItem
 
@@ -578,8 +533,6 @@ struct NoticeView: View {
     }
 }
 
-/// Each window of a plan limit (§15.24), how much of it is used and when it resets, as the Mac's limit card lists
-/// them: "Session 100% · resets 11:41 PM".
 struct LimitWindowLines: View {
     let windows: [RemoteLimit.Window]
     let session: HostSession
@@ -609,8 +562,6 @@ struct LimitWindowLines: View {
 }
 
 extension View {
-    /// Keeps a running line's newest output in view as it comes, from its first drawing on; a line that does not run
-    /// opens at its start. Short content stays at the top either way.
     @ViewBuilder
     func followsNewest(_ follows: Bool) -> some View {
         if #available(iOS 18, *) {
@@ -624,7 +575,6 @@ extension View {
 }
 
 extension Formatting {
-    /// "42K", "1.3M": a count of tokens, as the Mac's context ring counts them.
     static func tokens(_ count: UInt64) -> String {
         switch count {
         case 0..<1_000: String(count)
@@ -633,7 +583,6 @@ extension Formatting {
         }
     }
 
-    /// When a limit resets: the time today, the day and time otherwise, as the Mac's limit card says it.
     static func resetTime(_ date: Date, now: Date = Date()) -> String {
         Calendar.current.isDate(date, inSameDayAs: now)
             ? date.formatted(date: .omitted, time: .shortened)

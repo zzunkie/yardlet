@@ -5,60 +5,24 @@ import Foundation
 import QuartzCore
 import YardletAgentTools
 
-/// DEBUG-only performance bench of the whole app (`--ui-fixture=perf --ui-fixture-perf-scene=<scene>
-/// --ui-fixture-perf-dir=<bench folder>`), which `scripts/perf-bench/run.sh` runs in a QA bundle with a
-/// temporary home, off every screen. Each scene puts the window in one fixed state and holds it for its
-/// phases while the app measures its main thread (each run loop pass from waking to sleeping, and the
-/// thread's CPU) and, where frames matter, how late the main thread serves a 60 Hz display link. The
-/// script samples the process tree's CPU and memory over the same phases. Tasks that stream talk through
-/// the real adapters to the fake CLIs in `<bench folder>/bin` (scripts/perf-bench/fake-codex.py and
-/// fake-claude.py); no model is asked anything. See docs/PERFORMANCE_BENCH.md. Product builds never
-/// compile it.
 enum PerfBenchFixture {
     static let argument = "--ui-fixture=perf"
 
     enum Scene: String, CaseIterable, Sendable {
-        /// Launch to the first frame and to a quiet main thread, then the window at rest: 200 tasks and a
-        /// long Claude Code conversation shown.
         case launch
-        /// The window at rest, then with a Claude Code task (shown) and a Codex task running a turn
-        /// that waits.
         case idleRunning = "idle-running"
-        /// A Claude Code answer streaming at the end of a 60-turn conversation, then on while the window
-        /// shows another task.
         case streamClaude = "stream-claude"
-        /// A Codex answer streaming at the end of a 60-turn thread.
         case streamCodex = "stream-codex"
-        /// A Codex answer streaming in a task whose 500 saved cards every streamed state merges.
         case codexHistory = "codex-history"
-        /// A Codex subagent (`run_agent`) of the shown Claude Code task, whose turn already holds 400
-        /// items, streaming on while the task's own turn waits for it.
         case subagent
-        /// A sidebar of 400 tasks in 40 projects, with 400 archived tasks, scrolled up and down, then the
-        /// same while a Codex answer streams.
         case sidebar
-        /// Six pages open in the task's browser panel, shown and then hidden.
         case browserTabs = "browser-tabs"
-        /// Ten Codex tasks, each a turn of 400 finished commands and the work and answers a 400-second
-        /// stream left after them, opened one after another; then three of them at a time stream a new
-        /// answer while the window goes from task to task.
         case codexSwitch = "codex-switch"
-        /// Reopen a fixed set of long tasks, then rest, without adding history during measurement.
         case memoryCycle = "memory-cycle"
-        /// Edit the actual composer while a fake Claude answer streams in the same window.
         case composerInput = "composer-input"
-        /// The home over 400 tasks in 40 projects, a quarter of them subtasks, while three Claude Code
-        /// answers stream: its projects, then its desk (`DeskHome`), which the development switch shows.
         case home
-        /// A 60-turn Claude Code conversation of long answers, code blocks, tables, links and tool output,
-        /// scrolled up to its top and back down as a reader's trackpad does, then the same while its
-        /// last turn streams.
         case conversationScroll = "conversation-scroll"
-        /// The same conversation moved as fast as a reader moves it: its scroller's knob dragged from
-        /// the end to the top and back, then the keyboard's Page Up, Page Down, Home and End.
         case conversationJump = "conversation-jump"
-        /// The conversation of `conversation-scroll` scrolled the same way beside a Simulator tab whose device's
-        /// screen stays still, then while it changes 60 times a second: what a moving device costs the window.
         case simulatorScroll = "simulator-scroll"
     }
 
@@ -73,7 +37,6 @@ enum PerfBenchFixture {
     static let otherRunningTaskID = UUID(uuidString: "0FA1B2C3-0000-4000-8000-00000000F002")!
     static let claudeSessionID = "0fa1b2c3-0000-4000-8000-00000000c001"
     static let otherClaudeSessionID = "0fa1b2c3-0000-4000-8000-00000000c002"
-    /// The `home` scene's third streaming task.
     static let thirdRunningTaskID = UUID(uuidString: "0FA1B2C3-0000-4000-8000-00000000F003")!
     static let thirdClaudeSessionID = "0fa1b2c3-0000-4000-8000-00000000c003"
     static let codexThreadID = "perf-codex-thread"
@@ -95,15 +58,12 @@ enum PerfBenchFixture {
         }
     }
     static var eventPulseEnabled: Bool { !CommandLine.arguments.contains("--ui-fixture-perf-no-event-pulse") }
-    /// Whether each phase leaves a picture of the window (`run.sh --keep`, the only run that keeps them).
     static var picturesEnabled: Bool { CommandLine.arguments.contains("--ui-fixture-perf-pictures") }
 
-    /// The `codex-switch` scene's tasks; the first is the shown task.
     static func switchTaskID(_ index: Int) -> UUID {
         index == 0 ? shownTaskID : NameBasedUUID.make(namespace: shownTaskID, name: "switch|\(index)")
     }
 
-    /// When the scenario was built, as the app made its model, and when the app finished launching.
     nonisolated(unsafe) static var scenarioBuiltAt: Date?
     nonisolated(unsafe) static var finishedLaunchingAt: Date?
 
@@ -111,8 +71,6 @@ enum PerfBenchFixture {
         directory.appending(path: "scenes/\(scene.rawValue)", directoryHint: .isDirectory)
     }
 
-    /// The app finished launching: `launched` tells the script, which then opens the window. In the
-    /// background (`open -g`, `QABackground`) the app makes its window only when it is opened again.
     static func applicationDidFinishLaunching() {
         guard isRequested, let scene else { return }
         finishedLaunchingAt = Date()
@@ -125,8 +83,6 @@ enum PerfBenchFixture {
         CommandLine.arguments.first { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
     }
 
-    // MARK: - Scenario
-
     static func scenario() -> VisualFixtureScenario {
         scenarioBuiltAt = Date()
         let scene = scene ?? .launch
@@ -137,8 +93,6 @@ enum PerfBenchFixture {
                                 directoryHint: .isDirectory)
         }
         for folder in projects {
-            // Keep Git-origin reads inside the fixture. Otherwise a worktree under the checkout can
-            // inherit its outer .git file and ask a background QA copy to read the person's repository.
             let git = folder.appending(path: ".git", directoryHint: .isDirectory)
             try? fileManager.createDirectory(at: git.appending(path: "refs/heads"), withIntermediateDirectories: true)
             try? fileManager.createDirectory(at: git.appending(path: "objects"), withIntermediateDirectories: true)
@@ -157,7 +111,6 @@ enum PerfBenchFixture {
         case .launch: 200
         default: 40
         }
-        // The sidebar scene also has as many archived tasks; every fifth task's parent is one of them.
         let archivedCount = scene == .sidebar ? backgroundCount : 0
         func archivedID(_ index: Int) -> UUID { NameBasedUUID.make(namespace: shownTaskID, name: "archived|\(index)") }
         func backgroundID(_ index: Int) -> UUID { NameBasedUUID.make(namespace: shownTaskID, name: "background|\(index)") }
@@ -275,7 +228,6 @@ enum PerfBenchFixture {
         "rate-limit the search endpoint", "serve product images in AVIF", "split the settings sections"
     ]
 
-    /// Settings for the bench, emptied at every launch, so every run starts from the same ones.
     static func preferences() -> UserDefaults {
         let name = "NativeHarnessClient.PerfBench"
         let defaults = UserDefaults(suiteName: name) ?? .standard
@@ -283,21 +235,18 @@ enum PerfBenchFixture {
         return defaults
     }
 
-    /// The saved Codex cards, in files as the app keeps them, emptied at every launch.
     static func timelineItemRepository() -> FileCodexTimelineItemRepository {
         let folder = directory.appending(path: "state/codex-timeline-items", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: folder)
         return FileCodexTimelineItemRepository(directoryURL: folder)
     }
 
-    /// The fake CLIs are the harnesses' runtimes, which a subagent starts on.
     @MainActor
     static func selectRuntimes(in selections: RuntimeSelectionStore) {
         selections.select(directory.appending(path: "bin/codex"), for: .codex)
         selections.select(directory.appending(path: "bin/claude"), for: .claudeCode)
     }
 
-    /// The shown task is open from the first frame, and the archived tasks are read as a launch reads them.
     @MainActor
     static func prepare(_ model: AppModel) {
         model.splits.activate(.session(shownTaskID))
@@ -311,15 +260,11 @@ enum PerfBenchFixture {
     static func install(in model: AppModel) {
         guard isRequested, !started, let scene else { return }
         started = true
-        // `--ui-fixture-perf-hold`: the scene's window stays as it was set up, for a person to try, and
-        // nothing is measured.
         guard !CommandLine.arguments.contains("--ui-fixture-perf-hold") else { return }
         let runner = PerfBenchRunner(model: model, scene: scene, output: output(for: scene))
         Task { @MainActor in await runner.run() }
     }
 }
-
-// MARK: - Runner
 
 @MainActor
 private final class PerfBenchRunner {
@@ -362,8 +307,6 @@ private final class PerfBenchRunner {
                                 "scale": screen.backingScaleFactor] as [String: Any]
         }
 
-        // Launch: to the window's first task, to the first frame the main thread served after laying it out,
-        // and to a main thread quiet for a second (no pass over 16 ms).
         window.contentView?.layoutSubtreeIfNeeded()
         let firstFrame = FrameProbe()
         firstFrame.start()
@@ -402,7 +345,6 @@ private final class PerfBenchRunner {
             await phase("idle-running", seconds: 15)
         case .streamClaude:
             await stream(into: PerfBenchFixture.shownTaskID, seconds: 20, streamingFor: 50)
-            // The answer streams on while the window shows another task.
             model.splits.activate(.session(PerfBenchFixture.otherRunningTaskID))
             try? await Task.sleep(for: .seconds(2))
             await phase("streaming-elsewhere", seconds: 10, frames: true)
@@ -440,9 +382,6 @@ private final class PerfBenchRunner {
         finish()
     }
 
-    // MARK: Scenes
-
-    /// The home shown while three answers stream: its projects, then its desk.
     private func homeViews() async {
         UserDefaults.yardlet.set(NewTaskHomeView.projects.rawValue, forKey: NewTaskHomeView.key)
         defer { UserDefaults.yardlet.removeObject(forKey: NewTaskHomeView.key) }
@@ -458,12 +397,10 @@ private final class PerfBenchRunner {
         try? await Task.sleep(for: .seconds(3))
         await phase("projects", seconds: 15, frames: true)
         UserDefaults.yardlet.set(NewTaskHomeView.now.rawValue, forKey: NewTaskHomeView.key)
-        // The memory the projects' views let go settles before the desk is measured.
         try? await Task.sleep(for: .seconds(10))
         await phase("desk", seconds: 15, frames: true)
     }
 
-    /// - Parameter streamingFor: how long the fake streams, by default 20 seconds more than the phase.
     private func stream(into task: UUID, seconds: Double, streamingFor: Int? = nil,
                         beforeMeasuring: (() async -> Void)? = nil) async {
         let published = model.publicationCounts
@@ -479,8 +416,6 @@ private final class PerfBenchRunner {
         await phase("streaming", seconds: seconds, frames: true)
     }
 
-    /// The shown task's turn runs (as it would while it waits on `run_agent`) and starts a Codex subagent
-    /// whose turn begins with 400 finished items, then streams.
     private func runSubagent() async {
         await send("perf hold", to: PerfBenchFixture.shownTaskID)
         _ = await waitUntil(.seconds(20)) { self.isRunning(PerfBenchFixture.shownTaskID) }
@@ -514,7 +449,6 @@ private final class PerfBenchRunner {
         if bottom < 2_000 { problems.append("the sidebar scrolls only \(Int(bottom)) pt") }
         var offset: CGFloat = 0
         var direction: CGFloat = 1
-        // 1,200 pt a second at 60 Hz, down to the end and back, as a long trackpad swipe moves it.
         let move: (CADisplayLink) -> Void = { _ in
             offset += direction * 20
             if offset >= bottom { offset = bottom; direction = -1 }
@@ -531,12 +465,6 @@ private final class PerfBenchRunner {
         await phase("scroll-streaming", seconds: 10, frames: true, onFrame: move)
     }
 
-    /// The conversation scrolled as a reader's trackpad scrolls it: a scroll wheel event of 20 points
-    /// each frame (1,200 points a second at 60 Hz), with the phases of a gesture, up to the top and back
-    /// down to the end, again and again. The events go to the conversation's scroll view as the window
-    /// would hand them on, so following lets go, earlier turns come in at the top and the view keeps its
-    /// place as they arrive, as for a reader. Then the same while the last turn streams; the message that
-    /// starts it brings the view back to the end.
     private func scrollConversation(simulator: PerfBenchSimulatorFrames? = nil) async {
         guard let window, let scroll = conversationScrollView(in: window) else {
             problems.append("no conversation scroll view")
@@ -549,16 +477,12 @@ private final class PerfBenchRunner {
         var upward = true
         var reversals = 0
         var gesture: CGScrollPhase = .began
-        // What the scrolling did, to see that the scene measured what it says: how far the view moved
-        // a frame at a time, how often it jumped (earlier turns arriving above the place kept), and how
-        // far from the end it got (following that does not let go keeps it there while a turn streams).
         var moved: CGFloat = 0
         var jumps = 0
         var farthestFromEnd: CGFloat = 0
         var nearestToTop = CGFloat.greatestFiniteMagnitude
         var lastTop: CGFloat?
         func traveled(from height: CGFloat) -> [String: Any] {
-            // With no frame served (a display asleep stops its display link) nothing moved.
             ["movedPoints": Int(moved), "jumps": jumps, "reversals": reversals,
              "farthestFromEndPoints": Int(farthestFromEnd),
              "nearestToTopPoints": Self.points(nearestToTop),
@@ -592,7 +516,6 @@ private final class PerfBenchRunner {
         }
         let scrollHeight = scroll.documentView?.frame.height ?? 0
         if let simulator {
-            // The same scroll beside the Simulator tab, its screen still and then changing every frame.
             await phase("scroll-still", seconds: 10, frames: true, onFrame: move)
             Self.scrollWheel(scroll, by: 0, phase: .ended)
             let still = traveled(from: scrollHeight)
@@ -630,8 +553,6 @@ private final class PerfBenchRunner {
                                   "scroll": scrolled, "scroll-streaming": traveled(from: streamingHeight)]
     }
 
-    /// `simulator-scroll`: the shown task's Simulator tab shows the bench's device (`PerfBenchSimulatorBackend`), with
-    /// no Xcode or helper behind it, and the conversation scrolls beside it as in `conversation-scroll`.
     private func scrollBesideSimulator() async {
         let device = PerfBenchSimulatorBackend.device
         model.simulators = SimulatorCenter(backends: [PerfBenchSimulatorBackend()])
@@ -667,8 +588,6 @@ private final class PerfBenchRunner {
         return window.contentView.flatMap(find)
     }
 
-    /// A trackpad's scroll wheel event of `points` (positive moves toward the top) in a gesture's
-    /// `phase`, handed to `scroll` as the window hands it on.
     private static func scrollWheel(_ scroll: NSScrollView, by points: Int32, phase: CGScrollPhase) {
         guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                   wheel1: points, wheel2: 0, wheel3: 0) else { return }
@@ -684,10 +603,6 @@ private final class PerfBenchRunner {
         scroll.scrollWheel(with: wheel)
     }
 
-    /// How far `scroll`'s view is from its document's top and from its end.
-    /// A distance as whole points, or -1 for one never measured: a nearest distance starts at
-    /// `greatestFiniteMagnitude` and stays there when no frame is served (a display asleep stops its
-    /// display link), and converting that to `Int` traps.
     private static func points(_ value: CGFloat) -> Int {
         value.isFinite && abs(value) < 1e9 ? Int(value) : -1
     }
@@ -699,34 +614,12 @@ private final class PerfBenchRunner {
         return flipped ? (visible.minY, height - visible.maxY) : (height - visible.maxY, visible.minY)
     }
 
-    /// A key that scrolls the conversation. Of the actions keys send, a scroll view answers only
-    /// `pageUp:` and `pageDown:`, which it animates. `scrollPageUp:`, `scrollToBeginningOfDocument:` and
-    /// the others that Page Up, Home and End send are answered by AppKit's text and table views, for
-    /// themselves; `NSScrollView` has none of them.
     private enum ScrollKey: String {
         case pageUp, pageDown, home, end
 
-        /// Whether it moves the view toward the conversation's top.
         var isUpward: Bool { self == .home || self == .pageUp }
     }
 
-    /// The conversation of `conversation-scroll` moved as fast as a reader moves it.
-    ///
-    /// `drag`: its scroller's knob dragged as AppKit tracks a drag of it. Each drag is a live scroll
-    /// (`willStartLiveScroll`, then `didLiveScroll` at every frame, then `didEndLiveScroll`) that moves
-    /// the clip view a screen a frame: a quick drag, the knob crossing its track down the whole 60 turns
-    /// in under a second. It goes from the end to the top, where earlier turns come in, and back down,
-    /// again and again; at each end the hand lets go and takes the knob again a quarter of a second
-    /// later.
-    ///
-    /// `keys`: the keyboard, from the end, a key every fifth frame (twelve a second, as a held key
-    /// repeats): ten of Page Up, Home, ten of Page Down, End, again and again. The page keys go up the
-    /// responder chain from the conversation's document to the scroll view that answers them
-    /// (`ScrollKey`), which animates each page; a press during the last one's animation starts from where
-    /// it got, so a held key moves about half a page a press and would take most of the phase to cross
-    /// the conversation once. Home and End scroll the document to its top and its end, as a text or table
-    /// view does for them. A key that does not move the view is a problem: the phase would otherwise
-    /// measure a conversation standing still.
     private func jumpConversation() async {
         guard let window, let scroll = conversationScrollView(in: window), let document = scroll.documentView else {
             problems.append("no conversation scroll view")
@@ -737,16 +630,12 @@ private final class PerfBenchRunner {
         if Self.edges(of: scroll).top < 2_000 {
             problems.append("the conversation scrolls only \(Int(Self.edges(of: scroll).top)) pt")
         }
-        /// Moves the clip view toward the top or the end by `points`, as far as it goes.
         func move(upward: Bool, by points: CGFloat) {
             var bounds = clip.bounds
             bounds.origin.y += upward == document.isFlipped ? -points : points
             clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
             scroll.reflectScrolledClipView(clip)
         }
-        // What the moves did, to see that the scene measured what it says: how far the view moved,
-        // how often the list grew (earlier turns arriving), how often a move turned at an end, and how
-        // near the top and the end it got.
         var moved: CGFloat = 0
         var arrivals = 0
         var reversals = 0
@@ -761,7 +650,6 @@ private final class PerfBenchRunner {
             lastHeight = height
         }
         func traveled(from start: CGFloat) -> [String: Any] {
-            // With no frame served (a display asleep stops its display link) nothing moved.
             ["movedPoints": Int(moved), "arrivals": arrivals, "reversals": reversals,
              "nearestToTopPoints": Self.points(nearestToTop),
              "nearestToEndPoints": Self.points(nearestToEnd),
@@ -773,7 +661,6 @@ private final class PerfBenchRunner {
         }
         let center = NotificationCenter.default
 
-        // The knob, dragged a screen a frame.
         let step = clip.bounds.height
         let regrabFrames = 15
         var upward = true
@@ -784,14 +671,11 @@ private final class PerfBenchRunner {
         var placed: CGFloat?
         let drag: (CADisplayLink) -> Void = { _ in
             let before = Self.edges(of: scroll)
-            // The view is not where the last frame's move left it: something else moved it, as the
-            // place kept when earlier turns arrive above it does.
             if let placed, abs(before.top - placed) > 0.5 { jumps += 1 }
             placed = before.top
             observe(before)
             if waiting > 0 { waiting -= 1; return }
             if dragging, upward ? before.top <= 0.5 : before.bottom <= 0.5 {
-                // The knob is at the end of its track: the hand lets go, to take it again the other way.
                 center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
                 dragging = false
                 upward.toggle()
@@ -819,13 +703,11 @@ private final class PerfBenchRunner {
         dragged["jumps"] = jumps
         dragged["stepPoints"] = Int(step)
         if moved < 2_000 { problems.append("the drag moved the conversation only \(Int(moved)) pt (is the display asleep?)") }
-        // With no frame served the nearest distances were never measured, and the line above says so.
         if Self.points(nearestToTop) >= 0, nearestToTop > 1 || nearestToEnd > 1 {
             problems.append("the drag got no nearer than \(Self.points(nearestToTop)) pt to the top and \(Self.points(nearestToEnd)) pt to the end")
         }
         if height() <= dragHeight { problems.append("no earlier turns came in as the knob reached the top") }
 
-        // The keys, from the end, one every fifth frame.
         move(upward: false, by: height())
         try? await Task.sleep(for: .seconds(1))
         restart()
@@ -836,7 +718,6 @@ private final class PerfBenchRunner {
         var frame = 0
         var unanswered = 0
         var lastTop: CGFloat?
-        // The last key, where the view was then and whether it has moved the way the key goes.
         var press: (key: ScrollKey, top: CGFloat, height: CGFloat, atEdge: Bool, moved: Bool)?
         var presses: [ScrollKey: (calls: Int, moved: Int, atEdge: Int)] = [:]
         func settle() {
@@ -864,7 +745,6 @@ private final class PerfBenchRunner {
             lastTop = edges.top
             observe(edges)
             if var current = press, !current.moved {
-                // Earlier turns that came in above since the key pushed the view down by their height.
                 let top = edges.top - (height - current.height)
                 if current.key.isUpward ? top < current.top - 1 : top > current.top + 1 {
                     current.moved = true
@@ -873,7 +753,6 @@ private final class PerfBenchRunner {
             }
             frame += 1
             guard frame % keyFrames == 1 else { return }
-            // Home or End took the view to an end, and the page keys go back the other way.
             if press?.key == .home, edges.top <= 0.5 { reversals += 1 }
             if press?.key == .end, edges.bottom <= 0.5 { reversals += 1 }
             settle()
@@ -887,7 +766,6 @@ private final class PerfBenchRunner {
             case .end: key = .pageUp
             }
         }
-        // Which responder the page keys reach, from the conversation's document up.
         var answering: NSResponder? = document
         while let responder = answering, !responder.responds(to: #selector(NSResponder.pageUp(_:))) {
             answering = responder.nextResponder
@@ -942,10 +820,6 @@ private final class PerfBenchRunner {
         await phase("tabs-hidden", seconds: 10)
     }
 
-    /// Each task runs a short turn, as a task a person worked in this launch holds its thread, and is
-    /// opened once. Then the window goes from task to task every 1.5 seconds, each opened after the four
-    /// the window keeps were opened (`switch`), and the time each opening took of the main thread is
-    /// noted; then tasks stream new turns as the window goes on switching (`stream-switch`).
     private func switchTasks() async {
         let tasks = await loadSwitchTasks()
         var opened: [Double] = []
@@ -969,7 +843,6 @@ private final class PerfBenchRunner {
             phases.append(entry)
         }
 
-        // Three tasks stream each round, while the window keeps switching.
         let rounds = 3
         await phase("stream-switch", seconds: Double(rounds * 40), driving: { deadline in
             var index = 0
@@ -1079,8 +952,6 @@ private final class PerfBenchRunner {
         if switches < 5 { problems.append("too few memory-cycle revisits") }
     }
 
-    /// Application-side dispatch and edit/layout latency. The window stays off screen: this does not
-    /// measure hardware input, an input-method service, WindowServer, or display presentation.
     private func composerInput() async {
         guard let window, let content = window.contentView else { problems.append("no composer window"); return }
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
@@ -1144,20 +1015,12 @@ private final class PerfBenchRunner {
         }
     }
 
-    // MARK: Phases
-
-    /// The views whose bodies a phase counts (`ViewBodyCensus`): the window and the views around the
-    /// conversation, and the conversation's timeline, its turns drawn whole, the rows it laid out anew to
-    /// measure them, the turns' hosting views it made, its column placed in the window, and the turns'
-    /// places told to its reading tracker.
     private static let countedBodies: [ViewBodyCensus.Body] = [
         .mainWindow, .taskSurface, .sessionRail, .composer, .sidebarRow,
         .conversationTimeline, .conversationTurn, .conversationRowLaidOut, .conversationTurnHosting,
         .conversationLayout, .conversationTurnPlaced
     ]
 
-    /// Writes `<n>-<name>.ready` for the script, waits for its `.go` (it starts its sampler then), and
-    /// measures for `seconds`.
     private func phase(_ name: String, seconds: Double, frames: Bool = false,
                        onFrame: ((CADisplayLink) -> Void)? = nil,
                        driving: ((ContinuousClock.Instant) async -> Void)? = nil) async {
@@ -1206,11 +1069,6 @@ private final class PerfBenchRunner {
         if let probe { entry["frames"] = probe.summary(seconds: elapsed) }
         if let objectsAtStart, let objectsAtEnd { entry["objectsAtStart"] = objectsAtStart; entry["objectsAtEnd"] = objectsAtEnd }
         phases.append(entry)
-        // What the window held at the phase's end, for a person to look at; AppKit draws it, the browser's
-        // pages included, so it needs no screen recording and nothing measured waits for it. Drawing it in
-        // software (the window's transparency layers and shadows) frees tens of MiB of large blocks that macOS
-        // takes back only when it wants the memory, so the next phase's footprint would count them on one day
-        // and not on another: only a run that keeps the pictures draws them.
         if PerfBenchFixture.picturesEnabled, let content = window?.contentView,
            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
             content.cacheDisplay(in: content.bounds, to: bitmap)
@@ -1234,9 +1092,6 @@ private final class PerfBenchRunner {
         }
     }
 
-    // MARK: Reading the app
-
-    /// Sends as the composer does; the scene goes on while the task starts its runtime and turn.
     private func send(_ text: String, to task: UUID) async {
         guard let session = model.store.sessions.first(where: { $0.id == task }) else {
             problems.append("no task \(task)")
@@ -1246,7 +1101,6 @@ private final class PerfBenchRunner {
         Task { [model] in await model.send(text, to: session) }
     }
 
-    /// A line in `progress.log`, to see where a scene stopped.
     private func note(_ text: String) {
         let line = String(format: "%.3f ", Date().timeIntervalSince1970) + text + "\n"
         let file = output.appending(path: "progress.log")
@@ -1277,7 +1131,6 @@ private final class PerfBenchRunner {
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && !($0 is NSPanel) && $0.sheetParent == nil }
     }
 
-    /// The scroll view at the sidebar's place whose list is longest.
     private func sidebarScrollView(in window: NSWindow) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all) }
         return all(window.contentView ?? NSView()).filter { scroll in
@@ -1286,7 +1139,6 @@ private final class PerfBenchRunner {
         }.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
     }
 
-    /// The scroll view right of the sidebar whose content is tallest: the shown conversation's.
     private func conversationScrollView(in window: NSWindow) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all) }
         return all(window.contentView ?? NSView()).filter { scroll in
@@ -1310,10 +1162,6 @@ private final class PerfBenchRunner {
     }
 }
 
-// MARK: - Probes
-
-/// A process-local application event, never a keyboard, mouse or system-wide event. This diagnostic
-/// control lets AppKit finish an event-loop iteration after a programmatic fixture interaction.
 @MainActor
 private final class BenchEventPulse {
     private static let subtype: Int16 = 0x594C
@@ -1348,8 +1196,6 @@ private final class BenchEventPulse {
     }
 }
 
-/// Each pass of the main run loop from waking to going back to sleep: what the thread spent on one
-/// event, timer, frame or block before it could take the next.
 @MainActor
 private final class MainThreadSteps {
     private var observers: [CFRunLoopObserver] = []
@@ -1380,7 +1226,6 @@ private final class MainThreadSteps {
         wokeAt = 0
     }
 
-    /// No pass over 16 ms in the last `seconds`, since the probe started.
     func quiet(for seconds: Double) -> Bool {
         let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         let window = UInt64(seconds * 1_000_000_000)
@@ -1392,7 +1237,6 @@ private final class MainThreadSteps {
     }
 
     var passCount: Int { durations.count }
-    /// The main thread's time in passes since the last reset, the pass running now included up to now.
     var busyMilliseconds: Double {
         durations.reduce(0, +) + (wokeAt > 0 ? Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - wokeAt) / 1_000_000 : 0)
     }
@@ -1417,8 +1261,6 @@ private final class MainThreadSteps {
     }
 }
 
-/// A 60 Hz display link on the main run loop: how late the main thread served each frame, and the
-/// frames it missed altogether.
 @MainActor
 private final class FrameProbe: NSObject {
     private var link: CADisplayLink?
@@ -1478,7 +1320,6 @@ private func median(_ values: [Double]) -> Double {
 }
 
 private enum ProcessClock {
-    /// When the kernel started this process.
     static func startDate() -> Date? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
@@ -1488,12 +1329,10 @@ private enum ProcessClock {
         return Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
     }
 
-    /// The calling thread's CPU time.
     static func threadCPUSeconds() -> Double {
         Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000_000
     }
 
-    /// The process's physical footprint, what Activity Monitor calls its memory.
     static func footprintMiB() -> Double {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)

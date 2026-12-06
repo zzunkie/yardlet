@@ -1,31 +1,16 @@
 import Foundation
 import Observation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// New task, which is Yardlet's home, as the Mac's (`NewTaskHome`): over it the projects with what their tasks need
-/// (`NewTaskHomeListsView`), or while no project has anything to show, the recent tasks; Import conversation… over
-/// either, since Windows has no File menu to hold it; and at its foot the large title ("What should we build?", or
-/// "…in {project}?", whose project name opens the project menu), under a title without a project the chip that chooses
-/// where the task starts, and the composer card, whose bottom row holds "+" (`ComposerAttachments`), the harness with its mark, the account, the
-/// permission and the model, and Start. The choices are the Mac's home draft (`ComposerDrafts.home`), so they are remembered as the Mac remembers
-/// them, and the menus are the ones the Mac's new-task controls read (`ComposerSessionOptionsProjection.newTask`), as a
-/// paired computer's new task chooses them (`AppModelRemoteBridge.choosing`). A choice the Mac asks about first, such
-/// as skipping permission prompts, is asked about here in the Mac's words. A harness whose login reads signed out says
-/// so in the card with Sign in, as the Mac's does.
 @MainActor
 final class NewTaskPane {
     let view = Grid()
-    /// Called once the task has started and the model has chosen it, or came to exist and could not start.
     var onStarted: (() -> Void)?
-    /// Opens a task the home lists.
     var onOpenTask: ((SessionRecord.ID) -> Void)?
-    /// Opens Import conversation, from the link over the recent tasks.
     var onImportConversation: (() -> Void)?
-    /// Answers a task that needs the person in the composer's place; without it, choosing such a task opens it.
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
     }
@@ -33,44 +18,32 @@ final class NewTaskPane {
     private let model: AppModel
     private let log: QAEventLog
     private let signIn: HarnessSignIn
-    /// The window's handle, which owns the folder dialog.
     private let windowHandle: () -> UInt64
     private let card = ComposerCard(metrics: .newTask)
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
-    /// Over the composer: Import conversation…, then the recent tasks or the projects.
     private let over = StackPanel()
     private let recent = StackPanel()
     private let lists: NewTaskHomeListsView
-    /// The scroll view over the composer, whose width sets the area's.
     private let listScroll = ScrollViewer()
     private let bottom = StackPanel()
-    /// The title, where the task starts and the composer, which a task answered here takes the place of.
     private let hero = StackPanel()
     private let heroTitle = NewTaskTitle()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
     private let guidance = TextBlock()
-    /// The chosen harness's sign-in, while its account reads signed out.
     private let signInRow: SignInRow
-    /// The harnesses Yardlet found, in the menu's order.
     private var harnesses: [HarnessKind] = []
     private var lookedForRuntimes = false
-    /// The draft's text as it last went to the draft or came from it.
     private var textInDraft: String?
     private var settingsGeneration = 0
     private var followGeneration = 0
     private var isInRepository = false
     private var repositoryFolder: URL?
-    /// What each part last drew, so a change redraws only its part: the tasks change with every turn's status.
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
-    /// The columns and lines per project the window's size gives the projects.
     private var listsSize: (columns: Int, rowLimit: Int) = (1, 3)
-    /// Draws the times again each minute while the home shows.
     private var ticking: Task<Void, Never>?
-    /// The task the composer's place answers now, and the one the person just answered there, which the next task
-    /// that needs them replaces.
     private var replyTaskID: SessionRecord.ID?
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
@@ -106,7 +79,6 @@ final class NewTaskPane {
         draft.harness.flatMap { harnesses.contains($0) ? $0 : nil }
     }
 
-    /// The projects the Mac's project menu lists.
     private var visibleProjects: [Project] {
         model.projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project)
     }
@@ -123,10 +95,6 @@ final class NewTaskPane {
         view.rowDefinitions.append(listsRow)
         view.rowDefinitions.append(bottomRow)
 
-        // Over the composer: the projects, or the recent tasks with Import conversation…, as the Mac's home lists them.
-        // The area's width comes from the view's, capped by its widest, rather than stretched up to it: the scroll view
-        // places its content by the width the content asks for, so a stretched area stood to the right of the middle,
-        // its Import conversation… past the window's edge (as `ConversationTimeline.fitColumn`).
         over.maxWidth = Double(NewTaskHomeLayout.composerWidth)
         over.horizontalAlignment = .center
         over.margin = Thickness(left: 28, top: 28, right: 28, bottom: 16)
@@ -153,8 +121,6 @@ final class NewTaskPane {
         bottom.children.append(hero)
         try? Grid.setRow(bottom, 1)
         view.children.append(bottom)
-        // The title fits the window: smaller where the window is narrow, as the Mac's steps down; the projects stand
-        // in as many columns as fit, with as many lines as the window's height gives them.
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.fitTitle()
@@ -165,7 +131,6 @@ final class NewTaskPane {
         let field = card.field
         ComposerKeys.prepare(field, send: { [weak self] in self?.startTask() })
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
-        // "+" and a paste add to the home draft as the Mac's home adds them.
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         card.attachments.child = attachments.chipRow
         attachments.windowHandle = windowHandle
@@ -197,18 +162,15 @@ final class NewTaskPane {
         chips.prepare = { [weak self] in await self?.readModels() }
     }
 
-    /// Opens the model menu, as the Mac's Control+Shift+M does on its home.
     func openModelMenu() {
         chips.openModelMenu()
     }
 
-    /// Fills the home from the draft and the harnesses found, when it is shown.
     func show() {
         let descriptors = model.runtimeSelections.connectedDescriptors
         harnesses = descriptors.map(\.id)
         let projects = visibleProjects
         draft.prepare(defaultProject: projects.first, availableHarnesses: harnesses)
-        // With no project to start in, the task starts as a chat (`NewTaskDraft.startsChat`).
         draft.dropUnavailableProject(visible: projects)
         if let harness = draft.harness, !harnesses.contains(harness) { draft.harness = harnesses.first }
         log.write("new task harnesses: \(descriptors.map(\.displayName).joined(separator: ", "))")
@@ -216,7 +178,6 @@ final class NewTaskPane {
             textInDraft = draft.text
             card.field.text = draft.text
         }
-        // Drawn whole each time it is shown; while it shows, only what changes.
         shownRecent = nil
         shownRecentRows = nil
         shownTitle = nil
@@ -226,7 +187,6 @@ final class NewTaskPane {
         follow()
         tick()
         refreshSettings()
-        // The installs are looked for once, when the list first comes up empty.
         guard descriptors.isEmpty, !lookedForRuntimes else { return }
         lookedForRuntimes = true
         Task {
@@ -235,8 +195,6 @@ final class NewTaskPane {
         }
     }
 
-    /// The window shows something else: the home stops following the tasks until it is shown again, and comes back
-    /// with the new task's composer.
     func hide() {
         followGeneration += 1
         ticking?.cancel()
@@ -245,7 +203,6 @@ final class NewTaskPane {
         if replyTaskID != nil { placeReply(nil) }
     }
 
-    /// The times the lists show ("3 min ago", "12 min so far") read again each minute.
     private func tick() {
         ticking?.cancel()
         ticking = Task { [weak self] in
@@ -257,12 +214,10 @@ final class NewTaskPane {
         }
     }
 
-    /// Reads and draws the home again, as a change it follows would.
     private func redrawLists() {
         follow()
     }
 
-    /// The columns and lines per project for the window's size now; true when they changed.
     private func measureLists() -> Bool {
         let height = view.xamlRoot.map { Double($0.size.height) } ?? view.actualHeight
         let size = (columns: NewTaskHomeLayout.columns(width: CGFloat(view.actualWidth)),
@@ -272,7 +227,6 @@ final class NewTaskPane {
         return true
     }
 
-    /// Follows the draft, the accounts and the tasks through Observation while the home shows, and draws them.
     private func follow() {
         followGeneration += 1
         let current = followGeneration
@@ -289,11 +243,9 @@ final class NewTaskPane {
             if card.field.text != text { card.field.text = text }
         }
         lists.show(projects)
-        // The task answered here was archived or removed.
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
         }
-        // The recent tasks while no project has anything to show, as on the Mac.
         let showsRecent = projects.isEmpty
         if recent != shownRecent || showsRecent != shownRecentRows {
             shownRecent = recent
@@ -319,11 +271,8 @@ final class NewTaskPane {
         }
     }
 
-    /// The projects over the composer, read from the model's tasks as the Mac's home reads them, and the tasks they
-    /// read.
     private func listsShown() -> (NewTaskHomeListsView.Reading, [SessionRecord]) {
         var activity = model.newTaskHomeActivity()
-        // Windows runs no schedules and has no Scheduled tasks to open one in.
         activity.schedules = []
         activity.stoppedSchedules = []
         let reading = lists.read(activity: activity, selectedProjectID: draft.startsChat ? nil : selectedProjectID,
@@ -332,7 +281,6 @@ final class NewTaskPane {
         return (reading, activity.sessions)
     }
 
-    /// The project the new task starts in: the draft's, or the one that holds its folder.
     private var selectedProjectID: UUID? {
         let projects = visibleProjects
         return (draft.projectID.flatMap { id in projects.first { $0.id == id } }
@@ -356,10 +304,6 @@ final class NewTaskPane {
                         notice: draft.notice, hasRuntime: runtimeURL != nil)
     }
 
-    // MARK: Over the composer
-
-    /// "Recent tasks" with Import conversation… beside it, then the latest tasks, each opening its task; while the
-    /// projects show, Import conversation… alone.
     private func showRecent(withRows: Bool) {
         recent.children.clear()
         let header = Grid()
@@ -386,11 +330,6 @@ final class NewTaskPane {
         }
     }
 
-    // MARK: The projects' lines
-
-    /// What a line of the projects does, as the Mac's home does it: a project's name starts the new task there and
-    /// gives the composer the keyboard; a task that needs the person is answered in the composer's place, and any
-    /// other task opens.
     private func perform(_ action: NewTaskHomeAction) {
         switch action {
         case let .openTask(id):
@@ -417,12 +356,9 @@ final class NewTaskPane {
             draft.insertPrompt(prompt)
             _ = try? card.field.focus(.programmatic)
         case .useNewWorktree, .openSchedule, .openEvent:
-            // Worktrees, Scheduled tasks and the calendar are the Mac's; the lists here offer none of them.
             break
         }
     }
-
-    // MARK: Answering a task here
 
     private func attachReply() {
         guard let reply else { return }
@@ -434,14 +370,10 @@ final class NewTaskPane {
         bottom.children.append(reply.view)
     }
 
-    /// Half the home's height, at least room for a request card and the composer, as the Mac's reply stands.
     private var replyHeight: Double {
         Double(NewTaskHomeLayout.replyHeight(CGFloat(view.actualHeight)))
     }
 
-    /// Answers `id` in the composer's place, or with nil gives the new task its composer back, its draft as it was.
-    /// The task left reads as read when its result was unread and it waits on nothing, as the Mac's home marks it once
-    /// the person moves on.
     private func showReply(_ id: SessionRecord.ID?, markingRead: Bool = true) {
         guard id != replyTaskID else { return }
         if markingRead, let old = replyTaskID, let session = model.store.sessions.first(where: { $0.id == old }),
@@ -452,11 +384,9 @@ final class NewTaskPane {
         }
         placeReply(id)
         if id == nil { _ = try? card.field.focus(.programmatic) } else { reply?.focus() }
-        // The answered task's line is marked in the lists.
         redrawLists()
     }
 
-    /// The task's conversation and composer in the new task's place, or the new task's own.
     private func placeReply(_ id: SessionRecord.ID?) {
         replyTaskID = id
         guard let reply else { return }
@@ -466,8 +396,6 @@ final class NewTaskPane {
         hero.visibility = id == nil ? .visible : .collapsed
     }
 
-    /// The person sent or answered in the task's composer: after that send's own work, the next task that needs them
-    /// takes its place (the one "Next task needing attention" would open), else the new task does.
     private func replied() {
         let answered = replyTaskID
         answeredTaskID = answered
@@ -480,8 +408,6 @@ final class NewTaskPane {
                 shellBusy: self.model.shellBusySessionIDs))
         }
     }
-
-    // MARK: The title and where the task starts
 
     private func showTitle() {
         let folder = draft.startsChat ? nil : draft.workspaceURL
@@ -499,17 +425,13 @@ final class NewTaskPane {
         fitTitle()
     }
 
-    /// 28 points where the window has room, 22 where it is narrow.
     private func fitTitle() {
         heroTitle.fit(width: view.actualWidth)
     }
 
-    /// The project menu (`NewTaskDestinationMenuItems`): Choose folder…, Chat (no project), then the projects, the
-    /// current one checked.
     private func destinationMenu() -> MenuFlyout {
         let menu = MenuFlyout()
         menu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in
-            // The dialog runs modally until it closes, so it opens after the menu's click returns.
             Task { @MainActor in self?.chooseFolder() }
         })
         let chat = ToggleMenuFlyoutItem()
@@ -545,8 +467,6 @@ final class NewTaskPane {
         return menu
     }
 
-    /// Choose folder…: a folder from Windows' own dialog, kept on the draft without registering a
-    /// project yet; starting a task in a real non-chat, non-hidden folder registers it, as on Mac.
     private func chooseFolder() {
         guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
         else { return }
@@ -557,8 +477,6 @@ final class NewTaskPane {
         refreshSettings()
     }
 
-    // MARK: The composer's row
-
     private func optionsNow() -> ComposerSessionOptions? {
         chosenHarness.map { harness in
             ComposerSessionOptionsProjection.newTask(harness: harness, choice: draft.modelChoices[harness],
@@ -568,8 +486,6 @@ final class NewTaskPane {
         }
     }
 
-    /// The bottom row (`NewTaskComposerControlRow`): the harness, the account and the permission, then the model and
-    /// Start; over it what stops a start, in the Mac's words.
     private func showControls() {
         shownControls = controlsShown()
         let harness = chosenHarness
@@ -587,7 +503,6 @@ final class NewTaskPane {
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
 
-        // Why the last edit left the draft as it is, as the Mac's editor says it, else why the last start failed.
         card.showNotice(draft.notice ?? (draft.creationFailed
             ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil))
         if harness != nil, runtimeURL == nil {
@@ -606,7 +521,6 @@ final class NewTaskPane {
         guidance.visibility = text == nil ? .collapsed : .visible
     }
 
-    /// The harness with its mark (`NewTaskHarnessControl`), whose menu lists the harnesses Yardlet found.
     private func harnessControl() -> Button {
         let harness = chosenHarness
         return NewTaskParts.harnessControl(harness, name: harness?.displayName,
@@ -622,8 +536,6 @@ final class NewTaskPane {
         refreshSettings()
     }
 
-    /// The account the next task starts on (`ProviderConnectionPicker`): its name, or that it is not signed in, and a
-    /// menu of the harness's accounts, with Sign in for one that needs it.
     private func accountControl(_ harness: HarnessKind) -> Button {
         let connections = model.connections
         let choices = connections.choices(for: [harness])
@@ -656,7 +568,6 @@ final class NewTaskPane {
         return control
     }
 
-    /// Start is on while there is a harness, a place and a message, and no task is starting.
     private func showSendable() {
         ComposerParts.setEnabled(sendButton, draft.canCreate(runtimeURL: runtimeURL))
     }
@@ -670,10 +581,6 @@ final class NewTaskPane {
         showSendable()
     }
 
-    // MARK: Model, effort and permission
-
-    /// Reads the account's defaults for the harness in the folder, as the Mac's new-task controls do whenever the
-    /// harness or the folder changes. Nothing starts.
     private func refreshSettings() {
         settingsGeneration += 1
         let generation = settingsGeneration
@@ -699,8 +606,6 @@ final class NewTaskPane {
         }
     }
 
-    /// The harness's model list, read as opening the Mac's model menu reads it: the CLI starts and lists its models,
-    /// and no turn runs.
     private func readModels() async {
         guard let harness = chosenHarness, let runtime = runtimeURL else { return }
         await model.refreshModelsIfStale(harness: harness, runtimeURL: runtime,
@@ -708,10 +613,7 @@ final class NewTaskPane {
                                       workspaceURL: draft.workspaceURL)
     }
 
-    // MARK: Start
-
     private func startTask() {
-        // The draft takes the text as shown, the syllable being composed included.
         draft.text = card.field.text
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
@@ -727,8 +629,6 @@ final class NewTaskPane {
         Task {
             do {
                 let created = try await model.createTask(submission)
-                // A task that came to exist but whose harness did not start: chosen as it was made, it shows, as on
-                // the Mac, with the message and why in its conversation, and the message stays here to try again.
                 let unstartedError = created == nil ? model.store.selectedSessionID.flatMap { id in
                     existingTasks.contains(id) ? nil : model.errorBySessionID[id]
                 } : nil

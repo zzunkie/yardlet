@@ -6,10 +6,6 @@ enum HarnessCapabilitySurface: Equatable, Sendable {
     case informational
 }
 
-/// Keeps common task presentation and provider attachment decisions on the same
-/// descriptor-driven boundary. A transport that cannot expose live selectors may
-/// still show an informational capability sheet, but opening it must not wake the
-/// runtime or present Codex-only controls.
 struct HarnessPresentationPolicy: Equatable, Sendable {
     let harness: HarnessKind
     let capabilitySurface: HarnessCapabilitySurface

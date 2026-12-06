@@ -1,17 +1,4 @@
 #!/bin/zsh
-# Checks Android screens against a throwaway emulator: builds the tests, makes an AVD named "yardlet_sim_qa_<random>"
-# in a folder of its own (not the SDK's or the person's AVD folder), starts it without a window, sound or a saved
-# snapshot on a free console port, runs AndroidScreenQATests against it, then stops it with `emu kill` (its process by
-# ID if it lingers) and deletes the AVD, also when a step fails. Emulators and AVDs it did not make, and the adb server,
-# are left alone. The screenshots and logs go to .build/simulator-qa/android-<time>/.
-#
-#   ANDROID_HOME                     the SDK (~/Library/Android/sdk by default)
-#   YARDLET_ANDROID_QA_IMAGE         the system image to make the AVD from
-#                                    (system-images;android-34;google_apis;arm64-v8a); it must be installed
-#   YARDLET_ANDROID_QA_DEVICE        the hardware profile (pixel_6)
-#   YARDLET_ANDROID_QA_SERVER        the scrcpy server file (the one scripts/build-app.sh caches by default)
-#
-# usage: scripts/simulator-qa/run-android-check.sh
 set -euo pipefail
 ROOT=${0:A:h:h:h}
 cd "$ROOT"
@@ -31,14 +18,12 @@ output="$ROOT/.build/simulator-qa/android-$(/bin/date +%Y%m%d-%H%M%S)"
 avd_home="$output/avd"
 mkdir -p "$avd_home"
 
-# Builds and test runs take turns with other agents' through the heavy-build lock (scripts/heavy-lock.sh).
 heavy() {
     if [[ -n "${CI:-}" || -n "${YARDLET_HEAVY_LOCK_HELD:-}" ]]; then "$@"; return; fi
     /usr/bin/nice -n 10 /usr/bin/lockf -t 21600 "$HOME/Library/Caches/yardlet-heavy-build.lock" "$@"
 }
 heavy swift build --build-system native --build-tests
 
-# A console port no emulator listens on, and its adb port after it.
 port=""
 for candidate in {5600..5680..2}; do
     if ! /usr/sbin/lsof -nP -iTCP:$candidate -iTCP:$((candidate + 1)) -sTCP:LISTEN >/dev/null 2>&1; then
@@ -73,7 +58,6 @@ for _ in {1..180}; do
 done
 [[ "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] || {
     print -u2 "error: $name did not finish booting"; exit 1; }
-# A first boot keeps setting up the launcher for a while after it reports booted.
 /bin/sleep 15
 
 set +e

@@ -4,15 +4,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// What one streamed Codex presentation costs the main actor in a task with many saved cards: the
-/// app merges the saved cards into every state the provider streams (`CodexPersistedTimeline.merge`),
-/// settles running cards and works out which cards to save, as
-/// `AppModel.startCodexPresentationCollection` does. The provider's resumed history leaves each
-/// card historical, so every saved card replaces the provider's copy, and a turn the provider did
-/// not change takes the items it merged to in the last state.
-///
-/// Run with `NHC_PERF_BENCH=1`; `NHC_CODEX_CARDS=<file>` reads a saved card file instead of the
-/// built-in one. It prints the numbers and a digest of the last merged state, and checks nothing else.
 @MainActor
 final class CodexTimelineMergeCostTests: XCTestCase {
     func testBenchmarkAStreamedStateAgainstTheSavedCards() throws {
@@ -38,7 +29,6 @@ final class CodexTimelineMergeCostTests: XCTestCase {
         var last = provider
         let states = 200
         for step in 0..<states {
-            // The provider streams a fragment into the running answer and sends the state.
             let liveTurn = provider.thread!.turns.count - 1
             guard case var .agentMessage(message) = provider.thread!.turns[liveTurn].items[1].content else {
                 return XCTFail("live answer")
@@ -82,10 +72,6 @@ final class CodexTimelineMergeCostTests: XCTestCase {
         ])
     }
 
-    // MARK: - Fixture
-
-    /// The provider's state after a resume: the saved cards' turns, each with the person's request
-    /// and the cards as the provider's history gives them (historical), then a running turn.
     private static func providerState(resuming saved: [CodexPersistedTimelineItem]) -> CodexTaskState {
         var turnIDs: [String] = []
         var itemsByTurn: [String: [CodexItemState]] = [:]
@@ -130,8 +116,6 @@ final class CodexTimelineMergeCostTests: XCTestCase {
         ]), fallbackID: id, lifecycle: .completed)
     }
 
-    // MARK: - Measuring
-
     private static func threadCPU() -> Double {
         var time = timespec()
         clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
@@ -147,7 +131,6 @@ final class CodexTimelineMergeCostTests: XCTestCase {
         return sorted[min(sorted.count - 1, Int(Double(sorted.count) * fraction))]
     }
 
-    /// Every item of every turn, in order, with what the merge decides about it.
     private static func digest(_ state: CodexTaskState) -> String {
         var hash = SHA256()
         for turn in state.thread?.turns ?? [] {

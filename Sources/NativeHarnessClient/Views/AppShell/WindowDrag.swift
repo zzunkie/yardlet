@@ -1,18 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// What is dragged inside the window: a window tab, a split pane (by its header), or a side panel's tab.
-/// These drags stay in the window and use no pasteboard; a sidebar row's drag is the system's
-/// (`TaskDragItem`), which panes and sidebar rows also accept.
 enum WindowDragSubject: Equatable {
     case windowTab(WindowItem)
-    /// A split pane's task.
     case pane(sessionID: UUID)
-    /// A tab of the side panel of `owner` (a task, or the new-task screen's `TaskWorkspaceStore.draftID`).
     case panelTab(owner: UUID, tab: String)
 
-    /// The task the drag carries, which a pane edge or the tab bar takes: a task's window tab, a pane's
-    /// task, another task's conversation in a side panel.
     var task: UUID? {
         switch self {
         case let .windowTab(.session(id)): id
@@ -22,7 +15,6 @@ enum WindowDragSubject: Equatable {
         }
     }
 
-    /// A tab of a strip, which the window keeps still under while the pointer is on it (`WindowMoveExclusion`).
     var isTab: Bool {
         switch self {
         case .windowTab, .panelTab: true
@@ -31,41 +23,29 @@ enum WindowDragSubject: Equatable {
     }
 }
 
-/// Where a drag would land.
 enum WindowDropTarget: Equatable {
-    /// Before the window tab at `index`; the tabs' count is after the last.
     case windowTabs(index: Int)
-    /// One side of a pane: a split pane (`pane`), or the task a tab shows alone (nil).
     case pane(UUID?, SplitDirection)
-    /// The middle of another split pane: the dragged pane and that one change places (the Claude app's
-    /// Swap).
     case swapPane(UUID)
-    /// Before the tab at `index` of `owner`'s side panel.
     case panelTabs(owner: UUID, index: Int)
 }
 
-/// The floating label that follows the pointer while something is dragged.
 struct WindowDragPreview: Equatable {
     var title: String
     var systemName: String? = nil
     var harness: HarnessKind? = nil
 }
 
-/// Where the window's drop targets are, in the window's coordinates.
 struct WindowDropGeometry {
     struct Strip {
         var frame: CGRect
-        /// The strip's tabs' frames, in order.
         var tabs: [CGRect]
-        /// The tabs, in the same order: a window tab's `WindowItem`, a side panel tab's ID.
         var ids: [AnyHashable] = []
 
-        /// The tab a drop at `index` goes before; nil after the last.
         func id(before index: Int) -> AnyHashable? { ids.indices.contains(index) ? ids[index] : nil }
     }
 
     struct Pane {
-        /// Nil for the task a tab shows alone.
         var paneID: UUID?
         var sessionID: UUID?
         var frame: CGRect
@@ -75,9 +55,6 @@ struct WindowDropGeometry {
     var panes: [Pane] = []
     var panelStrips: [UUID: Strip] = [:]
 
-    /// Where `subject` would land at `point`. A window tab moves along the tab bar, and a task's goes
-    /// beside a pane; a pane moves beside another pane or to the tab bar as its own tab; a side panel's
-    /// tab moves along its strip, and another task's conversation goes beside a pane or to the tab bar.
     func target(for subject: WindowDragSubject, at point: CGPoint) -> WindowDropTarget? {
         if let strip = windowTabs, strip.frame.contains(point) {
             switch subject {
@@ -103,36 +80,27 @@ struct WindowDropGeometry {
         return .pane(pane.paneID, PaneDropEdge.edge(for: local, in: pane.frame.size))
     }
 
-    /// The middle of a pane, where a dragged pane swaps with it: half its width and a third of its height,
-    /// as the Claude app's split view keeps its pane's middle for Swap.
     static func isMiddle(_ point: CGPoint, of size: CGSize) -> Bool {
         let x = point.x / max(size.width, 1), y = point.y / max(size.height, 1)
         return (0.25...0.75).contains(x) && (1.0 / 3...2.0 / 3).contains(y)
     }
 
-    /// The gap the pointer is nearest: before the first tab whose middle is right of it.
     static func index(at x: CGFloat, in strip: Strip) -> Int {
         strip.tabs.firstIndex { x < $0.midX } ?? strip.tabs.count
     }
 }
 
-/// The window's drag: what is dragged, where the pointer is and where it would land. Draggable views
-/// start and move it (`windowDraggable`); the window performs the drop (`perform`). The targets'
-/// frames are kept unobserved, so registering them does not redraw.
 @MainActor
 @Observable
 final class WindowDragState {
     private(set) var subject: WindowDragSubject?
     private(set) var preview: WindowDragPreview?
-    /// Where the drag started and where the pointer is, in the window.
     private(set) var start: CGPoint = .zero
     private(set) var location: CGPoint = .zero
     private(set) var target: WindowDropTarget?
 
     @ObservationIgnored var geometry = WindowDropGeometry()
-    /// Carries out a drop; set by the window.
     @ObservationIgnored var perform: (WindowDragSubject, WindowDropTarget) -> Void = { _, _ in }
-    /// A drag cancelled with Esc stays cancelled until the pointer is let go.
     @ObservationIgnored private var cancelled: WindowDragSubject?
     @ObservationIgnored private var escapeMonitor: Any?
 
@@ -165,13 +133,11 @@ final class WindowDragState {
         escapeMonitor = nil
     }
 
-    /// The pointer let go of a drag the view lost or Esc cancelled.
     func release(_ subject: WindowDragSubject) {
         if cancelled == subject { cancelled = nil }
         if self.subject == subject { cancel() }
     }
 
-    /// Esc cancels the drag, as it does the Claude app's: the thing stays where it was.
     private func watchEscape() {
         guard escapeMonitor == nil else { return }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -182,7 +148,6 @@ final class WindowDragState {
         }
     }
 
-    /// A tab dragged along its own strip moves itself; the label is for anywhere else.
     var slidesInStrip: Bool {
         switch (subject, target) {
         case (.windowTab?, .windowTabs?): true
@@ -191,9 +156,6 @@ final class WindowDragState {
         }
     }
 
-    /// The offset a tab of a strip takes while one of its own tabs is dragged along it: the dragged tab
-    /// follows the pointer within the strip's tabs (`tabs`, the strip's tabs' frames), and the tabs between
-    /// its place and the gap move aside by its width, as the two apps' tab strips make room.
     func slide(index: Int, dragged from: Int?, gap: Int?, width: CGFloat, tabs: [CGRect]) -> CGFloat {
         guard let from else { return 0 }
         if index == from {
@@ -207,11 +169,6 @@ final class WindowDragState {
         return 0
     }
 
-    // MARK: Targets
-
-    /// What each target view registered, by the view's token, latest last. A view drawn anew for another
-    /// item registers before the one it replaces goes away, and that one may register once more on its way
-    /// out; the latest registration of a view still there counts.
     @ObservationIgnored private var windowTabStrips: [(token: UUID, strip: WindowDropGeometry.Strip)] = []
     @ObservationIgnored private var paneEntries: [(token: UUID, pane: WindowDropGeometry.Pane)] = []
     @ObservationIgnored private var panelStripEntries: [(token: UUID, owner: UUID, strip: WindowDropGeometry.Strip)] = []
@@ -249,7 +206,6 @@ final class WindowDragState {
         geometry.panelStrips[owner] = panelStripEntries.last { $0.owner == owner }?.strip
     }
 
-    /// One frame for each pane, the latest.
     private func updatePanes() {
         var seen = Set<UUID?>()
         geometry.panes = paneEntries.reversed().compactMap { entry in
@@ -263,14 +219,12 @@ private struct WindowDragKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The window's drag; nil outside the main window, where nothing drags.
     var windowDrag: WindowDragState? {
         get { self[WindowDragKey.self] }
         set { self[WindowDragKey.self] = newValue }
     }
 }
 
-/// The side of a pane nearest a point in it, where a task dropped there goes.
 enum PaneDropEdge {
     static func edge(for location: CGPoint, in size: CGSize) -> SplitDirection {
         guard size.width > 0, size.height > 0 else { return .right }
@@ -281,8 +235,6 @@ enum PaneDropEdge {
     }
 }
 
-/// Makes a view the handle of a window drag: past a few points of movement it drags `subject`, the
-/// window shows where it would land, and letting go there moves it. A click stays a click.
 struct WindowDraggable: ViewModifier {
     let subject: WindowDragSubject
     let preview: WindowDragPreview
@@ -293,10 +245,8 @@ struct WindowDraggable: ViewModifier {
         if let drag {
             content
                 .background { if subject.isTab { WindowMoveExclusion() } }
-                // Dragged along its own strip it moves itself; dragged anywhere else, a label follows the pointer.
                 .opacity(drag.subject == subject && !drag.slidesInStrip ? 0.45 : 1)
                 .simultaneousGesture(
-                    // Past 4 points, as the Claude app's strips and panes start a drag (the Codex app's at 6).
                     DragGesture(minimumDistance: 4, coordinateSpace: .global)
                         .updating($isDragging) { _, state, _ in state = true }
                         .onChanged { value in
@@ -304,7 +254,6 @@ struct WindowDraggable: ViewModifier {
                         }
                         .onEnded { value in drag.end(subject, at: value.location) }
                 )
-                // A drag the view lost without ending (it went away under the pointer) leaves nothing behind.
                 .onChange(of: isDragging) { _, dragging in
                     if !dragging { drag.release(subject) }
                 }
@@ -319,7 +268,6 @@ extension View {
         modifier(WindowDraggable(subject: subject, preview: preview))
     }
 
-    /// Draggable when there is something to drag.
     @ViewBuilder
     func windowDraggable(_ subject: WindowDragSubject?, preview: WindowDragPreview?) -> some View {
         if let subject, let preview {
@@ -330,12 +278,6 @@ extension View {
     }
 }
 
-/// What the shown tab of a tab strip is pressed on, under what the tab shows: a button that does nothing, as the
-/// strip's other tabs are buttons. In the title bar's height AppKit takes a press on SwiftUI content that no button
-/// takes to move the window, at every press while the window is not the active app's key window, so the window moved
-/// in place of the tab. What the tab shows over the handle lets presses through to it. A split pane at the window's
-/// top has one over its harness, for the same reason. The window server's own moves are kept off them by
-/// `WindowMoveExclusion`.
 struct TabDragHandle: View {
     var body: some View {
         Button {} label: { Color.clear.contentShape(Rectangle()) }
@@ -345,24 +287,15 @@ struct TabDragHandle: View {
     }
 }
 
-/// The tab looks the same while it is pressed and dragged.
 private struct TabDragHandleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
-/// Keeps the window server from moving the window by what lies over it while the pointer is on it: a tab of a
-/// strip (`WindowDraggable`) and a split pane's harness at the window's top. A window with a hidden title bar
-/// tells the window server it moves by any press dragged in the title bar's height but its window buttons,
-/// whatever SwiftUI draws there, so a tab dragged there moved the whole window, the active app's key window
-/// too. The window is not movable while the pointer is on one of these (`NSWindow.isMovable`, which the
-/// window server reads before the press reaches the app), so the press drags the tab; the room between and
-/// beside them still moves the window. Presses pass through to what lies over it.
 struct WindowMoveExclusion: View {
     @State private var frame: CGRect = .zero
 
     var body: some View {
         WindowMoveExclusionRepresentable(frame: frame)
-            // SwiftUI moves what holds the view, not the view, so the view hears of a move from here.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if frame != $0 { frame = $0 } }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -370,7 +303,6 @@ struct WindowMoveExclusion: View {
 }
 
 private struct WindowMoveExclusionRepresentable: NSViewRepresentable {
-    /// Where the view is in the window; a change has the view find the pointer again.
     var frame: CGRect
 
     func makeNSView(context: Context) -> WindowMoveExclusionView { WindowMoveExclusionView() }
@@ -378,25 +310,16 @@ private struct WindowMoveExclusionRepresentable: NSViewRepresentable {
 }
 
 final class WindowMoveExclusionView: NSView {
-    /// Where the pointer is in `window`, in the window's coordinates, while the window shows with no sheet over it;
-    /// nil otherwise. It asks nothing of the window server. A test sets where its pointer rests, as a test's events
-    /// do not move AppKit's pointer.
     static var pointerLocation: (NSWindow) -> NSPoint? = { window in
         guard window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return nil }
         return window.mouseLocationOutsideOfEventStream
     }
 
-    /// Whether `window` is the one under the pointer rather than another window over it. This is a synchronous
-    /// call to the window server, so only a view the pointer is on asks it: a tab bar holds dozens of these views,
-    /// each tracking on every layout pass.
     static var isWindowUnderPointer: (NSWindow) -> Bool = { window in
         NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
     }
 
-    /// The window kept still while the pointer is on this view.
     private var held: NSWindow?
-    /// What the tracking area was set up for: its rectangle in the window, and whether the pointer is in it, which
-    /// the area starts with and its entered and exited events keep.
     private var tracked: (rect: NSRect, isInside: Bool)?
     private var isTrackPending = false
 
@@ -425,7 +348,6 @@ final class WindowMoveExclusionView: NSView {
         track()
     }
 
-    /// Once AppKit has the view where SwiftUI moved it, after this update; one check for the updates of a turn.
     func trackAfterUpdate() {
         guard !isTrackPending else { return }
         isTrackPending = true
@@ -435,17 +357,6 @@ final class WindowMoveExclusionView: NSView {
         }
     }
 
-    /// Tracks the pointer over the part of the view's bounds that shows: a view in SwiftUI's hierarchy does not clip
-    /// to its bounds, so its visible rectangle can take in the whole panel around it, while a tab scrolled out of
-    /// its strip shows nothing. Whether or not the window is key or the app active, as the window server moves any
-    /// window by its title bar.
-    ///
-    /// AppKit sends no `mouseEntered` for an area that is added, or a view that appears, moves or grows, under a
-    /// resting pointer, and SwiftUI moves what holds the view rather than the view. A tab that came under the
-    /// pointer that way (a new tab where New Tab was, the next tab where a closed one was, a tab resized as the
-    /// selection changed) left the window movable, and dragging it moved the window. So the hold follows where the
-    /// pointer is now, and the area is set up again to start where the pointer is (`assumeInside`), so that its
-    /// next event is the pointer's leaving or entering.
     func track() {
         let shown = bounds.intersection(visibleRect)
         guard let window, !shown.isEmpty, !isHiddenOrHasHiddenAncestor else {
@@ -489,7 +400,6 @@ final class WindowMoveExclusionView: NSView {
     }
 }
 
-/// The exclusions the pointer is on in each window; the window moves again once it has left them all.
 @MainActor
 enum WindowMoveHolds {
     private static var holds: [ObjectIdentifier: (count: Int, wasMovable: Bool)] = [:]
@@ -516,8 +426,6 @@ enum WindowMoveHolds {
     }
 }
 
-/// A sidebar task dragged over a tab strip (the window's tab bar, a side panel's tabs): the gap it would
-/// open in, and opening it there.
 struct TaskDropOnStrip: DropDelegate {
     let strip: () -> CGRect
     let tabs: () -> [CGRect]
@@ -550,7 +458,6 @@ struct TaskDropOnStrip: DropDelegate {
         return true
     }
 
-    /// The drop's location is in the strip; the tabs' frames are in the window.
     private func gap(_ info: DropInfo) -> Int {
         let frame = strip()
         return WindowDropGeometry.index(at: frame.minX + info.location.x,
@@ -558,7 +465,6 @@ struct TaskDropOnStrip: DropDelegate {
     }
 }
 
-/// The line between two tabs where a dragged tab would go.
 struct TabInsertionMark: View {
     var height: CGFloat = 22
 
@@ -570,8 +476,6 @@ struct TabInsertionMark: View {
     }
 }
 
-/// The half of a pane a dropped task takes, shown while a task is dragged over the pane, or the whole
-/// pane where a dragged pane would swap with it (nil).
 struct PaneDropHighlight: View {
     let edge: SplitDirection?
     let size: CGSize
@@ -600,7 +504,6 @@ struct PaneDropHighlight: View {
     }
 }
 
-/// The label that follows the pointer during a window drag.
 struct WindowDragPreviewLayer: View {
     let drag: WindowDragState
 

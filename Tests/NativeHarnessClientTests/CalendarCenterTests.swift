@@ -2,19 +2,12 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The calendar's center: a calendar that reaches Yardlet both through its connector and
-/// through the Mac's Calendar app is shown once, from the connector; a calendar of another account with the same
-/// name is not taken for it; the Mac's copy stands in while the connector cannot read; nothing is read while no
-/// screen shows the calendar, and turning it off forgets everything; an invitation is answered on its own service.
-/// The services are fakes here (`FakeCalendarService`): nothing leaves the machine and no calendar of this Mac is read.
 @MainActor
 final class CalendarCenterTests: XCTestCase {
     private let google = CalendarAccount(id: UUID(), provider: .google, address: "person@example.test", connectorSlug: "calendar")
     private let mac = CalendarAccount(id: UUID(), provider: .apple, connectorSlug: "apple_calendar")
     private let day = DateInterval(start: Date(timeIntervalSince1970: 1_793_000_000), duration: 86_400)
 
-    /// A Google account with its primary calendar and Team, and the Mac's Calendar, which has the same two (the
-    /// account added there too, its address in other letters), a Home calendar of iCloud, and another account's Team.
     private func services() -> (FakeCalendarService, FakeCalendarService) {
         let direct = FakeCalendarService(account: google)
         let primary = direct.add("person@example.test", isPrimary: true)
@@ -78,7 +71,6 @@ final class CalendarCenterTests: XCTestCase {
         XCTAssertEqual(center.calendars.map(\.name), ["person@example.test", "Team", "Home", "Team"])
         XCTAssertEqual(center.calendars.last?.source, "other@example.test")
 
-        // Another screen showing the same days within the refresh interval reads nothing again.
         let reads = direct.reads + apple.reads
         center.show(day, for: UUID())
         try await Task.sleep(for: .milliseconds(50))
@@ -96,7 +88,6 @@ final class CalendarCenterTests: XCTestCase {
         XCTAssertEqual(planning.id.calendar.accountID, mac.id, "Google could not read Team, so the Mac's copy shows")
         XCTAssertEqual(center.events(in: day).filter { $0.title == "Standup" }.map(\.id.calendar.accountID), [google.id])
 
-        // A sign-in that ended: every calendar of the account comes from the Mac until it is signed in again.
         direct.failing = []
         direct.refusesSignIn = true
         await center.refresh()
@@ -133,7 +124,6 @@ final class CalendarCenterTests: XCTestCase {
         XCTAssertEqual(direct.reads + apple.reads, reads, "Off, nothing is read")
         XCTAssertTrue(center.accounts.isEmpty)
 
-        // On again, a screen that stops showing the calendar stops its reading.
         center.setEnabled(true)
         center.refreshInterval = .milliseconds(30)
         center.setAccounts([(direct.account, direct), (apple.account, apple)])
@@ -171,8 +161,6 @@ final class CalendarCenterTests: XCTestCase {
     }
 }
 
-/// A calendar service for the calendar's tests: its calendars and events kept here, every read counted, and a
-/// calendar or the whole account made to fail.
 final class FakeCalendarService: CalendarAccountTransport, @unchecked Sendable {
     let account: CalendarAccount
     private let lock = NSLock()
@@ -190,12 +178,10 @@ final class FakeCalendarService: CalendarAccountTransport, @unchecked Sendable {
     var reads: Int { lock.withLock { readCount } }
     var answers: [String] { lock.withLock { answered } }
     var calendarIDs: [String] { lock.withLock { calendarList.map(\.id.calendarID) } }
-    /// Calendars whose events cannot be read.
     var failing: Set<String> {
         get { lock.withLock { failingIDs } }
         set { lock.withLock { failingIDs = newValue } }
     }
-    /// The account's sign-in ended: nothing of it can be read.
     var refusesSignIn: Bool {
         get { lock.withLock { refused } }
         set { lock.withLock { refused = newValue } }
@@ -210,7 +196,6 @@ final class FakeCalendarService: CalendarAccountTransport, @unchecked Sendable {
         }
     }
 
-    /// An event `hour` hours into the day, or the whole day.
     func add(event title: String, hour: Double, minutes: Double = 60, to calendar: CalendarKey, day: DateInterval,
              response: CalendarResponse? = nil, allDay: Bool = false, notes: String? = nil, organizer: CalendarPerson? = nil,
              attendees: [CalendarPerson] = [], conference: URL? = nil) {
@@ -244,7 +229,6 @@ final class FakeCalendarService: CalendarAccountTransport, @unchecked Sendable {
         }
     }
 
-    /// The answer is kept on the event, as the service keeps it.
     func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws {
         lock.withLock {
             answered.append("\(event.id.eventID) \(response.rawValue)")

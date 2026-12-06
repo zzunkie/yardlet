@@ -1,34 +1,23 @@
 import SwiftUI
 import YardletRemote
 
-/// Which tab the browser screen opens on: the one named (a handoff's), or nil for the one that waits, else the front one.
 struct BrowserTarget: Identifiable, Equatable {
     let id = UUID()
     let tabID: String?
 }
 
-/// Opens the task's browser tab screen on the tab named, or on the one that waits when nil (§15.25).
 struct OpenBrowserTab: Equatable {
     let open: (String?) -> Void
 
     func callAsFunction(_ tabID: String?) { open(tabID) }
 
-    /// The conversation's own action, whichever closure carries it: a new one draws nothing again.
     static func == (lhs: OpenBrowserTab, rhs: OpenBrowserTab) -> Bool { true }
 }
 
 extension EnvironmentValues {
-    /// Nil where the Mac shows no tabs to the phone.
     @Entry var openBrowserTab: OpenBrowserTab?
 }
 
-/// A task's browser tab on the phone (docs/REMOTE_PROTOCOL.md §15.25), over its conversation: the tab's title and site
-/// (which takes a new address where the Mac allows it, §15.30), the bars the Mac's panel shows above the page (the
-/// handoff, a site's permission prompt, what waits on the Mac), the picture of the page, and under it Back, Forward,
-/// Reload, the keyboard and a menu with Drag mode. The keyboard comes up when a text field on the page takes focus and
-/// goes down when it loses it, as a phone's browser does (§15.25 `editableField`); the keyboard button opens and
-/// closes it by hand. The tab is watched only while this screen shows, and its picture is hidden from the app
-/// switcher.
 struct BrowserView: View {
     let session: HostSession
     let taskID: String
@@ -43,7 +32,6 @@ struct BrowserView: View {
     @State private var address = ""
     @FocusState private var isAddressFocused: Bool
     @State private var isDragging = false
-    /// The keyboard is up for the typing field.
     @State private var isTyping = false
     @State private var isAnswering = false
     @State private var barHeight: CGFloat = 0
@@ -53,11 +41,8 @@ struct BrowserView: View {
     private var browser: TaskBrowser { session.browser }
     private var tab: RemoteBrowserTab? { browser.watchedTab }
     private var isEnabled: Bool { session.isConnected && tab != nil }
-    /// The page's focused field is a password field, by either word the Mac sends.
     private var isPasswordField: Bool { tab?.passwordField == true || tab?.inputMode == "password" }
-    /// On a phone turned on its side a bar's buttons sit beside its words.
     private var isWide: Bool { verticalSizeClass == .compact }
-    /// The Mac shows no tabs to the phone, or the task is gone: back to the conversation.
     private var leaves: Bool { session.hasSnapshot && (!browser.isOffered || session.task(taskID) == nil) }
 
     var body: some View {
@@ -67,8 +52,6 @@ struct BrowserView: View {
                     ConnectionBanner(session: session)
                     bars
                     pageArea
-                    // The bottom bar's place under the page; the keyboard lifts the bar over the page instead of
-                    // resizing it.
                     Color.clear.frame(height: barHeight)
                 }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -84,7 +67,6 @@ struct BrowserView: View {
         }
         .onAppear { browser.show(taskID, tabID: tabID) }
         .onDisappear { browser.hide() }
-        // Another tab: the field starts empty, and what it held stays with the tab it was typed into.
         .onChange(of: tab?.tabId) { typing.clear() }
         .onChange(of: tab.map(RemoteTabKeyboard.init)) { old, new in
             switch RemoteTabKeyboard.change(from: old, to: new) {
@@ -97,7 +79,6 @@ struct BrowserView: View {
                 break
             }
         }
-        // What the agent holds takes no typing: the keyboard goes until the person takes control.
         .onChange(of: browser.isAgentHolding) { _, held in
             if held { typing.discard() }
         }
@@ -108,8 +89,6 @@ struct BrowserView: View {
             BrowserTabsSheet(session: session) { isShowingTabs = false }
         }
     }
-
-    // MARK: - Top
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
@@ -124,7 +103,6 @@ struct BrowserView: View {
                     .focused($isAddressFocused)
                     .task {
                         isAddressFocused = true
-                        // The whole address selected, as Safari's field takes a new one.
                         try? await Task.sleep(for: .milliseconds(100))
                         UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
                     }
@@ -142,7 +120,6 @@ struct BrowserView: View {
                 Button("Close") { dismiss() }
             }
             ToolbarItem(placement: .principal) {
-                // Tapped, the address field where the Mac takes addresses (§15.30).
                 if browser.controlsTabs && isEnabled {
                     Button {
                         typing.endTyping()
@@ -177,7 +154,6 @@ struct BrowserView: View {
             let site = tab.flatMap(Self.site)
             if site != nil || tab?.agentDriving == true {
                 HStack(spacing: 6) {
-                    // The agent acted on the tab just now, as the Mac panel's Agent mark says.
                     if tab?.agentDriving == true {
                         Label("Agent", systemImage: "sparkles")
                             .font(.caption.weight(.semibold))
@@ -199,19 +175,15 @@ struct BrowserView: View {
             ?? String(localized: "Browser")
     }
 
-    /// The page's title, else its site or address.
     static func title(_ tab: RemoteBrowserTab) -> String {
         if let title = tab.title, !title.isEmpty { return title }
         return site(tab) ?? tab.url ?? String(localized: "Untitled tab")
     }
 
-    /// The page's host, as the Mac's bars name the site.
     static func site(_ tab: RemoteBrowserTab) -> String? {
         guard let url = tab.url else { return nil }
         return URL(string: url)?.host(percentEncoded: false).flatMap { $0.isEmpty ? nil : $0 } ?? url
     }
-
-    // MARK: - Bars
 
     @ViewBuilder
     private var bars: some View {
@@ -246,7 +218,6 @@ struct BrowserView: View {
         }
     }
 
-    /// §15.18: the agent handed this tab to the person; its reason, Decline and Hand Back.
     private func handoffBar(_ tab: RemoteBrowserTab) -> some View {
         Bar {
             WordsAndButtons(isWide: isWide) {
@@ -278,7 +249,6 @@ struct BrowserView: View {
         }
     }
 
-    /// A site's permission prompt on the tab, as the Mac panel's bar asks it: who asks and for what, Block, Allow, Close.
     private func permissionBar(_ permission: RemoteTabPermission) -> some View {
         Bar {
             WordsAndButtons(isWide: isWide) {
@@ -316,8 +286,6 @@ struct BrowserView: View {
         .accessibilityLabel("Close")
     }
 
-    /// Any other wait, and a permission prompt the phone does not answer, in a line naming the Mac (§15.19's steps that
-    /// are not requests).
     private var waitingLine: String? {
         guard let tab, tab.requestId == nil, let waiting = tab.waiting, waiting != "handoff" else { return nil }
         if waiting == "permission", tab.permission != nil, browser.answersPermissions { return nil }
@@ -342,7 +310,6 @@ struct BrowserView: View {
         }
     }
 
-    /// The Mac panel's words for a refusal of input, by its code, and the session's for the rest (§8).
     static func words(for error: RemoteError?, host: String) -> String {
         if error?.reason != nil { return HostSession.message(for: error, host: host) }
         return switch error?.code {
@@ -352,8 +319,6 @@ struct BrowserView: View {
         default: String(localized: "The page didn't take that.")
         }
     }
-
-    // MARK: - Page
 
     private var pageArea: some View {
         ZStack {
@@ -366,12 +331,10 @@ struct BrowserView: View {
                 ContentUnavailableView("This page shows only on \(session.name).", systemImage: "doc",
                                        description: Text("It is a file outside this task's folders."))
             } else {
-                // Hidden from the app switcher's picture of the app.
                 let picture = scenePhase == .active ? browser.picture.flatMap { $0.tabID == browser.tabID ? $0 : nil } : nil
                 TabPage(tabID: browser.tabID, picture: picture, isDragging: isDragging, covered: max(0, pageBottom - barTop),
                         label: String(localized: "Browser page on \(session.name)"),
                         tap: { x, y, count in
-                            // What the keyboard composed goes before the tap moves the page's focus.
                             typing.commit()
                             browser.input(.click(x: x, y: y, clickCount: count > 1 ? count : nil))
                         },
@@ -380,8 +343,6 @@ struct BrowserView: View {
                 if browser.picture == nil && scenePhase == .active {
                     ProgressView()
                 }
-                // The page keeps the phone's taps, scrolling and typing out while the agent holds the tab
-                // (`TaskBrowser.input`).
                 if browser.isAgentHolding {
                     AgentHoldOverlay(heldPresses: browser.heldPresses, covered: max(0, pageBottom - barTop)) {
                         browser.takeControl()
@@ -400,8 +361,6 @@ struct BrowserView: View {
             }
         }
     }
-
-    // MARK: - Bottom
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
@@ -432,7 +391,6 @@ struct BrowserView: View {
                 .accessibilityLabel("Reload")
                 Spacer(minLength: 8)
                 if isTyping && isPasswordField {
-                    // What is typed goes to a password field: hidden here, and the keyboard learns nothing from it.
                     Label("Password", systemImage: "lock.fill")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(YardletPalette.onSurfaceVariant)
@@ -463,7 +421,6 @@ struct BrowserView: View {
             .disabled(!isEnabled)
         }
         .background(YardletPalette.surface)
-        // The field the keyboard types into, drawn nowhere: what is typed shows on the page's picture.
         .background(alignment: .bottomLeading) {
             TabTypingField(typing: typing, isPassword: isPasswordField, inputMode: tab?.inputMode,
                            typed: { typed in
@@ -482,7 +439,6 @@ struct BrowserView: View {
         }
     }
 
-    /// While one finger drags on the page instead of scrolling it, a line says so, with the way out.
     private var dragModeBar: some View {
         VStack(spacing: 0) {
             Divider()
@@ -509,12 +465,8 @@ struct BrowserView: View {
     }
 }
 
-/// Over a page the agent holds on the Mac (`TaskBrowser.isAgentHolding`), as the Mac's panel lays it: a soft accent edge
-/// and, at the bottom, a pill that says the agent is using the tab, with Take Control. Only the pill takes a tap; one on
-/// the page under it reaches nothing and makes the pill answer briefly.
 private struct AgentHoldOverlay: View {
     let heldPresses: Int
-    /// The part of the page under the bottom bar or the keyboard.
     let covered: CGFloat
     let takeControl: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -550,7 +502,6 @@ private struct AgentHoldOverlay: View {
     private var pill: some View {
         let dark = colorScheme == .dark
         let shape = Capsule(style: .continuous)
-        // A narrow screen drops the words before the button would be cut.
         return ViewThatFits(in: .horizontal) {
             pillContent(showsText: true)
             pillContent(showsText: false)
@@ -594,7 +545,6 @@ private struct AgentHoldOverlay: View {
     }
 }
 
-/// A bar above the page, as the Mac's panel draws them: full width, a line under it.
 private struct Bar<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -608,7 +558,6 @@ private struct Bar<Content: View>: View {
     }
 }
 
-/// A bar's words and its buttons: under the words on a phone held upright, beside them on its side.
 private struct WordsAndButtons<Words: View, Buttons: View>: View {
     let isWide: Bool
     @ViewBuilder let words: Words
@@ -629,7 +578,6 @@ private struct WordsAndButtons<Words: View, Buttons: View>: View {
     }
 }
 
-/// The task's tabs in its panel's order: the one watched marked, a dot for one that waits, Close where the Mac allows it.
 private struct BrowserTabsSheet: View {
     let session: HostSession
     let done: () -> Void
@@ -694,23 +642,18 @@ private struct BrowserTabsSheet: View {
     }
 }
 
-/// A site's permission prompt in the Mac panel's words: Chromium's names for what it asks, and the Mac's devices it
-/// would use.
 enum PermissionWords {
-    /// "On Mac Studio, meet.google.com wants to: Use your camera, Use your microphone".
     static func sentence(_ permission: RemoteTabPermission, host: String) -> String {
         var seen = Set<String>()
         let wants = permission.permissions.map(name).filter { seen.insert($0).inserted }.joined(separator: ", ")
         return String(localized: "On \(host), \(site(permission.origin)) wants to: \(wants)")
     }
 
-    /// The site as the Mac's bar names it: its host and port, without the scheme.
     static func site(_ origin: String) -> String {
         guard let url = URL(string: origin), let host = url.host(percentEncoded: false), !host.isEmpty else { return origin }
         return url.port.map { "\(host):\($0)" } ?? host
     }
 
-    /// The Mac's words for one of Chromium's names; one it does not know shows as it is.
     static func name(_ permission: String) -> String {
         switch permission {
         case "notifications": String(localized: "Show notifications")
@@ -731,7 +674,6 @@ enum PermissionWords {
         }
     }
 
-    /// The Mac's devices a prompt asks for (its camera, microphone, location) in one phrase; nil for none.
     static func devices(_ permissions: [String]) -> String? {
         var devices: [String] = []
         if permissions.contains(where: ["camera", "videoCapture", "cameraPanTiltZoom"].contains) {

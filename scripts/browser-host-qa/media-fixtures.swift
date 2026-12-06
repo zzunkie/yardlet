@@ -1,8 +1,3 @@
-// Writes one-second H.264 and AAC files for the browser panel's media check (form-server.py, /media):
-// h264-aac.mp4 (both tracks, as a phone or screen recording has), h264.mp4 (video only), aac.m4a
-// (audio only) and h264-aac-fragmented.mp4 (both tracks as fragmented MP4, which Media Source Extensions
-// take as sites stream video). AVFoundation encodes them, so the check needs no encoder of its own.
-// usage: media-fixtures <output directory>
 import AVFoundation
 import CoreVideo
 import Foundation
@@ -18,7 +13,6 @@ try FileManager.default.createDirectory(at: directory, withIntermediateDirectori
 
 let width = 320, height = 180, frames = 30, sampleRate = 44_100, chunk = 1_024
 
-/// A frame of one color, a little brighter each frame.
 func pixelBuffer(_ index: Int) -> CVPixelBuffer {
     var buffer: CVPixelBuffer?
     CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
@@ -36,7 +30,6 @@ func pixelBuffer(_ index: Int) -> CVPixelBuffer {
     return pixels
 }
 
-/// `chunk` samples of a 440 Hz tone, 16-bit mono, starting at sample `start`.
 func toneBuffer(start: Int) -> CMSampleBuffer {
     var format = AudioStreamBasicDescription(
         mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
@@ -46,7 +39,6 @@ func toneBuffer(start: Int) -> CMSampleBuffer {
     var description: CMAudioFormatDescription?
     CMAudioFormatDescriptionCreate(allocator: nil, asbd: &format, layoutSize: 0, layout: nil, magicCookieSize: 0,
                                    magicCookie: nil, extensions: nil, formatDescriptionOut: &description)
-    // In two steps, which older compilers type-check in time.
     let samples = (0..<chunk).map { index -> Int16 in
         let seconds = Double(start + index) / Double(sampleRate)
         return Int16(sin(seconds * 2 * .pi * 440) * 6_000)
@@ -65,7 +57,6 @@ func toneBuffer(start: Int) -> CMSampleBuffer {
     return buffer!
 }
 
-/// Collects a fragmented writer's initialization segment and fragments, in order, into one file's bytes.
 final class Segments: NSObject, AVAssetWriterDelegate {
     var data = Data()
 
@@ -109,8 +100,6 @@ func write(_ name: String, type: AVFileType, video: Bool, audio: Bool, fragmente
     }
     guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
     writer.startSession(atSourceTime: .zero)
-    // The writer interleaves the tracks and may hold one back until the other catches up, so they are fed in
-    // time order.
     var frame = video ? 0 : frames, sample = audio ? 0 : sampleRate
     while frame < frames || sample < sampleRate {
         let videoNext = frame < frames ? Double(frame) / 30 : .infinity

@@ -1,8 +1,6 @@
 import Foundation
 
-/// The App Server's `model/list`: the models a Codex account can choose, read page by page.
 enum CodexModelList {
-    /// Adds one page's visible models, skipping any already listed.
     static func append(page result: JSONValue?, to options: inout [CodexModelOption]) {
         for value in result?["data"]?.arrayValue ?? [] {
             guard value["hidden"]?.boolValue != true,
@@ -27,8 +25,6 @@ enum CodexModelList {
         }
     }
 
-    /// Reads the list from an App Server of its own, for the new-task screen before any Codex task
-    /// has listed models on this account. It starts no thread and no turn, and stops when done.
     static func read(using transport: any CodexTransport) async throws -> [CodexModelOption] {
         do {
             _ = try await transport.request(CodexProtocol.initialize(id: 1, clientVersion: "0.2"))

@@ -1,18 +1,11 @@
 import Foundation
 
-/// Claude Code's local slash commands. The transcript keeps the command name and arguments in a
-/// tagged user record. Output can be a second user record or a system record with a command outcome.
 enum ClaudeLocalCommand: Equatable {
-    /// The command as it was typed: its name, then its arguments.
     case request(String)
-    /// What it printed, without terminal colour codes; empty when it printed nothing.
     case output(String)
 
-    /// `/compact`, whose compaction Claude Code saves before the command that ran it.
     static let compactName = "/compact"
 
-    /// Claude saves a rejected local command as a system record and streams its output as a
-    /// synthetic assistant message. Both carry the command and its outcome outside the text.
     static func isFailedCompaction(run: JSONValue?, outcome: JSONValue?) -> Bool {
         run?["command"]?.stringValue == "compact" && outcome?["kind"]?.stringValue == "failed"
     }

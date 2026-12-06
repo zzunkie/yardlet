@@ -1,11 +1,7 @@
 import Foundation
 @testable import NativeHarnessClient
 
-/// A heavy week of Yardlet schedules, shaped like a person's who keeps agents at work all day: one every hour, one
-/// every three hours and one every six, nearly fifty daily or weekday ones bunched around 9-10 and 18-21, weekly ones on
-/// Monday, and one-off runs over the coming days. A week of it is about 600 runs, some 75 a day. Names are made up.
 enum ManyRunsFixture {
-    /// The one-off runs, as (days after today, hour, minute, name); today's are in the evening.
     static func onceRuns(_ words: (String, String) -> String) -> [(day: Int, hour: Int, minute: Int, name: String)] {
         [(0, 19, 26, words("측정 72h · 안경 릴스", "Measure 72h · glasses reel")),
          (0, 20, 16, words("측정 d7 · 단일 이미지", "Measure d7 · single image")),
@@ -22,9 +18,6 @@ enum ManyRunsFixture {
          (4, 10, 30, words("블로그 32번 게시", "Publish blog post 32"))]
     }
 
-    /// - Parameters:
-    ///   - today: the day the one-off runs are counted from.
-    ///   - made: when every schedule was made, before the week shown.
     static func schedules(today: Date, made: Date, words: (String, String) -> String,
                           calendar: Calendar = .current) -> [ScheduledTask] {
         var list: [ScheduledTask] = []
@@ -69,7 +62,6 @@ enum ManyRunsFixture {
         return list
     }
 
-    /// Each schedule with what it ran today before `now`, as the desk reads them: one started run at each slot.
     static func ranToday(_ schedules: [ScheduledTask], now: Date, calendar: Calendar = .current) -> [(ScheduledTask, Date)] {
         let start = calendar.startOfDay(for: now)
         return schedules.compactMap { schedule in

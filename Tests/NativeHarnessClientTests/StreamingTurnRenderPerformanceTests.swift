@@ -5,18 +5,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// What one streamed fragment costs the conversation when the running turn has already made many
-/// calls, as a working Claude Code turn does. Each fragment redraws the running turn; before, every
-/// item view of the turn held the whole turn and compared it on each update, every call's line was
-/// drawn again with its fresh closures, comparing the turn walked every call before the part that
-/// changed, and every call's input was parsed as JSON again, so a fragment cost grew with the calls.
-///
-/// The conversation is mounted in a test window that is never shown and laid out after every
-/// fragment, as a shown window's display cycle lays it out.
-///
-/// Its limit is the main thread's time on an Apple silicon Mac, like the performance bench's budgets
-/// (docs/PERFORMANCE_BENCH.md, "Budgets"), so it runs with `NHC_PERF_BENCH=1` and the bench, not in CI:
-/// one build took 14 and then 16 ms a fragment on a CI runner, and 11 to 13 ms on a busy Mac.
 @MainActor
 final class StreamingTurnRenderPerformanceTests: XCTestCase {
     @Observable
@@ -67,7 +55,6 @@ final class StreamingTurnRenderPerformanceTests: XCTestCase {
         let perFragment = (Self.mainThreadCPU() - cpuStart) / Double(fragments)
         print(String(format: "[streaming-turn] %d fragments, %.2f ms main-thread CPU each", fragments, perFragment * 1000))
         PerfBenchRecord.write("streaming-turn-fragment-120-calls", ["perFragmentMs": perFragment * 1000])
-        // Measured in a debug build on a busy Mac: about 19 ms a fragment before, about 9 ms after.
         XCTAssertLessThan(perFragment, 0.015, "A fragment redrew more of the running turn than it changed")
     }
 

@@ -1,6 +1,5 @@
 import Foundation
 
-/// The task account's banked-reset confirmation (§15.31), without login or provider reset identifiers.
 public struct RemoteUsageReset: Codable, Equatable, Sendable {
     public struct Metric: Codable, Equatable, Sendable {
         public var id: String
@@ -21,7 +20,6 @@ public struct RemoteUsageReset: Codable, Equatable, Sendable {
     public var resetTitle: String?
     public var expiresAt: Int64?
     public var metrics: [Metric]
-    /// `using`, `reset`, `nothingToReset`, `noResets`, or `failed`; absent before confirmation.
     public var state: String?
     public var left: Int?
     public init(token: String, title: String, availableCount: Int, resetTitle: String?, expiresAt: Int64?, metrics: [Metric], state: String?, left: Int?) {

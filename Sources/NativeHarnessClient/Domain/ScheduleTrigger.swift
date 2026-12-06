@@ -1,6 +1,5 @@
 import Foundation
 
-/// A time of day on the Mac's clock.
 struct ScheduleTime: Codable, Hashable, Comparable, Sendable {
     var hour: Int
     var minute: Int
@@ -14,7 +13,6 @@ struct ScheduleTime: Codable, Hashable, Comparable, Sendable {
         (lhs.hour, lhs.minute) < (rhs.hour, rhs.minute)
     }
 
-    /// "09:05", as the stored form spells it.
     var text: String { String(format: "%02d:%02d", hour, minute) }
 
     init?(text: String) {
@@ -37,29 +35,24 @@ struct ScheduleTime: Codable, Hashable, Comparable, Sendable {
         self = time
     }
 
-    /// Times of day once each, earliest first, as a trigger keeps them.
     static func ordered(_ times: some Sequence<ScheduleTime>) -> [ScheduleTime] {
         Set(times).sorted()
     }
 
-    /// Minutes since midnight.
     var minuteOfDay: Int { hour * 60 + minute }
 
-    /// Minutes between two times of day, the shorter way round the clock.
     func minutes(from other: ScheduleTime) -> Int {
         let gap = abs(minuteOfDay - other.minuteOfDay)
         return min(gap, 1_440 - gap)
     }
 }
 
-/// Foundation's weekday numbers: Sunday 1 … Saturday 7.
 enum ScheduleWeekday: Int, Codable, CaseIterable, Comparable, Sendable {
     case sunday = 1, monday, tuesday, wednesday, thursday, friday, saturday
 
     static let weekdays: Set<ScheduleWeekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
     static let everyDay = Set(allCases)
 
-    /// The order the editor and summaries list days in: the calendar's first weekday first.
     static func ordered(_ days: Set<ScheduleWeekday>, calendar: Calendar = .current) -> [ScheduleWeekday] {
         let first = calendar.firstWeekday
         return days.sorted { ($0.rawValue - first + 7) % 7 < ($1.rawValue - first + 7) % 7 }
@@ -68,29 +61,18 @@ enum ScheduleWeekday: Int, Codable, CaseIterable, Comparable, Sendable {
     static func < (lhs: ScheduleWeekday, rhs: ScheduleWeekday) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
-/// When a schedule comes due. Times of day are the Mac's local time, read when the slot is worked
-/// out, so a schedule follows the clock across time zones and daylight saving time as cron does.
 enum ScheduleTrigger: Hashable, Sendable {
-    /// Every day at one or more times, earliest first.
     case daily([ScheduleTime])
-    /// On the chosen days at one or more times, earliest first (weekdays are Monday to Friday).
     case weekly(days: Set<ScheduleWeekday>, times: [ScheduleTime])
-    /// Every `hours` hours counted from `anchor`, in elapsed time, on the chosen days (all when
-    /// empty). At most once an hour, the Claude app's floor.
     case interval(hours: Int, anchor: Date, days: Set<ScheduleWeekday>)
-    /// Once, at a moment.
     case once(Date)
 
     static let intervalHours = 1...24
-    /// The most times of day a daily or weekly trigger holds: one for each hour.
     static let maxTimes = 24
-    /// The least time between two of a trigger's times of day, in minutes, as it runs at most once an hour.
     static let minutesBetweenTimes = 60
 
-    /// Every day at one time.
     static func daily(_ time: ScheduleTime) -> ScheduleTrigger { .daily([time]) }
 
-    /// On the chosen days at one time.
     static func weekly(days: Set<ScheduleWeekday>, time: ScheduleTime) -> ScheduleTrigger {
         .weekly(days: days, times: [time])
     }
@@ -100,7 +82,6 @@ enum ScheduleTrigger: Hashable, Sendable {
         return true
     }
 
-    /// Whether the trigger can be saved: a time and a day to run on, and no more than once an hour.
     var isValid: Bool {
         switch self {
         case let .daily(times): Self.timesAreValid(times)
@@ -110,8 +91,6 @@ enum ScheduleTrigger: Hashable, Sendable {
         }
     }
 
-    /// Whether a daily or weekly trigger's times can be saved: at least one, at most `maxTimes`, and each
-    /// `minutesBetweenTimes` or more from the next, across midnight too.
     static func timesAreValid(_ times: [ScheduleTime]) -> Bool {
         guard (1...maxTimes).contains(times.count) else { return false }
         let minutes = times.map(\.minuteOfDay).sorted()
@@ -119,10 +98,7 @@ enum ScheduleTrigger: Hashable, Sendable {
     }
 }
 
-// MARK: - Slots
-
 extension ScheduleTrigger {
-    /// The first slot strictly after `date`, or nil when there is none (a one-off already past).
     func nextSlot(after date: Date, calendar: Calendar) -> Date? {
         switch self {
         case let .daily(times):
@@ -132,7 +108,6 @@ extension ScheduleTrigger {
         case let .interval(hours, anchor, days):
             let step = TimeInterval(max(hours, 1) * 3_600)
             var index = date < anchor ? 0 : Int(floor(date.timeIntervalSince(anchor) / step)) + 1
-            // A week of hourly slots finds one on any chosen day.
             for _ in 0...(7 * 24) {
                 let slot = anchor.addingTimeInterval(Double(index) * step)
                 if slot > date, Self.allows(days, slot, calendar: calendar) { return slot }
@@ -144,7 +119,6 @@ extension ScheduleTrigger {
         }
     }
 
-    /// The latest slot in `(lower, upper]`, or nil when none falls there.
     func latestSlot(after lower: Date, notAfter upper: Date, calendar: Calendar) -> Date? {
         guard lower < upper else { return nil }
         switch self {
@@ -173,14 +147,11 @@ extension ScheduleTrigger {
         days.isEmpty || ScheduleWeekday(rawValue: calendar.component(.weekday, from: date)).map(days.contains) == true
     }
 
-    /// The slot on a day: its time, or — where daylight saving time skips that time — the first
-    /// moment after the gap; where the clock repeats it, the first of the two.
     static func slot(on day: Date, time: ScheduleTime, calendar: Calendar) -> Date? {
         calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: calendar.startOfDay(for: day),
                       matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
     }
 
-    /// The earliest of the times after `date`, on the first chosen day that has one.
     private static func nextWallClockSlot(after date: Date, times: [ScheduleTime], days: Set<ScheduleWeekday>,
                                           calendar: Calendar) -> Date? {
         guard !days.isEmpty, !times.isEmpty else { return nil }
@@ -194,12 +165,10 @@ extension ScheduleTrigger {
         return nil
     }
 
-    /// The latest of the times not after `upper`, on the last chosen day that has one, while it is after `lower`.
     private static func latestWallClockSlot(after lower: Date, notAfter upper: Date, times: [ScheduleTime],
                                             days: Set<ScheduleWeekday>, calendar: Calendar) -> Date? {
         guard !days.isEmpty, !times.isEmpty else { return nil }
         let start = calendar.startOfDay(for: upper)
-        // The catch-up window is a week; a little over a year bounds anything a caller could pass.
         for offset in 0...400 {
             guard let day = calendar.date(byAdding: .day, value: -offset, to: start) else { return nil }
             let slots = times.compactMap { slot(on: day, time: $0, calendar: calendar) }
@@ -210,8 +179,6 @@ extension ScheduleTrigger {
         return nil
     }
 }
-
-// MARK: - Storage
 
 extension ScheduleTrigger: Codable {
     private enum CodingKeys: String, CodingKey {
@@ -243,8 +210,6 @@ extension ScheduleTrigger: Codable {
         }
     }
 
-    /// One time as `time`, as it always was. Several go in `times` too, the earliest also in `time`, so a
-    /// build that reads only `time` runs the schedule at that one rather than losing it.
     private static func encode(_ times: [ScheduleTime], in container: inout KeyedEncodingContainer<CodingKeys>) throws {
         let times = ScheduleTime.ordered(times)
         try container.encodeIfPresent(times.first, forKey: .time)

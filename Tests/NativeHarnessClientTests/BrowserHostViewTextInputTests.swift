@@ -2,9 +2,6 @@ import AppKit
 import XCTest
 @testable import NativeHarnessClient
 
-/// The panel view is the NSTextInputClient for off-screen Chromium. An input method's marked and
-/// inserted text must reach the host as composition commands (cefclient's ImeSetComposition,
-/// ImeCommitText, ImeFinishComposingText).
 @MainActor
 final class BrowserHostViewTextInputTests: XCTestCase {
     private var sent: [BrowserHostCommand] = []
@@ -18,7 +15,6 @@ final class BrowserHostViewTextInputTests: XCTestCase {
 
     private let noRange = NSRange(location: NSNotFound, length: 0)
 
-    /// A task's kept views can make a panel out of the window, with no size yet: it must not draw the tab at one point.
     func testOnlyAViewLaidOutInAWindowSizesItsTab() {
         let view = makeView()
         view.frame = .zero
@@ -65,9 +61,6 @@ final class BrowserHostViewTextInputTests: XCTestCase {
         XCTAssertEqual(sent.count, 3)
     }
 
-    /// Korean commits the syllable and passes Return or an arrow on; the page gets that key after the
-    /// text, as in Chrome. A key the input method uses (Backspace taking a jamo, Japanese Return
-    /// confirming) stays "Process" only.
     func testAKeyTheInputMethodPassesOnReachesThePageAfterItsText() throws {
         let view = makeView()
         func key(_ characters: String, _ keyCode: UInt16) throws -> NSEvent {
@@ -135,8 +128,6 @@ final class BrowserHostViewTextInputTests: XCTestCase {
         XCTAssertEqual(sent.count, count, "nothing is sent when no composition is open")
     }
 
-    /// A press moves the page's focus while the view stays first responder, so the view finishes the shown
-    /// text before the press reaches the page; otherwise the input method carried the word into the next field.
     func testAPressOrTheKeyboardLeavingWhileComposingFinishesTheShownText() throws {
         let view = makeView()
         func press(_ type: NSEvent.EventType) throws -> NSEvent {
@@ -157,7 +148,6 @@ final class BrowserHostViewTextInputTests: XCTestCase {
         view.mouseDown(with: try press(.leftMouseDown))
         XCTAssertEqual(sent.count, 1, "only the press when nothing is composed")
 
-        // The keyboard leaving the page keeps it too: before, the view cancelled it and the word went missing.
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView?.addSubview(view)
         window.makeFirstResponder(view)
@@ -186,8 +176,6 @@ final class BrowserHostViewTextInputTests: XCTestCase {
         )))
     }
 
-    /// Secure keyboard entry and Roman input sources are on exactly while the page's password field has
-    /// the keyboard, and every path out turns them off once (left on, they hold back other apps' input).
     func testSecureInputIsOnExactlyWhileThePasswordFieldHasTheKeyboard() {
         let recorder = BrowserSecureInputRecorder()
         let view = makeView()

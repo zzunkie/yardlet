@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Prose in messages, including the hidden copy used to measure a folded message.
 struct ConversationText: View {
     private let content: Text
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 4
@@ -18,11 +17,6 @@ struct ConversationText: View {
     }
 }
 
-/// An answer's Markdown (CommonMark and GFM tables, docs/REMOTE_PROTOCOL.md §6.3), drawn in blocks: paragraphs and
-/// lists with their inline styles and hanging indents, inline and standalone images, headings, quotes, code blocks and
-/// tables that scroll sideways with their scroll bar shown. Selectable, so a part can be copied. Links in the link
-/// color and underlined, and with `opensFiles` a code span that names a file links it too (`ConversationLinks`); the
-/// screen's `openURL` decides what a link opens.
 struct MarkdownView: View {
     private let content: [Block]
     private let font: Font
@@ -48,15 +42,11 @@ struct MarkdownView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One block of Markdown, or one item of a list, as a row of the conversation's lazy stack of its own.
     struct Piece: Equatable {
         let block: Block
-        /// An item after the first of its list, which stands as close to the item above as a list's items do.
         let continuesList: Bool
     }
 
-    /// The pieces Markdown is drawn in as rows: a long answer drawn as one view is a row thousands of points tall,
-    /// too tall for the lazy stack to place as turns arrive around it, and the conversation shows blank.
     static func pieces(_ text: String) -> [Piece] {
         blocks(text).flatMap { block -> [Piece] in
             guard case let .list(items) = block else { return [Piece(block: block, continuesList: false)] }
@@ -115,13 +105,11 @@ struct MarkdownView: View {
         }
     }
 
-    /// A Markdown image `![alt](source)` or linked image `[![alt](source)](link)`.
     struct Picture: Equatable, Sendable {
         let alt: String
         let source: String
         var link: String? = nil
 
-        /// Label shown on chips and accessibility: alt text, or the last path component of the source.
         var label: String {
             let trimmedAlt = alt.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedAlt.isEmpty { return trimmedAlt }
@@ -143,14 +131,12 @@ struct MarkdownView: View {
         case rule
     }
 
-    /// One item of a list: how deep it is, its marker ("•", "3.", "☐") and its words, continuation lines included.
     struct ListItem: Equatable {
         let depth: Int
         let marker: String
         var text: String
     }
 
-    /// A GFM table: its header row, its rows, and each column's alignment from the delimiter row.
     struct Table: Equatable {
         let header: [String]
         let rows: [[String]]
@@ -223,7 +209,6 @@ struct MarkdownView: View {
                 }
                 list.append(item)
             } else if !list.isEmpty {
-                // A line under an item, indented or not, goes on with it.
                 list[list.count - 1].text += "\n" + trimmed
             } else {
                 paragraph.append(line)
@@ -233,10 +218,6 @@ struct MarkdownView: View {
         return blocks
     }
 
-    // MARK: - Inline & standalone Markdown image extraction
-
-    /// Splits any `![alt](source)` or `[![alt](source)](link)` occurrences out of a paragraph into `.pictures` blocks,
-    /// grouping images separated only by whitespace and leaving inline code spans untouched.
     static func splitParagraph(_ text: String) -> [Block] {
         guard text.contains("![") else { return [.paragraph(text)] }
 
@@ -266,7 +247,6 @@ struct MarkdownView: View {
         while index < text.endIndex {
             let ch = text[index]
 
-            // Skip backslash escapes.
             if ch == "\\" {
                 let next = text.index(after: index)
                 if next < text.endIndex {
@@ -278,7 +258,6 @@ struct MarkdownView: View {
                 }
             }
 
-            // Skip inline code spans so `![alt](src)` inside backticks stays literal code.
             if ch == "`" {
                 let runEnd = advanceWhile(text, from: index, matching: "`")
                 let tickCount = text.distance(from: index, to: runEnd)
@@ -295,7 +274,6 @@ struct MarkdownView: View {
                 }
             }
 
-            // Try linked image: `[![alt](src)](link)`
             if ch == "[", let parsed = parseLinkedImage(text, from: index) {
                 foundAnyPicture = true
                 if !pendingText.allSatisfy(\.isWhitespace) {
@@ -309,7 +287,6 @@ struct MarkdownView: View {
                 continue
             }
 
-            // Try standalone/inline image: `![alt](src)`
             if ch == "!", let parsed = parseImage(text, from: index) {
                 foundAnyPicture = true
                 if !pendingText.allSatisfy(\.isWhitespace) {
@@ -323,7 +300,6 @@ struct MarkdownView: View {
                 continue
             }
 
-            // While accumulating consecutive images, buffer whitespace in case another image follows immediately.
             if !pendingPictures.isEmpty && !ch.isWhitespace {
                 flushPictures()
             }
@@ -340,8 +316,6 @@ struct MarkdownView: View {
         return blocks
     }
 
-    /// Trims leading/trailing blank lines, cleans spaces adjacent to a split image, and removes a trailing standalone
-    /// bullet marker (e.g. `• `) left behind when a list item contains only an image.
     private static func cleanTextSegment(_ raw: String, trimLeadingFirstLine: Bool, trimTrailingLastLine: Bool) -> String {
         var lines = raw.components(separatedBy: "\n")
         var hadLeadingNewline = false
@@ -387,7 +361,6 @@ struct MarkdownView: View {
         let openBracket = text.index(after: start)
         guard openBracket < text.endIndex, text[openBracket] == "[" else { return nil }
 
-        // Parse alt text until matching unescaped `]`.
         var cursor = text.index(after: openBracket)
         var bracketDepth = 1
         var alt = ""
@@ -424,7 +397,6 @@ struct MarkdownView: View {
         return (Picture(alt: alt, source: dest.destination), dest.nextIndex)
     }
 
-    /// Parses `(destination "optional title")` starting at `(`. Supports `<...>` destinations and balanced parentheses.
     private static func parseParenDestination(_ text: String, from openParen: String.Index) -> (destination: String, nextIndex: String.Index)? {
         guard text[openParen] == "(" else { return nil }
         var cursor = text.index(after: openParen)
@@ -485,7 +457,6 @@ struct MarkdownView: View {
             destination = raw
         }
 
-        // Skip whitespace and optional quoted/parenthesized title before closing `)`.
         while cursor < text.endIndex && text[cursor].isWhitespace && text[cursor] != "\n" {
             cursor = text.index(after: cursor)
         }
@@ -547,8 +518,6 @@ struct MarkdownView: View {
         return hashes
     }
 
-    /// A list item's line: "- ", "* " or "+ " as "•", a task box as "☐" or "☑", "1. " or "1) " as "1.", and how deep
-    /// its indent puts it (two spaces a level, a tab as four).
     static func listItem(_ line: String) -> ListItem? {
         let indent = line.prefix(while: { $0 == " " || $0 == "\t" })
         let depth = indent.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2
@@ -567,8 +536,6 @@ struct MarkdownView: View {
         return ListItem(depth: depth, marker: digits + ".", text: String(after.dropFirst(2)))
     }
 
-    /// A GFM table: its first row the header, and the row under it, when every cell is dashes with optional colons,
-    /// the delimiter that sets each column's alignment. Any other row, a body row of dashes included, is a row.
     static func table(_ rows: [String]) -> Table {
         var cells = rows.map(tableCells).filter { !$0.isEmpty }
         var alignments: [HorizontalAlignment] = []
@@ -581,14 +548,11 @@ struct MarkdownView: View {
         return Table(header: cells.first ?? [], rows: Array(cells.dropFirst()), alignments: alignments)
     }
 
-    /// "---", ":--", "--:" or ":-:": at least one dash, a colon only at either end.
     private static func isDelimiterCell(_ cell: String) -> Bool {
         let core = cell.drop { $0 == ":" }.reversed().drop { $0 == ":" }
         return !core.isEmpty && core.allSatisfy { $0 == "-" }
     }
 
-    /// A table row's cells, split at its pipes but not at an escaped one (`\|`, kept as "|") or one inside a code
-    /// span; the row's outer pipes are left out.
     static func tableCells(_ row: String) -> [String] {
         var cells: [String] = []
         var cell = ""
@@ -623,15 +587,12 @@ struct MarkdownView: View {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                               failurePolicy: .returnPartiallyParsedIfPossible)
         guard var parsed = try? AttributedString(markdown: text, options: options) else { return AttributedString(text) }
-        // Code in a sentence: monospaced a size smaller, so it sits in the line as the Mac draws it.
         for run in parsed.runs where run.inlinePresentationIntent?.contains(.code) == true {
             parsed[run.range].font = .system(.callout, design: .monospaced)
             if opensFiles, run.link == nil, let path = ConversationLinks.path(String(parsed[run.range].characters)) {
                 parsed[run.range].link = ConversationLinks.fileLink(path)
             }
         }
-        // In the link color and underlined: the app's tint is its monochrome primary, which tells a link from the
-        // words around it by the underline alone.
         for run in parsed.runs where run.link != nil {
             parsed[run.range].underlineStyle = .single
             parsed[run.range].foregroundColor = YardletPalette.link
@@ -640,10 +601,7 @@ struct MarkdownView: View {
     }
 }
 
-/// A block wider than the screen, in its box: it scrolls sideways, its scroll bar shows (and flashes as it appears),
-/// and while more of it is out of view on the right that edge fades, so a cut-off edge reads as more to see.
 private struct SidewaysBlock<Content: View>: View {
-    /// The box as wide as what it holds when that is narrower than the screen (a table), rather than the screen's width.
     var fitsContent = false
     @ViewBuilder let content: Content
     @State private var contentWidth: CGFloat = 0
@@ -688,15 +646,11 @@ private struct SidewaysBlock<Content: View>: View {
     private static var space: String { "sideways" }
 }
 
-/// How far a sideways block has scrolled.
 private struct SidewaysOffset: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// A Markdown table as a table: a header band, rules between the rows and columns, and each cell's inline Markdown
-/// (code, emphasis, links) drawn as in a sentence. Every cell fills its column's width and its row's height, so the
-/// band and the rules run unbroken from edge to edge; a long cell wraps at a column's widest.
 private struct MarkdownTableView: View {
     let table: MarkdownView.Table
     let opensFiles: Bool
@@ -734,8 +688,6 @@ private struct MarkdownTableView: View {
     }
 }
 
-/// Lays a table's cells, given row by row, in columns as wide as their widest cell (up to `maxColumnWidth`, where a
-/// cell wraps) and rows as tall as their tallest, offering each cell its column's width and its row's height.
 private struct TableLayout: Layout {
     let columns: Int
     let maxColumnWidth: CGFloat
@@ -783,8 +735,6 @@ private struct TableLayout: Layout {
     }
 }
 
-/// A Markdown list: each item's marker in a column of its own, so a line that wraps starts under the words rather
-/// than under the marker, a nested item indented under its parent.
 private struct MarkdownListView: View {
     let items: [MarkdownView.ListItem]
     let font: Font
@@ -792,7 +742,6 @@ private struct MarkdownListView: View {
     @ScaledMetric(relativeTo: .body) private var levelIndent: CGFloat = 18
     @ScaledMetric(relativeTo: .body) private var markerWidth: CGFloat = 18
 
-    /// The space between a list's items.
     static let itemSpacing: CGFloat = 6
 
     var body: some View {
@@ -815,8 +764,6 @@ private struct MarkdownListView: View {
     }
 }
 
-/// A piece of Markdown drawn as a row of the conversation's lazy stack, as far from the piece above as it stands in
-/// the whole: `rowSpacing` is the stack's own spacing between rows.
 struct MarkdownPieceView: View {
     let piece: MarkdownView.Piece
     let isFirst: Bool

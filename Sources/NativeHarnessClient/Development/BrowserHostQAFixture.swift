@@ -9,17 +9,11 @@ import SwiftUI
 import YardletAgentTools
 import YardletSurfacePort
 
-/// DEBUG-only QA run of the browser panel (`--ui-fixture=conversation
-/// --ui-fixture-browser-check=<output directory> --ui-fixture-browser-url=<qa page>`). It drives the
-/// real panel, host and CDP path, answers native sheets itself, and writes `result.json` and phase
-/// markers for scripts/browser-host-qa/run-check.sh. Product builds never compile it.
 @MainActor
 enum BrowserHostQAFixture {
     static let openBrowserPanel = Notification.Name("YardletBrowserQAOpenPanel")
     static let closeBrowserPanel = Notification.Name("YardletBrowserQAClosePanel")
-    /// The QA task's composer draft, which a picked element joins (`visual-context`).
     static weak var composerDraft: TaskComposerDraft?
-    /// The app, whose tasks mark and announce browser tabs that wait on the person (`AppModel.browserWaits`).
     static weak var model: AppModel?
     private static var started = false
 
@@ -34,13 +28,10 @@ enum BrowserHostQAFixture {
               let output = argument("ui-fixture-browser-check").map({ URL(filePath: $0) }),
               let base = argument("ui-fixture-browser-url") else { return }
         started = true
-        // `--ui-fixture-browser-check-only=vault` runs the vault for agents alone (BrowserHostVaultQA).
-        // `--ui-fixture-browser-check-only=isolation` runs each task's own browser profile alone.
         if argument("ui-fixture-browser-check-only") == "isolation" {
             Task { @MainActor in await BrowserHostIsolationQA(output: output, base: base).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=import` runs bringing another browser's sign-ins over alone.
         if argument("ui-fixture-browser-check-only") == "import" {
             Task { @MainActor in await BrowserHostLoginImportQA(output: output, base: base, panelSession: session).run() }
             return
@@ -49,66 +40,46 @@ enum BrowserHostQAFixture {
             Task { @MainActor in await BrowserHostVaultQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=browser-use` runs screen sizes, frames and handing a tab to the person
-        // alone (BrowserHostBrowserUseQA).
         if argument("ui-fixture-browser-check-only") == "browser-use" {
             Task { @MainActor in await BrowserHostBrowserUseQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=person-first` runs the person's screen against the agent and the page alone
-        // (BrowserHostPersonFirstQA): dialogs that wait in their tab, and the tab the person uses.
         if argument("ui-fixture-browser-check-only") == "person-first" {
             Task { @MainActor in await BrowserHostPersonFirstQA(output: output, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=address-suggest` runs the address field's suggestions alone
-        // (BrowserHostAddressSuggestQA).
         if argument("ui-fixture-browser-check-only") == "address-suggest" {
             Task { @MainActor in await BrowserHostAddressSuggestQA(output: output, base: base).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=start-page` runs a new tab's start page and the launcher's pages alone
-        // (BrowserHostStartPageQA).
         if argument("ui-fixture-browser-check-only") == "start-page" {
             Task { @MainActor in await BrowserHostStartPageQA(output: output, base: base, session: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=memory-saver` runs the memory saver's discards alone (BrowserHostMemorySaverQA).
         if argument("ui-fixture-browser-check-only") == "memory-saver" {
             Task { @MainActor in await BrowserHostMemorySaverQA(output: output, base: base).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=everyday` runs the panel's everyday browsing alone (BrowserHostEverydayQA).
         if argument("ui-fixture-browser-check-only") == "everyday" {
             Task { @MainActor in await BrowserHostEverydayQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=idle-return` runs a tab shown again after it was hidden alone
-        // (BrowserHostIdleReturnQA).
         if argument("ui-fixture-browser-check-only") == "idle-return" {
             Task { @MainActor in await BrowserHostIdleReturnQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=screenshot` runs the agent's screenshots of tabs no panel shows alone
-        // (BrowserHostScreenshotQA).
         if argument("ui-fixture-browser-check-only") == "screenshot" {
             Task { @MainActor in await BrowserHostScreenshotQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=remote-frames` runs the pictures a remote device gets of a task's tabs alone
-        // (BrowserHostRemoteFramesQA).
         if argument("ui-fixture-browser-check-only") == "remote-frames" {
             Task { @MainActor in await BrowserHostRemoteFramesQA(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=remote-tab-perf` times what a remote device sees of a task's tab
-        // (BrowserHostRemoteTabPerf).
         if argument("ui-fixture-browser-check-only") == "remote-tab-perf" {
             Task { @MainActor in await BrowserHostRemoteTabPerf(output: output, base: base, panelSession: session).run() }
             return
         }
-        // `--ui-fixture-browser-check-only=remote-copy` runs what a remote device copies from a task's tab alone
-        // (BrowserHostRemoteCopyQA).
         if argument("ui-fixture-browser-check-only") == "remote-copy" {
             Task { @MainActor in await BrowserHostRemoteCopyQA(output: output, base: base, panelSession: session).run() }
             return
@@ -142,8 +113,6 @@ private final class BrowserHostQARunner {
             "downloads": .string(MacBrowserHost.shared.paths.downloads.path(percentEncoded: false))
         ])
         try? await Task.sleep(for: .seconds(3))
-        // `--ui-fixture-browser-check-only=open` only opens the panel on the QA page: the host starts, the page
-        // loads and a frame arrives. CI runs it on Intel Macs, which have no GPU there.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "open" {
             if let controller = await openPanel(label: "open", address: base) {
                 let loaded = await waitUntil(.seconds(30)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -154,13 +123,10 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=rail-preview` runs the session rail's preview alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "rail-preview" {
             await exerciseRailPreview()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=tabs` runs the side panel's browser tabs alone (with
-        // `--ui-fixture-appearance=dark` for the dark capture).
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "tabs" {
             if let controller = await openPanel(label: "tabs", address: base), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -171,7 +137,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=passkey` runs the passkey requests alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "passkey" {
             if let controller = await openPanel(label: "passkey", address: base), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -181,7 +146,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=compat` runs what ordinary sites ask of a browser alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "compat" {
             if let controller = await openPanel(label: "compat", address: base + "compat"), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
@@ -191,13 +155,10 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=print` runs compat's print dialog step alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "print" {
             if let controller = await openPanel(label: "print", address: base + "compat") {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
                 record["printDialog"] = .string(await exercisePrintDialog(controller))
-                // Left open: the tab closes and the app quits with the dialog still modal (run-check.sh reads the
-                // crash reports and what is left running; host.log says the host ended the dialog and shut down).
                 controller.printPage()
                 let reopened = await waitUntil(.seconds(10)) { self.client.chromiumWindows.contains { $0.kind == .print } }
                 check("print: the dialog opens again for the tab closing and the quit", reopened, "opened \(reopened)")
@@ -213,7 +174,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=checkout` runs a card checkout and the issuer's check alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "checkout" {
             if let controller = await openPanel(label: "checkout", address: base), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -223,8 +183,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=visual-context` runs picking an element for the composer and
-        // marking up its capture alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "visual-context" {
             if let controller = await openPanel(label: "visual-context", address: base + "pick"), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Pick" && !controller.isLoading }
@@ -234,39 +192,30 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=unresponsive` runs pages that stop responding alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "unresponsive" {
             await exerciseUnresponsive()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=input` runs the caret, keys, page size and renderer-end checks alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "input" {
             await exerciseInput()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=load-errors` runs the page load errors the panel shows alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "load-errors" {
             await exerciseLoadErrors()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=draft-handoff` runs the new-task screen's tabs going to a task.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "draft-handoff" {
             await exerciseDraftHandoff()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=external-links` runs links and HTML files other apps open with Yardlet, the
-        // default browser, alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "external-links" {
             await exerciseExternalLinks()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=many-tabs --ui-fixture-browser-limit=20` runs many tasks' tabs and a
-        // tab the browser has no room for alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "many-tabs" {
             await exerciseManyTabs()
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=tooltips` runs the names the panel's header buttons show on hover alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "tooltips" {
             if let controller = await openPanel(label: "tooltips", address: base), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -276,8 +225,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=resize` runs dragging the side panel's divider over pages laid out
-        // for their width alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "resize" {
             if let controller = await openPanel(label: "resize", address: base + "responsive"), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Responsive" && !controller.isLoading }
@@ -287,7 +234,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=media` runs H.264 and AAC video, as sites show an attached MP4, alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "media" {
             if let controller = await openPanel(label: "media", address: base + "media") {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Media" && !controller.isLoading }
@@ -297,7 +243,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // `--ui-fixture-browser-check-only=select-popup` runs <select> dropdown popup positioning and selection alone.
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "select-popup" {
             if let controller = await openPanel(label: "select-popup", address: base + "select-test"), let view = controller.view {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Select Test" && !controller.isLoading }
@@ -307,8 +252,6 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
-        // A QA window launched in the background may sit under other windows; run-check.sh passes
-        // --ui-fixture-browser-ignore-occlusion so the panel paints anyway. Recorded for the reader.
         record["windowVisibleAtStart"] = .bool(qaWindow?.occlusionState.contains(.visible) ?? false)
         await phase("0-before-host")
 
@@ -317,7 +260,6 @@ private final class BrowserHostQARunner {
         await exercisePanelLessTab()
         await phase("1-panel-open")
 
-        // Close: the tab stays for the grace period, then the host ends.
         let tabID = controller.tab?.id
         _ = try? await evaluate(controller, "document.querySelector('#name').value = 'kept across panels'; 'ok'")
         await closePanel()
@@ -331,7 +273,6 @@ private final class BrowserHostQARunner {
             await closePanel()
         }
 
-        // A task's tab stays without its panel until it is closed for the task; then the host ends.
         client.noteAgentActivity(forSession: session)
         let grace = Double(client.idleGrace.components.seconds)
         try? await Task.sleep(for: .seconds(grace + 2))
@@ -345,8 +286,6 @@ private final class BrowserHostQARunner {
         try? await Task.sleep(for: .seconds(3))
         await phase("3-after-host-exit")
 
-        // Cold start again: the persistent profile kept the cookies. The tab closed above closed its
-        // page (a side-panel tab's rule), so the panel opens a new tab and goes to the page.
         if let cold = await openPanel(label: "cold-2", address: base) {
             _ = await waitUntil(.seconds(10)) { cold.title == "Browser QA" && !cold.isLoading }
             let cookies = (try? await evaluate(cold, "document.cookie")) ?? ""
@@ -360,7 +299,6 @@ private final class BrowserHostQARunner {
         try? await Task.sleep(for: .seconds(3))
         await phase("4-after-exit")
 
-        // The agent works in the task's tab while the panel is closed; the panel opens later.
         await exerciseFullPageScreenshot()
         await exerciseCDPWhileSurfacesAreReused()
         await exerciseAgentTabThenPanel()
@@ -371,11 +309,6 @@ private final class BrowserHostQARunner {
         await finish()
     }
 
-    // MARK: The new-task screen's tabs
-
-    /// The new-task screen's tabs go to the task it starts as `AppModel.handOffDraftWorkspace` moves
-    /// them (`BrowserHostClient.moveTabs`): the same tabs in the same order with the same one in front,
-    /// nothing opened or loaded again, the pages' state kept, and the task's panel shows them.
     private func exerciseDraftHandoff() async {
         let draft = TaskWorkspaceStore.draftID
         guard let first = try? client.openTab(forSession: draft, url: base, viewport: .offscreenDefault),
@@ -417,12 +350,6 @@ private final class BrowserHostQARunner {
         await phase("draft-3-after")
     }
 
-    // MARK: Links from other apps
-
-    /// Links and HTML files other apps open with Yardlet once it is the default browser (`AppModel.openExternalLinks`):
-    /// Launch Services hands each to this running app, which it does not make active, and each opens at its page in a
-    /// new tab of the side panel of the task the window shows, with no window of its own (SwiftUI opens one for a URL
-    /// the app delegate does not take).
     private func exerciseExternalLinks() async {
         guard let controller = await openPanel(label: "external-links", address: base) else { return }
         _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -464,18 +391,10 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(Int(grace) + 20)) { !self.client.isHostRunning }
     }
 
-    // MARK: Many tasks' tabs
-
-    /// One browser host holds every task's tabs. Until 2026-10-27 it held 16: past them no tab of any task
-    /// opened, while the app kept each as an open blank tab and the agent heard only "The browser tab is
-    /// gone." Tabs past 16 across tasks open, the agent's included; a tab the browser has no room for (this run
-    /// caps it at `--ui-fixture-browser-limit`, 20) says why to the agent and in its panel, and opens again in
-    /// its place once a tab closes.
     private func exerciseManyTabs() async {
         let page = base + "second"
         guard let controller = await openPanel(label: "many-tabs", address: page) else { return }
         _ = await waitUntil(.seconds(10)) { controller.title == "Second" && !controller.isLoading }
-        // Two other tasks, each with its own profile and the most tabs a task has, as tasks with closed panels.
         var others: [BrowserTab] = []
         for task in [UUID(), UUID()] {
             for index in 0..<BrowserHostClient.maxTabsPerSession {
@@ -504,7 +423,6 @@ private final class BrowserHostQARunner {
         func title(_ tabID: String) async -> String {
             await run(AgentToolCatalog.evaluate, ["function": .string("() => document.title"), "tabId": .string(tabID)]).text
         }
-        // The agent's own tab, the 20th: a task whose panel was closed opens one on its next call.
         let agentTab = await newAgentTab()
         let moved = await run(AgentToolCatalog.navigate, ["url": .string(page), "tabId": .string(agentTab)])
         let agentTitle = await title(agentTab)
@@ -512,7 +430,6 @@ private final class BrowserHostQARunner {
               "tab \(agentTab): navigate \"\(moved.text.prefix(200))\", title \"\(agentTitle.prefix(200))\"")
         await phase("many-1-twenty-tabs")
 
-        // The browser is full: the 21st tab cannot open. The agent hears why at once, and the tab list says so.
         let full = await newAgentTab()
         let listed = await waitUntil(.seconds(5)) { self.client.tabs(forSession: self.session).contains { String($0.id) == full } }
         let started = DispatchTime.now().uptimeNanoseconds
@@ -524,7 +441,6 @@ private final class BrowserHostQARunner {
                 && refusedMs < 5_000 && listing.contains("Could not open"),
               "navigate in \(Int(refusedMs)) ms: \"\(refused.text.prefix(300))\"; list \"\(listing.suffix(300))\"")
 
-        // Its panel says why, though the tab failed before the panel showed it.
         let failed = client.tabs(forSession: session).last
         failed?.select()
         let shown = await waitUntil(.seconds(5)) { controller.tab === failed && controller.errorMessage != nil }
@@ -532,8 +448,6 @@ private final class BrowserHostQARunner {
         check("many tabs: the panel shows why its tab could not open", shown && controller.errorMessage == limitMessage,
               "panel tab \(controller.tab?.id ?? -1) (failed \(failed?.id ?? -1)), error \"\(controller.errorMessage ?? "none")\"")
 
-        // A tab of another task closes (its browser goes once Chromium has closed it): Try again opens the tab in
-        // its place.
         others.removeFirst().close()
         try? await Task.sleep(for: .seconds(1))
         controller.retry()
@@ -544,7 +458,6 @@ private final class BrowserHostQARunner {
         check("many tabs: Try again opens the tab once there is room", reopened,
               "panel tab \(controller.tab?.id ?? -1) (was \(failed?.id ?? -1)), error \"\(controller.errorMessage ?? "none")\"")
 
-        // Full again: the agent's next tab cannot open; once a tab closes, browser_navigate opens it in its place.
         let second = await newAgentTab()
         _ = await waitUntil(.seconds(5)) { self.client.tabs(forSession: self.session).contains { String($0.id) == second } }
         try? await Task.sleep(for: .milliseconds(500))
@@ -565,9 +478,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(Int(grace) + 20)) { !self.client.isHostRunning }
     }
 
-    // MARK: Pages that stop responding
-
-    /// The renderers of this QA bundle's pages, busiest first: process id and CPU %.
     private func rendererLoad() -> [(pid: Int, cpu: Double)] {
         let ps = Process()
         ps.executableURL = URL(filePath: "/bin/ps")
@@ -590,11 +500,6 @@ private final class BrowserHostQARunner {
         load.isEmpty ? "no renderer" : load.map { "\($0.pid) \(Int($0.cpu))%" }.joined(separator: ", ")
     }
 
-    /// A page whose main thread does not return, as the ERP review's tab was: the agent's tools say so
-    /// (no answer in time; the tab list says which tab), browser_navigate opens the page again in its
-    /// place, and the busy renderer goes; a navigation Chromium does not answer while the page does says
-    /// where the tab stands; in a panel the person uses, Chromium's hang monitor says so after 15 seconds
-    /// and the panel shows "Page Unresponsive" with Wait and Reload.
     private func exerciseUnresponsive() async {
         guard let controller = await openPanel(label: "unresponsive", address: base), let view = controller.view else { return }
         _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -604,7 +509,6 @@ private final class BrowserHostQARunner {
         }
         var results: [String: JSONValue] = [:]
 
-        // The agent's tab behind the panel's: a script that does not return.
         let opened = await agentTools.run(tool: AgentToolCatalog.tabNew, arguments: .object([:]), sessionID: session)
         let tabID = text(opened).range(of: #""tabId":"(\d+)""#, options: .regularExpression)
             .map { String(text(opened)[$0]).filter(\.isNumber) } ?? ""
@@ -644,15 +548,12 @@ private final class BrowserHostQARunner {
         check("unresponsive: browser_navigate opens the page again in its place", reopened && stuckRendererGone,
               "\(movedText.prefix(220)); renderers stuck \(describeLoad(loadStuck)) → after \(describeLoad(loadAfter))")
 
-        // The old id reaches the tab opened in its place, saying so.
         let replacementID = replacement.map { String($0.id) } ?? "none"
         let viaOld = text(await agentTools.run(tool: AgentToolCatalog.evaluate, arguments: .object([
             "function": .string("() => location.pathname"), "tabId": .string(tabID)]), sessionID: session))
         check("unresponsive: the old tab id reaches the tab opened in its place",
               viaOld.hasPrefix("tabId \"\(tabID)\" is now tabId \"\(replacementID)\": its page was not responding") && viaOld.contains("/second"),
               String(viaOld.prefix(260)))
-        // A function whose promise does not settle is late on a page that answers everything else: no page that does not
-        // respond, for the agent or the panel.
         let pendingStarted = DispatchTime.now().uptimeNanoseconds
         let pending = text(await agentTools.run(tool: AgentToolCatalog.evaluate, arguments: .object([
             "function": .string("() => new Promise(() => {})"), "tabId": .string(replacementID)]), sessionID: session))
@@ -666,11 +567,6 @@ private final class BrowserHostQARunner {
                                    "oldIdResult": .string(viaOld)])
         if let replacement { replacement.close() }
 
-        // Navigations Chromium does not answer while the page does: a server slow to answer, and a frame from another
-        // site whose beforeunload handler does not return, which Chromium waits for without limit while DevTools is
-        // attached. The error says what the tab shows, that Chromium is still navigating it, and whether the request
-        // went out; a read while the request is out, which Chromium holds, does not take the page as not responding
-        // (it outlasts the check that would), and the slow one arrives.
         let navigating = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
         navigating.loadTimeout = .seconds(5)
         navigating.commandTimeout = .seconds(2)
@@ -713,7 +609,6 @@ private final class BrowserHostQARunner {
         check("unresponsive: closing that tab ends the frame that held it", frameGone, describeLoad(rendererLoad()))
         results["navigate"] = .object(["slow": .string(slowResult), "heldRead": .string(heldRead), "held": .string(heldResult)])
 
-        // The person's tab: a click starts a long script, the next input waits, and the hang monitor says so.
         func hold(_ milliseconds: Int) async -> Bool {
             controller.addressInput = base + "busy?ms=\(milliseconds)"
             controller.submitAddress()
@@ -731,8 +626,6 @@ private final class BrowserHostQARunner {
         capturePanel(view, named: "unresponsive-bar.png")
         controller.waitForUnresponsivePage()
         let waited = !controller.isUnresponsive
-        // Still busy: the hang monitor says so again after another 15 seconds; once the script ends,
-        // the page answers and the bar goes.
         let saidAgain = await waitUntil(.seconds(25)) { controller.isUnresponsive }
         let answered = await waitUntil(.seconds(30)) { !controller.isUnresponsive && controller.title == "Busy (done)" }
         check("unresponsive: the panel shows Page Unresponsive, and Wait waits", held && barShown && waited && saidAgain && answered,
@@ -760,13 +653,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(Int(grace) + 20)) { !self.client.isHostRunning }
     }
 
-    // MARK: Keyboard focus, the caret and the page's size
-
-    /// The caret and the keys a page gets (2026-10-23, the person's "no caret in a login's password
-    /// field" and keys that went missing): a text and a password field take the caret and typing after a
-    /// click, also in a tab the panel shows after another while the page had the keyboard; the page keeps
-    /// the keyboard across its own moves and takes it from the address field; the page keeps its size
-    /// while it loads; a renderer that ends says how in host.log. `input.json` records each.
     private func exerciseInput() async {
         guard let controller = await openPanel(label: "input", address: base + "login"), let view = controller.view else { return }
         _ = await waitUntil(.seconds(10)) { controller.title == "Login" && !controller.isLoading }
@@ -792,13 +678,9 @@ private final class BrowserHostQARunner {
         check("input: a text and a password field show the caret and take keys", text && password,
               "\(results["text-field"]?.readableText ?? "") \(results["password-field"]?.readableText ?? "")")
 
-        // Secure keyboard entry and Roman input sources in the password field (2026-10-25, the person's
-        // Hangul in a password field): on while it has the keyboard, off when the keyboard leaves it. Here
-        // the recorder (`BrowserSecureInputRecorder`) stands in, so the person's input source stays.
         let recorder = BrowserSecureInput.system as? BrowserSecureInputRecorder
         var secureSteps: [String] = []
         func secure(_ step: String, _ expected: Bool) async -> Bool {
-            // The renderer's report reaches the panel through the host.
             _ = await waitUntil(.seconds(3)) { view.isInSecureInputState == expected }
             let on = view.isInSecureInputState
             secureSteps.append("\(step) \(on ? "on" : "off")")
@@ -824,9 +706,6 @@ private final class BrowserHostQARunner {
         check("input: secure keyboard entry and Roman input sources only while the password field has the keyboard",
               secureOK, secureSteps.joined(separator: ", "))
 
-        // The page moves as an SPA does after a click and after Enter (a soft navigation). Before, CEF
-        // stamped forwarded input with AppKit's absent or stale current event, the move seemed to start
-        // before the page's time origin, and Blink's CHECK ended the renderer.
         let pageTab = controller.tab
         if let go = try? await center(controller, "#go") { click(view, at: go) }
         let clicked = await waitUntil(.seconds(5)) { controller.title == "Login step 1" }
@@ -844,15 +723,9 @@ private final class BrowserHostQARunner {
         check("input: pages get input stamped now, and an SPA's moves keep the renderer", clicked && entered && survived && fresh,
               "click \(clicked), Enter \(entered), renderer kept \(survived); input ages (ms) \(ages.prefix(200))")
 
-        // The page keeps the keyboard across its own moves (2026-10-24, the person's "no caret in a login's
-        // password field"): a login's next step as a new document on the same site and on another, a frame
-        // from another site, back, and Enter in the address field (which gives the page the keyboard, as in
-        // Chrome). With CEF 154 each new page view or frame lost the focus: keys still went in, but no caret
-        // was drawn. A page move while the panel does not have the keyboard does not give the page the focus.
         let other = base.replacingOccurrences(of: "127.0.0.1", with: "localhost")
         let passRect = await fieldRect(controller, "pass")
         var moves: [String: JSONValue] = [:]
-        // The password field keeps its secure input across the page's moves, the frame and the address field.
         var movesSecure = true
         secureSteps = []
         func focusedWithCaret(_ name: String, in frameRect: [Double]? = nil, expect: String = "pass") async -> Bool {
@@ -873,7 +746,6 @@ private final class BrowserHostQARunner {
         let sameSite = await focusedWithCaret("sameSite")
         await move(other + "login?autofocus=pass&step=other", until: "step=other")
         let otherSite = await focusedWithCaret("otherSite")
-        // The frame page puts the login page at the same place, so its password field is at `passRect`.
         await move(base + "login-frame?src=" + (other + "login").addingPercentEncoding(withAllowedCharacters: .alphanumerics)!,
                    until: "login-frame")
         try? await Task.sleep(for: .milliseconds(500))
@@ -900,7 +772,6 @@ private final class BrowserHostQARunner {
         check("input: the page keeps the keyboard across its moves and takes it from the address field",
               sameSite && otherSite && frame && back && address,
               moves.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.readableText ?? "")" }.joined(separator: "; "))
-        // A page without a field after the password field's page.
         await move(base + "second", until: "second")
         movesSecure = await secure("page without a field", false) && movesSecure
         check("input: the password field's secure input follows the page's moves, its frame and the address field",
@@ -915,8 +786,6 @@ private final class BrowserHostQARunner {
         check("input: a page move does not give the page a keyboard the panel lacks", unfocused == "false" && unfocusedSecure,
               "document.hasFocus() \(unfocused); \(secureSteps.joined())")
 
-        // Another browser tab in the same view while its page has the keyboard: before, the tab shown next
-        // never got the focus, and a click on its page did not give it.
         let firstKey = controller.key
         let first = controller.tab
         controller.onNewTab?()
@@ -927,7 +796,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(10)) { controller.title == "Login" && !controller.isLoading }
         let secondTab = await field("user", "second-tab-field")
         let secondKey = controller.key
-        // Each tab keeps its own focused field: the password field in one, the text field in the other.
         secureSteps = []
         var tabsSecure = await secure("second tab's text field", false)
         await clickField("#pass")
@@ -949,7 +817,6 @@ private final class BrowserHostQARunner {
               "\(results["second-tab-field"]?.readableText ?? "") \(results["tab-shown-again-field"]?.readableText ?? "")")
         check("input: secure input follows the tab the view shows", tabsSecure, secureSteps.joined(separator: ", "))
 
-        // The page keeps its size while it loads (before, a loading row above it resized it each time).
         let heightBefore = view.bounds.height
         controller.addressInput = base + "slow?ms=1500"
         controller.submitAddress()
@@ -961,15 +828,12 @@ private final class BrowserHostQARunner {
         check("input: the page keeps its size while it loads", heightLoading == heightBefore,
               "\(heightBefore) pt → \(heightLoading) pt while loading")
 
-        // A renderer that ends: the panel says so and host.log has one line with how it ended. It ends in the
-        // password field, whose secure input goes with it.
         await move(base + "login?autofocus=pass&step=crash", until: "step=crash")
         view.window?.makeFirstResponder(view)
         secureSteps = []
         var crashSecure = await secure("password field before the renderer ends", true)
         let crashedTab = controller.tab
         _ = try? await crashedTab?.devTools.send("Page.crash", [:], timeout: .seconds(2))
-        // Blink ends the renderer on a CHECK, which leaves a crash report; run-check.sh allows this many.
         record["intentionalRendererCrashes"] = .integer(1)
         let crashed = await waitUntil(.seconds(10)) { controller.crash != nil }
         try? await Task.sleep(for: .milliseconds(500))
@@ -984,9 +848,7 @@ private final class BrowserHostQARunner {
         controller.navigate(.reload)
         _ = await waitUntil(.seconds(10)) { !controller.isLoading && controller.title == "Login" }
         crashSecure = await secure("reloaded page's password field", true) && crashSecure
-        // The host ends in the password field.
         MacBrowserHost.shared.process?.kill()
-        // A killed host leaves its code-sign clone behind; run-check.sh allows this many.
         record["intentionalHostKills"] = .integer(1)
         _ = await waitUntil(.seconds(10)) { controller.errorMessage != nil && !controller.hasTab }
         crashSecure = await secure("host ended", false) && crashSecure
@@ -1005,8 +867,6 @@ private final class BrowserHostQARunner {
         client.closeTabs(forSession: session)
     }
 
-    /// Whether the caret blinks in an empty field at `rect` (page points, from `fieldRect`) within 1.5
-    /// seconds: a dark column in the field's left padding of the frames on screen.
     private func caretShows(_ view: BrowserHostView, _ rect: [Double]) async -> Bool {
         guard rect.count == 4 else { return false }
         let scale = view.window?.backingScaleFactor ?? 2
@@ -1021,14 +881,12 @@ private final class BrowserHostQARunner {
         return false
     }
 
-    /// The field `id`'s x, y, width and height in page points, or nothing.
     private func fieldRect(_ controller: BrowserHostPaneController, _ id: String) async -> [Double] {
         (try? await evaluate(controller, """
             (() => { const r = document.querySelector('#\(id)').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(',') })()
             """))?.split(separator: ",").compactMap { Double($0) } ?? []
     }
 
-    /// A column at least half the region's height of dark pixels (the caret) in a white region.
     nonisolated private static func darkColumn(in surface: IOSurfaceRef, x: Double, width: Double, y: Double, height: Double) -> Bool {
         IOSurfaceLock(surface, .readOnly, nil)
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
@@ -1049,12 +907,6 @@ private final class BrowserHostQARunner {
         return false
     }
 
-    // MARK: Page load errors
-
-    /// What the panel says of a page's load errors: "Unavailable" and the error card belong to the tab on
-    /// screen and to the navigation that failed, and go once a page commits. Each step records the host's
-    /// events for the tab (`loading`, `address`, `loadError`, `loadEnd`, `failed`) with what the panel
-    /// showed after it, in `load-errors.json`.
     private func exerciseLoadErrors() async {
         guard let controller = await openPanel(label: "load-errors", address: base) else { return }
         _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" && !controller.isLoading }
@@ -1095,7 +947,6 @@ private final class BrowserHostQARunner {
         }
         let refused = "http://127.0.0.1:9/"
 
-        // A page that does not answer, then one that does (a dev server down, then back).
         go(refused)
         await settle()
         step("refused shows the error", expectError: true)
@@ -1103,7 +954,6 @@ private final class BrowserHostQARunner {
         await settle()
         step("a page loading after the failure clears it", expectError: false)
 
-        // Moves in quick succession, and a slow redirect.
         go(base + "slow?ms=1500")
         try? await Task.sleep(for: .milliseconds(150))
         go(base + "second")
@@ -1113,7 +963,6 @@ private final class BrowserHostQARunner {
         await settle(3)
         step("a slow redirect", expectError: false)
 
-        // The agent's browser_navigate: a page, one that fails, one that works.
         let agentTools = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
         _ = await agentTools.run(tool: AgentToolCatalog.navigate, arguments: .object(["url": .string(base + "spa")]), sessionID: session)
         await settle(1)
@@ -1125,7 +974,6 @@ private final class BrowserHostQARunner {
         await settle(1)
         step("the agent's next move clears it", expectError: false)
 
-        // A page moving with history.pushState, a link to a 204 and to another scheme: the page stays.
         _ = try? await evaluate(controller, "document.querySelector('#push').click(); location.pathname", userGesture: true)
         await settle(1)
         step("pushState", expectError: false)
@@ -1136,15 +984,12 @@ private final class BrowserHostQARunner {
         await settle(1.5)
         step("a link to another scheme keeps the page", expectError: false)
 
-        // Another tab failing behind the shown one says nothing on the shown one.
         if let behind = try? client.newTab(forSession: session, url: refused, viewport: .offscreenDefault, select: false) {
             await settle()
             step("a tab behind fails", expectError: false, "tab \(behind.id)")
             behind.close()
         }
 
-        // DevTools for a tab the host no longer has (the agent's call racing its tab's close): the host
-        // refuses it; the shown page is not unavailable for it.
         client.send(.devTools(tab: 9_999, message: #"{"id":424242,"method":"Runtime.evaluate","params":{"expression":"1"}}"#))
         try? await Task.sleep(for: .milliseconds(800))
         step("a DevTools message refused for another tab", expectError: false)
@@ -1157,13 +1002,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(Int(grace) + 20)) { !self.client.isHostRunning }
     }
 
-    // MARK: The session rail's preview
-
-    /// The rail's Preview card draws the tab the agent drives from the frames the host already sends,
-    /// on the event pipe's queue as the panel does: the agent's use names the tab for the card
-    /// (`BrowserAgentUse`), frames reach the preview off the main thread while the agent works, the
-    /// preview never keeps the tab painting (it hides once the agent is idle, and the router lets go
-    /// of its frame), and the card's tab goes when the turn ends or the tab closes.
     private func exerciseRailPreview() async {
         let session = UUID()
         guard let tab = try? client.openTab(forSession: session, url: base + "animation", viewport: .offscreenDefault) else {
@@ -1173,7 +1011,6 @@ private final class BrowserHostQARunner {
         check("the agent's use names the tab for the rail's preview", BrowserAgentUse.shared.tabs[session] == tab.id,
               "tab \(tab.id), named \(String(describing: BrowserAgentUse.shared.tabs[session]))")
 
-        // The card's own view, in a window that is never shown (the rail's column size).
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 256, height: 156), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -1183,7 +1020,6 @@ private final class BrowserHostQARunner {
         let shown = await waitUntil(.seconds(10)) { view.hasFrame }
         check("the preview shows the tab's frame", shown, "frame \(view.hasFrame)")
 
-        // A second display on the same route counts the frames and the thread that placed them.
         let counter = PreviewFrameCounter()
         let layer = CALayer()
         let display = BrowserFrameDisplay(layer: layer, sizesLayer: false)
@@ -1200,7 +1036,6 @@ private final class BrowserHostQARunner {
               used.frames > 20 && used.onMain == 0,
               "\(used.frames) frames in 1 s, \(used.onMain) placed on the main thread, median latency \(Int(used.medianLatency)) ms")
 
-        // Idle: the tab hides as it would without the preview, and the router lets go of its frame.
         let idle = client.agentVisibleWindow + .seconds(2)
         try? await Task.sleep(for: idle)
         counter.reset()
@@ -1237,17 +1072,6 @@ private final class BrowserHostQARunner {
         NSApp.windows.first { $0.isVisible && $0.contentView != nil && !($0 is NSPanel) }
     }
 
-    // MARK: The agent's tab, then the panel
-
-    /// The person's panel is closed while the agent opens the task's tab (a cold host) and works in
-    /// it; the tab hides once the agent is idle. Meanwhile other frame surfaces come and go (another
-    /// tab resized many times, then closed), so the kernel hands out IOSurface IDs again. Opening the
-    /// panel then must show the agent's page at the panel's size right away, not a blank panel.
-    /// The agent's CDP answers share the event pipe with the frames. Another tab's rings are made
-    /// and dropped thirty times and the tab closes, so the kernel hands its IOSurface IDs out again;
-    /// then an animating tab (painting every frame) gets new rings while the agent sends forty CDP
-    /// round trips. A frame whose surface never arrives must not hold up the pipe: on 2026-10-22 the
-    /// installed app's agent saw its browser tools time out for a minute or two.
     private func exerciseCDPWhileSurfacesAreReused() async {
         let size = BrowserViewport(width: 640, height: 400, scale: 2)
         guard let agent = try? client.openTab(url: base + "animation", viewport: size) else {
@@ -1292,9 +1116,6 @@ private final class BrowserHostQARunner {
               "median \(Int(median)) ms, p95 \(Int(p95)) ms, slowest \(Int(slowest)) ms, \(failures) of 40 timed out after 5 s")
     }
 
-    /// The agent's full-page screenshot of a page longer than its tab (/tall in a tab of the agent's size): every
-    /// band once and in order at the page's whole size, and afterwards the tab at its size and the page laid out
-    /// as before. CEF's windowless view had repeated the first screen down the image.
     private func exerciseFullPageScreenshot() async {
         let agentTools = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
         func text(_ result: AgentToolResult) -> String {
@@ -1313,7 +1134,6 @@ private final class BrowserHostQARunner {
         func numbers(_ text: String) -> [Int] {
             ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
         }
-        // Each band's middle in page pixels and its color, as the page lays them out.
         let bandsText = await evaluate("""
             () => [...document.body.children].map(e => {
               const r = e.getBoundingClientRect()
@@ -1332,7 +1152,6 @@ private final class BrowserHostQARunner {
                 try? data.write(to: output.appending(path: "fullpage-screenshot.png"))
             }
         }
-        // Bands whose middle in the image has the band's color.
         let matched = bands.filter { $0.count == 4 }.map { band -> String in
             guard let image, band[0] < image.pixelsHigh else { return "\(band[0]): outside" }
             var pixel = [Int](repeating: 0, count: 4)
@@ -1349,7 +1168,6 @@ private final class BrowserHostQARunner {
         check("full-page screenshot: every band of a page longer than the tab, once and in order",
               everyBand && layoutBefore.count == 3 && size == "\(Int(viewportBefore?.width ?? 0))×\(layoutBefore[1])",
               "\(size); \(matched.joined(separator: ", "))")
-        // innerHeight and the page's height; Chromium's capture itself fires one resize event.
         check("full-page screenshot: the tab and the page's layout are as before",
               viewportAfter == viewportBefore && layoutAfter.prefix(2) == layoutBefore.prefix(2),
               "viewport \(viewportBefore.map { "\($0.width)×\($0.height)" } ?? "-") → \(viewportAfter.map { "\($0.width)×\($0.height)" } ?? "-"); "
@@ -1359,7 +1177,6 @@ private final class BrowserHostQARunner {
 
     private func exerciseAgentTabThenPanel() async {
         let url = base + "a11y"
-        // As the agent's browser tools do (BrowserAgentTabs): a blank tab, then Page.navigate.
         guard let tab = try? client.openTab(forSession: session, url: "about:blank", viewport: .offscreenDefault) else {
             return check("agent-opened tab shows in the panel", false, "could not open")
         }
@@ -1375,7 +1192,6 @@ private final class BrowserHostQARunner {
         let agentCounter = tab.addEventObserver { if case .frame = $0 { agentFrames += 1 } }
         defer { tab.removeEventObserver(agentCounter) }
 
-        // Churn: another tab's rings are made and dropped thirty times, then the tab closes.
         var churnFrames = 0
         var resizesWithFrame = 0
         if let other = try? client.openTab(url: base + "second", viewport: BrowserViewport(width: 300, height: 200, scale: 2)) {
@@ -1384,7 +1200,6 @@ private final class BrowserHostQARunner {
             let counter = other.addEventObserver {
                 if case .frame(_, let frame) = $0, frame.layer == .view {
                     frames += 1
-                    // A frame whose surface never came (the host thought it sent it) is not shown.
                     if MacBrowserHost.shared.surface(for: frame.surface) != nil { sizes.append("\(frame.pixelWidth)x\(frame.pixelHeight)") }
                 }
             }
@@ -1399,7 +1214,6 @@ private final class BrowserHostQARunner {
             other.close()
         }
 
-        // The agent stops; the tab hides after the agent-visible window.
         try? await Task.sleep(for: client.agentVisibleWindow + .seconds(1))
         let hiddenState = await evaluate("document.visibilityState")
         let framesBeforePanel = agentFrames
@@ -1428,28 +1242,12 @@ private final class BrowserHostQARunner {
         await closePanel()
     }
 
-    // MARK: Tooltips
-
-    /// A header button names itself when the pointer rests on it, as in Chrome and the Codex app. SwiftUI answers
-    /// AppKit's tooltips for its views through one tracking-area owner on the window's hosting view
-    /// (`TooltipBridge.DynamicTooltipManager`, `dynamicToolTipStringAtPoint:trackingRect:`), which this check asks at
-    /// the middle of each button of the panel's header and toolbar: beside the conversation (the header in the title
-    /// bar's row), expanded, and for Review. The window's hit test there must reach the button, not the title bar or
-    /// the page. Then AppKit's own path to the shown name runs with the pointer resting at each button's middle
-    /// (`TooltipDisplayProbe`), in the panel and elsewhere in the window (the title bar's sidebar button). A name that
-    /// was found but never shown (2026-10-27) came from the window, not the button: a scroll AppKit never saw end
-    /// holds every name in it back, and the first move of the pointer once the hold has outlasted any scroll gives
-    /// them back (`WindowTooltipRelease`). Last, the delay: the Codex app's 200 ms (`NSInitialToolTipDelay`). First, a
-    /// page element's `title`: Chromium's tooltip reaches the panel's view (`BrowserHostView.toolTip`), which AppKit
-    /// shows the same way.
     private func exerciseTooltips(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         guard let window = view.window, let frameView = window.contentView?.superview else { return }
         var windowFrame = window.frame
         windowFrame.size = NSSize(width: 1400, height: 900)
         window.setFrame(windowFrame, display: true)
         try? await Task.sleep(for: .seconds(1))
-        // The page's own: an element's `title` names it over the page, as in Chrome. The pointer comes onto the
-        // element's first line (`#tip` wraps at the panel's width) and rests there.
         var pageTooltips: [String] = []
         let pageObserver = controller.eventObserver
         controller.eventObserver = { event in
@@ -1470,11 +1268,8 @@ private final class BrowserHostQARunner {
         typealias Lookup = @convention(c) (AnyObject, Selector, NSPoint, UnsafeMutablePointer<NSRect>) -> Unmanaged<NSString>?
         let lookupSelector = NSSelectorFromString("dynamicToolTipStringAtPoint:trackingRect:")
         func allViews(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(allViews) }
-        // Each name SwiftUI gives along the rows above the page, with what the window hit-tests at the middle of the
-        // area it holds; `places` keeps that middle and the name's tooltip owner.
         var places: [String: (point: NSPoint, owner: NSObject)] = [:]
         func names(above page: NSRect, from minX: CGFloat, to maxX: CGFloat, step: CGFloat = 2) -> [String: String] {
-            // Where hosting views nest, the innermost answers for its own views.
             let owners = allViews(frameView).flatMap { candidate in
                 candidate.trackingAreas.compactMap { area in
                     (area.owner as? NSObject).flatMap { manager in
@@ -1511,7 +1306,6 @@ private final class BrowserHostQARunner {
                   missing.isEmpty && blocked.isEmpty,
                   "missing \(missing), hit elsewhere \(blocked); found \(found.keys.sorted())")
         }
-        // AppKit's path to each shown name, with the pointer resting at the name's middle: the names that never showed.
         var probeLog = ""
         func display(_ layout: String, _ wanted: [String], wait: Duration = .seconds(4)) async -> [String] {
             var missing: [String] = []
@@ -1545,9 +1339,6 @@ private final class BrowserHostQARunner {
                in: names(above: page, from: page.minX, to: page.maxX))
         await shows("beside the conversation", toolbar + header + [L10n.string("Expand panel")])
 
-        // A scroll AppKit never saw end (an animated scroll the person's own scrolling interrupted, or one whose view
-        // left the window) holds the window's names back, as it does while a scroll runs: none shows, however long
-        // the pointer rests. The pointer moving over the window once the hold has outlasted any scroll ends it.
         let closePanel = WorkSurfacePanelKind.taskSidePanel.help
         _ = window.perform(NSSelectorFromString("_disableToolTipCreationAndDisplay"))
         let whileHeld = await display("held by a scroll that never ended", [closePanel], wait: .seconds(2))
@@ -1565,7 +1356,6 @@ private final class BrowserHostQARunner {
               "while held \(whileHeld.isEmpty ? "shown" : "not shown"); given back \(released ? "\(releasedAfter) after the pointer moved" : "never"); "
                 + "then \(afterRelease.isEmpty ? "shown" : "not shown")")
 
-        // Names elsewhere in the window: the title bar's sidebar button and what the sidebar and conversation show.
         let elsewhere = names(above: NSRect(x: 0, y: -1, width: 0, height: 0), from: 0, to: page.minX - 8, step: 4)
         let sidebar = L10n.string("Hide sidebar")
         await shows("outside the panel", [sidebar] + elsewhere.keys.filter { $0 != sidebar }.sorted().prefix(4))
@@ -1580,12 +1370,10 @@ private final class BrowserHostQARunner {
         page = view.convert(view.bounds, to: nil)
         controller.workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: controller.workspace.panels))
         try? await Task.sleep(for: .seconds(2))
-        // Review's own header sits at the top of the panel, where the page was.
         let panel = NSRect(x: page.minX, y: page.maxY - 60, width: page.width, height: 0)
         expect("Review", [L10n.string("Close tab"), WorkSurfacePanelKind.taskSidePanel.help],
                in: names(above: panel, from: panel.minX, to: panel.maxX))
 
-        // How long AppKit waits before it shows a name (`NSToolTipManager`'s own reading of its delay).
         typealias Delay = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<Double>, UnsafeMutablePointer<ObjCBool>, NSView?) -> Void
         let delaySelector = NSSelectorFromString("_getDisplayDelay:inQuickMode:forView:")
         var delay = -1.0
@@ -1599,14 +1387,6 @@ private final class BrowserHostQARunner {
               "AppKit's delay \(delay) s, NSInitialToolTipDelay \(UserDefaults.standard.integer(forKey: "NSInitialToolTipDelay")) ms")
     }
 
-    // MARK: Video
-
-    /// H.264 and AAC, which an MP4 from a phone or a screen recording carries and X plays before it posts one
-    /// (`/media`): what the page says it can play, whether an MP4 with both tracks, one with the video only and an M4A
-    /// with the audio only play from a blob address, as an attached file does, and whether the same tracks as
-    /// fragmented MP4 play through a MediaSource, as X and YouTube stream video. VP9 and AV1 recordings the page makes
-    /// itself show that the codecs Chromium always had still play, VP9 through a MediaSource too. A file with audio
-    /// must have had its audio decoded, not only its video. The page's answers are in `result.json` under `media`.
     private func exerciseMedia(_ controller: BrowserHostPaneController) async {
         var report = ""
         let deadline = ContinuousClock.now + .seconds(60)
@@ -1639,16 +1419,11 @@ private final class BrowserHostQARunner {
         }
     }
 
-    // MARK: Select popup
-
     private func exerciseSelectPopup(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         guard let tabID = controller.tab?.id else {
             return check("select-popup: tab available", false, "no tab")
         }
 
-        // Send an on-screen viewport so Chromium gets a realistic monitor rect, as if the panel were
-        // on the right side of a 1920x1080 display. The QA window sits offscreen (QABackground), so
-        // without this the select popup test would not exercise the screen-rect path that matters.
         let viewW = view.bounds.width, viewH = view.bounds.height
         let currentScale = view.viewport.scale
         var onScreenViewport = BrowserViewport(width: max(1, viewW.rounded()), height: max(1, viewH.rounded()),
@@ -1663,7 +1438,6 @@ private final class BrowserHostQARunner {
         onScreenViewport.availableRectH = 1055
         controller.tab?.send(.resize(tab: tabID, viewport: onScreenViewport))
 
-        // The fix's contract: Chromium's window.screen reflects the monitor we sent, not the view's size.
         let screenApplied = await waitUntilAsync(.seconds(3)) {
             let raw = (try? await self.evaluate(controller, "screen.width + 'x' + screen.height")) ?? ""
             return raw == "1920x1080"
@@ -1676,7 +1450,6 @@ private final class BrowserHostQARunner {
               screenApplied,
               "view \(viewSize), monitor 1920×1080, raw \(screenInfo)")
 
-        // (a) Top-level <select>: click to open, capture the popup rect, pick an option.
         let before = (try? await evaluate(controller, "document.getElementById('color').value")) ?? ""
         guard let selectCenter = try? await center(controller, "#color") else {
             return check("select-popup: top-level select found", false, "no #color element")
@@ -1686,7 +1459,6 @@ private final class BrowserHostQARunner {
         let openedRect = view.popupRect
         capturePanel(view, named: "select-popup-open.png")
 
-        // Verify the popup opened within the view's bounds, near the select element.
         let popupInBounds = openedRect.map { $0.x >= 0 && $0.y >= 0
             && $0.x + $0.width <= viewW + 1 && $0.y + $0.height <= viewH + 100 } ?? false
         let openedRectStr = openedRect.map { "(\($0.x), \($0.y), \($0.width)×\($0.height))" } ?? "none"
@@ -1694,7 +1466,6 @@ private final class BrowserHostQARunner {
               popupOpened && popupInBounds,
               "popupRect \(openedRectStr), view \(viewSize)")
 
-        // Click the second option inside the popup rect.
         if let popup = openedRect {
             let itemHeight = popup.height / 3
             let optionPoint = NSPoint(x: popup.x + popup.width / 2, y: popup.y + itemHeight * 1.5)
@@ -1713,7 +1484,6 @@ private final class BrowserHostQARunner {
               topLevelOK, "before \(before), after \(after), result \(resultText), changed \(resultChanged)")
         capturePanel(view, named: "select-popup-picked.png")
 
-        // (c) Cross-origin iframe <select>.
         let iframeSelectCenter: NSPoint?
         do {
             let iframeRect = try await evaluate(controller, """
@@ -1765,15 +1535,6 @@ private final class BrowserHostQARunner {
         }
     }
 
-    // MARK: Resizing the panel
-
-    /// The side panel's divider dragged as a person drags it, over pages laid out for their width (`/responsive`:
-    /// a red edge at the page's right, its columns by width; `?heavy=1` with 3,000 cards of text to lay out again):
-    /// a new width every 16 ms, from the widest to the narrowest and two thirds of the way back. Every 4 ms the
-    /// check reads the frame on screen for where the page's right edge is against the panel's width (a blank strip
-    /// on the right while the page is narrower, the page cut off while it is wider); then how long after the last
-    /// move the page on screen is laid out at the panel's width, and what the page says of its width and columns.
-    /// `resize.json`, and the panel as it shows the page halfway through each drag and once it settles (`resize-*.png`).
     private func exerciseResize(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async {
         guard let window = view.window else { return check("resize: panel", false, "no window") }
         var windowFrame = window.frame
@@ -1782,7 +1543,6 @@ private final class BrowserHostQARunner {
         let scale = Double(window.backingScaleFactor)
         let frames = ResizeFrameLog()
         controller.frameObserver = { frame, _ in frames.add(frame) }
-        // A QA app in the background has its timers coalesced; a drag moves every 16 ms.
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Resize QA")
         defer {
             controller.frameObserver = nil
@@ -1801,7 +1561,6 @@ private final class BrowserHostQARunner {
             try? await Task.sleep(for: .milliseconds(500))
             let widest = Double(view.bounds.width)
 
-            // The drag.
             var samples: [(view: Double, edge: Double?, frame: Double?)] = []
             let narrowing = 60, widening = 40
             frames.reset()
@@ -1824,7 +1583,6 @@ private final class BrowserHostQARunner {
             let dragMs = Self.milliseconds(since: dragStart)
             let dragFrames = frames.snapshot
 
-            // After the last move.
             let endedAt = DispatchTime.now().uptimeNanoseconds
             var settledMs: Double?
             _ = await waitUntil(.seconds(3), poll: .milliseconds(4)) {
@@ -1842,14 +1600,12 @@ private final class BrowserHostQARunner {
                 .flatMap { try? JSONDecoder().decode([Int].self, from: Data($0.utf8)) } ?? []
             let columns = final >= 720 ? 3 : final >= 480 ? 2 : 1
 
-            // How far the page on screen was from the panel's width while it moved.
             let gaps = samples.compactMap { sample in sample.edge.map { sample.view - $0 } }
             let distances = gaps.map(abs).sorted()
             func percentile(_ share: Double) -> Double {
                 distances.isEmpty ? -1 : distances[min(distances.count - 1, Int(Double(distances.count) * share))]
             }
             let fitted = distances.filter { $0 <= 1 }.count
-            // A frame whose page ends short of the frame's own edge shows a page laid out for another width.
             let misfit = samples.filter { sample in
                 guard let edge = sample.edge, let frame = sample.frame else { return false }
                 return abs(frame - edge) > 1
@@ -1895,8 +1651,6 @@ private final class BrowserHostQARunner {
         controller.workspace.layout.panelWidthRatio = nil
     }
 
-    /// The right end of the page's red edge (`/responsive`) in the frame's middle row, in points: where the page laid
-    /// out in that frame ends. Nil without a frame or an edge.
     nonisolated fileprivate static func pageEdge(in surface: IOSurfaceRef?, scale: Double) -> Double? {
         guard let surface else { return nil }
         IOSurfaceLock(surface, .readOnly, nil)
@@ -1906,7 +1660,6 @@ private final class BrowserHostQARunner {
             + IOSurfaceGetHeight(surface) / 2 * IOSurfaceGetBytesPerRow(surface)
         for column in stride(from: width - 1, through: 0, by: -1) {
             let pixel = row + column * 4
-            // Red in either byte order (BGRA or RGBA).
             if pixel[1] < 80, (pixel[2] > 200 && pixel[0] < 80) || (pixel[0] > 200 && pixel[2] < 80) {
                 return Double(column + 1) / scale
             }
@@ -1914,7 +1667,6 @@ private final class BrowserHostQARunner {
         return nil
     }
 
-    /// The panel as it shows a frame: from the top left over the view's white, cut at the panel's size.
     nonisolated fileprivate static func writePanelPNG(_ surface: IOSurfaceRef, panel: CGSize, scale: Double, to url: URL) {
         let width = Int(panel.width * scale), height = Int(panel.height * scale)
         let image = CIImage(ioSurface: surface)
@@ -1929,8 +1681,6 @@ private final class BrowserHostQARunner {
               let png = NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:]) else { return }
         try? png.write(to: url)
     }
-
-    // MARK: Panel
 
     private func openPanel(label: String, address: String?) async -> BrowserHostPaneController? {
         let previous = BrowserHostPaneController.current
@@ -1947,7 +1697,6 @@ private final class BrowserHostQARunner {
             controller.addressInput = address
             controller.submitAddress()
         }
-        // A reused tab paints once it is shown again; a new one after its first load.
         var firstFrame: UInt64?
         let visible = await waitUntil(.seconds(30), poll: .milliseconds(5)) {
             if controller.hasTab, controller.view?.viewSurface != nil { firstFrame = DispatchTime.now().uptimeNanoseconds }
@@ -1966,15 +1715,12 @@ private final class BrowserHostQARunner {
         try? await Task.sleep(for: .milliseconds(800))
     }
 
-    // MARK: Exercise
-
     private func exercise(_ controller: BrowserHostPaneController) async {
         guard let view = controller.view, let tab = controller.tab else { return }
         do {
             _ = await waitUntil(.seconds(10)) { !controller.isLoading && controller.title == "Browser QA" }
             for domain in ["Runtime", "Page", "DOM"] { _ = try await tab.devTools.send("\(domain).enable") }
 
-            // Keyboard: modifiers, arrows, function keys and text through the panel view.
             click(view, at: try await center(controller, "#name"))
             try? await Task.sleep(for: .milliseconds(200))
             flags(view, keyCode: 0x38, down: true)
@@ -1992,7 +1738,6 @@ private final class BrowserHostQARunner {
                     && keys.contains("F2/F2/113") && keys.contains("Escape/Escape/27"),
                   "value \"\(value)\", keydown \(keys)")
 
-            // Korean composition, as an input method calls the view.
             let noRange = NSRange(location: NSNotFound, length: 0)
             for marked in ["ㅎ", "한", "한ㄱ", "한글"] {
                 view.setMarkedText(marked, selectedRange: NSRange(location: marked.utf16.count, length: 0), replacementRange: noRange)
@@ -2000,12 +1745,8 @@ private final class BrowserHostQARunner {
             view.insertText("한글", replacementRange: noRange)
             try? await Task.sleep(for: .milliseconds(300))
             let composed = try await evaluate(controller, "document.querySelector('#name').value")
-            // The caret sits between A and b after ArrowLeft.
             check("Korean composition commits at the caret", composed == "A한글b", "value \"\(composed)\"")
 
-            // A press while composing, on another field and then elsewhere in the same field, keeps the shown text
-            // where it was typed. The input method hears of the press only through the view: one the view left
-            // composing goes on with the same word, as it did in the next field before.
             func compose(_ word: String, _ syllables: [String], pressing point: NSPoint) {
                 for marked in syllables {
                     view.setMarkedText(marked, selectedRange: NSRange(location: marked.utf16.count, length: 0), replacementRange: noRange)
@@ -2024,8 +1765,6 @@ private final class BrowserHostQARunner {
             try? await Task.sleep(for: .milliseconds(300))
             let fields = try await evaluate(controller, "document.querySelector('#name').value + '|' + document.querySelector('#nickname').value")
             check("a press while composing keeps the shown text in its place", fields == "A한글안녕b|한하글", "values \"\(fields)\"")
-            // So does the keyboard leaving the page (the address field, the composer): a page that has lost focus
-            // takes no text the input method commits afterwards, and the view used to cancel the composition.
             for marked in ["ㄷ", "더"] {
                 view.setMarkedText(marked, selectedRange: NSRange(location: marked.utf16.count, length: 0), replacementRange: noRange)
             }
@@ -2035,7 +1774,6 @@ private final class BrowserHostQARunner {
             let kept = try await evaluate(controller, "document.querySelector('#nickname').value")
             check("the keyboard leaving the page while composing keeps the shown text once", kept == "한더하글", "value \"\(kept)\"")
 
-            // Zoom through the panel's shortcuts.
             view.window?.makeFirstResponder(view)
             let ratio = try await evaluate(controller, "String(window.devicePixelRatio)")
             _ = view.performKeyEquivalent(with: commandKey("=", keyCode: 0x18))
@@ -2047,7 +1785,6 @@ private final class BrowserHostQARunner {
             check("⌘= zooms in and ⌘0 resets", (Double(zoomed) ?? 0) > (Double(ratio) ?? 0) && reset == ratio,
                   "devicePixelRatio \(ratio) → \(zoomed) → \(reset)")
 
-            // Find.
             controller.findText = "needle"
             controller.findTextChanged()
             _ = await waitUntil(.seconds(3)) { controller.findResult?.isFinal == true }
@@ -2055,7 +1792,6 @@ private final class BrowserHostQARunner {
                   "matches \(controller.findResult?.matches ?? -1), active \(controller.findResult?.activeMatch ?? -1)")
             controller.closeFind()
 
-            // Tooltip after hovering an element with a title.
             move(view, to: try await center(controller, "#tip"))
             _ = await waitUntil(.seconds(4)) { view.toolTip != nil }
             check("tooltip", view.toolTip == "Tooltip text", "toolTip \(view.toolTip ?? "none")")
@@ -2070,7 +1806,6 @@ private final class BrowserHostQARunner {
             do { try await step(controller, view) } catch { check(name, false, error.localizedDescription) }
         }
         do {
-            // Cookies for the profile check after the host restarts.
             _ = try await evaluate(controller, "document.cookie = 'persistent=1; max-age=86400; path=/'; document.cookie = 'session=1; path=/'; document.cookie")
             try? await Task.sleep(for: .milliseconds(300))
 
@@ -2083,7 +1818,6 @@ private final class BrowserHostQARunner {
     private func exerciseDialogs(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         _ = try await evaluate(controller, "setTimeout(() => { window.qa.alert = (alert('Hello'), 'shown') }, 0); 'ok'")
         _ = await waitUntil(.seconds(5)) { controller.javaScriptDialog != nil }
-        // The dialog is the tab's, over its page: no sheet holds the window.
         let windowFree = controller.javaScriptDialog != nil && view.window?.attachedSheet == nil
         capturePanel(view, named: "dialog-alert.png")
         let alertAnswered = await answerDialog(controller, button: L10n.string("OK"))
@@ -2097,7 +1831,6 @@ private final class BrowserHostQARunner {
               windowFree && alertAnswered && confirmAnswered && promptAnswered && results == "shown|false|프롬프트",
               "window free \(windowFree), page results \(results)")
 
-        // beforeunload needs a user gesture on the page first.
         click(view, at: try await center(controller, "#arm-unload"))
         try? await Task.sleep(for: .milliseconds(200))
         let before = controller.addressInput
@@ -2112,8 +1845,6 @@ private final class BrowserHostQARunner {
     private func exerciseFileChooserAndDrop(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         let file = output.appending(path: "qa-upload.txt")
         try "upload body".write(to: file, atomically: true, encoding: .utf8)
-        // The open panel is answered here so the run needs no clicks; the event and the result travel
-        // the real host path.
         var seen: BrowserFileDialog?
         controller.eventObserver = { event in
             guard case .fileDialog(let tabID, let dialog) = event else { return }
@@ -2129,7 +1860,6 @@ private final class BrowserHostQARunner {
         controller.fileDialogOverride = false
         controller.eventObserver = nil
 
-        // Dropping a file, as the view sends it for a Finder drag.
         guard let tab = controller.tab else { return }
         let point = try await center(controller, "#drop")
         for phase in [BrowserDragInput.Phase.enter, .over, .drop] {
@@ -2157,8 +1887,6 @@ private final class BrowserHostQARunner {
     private func exercisePolicy(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         guard let tab = controller.tab else { return }
         var blocked: [String] = []
-        // Another app's address no app opens goes nowhere, as in Chrome, with no notice (since 2026-10-25; it was
-        // refused with a notice before); a second request before the next input is ignored (Chrome's flood guard).
         var appRequests: [String] = []
         controller.eventObserver = { event in
             if case .navigationBlocked(_, let url) = event { blocked.append(url) }
@@ -2172,16 +1900,12 @@ private final class BrowserHostQARunner {
         _ = try? await evaluate(controller, "window.open('x-yardlet-qa://refused', '_blank'); 'ok'", userGesture: true)
         try? await Task.sleep(for: .milliseconds(800))
         let refusedOpenedNoTab = client.tabs(forSession: session).count == 1
-        // A new-window request opens a new tab of the task, in front, as the Codex and Claude apps'
-        // browsers do; the page that asked stays as it was.
         _ = try? await evaluate(controller, "window.open('/second', '_blank'); 'ok'", userGesture: true)
         let windowOpenTab = await waitUntil(.seconds(5)) { controller.tab !== tab && controller.addressInput.hasSuffix("/second") }
         let windowOpenAddress = controller.addressInput
         let openerKept = tab.currentURL == base
-        // Its side-panel tab closes as ⌘W would; the panel goes back to the tab used before.
         controller.onCloseTab?(controller.key)
         _ = await waitUntil(.seconds(5)) { controller.tab === tab }
-        // A target=_blank link clicked by the user does the same.
         click(view, at: try await center(controller, "#blank-link"))
         let linkTab = await waitUntil(.seconds(5)) { controller.tab !== tab && controller.addressInput.hasSuffix("/second") }
         let tabsAfterLink = client.tabs(forSession: session).count
@@ -2200,7 +1924,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(5)) { controller.title == "Browser QA" }
     }
 
-    /// Uses real input for activation and only loopback pages for issuer callbacks.
     private func exercisePopups(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         var results: [String: JSONValue] = [:]
         defer { record["popups"] = .object(results) }
@@ -2280,7 +2003,6 @@ private final class BrowserHostQARunner {
                   "title \(popup?.title ?? "none")")
         } else { check("popups: the blocked menu opens an independent tab", false, "no blocked request") }
 
-        // Approval opens the recorded URL without calling page JavaScript.
         try await reset()
         _ = try await evaluate(controller, "openQA('original')", userGesture: false)
         let originalBlocked = await waitUntil(.seconds(5)) { !opener.blockedPopups.isEmpty }
@@ -2320,7 +2042,6 @@ private final class BrowserHostQARunner {
             results["noopener"] = .string("attempt \(noOpenerAttempt), title \(popup?.title ?? "none")")
         } else { check("popups: approving a noopener request keeps window.opener null", false, "no blocked request; \(noOpenerAttempt)") }
 
-        // A replaced or removed iframe must not retain menu entries for its old document.
         for change in ["navigate", "remove"] {
             try await reset()
             _ = try await evaluate(controller, """
@@ -2365,7 +2086,6 @@ private final class BrowserHostQARunner {
 
         _ = try await evaluate(controller, "openQA('renderer-ended')", userGesture: false)
         let blockedBeforeCrash = await waitUntil(.seconds(5)) { !opener.blockedPopups.isEmpty }
-        // The same deliberate renderer-only crash used by the input QA; the browser host stays alive.
         _ = try? await opener.devTools.send("Page.crash", [:], timeout: .seconds(2))
         let previousCrashes: Int64
         if case .integer(let count) = record["intentionalRendererCrashes"] { previousCrashes = count } else { previousCrashes = 0 }
@@ -2379,7 +2099,6 @@ private final class BrowserHostQARunner {
 
     }
 
-    /// Draws the same content used by the popup menu without ordering a window on screen.
     private func capturePopupMenu(_ controller: BrowserHostPaneController) async {
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             let content = NSHostingView(rootView: VStack(alignment: .leading, spacing: 10) {
@@ -2402,16 +2121,6 @@ private final class BrowserHostQARunner {
         }
     }
 
-    // MARK: A card checkout
-
-    /// A card payment as a person makes it on a card site, with the card issuer's check (3-D Secure) on
-    /// another site: the card form and a shipping address submit and the page goes on; the issuer's frames
-    /// post to the issuer and back and tell the checkout by postMessage; the whole page posts to the issuer
-    /// and back; a new window answers the page that opened it; and a wallet button's Payment Request. The
-    /// browser stays up throughout. Submitting a card form ended the browser host until 2026-10-25:
-    /// Chromium's autofill offered to save the card in Chrome's bubble, and a windowless tab has no Chrome
-    /// window for it. A step that ends the host is retried as a person would, so the next steps still run.
-    /// `checkout.json` keeps each step.
     private func exerciseCheckout(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         var launches = client.launchCount
         var steps: [String: JSONValue] = [:]
@@ -2420,7 +2129,6 @@ private final class BrowserHostQARunner {
             "title \"\(controller.title)\", host running \(client.isHostRunning), launches \(client.launchCount - launches), "
                 + "ended \(client.lastTermination ?? "no"), panel error \(controller.errorMessage ?? "none")"
         }
-        // A step that ended the host: Try again, as a person would, and go on with the next step.
         func recover() async {
             guard !intact() else { return }
             if !client.isHostRunning { _ = await waitUntil(.seconds(5)) { controller.errorMessage != nil } }
@@ -2438,19 +2146,16 @@ private final class BrowserHostQARunner {
             }
         }
 
-        // The card form: typed field by field as a person does, then Pay.
         try await load(controller, base + "checkout", title: "Checkout")
         try await type([("#cc-name", "Yardlet QA"), ("#cc-number", "4242424242424242"), ("#cc-exp-month", "12"),
                         ("#cc-exp-year", "2034"), ("#cc-csc", "123")])
         click(view, at: try await center(controller, "#pay-button"))
         let paid = await waitUntil(.seconds(10)) { controller.title == "Paid" || !self.client.isHostRunning }
-        // Chromium offers to save a card once the form is submitted; the host ended then.
         try? await Task.sleep(for: .seconds(2))
         steps["card"] = .string(state())
         check("checkout: submitting a card form keeps the browser", paid && controller.title == "Paid" && intact(), state())
         await recover()
 
-        // A shipping address: Chromium offers to save that too, in another of Chrome's bubbles.
         try await load(controller, base + "checkout/address", title: "Checkout address")
         try await type([("#name", "Yardlet QA"), ("#street", "1 Infinite Loop"), ("#city", "Cupertino"), ("#state", "CA"),
                         ("#zip", "95014"), ("#country", "United States"), ("#phone", "4085551234")])
@@ -2461,7 +2166,6 @@ private final class BrowserHostQARunner {
         check("checkout: submitting an address form keeps the browser", shipped && controller.title == "Shipped" && intact(), state())
         await recover()
 
-        // 3-D Secure 2 in frames: the hidden method frame, then the challenge frame, where the person confirms.
         try await load(controller, base + "checkout/frame", title: "Checkout frame")
         let challengeLoaded = await waitUntilAsync(.seconds(10)) {
             (try? await self.evaluate(controller, "String(window.qa.challenge)")) == "loaded"
@@ -2470,7 +2174,6 @@ private final class BrowserHostQARunner {
             (() => { const r = document.querySelector('#challenge').getBoundingClientRect(); return r.x + ',' + r.y })()
             """).split(separator: ",").compactMap { Double($0) }
         if challengeLoaded, frame.count == 2 {
-            // The issuer's Confirm sits at 20, 20 inside its frame (1 px border), 200 by 40.
             click(view, at: NSPoint(x: frame[0] + 1 + 120, y: frame[1] + 1 + 40))
         }
         let framed = await waitUntil(.seconds(10)) { controller.title == "Checkout frame done" }
@@ -2479,7 +2182,6 @@ private final class BrowserHostQARunner {
         check("checkout: the issuer's frames post to the issuer and back and tell the checkout", framed && intact(),
               "challenge loaded \(challengeLoaded), messages \(messages); \(state())")
 
-        // 3-D Secure by redirect: the whole page posts to the issuer, which posts back to the merchant.
         try await load(controller, base + "checkout/redirect", title: "Checkout redirect")
         click(view, at: try await center(controller, "#go"))
         let atIssuer = await waitUntil(.seconds(10)) { controller.title == "Issuer check" && !controller.isLoading }
@@ -2492,7 +2194,6 @@ private final class BrowserHostQARunner {
                 && issuerAddress.hasPrefix("http://localhost:") && intact(),
               "at the issuer \(atIssuer) (\(issuerAddress)), back \(returned), answer \"\(answer)\"; \(state())")
 
-        // The issuer in a new window that answers the page that opened it.
         try await load(controller, base + "checkout/popup", title: "Checkout popup")
         let checkout = controller.tab
         click(view, at: try await center(controller, "#open"))
@@ -2507,10 +2208,8 @@ private final class BrowserHostQARunner {
         for popup in popupTabs { popup.close() }
         _ = await waitUntil(.seconds(5)) { controller.tab === checkout }
 
-        // A wallet button's Payment Request: Chrome shows its payment sheet in the browser window.
         try await load(controller, base.replacingOccurrences(of: "127.0.0.1", with: "localhost") + "checkout/wallet",
                        title: "Checkout wallet")
-        // Since 2026-10-25 the API is hidden and the page shows no button (BROWSER_HOST section 3).
         if (try? await evaluate(controller, "String(!document.getElementById('pay').hidden)")) == "true" {
             click(view, at: try await center(controller, "#pay"))
             _ = await waitUntilAsync(.seconds(8)) {
@@ -2532,8 +2231,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(5)) { controller.title == "Browser QA" }
     }
 
-    /// The panel's window as AppKit draws it (the page itself is a layer of host frames and shows as
-    /// drawn), for reading the strip and toolbar.
     private func capturePanel(_ view: BrowserHostView, named name: String) {
         guard let content = view.window?.contentView,
               let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
@@ -2541,16 +2238,6 @@ private final class BrowserHostQARunner {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appending(path: name))
     }
 
-    /// WebAuthn in the windowless browser, on localhost (a secure context and a valid relying party
-    /// id; no passkey for it anywhere), from the QA page `/passkey`: what the page learns of the
-    /// authenticators, whether Chromium shows its passkey dialog and which sheet (the host draws any
-    /// window it opens into `host-windows/`), and how each request ends. Each request is aborted
-    /// afterwards so nothing stays open. A passkey autofill request with no passkey must open no window,
-    /// even once the person clicks into the sign-in field, as in Chrome; the other sheets are observed:
-    /// the result is in `passkey` and the check's detail. A request that goes to a phone's QR code first
-    /// makes Chromium ask macOS for Bluetooth, and macOS asks the person in a window of its own the first
-    /// time an app identifier does, so those requests run only once this QA app's answer is known
-    /// (`CBManager.authorization` reads it without asking).
     private func exercisePasskey(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         let local = base.replacingOccurrences(of: "127.0.0.1", with: "localhost")
         controller.addressInput = local + "passkey"
@@ -2583,7 +2270,6 @@ private final class BrowserHostQARunner {
             let started = DispatchTime.now().uptimeNanoseconds
             _ = try? await evaluate(controller, "window.passkey('\(name)')", userGesture: true)
             if name == "conditionalGet" {
-                // The person clicks into the sign-in field, where Chrome offers saved passkeys.
                 try? await Task.sleep(for: .milliseconds(500))
                 if let field = try? await center(controller, "#user") { click(view, at: field) }
             }
@@ -2602,7 +2288,6 @@ private final class BrowserHostQARunner {
                 "hostWindows": .array(windows.map { .string($0) }), "texts": .array(texts.map { .string($0) })
             ]
             if name == "getPlatformOnly" {
-                // The agent drives this tab: its next tool says a passkey dialog waits, and it can cancel it.
                 let heard = await agentTools.run(tool: AgentToolCatalog.evaluate, arguments: .object(["function": .string("() => 1")]),
                                                  sessionID: session)
                 let heardText = heard.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: " ")
@@ -2646,8 +2331,6 @@ private final class BrowserHostQARunner {
         }
         check("the agent hears of a passkey dialog and can cancel it", agentHeard && agentCancelled,
               "heard \(agentHeard), cancelled \(agentCancelled) → page \(cancelledAs)")
-        // A passkey dialog is its tab's, and closes when the tab's page moves, to another site or within the same one,
-        // as in Chrome (`WebContentsModalDialogManager::DidFinishNavigation`; the request's document goes).
         var moves: [String] = []
         var movesClose = true
         for (name, address) in [("to another site", base), ("within the site", local + "passkey?moved")] {
@@ -2676,14 +2359,6 @@ private final class BrowserHostQARunner {
         _ = await waitUntil(.seconds(10)) { controller.title == "Browser QA" }
     }
 
-    /// What decides between the phone's QR code and this Mac's own passkey (2026-10-27): Chromium goes to its
-    /// passkey on this Mac (Touch ID) only when that authenticator holds a credential for the request, for the
-    /// site's RP ID and, when the site lists the account's credentials, one of those (`TouchIdCredentialStore`,
-    /// `StartGuidedFlowForMostLikelyTransportOrShowMechanismSelection`); otherwise it drops it, and with the phone
-    /// left alone it opens on the QR code. A QA bundle has no Touch ID (no keychain group), so a CDP virtual
-    /// authenticator on this device's transport stands in for it, with Chromium's own dialog on (`enableUI`), and
-    /// its user verification stands in for the fingerprint. The requests list only credentials on this device, so
-    /// Chromium does not reach for Bluetooth (macOS would ask the person about it in a window of its own).
     private func exerciseDevicePasskey(_ controller: BrowserHostPaneController) async {
         let local = base.replacingOccurrences(of: "127.0.0.1", with: "localhost")
         controller.addressInput = local + "passkey"
@@ -2750,18 +2425,6 @@ private final class BrowserHostQARunner {
               outcome(2) != "resolved" && outcome(3) != "resolved", lines.joined(separator: "; "))
     }
 
-    /// What ordinary sites ask of a browser beyond showing pages, on the QA page `/compat` (BROWSER_HOST
-    /// section 11): a PDF in Chromium's viewer; permission requests answered from the panel's bar (a block
-    /// settles the page's request, an allow for more than one download lets them through); a tab a page
-    /// opened only to download closing back to its opener; a self-signed certificate left to Chromium's
-    /// warning page and its Proceed; camera and microphone asked in the bar; other apps' addresses (mailto:,
-    /// tel:) not refused; the Payment Request API hidden, so the page shows no wallet button; the agent
-    /// hearing Chromium's sign-in window as one; closing a tab whose page asks before it is left asking as
-    /// Chrome does. Downloads a page makes itself, a popup without a user gesture, fullscreen, the file
-    /// pickers, a cross-site frame's cookies and storage and HTTP Basic authentication are recorded as they
-    /// are. Everything goes to `compat` in result.json. Nothing here may ask macOS for anything: location,
-    /// the clipboard, the camera and the microphone are blocked in the bar before a grant could reach the
-    /// system, no other app opens, and print, which opens the system's print panel, is not run.
     private func exerciseCompat(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         var results: [String: JSONValue] = [:]
         let compatPage = base + "compat"
@@ -2795,7 +2458,6 @@ private final class BrowserHostQARunner {
         func downloaded() -> Set<String> {
             Set((try? FileManager.default.contentsOfDirectory(atPath: downloads.path(percentEncoded: false))) ?? [])
         }
-        /// `name` among `files`, also as "name (1).txt": the QA home's Downloads keeps earlier runs' files.
         func saved(_ name: String, in files: Set<String>) -> Bool {
             let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
             return files.contains { $0 == name || ($0.hasPrefix(base + " (") && $0.hasSuffix(")." + ext)) }
@@ -2804,7 +2466,6 @@ private final class BrowserHostQARunner {
             "title \"\(controller.title)\", address \(controller.addressInput), error \(controller.errorMessage ?? "none"), "
                 + "notice \(controller.notice ?? "none")"
         }
-        /// Waits for the panel's permission bar, answers it, and says what it asked.
         func answerPrompt(_ result: BrowserPermissionResult, picture: String) async -> String {
             guard await waitUntil(.seconds(5), { controller.permissionPrompt != nil }),
                   let prompt = controller.permissionPrompt else { return "no bar" }
@@ -2814,7 +2475,6 @@ private final class BrowserHostQARunner {
             return asked
         }
 
-        // Other apps never open from the QA: what Yardlet would open is recorded (LaunchServices still names the app).
         let externalApps = client.externalApps
         let recorder = RecordingExternalApps(naming: externalApps)
         client.externalApps = recorder
@@ -2828,18 +2488,11 @@ private final class BrowserHostQARunner {
 
         _ = await run("permissionStates", gesture: false)
         let features = await run("features", gesture: false)
-        // Wallet buttons (Google Pay, Apple Pay) start the Payment Request API, whose sheet needs a Chrome window a
-        // windowless tab does not have; with the API hidden, a checkout shows no such button, as in the Claude app.
         let wallet = await run("walletButton", gesture: false)
         check("compat: the Payment Request API is hidden, so the page shows no wallet button",
               features.contains("PaymentRequest=false") && wallet == "resolved hidden", "\(features); wallet button \(wallet)")
-        // The page says where the server's HTTPS port is: the app never reads the server's files, since a file
-        // another process wrote under ~/Desktop stops open() in macOS's folder protection (sandboxd).
         let tlsOrigin = (try? await evaluate(controller, "window.qa.tls")) ?? ""
 
-        // A popup a page opens with no user gesture (Chrome blocks it and says so in the address bar). It
-        // runs first: a user gesture lets the page open windows for five seconds after it.
-        // Chrome lists it under "Pop-ups blocked" in the address field, and opens it from there.
         let tabsBeforePopup = client.tabs(forSession: session).count
         let popup = await run("popupWithoutGesture", gesture: false)
         try? await Task.sleep(for: .seconds(2))
@@ -2864,8 +2517,6 @@ private final class BrowserHostQARunner {
             _ = await waitUntil(.seconds(5)) { controller.addressInput == compatPage }
         }
 
-        // Downloads the page makes itself: the first goes; the next ones on the same page are "more than
-        // one download", which Chrome asks about. The bar's Allow lets them through, and Chromium keeps it.
         let before = downloaded()
         _ = await run("blobDownload")
         try? await Task.sleep(for: .seconds(2))
@@ -2881,7 +2532,6 @@ private final class BrowserHostQARunner {
                 && ["qa-blob.csv", "qa-data.txt", "qa-multi-1.txt", "qa-multi-2.txt"].allSatisfy { saved($0, in: pageDownloads) },
               "bar \(multipleAsked), files \(pageDownloads.sorted())")
 
-        // A target=_blank link to a file: the download goes, and the empty tab closes back to the page.
         let tabsBefore = client.tabs(forSession: session).count
         _ = await run("blankDownload")
         let backToPage = await waitUntil(.seconds(8)) {
@@ -2906,7 +2556,6 @@ private final class BrowserHostQARunner {
         }
         results["thirdPartyFrame"] = .string(frame.isEmpty ? "no answer from the frame" : frame)
 
-        // The file pickers; each dialog is answered with no file, as Cancel would.
         var dialogs: [String] = []
         controller.fileDialogOverride = true
         controller.eventObserver = { event in
@@ -2925,7 +2574,6 @@ private final class BrowserHostQARunner {
 
         let agentPermission = await exerciseAgentPermission(controller, view, outcome: outcome)
 
-        // Permission requests the bar blocks: the page's request settles as refused.
         var refused: [String] = []
         for (kind, expected) in [("notification", "resolved denied"), ("geolocation", "GeolocationPositionError: 1"),
                                  ("clipboardRead", "NotAllowedError")] {
@@ -2937,7 +2585,6 @@ private final class BrowserHostQARunner {
         }
         check("compat: a permission request is asked in the panel and a block settles it", refused.isEmpty,
               refused.isEmpty ? "notifications, location and a clipboard read blocked from the bar" : refused.joined(separator: "; "))
-        // The agent's Close kept nothing for the site: the person's requests just above were asked in the bar again.
         let notAskedAgain = ["notification": "notifications", "geolocation": "geolocation"].filter { kind, name in
             results[kind]?.stringValue?.hasPrefix("bar \(name) →") != true
         }.keys.sorted()
@@ -2946,9 +2593,6 @@ private final class BrowserHostQARunner {
         check("compat: the agent's tools work while a permission request waits, and it closes the request without allowing it",
               agentFailures.isEmpty, (agentFailures.isEmpty ? agentPermission.steps : agentFailures).joined(separator: "; "))
 
-        // Camera and microphone, asked in the bar as Chrome asks; each is blocked there, before a grant could
-        // reach macOS's own prompt, and a site blocked once is refused without asking again. Before 2026-10-25
-        // CEF refused both at once.
         var mediaFailures: [String] = []
         for kind in ["camera", "microphone"] {
             _ = try? await evaluate(controller, "window.compat('\(kind)')", userGesture: true)
@@ -2966,10 +2610,6 @@ private final class BrowserHostQARunner {
         check("compat: camera and microphone are asked in the panel, and a block is kept for the site", mediaFailures.isEmpty,
               mediaFailures.isEmpty ? "both blocked from the bar, then refused without asking" : mediaFailures.joined(separator: "; "))
 
-        // Other apps' addresses, clicked as a person clicks, by Chrome's rules: a mail link opens the mail app without
-        // asking, from a new-window link too (no tab is left); a phone link asks "Open FaceTime?", Cancel opens
-        // nothing, and Open with "Always allow" opens it and lets the next open without asking; an address no app
-        // opens does nothing. What the agent's input leads to asks the person even then. Nothing opens for real.
         func clickLink(_ selector: String) async {
             if let point = try? await center(controller, selector) { click(view, at: point) }
         }
@@ -3025,7 +2665,6 @@ private final class BrowserHostQARunner {
         try? await Task.sleep(for: .seconds(1))
         step("an address no app opens", launched.count == mark && controller.externalAppQuestion == nil && !isRefused("yardlet-qa-no-app:test"),
              "opened \(launched.dropFirst(mark)), bar \(controller.externalAppQuestion?.app ?? "none"), notice \(controller.notice ?? "none")")
-        // The agent clicks the always-allowed phone link: the person is asked, and the agent hears that only they answer.
         mark = launched.count
         _ = await agentTools.run(tool: AgentToolCatalog.evaluate, arguments: .object([
             "function": .string("() => { document.getElementById('tel').click(); return 'clicked' }")]), sessionID: session)
@@ -3044,9 +2683,6 @@ private final class BrowserHostQARunner {
         results["windowOwners"] = await exerciseChromiumWindowOwners(controller, view)
         results["printDialog"] = .string(await exercisePrintDialog(controller))
 
-        // HTTP Basic authentication: Chromium asks in a window of its own, as for passkeys. The agent hears it as
-        // the site's sign-in window (before 2026-10-25 its tools called every such window a passkey dialog), and
-        // closing it from the agent cancels the sign-in.
         let textsBefore = hostWindowTexts().count
         await go(base + "basic-auth", seconds: 4)
         let authTexts = hostWindowTexts().dropFirst(textsBefore).joined(separator: " / ")
@@ -3061,10 +2697,8 @@ private final class BrowserHostQARunner {
               !signInWindow.isEmpty && !heard.contains("passkey") && heard.contains("sign-in") && windowGone,
               "windows \(signInWindow); heard: \(heard.suffix(300)); closed: \(closedByAgent); gone \(windowGone)")
 
-        // A PDF opens in Chromium's viewer.
         let filesBeforePDF = downloaded()
         await go(base + "compat/doc.pdf", seconds: 5)
-        // Chromium's viewer names the tab after the file; the blocked viewer left the address as its title.
         _ = await waitUntil(.seconds(5)) { controller.title == "doc.pdf" }
         let viewer = controller.title == "doc.pdf"
         let pdfDownloaded = downloaded().subtracting(filesBeforePDF).sorted()
@@ -3073,8 +2707,6 @@ private final class BrowserHostQARunner {
         check("compat: a PDF opens in Chromium's viewer", viewer && controller.notice == nil && pdfDownloaded.isEmpty,
               "title \"\(controller.title)\", notice \(controller.notice ?? "none"), downloaded \(pdfDownloaded)")
 
-        // A self-signed certificate: Chromium's warning page shows, not the panel's card, and its
-        // Proceed goes on to the page.
         await go(tlsOrigin + "/compat", seconds: 4)
         let warning = controller.title
         let card = controller.errorMessage
@@ -3089,15 +2721,11 @@ private final class BrowserHostQARunner {
         check("compat: a certificate error shows Chromium's warning page and Proceed goes on", card == nil && proceeded,
               "title \"\(warning)\", card \(card ?? "none"), proceed \(proceed), then \(state())")
 
-        // Closing a tab whose page asks before it is left, as a person closes it: Chrome's "Leave site?" asks
-        // first, Cancel keeps the tab and its page, and Leave closes it in the host. Before 2026-10-25 the tab left
-        // the panel at once and the host answered the page's question itself.
         await go(compatPage, title: "Compat")
         _ = try? await evaluate(controller, "window.onbeforeunload = e => { e.preventDefault(); e.returnValue = '' }; 'ok'", userGesture: true)
         let closing = controller.tab?.id ?? -1
         let closingKey = controller.key
         let logPath = MacBrowserHost.shared.paths.log
-        // The QA home's host.log keeps earlier runs, whose tabs had the same numbers: only what follows counts.
         let logStart = ((try? String(contentsOf: logPath, encoding: .utf8)) ?? "").utf8.count
         func logSinceClose() -> String {
             String(decoding: ((try? String(contentsOf: logPath, encoding: .utf8)) ?? "").utf8.dropFirst(logStart), as: UTF8.self)
@@ -3128,12 +2756,6 @@ private final class BrowserHostQARunner {
         check("compat observed", true, lines.joined(separator: " | "))
     }
 
-    /// The agent and a permission request its page makes (2026-11-05, BROWSER_HOST section 3, "Permission requests"): while
-    /// the request waits in the panel's bar, the agent's tools read the page, click and type as before; the agent cannot
-    /// allow it, and closing it (`browser_handle_dialog` with accept false) ends the page's request as the person's ✕
-    /// does. Asked after the agent's own click, it is not the person's wait while the agent works. A notification and a
-    /// location request; then, on another site, the same request closed again and again shows whether Chromium keeps
-    /// closes for the site (observed). The bar is captured light and dark. The page ends back on the compat page.
     private func exerciseAgentPermission(_ controller: BrowserHostPaneController, _ view: BrowserHostView,
                                          outcome: (String, Int) async -> String) async -> (steps: [String], failures: [String]) {
         let agentTools = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
@@ -3153,7 +2775,6 @@ private final class BrowserHostQARunner {
                 line.range(of: #"\[ref=(@e\d+)\]"#, options: .regularExpression).map { String(line[$0].dropFirst(5).dropLast()) }
             } ?? "@e0"
         }
-        /// What the agent's result says of the request, from its sentence on.
         func heard(_ text: String) -> String {
             text.range(of: "The page (").map { String(text[$0.lowerBound...].prefix(420)) } ?? "nothing of the request"
         }
@@ -3217,7 +2838,6 @@ private final class BrowserHostQARunner {
                 && located.hasPrefix("GeolocationPositionError: 1"),
              "bar \(location ?? "none") → gone \(locationGone), page \(located)")
 
-        // Another site, so the closes counted here do not touch the requests asked above.
         let compat = controller.addressInput
         let other = ((try? await evaluate(controller, "window.qa.frameOrigin")) ?? "") + "/compat"
         _ = await agent(AgentToolCatalog.navigate, ["url": .string(other)])
@@ -3235,12 +2855,6 @@ private final class BrowserHostQARunner {
         return (steps, failures)
     }
 
-    /// The system's print dialog (⌘P, the panel's `print` command). Chromium runs it modal inside a block of the host's
-    /// main dispatch queue, which then runs nothing else until the dialog closes, so the host takes Yardlet's commands
-    /// through its run loop instead (MainRunLoop in the host). While the dialog is open the host still answers a
-    /// command, Yardlet places the dialog (`presentChromiumWindows`) and `closeChromiumWindows` cancels it; after it,
-    /// the tab's page answers and loads again. The page's renderer waits in its print request meanwhile, so the command
-    /// asked of the open dialog is one the browser process answers itself (`Browser.getVersion`).
     private func exercisePrintDialog(_ controller: BrowserHostPaneController) async -> String {
         final class Reply { var text: String?; var isDone = false }
         guard let tab = controller.tab else {
@@ -3277,13 +2891,6 @@ private final class BrowserHostQARunner {
         return detail
     }
 
-    /// Chromium's windows belong to their tab (BROWSER_HOST section 3, "Chromium's windows and tabs"), shown with HTTP
-    /// authentication's sign-in window, a web-modal dialog of its tab as the passkey dialog is: another task's window is
-    /// not in this task's results and this task's agent cannot close it; this task's tabs and the person's panel take
-    /// clicks, typing and moves meanwhile, the tab under the window takes none; a window over a tab no panel shows waits
-    /// past the screens and its task's panel is set to show the tab; the panel that shows the tab shows the window over
-    /// it, in front of the panel's window, and in front again after a click in Yardlet's window; the window goes and comes
-    /// with its tab; each task's agent closes its own window alone.
     private func exerciseChromiumWindowOwners(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async -> JSONValue {
         let agentTools = BrowserAgentTools(usesMacEditingCommands: true, tabs: BrowserAgentTabs { MacBrowserHost.shared.client })
         let presenter = MacBrowserHost.shared.chromiumWindows
@@ -3299,7 +2906,6 @@ private final class BrowserHostQARunner {
         func placement(over tab: BrowserTab) -> BrowserChromiumWindowPlacement? {
             window(over: tab).flatMap { window in presenter.placements.first { $0.window == window.id } }
         }
-        /// Window `upper` is in front of window `lower`, as the window server orders them (metadata only).
         func inFront(_ upper: Int, of lower: Int) -> Bool {
             let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
             let numbers = list.compactMap { $0[kCGWindowNumber as String] as? Int }
@@ -3324,13 +2930,11 @@ private final class BrowserHostQARunner {
         let page = "data:text/html," + (html.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
         let session = self.session, other = UUID()
         let model = BrowserHostQAFixture.model
-        /// The task's panel the app left on a tab: where the person finds what waits when they come to the task.
         func panelTabKey(_ task: UUID) -> UUID? {
             model.flatMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0.taskWorkspaces.state(for: task).panels.trailingSurfaceID) }
         }
         defer { client.closeTabs(forSession: other) }
 
-        // Another task's tab, in the background as the agent's are, asks for a sign-in.
         guard let otherTab = try? client.newTab(forSession: other, url: page, viewport: .offscreenDefault, select: false) else {
             check("compat: Chromium's windows belong to their tab", false, "no tab for another task")
             return .null
@@ -3346,7 +2950,6 @@ private final class BrowserHostQARunner {
              "placed \(placement(over: otherTab) != nil), the task's wait \(String(describing: model?.browserWaits[other])), "
                 + "its panel on \(panelTabKey(other).map { $0 == otherTab.key ? "the tab" : "another tab" } ?? "nothing")")
 
-        // This task's agent: the window is in none of its results, and it cannot close it.
         let heard = await run(AgentToolCatalog.consoleMessages, as: session)
         let refused = await run(AgentToolCatalog.handleDialog, ["accept": .bool(false)], as: session)
         try? await Task.sleep(for: .seconds(1))
@@ -3358,7 +2961,6 @@ private final class BrowserHostQARunner {
              ownerHeard.contains("sign-in window") && ownerHeard.contains("over tabId \"\(otherTab.id)\"") && ownerHeard.contains("browser_handoff"),
              "heard: \(ownerHeard.suffix(420))")
 
-        // This task's agent works in a tab of its own meanwhile: a click, typing, a move.
         let opened = await run(AgentToolCatalog.tabNew, as: session)
         let own = match(#""tabId":"[0-9]+"#, in: opened).flatMap { $0.split(separator: "\"").last.map(String.init) } ?? ""
         let loaded = await run(AgentToolCatalog.navigate, ["tabId": .string(own), "url": .string(page)], as: session)
@@ -3374,15 +2976,11 @@ private final class BrowserHostQARunner {
              values.contains("clicked|typed") && moved.contains("Loaded") && !values.contains("sign-in"),
              "tab \(own) \(loaded.prefix(60)); click \(button): \(clicked.prefix(80)); type \(textbox): \(typed.prefix(80)); "
                 + "page: \(values.prefix(80)); move: \(moved.prefix(80))")
-        // The person's panel takes a click meanwhile.
         _ = try? await self.evaluate(controller, "window.__downs = 0; addEventListener('mousedown', () => window.__downs++); 'ok'")
         click(view, at: NSPoint(x: 40, y: 40))
         try? await Task.sleep(for: .milliseconds(500))
         let downs = (try? await self.evaluate(controller, "String(window.__downs)")) ?? ""
         step("the person's panel takes a click meanwhile", downs == "1", "mousedowns \(downs)")
-        // The tab under the window takes no input, as in Chrome (Chromium's web-modal dialog): the agent's click, typing and
-        // key press are not sent and fail saying why; reading the page still works. Chromium shows the sign-in window over
-        // a blank page of its own (chrome-error://chromewebdata/), which it has committed by then, so the counts start there.
         _ = await evaluate(otherTab, "window.downs = 0; window.keys = 0; addEventListener('mousedown', () => window.downs++); "
             + "addEventListener('keydown', () => window.keys++); 'ok'")
         let otherTabID = JSONValue.string(String(otherTab.id))
@@ -3404,7 +3002,6 @@ private final class BrowserHostQARunner {
              "refused: \(refusals.isEmpty ? "click, typing and key press, each naming the sign-in window" : refusals.joined(separator: "; ")); "
                 + "mousedowns,keydowns \(counts); snapshot read: \(ownerRead.prefix(80))")
 
-        // A tab of this task behind the panel's asks for a sign-in: its window waits until the panel shows the tab.
         let panelTab = controller.tab
         guard let behind = try? client.newTab(forSession: session, url: page, viewport: .offscreenDefault, select: false) else {
             check("compat: Chromium's windows belong to their tab", false, "no tab behind the panel's")
@@ -3432,14 +3029,11 @@ private final class BrowserHostQARunner {
                 && placed?.above == panelWindow && frontAfterShow,
              "panel shows the tab \(panelShows); placement \(placed.map { "\($0)" } ?? "none") for the panel at \(panelRect) in window "
                 + "\(panelWindow); in front \(frontAfterShow)")
-        // The person's click on the page under the window does not reach it either.
         _ = await evaluate(behind, "window.downs = 0; addEventListener('mousedown', () => window.downs++); 'ok'")
         click(view, at: NSPoint(x: 40, y: 40))
         try? await Task.sleep(for: .milliseconds(500))
         let personDowns = await evaluate(behind, "String(window.downs)")
         step("the person's click on the page under the window does not reach it", personDowns == "0", "mousedowns \(personDowns)")
-        // A click in Yardlet's window brings that window in front of the host's (here without the click itself, which
-        // would take the person's screen); the window comes back in front of it.
         let presentsBefore = presenter.presentCount
         view.window?.orderFrontRegardless()
         let wentBehind = await waitUntil(.seconds(2)) { inFront(panelWindow, of: id) }
@@ -3449,14 +3043,12 @@ private final class BrowserHostQARunner {
         step("in front of Yardlet's window again after a click in it", wentBehind && frontAgain,
              "Yardlet's window in front after the click \(wentBehind) (placed \(presentsMeanwhile) times meanwhile), the window in "
                 + "front again \(frontAgain)")
-        // The window goes with its tab and comes back with it.
         if let panelTab { controller.onShowTab?(panelTab.key) }
         let wentWithTab = await waitUntil(.seconds(5)) { window(over: behind) == nil }
         controller.onShowTab?(behind.key)
         let cameBack = await waitUntil(.seconds(5)) { window(over: behind) != nil && placement(over: behind)?.frame != nil }
         step("the window goes and comes with its tab", wentWithTab && cameBack, "gone with the tab \(wentWithTab), back with it \(cameBack)")
 
-        // Each task's agent closes its own window alone.
         otherTab.noteAgentActivity()
         _ = await waitUntil(.seconds(3)) { window(over: otherTab) != nil }
         let closedOwn = await run(AgentToolCatalog.handleDialog, ["accept": .bool(false)], as: session)
@@ -3468,16 +3060,12 @@ private final class BrowserHostQARunner {
         let otherGone = await waitUntil(.seconds(3)) { window(over: otherTab) == nil }
         step("the other task's agent closes its own", otherGone, "\(closedOther.prefix(160)); gone \(otherGone)")
 
-        // A tab closed while its sign-in window is open takes the window with it, and the host goes on. Chromium closes
-        // the window only after the tab's browser has gone; the window's teardown then reached the tab's freed dialog
-        // host and the host crashed.
         let hostBefore = client.hostProcessID
         if let closing = try? client.newTab(forSession: session, url: base + "basic-auth?closing", viewport: .offscreenDefault,
                                             select: false) {
             let opened = await waitUntil(.seconds(8)) { window(over: closing) != nil }
             closing.close()
             let windowGone = await waitUntil(.seconds(5)) { window(over: closing) == nil }
-            // Long enough for the window's close animation to end.
             try? await Task.sleep(for: .seconds(3))
             let hostGoesOn = hostBefore.map { kill(pid_t($0), 0) == 0 } == true && client.hostProcessID == hostBefore
             step("a tab closed with its sign-in window open takes the window, and the host goes on",
@@ -3500,13 +3088,11 @@ private final class BrowserHostQARunner {
         return .array(steps.map { .string($0) })
     }
 
-    /// Lines the DEBUG host wrote for its own windows (`host-windows/windows.jsonl`).
     private func hostWindowLines() -> [String] {
         let text = (try? String(contentsOf: output.appending(path: "host-windows/windows.jsonl"), encoding: .utf8)) ?? ""
         return text.split(separator: "\n").map(String.init)
     }
 
-    /// What the host's windows said, oldest first (`host-windows/window-text-N.txt`).
     private func hostWindowTexts() -> [String] {
         let folder = output.appending(path: "host-windows")
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
@@ -3515,8 +3101,6 @@ private final class BrowserHostQARunner {
         return names.compactMap { try? String(contentsOf: folder.appending(path: $0), encoding: .utf8) }
     }
 
-    /// On-screen windows front to back, as the window server orders them: this app's ("yardlet"), the
-    /// host's ("host") and how many others came between (metadata only; no screen recording needed).
     private static func windowOrder(hostPID: Int?) -> String {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return "unknown" }
@@ -3537,19 +3121,12 @@ private final class BrowserHostQARunner {
         return parts.joined(separator: " > ")
     }
 
-    /// The side panel's browser tab titles, in the panel's order.
     private func panelBrowserTitles(_ workspace: TaskWorkspaceState) -> [String] {
         TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels).map {
             TaskSidePanelTabs.browserTab($0, in: workspace.browserTabs).title
         }
     }
 
-    /// The task's browser tabs as side-panel tabs of their own (docs/BROWSER_HOST.md, section 3, "Tabs"): a new tab (⌘T) is a
-    /// panel tab that gets the pane's frames while the old one stops getting them; a tab the agent opens
-    /// behind joins the panel's tabs without taking the pane; a page's icon reaches its tab; showing the
-    /// first tab again shows its page; the agent fronting a tab shows it; the agent closing it moves
-    /// the panel to the tab the browser fronted; ⌘⇧T opens the closed tab again as a new panel tab; and
-    /// closing a tab moves the panel to the tab used before.
     private func exerciseTabs(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         guard let first = controller.tab, let router = MacBrowserHost.shared.process?.frameRouter else { return }
         let workspace = controller.workspace
@@ -3573,7 +3150,6 @@ private final class BrowserHostQARunner {
             && second.key == secondKey && client.tab(forSession: session) === second
         let icon = await waitUntil(.seconds(10)) { workspace.browserTabs.tab(secondKey)?.favicon != nil }
 
-        // The agent opens a tab behind the panel's.
         let agentTab = try client.newTab(forSession: session, url: base + "a11y", viewport: .offscreenDefault, select: false)
         let agentJoined = await waitUntil(.seconds(10)) {
             self.panelBrowserTitles(workspace) == ["Browser QA", "Second", "Accessibility QA"]
@@ -3588,11 +3164,8 @@ private final class BrowserHostQARunner {
         let framesBack = router.display(for: first.id) === view.frameDisplay && router.display(for: second.id) == nil
             && client.tab(forSession: session) === first
 
-        // The agent fronts its tab (browser_tab_select): the panel, showing a browser tab, shows it.
         agentTab.select()
         let followsAgent = await waitUntil(.seconds(5)) { controller.tab === agentTab && shows(agentTab.key) }
-        // The agent closes it (browser_tab_close): its panel tab goes, the panel shows the tab the
-        // browser fronted in its place.
         let agentKey = agentTab.key
         agentTab.close()
         let agentClosed = await waitUntil(.seconds(5)) {
@@ -3606,7 +3179,6 @@ private final class BrowserHostQARunner {
                 + "\(client.tab(forSession: session)?.id ?? -1) " + short(client.tab(forSession: session)?.key)
         }
         let afterAgentClose = state()
-        // ⌘⇧T opens it again as a new panel tab, shown.
         controller.reopenClosedTab()
         let reopened = await waitUntil(.seconds(10)) {
             self.panelBrowserTitles(workspace).last == "Accessibility QA" && controller.title == "Accessibility QA"
@@ -3614,7 +3186,6 @@ private final class BrowserHostQARunner {
         }
         let reopenedKey = controller.key
         capturePanel(view, named: "tabs-panel-reopened.png")
-        // What the engine and the panel held then, for reading a failure.
         func short(_ key: UUID) -> String { String(key.uuidString.prefix(4)) }
         let afterReopen = "engine " + client.tabs(forSession: session).map {
             "\($0.id):\(short($0.key)):\($0.title):\(URL(string: $0.currentURL ?? "")?.path() ?? "-")"
@@ -3622,7 +3193,6 @@ private final class BrowserHostQARunner {
             .joined(separator: " ") + "; shown " + short(controller.key) + " tab \(controller.tab?.id ?? -1)"
             + "; closed agent " + short(agentKey) + "; after the agent's close: " + afterAgentClose
 
-        // Closing tabs: the panel moves to the tab used before (the reopened tab was shown after Second).
         controller.onCloseTab?(reopenedKey)
         let toUsedBefore = await waitUntil(.seconds(5)) { controller.key != reopenedKey && controller.tab != nil }
         let usedBefore = controller.key
@@ -3642,13 +3212,9 @@ private final class BrowserHostQARunner {
                 + "titles \(panelBrowserTitles(workspace)); after ⌘⇧T: \(afterReopen)")
     }
 
-    /// Yardlet quitting with the task's tabs open, as `MacBrowserHost.terminateForApplicationShutdown`
-    /// ends the host: the host closes each tab on its way out, and the panel keeps them, each to open
-    /// again at its page at the next launch (2026-10-25, the panel lost them).
     private func exerciseQuitKeepsTabs(_ workspace: TaskWorkspaceState) async {
         let keys = TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels)
         let open = client.tabs(forSession: session).map(\.key)
-        // How many tabs the host reports closed on its way out, which the panel must not take for closes.
         var closes = 0
         if let process = MacBrowserHost.shared.process {
             let forward = process.eventHandler
@@ -3659,7 +3225,6 @@ private final class BrowserHostQARunner {
         }
         client.terminateHost()
         let ended = await waitUntil(.seconds(10)) { !self.client.isHostRunning }
-        // What the host reported on its way out reaches the main thread once termination stops blocking it.
         try? await Task.sleep(for: .milliseconds(500))
         let kept = TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels)
         let remembered = client.rememberedTabs(forSession: session)?.keys ?? []
@@ -3668,11 +3233,6 @@ private final class BrowserHostQARunner {
                 + "panel tabs \(keys.count) → \(kept.count), open \(open.count), remembered \(remembered.count)")
     }
 
-    // MARK: Accessibility
-
-    /// The page's accessibility as VoiceOver would read it, asked from the app itself (no
-    /// accessibility permission needed): lazy enabling, the elements of a real page, frames,
-    /// actions, a large page and turning off when unused.
     private func exerciseAccessibility(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         defer { controller.eventObserver = nil }
         do {
@@ -3680,7 +3240,6 @@ private final class BrowserHostQARunner {
         } catch {
             check("accessibility", false, error.localizedDescription)
         }
-        // Later steps (and the crash drill's reopen) expect the QA page.
         try await load(controller, base, title: "Browser QA")
     }
 
@@ -3688,7 +3247,6 @@ private final class BrowserHostQARunner {
         guard let bridge = controller.accessibility else { throw QAFailure("no accessibility bridge") }
         let voiceOver = NSWorkspace.shared.isVoiceOverEnabled
         record["voiceOverRunning"] = .bool(voiceOver)
-        // Another accessibility client on this Mac may ask first; the tree must then say who asked.
         let asked = ["voiceOver", "children", "hitTest", "focusedElement"]
         check("accessibility stays off until something asks",
               !bridge.isEnabled || asked.contains(bridge.enableReason ?? ""),
@@ -3702,8 +3260,6 @@ private final class BrowserHostQARunner {
         var largeNodesReceived = 0
         controller.eventObserver = { event in
             if case .accessibilityTree(_, let change) = event {
-                // Re-encoding a large page's change would itself stall the main thread; the host
-                // logs those sizes instead.
                 if measureSizes {
                     let size = (try? JSONEncoder().encode(change).count) ?? 0
                     sentBytes += size
@@ -3742,7 +3298,6 @@ private final class BrowserHostQARunner {
               "missing \(missing.map { "\($0.0) \($0.1)" }), fruit value \(fruit?.value ?? "none"), elements \(lines.count)")
         record["accessibilityElements"] = .integer(Int64(lines.count))
 
-        // Frames: the element's screen frame, back in view points, matches the page's own box.
         try await compareFrame(controller, view, bridge, label: "Positioned box", selector: "#box", check: "frame of a positioned element")
         _ = try? await evaluate(controller, "window.scrollTo(0, 200); 'ok'")
         let changes = bridge.statistics.treeChanges + bridge.statistics.locationChanges
@@ -3756,7 +3311,6 @@ private final class BrowserHostQARunner {
         _ = try? await evaluate(controller, "window.scrollTo(0, 0); 'ok'")
         try? await Task.sleep(for: .milliseconds(600))
 
-        // Hit test at the button's center.
         if let press = find(bridge, role: "button", label: "Press me") {
             let frame = bridge.element(for: press).accessibilityFrame()
             let hit = view.accessibilityHitTest(NSPoint(x: frame.midX, y: frame.midY)) as? BrowserAccessibilityElement
@@ -3764,14 +3318,12 @@ private final class BrowserHostQARunner {
                   "frame \(frame), hit \(hit.map { "\($0.accessibilityRole()?.rawValue ?? "") \($0.accessibilityLabel() ?? "")" } ?? "none")")
         }
 
-        // AXPress clicks the element's center.
         if let press = find(bridge, role: "button", label: "Press me") {
             _ = bridge.element(for: press).accessibilityPerformPress()
             let pressed = await waitUntilAsync(.seconds(3)) { (try? await self.evaluate(controller, "String(window.qa.presses)")) == "1" }
             check("AXPress clicks the element", pressed, "presses \((try? await evaluate(controller, "String(window.qa.presses)")) ?? "?")")
         }
 
-        // Setting a text field's value types it (input events run) and the tree follows.
         if let email = find(bridge, role: "textField", label: "Email") {
             let element = bridge.element(for: email)
             element.setAccessibilityValue("qa@example.com")
@@ -3784,7 +3336,6 @@ private final class BrowserHostQARunner {
                   "page value set \(typed), tree value \(element.accessibilityValue() ?? "nil"), input events \(inputs)")
         }
 
-        // AXPress inside the iframe clicks there too.
         if let inner = find(bridge, role: "button", label: "Inner button") {
             _ = try? await evaluate(controller, "document.querySelector('#frame').contentDocument.querySelector('#inner').onclick = () => { window.qa.inner = (window.qa.inner || 0) + 1 }; 'ok'")
             _ = bridge.element(for: inner).accessibilityPerformPress()
@@ -3792,7 +3343,6 @@ private final class BrowserHostQARunner {
             check("AXPress inside an iframe", pressed, "presses \((try? await evaluate(controller, "String(window.qa.inner || 0)")) ?? "?")")
         }
 
-        // Focus moves to a check box; the tree reports it focused.
         view.window?.makeFirstResponder(view)
         if let agree = find(bridge, role: "checkBox", label: "I agree") {
             let element = bridge.element(for: agree)
@@ -3804,7 +3354,6 @@ private final class BrowserHostQARunner {
                   "tree focus \(focused), page focus \(active), view reports \(viewFocus)")
         }
 
-        // A <select> chooses an option (the native menu is bypassed here).
         if let fruit = find(bridge, role: "comboBoxSelect", label: "Fruit") ?? find(bridge, role: "popUpButton", label: "Fruit") {
             bridge.optionsMenuOverride = { titles in titles.firstIndex(of: "Cherry") }
             let element = bridge.element(for: fruit)
@@ -3817,7 +3366,6 @@ private final class BrowserHostQARunner {
             bridge.optionsMenuOverride = nil
         }
 
-        // AXScrollToVisible brings an element far down the page into view.
         if let bottom = find(bridge, role: "button", label: "Bottom button") {
             let element = bridge.element(for: bottom)
             element.accessibilityPerformAction(BrowserAccessibilityElement.scrollToVisible)
@@ -3836,11 +3384,9 @@ private final class BrowserHostQARunner {
             "slowestApplyMs": .number(bridge.statistics.slowestApplyMilliseconds)
         ])
 
-        // A large page: tree size and the time until the whole tree is usable.
         measureSizes = false
         let applyBefore = bridge.statistics.applyMilliseconds
         let loadStarted = DispatchTime.now().uptimeNanoseconds
-        // The longest the main thread was busy while the large tree arrived (decode and apply).
         var longestStall = 0.0
         let stallProbe = Task { @MainActor in
             var last = DispatchTime.now().uptimeNanoseconds
@@ -3876,7 +3422,6 @@ private final class BrowserHostQARunner {
         check("large page tree", complete && exposed.count > 5000,
               "nodes \(bridge.tree.nodeCount), exposed \(exposed.count), load→tree \(Int(treeMs)) ms, main-thread stall \(Int(longestStall)) ms")
 
-        // Unused, the tree turns off; the next query turns it on with the whole tree again.
         if !voiceOver {
             let idle = BrowserHostPaneController.accessibilityIdleTimeout
             let off = await waitUntil(idle + .seconds(5)) { !bridge.isEnabled }
@@ -3888,10 +3433,6 @@ private final class BrowserHostQARunner {
         }
     }
 
-    // MARK: Panel-less tab (the agent's)
-
-    /// A tab no panel shows, used as the agent's tools use it: scroll with wheel input, then CDP
-    /// calls, with idle gaps. Records the page's visibility and each call's time.
     private func exercisePanelLessTab() async {
         let session = UUID()
         guard let tab = try? client.openTab(forSession: session, url: base + "a11y", viewport: .offscreenDefault) else {
@@ -3937,8 +3478,6 @@ private final class BrowserHostQARunner {
               "visibility \(visibleAtStart) → \(visibleAtEnd), slowest call \(Int(slowest)) ms, medians "
                 + samples.map { "\($0.key) \(Int($0.value.sorted()[$0.value.count / 2]))" }.sorted().joined(separator: ", "))
 
-        // Power: an animated page paints while the agent works, stops once the agent is idle for
-        // the visible window, and paints again at its next call.
         var frames = 0
         let counter = tab.addEventObserver { event in if case .frame = event { frames += 1 } }
         defer { tab.removeEventObserver(counter) }
@@ -3980,7 +3519,6 @@ private final class BrowserHostQARunner {
         }
     }
 
-    /// Looks up an exposed element; like any accessibility client's read, it keeps the tree on.
     private func find(_ bridge: BrowserAccessibilityBridge, role: String, label: String) -> BrowserAccessibilityKey? {
         bridge.noteAccessibilityQuery()
         return bridge.tree.exposedNodes().first { key in
@@ -3989,8 +3527,6 @@ private final class BrowserHostQARunner {
         }
     }
 
-    /// Compares an element's accessibility frame (converted back into view points) with the page's
-    /// own box for `selector` (plus `inner` inside an iframe).
     private func compareFrame(_ controller: BrowserHostPaneController, _ view: BrowserHostView, _ bridge: BrowserAccessibilityBridge,
                               label: String, selector: String, inner: String? = nil, check name: String) async throws {
         let roles = ["button"]
@@ -4014,7 +3550,6 @@ private final class BrowserHostQARunner {
         String(format: "[%.1f, %.1f, %.1f, %.1f]", rect.minX, rect.minY, rect.width, rect.height)
     }
 
-    /// The view's accessibility tree as an accessibility client reads it.
     private func dumpAccessibility(of view: BrowserHostView) -> JSONValue {
         func describe(_ object: Any, depth: Int) -> JSONValue {
             guard let element = object as? NSAccessibilityElement, depth < 64 else { return .null }
@@ -4057,7 +3592,6 @@ private final class BrowserHostQARunner {
         return true
     }
 
-    /// Sends a surface from Yardlet itself, which is not the launched host: it must be refused.
     private func exerciseSurfaceSecurity() {
         guard let process = MacBrowserHost.shared.process, let portName = process.portNameForQA,
               let surface = IOSurfaceCreate([kIOSurfaceWidth: 4, kIOSurfaceHeight: 4, kIOSurfaceBytesPerElement: 4,
@@ -4077,7 +3611,6 @@ private final class BrowserHostQARunner {
 
     private func crashDrill(_ controller: BrowserHostPaneController) async {
         MacBrowserHost.shared.process?.kill()
-        // A killed host leaves its code-sign clone behind; run-check.sh allows this many.
         record["intentionalHostKills"] = .integer(1)
         let shown = await waitUntil(.seconds(10)) { controller.errorMessage != nil && !controller.hasTab }
         check("host crash shows an error in the panel", shown, controller.errorMessage ?? "none")
@@ -4098,9 +3631,6 @@ private final class BrowserHostQARunner {
               "outside \(outside), profile cookies \(hasProfile)")
     }
 
-    // MARK: Native sheets
-
-    /// Answers the page's dialog over the panel as its button would (OK, Leave and Reload accept).
     private func answerDialog(_ controller: BrowserHostPaneController, button title: String, text: String? = nil) async -> Bool {
         guard await waitUntil(.seconds(5), { controller.javaScriptDialog != nil }),
               let dialog = controller.javaScriptDialog else { return false }
@@ -4112,8 +3642,6 @@ private final class BrowserHostQARunner {
     private static func subviews(of view: NSView) -> [NSView] {
         view.subviews + view.subviews.flatMap(subviews(of:))
     }
-
-    // MARK: Synthetic input
 
     private func click(_ view: BrowserHostView, at point: NSPoint) {
         guard let down = mouse(.leftMouseDown, view, point), let up = mouse(.leftMouseUp, view, point) else { return }
@@ -4160,8 +3688,6 @@ private final class BrowserHostQARunner {
                          keyCode: keyCode)!
     }
 
-    // MARK: CDP
-
     private func evaluate(_ controller: BrowserHostPaneController, _ expression: String,
                           userGesture: Bool = false) async throws -> String {
         guard let tab = controller.tab else { throw QAFailure("no tab") }
@@ -4171,9 +3697,6 @@ private final class BrowserHostQARunner {
         return result["result"]?["value"]?.stringValue ?? result["result"]?["value"]?.readableText ?? ""
     }
 
-    /// The middle of an element's first box: an inline element that wraps onto a second line has a bounding box
-    /// around both lines, whose middle can be the paragraph's other words (the tooltip check's `#tip` at the panel's
-    /// width since 2026-10-26).
     private func center(_ controller: BrowserHostPaneController, _ selector: String) async throws -> NSPoint {
         let value = try await evaluate(controller, """
             (() => { const r = document.querySelector('\(selector)').getClientRects()[0]; return (r.x + r.width / 2) + ',' + (r.y + r.height / 2) })()
@@ -4182,8 +3705,6 @@ private final class BrowserHostQARunner {
         guard parts.count == 2 else { throw QAFailure("no element \(selector)") }
         return NSPoint(x: parts[0], y: parts[1])
     }
-
-    // MARK: Record
 
     private func phase(_ name: String) async {
         let entry: [String: JSONValue] = [
@@ -4215,7 +3736,6 @@ private final class BrowserHostQARunner {
         try? "done".write(to: output.appending(path: "markers/finished"), atomically: true, encoding: .utf8)
         client.terminateHost()
         try? await Task.sleep(for: .seconds(1))
-        // The fixture's tasks look active, so NSApp.terminate would stop at the quit warning.
         endBrowserQA(checks: checks)
     }
 
@@ -4234,7 +3754,6 @@ private final class BrowserHostQARunner {
     }
 }
 
-/// Other apps' addresses in a QA run: named as the Mac names their apps, recorded instead of opened.
 @MainActor
 private final class RecordingExternalApps: BrowserExternalApps {
     private let names: any BrowserExternalApps
@@ -4249,17 +3768,7 @@ private struct QAFailure: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-// MARK: - Picking an element and marking up its capture
-
 extension BrowserHostQARunner {
-    /// The browser panel's element picking for the composer and the markup of its capture, on
-    /// `/pick`: picking outlines the element under the pointer (the panel's frames, before
-    /// and while), a click attaches the element to the task's composer with a selector that finds it
-    /// alone, its HTML, styles and capture, and ends picking; while picking the page does not get the
-    /// click, after it the page does; Escape and the button end picking with nothing attached; no typed,
-    /// hidden, password or vault-filled value leaves in the context, and typed values do not show in the
-    /// capture though the page shows them; the capture's markup (the presenter replaced, so nothing opens
-    /// on the screen) takes the capture's place in the draft, and the next message names each capture.
     fileprivate func exerciseVisualContext(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {
         guard let draft = BrowserHostQAFixture.composerDraft else { throw QAFailure("no composer draft") }
         draft.browserComments = []
@@ -4281,7 +3790,6 @@ extension BrowserHostQARunner {
         func startPicking() async -> Bool {
             controller.togglePickingElement()
             let on = await waitUntil(.seconds(3)) { controller.isPickingElement }
-            // The page's inspect mode is on once Chromium answers.
             try? await Task.sleep(for: .milliseconds(500))
             return on
         }
@@ -4297,7 +3805,6 @@ extension BrowserHostQARunner {
         let scale = view.window?.backingScaleFactor ?? 2
         let ratio = Double((try? await evaluate(controller, "String(devicePixelRatio)")) ?? "") ?? scale
 
-        // The outline under the pointer: the button's padding, in the panel's frames.
         let target = await rect("[data-qa=target]")
         guard target.count == 4 else { throw QAFailure("no target button") }
         let probe = NSPoint(x: target[0] + 6, y: target[1] + target[3] / 2)
@@ -4333,7 +3840,6 @@ extension BrowserHostQARunner {
             try? png.write(to: output.appending(path: "visual-context-capture.png"))
         }
 
-        // The page does not get a click made to pick, and does once picking ended.
         let count = await pick("#count")
         let duringPick = await clicks()
         if let point = try? await center(controller, "#count") { click(view, at: point) }
@@ -4343,7 +3849,6 @@ extension BrowserHostQARunner {
               count?.target == "button \"Count\"" && duringPick == "0" && afterPick == "1",
               "picked \(count?.target ?? "nothing"); page clicks \(duringPick) while picking, \(afterPick) after")
 
-        // Escape and the button end picking with nothing attached.
         let attached = picked.count
         _ = await startPicking()
         key(view, "\u{1b}", keyCode: 53)
@@ -4359,7 +3864,6 @@ extension BrowserHostQARunner {
               escaped && toggled && picked.count == attached && afterStop == "2",
               "Escape ended it \(escaped); the button ended it \(toggled); attached \(picked.count - attached); page clicks \(afterStop)")
 
-        // Typed, hidden, password and vault-filled values stay on the page.
         _ = try? await evaluate(controller, """
             (() => { const n = document.querySelector('#name'); n.value = 'typed-name-1'; n.setAttribute('value', 'typed-attr-1');
               document.querySelector('#pw').value = 'typed-pass-2'; document.querySelector('#notes').value = 'typed-note-4';
@@ -4390,7 +3894,6 @@ extension BrowserHostQARunner {
                 + "typed name's dark pixels on the page \(shownOnPage), in the capture \(inCapture); page restored \(restored)")
         try? text.write(to: output.appending(path: "visual-context-message.txt"), atomically: true, encoding: .utf8)
 
-        // Marking up the capture: the presenter is replaced, so the editor draws offscreen and opens nothing.
         let present = ImageMarkupPresenter.open
         defer { ImageMarkupPresenter.open = present }
         var opened: [URL] = []
@@ -4427,7 +3930,6 @@ extension BrowserHostQARunner {
             if let copy = ImageMarkupRenderer.saveCopy(image, marks: model.marks) { saved(copy) }
         }
         let first = draft.browserComments.first
-        // What the comment chip's click does (`BrowserCommentChip`).
         if let first, let image = first.image {
             ImageMarkupPresenter.open(image, view.window) { draft.replaceCapture(of: first.id, with: $0) }
         }
@@ -4443,7 +3945,6 @@ extension BrowserHostQARunner {
               "editor opened for \(opened.map(\.lastPathComponent)); capture replaced \(marked != first?.image); original kept \(original); "
                 + "\(message.imageURLs.count) images for \(draft.browserComments.count) comments; numbered \(numbered)")
         try? message.text.write(to: output.appending(path: "visual-context-draft-message.txt"), atomically: true, encoding: .utf8)
-        // The composer with its chips: in the narrow QA window the panel covers the conversation, so it closes first.
         let window = view.window
         await closePanel()
         try? await Task.sleep(for: .seconds(1))
@@ -4451,14 +3952,12 @@ extension BrowserHostQARunner {
             content.cacheDisplay(in: content.bounds, to: bitmap)
             try? bitmap.representation(using: .png, properties: [:])?.write(to: output.appending(path: "visual-context-composer.png"))
         }
-        // The captures and the marked copy are this run's own files in the composer's private folder.
         let made = Set((picked.compactMap(\.image) + [marked].compactMap { $0 }).map { $0.deletingLastPathComponent() })
         made.filter { ComposerAttachmentIntake.isPastedImage($0.appending(path: "image.png")) }
             .forEach { try? FileManager.default.removeItem(at: $0) }
         draft.browserComments = []
     }
 
-    /// The red of the frame's pixel at a point of the page (BGRA), or nil without a frame.
     nonisolated fileprivate static func red(in surface: IOSurfaceRef?, at point: NSPoint, scale: Double) -> Int? {
         guard let surface else { return nil }
         IOSurfaceLock(surface, .readOnly, nil)
@@ -4469,7 +3968,6 @@ extension BrowserHostQARunner {
         return Int(pixel[2])
     }
 
-    /// Dark pixels (text) inside a field's rectangle of page points, its border left out, in the panel's frame.
     nonisolated fileprivate static func darkPixels(in surface: IOSurfaceRef?, rect: [Double], inset: Double, scale: Double) -> Int {
         guard let surface, rect.count == 4 else { return -1 }
         IOSurfaceLock(surface, .readOnly, nil)
@@ -4489,7 +3987,6 @@ extension BrowserHostQARunner {
         return dark
     }
 
-    /// Dark pixels inside a rectangle of an image's pixels, `inset` pixels in from its edges.
     fileprivate static func darkPixels(in image: NSBitmapImageRep, rect: [Double], inset: Double) -> Int {
         let left = max(0, Int(rect[0] + inset)), right = min(image.pixelsWide, Int(rect[0] + rect[2] - inset))
         let top = max(0, Int(rect[1] + inset)), bottom = min(image.pixelsHigh, Int(rect[1] + rect[3] - inset))
@@ -4504,7 +4001,6 @@ extension BrowserHostQARunner {
         return dark
     }
 
-    /// The frame as the panel shows it, for the review images.
     nonisolated fileprivate static func writePNG(_ surface: IOSurfaceRef, to url: URL) {
         let image = CIImage(ioSurface: surface)
         guard let cgImage = CIContext().createCGImage(image, from: image.extent),
@@ -4513,7 +4009,6 @@ extension BrowserHostQARunner {
     }
 }
 
-/// The widths of the page frames a panel placed while its divider moved, for the resize check.
 private final class ResizeFrameLog: @unchecked Sendable {
     private let lock = NSLock()
     private var widths: [Int] = []
@@ -4523,7 +4018,6 @@ private final class ResizeFrameLog: @unchecked Sendable {
     var snapshot: [Int] { lock.withLock { widths } }
 }
 
-/// Counts the frames a display placed, and on which thread, for the rail preview check.
 private final class PreviewFrameCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var latencies: [Double] = []
@@ -4551,9 +4045,6 @@ private final class PreviewFrameCounter: @unchecked Sendable {
     }
 }
 
-/// Ends a browser QA fixture's app once its checks are written: with status 1 when any of them failed, so the app's
-/// own status says what `result.json` does. `run-check.sh` judges a run by that file (`verdict.sh`), since `open`
-/// does not pass the app's status on.
 func endBrowserQA(checks: [JSONValue]) -> Never {
     _exit(checks.allSatisfy { $0["ok"]?.boolValue == true } ? 0 : 1)
 }

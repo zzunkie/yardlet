@@ -1,9 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// "Outputs" (docs/REMOTE_PROTOCOL.md §15.22): the files the Mac's Outputs card lists for the task, in its order (newest
-/// first), each with its size and when it was written. The list is read again when the sheet opens. A file that is gone
-/// from the Mac is listed, dimmed, and does not open.
 struct OutputsSheet: View {
     let session: HostSession
     let taskID: String
@@ -74,7 +71,6 @@ struct OutputsSheet: View {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// As the Mac's Outputs card marks a file by its kind.
     static func symbol(_ name: String) -> String {
         switch URL(filePath: name).pathExtension.lowercased() {
         case "png", "jpg", "jpeg", "gif", "webp", "svg", "heic": "photo"
@@ -89,7 +85,6 @@ struct OutputsSheet: View {
     }
 }
 
-/// A file on its way from the Mac: its name, how far it came, and a way to stop.
 struct FileProgressBar: View {
     let reading: MacFileReading
     let cancel: () -> Void
@@ -127,7 +122,6 @@ struct FileProgressBar: View {
     }
 }
 
-/// Opens a task the way the task list does, onto the Mac's navigation stack.
 struct OpenTaskAction {
     let open: (String) -> Void
 

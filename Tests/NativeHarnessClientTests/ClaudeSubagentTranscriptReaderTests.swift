@@ -38,7 +38,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         let selected = ClaudeSubagentTranscriptReader.configDirectory(connection: binding,
             environment: ["CLAUDE_CONFIG_DIR": b.path, "HOME": b.path])
         XCTAssertEqual(selected.path, a.path)
-        // Without an account, Claude Code's own home: `HOME` on a Mac, the profile folder on Windows whatever `HOME` says.
         XCTAssertEqual(ClaudeSubagentTranscriptReader.configDirectory(connection: nil, environment: ["HOME": b.path]).path,
                        b.appending(path: ".claude").path)
         let windows = ClaudeSubagentTranscriptReader.configDirectory(connection: nil,
@@ -86,9 +85,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertNil(ClaudeSubagentTranscriptReader.timestamp("not a date"))
     }
 
-    /// A saved line's text is read into Swift's own strings: left as Foundation's, each reading of a long
-    /// output or answer as Swift text (the rail measuring a call's result, the answer's markdown) converted
-    /// all of it again, on the main thread.
     func testASavedLinesTextIsReadIntoSwiftStrings() throws {
         let output = String(repeating: "빌드 결과 ─ line\u{0}😀\n", count: 40)
         let line = try JSONSerialization.data(withJSONObject: ["type": "user", "output": output])
@@ -134,8 +130,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
     }
 
     func testParallelToolResultsOffTheAncestryWalkStillCompleteTheirCalls() throws {
-        // Modelled on a saved Claude turn: two parallel Edit calls, each result parented on its
-        // own call, and the conversation continuing from the second result only.
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
         try mainLog(root, [
@@ -161,9 +155,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertFalse(snapshot.entries.contains { $0.content == .user(text: "Abandoned request") })
     }
 
-    /// A Code Mode turn as CLI 2.1.327 saves it: the script (`REPL`) and its output, then each call the
-    /// script made as a record of its own (`isVirtual`) whose result is empty and whose typed result
-    /// holds what the call returned. The script reads as its code, and each call with what it returned.
     func testACodeModeScriptAndTheCallsItMadeReadWithWhatEachReturned() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -241,17 +232,10 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
             .user(text: "What is wrong here?", images: [
                 TranscriptImageAttachment(url: InlineImageInput.url(mimeType: "image/png", base64: png), name: nil)
             ]),
-            // An image Claude did not save inline is still shown as sent, without being fetched.
             .user(text: "", images: [TranscriptImageAttachment(url: nil, name: nil)])
         ])
     }
 
-    /// Claude saves a message sent while a turn ran as the `queued_command` it read into the turn,
-    /// on the conversation's chain. Rereading the saved conversation keeps it in that turn (D13),
-    /// with the same identity each time; commands Claude queued itself are not messages. Another
-    /// task's message, sent `isSynthetic`, is saved with origin `unclassified` and `isMeta`: it reads
-    /// back as that task's message, never as the person's, whether the running turn read it or it
-    /// started the next turn under the CLI's framing; an earlier request the CLI forwards is not shown again.
     @MainActor
     func testAMessageReadIntoARunningTurnStaysInThatTurnWhenReread() throws {
         let root = try directory()
@@ -302,10 +286,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         }
     }
 
-    /// When a background command or agent finishes after a turn ended, Claude Code starts the next
-    /// turn with a `user` record of its own (`origin.kind` "task-notification"). Read again, that
-    /// notice is not one of the person's messages, nor a point to edit from; what Claude answered
-    /// reads on in the turn before. A message from another session (`peer`) still reads as one.
     func testClaudesOwnNoticeOfAFinishedTaskIsNotReadAsThePersonsMessage() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -330,8 +310,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
             default: nil
             }
         }
-        // The notice opens the turn Claude answered it in, apart from the turn before, whose answer
-        // stays its answer; it is no point to rewind or edit to.
         XCTAssertEqual(shown, ["user: Start the review agent.", "assistant: Started it.",
                                "notice: Agent \"Review\" finished", "assistant: The review found nothing.",
                                "user: From the other session: rebase first.", "assistant: Rebased.",
@@ -349,12 +327,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertNil(turns[1].actions.editLatest, "no edit of Claude's own notice")
     }
 
-    /// A prompt Claude Code's own schedule sent opens the turn Claude answered it in (2026-10-22: a user
-    /// reported that a task woken by a schedule had its work hidden as progress commentary). The records
-    /// follow the CLI's saved shape (2.1.299): a `CronCreate` job's or `/loop` wakeup's prompt is a meta
-    /// `user` record with `turnOrigin` "scheduled" and a prompt ID of its own; the CLI's note that an
-    /// answer was cut off is a meta companion with that same prompt ID; a Claude app scheduled task is
-    /// a `task-notification` of subkind `scheduled-trigger` around a `<scheduled-task>` block.
     func testAScheduledPromptOpensATurnOfItsOwnAndTheAnswerBeforeItStays() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -396,7 +368,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
             "assistant: Brief sent.",
             "user: Thanks, that is all.", "assistant: You're welcome."
         ], "the cut-off note stays out, in the turn it continues")
-        // Neither a schedule's prompt nor the cut-off note is a point to edit or rewind to.
         XCTAssertEqual(try reader.conversationPoints(sessionID: parent).map(\.text),
                        ["Some files came in by message.", "Thanks, that is all."])
 
@@ -419,14 +390,12 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertEqual(scheduled(turns[3])?.claudeSchedule, .task(name: "morning-brief"))
         XCTAssertNil(scheduled(turns[0]))
         XCTAssertNil(scheduled(turns[4]))
-        // Files restore to the person's latest message, never to a schedule's.
         XCTAssertEqual(turns[4].actions.restoreFiles?.text, "Thanks, that is all.")
         for turn in turns[1...3] {
             XCTAssertNil(turn.actions.restoreFiles)
             XCTAssertNil(turn.actions.editLatest)
         }
 
-        // `read_task` names who sent each request.
         let text = try XCTUnwrap(SessionToolText.conversation(presentation, workspaceURL: nil, turns: 10, cursor: nil)).text
         XCTAssertTrue(text.contains("Person: Some files came in by message."), text)
         XCTAssertTrue(text.contains("Scheduled task: [Inbox check] Look for new messages and handle them."), text)
@@ -436,8 +405,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertTrue(text.contains("Answer: Handled both files and filed them."), text)
     }
 
-    /// A Claude app scheduled task's block reads as the app reads it (`yc`); anything else is a
-    /// check-in's own prompt, word for word.
     func testAScheduledTaskBlockIsReadAsTheClaudeAppReadsIt() {
         let file = "/Users/qa/.claude/scheduled-tasks/daily-digest/SKILL.md"
         XCTAssertEqual(ClaudeScheduledPrompt.reading("<scheduled-task name=\"daily-digest\" file=\"\(file)\">\nWrite the digest.\nKeep it short.\n</scheduled-task>"),
@@ -450,14 +417,12 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         ] {
             XCTAssertEqual(ClaudeScheduledPrompt.reading(text), ClaudeScheduledPrompt(kind: .checkIn, instructions: text), text)
         }
-        // A record carrying the turn's origin on is no prompt of its own.
         let summary: JSONValue = .object(["type": .string("user"), "turnOrigin": .string("scheduled"),
             "isCompactSummary": .bool(true), "isVisibleInTranscriptOnly": .bool(true),
             "message": .object(["role": .string("user"), "content": .string("Summary of the conversation so far.")])])
         XCTAssertNil(ClaudeScheduledPrompt.text(of: summary))
     }
 
-    /// A last scheduled turn offers no edit: its prompt is the schedule's, not the person's.
     func testALastScheduledTurnOffersNoEdit() {
         let entries = [
             TranscriptEntry(content: .user(text: "Watch the inbox.")),
@@ -474,11 +439,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertTrue(turns[1].actions.canFork, "the latest turn still forks the whole conversation")
     }
 
-    /// A turn the person stopped reads back as the live stream ended it. Claude Code saves no record of
-    /// the Stop itself, only its note "[Request interrupted by user for tool use]" after the results it
-    /// wrote for the calls the stop cut: those read as stopped, without the text addressed to the model,
-    /// and the turn as stopped after the time it ran. A call that failed on its own still reads as
-    /// failed, and a note a quit wrote (`interruptedByShutdown`) is no stop of the person's.
     func testATurnThePersonStoppedReadsBackAsStopped() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -522,10 +482,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertEqual(read.turns.map(\.status), [.completed, .completed])
     }
 
-    /// The Claude app's notices of a session it started: put before the person's text in a second
-    /// block, and sent alone to wake the parent. Its own screen shows neither, and neither does Yardlet.
-    /// The Claude app's notices, and the CLI's note that a turn stopped (here a quit ended it while a
-    /// question waited: `interruptedByShutdown`), are not the person's text, as the Claude app reads them.
     func testTheClaudeAppsSessionNoticesAndTheCLIsInterruptionNoteAreNotShownAsThePersonsText() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -556,9 +512,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertEqual(ClaudeHostNotice.stripped("Plain <b>text</b>"), "Plain <b>text</b>")
         XCTAssertFalse(ClaudeHostNotice.isOnlyNotice("Anything else?"))
 
-        // A slash command, as 2.1.322 saves the `/compact` Yardlet sends: the compaction first, then the
-        // command and what it printed as records of their own. They read as the live stream showed them:
-        // the request, its compaction's marker, the output's card; and none is a request to edit.
         let caveat = "<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>"
         let command = #"<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"#
         try mainLog(root, [
@@ -587,8 +540,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
         XCTAssertEqual(try reader.conversationPoints(sessionID: parent).map(\.text), ["Now the docs."],
                        "Neither the compaction's summary nor the command or its output is a request to edit")
 
-        // One Yardlet made while the task was idle, which the saved records cannot tell, reads as it showed
-        // live: a turn without a request, the marker with its note; neither the command nor its output.
         var idleReader = reader
         idleReader.idleCompactions = ["00000000-0000-4000-8000-000000000013"]
         let idle = try XCTUnwrap(idleReader.readConversation(sessionID: parent)).entries.compactMap { entry -> String? in
@@ -645,15 +596,11 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
             XCTAssertTrue(drawing.elements.contains { $0.role == "AXButton" && $0.value == L10n.string("Failed") }, words)
             XCTAssertFalse(words.contains("/compact"), words)
         }
-        // A later message continues from the failure. It retains that turn and its reading position.
         try mainLog(root, rows + [#"{"type":"user","uuid":"next","parentUuid":"failure","message":{"content":"Continue."}}"#])
         let continued = try XCTUnwrap(reader.readNewest(sessionID: parent, bytes: ClaudeTranscriptTail.initialBytes)).entries
         XCTAssertEqual(Array(continued.dropLast()), known)
     }
 
-    /// A child conversation as the reader reads it draws in the subtask panel (plan M8): its request,
-    /// thinking, tools with their output and diff, and its answer, read only. Written to
-    /// `.build/subtask-panel-qa/subtask-panel-*`.
     @MainActor
     func testTheChildConversationDrawsInTheSubtaskPanel() throws {
         let root = try directory()
@@ -693,7 +640,6 @@ final class ClaudeSubagentTranscriptReaderTests: XCTestCase {
             XCTAssertTrue(labels.contains("Read README.md and fix the title"), "the child's request is drawn")
             XCTAssertTrue(labels.contains(L10n.string("Work details")), "the finished turn folds its work")
             XCTAssertTrue(labels.contains("Also check the license line"), "the running turn is drawn")
-            // Read only: no message menu, no subtask controls.
             XCTAssertFalse(drawing.elements.contains { $0.role == "AXMenuButton" })
             XCTAssertFalse(labels.contains(L10n.string("Open child task")))
         }

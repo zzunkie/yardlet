@@ -1,20 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The sheet of "Import from Another Browser…" (docs/BROWSER_SESSION_ISOLATION.md 10): a browser's profile with the
-/// browser app's icon, the Mac's default browser first, the sites it has cookies for to choose from (the page's own
-/// chosen first) with a search, the profile's visit history, and Import. Only the sites the person ticks bring their
-/// sign-ins; for a Chromium browser Import then reads its keychain item, which macOS asks about. The history is the whole
-/// profile's, checked at first as in Chrome's import dialog. A browser whose folder macOS keeps from Yardlet is listed
-/// too, and choosing it shows where to allow Yardlet; the sheet looks again whenever Yardlet becomes active.
 struct BrowserLoginImportSheet: View {
     let request: BrowserLoginImportRequest
-    /// Where the browsers' folders are; a made-up one in tests.
     var applicationSupport = BrowserLoginImport.applicationSupport
-    /// Imports the chosen sites from a profile, and its visit history when asked; the sheet shows what it throws.
     let onImport: (BrowserLoginImport.Profile, [String], Bool) async throws -> Void
     let onDone: () -> Void
-    /// The default browser's bundle identifier, asked each time the sheet looks; a fixed one in tests.
     var defaultBrowser: () -> String? = BrowserLoginImport.defaultBrowserID
     @State private var choices: [BrowserLoginImport.Choice]?
     @State private var icons: [String: NSImage] = [:]
@@ -80,14 +71,12 @@ struct BrowserLoginImportSheet: View {
         }, dismiss: onDone)
         .task { await look() }
         .task(id: choiceID) { await loadSites() }
-        // Back from System Settings, a browser the person allowed lists its profiles.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             guard choices?.contains(where: { if case .unreadable = $0 { true } else { false } }) == true else { return }
             Task { await look() }
         }
     }
 
-    /// A profile's sites to choose from, the keychain line and the visit history.
     @ViewBuilder
     private var profileContent: some View {
         Text(request.forTask
@@ -110,8 +99,6 @@ struct BrowserLoginImportSheet: View {
         if profile?.history != nil { historyChoice }
     }
 
-    /// Where to allow Yardlet to read a browser macOS keeps to itself: the browser under Yardlet in Files & Folders,
-    /// where macOS lists it once it has refused Yardlet, or Full Disk Access.
     private func permission(for browser: BrowserLoginImport.Browser) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.format("macOS doesn't let Yardlet read %@'s data until you allow it.", browser.name))
@@ -130,8 +117,6 @@ struct BrowserLoginImportSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Finds the browsers, the default one first, keeping what is chosen when it is still there; a browser just
-    /// allowed gives way to its first profile.
     private func look() async {
         let support = applicationSupport
         let preferred = defaultBrowser()
@@ -151,7 +136,6 @@ struct BrowserLoginImportSheet: View {
         }
     }
 
-    /// The whole profile's visit history, apart from the sites chosen above.
     private var historyChoice: some View {
         VStack(alignment: .leading, spacing: 3) {
             Toggle(L10n.string("Import visit history"), isOn: $importsHistory)
@@ -166,7 +150,6 @@ struct BrowserLoginImportSheet: View {
         .padding(.top, 4)
     }
 
-    /// The browser app's icon, or a globe when its app is not on this Mac.
     private func icon(for browser: BrowserLoginImport.Browser) -> Image {
         icons[browser.name].map { Image(nsImage: $0) } ?? Image(systemName: "globe")
     }
@@ -219,7 +202,6 @@ struct BrowserLoginImportSheet: View {
         .padding(.vertical, 14)
     }
 
-    /// The profile's sites, the page's own first and chosen.
     private func loadSites() async {
         sites = nil
         chosen = []

@@ -4,7 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 import YardletAgentTools
 
-/// A Google form as seen through Code Mode, notifications, the phone and the task's card.
 @MainActor
 final class GoogleWorkspaceMCPApprovalRenderingTests: XCTestCase {
     func testReadingTheGoogleFormDoesNotSpendTheScriptsTime() async {
@@ -13,7 +12,6 @@ final class GoogleWorkspaceMCPApprovalRenderingTests: XCTestCase {
             do {
                 let reply = try await FormServer.client.callTool(name: tool, arguments: arguments,
                                                          accountAddress: FormServer.address, token: UUID().uuidString, responder: { _ in
-                    // The script must not expire while the person reads the form beyond its one-second budget.
                     try await Task.sleep(for: .milliseconds(1_600))
                     return "ALLOW_ONCE"
                 })

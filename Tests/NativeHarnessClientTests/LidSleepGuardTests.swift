@@ -1,8 +1,6 @@
 import XCTest
 import YardletLidSleep
 
-/// The lid helper's rules with the system setting and its record in memory: the helper never touches
-/// the Mac's power settings in a test (docs/SLEEP_PREVENTION.md).
 final class LidSleepGuardTests: XCTestCase {
     private final class Setting: SleepDisabledSetting {
         var isOn = false
@@ -27,16 +25,12 @@ final class LidSleepGuardTests: XCTestCase {
         func remove() { exists = false }
     }
 
-    /// Start, work starting and ending on two connections, a connection ending, the battery, the
-    /// heat, a refusal, and stopping: the setting is on only while a client wants it and the battery
-    /// and the heat allow, and goes back whichever way the work ends.
     func testTheSettingIsOnOnlyWhileAClientWantsItAndGoesBackHoweverItEnds() {
         let setting = Setting()
         let record = Record()
         var power = PowerConditions(onBattery: true, batteryPercent: 80)
         let lid = LidSleepGuard(setting: setting, record: record, conditions: { power })
 
-        // An earlier run was killed while holding: its record is there, and starting turns the setting off.
         setting.isOn = true
         record.exists = true
         lid.start()
@@ -88,8 +82,6 @@ final class LidSleepGuardTests: XCTestCase {
         XCTAssertFalse(setting.isOn)
     }
 
-    /// A client's "working" lapses when it is not said again within the lease, as from a Yardlet
-    /// whose connection stays open but that stopped running.
     func testAWorkingThatIsNotSaidAgainLapses() {
         let setting = Setting()
         let record = Record()
@@ -111,7 +103,6 @@ final class LidSleepGuardTests: XCTestCase {
         XCTAssertTrue(lid.set(1, keepsAwake: true), "Said again later: held again")
     }
 
-    /// A setting someone else turned on (`pmset`, Amphetamine) is used while tasks work and left on.
     func testASettingSomeoneElseTurnedOnIsLeftAsItWas() {
         let setting = Setting()
         let record = Record()

@@ -1,27 +1,19 @@
 import Foundation
 
-/// A requested change in the lines the file change card draws for an applied one. The tool sends
-/// the text it replaces rather than where that text sits in the file, so the lines carry no
-/// numbers, and unchanged lines away from a change fold into a rule as between hunks.
 enum PermissionRequestPreviewProjection {
     typealias Line = CodexFileChangeCardProjection.Preview.Line
 
-    /// Unchanged lines kept on each side of a change.
     static let contextRadius = 3
-    /// Lines one preview draws; the rest are counted.
     static let lineLimit = 400
 
     struct Diff: Equatable {
         let lines: [Line]
         let additions: Int
         let deletions: Int
-        /// Lines not drawn: past `lineLimit`, or past the bound the request was built with.
         let hiddenLineCount: Int
         let omittedEditCount: Int
     }
 
-    /// Each edit's removed and added lines with nearby unchanged ones. When the request holds
-    /// several edits, or replaces every occurrence, a caption row says so above the edit.
     static func diff(edits: [PermissionEditPreview], omittedEditCount: Int = 0) -> Diff {
         var rows: [(kind: Line.Kind, text: String)] = []
         var omitted = 0
@@ -37,7 +29,6 @@ enum PermissionRequestPreviewProjection {
         return diff(rows, omitted: omitted, omittedEditCount: omittedEditCount)
     }
 
-    /// A file's new contents, every line added.
     static func content(_ text: PermissionPreviewText) -> Diff {
         diff(lines(text.text).map { (.addition, $0) }, omitted: text.omittedLineCount, omittedEditCount: 0)
     }
@@ -62,11 +53,8 @@ enum PermissionRequestPreviewProjection {
         )
     }
 
-    /// Upper bound on differing middle lines passed to `Array.difference(from:)` so a massive
-    /// un-hunked rewrite cannot stall the main thread with O((N+M)*D) Myers work.
     static let maxDiffLines = 4_000
 
-    /// Old lines a change removes come before the new lines it adds, as in a unified diff.
     static func changedLines(from old: [String], to new: [String]) -> [(kind: Line.Kind, text: String)] {
         let minCount = min(old.count, new.count)
         var prefix = 0
@@ -150,8 +138,6 @@ enum PermissionRequestPreviewProjection {
         return trimmed
     }
 
-    /// Splits text on LF, CRLF, or CR using UTF-8 bytes to avoid per-character grapheme validation
-    /// on large file contents (`Swift._StringGuts.validateScalarIndex`).
     static func lines(_ text: String) -> [String] {
         guard !text.isEmpty else { return [] }
         var result: [String] = []
@@ -204,7 +190,6 @@ enum PermissionRequestPreviewProjection {
         return result
     }
 
-    /// Counts logical lines in `text` without allocating per-line Strings.
     static func lineCount(_ text: String) -> Int {
         guard !text.isEmpty else { return 0 }
         if let counted = text.utf8.withContiguousStorageIfAvailable({ buf -> Int in

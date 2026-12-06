@@ -2,8 +2,6 @@
 import Foundation
 import SwiftUI
 
-/// The smallest valid PNG, standing in for a plugin screenshot so the fixture never carries a
-/// captured screen.
 private let onePixelPNGBase64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
@@ -35,27 +33,14 @@ struct VisualFixtureScenario: Sendable {
     let codexCapabilities: [UUID: CodexCapabilityState]
     let providerCapabilities: [UUID: ProviderCapabilityState]
     let providerUsage: [UUID: HarnessProtocolUsage]
-    /// DEBUG-only launch selection used to measure native task surfaces without an interactive
-    /// click or provider wake. Production launches leave this nil.
     let initialTaskSurface: String?
-    /// DEBUG-only capability-sheet fixture selector. Production launches leave this nil.
     let initialCodexCapabilitySection: String?
-    /// DEBUG-only: open the import sheet's Codex list searching for this. Production launches
-    /// leave it nil.
     let initialCodexHistoryQuery: String?
-    /// DEBUG-only Settings fixture selector. Production launches leave this nil.
     let initialSettingsSection: String?
-    /// DEBUG-only notification authorization projection. Production launches leave this nil;
-    /// Settings fixtures can inject a deterministic status without touching macOS permission UI.
     let initialNotificationAuthorization: SystemNotificationAuthorization?
-    /// The Codex history the import sheet lists for the fixture, without a provider.
     var codexHistory: [CodexThreadSummary] = []
-    /// Projects already there at launch, so tasks in a worktree sit under the project of the
-    /// repository they came from rather than getting one of their own.
     var projects: ProjectSnapshot? = nil
-    /// Codex cards Yardlet saved for its tasks, there before the provider streams anything.
     var codexTimelineItems: [UUID: [CodexPersistedTimelineItem]] = [:]
-    /// Tasks already archived, in the index beside `sessions`.
     var archivedSessions: [SessionRecord] = []
 
     static func requested(arguments: [String] = CommandLine.arguments) -> VisualFixtureScenario? {
@@ -137,8 +122,6 @@ struct VisualFixtureScenario: Sendable {
         if arguments.contains("--ui-fixture=task-search") {
             return makeTaskSearch(workspaceURL: workspaceURL ?? defaultFixtureWorkspace)
         }
-        // Extra project folders for the populated task, so the Review repository menu can be seen
-        // without creating a real multi-root task.
         let additionalRoots = arguments
             .filter { $0.hasPrefix("--ui-fixture-additional-root=") }
             .map { URL(filePath: String($0.dropFirst("--ui-fixture-additional-root=".count))).standardizedFileURL }
@@ -157,8 +140,6 @@ struct VisualFixtureScenario: Sendable {
     func makeModel(preferences: UserDefaults? = nil) -> AppModel {
         let defaults = UserDefaults(suiteName: "NativeHarnessClient.VisualFixture") ?? .standard
         defaults.removePersistentDomain(forName: "NativeHarnessClient.VisualFixture")
-        // The fixture's own settings unless a test hands it some, as its runtime choices: what the model
-        // reads and writes there (a restart's record, an armed continue) never reaches the person's.
         let preferences = ShowcaseFixture.isRequested ? ShowcaseFixture.preferences()
             : PerfBenchFixture.isRequested ? PerfBenchFixture.preferences() : preferences ?? defaults
         let notificationCenter: any SystemNotificationCenter = if let initialNotificationAuthorization {
@@ -199,7 +180,6 @@ struct VisualFixtureScenario: Sendable {
             sessionRepository = InMemorySessionRepository(sessions: sessions + archivedSessions,
                                                           archived: archivedSessions.map(\.id))
         }
-        // The bench keeps saved Codex cards in files, as the app does; other fixtures in their settings.
         if PerfBenchFixture.isRequested { PerfBenchFixture.selectRuntimes(in: selections) }
         let timelineItems: any CodexTimelineItemRepository = PerfBenchFixture.isRequested
             ? PerfBenchFixture.timelineItemRepository() : UserDefaultsCodexTimelineItemRepository(defaults: defaults)
@@ -209,8 +189,6 @@ struct VisualFixtureScenario: Sendable {
         if CommandLine.arguments.contains("--ui-fixture=connections") {
             connections.usesFixtureSnapshots = true
             for harness in [HarnessKind.codex, .openCode, .pi, .claudeCode] { selections.select(URL(filePath: "/usr/bin/true"), for: harness) }
-            // Index 2 is the same ChatGPT account as index 1 reached through another
-            // harness: one account row, one usage block, two connections underneath.
             let now = Date()
             let rows: [(harness: HarnessKind, provider: String, account: Int, shortUsed: Double, shortLeft: Double)] = [
                 (.codex, "openai-codex", 1, 0.92, 8),
@@ -278,10 +256,6 @@ struct VisualFixtureScenario: Sendable {
         return model
     }
 
-    /// `--ui-fixture-split=right|down|empty` opens a split view of the first two tasks (or the
-    /// first task beside an empty pane), so split rows and panes can be seen without a drag.
-    /// `--ui-fixture-tabs` then opens the next tasks and the new-task screen in tabs and returns to
-    /// the first tab.
     @MainActor
     private func openFixtureSplit(in model: AppModel, arguments: [String] = CommandLine.arguments) {
         defer { openFixtureTabs(in: model, arguments: arguments) }
@@ -333,9 +307,6 @@ struct VisualFixtureScenario: Sendable {
         }
         let codexID = sessions.first(where: { $0.harness == .codex })!.id
         let claudeID = sessions.first(where: { $0.harness == .claudeCode })!.id
-        // One task made in a linked worktree, so the sidebar row's worktree line is renderable
-        // without a repository on disk. Its origin is the fixture workspace, which is what puts
-        // it beside the tasks that run in the repository itself.
         sessions.append(SessionRecord(
             id: UUID(uuidString: "00000000-0000-0000-0003-000000000001")!,
             harness: .claudeCode,
@@ -376,7 +347,6 @@ struct VisualFixtureScenario: Sendable {
         )
     }
 
-    /// Dense local index with typed and common history. All tasks are inert and in memory.
     private static func makeTaskSearch(workspaceURL: URL) -> VisualFixtureScenario {
         let base = makeWorkspaceRestoration(workspaceURL: workspaceURL)
         var sessions = base.sessions
@@ -407,8 +377,6 @@ struct VisualFixtureScenario: Sendable {
         )
     }
 
-    /// Provider-free matrix for reviewing the common transcript with every non-Codex harness.
-    /// The fixture never discovers, attaches, resumes, or sends to an installed runtime.
     static var harnessTranscripts: VisualFixtureScenario {
         let workspace = ProcessInfo.processInfo.environment["NHC_UI_FIXTURE_WORKSPACE"]
             .map { URL(filePath: $0).standardizedFileURL }
@@ -416,8 +384,6 @@ struct VisualFixtureScenario: Sendable {
         return makeHarnessTranscripts(workspaceURL: workspace)
     }
 
-    /// Provider-free Account Center fixture used for deterministic installed
-    /// presentation/resource review. It never selects or starts a CLI runtime.
     static var harnessCenterSnapshots: [HarnessAccountSnapshot] {
         let existing = accountSnapshots
         let snapshots = HarnessCatalog.builtIns.map { descriptor in
@@ -520,10 +486,6 @@ struct VisualFixtureScenario: Sendable {
     private static var defaultFixtureWorkspace: URL {
         FileManager.default.temporaryDirectory
     }
-
-    // `makeHarnessTranscripts`, `completedHarnessTranscript`, `makeConversation` and
-    // `makeCodexPresentationState` are internal (still DEBUG-only) so the rendering and
-    // equivalence tests draw the same conversations through `ConversationFixtures`.
 
     static func makeHarnessTranscripts(
         workspaceURL workspace: URL
@@ -901,9 +863,6 @@ struct VisualFixtureScenario: Sendable {
                             availability: "AVAILABLE",
                             marketplace: "OpenAI Curated"
                         ),
-                        // Codex owns installation and enablement of its bundled plugins. The
-                        // capability list only has to show that the same `~/.codex` home brings
-                        // them to a Yardlet thread.
                         CodexPluginSummary(
                             id: "computer-use@openai-bundled",
                             name: "computer-use",
@@ -973,10 +932,6 @@ struct VisualFixtureScenario: Sendable {
         )
     }
 
-    /// A deterministic mixed-item fixture for the typed Codex timeline. Keeping this built from
-    /// the same decoder/reducer path as provider events catches presentation regressions that a
-    /// flat compatibility transcript cannot show: historical turns, active streaming, plan and
-    /// usage updates, approvals, subagent identity, and unknown item preservation.
     static func makeCodexPresentationState(workspaceURL: URL) -> CodexTaskState {
         let reducer = CodexTaskReducer()
         let workspacePath = workspaceURL.standardizedFileURL.path(percentEncoded: false)
@@ -1052,8 +1007,6 @@ struct VisualFixtureScenario: Sendable {
                             "id": .string("visual-file-001"),
                             "type": .string("fileChange"),
                             "status": .string("completed"),
-                            // App Server shapes: absolute paths, hunks for an update, the whole
-                            // text for an added or deleted file; the last one passes the line cap.
                             "changes": .array([
                                 .object([
                                     "path": .string(workspacePath + "/Sources/NativeHarnessClient/Views/Conversation/ConversationTimeline.swift"),
@@ -1146,9 +1099,6 @@ struct VisualFixtureScenario: Sendable {
                             "arguments": .object(["query": .string("Codex UI")]),
                             "pluginId": .string("openai-docs")
                         ]),
-                        // A completed call from a bundled computer-use plugin: Codex hands the
-                        // MCP content blocks through, so the card shows the tool's own text and
-                        // screenshot rather than only the call's name.
                         .object([
                             "id": .string("visual-mcp-003"),
                             "type": .string("mcpToolCall"),
@@ -1342,7 +1292,6 @@ struct VisualFixtureScenario: Sendable {
             sequence: 11,
             to: &state
         )
-        // A command still running on the active turn, with output streamed so far.
         _ = reducer.applyNotification(
             method: "item/started",
             params: .object([
@@ -1374,7 +1323,6 @@ struct VisualFixtureScenario: Sendable {
                 to: &state
             )
         }
-        // A patch the model is still writing, and an MCP call still running.
         _ = reducer.applyNotification(
             method: "item/fileChange/patchUpdated",
             params: .object([
@@ -1407,7 +1355,6 @@ struct VisualFixtureScenario: Sendable {
             sequence: 16,
             to: &state
         )
-        // The running turn's diff so far, for the review panel's Last turn.
         _ = reducer.applyNotification(
             method: "turn/diff/updated",
             params: .object([

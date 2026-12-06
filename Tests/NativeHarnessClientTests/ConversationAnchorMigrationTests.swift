@@ -4,16 +4,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Saved reading places read by the conversation renderer (plan A3.5, M7): old shared-transcript row
-/// anchors, detached Codex snapshot entries and Codex turns all land on a turn, the snapshot names
-/// its entries the same way at every checkpoint, a saved version 1 workspace keeps both bookmarks,
-/// and a place the conversation cannot show yet is kept until it can.
 @MainActor
 final class ConversationAnchorMigrationTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
     private let workspace = URL(filePath: "/tmp/yardlet-anchor-migration")
-
-    // MARK: - Name-based IDs
 
     func testNameBasedUUIDsMatchTheStandard() {
         XCTAssertEqual(NameBasedUUID.sha1(Array("abc".utf8)).map { String(format: "%02x", $0) }.joined(),
@@ -23,7 +17,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         let long = String(repeating: "a", count: 1_000)
         XCTAssertEqual(NameBasedUUID.sha1(Array(long.utf8)).map { String(format: "%02x", $0) }.joined(),
                        "291e9a6c66994949b57ba5e650361e98fc36b1ba")
-        // RFC 4122 version 5 with the DNS namespace, as Python's uuid.uuid5 computes it.
         let dns = UUID(uuidString: "6ba7b810-9dad-11d1-80b4-00c04fd430c8")!
         XCTAssertEqual(NameBasedUUID.make(namespace: dns, name: "python.org").uuidString.lowercased(),
                        "886313e1-3b8a-5372-9b90-0c9aee199e5d")
@@ -39,7 +32,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertEqual(first.map(\.id), second.map(\.id))
         XCTAssertEqual(Set(first.map(\.id)).count, first.count, "every entry has its own ID")
 
-        // The message that opens a turn is named by the turn; the rest by turn and item.
         func id(_ text: String) -> UUID? {
             first.first { entry in
                 switch entry.content {
@@ -56,16 +48,12 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertEqual(id("Answer 2"), CodexTranscriptSnapshotProjection.itemEntryID(
             threadID: "thread-a", turnID: "turn-2", itemID: "answer-2"))
         XCTAssertEqual(id("Overloaded"), CodexTranscriptSnapshotProjection.errorEntryID(threadID: "thread-a", turnID: "turn-3"))
-        // An empty message is not an entry, so the next message opens the turn.
         XCTAssertEqual(id("Request 3"), CodexTranscriptSnapshotProjection.turnEntryID(threadID: "thread-a", turnID: "turn-3"))
-        // The same item ID in another thread is another entry.
         var other = state
         other.thread = decoder.thread(from: .object(["id": .string("thread-b")]))
         other.thread?.turns = state.thread?.turns ?? []
         XCTAssertTrue(Set(CodexTranscriptSnapshotProjection.entries(from: other).map(\.id)).isDisjoint(with: first.map(\.id)))
     }
-
-    // MARK: - Resolving
 
     func testAnOldTranscriptRowReadsAsTheTurnThatHoldsIt() {
         let user = TranscriptEntry(content: .user(text: "Fix it"))
@@ -84,9 +72,7 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         func bookmark(_ entry: TranscriptEntry) -> TranscriptReadingBookmark {
             .init(anchorID: entry.id.uuidString, fraction: 0.4, followsLatest: false)
         }
-        // The message that opened the turn keeps the place within it.
         XCTAssertEqual(resolver.resolve(bookmark(user)), .init(anchorID: user.id.uuidString, fraction: 0.4, followsLatest: false))
-        // Any other row, the old folded-work row (its first entry) included, starts at the turn's top.
         for entry in [note, tool, answer] {
             XCTAssertEqual(resolver.resolve(bookmark(entry)), .init(anchorID: user.id.uuidString, fraction: 0, followsLatest: false))
         }
@@ -107,7 +93,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         let opening = CodexTranscriptSnapshotProjection.turnEntryID(threadID: "thread-a", turnID: "turn-2").uuidString
         XCTAssertTrue(detached.turns.contains { $0.id == opening })
 
-        // Detached place, attached thread.
         let thread = ConversationAnchorResolver(presentation: attached, threadID: "thread-a")
         XCTAssertEqual(thread.resolve(.init(anchorID: opening, fraction: 0.3, followsLatest: false)),
                        .init(anchorID: "turn-2", fraction: 0.3, followsLatest: false))
@@ -116,17 +101,14 @@ final class ConversationAnchorMigrationTests: XCTestCase {
                        .init(anchorID: "turn-2", fraction: 0, followsLatest: false))
         let error = CodexTranscriptSnapshotProjection.errorEntryID(threadID: "thread-a", turnID: "turn-3")
         XCTAssertEqual(thread.anchor(for: error.uuidString)?.turnID, "turn-3")
-        // Another thread's snapshot names nothing here.
         XCTAssertNil(ConversationAnchorResolver(presentation: attached, threadID: "thread-b").resolve(
             .init(anchorID: opening, fraction: 0.3, followsLatest: false)))
 
-        // A place on the thread's turn, shown detached.
         let snapshot = ConversationAnchorResolver(presentation: detached, threadID: "thread-a")
         XCTAssertEqual(snapshot.resolve(.init(anchorID: "turn-2", fraction: 0.6, followsLatest: false)),
                        .init(anchorID: opening, fraction: 0.6, followsLatest: false))
         XCTAssertNil(snapshot.resolve(.init(anchorID: "turn-9", fraction: 0.6, followsLatest: false)))
 
-        // Renamed, not moved on: the snapshot's latest turn is the thread's latest turn.
         let snapshotLatest = CodexTranscriptSnapshotProjection.turnEntryID(threadID: "thread-a", turnID: "turn-3").uuidString
         XCTAssertTrue(thread.isRenamed(snapshotLatest, as: "turn-3"))
         XCTAssertFalse(thread.isRenamed(snapshotLatest, as: "turn-2"))
@@ -147,20 +129,15 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertEqual(resolver.startingBookmark(saved: .init(), earlier: .init(anchorID: UUID().uuidString,
                                                                                  fraction: 0.5, followsLatest: false)),
                        .init())
-        // A place this conversation does not hold yet is passed on as saved, for the tracker to keep.
         let elsewhere = TranscriptReadingBookmark(anchorID: "turn-0", fraction: 0.2, followsLatest: false)
         XCTAssertEqual(resolver.startingBookmark(saved: elsewhere, earlier: earlier), elsewhere)
     }
-
-    // MARK: - Saved workspaces
 
     func testASavedVersionOneWorkspaceKeepsBothBookmarksAndReadsThemByTurn() throws {
         let state = thread()
         let snapshotAnswer = CodexTranscriptSnapshotProjection.itemEntryID(
             threadID: "thread-a", turnID: "turn-1", itemID: "answer-1"
         ).uuidString
-        // As a build before M7 saved it: the shared transcript's bookmark on a detached snapshot's
-        // row, and the Codex timeline's on a turn.
         let json = """
         {"version":1,"panels":{"trailingTabs":[],"isTerminalPresented":false},
          "layout":{"panelWidth":420,"terminalHeight":240,"isExpanded":false},
@@ -187,7 +164,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
                                                  earlier: workspaceState.transcript.bookmark),
                        .init(anchorID: "turn-1", fraction: 0, followsLatest: false))
 
-        // Saving again keeps version 1 and both fields.
         repository.save(workspaceState.snapshot, for: id)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(
             with: XCTUnwrap(defaults.data(forKey: "Yardlet.taskWorkspace.\(id.uuidString)"))) as? [String: Any])
@@ -196,13 +172,10 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertNotNil(object["codex"])
     }
 
-    // MARK: - Keeping a place
-
     func testAPlaceTheConversationCannotShowYetIsKeptUntilItCan() {
         let record = TranscriptReadingPosition()
         record.bookmark = .init(anchorID: "turn-2", fraction: 0.25, followsLatest: false)
         let opening = "snapshot-turn-2"
-        // Detached: the snapshot names turn-2 `opening`; this one does not hold it.
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["snapshot-turn-5"]) { saved in
             saved.anchorID == "turn-2" ? nil : saved
@@ -213,12 +186,10 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertEqual(record.bookmark, .init(anchorID: "turn-2", fraction: 0.25, followsLatest: false),
                        "following the latest output does not overwrite a place kept for later")
 
-        // The thread attaches and holds the place.
         tracker.updateItems(["turn-1", "turn-2", "turn-5"]) { saved in saved }
         XCTAssertEqual(tracker.request, .anchor("turn-2"))
         XCTAssertTrue(tracker.isRestoring)
 
-        // Reading in one name, the conversation renames it: the place moves with it.
         let renamed = TranscriptReadingPosition()
         renamed.bookmark = .init(anchorID: opening, fraction: 0.5, followsLatest: false)
         let reading = TranscriptReadingTracker()
@@ -233,7 +204,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         }
         XCTAssertEqual(reading.request, .anchor("turn-2"))
 
-        // The reader moving on lets the kept place go.
         let moved = TranscriptReadingPosition()
         moved.bookmark = .init(anchorID: "turn-2", fraction: 0.25, followsLatest: false)
         let movedTracker = TranscriptReadingTracker()
@@ -243,7 +213,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         movedTracker.settleGeometry()
         XCTAssertTrue(moved.bookmark.followsLatest)
 
-        // Without a resolver the tracker behaves as before: a missing place falls back to the latest.
         let plain = TranscriptReadingPosition()
         plain.bookmark = .init(anchorID: "turn-2", fraction: 0.25, followsLatest: false)
         let plainTracker = TranscriptReadingTracker()
@@ -268,18 +237,10 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertEqual(key(["turn-1", "turn-2", "turn-3"]), "snapshot-3")
         XCTAssertEqual(key(["turn-1", "turn-2", "turn-3", "turn-4"]), "turn-4")
         XCTAssertEqual(key(["turn-1", "turn-2", "turn-3", "edited"]), "edited", "the latest message edited is a new request")
-        // What the reading cache showed, replaced by the provider's history under its own names: nothing
-        // was sent, and a reader who went to an earlier turn while it was read is not taken to the end.
         XCTAssertEqual(key(["file-1", "file-2", "file-3", "file-4"]), "edited")
         XCTAssertEqual(key(["file-1", "file-2", "file-3", "file-4", "file-5"]), "file-5")
     }
 
-    // MARK: - A saved Claude workspace (M9)
-
-    /// As a build before M9 saved a Claude task: the transcript bookmark on the row that folded a
-    /// finished turn's work (the old rows named it by its first entry). The renderer shows the turn
-    /// that holds the row, from its top, and saves the place by the turn, which reads the same after
-    /// saving again.
     func testASavedClaudeWorkspaceReadsItsRowPlaceAsTheTurnThatHoldsIt() throws {
         let (entries, turns) = claudeConversation(turns: 12)
         let foldedRow = turns[3].work
@@ -308,7 +269,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertTrue(shown.contains("Request 4"), shown)
         host.close()
 
-        // Saving again keeps version 1 and the turn's place.
         repository.save(workspaceState.snapshot, for: id)
         let reloaded = TaskWorkspaceState(snapshot: try XCTUnwrap(repository.load(for: id)))
         let again = mountClaude(entries, reading: reloaded.transcript)
@@ -319,8 +279,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertTrue(shownAgain.contains("Request 4"), shownAgain)
     }
 
-    /// A saved place in a turn the transcript's window leaves out widens the window to that turn
-    /// (plan A5.3); the turns before it stay out behind "Load more history".
     func testASavedPlaceInATurnTheWindowLeavesOutWidensTheWindow() throws {
         let (entries, turns) = claudeConversation(turns: 12)
         let position = TranscriptReadingPosition()
@@ -348,10 +306,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         XCTAssertTrue(listed.contains(L10n.string("Load more history")), listed)
     }
 
-    // MARK: - Fixtures
-
-    /// A Claude conversation of finished turns, each a request, commentary, a tool call and a long
-    /// answer, so the work folds and the conversation scrolls.
     private func claudeConversation(turns count: Int)
         -> ([TranscriptEntry], [(request: TranscriptEntry, work: TranscriptEntry)]) {
         var entries: [TranscriptEntry] = []
@@ -398,8 +352,6 @@ final class ConversationAnchorMigrationTests: XCTestCase {
         (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.maxY
     }
 
-    /// Three turns: a plain one, one with a steered second message, and a failed one whose first
-    /// message is empty.
     private func thread() -> CodexTaskState {
         var thread = decoder.thread(from: .object(["id": .string("thread-a")]))!
         thread.turns = [

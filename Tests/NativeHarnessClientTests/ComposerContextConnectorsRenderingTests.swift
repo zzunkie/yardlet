@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the composer's context window and connector list offscreen into
-/// `.build/composer-context-qa`, light and dark.
 @MainActor
 final class ComposerContextConnectorsRenderingTests: XCTestCase {
     private typealias Fixtures = ComposerContextAndConnectorsTests
@@ -79,8 +77,6 @@ final class ComposerContextConnectorsRenderingTests: XCTestCase {
                         height: 420, expected: ["64k / 256k (25%)", L10n.string("Last turn"), L10n.string("Cumulative")])
     }
 
-    /// The limit is a menu, so Default fits with the limit it names in the rail's card too. The menu is
-    /// not opened; its items are the projection's (`ComposerContextAndConnectorsTests`).
     func testTheContextLimitNamesTheLimitItsDefaultStandsFor() throws {
         let directory = try WindowlessRender.directory("composer-context-qa")
         let usage = try XCTUnwrap(ClaudeProtocol.contextUsage(from: Fixtures.claudeContextUsage))
@@ -128,7 +124,6 @@ final class ComposerContextConnectorsRenderingTests: XCTestCase {
             connectors: Fixtures.yardletConnectors))
         let size = NSSize(width: 600, height: 420)
         let content = HStack(alignment: .top, spacing: 16) {
-            // The "+" menu as it opens: its items, "Connectors" last with its hint.
             ComposerMenuList(entries: ComposerPlusMenu.entries(
                 carriesImages: true, connectors: list,
                 actions: .init(addFiles: {}, addFolder: {}, openCommands: {}, openConnectors: {})), onDismiss: {})

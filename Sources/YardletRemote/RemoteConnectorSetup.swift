@@ -1,6 +1,5 @@
 import Foundation
 
-/// New credentials travel only in an authenticated, encrypted setup request, never in account snapshots.
 public struct RemoteConnectorDraft: Codable, Equatable, Sendable {
     public var presetID: String?
     public var name: String?
@@ -25,7 +24,6 @@ public struct RemoteConnectorDraft: Codable, Equatable, Sendable {
     }
 }
 
-/// One setup is owned by its authenticated connection. The owner is never a wire field.
 public struct RemoteConnectorSetupRequest: Codable, Equatable, Sendable {
     public enum Action: String, Codable, Sendable { case start, poll, answer, cancel }
     public var action: Action
@@ -56,7 +54,6 @@ public struct RemoteConnectorSetupReply: Codable, Equatable, Sendable {
     }
 }
 
-/// A browser operation for the initiating device alone. OAuth tokens and PKCE verifiers stay on the host.
 public struct RemoteConnectorSetupStep: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case listen, open, confirm, callback }
     public var id: String
@@ -103,7 +100,6 @@ public struct RemoteConnectorSetupState: Codable, Equatable, Sendable {
 }
 
 extension RemoteConnectorSetupRequest {
-    /// Validate before a request reaches storage, a lookup, or the audit log. Errors never quote input secrets.
     public var validationError: RemoteError? {
         guard UUID(uuidString: operationID) != nil,
               connectorID.map({ UUID(uuidString: $0) != nil }) ?? true else {

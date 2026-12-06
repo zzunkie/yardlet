@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-/// Remote Connectors management (§15.37) with in-app RFC 8252 `127.0.0.1` loopback OAuth sign-in.
 struct ConnectorsView: View {
     let session: HostSession
     let isPresentedAsSheet: Bool
@@ -256,8 +255,6 @@ struct ConnectorsView: View {
         _ = await session.fetchHostAccounts(watching: true)
     }
 
-    // MARK: - Banners & State Cards
-
     private var readOnlyBanner: some View {
         MonochromeCard(fill: YardletPalette.surfaceContainer, padding: 14) {
             HStack(alignment: .top, spacing: 10) {
@@ -394,8 +391,6 @@ struct ConnectorsView: View {
             }
         }
     }
-
-    // MARK: - Connectors List
 
     private var connectorsSection: some View {
         let connectors = accounts?.connectors ?? []
@@ -605,7 +600,6 @@ struct ConnectorsView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Matches host `RemoteConnectorSetupCoordinator.supports(_:)`: excludes local programs and Mac-only services.
     private static func supportsRemoteSignIn(_ connector: RemoteConnectorInfo) -> Bool {
         guard connector.programSummary == nil else { return false }
         guard let local = connector.localService else { return true }
@@ -616,8 +610,6 @@ struct ConnectorsView: View {
         return accountServices.contains(local)
     }
 }
-
-// MARK: - Add Connector Sheet
 
 private struct AddConnectorSheet: View {
     struct Preset: Identifiable {
@@ -635,7 +627,6 @@ private struct AddConnectorSheet: View {
         let detail: LocalizedStringKey
     }
 
-    /// 10 standard presets matching `ConnectorDirectory.swift` IDs on the host Mac.
     static let presets: [Preset] = [
         Preset(id: "gmail", name: "Gmail", symbol: "envelope", authKind: .account, detail: "Google account sign-in"),
         Preset(id: "google-calendar", name: "Google Calendar", symbol: "calendar", authKind: .account, detail: "Google account sign-in"),
@@ -656,12 +647,10 @@ private struct AddConnectorSheet: View {
     @State private var selectedPreset: Preset?
     @State private var showsCustomForm = false
 
-    // Preset optional/required credentials
     @State private var token = ""
     @State private var clientID = ""
     @State private var clientSecret = ""
 
-    // Custom MCP form
     @State private var customName = ""
     @State private var customURL = ""
     @State private var customToken = ""

@@ -1,10 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// What the Mac's window shows above a task's composer (docs/REMOTE_PROTOCOL.md §15.31 `notices`, §15.33 `notice`),
-/// in its order: the task's last error, a missing folder, Yardlet's restart or reconnecting, a limit the task nears,
-/// the account it moves to with Cancel, and what the Mac's composer says under its text. Recreating a worktree stays
-/// on the Mac.
 struct TaskNoticesView: View {
     let session: HostSession
     let taskID: String
@@ -16,7 +12,6 @@ struct TaskNoticesView: View {
     }
 
     var body: some View {
-        // Read here, not only inside the timeline's closure, so a change to either draws the lines again.
         let notices = notices
         let composerNotice = composerNotice
         TimelineView(.everyMinute) { timeline in
@@ -86,7 +81,6 @@ struct TaskNoticesView: View {
         .font(.footnote)
     }
 
-    /// A limit the task nears, as the Mac words it, while its window has not reset.
     private func warning(_ notices: RemoteTaskNotices?, at now: Date) -> String? {
         guard let warning = notices?.warning else { return nil }
         let resets = notices?.warningReset.map(session.date)

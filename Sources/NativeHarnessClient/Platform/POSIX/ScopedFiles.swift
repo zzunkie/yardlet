@@ -5,9 +5,6 @@ import Glibc
 #endif
 import Foundation
 
-/// openat/O_NOFOLLOW protects every descendant, including directories swapped during a
-/// live append. O_NONBLOCK plus fstat refuses FIFOs/devices before attempting a read.
-/// The Mac app's and the Linux host's, on the same POSIX calls.
 struct ScopedFiles {
     let root: URL
     func open(_ path: [String], directory: Bool) -> Int32 {
@@ -59,7 +56,6 @@ struct ScopedFiles {
         }
         return result
     }
-    /// The regular file at `path`, open for reading parts of it, nil when there is none.
     func openRegularFile(_ path: [String]) -> OpenFile? {
         let fd = open(path, directory: false)
         guard fd >= 0 else { return nil }
@@ -72,7 +68,6 @@ struct ScopedFiles {
     }
 }
 
-/// The root as it is, a link included; outside `ScopedFiles`, whose own `open` would hide the C library's.
 private func openRoot(_ path: String) -> Int32 {
     open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
 }

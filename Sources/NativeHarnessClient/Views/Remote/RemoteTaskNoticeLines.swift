@@ -1,9 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The host's notices drawn by the local task's own lines, in their order: the task's error card, the missing folder,
-/// the provider's notices and the account move. Recreating a missing worktree stays on the host, as does the harness's
-/// settings the error card would open.
 struct RemoteTaskNoticeLines: View {
     let notices: RemoteTaskNotices
     var harness: HarnessKind = .claudeCode
@@ -12,7 +9,6 @@ struct RemoteTaskNoticeLines: View {
     var body: some View {
         if let error = notices.error {
             TranscriptErrorCard(harness: harness, message: error, recoverable: true)
-                // The composer's column, so the reason sits over the composer, as the local task's card does.
                 .conversationColumn()
         }
         if let path = notices.missingFolder {

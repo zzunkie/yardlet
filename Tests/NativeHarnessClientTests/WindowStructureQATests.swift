@@ -3,14 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The window's structure in each state it can be in, drawn in the whole main window, light and
-/// dark, into `.build/window-structure-qa/`, with what the title bar offers in that state and what
-/// its buttons act on (`report.md`): one task, several tabs, a split view with each pane focused and
-/// with an empty pane focused, the new-task screen, a narrow window, the side panel and the terminal
-/// open, scheduled tasks shown, and a split view whose panes are narrow.
-///
-/// No provider is contacted and no task attaches; the buttons are pressed through accessibility, as
-/// VoiceOver presses them.
 @MainActor
 final class WindowStructureQATests: XCTestCase {
     private static let folder = "window-structure-qa"
@@ -65,7 +57,6 @@ final class WindowStructureQATests: XCTestCase {
             .environment(\.colorScheme, appearance.colorScheme)
     }
 
-    /// Synthetic main window and Appearance sheet, captured without showing a window.
     func testColorThemeAppearance() throws {
         guard let phase = ProcessInfo.processInfo.environment["YARDLET_COLOR_RENDER"] else {
             throw XCTSkip("Set YARDLET_COLOR_RENDER to capture the appearance")
@@ -129,12 +120,9 @@ final class WindowStructureQATests: XCTestCase {
         }
     }
 
-    // MARK: - Accessibility with frames
-
     private struct Control {
         let role: String
         let label: String
-        /// In the window, top-left origin.
         let frame: NSRect
         let object: AnyObject
     }
@@ -153,7 +141,6 @@ final class WindowStructureQATests: XCTestCase {
         return body()
     }
 
-    /// Every labelled element, buttons or not, with its frame.
     private func elements<Content: View>(in host: WindowlessRender.Host<Content>, buttonsOnly: Bool = true) -> [Control] {
         host.hosting.layoutSubtreeIfNeeded()
         let windowFrame = host.window.frame
@@ -184,14 +171,12 @@ final class WindowStructureQATests: XCTestCase {
         elements(in: host)
     }
 
-    /// The buttons in the title bar's band, left to right.
     private func titleBarControls<Content: View>(in host: WindowlessRender.Host<Content>) -> [Control] {
         controls(in: host)
             .filter { $0.frame.midY < ParityTheme.titleBarHeight && $0.frame.height > 0 }
             .sorted { $0.frame.minX < $1.frame.minX }
     }
 
-    /// The buttons in the split panes' headers, left to right: those on a Close pane button's line.
     private func paneHeaderControls<Content: View>(in host: WindowlessRender.Host<Content>) -> [Control] {
         let all = controls(in: host).filter { $0.frame.height > 0 && $0.frame.minX > ParityTheme.sidebarWidth }
         let lines = all.filter { $0.label == L10n.string("Close pane") }.map(\.frame.midY)
@@ -199,7 +184,6 @@ final class WindowStructureQATests: XCTestCase {
             .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
     }
 
-    /// Clicks and drags reach SwiftUI only in an ordered window: transparent and off screen.
     private func orderIn<Content: View>(_ host: WindowlessRender.Host<Content>) {
         host.window.alphaValue = 0
         host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
@@ -222,13 +206,8 @@ final class WindowStructureQATests: XCTestCase {
         return press(pool.first(where: { $0.label == label }), in: host)
     }
 
-    // MARK: - Pointer
-
-    /// Sends a mouse event to the window and, unless `settles` is false, lets the window lay out what
-    /// it changed.
     private func mouse<Content: View>(_ type: NSEvent.EventType, at point: NSPoint, clicks: Int = 1,
                                       in host: WindowlessRender.Host<Content>, settles: Bool = true) {
-        // The window's own coordinates: bottom-left origin.
         let location = NSPoint(x: point.x, y: host.window.frame.height - point.y)
         let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: host.window.windowNumber, context: nil, eventNumber: 0,
@@ -237,8 +216,6 @@ final class WindowStructureQATests: XCTestCase {
         if settles { host.settle(passes: 3, interval: 0.02) }
     }
 
-    /// Hands the window's hosting view the pointer at `point` (top-left coordinates), coming into the window first when
-    /// `entering`, and lets the window lay out what it changed. The real pointer stays where it is.
     private func pointer<Content: View>(at point: NSPoint, entering: Bool = false, in host: WindowlessRender.Host<Content>) {
         let hosting = host.hosting, number = host.window.windowNumber, now = ProcessInfo.processInfo.systemUptime
         let location = NSPoint(x: point.x, y: host.window.frame.height - point.y)
@@ -255,7 +232,6 @@ final class WindowStructureQATests: XCTestCase {
         host.settle(passes: 3, interval: 0.02)
     }
 
-    /// Drags from the middle of `control` by `offset` (top-left coordinates), in steps.
     private func drag<Content: View>(_ control: Control, by offset: CGSize, in host: WindowlessRender.Host<Content>) {
         let start = NSPoint(x: control.frame.midX, y: control.frame.midY)
         mouse(.leftMouseDown, at: start, in: host)
@@ -268,9 +244,6 @@ final class WindowStructureQATests: XCTestCase {
         host.settle(passes: 10, interval: 0.03)
     }
 
-    /// A double click's four events one after another, as a person's arrive well within the
-    /// double-click interval. Laying the window out between them, as `mouse` does after each event,
-    /// can take longer than that interval on CI, where the second click then starts a new one.
     private func doubleClick<Content: View>(_ control: Control, in host: WindowlessRender.Host<Content>) {
         let point = NSPoint(x: control.frame.midX, y: control.frame.midY)
         mouse(.leftMouseDown, at: point, clicks: 1, in: host, settles: false)
@@ -283,8 +256,6 @@ final class WindowStructureQATests: XCTestCase {
     private func handle<Content: View>(_ label: String, in host: WindowlessRender.Host<Content>) -> Control? {
         elements(in: host, buttonsOnly: false).first { $0.label == label && $0.frame.width > 0 }
     }
-
-    // MARK: - Report
 
     private var report: [String] = []
 
@@ -332,9 +303,6 @@ final class WindowStructureQATests: XCTestCase {
             .write(to: directory.appending(path: "report.md"), atomically: true, encoding: .utf8)
     }
 
-    // MARK: - States
-
-    /// Design review only: mount each shell state without ordering any window on screen.
     func testDesignAuditShellWithoutOrderingWindows() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["YARDLET_DESIGN_AUDIT"] == "1")
         let directory = try WindowlessRender.directory("design-audit/shell")
@@ -378,7 +346,6 @@ final class WindowStructureQATests: XCTestCase {
 
         for appearance in WindowlessRender.Appearance.allCases {
             let light = appearance == .light
-            // One task.
             splits.activate(.session(fixture.running.id))
             var host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
                                              appearance: appearance)
@@ -386,7 +353,6 @@ final class WindowStructureQATests: XCTestCase {
             try draw(host, "single", appearance)
             if light { describe("One task (1280×760)", titleBarControls(in: host), width: Self.size.width) }
 
-            // The side panel and the terminal open from the title bar, at the Codex app's sizes.
             if light {
                 XCTAssertTrue(press(sidePanel, in: host), "the title bar's side panel button")
                 XCTAssertTrue(press(terminal, in: host), "the title bar's terminal button")
@@ -404,21 +370,17 @@ final class WindowStructureQATests: XCTestCase {
                 let terminalHandle = try XCTUnwrap(handle(L10n.string("Resize terminal"), in: host))
                 let panelWidth = Self.size.width - panelHandle.frame.maxX
                 let terminalHeight = Self.size.height - terminalHandle.frame.maxY
-                // 1280 × 760 beside a 240 sidebar: the Codex app's default, max(320, min(1216, 539), min(640, 687)),
-                // within what leaves the conversation its 560 and the divider.
                 XCTAssertEqual(panelWidth, 473, accuracy: 1)
                 XCTAssertEqual(terminalHeight, 280, accuracy: 1)
                 var notes = ["Side panel width \(Int(panelWidth)) (Codex formula within the conversation's 560), terminal \(Int(terminalHeight)) (was 240)"]
                 orderIn(host)
 
-                // A drag past half the panel's minimum closes it, keeping the width it had.
                 drag(panelHandle, by: CGSize(width: panelWidth - 120, height: 0), in: host)
                 let panelClosed = panels(model, fixture.running.id).trailingSurfaceID == nil
                 XCTAssertTrue(panelClosed, "a drag narrower than 160 closes the side panel")
                 XCTAssertNil(model.taskWorkspaces.sizes.sizes.panelWidthRatio, "closing keeps the width it had")
                 notes.append("Side panel handle dragged to width 120 → \(panelClosed ? "closed" : "unchanged"), saved width unchanged")
                 XCTAssertTrue(press(sidePanel, in: host))
-                // A drag that stays wide sets the share; a double click returns to the default.
                 let reopened = try XCTUnwrap(handle(L10n.string("Resize side panel"), in: host))
                 drag(reopened, by: CGSize(width: 100, height: 0), in: host)
                 let ratio = model.taskWorkspaces.sizes.sizes.panelWidthRatio
@@ -431,7 +393,6 @@ final class WindowStructureQATests: XCTestCase {
                 XCTAssertEqual(resetWidth, 473, accuracy: 1)
                 notes.append("Handle double-clicked → width \(Int(resetWidth)) (default)")
 
-                // The terminal: lower than 80 closes it, keeping its height.
                 let terminalNow = try XCTUnwrap(handle(L10n.string("Resize terminal"), in: host))
                 drag(terminalNow, by: CGSize(width: 0, height: terminalHeight - 60), in: host)
                 let terminalClosed = !panels(model, fixture.running.id).isTerminalPresented
@@ -450,8 +411,6 @@ final class WindowStructureQATests: XCTestCase {
                 XCTAssertEqual(restored, 280, accuracy: 1)
                 notes.append("Terminal handle double-clicked → \(Int(restored)) (default)")
 
-                // The sidebar's line: a drag widens the sidebar, a double click returns it to its standard width.
-                // The line's middle is the sidebar's width; its frame is the wider area that takes the drag.
                 let sidebarLine = try XCTUnwrap(handle(L10n.string("Resize sidebar"), in: host))
                 drag(sidebarLine, by: CGSize(width: 80, height: 0), in: host)
                 let widened = handle(L10n.string("Resize sidebar"), in: host)?.frame.midX ?? 0
@@ -467,7 +426,6 @@ final class WindowStructureQATests: XCTestCase {
             model.taskWorkspaces.state(for: fixture.running.id).setPanels(.init())
             host.close()
 
-            // Several tabs, the split view's tab shown, the left pane focused, then the right.
             splits.activate(.session(fixture.running.id))
             splits.openInNewTab(.session(fixture.left.id))
             splits.combine(fixture.right.id, with: fixture.left.id)
@@ -500,7 +458,6 @@ final class WindowStructureQATests: XCTestCase {
                 XCTAssertTrue(focused, "a pane's button focuses its pane")
                 model.taskWorkspaces.state(for: fixture.right.id).setPanels(.init())
 
-                // The boundary between the panes follows the pointer.
                 orderIn(host)
                 let boundary = try XCTUnwrap(handle(L10n.string("Resize panes"), in: host))
                 func leftShare() -> Double {
@@ -512,7 +469,6 @@ final class WindowStructureQATests: XCTestCase {
                 let moved = (leftShare() - before) * Double(Self.size.width - 241 - SplitLayoutMetrics.handleThickness)
                 XCTAssertEqual(moved, 100, accuracy: 2, "the pane boundary moves as far as the pointer")
                 report.append("- Check: handle between panes dragged 100 right → boundary moved \(Int(moved.rounded())) (half before)")
-                // A double click gives the two panes beside the line equal room.
                 if let moved = handle(L10n.string("Resize panes"), in: host) { doubleClick(moved, in: host) }
                 XCTAssertEqual(leftShare(), 0.5, accuracy: 0.001, "a double click on the pane boundary evens the two panes")
                 report.append("- Check: handle between panes double-clicked → left share \(String(format: "%.3f", leftShare())) (even)")
@@ -522,7 +478,6 @@ final class WindowStructureQATests: XCTestCase {
             splits.focusPane(rightPane.id)
             host.settle(passes: 12, interval: 0.03)
             if light {
-                // From the right pane, the left pane's side panel button opens the left task's panel.
                 let leftPanel = paneHeaderControls(in: host).first { $0.label == sidePanel }
                 XCTAssertTrue(press(leftPanel, in: host))
                 let leftHas = panels(model, fixture.left.id).trailingSurfaceID != nil
@@ -540,7 +495,6 @@ final class WindowStructureQATests: XCTestCase {
             try draw(host, "split-right-focused-panel", appearance)
             model.taskWorkspaces.state(for: fixture.right.id).setPanels(.init())
 
-            // An empty pane focused: the other panes keep their buttons.
             splits.split(.down)
             host.settle(passes: 20, interval: 0.03)
             try draw(host, "split-empty-pane-focused", appearance)
@@ -559,7 +513,6 @@ final class WindowStructureQATests: XCTestCase {
             splits.closePane()
             host.close()
 
-            // The new-task screen.
             splits.selectTab(.home)
             host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
                                          appearance: appearance)
@@ -570,7 +523,6 @@ final class WindowStructureQATests: XCTestCase {
             host.close()
             splits.closeOtherTabs(than: .session(fixture.running.id))
 
-            // Scheduled tasks shown in place of the task.
             host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
                                          appearance: appearance)
             host.settle(passes: 20, interval: 0.03)
@@ -585,7 +537,6 @@ final class WindowStructureQATests: XCTestCase {
             }
             host.close()
 
-            // A narrow window: the window's minimum, the sidebar as wide as it goes.
             let narrow = NSSize(width: 760, height: 560)
             UserDefaults.yardlet.set(Double(SidebarWidth.maximum), forKey: SidebarWidth.defaultsKey)
             splits.activate(.session(fixture.running.id))
@@ -605,7 +556,6 @@ final class WindowStructureQATests: XCTestCase {
             model.taskWorkspaces.state(for: fixture.running.id).setPanels(.init())
             host.close()
 
-            // Three panes side by side, each about a third of the content, a side panel open in one.
             for existing in splits.splits { splits.dissolve(existing.id) }
             splits.activate(.session(fixture.left.id))
             splits.split(.right, placing: fixture.right.id)
@@ -621,10 +571,8 @@ final class WindowStructureQATests: XCTestCase {
             try draw(host, "split-three-narrow-panes", appearance)
             if light {
                 let panes = paneHeaderControls(in: host)
-                // With one tab there is no title bar: the panes reach the window's top, in the sidebar's row.
                 XCTAssertEqual(panes.first { $0.label == L10n.string("Close pane") }?.frame.midY ?? 0,
                                ParityTheme.titleBarHeight / 2, accuracy: 1, "the panes' headers take the title bar's row")
-                // The right half was split again: the left pane keeps half, the other two a quarter each.
                 XCTAssertEqual(panes.filter { $0.label == more }.count, 2, "the two narrow panes fold their buttons")
                 XCTAssertEqual(panes.filter { $0.label == terminal }.count, 1, "the wide pane keeps its buttons")
                 describe("Three panes (side panel and terminal in the middle pane): pane headers", panes, width: Self.size.width,
@@ -637,11 +585,6 @@ final class WindowStructureQATests: XCTestCase {
         try writeReport()
     }
 
-    /// 2026-10-24 (A layout, asked for so the tabs are the topmost header as in Codex and waste no space): the
-    /// window's tabs are in the title bar, and a side panel beside the conversation reaches the window's top
-    /// with its tabs in the title bar's row, or in a split view in the pane header's row. Tabs, panes and a
-    /// side panel's tabs drag to new places with the pointer, and Esc cancels a drag. Drawn light and dark
-    /// into `.build/window-structure-qa/` (`header-*`, `drag-*`), heights and moves in `header-and-drag.md`.
     func testTheTitleBarRowAndDraggingInTheWindow() throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -651,7 +594,6 @@ final class WindowStructureQATests: XCTestCase {
             trailingSurfaceID: browser, trailingTabs: ["diff", "files", browser], recentTrailingTabs: [browser, "files", "diff"])
         var notes: [String] = []
 
-        /// The browser's page starts under its address bar (40, then a 1 pt line), whose Open button is in its middle.
         func pageTop<Content: View>(_ host: WindowlessRender.Host<Content>) -> CGFloat? {
             controls(in: host)
                 .filter { $0.label == L10n.string("Open") && $0.frame.height > 0 }
@@ -662,7 +604,6 @@ final class WindowStructureQATests: XCTestCase {
             control.map { $0.frame.midY < ParityTheme.titleBarHeight } ?? false
         }
 
-        // A change for the Review tab to count: one file, two lines added and one removed.
         let folder = fixture.running.workspaceURL
         try "a\nb\nc\n".write(to: folder.appending(path: "page.tsx"), atomically: true, encoding: .utf8)
         try git(["init", "-q"], in: folder)
@@ -673,10 +614,6 @@ final class WindowStructureQATests: XCTestCase {
 
         for appearance in WindowlessRender.Appearance.allCases {
             let light = appearance == .light
-            // The Review tab alone beside the conversation, at a laptop window's widths: its title and its status
-            // stay whole, as the strip's empty part, which moves the window, takes only the room they leave.
-            // While that part was a flexible view it shared the room with the tabs: at 1360 the title read "…"
-            // and the status was gone (2026-10-27, the public site's captures).
             for existing in splits.splits { splits.dissolve(existing.id) }
             splits.activate(.session(fixture.running.id))
             splits.closeOtherTabs(than: .session(fixture.running.id))
@@ -684,12 +621,10 @@ final class WindowStructureQATests: XCTestCase {
                 .init(trailingSurfaceID: "diff", trailingTabs: ["diff"], recentTrailingTabs: ["diff"]))
             for size in [NSSize(width: 1280, height: 760), NSSize(width: 1360, height: 840), NSSize(width: 1440, height: 900)] {
                 let host = WindowlessRender.Host(window(model, appearance, size: size), size: size, appearance: appearance)
-                // The Review tab reads Git in the background before it says what changed.
                 host.settle(passes: 40, interval: 0.05)
                 try draw(host, "header-review-\(Int(size.width))", appearance)
                 let row = elements(in: host, buttonsOnly: false).filter { $0.frame.midY < ParityTheme.titleBarHeight }
                 for (text, style) in [(L10n.string("Review"), NSFont.TextStyle.callout), (status, .caption1)] {
-                    // The status is a text with no label: its words are its value, read as `WindowlessRender` reads one.
                     let shown = try XCTUnwrap(row.first { control in
                         let value = (control.object as? NSObject)?.perform(NSSelectorFromString("accessibilityValue"))?
                             .takeUnretainedValue() as? String
@@ -703,7 +638,6 @@ final class WindowStructureQATests: XCTestCase {
                 host.close()
             }
 
-            // Three tabs, a task shown with its side panel on a browser tab.
             for existing in splits.splits { splits.dissolve(existing.id) }
             splits.activate(.session(fixture.running.id))
             splits.closeOtherTabs(than: .session(fixture.running.id))
@@ -717,13 +651,10 @@ final class WindowStructureQATests: XCTestCase {
             try draw(host, "header-single-panel", appearance)
             if light {
                 let all = controls(in: host)
-                // The window's tabs have the window's top row; the task's header and the side panel's strip share
-                // the row a step down under it.
                 func inHeaderRow(_ control: Control?) -> Bool {
                     control.map { $0.frame.midY > ParityTheme.windowTabBarHeight
                         && $0.frame.midY < ParityTheme.windowTabBarHeight + ParityTheme.areaHeaderHeight } ?? false
                 }
-                // The panel's close is the rightmost of the two "Hide side panel" buttons; the header's toggle is the other.
                 XCTAssertTrue(inHeaderRow(all.filter { $0.label == WorkSurfacePanelKind.taskSidePanel.title }
                                           .max { $0.frame.maxX < $1.frame.maxX }),
                               "the side panel's strip is in the header's row under the tab bar")
@@ -737,8 +668,6 @@ final class WindowStructureQATests: XCTestCase {
             }
             host.close()
 
-            // A split view, the right pane's side panel open beside its conversation: each pane wide enough for
-            // the conversation's 560 beside the panel's 320.
             model.taskWorkspaces.state(for: fixture.running.id).setPanels(.init())
             splits.selectTab(.session(fixture.left.id))
             splits.closeOtherTabs(than: .session(fixture.left.id))
@@ -763,8 +692,6 @@ final class WindowStructureQATests: XCTestCase {
             host.close()
         }
 
-        // The window's buttons stay centred on the title bar's row, which a task's area now draws: a window
-        // with a title bar, as the app's (`.hiddenTitleBar`), transparent and off every screen.
         model.taskWorkspaces.state(for: fixture.right.id).setPanels(.init())
         let titled = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: Self.size.width, height: Self.size.height),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -772,7 +699,6 @@ final class WindowStructureQATests: XCTestCase {
         titled.isReleasedWhenClosed = false
         titled.titlebarAppearsTransparent = true
         titled.titleVisibility = .hidden
-        // As the app's window group puts the window's content under its title bar.
         titled.contentView = NSHostingView(rootView: window(model, .light, size: Self.size)
             .ignoresSafeArea(.container, edges: .top))
         titled.alphaValue = 0
@@ -784,7 +710,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(fromTop, ParityTheme.titleBarHeight / 2, accuracy: 1.5)
         notes.append("Traffic light center: \(String(format: "%.1f", fromTop)) pt from the window top (middle of the 50 pt title row)")
         titled.close()
-        // With two tabs the tab bar is the window's top row, and the buttons follow it.
         splits.newTab()
         XCTAssertEqual(splits.tabs.count, 2)
         let tabbed = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: Self.size.width, height: Self.size.height),
@@ -801,7 +726,6 @@ final class WindowStructureQATests: XCTestCase {
         func tabbedFromTop() -> CGFloat {
             (tabbed.contentView?.bounds.height ?? 0) - (tabbedClose.superview?.convert(tabbedClose.frame, to: nil).midY ?? 0)
         }
-        // A transparent window takes its update in its own time.
         let deadline = Date().addingTimeInterval(testWaitLimitSeconds)
         while abs(tabbedFromTop() - ParityTheme.windowTabBarHeight / 2) > 1.5, Date() < deadline {
             tabbed.contentView?.layoutSubtreeIfNeeded()
@@ -813,7 +737,6 @@ final class WindowStructureQATests: XCTestCase {
         tabbed.close()
         splits.closeOtherTabs()
 
-        // Dragging, with the pointer, in a window off every screen.
         for existing in splits.splits { splits.dissolve(existing.id) }
         splits.activate(.session(fixture.running.id))
         splits.closeOtherTabs(than: .session(fixture.running.id))
@@ -824,13 +747,11 @@ final class WindowStructureQATests: XCTestCase {
         defer { host.close() }
         orderIn(host)
         host.settle(passes: 20, interval: 0.03)
-        // The shown tab is a group holding its title's menu; the others are buttons.
         func tab(_ title: String) -> Control? {
             elements(in: host, buttonsOnly: false).first { $0.label == title && $0.frame.midY < ParityTheme.titleBarHeight
                 && $0.frame.minX > ParityTheme.sidebarWidth && $0.frame.width > 30 }
         }
         func pointer(_ type: NSEvent.EventType, _ point: NSPoint) { mouse(type, at: point, in: host) }
-        /// Presses at `from`, moves to `to` in steps, and leaves the pointer down there.
         func hold(from: NSPoint, to: NSPoint) {
             pointer(.leftMouseDown, from)
             for step in 1...10 {
@@ -848,11 +769,9 @@ final class WindowStructureQATests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "\(name)-light.png"))
         }
 
-        // The shown tab's title opens its menu: it drags by its mark, as Safari's compact active tab does.
         func mark(_ control: Control) -> NSPoint { NSPoint(x: control.frame.minX + 17, y: control.frame.midY) }
         func middle(_ control: Control) -> NSPoint { NSPoint(x: control.frame.midX, y: control.frame.midY) }
 
-        // 1. A tab along the bar: the second tab before the first, which then shows.
         let first = try XCTUnwrap(tab(fixture.running.title), "the shown task's tab")
         let second = try XCTUnwrap(tab(fixture.left.title))
         let before = NSPoint(x: first.frame.minX + 8, y: first.frame.midY)
@@ -863,7 +782,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
         notes.append("Back window tab dragged before the first → order [\(fixture.left.title), \(fixture.running.title), New task], dragged tab shown")
 
-        // The shown tab by its mark, to the end of the bar.
         let shown = try XCTUnwrap(tab(fixture.left.title))
         let home = try XCTUnwrap(tab(L10n.string("New task")))
         let last = NSPoint(x: home.frame.maxX - 4, y: home.frame.midY)
@@ -873,7 +791,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .home, .session(fixture.left.id)])
         notes.append("Shown tab dragged by its icon to the end of the bar → [\(fixture.running.title), New task, \(fixture.left.title)]")
 
-        // 2. Esc cancels a drag: the tab stays.
         let running = try XCTUnwrap(tab(fixture.running.title))
         let from = middle(running)
         hold(from: from, to: NSPoint(x: from.x + 300, y: from.y))
@@ -888,7 +805,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
         notes.append("Esc while dragging a window tab → order and shown tab unchanged after release")
 
-        // 3. A task's tab onto the shown task's right side: the two make a split view.
         let runningTab = try XCTUnwrap(tab(fixture.running.title))
         let rightSide = NSPoint(x: Self.size.width - 40, y: Self.size.height / 2)
         hold(from: middle(runningTab), to: rightSide)
@@ -900,7 +816,6 @@ final class WindowStructureQATests: XCTestCase {
         notes.append("Another task's window tab onto the shown task's right edge → split view [\(fixture.left.title) | \(fixture.running.title)], "
                      + "that task's tab merges into the split view's tab")
 
-        // A pane's header: its free part, left of its buttons.
         func paneHandle(_ index: Int) throws -> NSPoint {
             let all = controls(in: host)
             let lines = all.filter { $0.label == L10n.string("Close pane") }.sorted { $0.frame.minX < $1.frame.minX }
@@ -908,7 +823,6 @@ final class WindowStructureQATests: XCTestCase {
             let buttons = all.filter { abs($0.frame.midY - line.frame.midY) < 4 && $0.frame.maxX <= line.frame.maxX
                 && $0.frame.minX >= (index == 0 ? ParityTheme.sidebarWidth : lines[index - 1].frame.maxX) }
                 .sorted { $0.frame.minX < $1.frame.minX }
-            // The task's title, which opens its actions.
             let title = try XCTUnwrap(buttons.first { $0.role == NSAccessibility.Role.menuButton.rawValue })
             let next = try XCTUnwrap(buttons.first { $0.frame.minX > title.frame.maxX + 1 })
             return NSPoint(x: next.frame.minX - 10, y: line.frame.midY)
@@ -918,7 +832,6 @@ final class WindowStructureQATests: XCTestCase {
                 .sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
         }
 
-        // 4. A pane onto the other's middle: they swap.
         let panes = paneFrames()
         XCTAssertEqual(panes.count, 2)
         let handle = try paneHandle(0)
@@ -929,7 +842,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.activeSplit?.panes.map(\.sessionID), [fixture.running.id, fixture.left.id])
         notes.append("Left pane header onto the right pane's middle → swapped")
 
-        // 5. A pane onto the other's bottom edge: the split view stacks them.
         let below = NSPoint(x: panes[1].midX, y: panes[1].maxY - 30)
         hold(from: try paneHandle(0), to: below)
         try snapshot("drag-pane-edge")
@@ -942,7 +854,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.activeSplit?.panes.map(\.sessionID), [fixture.left.id, fixture.running.id])
         notes.append("Pane header onto the other pane's bottom edge → stacked (the two-pane split does not end)")
 
-        // 6. A pane onto the tab bar: its task leaves the split view for a tab of its own.
         host.settle(passes: 12, interval: 0.03)
         let top = try XCTUnwrap(controls(in: host).filter { $0.label == L10n.string("Close pane") }
             .min { $0.frame.minY < $1.frame.minY })
@@ -959,11 +870,9 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
         notes.append("Top pane header before the tab bar's \"New task\" tab → that task becomes its own tab and shows, the other stays alone in the split view's place")
 
-        // 7. A side panel's tab along its strip.
         splits.activate(.session(fixture.running.id))
         model.taskWorkspaces.state(for: fixture.running.id).setPanels(panel)
         host.settle(passes: 30, interval: 0.03)
-        // Under the window's tab bar, in the task's header row.
         let files = try XCTUnwrap(controls(in: host).first { $0.label == L10n.string("Files")
             && $0.frame.midY < ParityTheme.windowTabBarHeight + ParityTheme.areaHeaderHeight })
         let closePanel = try XCTUnwrap(controls(in: host).filter { $0.label == WorkSurfacePanelKind.taskSidePanel.title }
@@ -980,12 +889,6 @@ final class WindowStructureQATests: XCTestCase {
             .write(to: directory.appending(path: "header-and-drag.md"), atomically: true, encoding: .utf8)
     }
 
-    /// With one tab a split view's panes reach the window's top: a top pane's header moves the window by its empty
-    /// part, which focuses the pane as a press on the header does, and the pane still drags by the harness beside its
-    /// title. The window has the app's title bar and is not the active app's, as a test's never is. The window's moves
-    /// are counted, not made. The window server moves the window by any press dragged in the title bar's height, so
-    /// while the pointer is on the harness the window is not movable (`WindowMoveExclusion`), and it is on the header's
-    /// empty part.
     func testATopPanesHeaderMovesTheWindowByItsEmptyPart() throws {
         let fixture = try makeFixture()
         let splits = fixture.model.splits
@@ -1004,8 +907,6 @@ final class WindowStructureQATests: XCTestCase {
         method_setImplementation(performDrag, imp_implementationWithBlock(counted))
         defer { method_setImplementation(performDrag, original) }
 
-        /// A press at `from` (from the window's top-left) moved to `to` and let go. The moves wait in the app's queue,
-        /// as the window server's do, for whatever tracks the press.
         func drag(from: CGPoint, to: CGPoint) throws {
             func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
                 try XCTUnwrap(NSEvent.mouseEvent(
@@ -1027,7 +928,6 @@ final class WindowStructureQATests: XCTestCase {
             }
             host.settle(passes: 8, interval: 0.03)
         }
-        /// The left pane's header: its title's menu, and the first button after it.
         func leftHeader() throws -> (title: Control, firstButton: Control) {
             let header = paneHeaderControls(in: host).filter { $0.frame.maxX < (paneFrame(1)?.minX ?? .infinity) }
             let title = try XCTUnwrap(header.first { $0.role == NSAccessibility.Role.menuButton.rawValue })
@@ -1053,20 +953,12 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(moves, 1, "a top pane's empty header moves the window")
         XCTAssertEqual(splits.activeSplit?.focusedPaneID, left.id, "and focuses the pane")
 
-        // By the harness beside the title, onto the other pane's middle: they swap, and the window stays.
         let other = try XCTUnwrap(paneFrame(1))
         try drag(from: harness, to: CGPoint(x: other.midX, y: other.midY))
         XCTAssertEqual(moves, 1, "the pane's drag moved the window")
         XCTAssertEqual(splits.activeSplit?.panes.map(\.sessionID), [fixture.right.id, fixture.left.id])
     }
 
-    /// 2026-10-24 (a user reported that a message sent in an old task, with the sidebar scrolled down, moved the
-    /// task to the top and out of sight): while the sidebar is scrolled away from its top, the shown task keeps its place and its
-    /// project's when it becomes active; with the list at its top it goes where its activity puts it (`SidebarOrderHold`).
-    /// Crossing the top with no order changed draws no window again (#183: the hold was the window's state, and each
-    /// crossing drew the window and its conversation). The task is picked by pressing its row, the list is scrolled by
-    /// its scroll view, into
-    /// `.build/window-structure-qa/sidebar-hold-*.png`.
     func testTheShownTaskKeepsItsPlaceWhileTheSidebarIsScrolled() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-hold-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -1091,16 +983,12 @@ final class WindowStructureQATests: XCTestCase {
         defer { host.close() }
         orderIn(host)
         func row() -> Control? { elements(in: host).first { $0.label.hasPrefix(target.title) && $0.frame.height > 0 } }
-        // The list scrolls to the task shown at launch at its next update, which a window off every screen
-        // makes only when the list's rows change: a row marked unread and read again makes one now.
         await model.store.markUnread(id: sessions[0].id)
         host.settle(passes: 6, interval: 0.03)
         await model.store.markRead(id: sessions[0].id)
         host.settle(passes: 6, interval: 0.03)
         let firstRow = try XCTUnwrap(elements(in: host).first { $0.label.hasPrefix("Task 0-0") })
         let scroll = try XCTUnwrap(sidebarScrollView(in: host.hosting, x: firstRow.frame.midX))
-        // Down to the task, short of the list's end: there the list's height, which it estimates for the rows
-        // it has not drawn, can shorten and take the scroll back with it whatever the order does.
         let bottom = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
         XCTAssertGreaterThan(bottom, 400, "The sidebar does not scroll far enough")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom - 250))
@@ -1112,14 +1000,12 @@ final class WindowStructureQATests: XCTestCase {
         let shown = try XCTUnwrap(row())
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "sidebar-hold-before-light.png"))
 
-        // A message sent in it: its activity moves to now, ahead of every task.
         try await model.store.moveLastActivity(id: target.id, forwardTo: Date())
         host.settle(passes: 12, interval: 0.03)
         let held = try XCTUnwrap(row(), "The shown task left the list's view")
         XCTAssertEqual(held.frame.minY, shown.frame.minY, accuracy: 1, "The shown task moved")
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "sidebar-hold-after-light.png"))
 
-        // At the list's top it goes where its activity puts it: its project first.
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         host.settle(passes: 12, interval: 0.03)
@@ -1128,8 +1014,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertLessThan(top.frame.minY, other.frame.minY, "At the top the task did not take its place by activity")
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "sidebar-hold-top-light.png"))
 
-        // Crossing the top again and again, as a scroll near it does, starts and ends the hold each time and
-        // changes no order: the window is not drawn again.
         ViewBodyCensus.isEnabled = true
         ViewBodyCensus.reset()
         defer { ViewBodyCensus.isEnabled = false; ViewBodyCensus.reset() }
@@ -1140,8 +1024,6 @@ final class WindowStructureQATests: XCTestCase {
         }
         XCTAssertEqual(ViewBodyCensus[.mainWindow], 0, "Crossing the list's top drew the window again")
 
-        // Active again while the list is away from its top, the task stays first: letting it go at the top
-        // changes no order, so the window is not drawn again either.
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 30))
         scroll.reflectScrolledClipView(scroll.contentView)
         host.settle(passes: 3, interval: 0.02)
@@ -1154,9 +1036,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(ViewBodyCensus[.mainWindow], 0, "Letting go of a task that stays in place drew the window again")
     }
 
-    /// The same hold in a task list grouped by state: with the list scrolled away from its top, an idle task that starts
-    /// working keeps its place under Idle; at the top it is listed under Working. Crossing the top with no state changed
-    /// draws no window again. Into `.build/window-structure-qa/sidebar-state-hold-*.png`.
     func testTheShownTaskKeepsItsStateWhileTheSidebarGroupedByStateIsScrolled() async throws {
         UserDefaults.yardlet.set(SidebarGrouping.state.rawValue, forKey: SidebarGrouping.defaultsKey)
         addTeardownBlock { @MainActor in UserDefaults.yardlet.removeObject(forKey: SidebarGrouping.defaultsKey) }
@@ -1166,7 +1045,6 @@ final class WindowStructureQATests: XCTestCase {
         let now = Date()
         var sessions: [SessionRecord] = []
         var folders: [URL] = []
-        // Six tasks in each of Needs input, Working and Unread, and twelve idle, so every state lists rows.
         for project in 0..<6 {
             let folder = root.appending(path: "project-\(project)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1186,8 +1064,6 @@ final class WindowStructureQATests: XCTestCase {
         defer { host.close() }
         orderIn(host)
         func row(_ title: String) -> Control? { elements(in: host).first { $0.label.hasPrefix(title) && $0.frame.height > 0 } }
-        // The list scrolls to the task shown at launch at its next update, which a window off every screen makes only
-        // when the list's rows change: a row marked unread and read again makes one now.
         await model.store.markUnread(id: sessions[29].id)
         host.settle(passes: 6, interval: 0.03)
         await model.store.markRead(id: sessions[29].id)
@@ -1195,8 +1071,6 @@ final class WindowStructureQATests: XCTestCase {
         let idle = try XCTUnwrap(elements(in: host, buttonsOnly: false).first { $0.label == L10n.string("Idle") },
                                  "The list is not grouped by state")
         let scroll = try XCTUnwrap(sidebarScrollView(in: host.hosting, x: idle.frame.midX))
-        // Idle lists all its rows, so the task can be scrolled to short of the list's end, where the list's height,
-        // which it estimates for rows it has not drawn, can shorten and take the scroll back whatever the hold does.
         func scrollToEnd(short: CGFloat) {
             let end = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(end - short, 0)))
@@ -1211,14 +1085,12 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(model.splits.selection, .session(target.id))
         let shown = try XCTUnwrap(row(target.title))
 
-        // A message sent in it: it works now, and stays where it was under Idle.
         try await model.store.updateSession(id: target.id, status: .running)
         host.settle(passes: 12, interval: 0.03)
         let held = try XCTUnwrap(row(target.title), "The shown task left the list's view")
         XCTAssertEqual(held.frame.minY, shown.frame.minY, accuracy: 1, "The shown task moved")
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "sidebar-state-hold-after-light.png"))
 
-        // At the list's top it is listed under Working, above Unread.
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         host.settle(passes: 12, interval: 0.03)
@@ -1227,8 +1099,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertLessThan(working.frame.minY, unread.frame.minY, "At the top the task did not go under Working")
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "sidebar-state-hold-top-light.png"))
 
-        // Its turn ends; crossing the top again and again, which starts and ends the hold each time, changes no state:
-        // the window is not drawn again.
         try await model.store.updateSession(id: target.id, status: .ready)
         host.settle(passes: 12, interval: 0.03)
         ViewBodyCensus.isEnabled = true
@@ -1242,12 +1112,6 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(ViewBodyCensus[.mainWindow], 0, "Crossing the list's top drew the window again")
     }
 
-    /// 2026-11-16 (a user reported that a click in the sidebar often opened another task than the one aimed at: with many
-    /// tasks at work, the list sorted itself again between seeing a row and clicking it): while the pointer is over the
-    /// list every row keeps its place, grouped by project or by state. A task active since, a task whose state changed and
-    /// a task started elsewhere wait for the pointer to leave, and a click opens the row the pointer is on. Off the list,
-    /// the rows go where their activity and states put them. Coming onto the list and leaving it with nothing changed draws
-    /// no window again. The pointer's events go to the window, into `.build/window-structure-qa/sidebar-pointer-hold-*.png`.
     func testRowsKeepTheirPlacesWhileThePointerIsOverTheSidebar() async throws {
         addTeardownBlock { @MainActor in UserDefaults.yardlet.removeObject(forKey: SidebarGrouping.defaultsKey) }
         let directory = try WindowlessRender.directory(Self.folder)
@@ -1271,19 +1135,14 @@ final class WindowStructureQATests: XCTestCase {
             }
             let model = try sidebarModel(sessions, folders: folders, root: root, suite: "WindowStructureQA.pointerHold")
             func task(_ title: String) throws -> SessionRecord { try XCTUnwrap(sessions.first { $0.title == title }) }
-            // The aimed-at task has an unread result, which opening it reads: grouped by state, that alone would move it.
             let target = try task("Task 1-2")
             let host = WindowlessRender.Host(window(model, .light, size: Self.size), size: Self.size, appearance: .light)
             defer { host.close() }
             orderIn(host)
-            // The list scrolls to the task shown at launch at its next update, which a window off every screen makes only
-            // when the list's rows change: a row marked unread and read again makes one now.
             await model.store.markUnread(id: sessions[0].id)
             host.settle(passes: 6, interval: 0.03)
             await model.store.markRead(id: sessions[0].id)
             host.settle(passes: 6, interval: 0.03)
-            /// The task rows in view, by title, at their tops; a row's own controls, such as its "Task actions" menu,
-            /// are not rows.
             let titles = Set(sessions.map(\.title) + ["Started elsewhere"])
             func rows() -> [String: CGFloat] {
                 Dictionary(elements(in: host).compactMap { control -> (String, CGFloat)? in
@@ -1300,8 +1159,6 @@ final class WindowStructureQATests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "sidebar-pointer-hold-\(grouping.rawValue)-before.png"))
 
-            // Under the pointer: a task far down becomes the most recently active, another starts working, and a task is
-            // started elsewhere in a project the list shows.
             _ = try await model.store.moveLastActivity(id: task("Task 4-3").id, forwardTo: Date())
             try await model.store.updateSession(id: task("Task 5-0").id, status: .running)
             try await model.store.createSession(harness: .codex, workspaceURL: folders[3], runtimeExecutableURL: cli,
@@ -1311,7 +1168,6 @@ final class WindowStructureQATests: XCTestCase {
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "sidebar-pointer-hold-\(grouping.rawValue)-held.png"))
 
-            // The click opens the row the pointer is on, and opening it, which reads its result, moves nothing either.
             mouse(.leftMouseDown, at: point, in: host)
             mouse(.leftMouseUp, at: point, in: host)
             XCTAssertEqual(model.splits.selection, .session(target.id), "\(grouping): the click opened another task")
@@ -1319,19 +1175,16 @@ final class WindowStructureQATests: XCTestCase {
             host.settle(passes: 6, interval: 0.03)
             XCTAssertEqual(rows(), before, "\(grouping): opening the task moved rows under the pointer")
 
-            // Off the list, the rows go where their activity and states put them, the task started elsewhere with them.
             pointer(at: NSPoint(x: ParityTheme.sidebarWidth + 300, y: 300), in: host)
             host.settle(passes: 12, interval: 0.03)
             let after = rows()
             XCTAssertNotNil(after["Started elsewhere"], "\(grouping): the task started elsewhere is not listed")
             XCTAssertNotNil(after["Task 4-3"], "\(grouping): the active task did not come up into view")
             let first = after.min { $0.value < $1.value }?.key
-            // The newest task's project first; grouped by state, Working above the rest.
             XCTAssertEqual(first, grouping == .project ? "Started elsewhere" : "Task 5-0", "\(grouping): the list did not sort")
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "sidebar-pointer-hold-\(grouping.rawValue)-after.png"))
 
-            // Onto the list and off it again with nothing changed: the window is not drawn again.
             ViewBodyCensus.isEnabled = true
             ViewBodyCensus.reset()
             defer { ViewBodyCensus.isEnabled = false; ViewBodyCensus.reset() }
@@ -1343,9 +1196,6 @@ final class WindowStructureQATests: XCTestCase {
         }
     }
 
-    /// A task's state changing in a sidebar of 3,000 tasks in 30 projects, grouped by project and by state: a task
-    /// starting or ending a turn 20 times. Prints the main thread's time a step, the window's body evaluations and the
-    /// rows drawn again, and the layout's own time for each grouping. Run with `NHC_PERF_BENCH=1`.
     func testBenchmarkAStateChangeInASidebarOfThousands() async throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the sidebar grouping benchmark")
@@ -1402,9 +1252,6 @@ final class WindowStructureQATests: XCTestCase {
         PerfBenchRecord.write("sidebar-state-change-3000-tasks", record)
     }
 
-    /// The sidebar crossing its top, as a scroll near it does: 828 tasks in 10 projects, the list moved
-    /// between 0 and 30 pt 120 times. Prints the main thread's time a step and the window's body
-    /// evaluations. Run with `NHC_PERF_BENCH=1`.
     func testBenchmarkTheSidebarCrossingItsTop() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the sidebar benchmark")
@@ -1445,7 +1292,6 @@ final class WindowStructureQATests: XCTestCase {
         ])
     }
 
-    /// A window's model over `sessions` in a project for each of `folders`, which reads nothing from a provider.
     private func sidebarModel(_ sessions: [SessionRecord], folders: [URL], root: URL, suite: String) throws -> AppModel {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite(suite)))
         let model = AppModel(
@@ -1467,7 +1313,6 @@ final class WindowStructureQATests: XCTestCase {
         return model
     }
 
-    /// The scroll view whose list holds the point at `x`, the sidebar's.
     private func sidebarScrollView(in root: NSView, x: CGFloat) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all) }
         return all(root).first { scroll in

@@ -18,8 +18,8 @@ import os
 import subprocess
 import sys
 
-EPOCH = 946684800  # 2000-01-01 UTC
-BITS = 28  # some eight and a half years of seconds
+EPOCH = 946684800
+BITS = 28
 
 
 def date(path, digest):
@@ -35,7 +35,6 @@ def main():
             continue
         info, path = entry.split(b"\t", 1)
         mode, blob, _ = info.split(b" ")
-        # A link's own time and a submodule's folder are no build's input.
         if mode in (b"120000", b"160000"):
             continue
         date(os.fsdecode(path), blob.decode())

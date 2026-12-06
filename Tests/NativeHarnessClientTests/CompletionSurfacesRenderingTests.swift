@@ -23,8 +23,6 @@ final class CompletionSurfacesRenderingTests: XCTestCase {
             Divider()
             CodexReviewTargetSheet(request: .init(session: session, draft: .init(text: "/review")), onCancel: {}, onReview: { _ in })
         }.padding(12).frame(width: 470).background(ParityTheme.input).environment(\.colorScheme, .light)
-        // ImageRenderer does not materialize the effort list's LazyVStack. Mount the
-        // real view in an unshown test window so its native scroll content is rendered.
         let host = WindowlessRender.Host(view, size: NSSize(width: 470, height: 520))
         defer { host.close() }
         host.settle(passes: 1, interval: 0.1)

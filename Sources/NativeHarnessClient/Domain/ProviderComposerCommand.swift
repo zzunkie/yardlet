@@ -1,10 +1,5 @@
 import Foundation
 
-/// An invocation advertised by the session's provider. Selecting it edits the draft; only the
-/// existing Send action submits it, and the provider owns expansion and execution.
-///
-/// A client-run command (the Codex app's own slash commands) also carries the title the app
-/// shows in place of the `/name`, and the group heading it is listed under.
 struct ProviderComposerCommand: Codable, Equatable, Identifiable, Sendable {
     let name: String
     let description: String
@@ -16,7 +11,6 @@ struct ProviderComposerCommand: Codable, Equatable, Identifiable, Sendable {
 
     var id: String { name }
     var invocation: String { "/\(name)" }
-    /// What a list row shows: the app's title when it has one, otherwise the invocation.
     var displayTitle: String { title ?? invocation }
 
     static func isValidName(_ name: String) -> Bool {
@@ -28,8 +22,6 @@ struct ProviderComposerCommand: Codable, Equatable, Identifiable, Sendable {
 }
 
 enum ComposerCommands {
-    /// Only a leading, unfinished command opens suggestions. A space closes the list so the
-    /// reader can write arguments; an absolute file path is never treated as a command.
     static func query(in text: String) -> String? {
         let content = text.drop(while: \.isWhitespace)
         guard content.first == "/" else { return nil }
@@ -49,8 +41,6 @@ enum ComposerCommands {
             if aliases.contains(query) { return 2 }
             if aliases.contains(where: { $0.hasPrefix(query) }) { return 3 }
             if let title = command.title?.lowercased() {
-                // As in the Codex app, a titled command is found by its title, name and aliases,
-                // not by its description.
                 let words = title.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation })
                 if title.hasPrefix(query) || words.contains(where: { $0.hasPrefix(query) }) { return 4 }
                 if title.contains(query) || name.contains(query) { return 5 }
@@ -59,7 +49,6 @@ enum ComposerCommands {
             if command.description.localizedCaseInsensitiveContains(query) { return 4 }
             return nil
         }
-        // A match stays under its own group heading; the groups keep the catalog's order.
         var groupOrder: [String: Int] = [:]
         for command in commands where groupOrder[command.group ?? ""] == nil {
             groupOrder[command.group ?? ""] = groupOrder.count

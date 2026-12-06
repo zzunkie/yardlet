@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 import YardletRemote
 
-/// The wire fixtures (mobile-contract/fixtures/wire) read as a phone reads them: a response or an event as
-/// RemoteHostConnection decodes it, a request as the Mac reads it. requests.json holds one of every request the manifest
-/// lists, so a request a phone starts sending comes with a fixture.
 final class MobileContractWireTests: XCTestCase {
     func testThePhoneReadsEveryWireFixture() throws {
         let files = try MobileContract.files(in: "fixtures/wire")

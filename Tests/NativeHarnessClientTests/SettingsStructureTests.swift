@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// One Settings structure: each section is a sidebar entry with its own page, and the window's
-/// account and harness entries open their sections.
 final class SettingsStructureTests: XCTestCase {
     @MainActor
     func testEverySectionIsOneSidebarEntryInOrder() {
@@ -31,8 +29,6 @@ final class SettingsStructureTests: XCTestCase {
             all.filter { $0 != .connectors })
         XCTAssertEqual(all.filter(\.isConnectionSection), [.accounts, .harnesses])
 
-        // Every General row sits under one of its headings, and the catalog lists them heading by heading,
-        // so a row without one is never left out of the page.
         let general = YardletSettingCatalog.all.filter { $0.section == .general }
         XCTAssertEqual(general.compactMap(\.generalGroup).count, general.count)
         XCTAssertEqual(general.compactMap(\.generalGroup), GeneralSettingsGroup.allCases.flatMap { group in
@@ -40,9 +36,6 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertTrue(YardletSettingCatalog.all.filter { $0.section != .general }.allSatisfy { $0.generalGroup == nil })
     }
 
-    /// Settings search finds every section and every setting the window shows by its name in English and in
-    /// Korean, whatever language the run shows, lands each on its row, and puts what a person types for a common
-    /// wish first.
     @MainActor
     func testSettingsSearchFindsEverySettingByNameAndCommonWishesFirst() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("SettingsSearch")))
@@ -85,13 +78,10 @@ final class SettingsStructureTests: XCTestCase {
             XCTAssertEqual(first(query)?.id, expected, "“\(query)” finds \(expected) first")
         }
 
-        // A row drawn under another lands on that one; one shown only while another is on lands on that switch while
-        // it is off.
         XCTAssertEqual(items.first { $0.id == "setting:memory_saver_level" }?.destination,
                        SettingsDestination(.browser, anchor: YardletSetting.memorySaver.id))
         XCTAssertEqual(items.first { $0.id == "setting:new_mail" }?.destination,
                        SettingsDestination(.general, anchor: YardletSetting.mailbox.id))
-        // A command lands on Keyboard shortcuts searched for it, after the settings the words find.
         let zoom = SettingsSearch.results("zoom", in: items)
         XCTAssertEqual(zoom.first?.id, "item:set_up_zoom-meetings:Zoom")
         let command = try XCTUnwrap(zoom.first { $0.kind == .command })
@@ -100,7 +90,6 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertTrue(zoom.drop { $0.kind != .command }.allSatisfy { $0.kind == .command })
         XCTAssertFalse(SettingsSearch.results("shortcut", in: items).contains { $0.kind == .command },
                        "A section's name alone finds its section and settings, not every command on its page")
-        // A window without a section finds nothing of it, and no words find nothing.
         let withoutVault = SettingsSearch.items(sections: sections.filter { $0 != .vault }, settings: settings,
                                                 pageItems: SettingsSearch.pageItems)
         XCTAssertFalse(SettingsSearch.results("import chrome", in: withoutVault).contains { $0.section == .vault })
@@ -151,8 +140,6 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertEqual(AccountHarnessScope.inUse(available: available, withTasks: [], savedAccounts: [],
             chosenForNewTask: nil), available, "Before anything is in use the list shows every harness")
 
-        // A harness an agent ran a subagent on in the last 30 days is in use. The record keeps the
-        // harness and the time only, drops older entries and goes once none is left.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("SettingsStructureTests")))
         let now = Date(), day: TimeInterval = 24 * 60 * 60
         AccountHarnessScope.SubagentUse.note(.museCode, at: now.addingTimeInterval(-31 * day), in: defaults)
@@ -180,7 +167,6 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertNil(AccountHarnessScope.Filter.all.harness)
     }
 
-    /// The Settings sheet fits inside the window it opens on, down to the window's minimum size.
     func testTheSettingsSheetFitsInsideItsWindow() {
         XCTAssertEqual(SettingsCenterView.fittingSize(in: CGSize(width: 1512, height: 949)), SettingsCenterView.preferredSize)
         let smallest = SettingsCenterView.fittingSize(in: CGSize(width: 760, height: 560))
@@ -189,10 +175,6 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertEqual(SettingsCenterView.fittingSize(in: .zero), SettingsCenterView.preferredSize, "Before the window is measured")
     }
 
-    /// Settings' rows read the settings kept in Yardlet's defaults with `@AppStorage`, which follows every
-    /// write to the store for a key with a dot in it (`PreferenceKeyCarryOver`). A value saved under a key's
-    /// earlier name is copied to its name now once, one saved there already stays, and the earlier name keeps
-    /// its value for a build from before the change.
     @MainActor
     func testSettingsKeptInDefaultsHaveKeysWithoutDotsAndKeepTheirSavedValues() throws {
         let keys = YardletSettingCatalog.all.compactMap { setting -> String? in

@@ -3,16 +3,12 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The side panel's launcher and other tasks' tabs: what the launcher offers and in which order (the
-/// Codex app's panel launcher), which tasks it lists, how a tab names its task, and how Review reads
-/// a folder that no repository holds.
 @MainActor
 final class SidePanelLauncherTests: XCTestCase {
     func testTheLauncherOffersReviewOnlyWhereARepositoryOrATurnHasChangesInTheCodexAppsOrder() {
         let inRepository = TaskSidePanelTabs.choices(canOpenSideChat: true, offersReview: true)
         XCTAssertEqual(inRepository.map(\.id), ["diff", "terminal", "browser", "files", "sideChat"])
         XCTAssertEqual(inRepository.map(\.shortcut), ["⌘2", "⌘J", "⌘4", nil, nil])
-        // Not known yet: as in a repository, so nothing moves once it is.
         XCTAssertEqual(TaskSidePanelTabs.choices(canOpenSideChat: true).map(\.id), inRepository.map(\.id))
         let elsewhere = TaskSidePanelTabs.choices(canOpenSideChat: false, offersReview: false)
         XCTAssertEqual(elsewhere.map(\.id), ["files", "sideChat", "browser", "terminal"])
@@ -55,8 +51,6 @@ final class SidePanelLauncherTests: XCTestCase {
         XCTAssertEqual(TaskFocusTarget.visibleContent(in: tab), .taskTab)
     }
 
-    /// Git ends with 128 for a folder that no repository holds; Review says so quietly instead of
-    /// showing Git's error, and the launcher leaves Review out.
     func testAFolderNoRepositoryHoldsIsNoRepositoryNotAGitFailure() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-no-repository-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

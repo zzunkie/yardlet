@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The new-task screen's rules: which projects it shows, in what order and with which lines, the
-/// folder's rows, how many show for a window's height, that what needs the person is
-/// `TaskAttentionProjection`'s, the pickers' defaults, the title, and how the keyboard moves. The
-/// views are drawn in `NewTaskHomeRenderingTests`.
 @MainActor
 final class NewTaskHomeTests: XCTestCase {
     private static let folder = URL(filePath: "/tmp/new-task-home/yardlet")
@@ -30,8 +26,6 @@ final class NewTaskHomeTests: XCTestCase {
 
     private static let featureBranch = NewTaskFolderGitState(
         isRepository: true, branch: "feature/home", isDefaultBranch: false, uncommittedFiles: 4)
-
-    // MARK: - In this folder
 
     func testFolderRowsFollowTheClaudeFirstTurnOrder() {
         let waiting = task("Approve the migration", at: 90, status: .waitingForApproval)
@@ -64,13 +58,11 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(rows[4].title, L10n.format("Resume “%@”", "Refactor the sidebar"))
         XCTAssertNil(rows[4].detail)
 
-        // The Claude app's English words for the drafts (`y/YKKTcuel`, `WWOBi0J82E`).
         XCTAssertEqual(String(format: L10n.string("Fix the failing CI checks on %@: find out why they fail and fix them.",
                                                   languageCode: "en"), "main"),
                        "Fix the failing CI checks on main: find out why they fail and fix them.")
         XCTAssertEqual(String(format: L10n.string("%lld uncommitted files", languageCode: "en"), 4), "4 uncommitted files")
 
-        // The Claude app's Korean words.
         XCTAssertEqual(String(format: L10n.string("%@ is waiting on you", languageCode: "ko"), "마이그레이션"), "마이그레이션 작업이 대기 중입니다")
         XCTAssertEqual(L10n.string("Another session is running here", languageCode: "ko"), "여기에서 다른 세션이 실행 중입니다")
         XCTAssertEqual(String(format: L10n.string("Fix the failing checks on %@", languageCode: "ko"), "main"), "main 브랜치에서 실패한 검사 수정")
@@ -90,7 +82,6 @@ final class NewTaskHomeTests: XCTestCase {
                 git: git, sessions: sessions, details: details, pullRequest: { prs[$0] })
         }
 
-        // A question a running Codex turn asks waits as an approval does; the turn also runs here.
         let asked = rows(sessions: [question])
         XCTAssertEqual(asked.first, .waiting(question, .input))
         XCTAssertEqual(asked.first?.detail, L10n.string("asked a question"))
@@ -124,8 +115,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(rows(sessions: []), [.continueBranch(branch: "feature/home", uncommittedFiles: 4)],
                        "A folder without tasks still has its branch")
     }
-
-    // MARK: - Tasks
 
     func testTheTasksListIsExactlyWhatTheAttentionProjectionCounts() {
         let approval = task("Approval", at: 10, status: .waitingForApproval, in: Self.otherFolder)
@@ -164,9 +153,6 @@ final class NewTaskHomeTests: XCTestCase {
                        rows.map(\.id))
     }
 
-    /// What a waiting task's request says on the desk, and how it is drawn: a command as code, any other approval
-    /// (a plan to review among them, as the task's attention counts it) and a question as words, and a command of
-    /// blanks as the request's own words. A question its task reports as an approval is named as a question.
     func testAWaitingRequestsLineSaysWhatKindOfAnswerItWaitsFor() {
         func held(_ form: ConversationRequestForm?, command: String? = nil) -> ConversationRequest {
             ConversationRequest(id: "r", title: "Bash", detail: "Pushes the branch", command: command, form: form,
@@ -192,8 +178,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(SidebarTaskStatus.awaitingApproval.asking(Line(text: "git push", kind: .command)), .awaitingApproval)
         XCTAssertEqual(SidebarTaskStatus.waitingInBrowser.asking(asked), .waitingInBrowser)
     }
-
-    // MARK: - Pull requests
 
     func testPullRequestRowsListOpenOnesOnceMostRecentFirst() {
         let tasks = (0..<8).map { task("Task \($0)", at: TimeInterval($0) * 10) }
@@ -232,8 +216,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: here).count, 5)
     }
 
-    // MARK: - How many rows
-
     func testListsShowThreeToSevenRowsByWindowHeight() {
         let limits = [600, 800, 801, 900, 901, 1000, 1001, 1100, 1101, 1600].map {
             NewTaskHomeListsProjection.rowLimit(windowHeight: CGFloat($0))
@@ -241,8 +223,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(limits, [3, 3, 4, 4, 5, 5, 6, 6, 7, 7], "The Claude app's `dU`: 3, and one more past each of 800–1100")
         XCTAssertEqual(String(format: L10n.string("Show %lld more", languageCode: "ko"), 4), "4개 더 보기")
     }
-
-    // MARK: - Pickers and title
 
     func testPickerDefaultsForANewTask() {
         let first = Project(name: "yardlet", primaryRoot: Self.folder)
@@ -256,7 +236,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertNil(draft.modelChoices[.claudeCode], "The harness's own settings name the model")
         XCTAssertFalse(draft.startsChat)
 
-        // Choices made stay; preparing again does not undo them.
         NewTaskDestination.select(second, draft: draft)
         draft.setStartsInNewWorktree(true, projectID: second.id)
         draft.harness = .codex
@@ -285,7 +264,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(Kind(startsChat: true, workspaceURL: nil, isInRepository: false, projectName: name), .noProject)
         XCTAssertEqual(Kind(startsChat: false, workspaceURL: nil, isInRepository: false, projectName: name), .noProject)
 
-        // The project's name goes where the sentence names it, in either language.
         let english = Kind.split(L10n.string("What should we build in %@?", languageCode: "en"), around: "yardlet")
         XCTAssertEqual(english.before, "What should we build in ")
         XCTAssertEqual(english.project, "yardlet")
@@ -304,8 +282,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(L10n.string("What should we work on in %@?", languageCode: "ko"), "%@에서 무엇을 작업할까요?")
         XCTAssertEqual(String(format: L10n.string("Ask %@ to do anything", languageCode: "ko"), "Codex"), "Codex에게 뭐든 부탁해 보세요")
     }
-
-    // MARK: - Projects
 
     func testProjectsListWhatNeedsThePersonFirstAndKeepTheirPlaces() throws {
         let now = Date(timeIntervalSince1970: 10 * 86_400)
@@ -355,7 +331,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(home.upcoming, [.schedule(audit, nextRun: now.addingTimeInterval(3600))])
         XCTAssertEqual(summaries.last?.tasks, [.recent(lastWeek, answerLine: nil)], "A quiet project shows its latest")
 
-        // Places stay while the screen shows: a project that comes to need the person does not jump.
         let places = NewTaskHomeListsProjection.places([], listing: summaries.map(\.id))
         var later = summaries
         later.swapAt(0, 2)
@@ -363,12 +338,8 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(NewTaskHomeListsProjection.places(places, listing: [summaries[2].id, "new", summaries[0].id]),
                        [summaries[0].id, summaries[2].id, "new"], "One gone leaves; a new one comes last")
 
-        // Columns of at least 400 pt, up to three: 640 pt is one, 1240 pt two, 1480 pt three.
         XCTAssertEqual([640, 1240, 1480].map { NewTaskHomeLayout.columns(width: $0) }, [1, 2, 3])
 
-        // Left alone three days or more, with nothing waiting or running: named with what it left, and
-        // no longer one of the projects. Being old alone lists nothing; a project whose tasks were all
-        // archived has none listed, so it is closed out.
         let leftFolder = URL(filePath: "/tmp/new-task-home/left")
         let left = Project(name: "left", primaryRoot: leftFolder)
         let leftTask = task("Left", at: at(24 * 4), in: leftFolder)
@@ -403,7 +374,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: [], idle: [sleepingTask]),
                        [sleepingTask], "A left project's latest task is asked about its pull requests")
 
-        // Dismissed there, a project is set aside until it is active again, and stays so across launches.
         var setAside = left
         setAside.setAsideThrough = leftTask.updatedAt
         let restored = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(setAside))
@@ -417,7 +387,6 @@ final class NewTaskHomeTests: XCTestCase {
         let againLater = task("Again", at: at(24 * 3.5), in: leftFolder)
         XCTAssertEqual(names(restored, [leftTask, againLater]), ["left"], "Active after it was set aside")
 
-        // A task that needs the person, or one running, means the project was not left.
         let waiting = task("Waiting", at: at(24 * 5), status: .waitingForApproval, in: leftFolder)
         let busy = [WorkspaceGroup(workspaceURL: leftFolder, sessions: [leftTask, waiting], project: left)]
         XCTAssertTrue(NewTaskHomeListsProjection.idleCandidates(groups: busy, now: now).isEmpty)
@@ -434,8 +403,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(draft.text, "Also tidy the README.\n\nContinue on main.")
     }
 
-    // MARK: - The desk
-
     func testTheDeskPutsWhatWaitsFirstWhereverItsTaskSits() {
         func subtask(_ title: String, of parent: SessionRecord, at time: TimeInterval, status: SessionStatus = .completed,
                      unread: Bool = false, parentRead: Bool = false) -> SessionRecord {
@@ -444,7 +411,6 @@ final class NewTaskHomeTests: XCTestCase {
                           hasUnreadUpdate: unread, isParentRead: parentRead,
                           completionState: status == .failed ? .failed : .completed, parentTaskID: parent.id)
         }
-        // A coordinator whose subtasks run, wait, failed and finished, its own report unread.
         let coordinator = task("Coordinate the release", at: 50, unread: true)
         let approval = subtask("Push the branch", of: coordinator, at: 90, status: .waitingForApproval)
         let running = subtask("Run the tests", of: coordinator, at: 80, status: .running)
@@ -454,7 +420,6 @@ final class NewTaskHomeTests: XCTestCase {
         let failed = subtask("Build the bundle", of: coordinator, at: 70, status: .failed, unread: true)
         let readByParent = subtask("Read the docs", of: coordinator, at: 60, unread: true, parentRead: true)
         let unreadByParent = subtask("Sort the issues", of: coordinator, at: 65, unread: true)
-        // A task that coordinated tasks now all archived, and tasks of their own.
         let archivedCoordinator = task("Plan the week", at: 40, unread: true)
         let alone = task("Tidy the README", at: 85, status: .running)
         let finished = task("Compare clauses", at: 30, unread: true)
@@ -485,7 +450,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(desk.families[0].members, [])
         XCTAssertEqual(desk.families[0].agents, 2)
 
-        // The header's numbers are the zones'.
         XCTAssertEqual(desk.running, desk.families.reduce(0) { $0 + $1.running })
         XCTAssertEqual(desk.running, 3)
         XCTAssertEqual(desk.waiting.count,
@@ -493,7 +457,6 @@ final class NewTaskHomeTests: XCTestCase {
                        "Everything the Dock badge counts is on the desk, plus the idle task's failing checks")
         XCTAssertFalse(desk.isQuiet)
 
-        // Nothing waits, runs or is unread: a quiet day.
         XCTAssertTrue(DeskProjection.desk(sessions: [idle, readByParent]).isQuiet)
     }
 
@@ -547,8 +510,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(DeskLayout.choose(width: 879, calendarOn: false), .one)
     }
 
-    /// Four hundred tasks in forty projects, a quarter of them subtasks: the desk is laid out once for
-    /// the whole of it (about 2 ms in a debug build on an M-series Mac), and printed to compare.
     func testTheDeskIsLaidOutOnceForFourHundredTasks() {
         var sessions: [SessionRecord] = []
         var details: [UUID: TaskAttentionDetail] = [:]
@@ -573,8 +534,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertFalse(desk.families.isEmpty)
     }
 
-    // MARK: - Keyboard
-
     func testTheKeyboardMovesFromTheComposerThroughTheRowsAndBack() {
         var keyboard = NewTaskHomeListKeyboard()
         XCTAssertFalse(keyboard.enter(), "Nothing listed: Tab stays with the composer")
@@ -598,7 +557,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertEqual(keyboard.press(.escape), .ignored, "Escape does not leave the new-task screen")
         XCTAssertEqual(keyboard.press(.tab), .returnToComposer)
 
-        // Rows change under the highlight: it stays on its row, or on the same place.
         keyboard.list([.row(.folder, "b"), .row(.project("p"), "t"), .row(.moreProjects, "p")])
         XCTAssertEqual(keyboard.highlightedEntry, .row(.project("p"), "t"))
         keyboard.list([.row(.folder, "b")])
@@ -617,8 +575,6 @@ final class NewTaskHomeTests: XCTestCase {
         XCTAssertNil(YardletTaskCommandSet().newTask, "Off until the window offers it")
         XCTAssertEqual(L10n.string("New Window", languageCode: "ko"), "새로운 윈도우")
     }
-
-    // MARK: - Git
 
     func testTheFolderStateCountsUncommittedFilesWithoutWriting() async throws {
         let git = GitExecutableLocator.preferredURL()
@@ -663,8 +619,6 @@ final class NewTaskHomeTests: XCTestCase {
             .appending(path: "new-task-home-none-\(UUID().uuidString)"))
         XCTAssertEqual(outside, .none)
 
-        // What a project left: its files not committed, commits not pushed, and worktrees whose commits
-        // main does not hold or with files not committed; a merged, clean worktree left nothing.
         let remote = root.appending(path: "../\(root.lastPathComponent)-remote.git").standardizedFileURL
         defer { try? FileManager.default.removeItem(at: remote) }
         try run(["init", "-q", "--bare", remote.path])

@@ -54,12 +54,6 @@ enum HarnessProtocolProcessHostError: Error, Equatable, Sendable {
     case stopped
 }
 
-/// Supervises one independently installed Yardlet Harness Protocol adapter.
-///
-/// The adapter owns stdout and must send exactly one `hello` JSONL frame first.
-/// After Yardlet replies with `ready`, Yardlet sends requests while the adapter
-/// may send only responses and events. Any other direction fails the connection
-/// and terminates the app-owned process tree.
 actor HarnessProtocolProcessHost {
     private struct PendingRequest {
         let continuation: CheckedContinuation<JSONValue, Error>
@@ -122,8 +116,6 @@ actor HarnessProtocolProcessHost {
             handshakeTimeout: handshakeTimeout
         )
 
-        // An adapter is installed on its own and not trusted to keep its lines short, so the
-        // channel holds no more of a line than the limit.
         let channel: LineDelimitedProcessChannel
         do {
             channel = try LineDelimitedProcessChannel(
@@ -258,7 +250,6 @@ actor HarnessProtocolProcessHost {
         guard terminalError == nil else { return }
         switch event {
         case let .line(line):
-            // The channel cuts a line longer than the limit to one byte more than it.
             guard line.count <= maximumLineBytes else {
                 fail(.lineTooLarge(limit: maximumLineBytes))
                 return
@@ -394,7 +385,6 @@ actor HarnessProtocolProcessHost {
         eventContinuation.finish()
     }
 
-    /// Stops reading the adapter and ends its process tree, if it still runs.
     private func endExchange() {
         handshakeTimeoutTask?.cancel()
         handshakeTimeoutTask = nil

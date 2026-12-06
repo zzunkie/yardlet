@@ -108,10 +108,6 @@ final class ClaudeSessionProjectionTests: XCTestCase {
         XCTAssertEqual(activity("agent", in: builder)?.state, .stopped)
     }
 
-    /// Claude Code runs its background work on after a turn that ends on a usage limit or an error, as
-    /// after one that completes (2.1.308 reported a background shell finished minutes after the limit
-    /// stopped its turn), so its card keeps running and an account move keeps waiting for it. When the
-    /// CLI's process ends, the work ends with it, which the CLI cannot report: the adapter stops the card.
     func testBackgroundWorkOutlivesTurnsEndedByALimitOrAnErrorButNotItsProcess() async throws {
         let transport = FakeClaudeTransport()
         let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/fake-claude"), transportFactory: { _ in transport })
@@ -152,11 +148,6 @@ final class ClaudeSessionProjectionTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// Claude Code words a request it could not make as an assistant message of its own and an error
-    /// `result` in the same words: the error card, not an answer as well, whatever the error. A sign-in
-    /// refusal's card offers the sign-in (2.1.318 with no login; 2.1.325 run without a screen, on a login
-    /// whose refresh its server refused); 2.1.325 on a server error. What the model answered before
-    /// stays. A saved conversation keeps no `result`, and its notice reads as that card.
     func testATurnTheCLIRefusedIsTheErrorCardAlone() throws {
         let request = #"{"type":"user","uuid":"u1","parentUuid":null,"sessionId":"s","message":{"role":"user","content":"Build it"}}"#
         let answer = #"{"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"s","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Checking the build."}]}}"#
@@ -231,7 +222,6 @@ final class ClaudeSessionProjectionTests: XCTestCase {
     }
 
     func testForegroundAgentResultAfterItsTaskEndsKeepsTheSubagentCard() throws {
-        // The CLI can finish a foreground agent's task before the Agent call's own result.
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
         builder.appendUser("Summarize the README with an agent")
@@ -343,9 +333,6 @@ final class ClaudeSessionProjectionTests: XCTestCase {
         try ClaudeWireCodec().decodeLine(Data(json.utf8))
     }
 
-    /// A tool result's images go with its call, live and read back from the history alike: the image
-    /// file `Read` returned and an MCP screenshot beside its text, each inline, for the call's line to
-    /// preview. The reading cache keeps none of their bytes.
     func testAToolResultsImagesStayWithTheCallButOutOfTheReadingCache() throws {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()

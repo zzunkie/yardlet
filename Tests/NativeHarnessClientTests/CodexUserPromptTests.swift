@@ -2,14 +2,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A message the Codex app wrote around the person's request (`CodexUserPrompt`): the request is what
-/// the bubble shows, copy copies and an edit edits; the app's context sections are drawn as chips and
-/// words, or left out. The fixtures are made up in the shapes the real threads hold.
 @MainActor
 final class CodexUserPromptTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
-
-    // MARK: - Fixtures
 
     static let browserPrompt = """
 
@@ -127,10 +122,6 @@ final class CodexUserPromptTests: XCTestCase {
 
     """
 
-    // MARK: - The request
-
-    /// A thread with no name is titled by its first sent message; the title and the import list show
-    /// the request, as the Codex app does, not the context written before it.
     func testAThreadListShowsTheFirstRequestNotItsContext() {
         let sent = "<in-app-browser-context source=\"ambient-ui-state\">\n# In app browser:\n"
             + "- The user has the in-app browser open.\n</in-app-browser-context>\n\n## My request:\nFix the login page\n"
@@ -149,12 +140,10 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(browser.request, "Make the save button wider")
         XCTAssertTrue(browser.attachments.isEmpty, "\(browser.attachments)")
 
-        // The IDE extension's marker, and its context, which the app does not draw.
         let ide = try XCTUnwrap(CodexUserPrompt.parse(Self.idePrompt, harness: .codex))
         XCTAssertEqual(ide.request, "Rename width to buttonWidth")
         XCTAssertTrue(ide.attachments.isEmpty)
 
-        // Every other context section the app keeps for the model is left out.
         for section in [
             "# Worktree instructions:\nThe user selected Worktree for this task. Worktree creation runs asynchronously.\n",
             "\n# MCP app context:\n\n## Figma\n{\"frame\":\"Home\"}\n",
@@ -177,7 +166,6 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(files.map(\.path), ["/work/app/Sources/Parser.swift", "/work/app/Sources/Tokenizer.swift",
                                            "/work/app/notes/a: b.txt", "/work/app/shot.png", "/tmp/codex/pasted-1.txt"])
         XCTAssertEqual(files.map(\.lineInfo), ["40-44", "12", nil, nil, nil])
-        // The chip's name drops a line note its label already ends with (`JB`).
         XCTAssertEqual(files.map(\.name), ["Parser.swift", "Tokenizer.swift", "a: b.txt", "shot.png", "Pasted text 1"])
         XCTAssertEqual(files.map(\.isImage), [false, false, false, true, false])
         XCTAssertEqual(files.map(\.isPasted), [false, false, false, false, true])
@@ -186,7 +174,6 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(files[1].link.fragment, "L12")
         XCTAssertNil(files[2].link.fragment)
         XCTAssertEqual(prompt.attachments.uploads, ["report.pdf"])
-        // An image the message also sent shows as that image, not as a chip (`bsn`).
         XCTAssertEqual(prompt.attachments.shownFiles(imagePaths: []).count, 5)
         XCTAssertEqual(prompt.attachments.shownFiles(imagePaths: ["/work/app/other.png"]).map(\.label),
                        ["Parser.swift", "Tokenizer.swift 12", "a: b.txt", "Pasted text 1"])
@@ -205,7 +192,6 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(attachments.failingChecks, ["build (macos)", "lint"])
         XCTAssertEqual(attachments.mergeConflict, .init(pullRequest: 42))
 
-        // The short comment form, response annotations, a merge task, earlier context and the modes.
         let other = """
 
         # Response annotations:
@@ -242,15 +228,12 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(read.modes, [.autoResolveConflicts])
         XCTAssertEqual(read.mergeConflict, .init(pullRequest: nil))
 
-        // A review or a PR fix reads its earlier context as part of itself (`owr`).
         let review = try XCTUnwrap(CodexUserPrompt.parse(
             "## Code review guidelines:\nBe strict.\n\n## Prior conversation with Codex:\n{}\n\n## Pull request fix:\nFix CI.\n\n## My request:\nReview it\n",
             harness: .codex)).attachments
         XCTAssertEqual(review.modes, [.review, .pullRequestFix])
         XCTAssertFalse(review.referencesPriorConversation)
     }
-
-    // MARK: - Other forms
 
     func testThePageCommentAndUntrustedContextForms() throws {
         let page = "<page-comment-context>\n{\"page\":\"p1\",\"comment\":\"Fix the title\"}\n</page-comment-context>\n## My request:\nUpdate the heading\n"
@@ -260,22 +243,16 @@ final class CodexUserPromptTests: XCTestCase {
 
         let untrusted = #"{"calendar":{"kind":"untrusted","value":"Standup at 10"}}"# + "\n\n## My request:\nSummarize my day\n"
         XCTAssertEqual(CodexUserPrompt.parse(untrusted, harness: .codex)?.request, "Summarize my day")
-        // Not a JSON object: the app's own reading takes over, which finds no context section.
         XCTAssertEqual(CodexUserPrompt.parse("{not json}\n\n## My request:\nHi\n", harness: .codex)?.request, "Hi")
-        // Another harness reads neither the untrusted form nor text that only holds the marker.
         XCTAssertNil(CodexUserPrompt.parse(untrusted, harness: .claudeCode))
     }
 
     func testMalformedContextStillShowsTheRequest() throws {
         let cases: [(text: String, request: String)] = [
-            // A file line without an absolute path ends the list; the request still reads.
             ("\n# Files mentioned by the user:\n\n## notes.md: notes.md\n\n## My request:\nRead the notes\n", "Read the notes"),
-            // A browser block that never closes hides the rest of the context only.
             ("\n<in-app-browser-context source=\"ambient-ui-state\">\n# In app browser:\n- The user has the in-app browser open.\n\n## My request:\nCheck the page\n",
              "Check the page"),
-            // Nothing typed after the marker.
             ("\n<in-app-browser-context source=\"ambient-ui-state\">\n</in-app-browser-context>\n\n## My request:", ""),
-            // A marker with words after it on its line (the app splits on the marker wherever it is).
             ("# Context from my IDE setup:\n\n## Active file: a.swift\n\n## My request: do it now", "do it now")
         ]
         for (text, request) in cases {
@@ -284,7 +261,6 @@ final class CodexUserPromptTests: XCTestCase {
         }
         let malformed = try XCTUnwrap(CodexUserPrompt.parse(cases[0].text, harness: .codex))
         XCTAssertTrue(malformed.attachments.files.isEmpty)
-        // A message with no marker is its own text.
         XCTAssertNil(CodexUserPrompt.parse("Fix the parser", harness: .codex))
         XCTAssertNil(CodexUserPrompt.parse("# Files mentioned by the user:\n\n## a.swift: /a.swift\n", harness: .codex))
     }
@@ -309,14 +285,10 @@ final class CodexUserPromptTests: XCTestCase {
         It should show the request only.
         """)
 
-        // In a message with no context, a marker inside a code block from its start is text too.
         let plain = "Look at this prompt:\n```\n## My request:\nfoo\n```\n"
         XCTAssertNil(CodexUserPrompt.parse(plain, harness: .codex))
-        // A marker the person typed on a line of its own still splits, as it does in the app.
         XCTAssertEqual(CodexUserPrompt.parse("Some words\n## My request:\nfoo\n", harness: .codex)?.request, "foo")
 
-        // A message that joins several prompts shows the last request, with the first context's files,
-        // as the app reads it (`zp`, `Mp`).
         let joined = """
         Earlier words the app joined in
 
@@ -340,11 +312,9 @@ final class CodexUserPromptTests: XCTestCase {
     }
 
     func testAnotherHarnessReadsOnlyTheExactShape() throws {
-        // The app's own shape reads the same in any harness.
         for text in [Self.browserPrompt, Self.idePrompt, Self.filesPrompt] {
             XCTAssertEqual(CodexUserPrompt.parse(text, harness: .claudeCode), CodexUserPrompt.parse(text, harness: .codex))
         }
-        // Text that merely holds the marker is the person's own.
         for text in [
             "Some words\n## My request:\nfoo\n",
             "## My request:\nfoo\n",
@@ -355,8 +325,6 @@ final class CodexUserPromptTests: XCTestCase {
             XCTAssertNil(CodexUserPrompt.parse(text, harness: .openCode), text)
         }
     }
-
-    // MARK: - Editing
 
     func testAnEditEditsTheRequestAndSendsItsContextAgain() throws {
         let image = URL(filePath: "/work/app/shot.png")
@@ -373,20 +341,17 @@ final class CodexUserPromptTests: XCTestCase {
                        CodexUserPrompt.parse(Self.filesPrompt, harness: .codex)?.attachments)
         XCTAssertEqual(sent.inputs[1], .localImage(image))
 
-        // The IDE extension's marker becomes the app's own, as the app's edit writes it (`zae`).
         let ide = try XCTUnwrap(CodexComposerDraft(inputs: [.text(Self.idePrompt)]).codexRequestForEditing)
         XCTAssertTrue(ide.requestPrefix.hasPrefix("# Context from my IDE setup:"))
         XCTAssertTrue(ide.requestPrefix.hasSuffix("- Theme.swift: Sources/App/Theme.swift\n## My request:\n"),
                       ide.requestPrefix)
 
-        // A plain request and a heartbeat edit as they are.
         XCTAssertNil(CodexComposerDraft(inputs: [.text("Fix it")]).codexRequestForEditing)
         let heartbeat = "<heartbeat><current_time_iso>2026-10-14T09:00:00Z</current_time_iso><instructions>## My request:\nx</instructions></heartbeat>"
         XCTAssertNil(CodexComposerDraft(inputs: [.text(heartbeat)]).codexRequestForEditing)
     }
 
     func testAnEditStateFromBeforeTheContextFieldStillReads() throws {
-        // Drafts saved by an earlier build have no `codexRequestPrefix`.
         let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/work/app"),
             runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Task", providerSessionID: "thread-1")
         var edit = ConversationEditState(session: session, targetID: "turn-1", previousID: nil, originalText: "x",
@@ -401,8 +366,6 @@ final class CodexUserPromptTests: XCTestCase {
                        "ctx\n## My request:\n")
     }
 
-    // MARK: - The conversation
-
     func testACodexConversationShowsTheRequestWithItsAttachments() throws {
         let state = codexThread(turns: [
             turn("turn-1", items: [user("u1", Self.browserPrompt), agent("a1", "Wider now.")]),
@@ -416,17 +379,14 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertNil(sent[0].promptAttachments)
         XCTAssertEqual(sent[1].promptAttachments?.files.count, 5)
         XCTAssertEqual(sent[2].promptAttachments?.failingChecks, ["build (macos)", "lint"])
-        // Find reads what the bubble shows.
         let units = ConversationFindSource.conversation(presentation).units.filter { $0.revealID == nil }
         XCTAssertEqual(units.first?.body, .plain("Make the save button wider"))
         XCTAssertFalse(units.contains { unit in
             if case let .plain(text) = unit.body { return text.contains("in-app-browser") || text.contains("## My request") }
             return false
         })
-        // The turn still edits its whole sent request; the composer reads the request (`beginCodexEdit`).
         XCTAssertNotNil(presentation.turns[2].actions.editDraft)
 
-        // A detached Codex task's transcript reads the same; Claude's reads the exact shape only.
         let entries = [TranscriptEntry(content: .user(text: Self.filesPrompt)),
                        TranscriptEntry(content: .assistant(text: "Fixed.", isStreaming: false)),
                        TranscriptEntry(content: .user(text: "Notes\n## My request:\nkeep this\n")),
@@ -479,8 +439,6 @@ final class CodexUserPromptTests: XCTestCase {
         XCTAssertEqual(String(format: L10n.string("%@ +%lld more", languageCode: "en"), "build", 2), "build +2 more")
         XCTAssertEqual(String(format: L10n.string("%lld attached comments", languageCode: "en"), 3), "3 comments")
     }
-
-    // MARK: - Helpers
 
     private func user(_ id: String, _ text: String) -> CodexItemState {
         decoder.item(from: .object([

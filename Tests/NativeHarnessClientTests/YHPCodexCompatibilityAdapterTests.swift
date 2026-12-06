@@ -132,7 +132,6 @@ final class YHPCodexCompatibilityAdapterTests: XCTestCase {
         let live = try await routed.presentationState(for: handle)
         let build = try XCTUnwrap(live.thread?.turns.last?.items.first { $0.id == "build" })
         XCTAssertEqual(build.lifecycle, .inProgress)
-        // YHP keeps the provider frame as raw; streamed text crosses as the rendered payload.
         XCTAssertEqual(build.raw["aggregatedOutput"], .null)
 
         await transport.stop()
@@ -193,7 +192,6 @@ final class YHPCodexCompatibilityAdapterTests: XCTestCase {
         try await waitUntil { await recorder.states.contains(where: streamed) }
         let live = try await routed.presentationState(for: handle)
         let card = try XCTUnwrap(live.thread?.turns.last?.items.first { $0.id == "patch" })
-        // YHP keeps the provider frame as raw; the streamed patch crosses as the rendered payload.
         XCTAssertEqual(card.raw["changes"], .array([]))
         await routed.close(handle)
     }
@@ -384,9 +382,6 @@ final class YHPCodexCompatibilityAdapterTests: XCTestCase {
         try await direct.send("Start a turn", to: directHandle)
         try await routed.send("Start a turn", to: routedHandle)
 
-        // Until `turn/started` arrives the presentation has no turn, so a presentation applied now
-        // predates the turn `turn/start` answered. A late subscriber also replays every
-        // presentation kept from before the turn started.
         let renamed: JSONValue = .object([
             "threadId": .string("codex-thread-1"), "threadName": .string("Renamed")
         ])

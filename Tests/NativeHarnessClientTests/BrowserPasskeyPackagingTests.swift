@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Passkeys on a phone (WebAuthn hybrid) need Bluetooth, and Chromium refuses it unless the app
-/// responsible for the browser host says why in its Info.plist ("Cannot use Bluetooth because the
-/// responsible app for the process does not have Bluetooth metadata in its Info.plist"). Yardlet
-/// launches the host, so both bundles carry the reason, in English and Korean for the system prompt.
 final class BrowserPasskeyPackagingTests: XCTestCase {
     private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 

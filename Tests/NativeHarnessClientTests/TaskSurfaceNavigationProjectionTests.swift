@@ -3,12 +3,9 @@ import XCTest
 
 final class TaskSurfaceNavigationProjectionTests: XCTestCase {
     private let surfaceIDs = ["chat", "diff", "terminal", "browser"]
-    /// One of the task's browser tabs, as a side-panel tab.
     private let browserKey = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
     private var browser: String { TaskSurfaceNavigationProjection.browserTabID(browserKey) }
 
-    /// A subtask asked to stop stays marked until the transcript no longer shows it running; while none is
-    /// marked, or each marked one still runs, nothing is reported stopped and the mark is left as it is.
     @MainActor func testStoppingSubtasksEndOnlyWhenTheyNoLongerRun() {
         func subtask(_ id: String) -> HarnessActivity {
             HarnessActivity(id: id, kind: "Agent", title: id,
@@ -153,7 +150,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
     }
 
     func testSidePanelOpensToTheLauncherFirstAndThenTheTabUsedLast() throws {
-        // The Codex app's panel launcher, not Review: nothing is a tab until something is chosen.
         let first = toggleSidePanel(.init())
         XCTAssertEqual(first.trailingSurfaceID, Projection.launcherID)
         XCTAssertEqual(first.trailingTabs, [])
@@ -165,13 +161,10 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         XCTAssertEqual(hidden.trailingTabs, [browser], "Hiding the panel keeps its tabs")
         XCTAssertEqual(toggleSidePanel(hidden).trailingSurfaceID, browser)
 
-        // A tab picked in the strip is the one the panel returns to.
         let review = Projection.showing("diff", in: toggleSidePanel(hidden))
         XCTAssertEqual(toggleSidePanel(toggleSidePanel(review)).trailingSurfaceID, "diff")
         XCTAssertEqual(review.trailingTabs, [browser, "diff"], "Switching tabs keeps their order")
 
-        // Each Simulator tab has a key of its own, so a task shows several devices: the side panel's toggle returns
-        // to the one used last, each is saved as a tab, and closing one leaves the other.
         let (phoneKey, tabletKey) = (UUID(), UUID())
         let (phone, tablet) = (Projection.simulatorTabID(phoneKey), Projection.simulatorTabID(tabletKey))
         XCTAssertEqual(Projection.simulatorKey(inTab: phone), phoneKey)
@@ -187,7 +180,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         XCTAssertEqual(closed.trailingSurfaceID, phone)
         XCTAssertEqual(closed.trailingTabs, [browser, "diff", phone])
 
-        // An agent's attach while the person uses another tab adds the Simulator tab without showing it.
         let beside = Projection.addingTrailingTab(phone, in: review)
         XCTAssertEqual(beside.trailingSurfaceID, "diff")
         XCTAssertEqual(beside.trailingTabs, [browser, "diff", phone])
@@ -202,7 +194,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         XCTAssertEqual(state.trailingTabs, ["files"], "The launcher is not a tab")
         XCTAssertEqual(Projection.placement(for: Projection.launcherID), .trailing)
         XCTAssertEqual(Projection.closingTrailingTab(Projection.launcherID, in: state).trailingSurfaceID, "files")
-        // With nothing to return to, closing it hides the panel.
         let alone = toggleSidePanel(.init())
         XCTAssertNil(Projection.closingTrailingTab(Projection.launcherID, in: alone).trailingSurfaceID)
     }
@@ -219,7 +210,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         state = Projection.showing(id, in: state)
         XCTAssertEqual(state.trailingTabs, ["diff", id])
         XCTAssertEqual(state.recentTrailingTabs, [id, "diff"])
-        // Saved and read back with its tab.
         let decoded = try JSONDecoder().decode(Projection.PanelState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(Projection.reconciled(decoded), state)
         XCTAssertEqual(Projection.closingTrailingTab(id, in: state).trailingSurfaceID, "diff")
@@ -234,7 +224,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
 
         state = Projection.closingTrailingTab(browser, in: state)
         XCTAssertEqual(state.trailingSurfaceID, "diff", "Not the neighbour in the strip, the tab used before")
-        // Closing a tab that is not shown leaves the shown one.
         state = Projection.closingTrailingTab("files", in: state)
         XCTAssertEqual(state.trailingSurfaceID, "diff")
         XCTAssertEqual(state.trailingTabs, ["diff"])
@@ -253,15 +242,11 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         let hidden = Projection.toggledPanelState(current: review, targetID: "diff")
         XCTAssertNil(hidden.trailingSurfaceID)
         XCTAssertEqual(toggleSidePanel(hidden).trailingSurfaceID, "diff")
-        // By default the terminal sits below the conversation and is no side-panel tab.
         let terminal = Projection.toggledPanelState(current: hidden, targetID: "terminal")
         XCTAssertTrue(terminal.isTerminalPresented)
         XCTAssertEqual(terminal.trailingTabs, [browser, "diff"])
     }
 
-    /// Settings' terminal location (the Codex app's "Default terminal location"): on the right the terminal
-    /// is the side panel's Terminal tab, which its shortcut shows and hides as the tab used before comes back;
-    /// changing the setting moves a terminal on screen to the other place, and one hidden stays hidden.
     func testTheTerminalOpensBelowOrAsTheSidePanelsTerminalTab() {
         let review = Projection.showing("diff", in: .init())
         let right = Projection.toggledPanelState(current: review, targetID: "terminal", terminalLocation: .right)
@@ -311,8 +296,6 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         let old = try JSONDecoder().decode(Projection.PanelState.self,
             from: Data(#"{"trailingSurfaceID":"browser","isTerminalPresented":true}"#.utf8))
         XCTAssertEqual(old, .init(trailingSurfaceID: "browser", isTerminalPresented: true))
-        // The one Browser tab of before is no tab now; the task's snapshot turns it into browser tabs
-        // (`TaskWorkspaceSnapshot.migrated`).
         XCTAssertEqual(Projection.reconciled(old).trailingTabs, [])
         let list = Projection.reconciled(.init(trailingSurfaceID: "workspace"))
         XCTAssertEqual(list.trailingSurfaceID, Projection.launcherID, "The old panel list opens the launcher")
@@ -334,15 +317,11 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         XCTAssertEqual(TaskSidePanelTabs.tab("files")?.title, L10n.string("Files"))
         XCTAssertNil(TaskSidePanelTabs.tab("subtask"))
 
-        // With Settings › General › Simulator on, Simulator stands after Browser, with or without Review; the
-        // new-task screen leaves it out, as the device goes with a task.
         XCTAssertEqual(TaskSidePanelTabs.choices(canOpenSideChat: true, offersSimulator: true).map(\.id),
                        ["diff", "terminal", "browser", "simulator", "files", "sideChat"])
         XCTAssertEqual(TaskSidePanelTabs.choices(canOpenSideChat: true, offersReview: false, offersSimulator: true).map(\.id),
                        ["files", "sideChat", "browser", "simulator", "terminal"])
         XCTAssertEqual(TaskSidePanelTabs.draftChoices.map(\.id), ["terminal", "browser", "files"])
-        // Each Simulator tab is named after the device attached in it, and is left out of the strip while the switch
-        // is off.
         let (key, other) = (UUID(), UUID())
         let id = TaskSurfaceNavigationProjection.simulatorTabID(key)
         XCTAssertNil(TaskSidePanelTabs.tab(id))

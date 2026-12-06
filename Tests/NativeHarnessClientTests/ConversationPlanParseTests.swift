@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// `ConversationPlan.parse` reads the plan strings the adapters write as steps, and leaves
-/// anything else as the provider's text.
 final class ConversationPlanParseTests: XCTestCase {
     func testClaudeTaskListReadsAsSteps() {
         XCTAssertEqual(ConversationPlan.parse("☑ Read the code\n◉ Run checks\n☐ Write the summary", stepIDPrefix: "e"), steps(nil, [
@@ -14,7 +12,6 @@ final class ConversationPlanParseTests: XCTestCase {
     }
 
     func testClaudeTaskListAsTheAdapterWritesIt() {
-        // The strings the Claude projection emits, straight from its own tool results.
         var tasks = ClaudeTaskListProjection()
         let input = JSONValue.object(["todos": .array([
             .object(["content": .string("Read the code"), "status": .string("completed")]),
@@ -27,7 +24,6 @@ final class ConversationPlanParseTests: XCTestCase {
             ("plan:plan:1", "Run checks", .inProgress),
             ("plan:plan:2", "Ship", .pending)
         ]))
-        // An empty list is Claude's own words, not an empty plan.
         let empty = tasks.completedTool(name: "TodoWrite", input: .object(["todos": .array([])]), result: nil)!
         XCTAssertEqual(ConversationPlan.parse(empty), block(empty))
     }
@@ -67,9 +63,7 @@ final class ConversationPlanParseTests: XCTestCase {
         for text in [
             "1. Preserve event order\n2. Group completed work\n3. Render the final answer",
             "# Plan\n\n- [ ] Inspect\n- [x] Implement",
-            // A step whose text runs onto another line is not a step list.
             "[pending] Inspect\n  the adapter",
-            // An explanation glued to the steps is not Codex's paragraph.
             "Plan:\n☐ Inspect",
             "[link](https://example.invalid) is not a step",
             "☐",
@@ -99,7 +93,6 @@ final class ConversationPlanParseTests: XCTestCase {
         ConversationPlan(explanation: explanation, steps: steps.map { ConversationPlan.Step(id: $0.0, text: $0.1, status: $0.2) })
     }
 
-    /// Text that is not a step list: one block, the explanation of a plan with no steps.
     private func block(_ text: String) -> ConversationPlan {
         ConversationPlan(explanation: text, steps: [])
     }

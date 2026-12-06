@@ -1,12 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// What the fixture's conversations hold in full detail (docs/REMOTE_PROTOCOL.md §15.24, §15.31), beyond the phone's
-/// projection a basic subscription reads: the pictures a message sent and a tool made, the release build's output
-/// while it runs, a thought process, two subagents' cards, a compaction, a provider's notice and a plan limit's windows.
 enum RemoteFixtureFullDetail {
-    /// An item as a basic subscription carries it (§6): without what only full detail reads, and a subagent's card only
-    /// as far as its Stop and Open child task go, which every subscription carries.
     static func basic(_ item: RemoteItem) -> RemoteItem {
         guard item.images != nil || item.body != nil || item.compaction != nil || item.providerNotice != nil
             || item.limit != nil || item.subagent != nil else { return item }
@@ -25,10 +20,6 @@ enum RemoteFixtureFullDetail {
         return item
     }
 
-    // MARK: - Pictures
-
-    /// A page with the site's footer at a phone's width in points, as a screenshot's small preview: at 320 points
-    /// Privacy and Terms wrap to a second line.
     static func footer(width points: Int) -> RemoteImagePreview {
         let width = points * 2 / 3
         let height = 400
@@ -38,7 +29,6 @@ enum RemoteFixtureFullDetail {
         for (index, line) in [0.8, 0.6, 0.7, 0.45, 0.75, 0.5].enumerated() {
             picture.fill(x: 12, y: 50 + index * 26, width: Int(Double(width - 24) * line), height: 10, color: Color.line.rawValue)
         }
-        // The footer's links, as many to a line as fit.
         var lines: [String] = []
         for link in ["Docs", "Blog", "Privacy", "Terms"] {
             if let last = lines.last, RemoteFixturePicture.width(of: last + "   " + link, scale: 1) <= width - 24 {
@@ -64,9 +54,6 @@ enum RemoteFixtureFullDetail {
         (0xFF, 0xFF, 0xFF), (0x24, 0x29, 0x2F), (0xD1, 0xD9, 0xE0), (0xF6, 0xF8, 0xFA), (0x09, 0x69, 0xDA)
     ]
 
-    // MARK: - Lines
-
-    /// The release build's command, and what it prints a line at a time while it runs.
     static let buildCommand = "swift build -c release"
     static let buildOutput = ["Fetching dependencies", "Computing version for swift-collections"]
         + ["Collections", "Remote", "Conversation", "Sidebar", "MenuBar", "Settings", "Review", "Terminal", "Browser",
@@ -80,10 +67,8 @@ enum RemoteFixtureFullDetail {
         command.body = body
     }
 
-    /// The ID the approval task's subagent reads and stops by (§15.31 `subtask`).
     static let reviewerID = "agent_fixture_review"
 
-    /// A Claude Code subagent reviewing the migration in the background while the approval waits; it can be stopped.
     static func reviewer(_ turnID: String) -> RemoteItem {
         var item = RemoteItem(id: "i:\(turnID)-reviewer", turnId: turnID, kind: .activity)
         item.inWork = true
@@ -98,7 +83,6 @@ enum RemoteFixtureFullDetail {
         return item
     }
 
-    /// The reviewer once stopped, with what it said before.
     static func stopped(_ reviewer: RemoteItem) -> RemoteItem {
         var item = reviewer
         item.status = "stopped"
@@ -107,7 +91,6 @@ enum RemoteFixtureFullDetail {
         return item
     }
 
-    /// The reviewer's own conversation, as the Mac's subtask pane reads it.
     static func reviewTranscript() -> RemoteSubtaskTranscript {
         let turnID = "review-1"
         var prompt = RemoteItem(id: "i:\(turnID)-user", turnId: turnID, kind: .user)
@@ -127,7 +110,6 @@ enum RemoteFixtureFullDetail {
         return RemoteSubtaskTranscript(items: [prompt, read, search, note])
     }
 
-    /// A Codex subagent the footer task ran, whose child thread is "Check the footer on mobile".
     static func mobileChecker(_ turnID: String, childTask: String) -> RemoteItem {
         var item = RemoteItem(id: "i:\(turnID)-agent", turnId: turnID, kind: .activity)
         item.inWork = true
@@ -141,7 +123,6 @@ enum RemoteFixtureFullDetail {
         return item
     }
 
-    /// A screenshot tool line with the picture it took, and the tool's words and picture as its result.
     static func screenshot(_ turnID: String) -> RemoteItem {
         let picture = footer(width: 320)
         var item = RemoteItem(id: "i:\(turnID)-screenshot", turnId: turnID, kind: .activity)
@@ -159,7 +140,6 @@ enum RemoteFixtureFullDetail {
         return item
     }
 
-    /// The last crash summary's thought process, the compaction before it and the model its request went to.
     static func crashNotes(_ turnID: String) -> (notices: [RemoteItem], reasoning: RemoteItem) {
         var compaction = RemoteItem(id: "i:\(turnID)-compacted", turnId: turnID, kind: .notice)
         compaction.text = "Compacted session · saved 138K tokens"
@@ -186,7 +166,6 @@ enum RemoteFixtureFullDetail {
         return ([compaction, rerouted], reasoning)
     }
 
-    /// The session limit that stopped the migration guide, with the account's other window.
     static func limit(now: Date) -> RemoteLimit {
         RemoteLimit(status: "rejected", window: "session", usedFraction: 1, windows: [
             .init(window: "session", usedFraction: 1, resetsAt: RemoteJSON.milliseconds(now.addingTimeInterval(2 * 3600))),

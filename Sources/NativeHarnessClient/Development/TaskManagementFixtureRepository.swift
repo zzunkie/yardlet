@@ -1,7 +1,6 @@
 #if DEBUG
 import Foundation
 
-/// One local write failure for native management-flow review. Relaunch resets all fixture data.
 actor TaskManagementFixtureRepository: SessionRepository {
     enum Operation: String { case rename, archive }
 

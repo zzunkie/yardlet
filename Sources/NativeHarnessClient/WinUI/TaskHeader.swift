@@ -2,10 +2,6 @@ import Foundation
 import UWP
 import WinUI
 
-/// The header above a task's conversation, as the Mac's (`TaskHeaderIdentity`): the task's title, which opens its
-/// actions (`TaskActions.titleMenu`: the account, Rename task, Pin, Archive, Show in File Explorer), its harness's mark
-/// and name, and while it works a progress ring, or the Mac's mark for a request waiting or a failed turn. The Mac's
-/// panel buttons at its right are the Mac's alone.
 @MainActor
 final class TaskHeader {
     let view = Grid()
@@ -68,8 +64,6 @@ final class TaskHeader {
         view.visibility = .collapsed
     }
 
-    /// Shows `session`'s header, or none; only what changed is drawn again, since the conversation calls this as it
-    /// streams.
     func show(_ session: SessionRecord?) {
         let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status) }
         guard state != drawn else { return }
@@ -93,7 +87,6 @@ final class TaskHeader {
         if before?.status != state.status { showActivity(state.status) }
     }
 
-    /// Running, waiting for approval, or failed, beside the harness, as the Mac's `TaskHeaderActivity`.
     private func showActivity(_ status: SessionStatus) {
         activity.children.clear()
         let mark: FrameworkElement

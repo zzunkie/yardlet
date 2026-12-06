@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// What Add connector shows from the MCP registries: the GitHub registry's list a page at a time,
-/// and both registries' matches for a search. Kept in memory for the app's run, read again after
-/// six hours; nothing is written to disk (docs/CONNECTORS.md, "Registries").
 @MainActor
 @Observable
 final class MCPRegistryDirectory {
@@ -26,17 +23,13 @@ final class MCPRegistryDirectory {
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private var loading: Task<Void, Never>?
     static let maximumAge: TimeInterval = 6 * 60 * 60
-    /// The GitHub registry lists several hundred; this is far above it and keeps a loop of pages
-    /// from running on.
     static let maximumBrowsed = 2_000
 
-    /// - Parameter client: nil where the registries are not asked (a render with fixed entries).
     init(client: MCPRegistryClient?, now: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client
         self.now = now
     }
 
-    /// Shows these entries without asking a registry (renders and tests).
     func show(_ entries: [MCPRegistryEntry], search: (query: String, entries: [MCPRegistryEntry])? = nil) {
         browsed = entries
         browsePhase = .loaded
@@ -45,7 +38,6 @@ final class MCPRegistryDirectory {
         loadedAt = now()
     }
 
-    /// The first page, unless one was read in the last six hours.
     func loadIfNeeded() async {
         if let loadedAt, now().timeIntervalSince(loadedAt) < Self.maximumAge, browsePhase == .loaded { return }
         if client != nil, browsePhase == .loaded || browsePhase == .idle || browsePhase.isFailure {
@@ -56,7 +48,6 @@ final class MCPRegistryDirectory {
         }
     }
 
-    /// The next page, when there is one and none is being read.
     func loadMore() async {
         guard hasMore, loading == nil else { return }
         await loadPage()
@@ -83,7 +74,6 @@ final class MCPRegistryDirectory {
         loading = nil
     }
 
-    /// Both registries' matches for the words; the caller waits a moment after typing.
     func search(_ query: String) async {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {
@@ -105,9 +95,6 @@ final class MCPRegistryDirectory {
         }
     }
 
-    /// What the list shows: without a search, the servers that run at the service; with one,
-    /// every match from the registries' answers and the pages read, programs and the rest
-    /// included. Servers at a directory service's address or already added are left out.
     func entries(query: String, excludingAddresses excluded: Set<String>) -> [MCPRegistryEntry] {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {

@@ -1,43 +1,22 @@
 import Foundation
 
-/// The official Codex app's composer slash commands that a Yardlet Codex task can run.
-///
-/// Source: the Codex desktop app (`com.openai.codex` 26.930.51102) registers each command with
-/// `{id, title, description, requiresEmptyComposer, enabled, onSelect | submenu}`. The menu
-/// drops commands whose `enabled` is false, hides `requiresEmptyComposer` commands while the
-/// composer holds other text, lists the rest by group and then title, and searches the title,
-/// ID and aliases. Yardlet keeps the IDs, wording and availability, and runs each command with
-/// the App Server request or Yardlet surface it already has. Commands that need a surface
-/// Yardlet does not have (MCP status list, feedback, usage & billing, goals, …) are not offered.
 enum CodexComposerCommand: Equatable, Hashable, Sendable {
-    /// `thread/compact/start`.
     case compact
-    /// The review target sheet, then `review/start`.
     case codeReview
-    /// `thread/fork` into a new task in the same workspace.
     case fork
-    /// A blank task in the same project, account and storage scope.
     case newChat
     case rename
     case pin
     case archive
-    /// The composer's model picker, opened at its model list.
     case model
-    /// The composer's model picker, opened at its effort list.
     case reasoning
-    /// Turns a model's advertised service tier (Fast) on or off for the next turn.
     case serviceTier(String)
-    /// Turns the provider's Plan collaboration mode on or off for the next turn.
     case planMode
-    /// Sends the Codex `/init` prompt as an ordinary turn unless AGENTS.md exists.
     case initialize
     case sideChat
-    /// The status panel above the composer: chat ID, context usage and the account's rate limits.
     case status
-    /// Adds the skill to the draft, as the Skills menu does. `name` is the command-safe name.
     case skill(name: String, path: String)
 
-    /// The Codex app's command ID, which Yardlet also uses as the typed `/name`.
     var name: String {
         switch self {
         case .compact: "compact"
@@ -58,7 +37,6 @@ enum CodexComposerCommand: Equatable, Hashable, Sendable {
         }
     }
 
-    /// Commands the Codex app hides while the composer holds other text.
     var requiresEmptyComposer: Bool {
         switch self {
         case .compact, .codeReview, .fork, .newChat, .rename, .pin, .archive, .initialize: true
@@ -67,12 +45,9 @@ enum CodexComposerCommand: Equatable, Hashable, Sendable {
     }
 }
 
-/// What decides which Codex commands a task's composer offers and how they read.
 struct CodexComposerCommandContext: Equatable {
-    /// The task is bound to a Codex thread (it has sent its first message or was resumed).
     var hasThread = false
     var isRunning = false
-    /// The composer holds text other than the slash being typed, or edits a sent message.
     var hasDraftContent = false
     var canOpenSideChat = false
     var isGitRepository = false
@@ -87,14 +62,12 @@ struct CodexComposerCommandContext: Equatable {
         modes.first { $0.id == selectedModeID }?.mode == "plan"
     }
 
-    /// The Codex app's context fullness: the last turn's tokens against the model window.
     var contextPercent: Int? {
         guard let usage = tokenUsage, let window = usage.modelContextWindow, window > 0,
               usage.last.totalTokens >= 0 else { return nil }
         return Int((Double(min(usage.last.totalTokens, window)) / Double(window) * 100).rounded())
     }
 
-    /// `/init` needs a real project folder, as in the Codex app (not `/` or the home folder).
     var hasProjectFolder: Bool {
         guard let path = workspaceURL?.standardizedFileURL.path(percentEncoded: false) else { return false }
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
@@ -105,8 +78,6 @@ struct CodexComposerCommandContext: Equatable {
 }
 
 enum CodexComposerCommands {
-    /// The commands this context offers, in the Codex app's order: ungrouped commands by title,
-    /// then the Skills group.
     static func catalog(_ context: CodexComposerCommandContext) -> [ProviderComposerCommand] {
         var entries: [(command: CodexComposerCommand, row: ProviderComposerCommand)] = []
         func add(_ command: CodexComposerCommand, title: String, description: String, group: String? = nil) {
@@ -126,8 +97,6 @@ enum CodexComposerCommands {
                 description: L10n.string("Review uncommitted changes or compare against a branch"))
         }
         if context.hasThread {
-            // Yardlet forks into the task's own workspace and never makes a worktree, which is
-            // the Codex app's wording for a fork without the worktree option.
             add(.fork, title: L10n.string("Fork chat"), description: L10n.string("Fork this chat"))
         }
         add(.newChat, title: L10n.string("New chat"), description: L10n.string("Start a blank chat in the same workspace"))
@@ -153,7 +122,6 @@ enum CodexComposerCommands {
         if context.canOpenSideChat, context.hasThread {
             add(.sideChat, title: L10n.string("Side"), description: L10n.string("Start a temporary side chat"))
         }
-        // The Codex app registers Status in every local composer, running or not.
         add(.status, title: L10n.string("Status slash command"),
             description: L10n.string("Show chat ID, context usage, and rate limits"))
         var commands = entries.map(\.row).sorted { $0.displayTitle < $1.displayTitle }
@@ -170,7 +138,6 @@ enum CodexComposerCommands {
         return commands
     }
 
-    /// The command a catalog row runs.
     static func command(for row: ProviderComposerCommand, in context: CodexComposerCommandContext) -> CodexComposerCommand? {
         let name = row.name
         if name.hasPrefix("service-tier:") { return .serviceTier(String(name.dropFirst("service-tier:".count))) }
@@ -184,19 +151,15 @@ enum CodexComposerCommands {
         return fixed.first { $0.name == name }
     }
 
-    /// A skill's command name. A name is one token, so whitespace and slashes become dashes.
     static func skillName(_ skill: CodexSkillSummary) -> String {
         String(skill.name.map { $0.isWhitespace || $0 == "/" ? "-" : $0 })
     }
 
-    /// Typed text that the send path still runs as a command: `/compact` and `/review` keep
-    /// working when the list was dismissed before Return.
     static func isBuiltin(_ text: String) -> Bool {
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isWhitespace).first
         return name == "/compact" || name == "/review"
     }
 
-    /// Whether `url` is inside a Git working tree, as the Code review command requires.
     static func isInsideGitRepository(_ url: URL) -> Bool {
         var current = url.standardizedFileURL
         for _ in 0..<64 {
@@ -211,9 +174,6 @@ enum CodexComposerCommands {
     }
 }
 
-/// The prompt the Codex `/init` command submits. It is the open-source Codex CLI's
-/// `codex-rs/tui/prompt_for_init_command.md` (Apache-2.0), which the Codex desktop app also
-/// sends; see THIRD_PARTY_NOTICES.md.
 enum CodexInitPrompt {
     static let fileName = "AGENTS.md"
 

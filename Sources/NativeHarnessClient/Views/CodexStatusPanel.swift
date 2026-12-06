@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A Codex task's open `/status` panel: the account's rate-limit reading and closing it. The app
-/// model owns both; the task builds the rest of the panel from its own thread.
 struct CodexStatusPanelState {
     var reading: CodexStatusReading
     var close: @MainActor () -> Void
@@ -13,28 +11,19 @@ private struct CodexStatusPanelKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The open `/status` panel of the task drawn below, if any.
     var codexStatusPanel: CodexStatusPanelState? {
         get { self[CodexStatusPanelKey.self] }
         set { self[CodexStatusPanelKey.self] = newValue }
     }
 }
 
-/// The Codex app's status panel (`composer.statusPlain`): a tray tucked behind the top of the
-/// composer with a "Status" heading, Close, and monospaced label–value rows. A rate-limit row is
-/// the shared `LimitWindowRow` in the app's words; from 400 points wide it draws its bar, as the
-/// app's container query does.
 struct CodexStatusPanel: View {
     let projection: CodexStatusProjection
     let onClose: () -> Void
-    /// How far the tray runs under the composer, which covers it.
     var tuck: CGFloat = 0
 
-    /// The composer's top padding and corner radius, which the attached tray runs under.
     static let composerTuck: CGFloat = 6 + 16
 
-    /// The tray as the Codex app's composer rail: inset from the composer's sides by its inline
-    /// inset and tucked under its top edge. The composer below it must draw above it.
     func attachedAboveComposer() -> some View {
         var tray = self
         tray.tuck = Self.composerTuck
@@ -48,7 +37,6 @@ struct CodexStatusPanel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @State private var expandedRows: Set<Int> = []
 
-    /// The Codex app lists five thread IDs before its `+N` button.
     private static let visibleIdentifiers = 5
 
     var body: some View {
@@ -97,7 +85,6 @@ struct CodexStatusPanel: View {
         UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16)
     }
 
-    /// A row's cells, each tagged with its row and the column it takes.
     @ViewBuilder
     private func cells(_ row: CodexStatusProjection.Row, at index: Int) -> some View {
         switch row {
@@ -152,7 +139,6 @@ struct CodexStatusPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One ID reads on its line; several stack, five at first, with the app's `+N` to show the rest.
     @ViewBuilder
     private func identifiers(_ ids: [String], row: Int) -> some View {
         let expanded = expandedRows.contains(row)
@@ -164,7 +150,6 @@ struct CodexStatusPanel: View {
                     .truncationMode(.tail)
                     .textSelection(.enabled)
             } else if expanded {
-                // The whole list scrolls within the app's ten lines.
                 ScrollView(.vertical) { identifierList(shown) }
                     .frame(maxHeight: 160)
                     .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +178,6 @@ struct CodexStatusPanel: View {
     }
 }
 
-/// The app's ghost button: its label alone, with a fill while the pointer is over it.
 private struct GhostButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: Label

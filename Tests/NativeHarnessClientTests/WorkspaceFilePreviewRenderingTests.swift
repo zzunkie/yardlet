@@ -6,8 +6,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the Files panel offscreen into `.build/file-preview-qa/`, light and dark, from files
-/// written into `YARDLET_FILE_PREVIEW_QA_DIR` (a temporary folder without it).
 @MainActor
 final class WorkspaceFilePreviewRenderingTests: XCTestCase {
     private static let sample = """
@@ -49,7 +47,6 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
             state.open(file, in: root)
             let deadline = Date().addingTimeInterval(20)
             while state.isLoading, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-            // An image is decoded, and a PDF's page drawn, off the main thread after the panel shows it.
             host.settle(passes: state.media == nil ? 6 : 20)
             try check(state)
             var bitmap = try host.capture().bitmap
@@ -58,13 +55,11 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
                 host.settle(passes: 1)
                 bitmap = try host.capture().bitmap
             }
-            // Text is drawn on the lines below the first too, not only where the view laid out first.
             XCTAssertGreaterThan(ink(in: bitmap, rows: 0.35...0.55), minimumInk, "\(name) \(appearance)")
             try WindowlessRender.writePNG(bitmap, to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
         }
     }
 
-    /// The share of pixels in a band of rows, across the text, that differ from the background.
     private func ink(in bitmap: NSBitmapImageRep, rows: ClosedRange<Double>) -> Double {
         func rgb(_ x: Int, _ y: Int) -> (CGFloat, CGFloat, CGFloat)? {
             guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return nil }
@@ -109,8 +104,6 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
         }
     }
 
-    /// An HTML file of this Mac also opens as a page in the task's browser panel, from the header and the
-    /// file list's menu; another file, a task without a browser panel, or a host's file does not.
     func testAnHTMLFileOpensInTheBrowserPanel() throws {
         let root = try folder()
         let page = root.appending(path: "site/index.html")
@@ -145,9 +138,6 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
                   in workspace: URL) async throws -> WorkspaceFileDocument { throw WorkspaceFileError.notWritable }
     }
 
-    /// What a person's click on a conversation's file link shows: a file outside the task's folder,
-    /// read-only, through `~/Library/Application Support`'s space; an image and a PDF as themselves;
-    /// and a file the panel cannot show, with its app and Finder under the reason.
     func testFilesPanelOpensWhatALinkNames() throws {
         let root = try folder(), outside = try folder()
         let notes = outside.appending(path: "Application Support/notes.swift")
@@ -272,7 +262,6 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
                     await host.settle(until: { player.currentItem == nil })
                     XCTAssertEqual(player.rate, 0)
                 } else {
-                    // Wait for the real animated panel to display each generated color.
                     for (index, red) in [(0, true), (1, false)] {
                         await host.settle(until: {
                             guard let bitmap = try? host.capture().bitmap,
@@ -326,20 +315,17 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
                     if let frame {
                         context.draw(frame.cgImage, in: CGRect(x: 0, y: 0, width: 2048, height: 1024))
                     }
-                    // Playback yields between frames; this checks memory stability over time.
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 ends.append(Footprint.current())
             }
             let peak = sampler.stop()
             print("Image sequence \(ext): baseline \(baseline), peak \(peak), loop ends \(ends)")
-            // Once decoder buffers are warm, subsequent loops must not retain all their frames.
             XCTAssertLessThan(Int64(ends[2]) - Int64(ends[0]), 64 * 1024 * 1024)
 
         }
     }
 
-    /// A 1,600 by 1,000 pixel picture at 144 dpi: bands of color with dark bars across its middle.
     static func pngData() throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 1_600, pixelsHigh: 1_000, bitsPerSample: 8, samplesPerPixel: 4,
@@ -361,7 +347,6 @@ final class WorkspaceFilePreviewRenderingTests: XCTestCase {
         try AVAudioFile(forWriting: audio, settings: format.settings).write(from: samples)
     }
 
-    /// A one-page US Letter PDF with large lines of text down its page.
     static func pdfData() throws -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 612, height: 792)

@@ -1,9 +1,6 @@
 import Foundation
 import Network
 
-/// Tells the app model when this Mac's network path comes and goes, as the system reports it
-/// (`NWPathMonitor`), so a turn a lost connection cut off continues once the network is back
-/// (`AppModel.networkPathChanged`). A Mac waking from sleep reports its path again.
 @MainActor final class NetworkWatch {
     private var monitor: NWPathMonitor?
 

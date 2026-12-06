@@ -1,13 +1,5 @@
 import Foundation
 
-/// The body of an MCP tool call result as the Codex timeline reads it.
-///
-/// Codex carries `McpToolCallResult.content` through verbatim, so a plugin's own MCP content
-/// blocks arrive unchanged: a computer-use screenshot is an `image` block and a tool's report is
-/// a `text` block, a file or page it points to a `resource_link`. Yardlet only reads what the block
-/// already contains; it never re-runs a tool, fetches a linked resource, or invents a body for one.
-/// Blocks this client cannot render stay out of the card, and the item's copy action keeps carrying
-/// the whole payload.
 struct CodexMCPResultProjection: Equatable, Sendable {
     enum Block: Equatable, Sendable, Identifiable {
         case text(id: String, text: String)
@@ -21,25 +13,18 @@ struct CodexMCPResultProjection: Equatable, Sendable {
         }
     }
 
-    /// A `resource_link` block: a resource the tool names without sending its contents.
     struct ResourceLink: Equatable, Sendable {
         let name: String
         let title: String?
-        /// As the tool wrote it, shown even when Yardlet will not open it.
         let uri: String
         let description: String?
         let mimeType: String?
-        /// A host-scoped resource supplied by the remote projection, never parsed from provider content.
         var remoteURL: URL? = nil
 
-        /// The title the tool gave, else its name, else the URI itself.
         var label: String {
             [title, name, uri].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? uri
         }
 
-        /// Where a click opens the link: a web page in the task's browser, a file in the task's
-        /// files, both through the conversation's `openURL`. Any other scheme (`javascript:`,
-        /// `data:`, another app's) is left as text, so a tool's result never launches something.
         var openableURL: URL? {
             if let remoteURL { return remoteURL }
             guard let url = URL(string: uri), let scheme = url.scheme?.lowercased() else { return nil }
@@ -48,12 +33,9 @@ struct CodexMCPResultProjection: Equatable, Sendable {
                 guard let host = url.host(), !host.isEmpty else { return nil }
                 return url
             case "file":
-                // A file on another host is not this Mac's file of the same path.
                 guard ["", "localhost"].contains(url.host()?.lowercased() ?? "") else { return nil }
                 let path = url.path(percentEncoded: false)
                 guard PathRules.current.isAbsolute(path) else { return nil }
-                // The same file URL without `localhost`, keeping a `#L12` or `#L12C3` the files
-                // panel opens the file at.
                 guard var local = URLComponents(url: URL(filePath: path), resolvingAgainstBaseURL: false)
                 else { return nil }
                 local.percentEncodedFragment = url.fragment(percentEncoded: true)
@@ -82,7 +64,6 @@ struct CodexMCPResultProjection: Equatable, Sendable {
         let content: [JSONValue]
         switch result {
         case let .some(.array(values)):
-            // Older history wrote the content array where the object now sits.
             content = values
         case let .some(value):
             content = value["content"]?.arrayValue ?? []
@@ -147,8 +128,6 @@ struct CodexMCPResultProjection: Equatable, Sendable {
         )
     }
 
-    /// Decodes one image payload. MCP sends bare base64, but a plugin that built its block from a
-    /// browser or canvas can send a `data:` URL instead, and both reach the timeline unchanged.
     private static func image(
         id: String,
         payload: String?,
@@ -175,8 +154,6 @@ struct CodexMCPResultProjection: Equatable, Sendable {
 }
 
 extension CodexMCPToolItem {
-    /// The failure message Codex attached to the call. `McpToolCallError` is an object with a
-    /// `message`; a plain string only appears in older history.
     var errorMessage: String? {
         guard let error else { return nil }
         let message = error["message"]?.stringValue ?? error.stringValue
@@ -184,8 +161,6 @@ extension CodexMCPToolItem {
         return message
     }
 
-    /// Codex refused the call because it needs an approval the thread's policy never asks for, which
-    /// the Codex app keeps in view of folded work.
     var wasRefusedForApproval: Bool {
         errorMessage == "MCP tool call requires approval, but approval policy is never"
     }

@@ -4,8 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A message's HTML fetches nothing from the network until the person shows its images: a remote
-/// image, the usual tracking pixel, reaches its server only after that.
 @MainActor
 final class MailHTMLBodyTests: XCTestCase {
     func testRemoteImagesAreFetchedOnlyOnceShown() async throws {
@@ -47,7 +45,6 @@ private struct MeasuredHTMLView: View {
     }
 }
 
-/// An HTTP server on 127.0.0.1 that answers every request with a one-pixel GIF and counts them.
 private final class PixelServer: @unchecked Sendable {
     private let listener: NWListener
     private let lock = NSLock()

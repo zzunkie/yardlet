@@ -1,20 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// What a dot's conversation does with replies: open the thread a message belongs to, replying to a
-/// message in it, close the dialog, and read the open thread's earlier replies.
 struct PersonalAgentReplyActions {
-    /// The message whose thread opens, and the message a reply there answers (the message itself
-    /// when nil).
     var open: (_ messageID: String, _ target: String?) -> Void = { _, _ in }
     var close: () -> Void = {}
     var loadOlder: () -> Void = {}
-    /// Reads the open thread again, after a read of it failed.
     var refresh: () -> Void = {}
 }
 
-/// What a reply in the room quotes of the message it answers, above it; choosing it opens the
-/// thread, replying to that message.
 struct PersonalAgentReplyQuoteView: View {
     let quote: PersonalAgentReplyQuote
     let alignsTrailing: Bool
@@ -54,7 +47,6 @@ struct PersonalAgentReplyQuoteView: View {
         .help(L10n.string("View replies"))
         .accessibilityLabel(L10n.string("Reply to"))
         .accessibilityValue(accessibilityText)
-        // Only the quote itself takes the pointer; the room beside it does not.
         .frame(maxWidth: ConversationLayout.sentBubbleMaximumWidth, alignment: alignsTrailing ? .trailing : .leading)
     }
 
@@ -67,7 +59,6 @@ struct PersonalAgentReplyQuoteView: View {
     }
 }
 
-/// Under a message with replies: their number where every one can be counted, else View replies.
 struct PersonalAgentReplyIndicator: View {
     let count: Int?
     let open: () -> Void
@@ -106,19 +97,11 @@ struct PersonalAgentReplyIndicator: View {
     }
 }
 
-/// The dot's composer and, while a reply thread is open, the Replies dialog over the conversation
-/// with that same composer at its foot, as the provider's app shows it. The composer stays where it
-/// is and keeps its draft, files and focus; the room's history behind it keeps its place. Only this
-/// view reads which thread is open, so opening, closing or reading replies never draws the room's
-/// messages again.
 struct PersonalAgentReplyArea<Composer: View>: View {
     let conversation: PersonalAgentConversation
-    /// The height of the conversation's history, which the dialog never grows past.
     let viewportHeight: CGFloat
     let actions: PersonalAgentReplyActions
     let rows: PersonalAgentReplyRows
-    /// The composer, given the thread its field takes focus for, the dialog's keys and focus, and what
-    /// Escape in it does.
     @ViewBuilder let composer: (_ focusRequest: String?, _ keys: PersonalAgentReplyKeys,
                                 _ onEscape: @escaping () -> Void) -> Composer
     @State private var composerHeight: CGFloat = 0
@@ -136,8 +119,6 @@ struct PersonalAgentReplyArea<Composer: View>: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             .background(alignment: .bottom) {
                 if thread != nil {
-                    // A floating surface's look (`floatingSurface()`): the elevated fill, a hairline edge and
-                    // a soft two-layer shadow, around the composer it ends on.
                     let shape = RoundedRectangle(cornerRadius: ParityRadius.composer + Self.inset / 2, style: .continuous)
                     let dark = colorScheme == .dark
                     shape
@@ -153,7 +134,6 @@ struct PersonalAgentReplyArea<Composer: View>: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                // Its foot on the composer's top: the composer stays where it is, under the dialog's edge.
                 if let thread {
                     PersonalAgentReplyPanel(thread: thread, maximumHeight: max(140, viewportHeight - 72),
                                             close: actions.close, loadOlder: actions.loadOlder, refresh: actions.refresh,
@@ -161,42 +141,32 @@ struct PersonalAgentReplyArea<Composer: View>: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
                         .padding(.horizontal, -Self.inset)
                         .onMacShortcutExit(perform: escape)
-                        // Each thread its own place, following, drawn range and earlier reads; the composer stays.
                         .id(thread.rootID)
                         .offset(y: -composerHeight)
                 }
             }
     }
 
-    /// Escape closes the dialog, except the key an input method took while composing a character.
     private func escape() {
         guard conversation.replies.focus != nil, !keys.isComposing(NSApp.currentEvent) else { return }
         actions.close()
     }
 }
 
-/// How the reply dialog draws a message: the conversation's own row, what the row shows beyond the
-/// dialog's look (`inputs`), and that shared look.
 struct PersonalAgentReplyRows {
     let look: PersonalAgentReplyRowLook
     let inputs: (_ message: PersonalAgentMessage, _ startsRun: Bool) -> PersonalAgentReplyRowInputs
     let content: (_ message: PersonalAgentMessage, _ startsRun: Bool) -> AnyView
 }
 
-/// What every message of the dialog shares in how it is drawn: whose dot it is, its picture, and
-/// whether an attachment is being read.
 struct PersonalAgentReplyRowLook: Equatable {
     let agent: PersonalAgentIdentity
     let name: String
-    /// The picture's version and size, standing for its bytes.
     let avatar: String
     let sheet: ObjectIdentifier?
     let isLoadingAttachment: Bool
 }
 
-/// What one message of the dialog shows that its message alone does not say: whether it starts a run
-/// of one author's messages, the request card it holds, and its option question's answer. The card
-/// and the question follow their own changes in the row; these are what the row is made with.
 struct PersonalAgentReplyRowInputs: Equatable {
     let message: PersonalAgentMessage
     let startsRun: Bool
@@ -205,11 +175,6 @@ struct PersonalAgentReplyRowInputs: Equatable {
     let optionAnswered: Bool
 }
 
-/// The Replies dialog above the composer: its close button, then the thread's start and every reply
-/// read so far in a native list (`PersonalAgentReplyTable`) that draws only the rows in view. Its earlier
-/// replies are read when its top comes into view, or while the thread does not fill the dialog; the row
-/// being read stays in place as rows arrive above it, and a newer reply moves the thread to its end only
-/// while the person is reading there, and otherwise offers New replies.
 private struct PersonalAgentReplyPanel: View {
     let thread: PersonalAgentReplyThread
     let maximumHeight: CGFloat
@@ -218,8 +183,6 @@ private struct PersonalAgentReplyPanel: View {
     let refresh: () -> Void
     let rows: PersonalAgentReplyRows
     @State private var table = PersonalAgentReplyTableState()
-    /// The cursor the dialog last read by itself, and how many messages it had then: each cursor is
-    /// read once by itself, and a page that added nothing starts no other.
     @State private var autoRead: (cursor: PersonalAgentReplyThread.Cursor, count: Int)?
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.colorScheme) private var colorScheme
@@ -285,12 +248,10 @@ private struct PersonalAgentReplyPanel: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// What the top row shows, which draws it again when it changes.
     private var earlierSignature: String {
         "\(thread.isLoadingOlder)|\(thread.olderFailure.map { "\($0)" } ?? "")|\(scale)"
     }
 
-    /// The top of the thread: the state of its earlier replies, and a way to read them by hand.
     private var earlier: some View {
         HStack(spacing: 8) {
             if thread.isLoadingOlder {
@@ -309,8 +270,6 @@ private struct PersonalAgentReplyPanel: View {
         .frame(height: 28)
     }
 
-    /// With the top in view as laid out, or a thread that does not fill the dialog: reads the next
-    /// earlier page, once for each cursor, and not again after a page that added nothing or failed.
     private func readEarlierByItself() {
         guard thread.hasRead, !thread.isLoadingOlder, thread.olderFailure == nil, case .before = thread.cursor else { return }
         if let autoRead, autoRead.cursor == thread.cursor || thread.messages.count <= autoRead.count { return }
@@ -318,17 +277,12 @@ private struct PersonalAgentReplyPanel: View {
         loadOlder()
     }
 
-    /// Asked for by the person.
     private func readEarlier() {
         guard !thread.isLoadingOlder, thread.cursor != .end else { return }
         loadOlder()
     }
 }
 
-/// The conversation's environment that a reply row reads, given to the row's own hosting view. The whole
-/// environment is not handed over: it carries the conversation's tie to its own window's accessibility,
-/// and a row in the list's own views would then be read by no assistive app. The system's values (an
-/// assistive app, motion, contrast) are the row's window's own.
 private struct PersonalAgentReplyRowEnvironment: ViewModifier {
     let environment: EnvironmentValues
     let controls: ConversationTurnControls
@@ -354,15 +308,8 @@ private struct PersonalAgentReplyRowEnvironment: ViewModifier {
     }
 }
 
-/// One message's hosting controller in the reply dialog, what it last drew, and its heights by width.
-/// The row's content and the conversation's environment are what it was last drawn with until what it
-/// shows (`Shown`) or how the conversation looks change; the cards and questions in it follow their
-/// own changes inside. A list row that shows another message gets content of that message's own, so
-/// nothing one message's row held is left for the next.
 @MainActor
 final class PersonalAgentReplyRowHosting {
-    /// What a row was drawn from: a message with its inputs and the dialog's look, or another row's
-    /// own signature.
     enum Shown: Equatable {
         case message(PersonalAgentReplyRowInputs, PersonalAgentReplyRowLook)
         case other(String)
@@ -375,7 +322,6 @@ final class PersonalAgentReplyRowHosting {
     private var reportedHeight: CGFloat?
     var onResize: () -> Void = {}
 #if DEBUG
-    /// The hosting views alive now, across every dialog.
     nonisolated(unsafe) static var alive = 0
 #endif
 
@@ -393,8 +339,6 @@ final class PersonalAgentReplyRowHosting {
 #endif
     }
 
-    /// Draws `content` unless the row already shows what `shown` says, as the conversation looks now.
-    /// Returns whether it drew.
     @discardableResult
     func show(_ shown: Shown, identity: String, environment: EnvironmentValues, content: () -> AnyView) -> Bool {
         controls.update(environment)
@@ -408,10 +352,8 @@ final class PersonalAgentReplyRowHosting {
         reportedHeight = nil
         controller.rootView = AnyView(
             content()
-                // A row's own state belongs to its message alone.
                 .id(identity)
                 .fixedSize(horizontal: false, vertical: true)
-                // A row grows and shrinks on its own too: a card waits, an answer is chosen.
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
                     self?.contentHeightChanged(height)
                 }
@@ -438,9 +380,6 @@ final class PersonalAgentReplyRowHosting {
     }
 }
 
-/// The Escape keys an input method took while it composed a character, which then must not close
-/// the dialog. Shared by reference, so noting a key redraws nothing.
-/// It also keeps where focus was when the dialog opened, and whether a press outside closed it.
 @MainActor
 final class PersonalAgentReplyKeys {
     fileprivate var composingEscape: TimeInterval?
@@ -448,8 +387,6 @@ final class PersonalAgentReplyKeys {
     fileprivate weak var previousFocus: NSResponder?
     fileprivate var closedByPress = false
 
-    /// Whether the Escape being handled belongs to an input method: one still composing in the
-    /// dialog's window, or one that was composing when this key went down and has passed it on.
     func isComposing(_ event: NSEvent?) -> Bool {
         if (window?.firstResponder as? NSTextView)?.hasMarkedText() == true { return true }
         guard let event, event.type == .keyDown, event.keyCode == 53, let composing = composingEscape else { return false }
@@ -457,9 +394,6 @@ final class PersonalAgentReplyKeys {
     }
 }
 
-/// Watches the window while the dialog shows: a press outside the dialog and its composer closes
-/// it, and the press goes on to what it was on; an Escape pressed while an input method composes is
-/// noted before the field sees it. It intercepts nothing.
 struct PersonalAgentReplyPanelMonitor: NSViewRepresentable {
     let keys: PersonalAgentReplyKeys
     let onOutside: () -> Void
@@ -480,8 +414,6 @@ struct PersonalAgentReplyPanelMonitor: NSViewRepresentable {
     final class MonitorView: NSView {
         var keys: PersonalAgentReplyKeys?
         var onOutside: () -> Void = {}
-        /// Whether the dialog takes input: under a view that covers it, a press elsewhere is not one
-        /// outside the dialog.
         var isEnabled = true
         private var monitor: Any?
 
@@ -508,7 +440,6 @@ struct PersonalAgentReplyPanelMonitor: NSViewRepresentable {
             monitor = nil
         }
 
-        /// What the window's monitor hands over for each event; a test hands events here directly.
         func observe(_ event: NSEvent) {
             guard isEnabled, let window, event.window === window else { return }
             if event.type == .keyDown {
@@ -526,13 +457,6 @@ struct PersonalAgentReplyPanelMonitor: NSViewRepresentable {
     }
 }
 
-/// The composer's focus around the reply dialog, from the composer's own window. As the dialog opens
-/// (`request` from nil), it notes where focus is; closed by its button or Escape, focus goes back
-/// there if it is still in the window, while a press outside leaves focus with what it chose. Once the
-/// window gives the composer's field focus for the dialog, which AppKit does by selecting all its text
-/// for the next key to replace, the caret goes to the end. Only the field laid out within this view's
-/// frame counts; no other field is touched, and a field already focused is left as it is. It takes no
-/// clicks.
 struct PersonalAgentComposerFocus: NSViewRepresentable {
     let request: String?
     let keys: PersonalAgentReplyKeys?
@@ -566,8 +490,6 @@ struct PersonalAgentComposerFocus: NSViewRepresentable {
                 keys?.closedByPress = false
             }
             guard !owns(window.firstResponder) else { return }
-            // The field shows it has focus by selecting: everything, as a field taking focus does, is
-            // turned into the caret at the end; anything else is the person's, and ends the watch.
             observation = NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification,
                                                                  object: nil, queue: .main) { [weak self] note in
                 let editor = note.object as? NSTextView
@@ -588,13 +510,11 @@ struct PersonalAgentComposerFocus: NSViewRepresentable {
             window.makeFirstResponder(previous)
         }
 
-        /// The control a field editor edits for, rather than the editor every field shares.
         private static func owner(of responder: NSResponder?) -> NSResponder? {
             if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSResponder { return field }
             return responder
         }
 
-        /// Whether `responder` edits the field within this view's frame.
         private func owns(_ responder: NSResponder?) -> Bool {
             guard let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView,
                   let window, field.window === window else { return false }

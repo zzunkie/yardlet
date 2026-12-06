@@ -4,8 +4,6 @@ import Observation
 import os
 import SwiftUI
 
-/// The preferences dictionary uses the Mac key-binding notation. An empty value clears the key;
-/// an absent entry follows the command's default, including the current composer send preference.
 struct MacKeyChord: Equatable, Sendable {
     let key: String
     let modifiers: SwiftUI.EventModifiers
@@ -48,8 +46,6 @@ struct MacKeyChord: Equatable, Sendable {
         self.init(key, SwiftUI.EventModifiers(shortcutFlags: event.flags))
     }
 
-    /// A menu may name a shifted punctuation mark directly (⌘?), while the recorder sees the
-    /// underlying key and Shift. Use what this particular layout produced.
     static func shiftedEquivalent(of event: MacShortcutEvent) -> Self? {
         guard event.flags.contains(.shift), let text = event.unmodified, text.count == 1,
               let character = text.first, character.isPunctuation || character.isSymbol,
@@ -101,8 +97,6 @@ struct MacKeyChord: Equatable, Sendable {
     }
 }
 
-/// These system bindings are physical keys. Look them up only when recording a shortcut; the API
-/// does not supply the name of the individual system feature.
 @MainActor
 func isMacSystemHotKey(_ event: MacShortcutEvent) -> Bool {
     var result: Unmanaged<CFArray>?
@@ -140,8 +134,6 @@ extension MacShortcut {
         }
     }
 
-    /// A menu item can have different titles depending on the window. macOS stores its visible
-    /// title (optionally qualified by a menu path), rather than Yardlet's command identifier.
     fileprivate var menuTitles: [String] {
         switch self {
         case .settings: ["Settings…"]
@@ -177,8 +169,6 @@ final class MacShortcutPreferences: Sendable {
         var nativeMenu: [MacMenuAssignment] = []
     }
 
-    // SwiftUI reads bindings in menu and view bodies. AppKit also reads them synchronously in the
-    // focused responder; neither path reads or decodes preferences for each key.
     private let state: OSAllocatedUnfairLock<Snapshot>
     nonisolated(unsafe) private let defaults: UserDefaults
 
@@ -213,8 +203,6 @@ final class MacShortcutPreferences: Sendable {
         return ([binding.displayText] + additionalKeys(for: command, send: send).map(\.displayText)).joined(separator: " / ")
     }
 
-    /// The keys a command takes beside its binding (`MacShortcut.additionalDefaults`) while it keeps its default: none
-    /// once the person or macOS App Shortcuts gave it a key, and none that App Shortcuts gave another command.
     func additionalKeys(for command: MacShortcut, send: SendShortcut) -> [MacKeyChord] {
         let current = snapshot
         guard current.overrides[command.id] == nil, !current.system.contains(where: { $0.commands.contains(command) }) else {
@@ -230,7 +218,6 @@ final class MacShortcutPreferences: Sendable {
         let items = menu.map(Self.nativeMenuItems) ?? []
         let effective = defaults.dictionary(forKey: "NSUserKeyEquivalents") as? [String: String] ?? [:]
         let global = defaults.persistentDomain(forName: UserDefaults.globalDomain)?["NSUserKeyEquivalents"] as? [String: String] ?? [:]
-        // An all-applications assignment for a title that only another app owns takes no key here.
         let menuNames = Set(items.map(\.name)).union(names.keys)
         var raw = global.filter { menuNames.contains(Self.menuPath($0.key).last ?? "") }
         if effective != global { raw.merge(effective) { _, local in local } }
@@ -313,7 +300,6 @@ final class MacShortcutPreferences: Sendable {
         }
         let conflicts = MacShortcut.all.filter { other in
             guard other != command, let binding = binding(for: other, send: send) else { return false }
-            // Restoring a shared factory binding preserves its established focus and precedence.
             if (chord == ownDefault || equivalent == ownDefault) && current.overrides[other.id] == nil { return false }
             if MacKeyChord(binding) == chord || MacKeyChord(binding) == equivalent { return true }
             guard current.overrides[other.id] == nil else { return false }
@@ -332,7 +318,6 @@ final class MacShortcutPreferences: Sendable {
         return conflicts.isEmpty ? .ready : .conflicts(conflicts)
     }
 
-    /// Recheck before committing. A sheet opened in another window may have changed either key.
     @MainActor @discardableResult
     func assign(_ chord: MacKeyChord?, to command: MacShortcut, send: SendShortcut,
                 replacing confirmed: [MacShortcut] = [], equivalent: MacKeyChord? = nil) -> Proposal {

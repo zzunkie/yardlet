@@ -1,29 +1,16 @@
 import CSQLite
 import Foundation
 
-/// Fills the default profile, once, with the sites that task profiles from before tasks shared it hold and it has no
-/// cookie of, so a sign-in made only in one of those tasks is not lost when the task moves to the default profile and
-/// its folder goes (docs/BROWSER_SESSION_ISOLATION.md 7). Rows go over as Chromium stored them: the same browser
-/// encrypted every profile's values with one key, bound to the row's host and not its profile. A site the default
-/// profile has an unexpired, unpartitioned cookie of stays as it is, and of several profiles that hold one site, the
-/// profile that used it last gives it; partitioned cookies stay behind. It runs before the browser host starts, which
-/// holds the databases open, and first copies the default profile's `Cookies` to a folder in the Trash.
 enum BrowserProfileMerge {
     struct Outcome: Equatable {
-        /// Keys whose cookies could not be read or taken (another table, a database that does not open): their tasks
-        /// keep their profiles.
         var unread: Set<String>
-        /// The sites the default profile took, each with the key it came from.
         var sites: [String: String]
     }
 
-    /// Nil when a browser host holds the profiles, or the default profile could not be read, backed up or opened: it
-    /// runs again at the next start.
     static func fill(root: URL, from keys: [String], trash: URL, now: Date = Date()) -> Outcome? {
         guard !BrowserCookieCopyRepair.hostHoldsProfiles(root: root) else { return nil }
         let target = root.appending(path: "Default/Cookies")
         let time = chromiumTime(now)
-        // Without a database of its own the default profile takes nothing, and every profile with cookies stays.
         guard FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) else {
             let holding = keys.filter { key in
                 FileManager.default.fileExists(atPath: database(root, key).path(percentEncoded: false))
@@ -33,7 +20,6 @@ enum BrowserProfileMerge {
         }
         guard let present = sites(in: target, at: time) else { return nil }
         var unread = Set<String>()
-        // Each site the default profile lacks, from the profile that used it last, with that profile's hosts of it.
         var chosen: [String: (key: String, used: Int64, hosts: [String])] = [:]
         for key in keys {
             guard let held = sites(in: database(root, key), at: time) else {
@@ -71,7 +57,6 @@ enum BrowserProfileMerge {
         root.appending(path: "\(BrowserTaskProfiles.folderPrefix)\(key)/Cookies")
     }
 
-    /// Chromium's time: microseconds since 1601.
     private static func chromiumTime(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 + 11_644_473_600) * 1_000_000)
     }
@@ -80,8 +65,6 @@ enum BrowserProfileMerge {
     private static let columns: Set = ["host_key", "top_frame_site_key", "expires_utc", "has_expires", "last_access_utc"]
     private static let unexpired = "top_frame_site_key = '' AND (has_expires = 0 OR expires_utc > ?1)"
 
-    /// The sites a database has unexpired, unpartitioned cookies of, each with its hosts and when it was used last; nil
-    /// when it does not open or lacks the columns.
     private static func sites(in database: URL, at time: Int64) -> [String: (used: Int64, hosts: [String])]? {
         var handle: OpaquePointer?
         defer { sqlite3_close(handle) }
@@ -120,8 +103,6 @@ enum BrowserProfileMerge {
         return names
     }
 
-    /// Copies the rows of these hosts from `source` into the open default profile in one transaction; false when the
-    /// tables differ or nothing could be taken.
     private static func insert(_ hosts: [String], from source: URL, into handle: OpaquePointer?, at time: Int64) -> Bool {
         var attach: OpaquePointer?
         guard sqlite3_prepare_v2(handle, "ATTACH DATABASE ?1 AS source", -1, &attach, nil) == SQLITE_OK else { return false }
@@ -130,7 +111,6 @@ enum BrowserProfileMerge {
         sqlite3_finalize(attach)
         guard attached else { return false }
         defer { sqlite3_exec(handle, "DETACH DATABASE source", nil, nil, nil) }
-        // Rows go column for column, and a value is read as the version that wrote it.
         var versions: [String] = []
         for schema in ["main", "source"] {
             _ = BrowserCookieCopyRepair.query(handle, "SELECT value FROM \(schema).meta WHERE key = 'version'") { statement in

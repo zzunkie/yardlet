@@ -1,16 +1,10 @@
 import Foundation
 
-/// Gets what iOS simulators are missing on this Mac. Without Xcode it opens Xcode's App Store page, as only the
-/// App Store installs it. Xcode's first launch asks for an administrator password, so the person does that. Without
-/// an iOS runtime it runs Xcode's own `xcodebuild -downloadPlatform iOS`, after showing its size, which Apple's public
-/// list of simulator runtimes gives for the runtime this Xcode's SDK names. The runtime it installed is the one
-/// `simctl runtime list` did not have before; removing it is `simctl runtime delete`.
 struct MacIOSRuntimeInstaller: SimulatorInstaller {
     static let appStoreURL = URL(string: "macappstore://apps.apple.com/app/xcode/id497799835")!
     static let runtimeIndexURL = URL(string: "https://devimages-cdn.apple.com/downloads/xcode/simulators/index2.dvtdownloadableindex")!
 
     var runner: any CLICommandRunning = LiveCLICommandRunner()
-    /// Apple's list of simulator runtimes.
     var fetchIndex: @Sendable () async throws -> Data = {
         let (data, response) = try await URLSession.shared.data(from: MacIOSRuntimeInstaller.runtimeIndexURL)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -18,10 +12,8 @@ struct MacIOSRuntimeInstaller: SimulatorInstaller {
         }
         return data
     }
-    /// Runs a program, handing each line of its output on as it comes; returns its exit status.
     var stream: @Sendable (URL, [String], [String: String], @escaping @Sendable (String) -> Void) async throws -> Int32
         = StreamingCLIProcess.run(_:_:_:_:)
-    /// The Xcode to check and remove runtimes with, once the switch turns off.
     var currentToolchain: @Sendable () async -> SimulatorToolchain? = { await MacIOSSimulatorBackend().check().toolchain }
     var architecture = StreamingCLIProcess.hostArchitecture
 
@@ -46,7 +38,6 @@ struct MacIOSRuntimeInstaller: SimulatorInstaller {
         guard case let .download(name, bytes, _) = offer, let toolchain = check.toolchain else { return [] }
         let before = await runtimes(with: toolchain)
         var arguments = ["-downloadPlatform", "iOS"]
-        // Apple lists the runtimes for Apple silicon apart from the universal ones; ask for the one sized above.
         if architecture == "arm64" { arguments += ["-architectureVariant", "arm64"] }
         let lastLines = LastLines()
         let status = try await stream(URL(filePath: toolchain.directory).appending(path: "usr/bin/xcodebuild"), arguments,
@@ -79,8 +70,6 @@ struct MacIOSRuntimeInstaller: SimulatorInstaller {
         guard result.succeeded else { throw SimulatorInstallError(message: result.failureSummary) }
     }
 
-    // MARK: - Reading
-
     struct InstalledRuntime: Equatable {
         var platformIdentifier: String
         var deletable: Bool
@@ -104,8 +93,6 @@ struct MacIOSRuntimeInstaller: SimulatorInstaller {
         }
     }
 
-    /// The runtime `xcodebuild -downloadPlatform iOS` gets for this Xcode, from its iOS simulator SDK's build and
-    /// Apple's list; nil when either cannot be read.
     private func expectedRuntime(with toolchain: SimulatorToolchain) async -> (name: String, bytes: Int64)? {
         let version = URL(filePath: toolchain.directory).appending(
             path: "Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk/System/Library/CoreServices/SystemVersion.plist")
@@ -117,8 +104,6 @@ struct MacIOSRuntimeInstaller: SimulatorInstaller {
     }
 }
 
-/// Apple's list of simulator runtimes (`index2.dvtdownloadableindex`): which runtime builds each SDK build takes,
-/// the preferred one first, and each runtime's download.
 enum SimulatorRuntimeIndex {
     static func runtime(forSDKBuild build: String, architecture: String, in data: Data) -> (name: String, bytes: Int64)? {
         guard let index = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
@@ -133,7 +118,6 @@ enum SimulatorRuntimeIndex {
                 $0["platform"] as? String == "com.apple.platform.iphoneos"
                     && ($0["simulatorVersion"] as? [String: Any])?["buildUpdate"] as? String == runtimeBuild
             }
-            // On Apple silicon the arm64 runtime, asked for by name; elsewhere one that runs on the Mac's architecture.
             let fits = matching.first { ($0["architectures"] as? [String]) == [architecture] }
                 ?? matching.first { ($0["architectures"] as? [String])?.contains(architecture) ?? true }
             if let fits, let name = fits["name"] as? String, let size = fits["fileSize"] as? NSNumber {
@@ -144,7 +128,6 @@ enum SimulatorRuntimeIndex {
     }
 }
 
-/// The last line a command printed, kept as it runs to say why it failed.
 private final class LastLines: @unchecked Sendable {
     private let lock = NSLock()
     private var line: String?
@@ -158,8 +141,6 @@ private final class LastLines: @unchecked Sendable {
     var last: String? { lock.withLock { line } }
 }
 
-/// Runs a program and hands each line of its output on as it comes, a line ending at a newline or a carriage return
-/// (as progress lines rewrite themselves). Cancelling the task ends the program.
 enum StreamingCLIProcess {
     static var hostArchitecture: String {
         #if arch(arm64)
@@ -182,7 +163,6 @@ enum StreamingCLIProcess {
         let splitter = LineSplitter(onLine: onLine)
         let reader = output.fileHandleForReading
         let exit = try ProcessExit(running: process)
-        // Each line is handed on as it comes, and every line, to the end of the output, before this returns.
         let reading = Task.detached {
             while let data = try? reader.read(upToCount: 64 * 1024), !data.isEmpty { splitter.feed(data) }
             splitter.finish()

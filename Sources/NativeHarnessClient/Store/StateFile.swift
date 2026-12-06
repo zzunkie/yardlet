@@ -1,18 +1,7 @@
 import Foundation
 import Observation
 
-/// How Yardlet reads and saves a state file that holds what the person cannot make again: password
-/// items, projects, paired computers, schedules, instructions, the window's tabs. Each store keeps its
-/// own form and goes through here for the file, so they all follow one rule:
-///
-/// - A file that is not there is an empty store. A file that is there but cannot be read (damaged, kept
-///   from this user, or written by a later Yardlet in a form this one cannot decode) is not: it is kept
-///   aside before a save replaces it, so nothing is lost to an older build, and the person is told.
-/// - A save hands back whether the contents were written, and a save that failed is told to the person
-///   until a later save of the file succeeds.
 enum StateFile {
-    /// What `file` holds, as `decode` reads it; nil when there is no file. Sees every save handed over
-    /// before it. Throws when the file is there but cannot be read or decoded, after keeping it aside.
     static func read<Value>(_ file: URL, _ decode: (Data) throws -> Value) throws -> Value? {
         StateFileWriter.shared.flush()
         let data: Data
@@ -32,9 +21,6 @@ enum StateFile {
         }
     }
 
-    /// Hands over `file`'s next contents, which are made and written on `StateFileWriter`'s queue; nil
-    /// removes the file. `isPrivate` keeps the file, and the folder made for it, to the person. `done`,
-    /// when given, hears on the main actor whether the contents were saved.
     static func save(_ file: URL, isPrivate: Bool = false, done: StateFileWriter.Done? = nil,
                      _ contents: @escaping @Sendable () throws -> Data?) {
         StateFileWriter.shared.write(file, done: { saved in
@@ -45,10 +31,6 @@ enum StateFile {
         }
     }
 
-    /// Writes `file`'s contents now, on the caller's thread, making its folder; nil removes the file.
-    /// For a store that writes on a queue of its own, which then calls `report`. A store that keeps its
-    /// own file outside the app, as the paired computers' does, follows the same rule and calls `report`
-    /// and `reportUnreadable`. Any other file Yardlet keeps to the person is written here with `isPrivate`.
     static func write(_ contents: Data?, to file: URL, isPrivate: Bool = false) throws {
         let manager = FileManager.default
         guard let contents else {
@@ -64,13 +46,8 @@ enum StateFile {
         }
     }
 
-    /// Replaces `file` with `contents` through a temporary file beside it that is readable by the person
-    /// alone (0600) from the moment it is created, then renamed over `file`. A file written and then
-    /// narrowed, as `Data.write` and `FileManager.createFile` do, has the process's default permissions
-    /// until it is narrowed. Like an atomic write, a reader sees the old contents or the new ones.
     private static func writePrivately(_ contents: Data, to file: URL) throws {
         #if os(Windows)
-        // Windows has no POSIX permissions to give the file.
         try contents.write(to: file, options: .atomic)
         #else
         let temporary = file.deletingLastPathComponent()
@@ -91,23 +68,18 @@ enum StateFile {
         #endif
     }
 
-    /// Notes whether a `write` of `file` succeeded, from any thread.
     static func report(_ file: URL, saved: Bool) {
         DispatchQueue.main.async {
             MainActor.assumeIsolated { StateFileFailures.shared.note(file, saved: saved) }
         }
     }
 
-    /// Notes, from any thread, that `file` was there but could not be read.
     static func reportUnreadable(_ file: URL) {
         DispatchQueue.main.async {
             MainActor.assumeIsolated { StateFileFailures.shared.noteUnreadable(file) }
         }
     }
 
-    /// Copies `file` to `<name>-unreadable-<the second it was last written>.<extension>` beside it: once
-    /// for each version of the file, however often it is read. A file that cannot be copied either, as
-    /// one kept from this user, is moved there instead, since the next save would replace it where it is.
     private static func keepAside(_ file: URL) {
         let manager = FileManager.default
         let written = (try? manager.attributesOfItem(atPath: file.path(percentEncoded: false)))?[.modificationDate] as? Date
@@ -120,19 +92,13 @@ enum StateFile {
     }
 }
 
-/// The state files Yardlet could not read or save in this run, which the window names to the person:
-/// what they see is then not what the file holds, or what they changed is not kept past this run.
 @MainActor
 @Observable
 final class StateFileFailures {
     static let shared = StateFileFailures()
 
-    /// Files read as they were when a store opened them and found unreadable. They stay for the run:
-    /// what the store shows did not come from them.
     private(set) var unreadable: [URL] = []
-    /// Files whose latest save failed.
     private(set) var unsaved: [URL] = []
-    /// Off in a test process, where stores read and fail files of their own on purpose.
     @ObservationIgnored var isOn = NSClassFromString("XCTestCase") == nil
 
     func noteUnreadable(_ file: URL) {
@@ -145,13 +111,11 @@ final class StateFileFailures {
         if saved { unsaved.removeAll { $0 == file } } else { unsaved.append(file) }
     }
 
-    /// Forgets every file, as a test that turned this on does when it ends.
     func reset() {
         unreadable = []
         unsaved = []
     }
 
-    /// What the window says, or nil when every file was read and saved.
     var notice: String? {
         var sentences: [String] = []
         if !unreadable.isEmpty {

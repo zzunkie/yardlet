@@ -2,16 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A `run_agent` subagent leaves no history with its harness (decision of 2026-10-16); Yardlet
-/// keeps its conversation with the calling task. Each harness's own way, read
-/// from `--help` and the App Server schema only:
-///
-/// - Claude Code 2.1.299: `--no-session-persistence` ("sessions will not be saved to disk and cannot
-///   be resumed (only works with --print)"), and Yardlet launches with `--print`.
-/// - Codex 0.163 App Server: `ThreadStartParams.ephemeral`, `Thread.ephemeral` "should not be
-///   materialized on disk"; such a thread is not named either.
-/// - Pi 0.84.1: `--no-session` ("Don't save session (ephemeral)"), one process per session.
-/// - The rest have no such option, or only one for the whole shared process, and say false.
 final class SubagentProviderHistoryTests: XCTestCase {
     func testClaudeLaunchesASubagentWithoutSessionPersistenceAndATaskAsBefore() {
         let task = ClaudeLaunchConfiguration(providerSessionID: "s1", workspaceURL: URL(filePath: "/tmp/p"),
@@ -27,7 +17,6 @@ final class SubagentProviderHistoryTests: XCTestCase {
         XCTAssertEqual(arguments.filter { $0 != "--no-session-persistence" }, taskArguments,
                        "Nothing else about the launch changes")
 
-        // `--mcp-config` takes several values and must stay last.
         subagent.agentToolConfigPath = "/tmp/yardlet-mcp.json"
         let withTools = ClaudeProcessTransport.arguments(for: subagent)
         XCTAssertEqual(withTools.suffix(2), ["--mcp-config", "/tmp/yardlet-mcp.json"])
@@ -89,7 +78,6 @@ final class SubagentProviderHistoryTests: XCTestCase {
             XCTAssertEqual(start.params["ephemeral"], .bool(keepsNoHistory), "routed: \(routed)")
 
             try await adapter.send("Summarize README.md", to: handle)
-            // A named thread asks for the model list and a side thread next; give it the chance.
             if keepsNoHistory {
                 try await Task.sleep(for: .milliseconds(150))
             } else {
@@ -121,7 +109,6 @@ final class SubagentProviderHistoryTests: XCTestCase {
         let plainArguments = await adapter.launchArguments(for: UUID())
         XCTAssertEqual(plainArguments, ["--mode", "rpc"], "A task launches as before")
 
-        // In memory, Pi may name no session file; the subagent still starts, under its session id.
         let memory = FakePiRPCTransport(sessionFile: "/tmp/ignored.jsonl")
         await memory.forgetSessionFile()
         let inMemory = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: "/tmp/fake-pi"),
@@ -139,8 +126,6 @@ final class SubagentProviderHistoryTests: XCTestCase {
     }
 
     func testHarnessesWithoutAWayKeepTheirHistoryAndSaySo() async throws {
-        // ACP agents share one process and `session/new` has no such field; the headless CLIs
-        // (Cursor, Antigravity) have no such flag.
         let acp = YHPProviderCompatibilityAdapter(
             adapter: ACPAdapter(kind: .openCode, executableURL: URL(filePath: "/tmp/opencode")),
             manifest: HarnessProtocolCompatibilityManifest.acp(.openCode))

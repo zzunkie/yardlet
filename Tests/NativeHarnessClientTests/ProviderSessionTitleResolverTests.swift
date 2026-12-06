@@ -80,20 +80,17 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
         let generated = #"{"type":"ai-title","aiTitle":"Fix the failing test_calc.py test","sessionId":"claude-session"}"#
         let prompt = #"{"type":"user","message":{"role":"user","content":"Run test_calc.py and fix it"},"sessionId":"claude-session"}"#
 
-        // Claude re-appends the generated title as it writes; the latest record is the title.
         XCTAssertEqual(try resolve([
             #"{"type":"ai-title","aiTitle":"Older generated title","sessionId":"claude-session"}"#,
             prompt,
             #"{"type":"ai-title","aiTitle":"Other session","sessionId":"other"}"#,
             generated
         ]), "Fix the failing test_calc.py test")
-        // A name the person set comes first, even before a later generated title.
         XCTAssertEqual(try resolve([
             prompt,
             #"{"type":"custom-title","customTitle":"Calculator fix","sessionId":"claude-session"}"#,
             generated
         ]), "Calculator fix")
-        // A cleared name leaves the generated title, not an older name.
         XCTAssertEqual(try resolve([
             #"{"type":"custom-title","customTitle":"Old name","sessionId":"claude-session"}"#,
             generated,
@@ -101,8 +98,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
         ]), "Fix the failing test_calc.py test")
         XCTAssertNil(try resolve([prompt]))
 
-        // An account folder whose `projects` links to the shared one, as Session Switch makes it,
-        // reads the same transcript.
         _ = try resolve([prompt, generated])
         let account = fixture.root.appending(path: "account", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
@@ -152,8 +147,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
         )
     }
 
-    /// Kimi Code 0.36.0 writes `state.json` in `sessions/<workspace id>/<session id>/`, where the
-    /// workspace id is `wd_<slug>_<hash>` and the ACP session id is `session_<uuid>`.
     func testReadsKimiTitleTheWayKimisOwnSessionListDoes() throws {
         let fixture = try Fixture()
         let promptTitled = "session_4f1c2d3e-0000-4000-8000-000000000001"
@@ -182,7 +175,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
             "Login test triage"
         )
 
-        // A session migrated from the legacy CLI may carry only `customTitle`.
         let legacy = "session_4f1c2d3e-0000-4000-8000-000000000003"
         try fixture.writeKimiState(
             #"{"customTitle":"Imported title","title":"ignored"}"#,
@@ -196,7 +188,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
             "Imported title"
         )
 
-        // The newer engine may keep the same file under `session-meta/`.
         let metaScoped = "session_4f1c2d3e-0000-4000-8000-000000000004"
         try fixture.writeKimiState(
             #"{"title":"Meta scoped title","isCustomTitle":false}"#,
@@ -214,7 +205,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
 
     func testKimiPlaceholderAndAmbiguousSessionsResolveToNoTitle() throws {
         let fixture = try Fixture()
-        // Kimi's untitled placeholder before the first prompt is not a title.
         let untitled = "session_4f1c2d3e-0000-4000-8000-000000000010"
         try fixture.writeKimiState(
             #"{"title":"New Session","isCustomTitle":false}"#,
@@ -246,7 +236,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
                 .grokSessionsRoot.path(percentEncoded: false),
             "/Volumes/work/grok/sessions/"
         )
-        // A saved account's sessions are in its own folder, where its harness ran.
         let paths = ProviderSessionTitlePaths.live(homeURL: home, environment: [:])
         for (harness, expected) in [(HarnessKind.kimiCode, "/accounts/b/sessions/"), (.grokBuild, "/accounts/b/sessions/"),
                                     (.claudeCode, "/accounts/b/projects/"), (.openCode, "/accounts/b/data/opencode/opencode.db")] {
@@ -273,7 +262,6 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
             ).kimiSessionsRoot.path(percentEncoded: false),
             "/Volumes/work/kimi/sessions/"
         )
-        // A relative or empty value names no directory this process could read.
         XCTAssertEqual(
             ProviderSessionTitlePaths.live(homeURL: home, environment: ["KIMI_CODE_HOME": ""])
                 .kimiSessionsRoot.path(percentEncoded: false),

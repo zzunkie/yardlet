@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A dot that fades to 30% and back every 1.2 s, as the Claude app's working status dot does
-/// (`dframe-dot-blink`). Core Animation runs the fade on the dot's own layer. Run by SwiftUI
-/// (`phaseAnimator`), every frame of the fade updated the window's view graph and laid out and drew
-/// the whole window again, for as long as any task ran.
 struct BlinkingDot: NSViewRepresentable {
     let color: Color
     let diameter: CGFloat
@@ -13,7 +9,6 @@ struct BlinkingDot: NSViewRepresentable {
         BlinkingDotView()
     }
 
-    /// The color as SwiftUI would fill it here; the window's appearance changing updates it.
     func updateNSView(_ view: BlinkingDotView, context: Context) {
         view.color = color.resolve(in: context.environment).cgColor
     }
@@ -23,7 +18,6 @@ struct BlinkingDot: NSViewRepresentable {
     }
 }
 
-/// The round layer `BlinkingDot` fades. Clicks go to the row around it.
 final class BlinkingDotView: NSView {
     private static let fadeKey = "Yardlet.blink"
 
@@ -51,8 +45,6 @@ final class BlinkingDotView: NSView {
         needsDisplay = true
     }
 
-    /// Full to 30% in 0.6 s and back, easing in and out, for as long as the layer lives; a layer that
-    /// comes to a window without it gets it again.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window != nil, let layer, layer.animation(forKey: Self.fadeKey) == nil else { return }

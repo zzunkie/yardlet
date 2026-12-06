@@ -3,7 +3,6 @@ import Foundation
 actor UnsupportedHarnessAdapter: HarnessAdapter {
     nonisolated let kind: HarnessKind
     private let executableURL: URL
-    /// Why this runtime cannot run tasks, when Yardlet knows (a version too old, say).
     private let reason: String?
 
     init(kind: HarnessKind, executableURL: URL, reason: String? = nil) {
@@ -62,8 +61,6 @@ actor UnsupportedHarnessAdapter: HarnessAdapter {
         reason.map { .capabilityUnavailable($0) } ?? Self.unavailable(kind)
     }
 
-    /// A harness Yardlet took out of its list (a saved task of it still opens) is no longer
-    /// supported; any other has no adapter yet.
     static func unavailable(_ kind: HarnessKind) -> HarnessAdapterError {
         .capabilityUnavailable(HarnessCatalog.retired.contains(kind)
             ? L10n.format("Yardlet no longer supports %@.", kind.displayName)

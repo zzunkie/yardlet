@@ -1,11 +1,3 @@
-# Opens the Windows app, pairs it with a host from -Link through Connect to a Mac in Settings, opens a task in the host's
-# window, sends a message and waits for the answer to stream in, captures the host's other tasks, answers an approval
-# on the host from its card, starts a task from New task on the host, then removes the host from Connect to a Mac. It
-# drives the window through UI Automation and reads the window's own event log (YARDLET_QA_EVENT_LOG); it writes
-# screenshots, the log and a summary to -OutDirectory. The CI host is yardlet-remote-fixture on a local relay
-# (docs/REMOTE_PROTOCOL.md, sections 9 and 14).
-# Runs in Windows PowerShell 5.1, which has UI Automation and System.Drawing; the file stays ASCII because 5.1
-# reads a script without a byte order mark in the system code page.
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $Link,
@@ -67,7 +59,6 @@ function Read-Events {
     if (Test-Path $eventLog) { @(Get-Content $eventLog -Encoding UTF8) } else { @() }
 }
 
-# UI Automation now and then times out while a window is busy; a lookup that does is tried again.
 function Wait-For([scriptblock] $condition, [int] $seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
@@ -85,8 +76,6 @@ function Find-Named($root, [string] $text, $type) {
     $root.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.AndCondition($conditions)))
 }
 
-# A control in any of the app's top-level windows: a ContentDialog's buttons are in a popup of its own, outside the
-# main window's tree.
 function Find-InApp([string] $text, $type) {
     $windows = $UIA::RootElement.FindAll($Scope::Children,
         (New-Object System.Windows.Automation.PropertyCondition($UIA::ProcessIdProperty, $process.Id)))
@@ -97,7 +86,6 @@ function Find-InApp([string] $text, $type) {
     return $null
 }
 
-# The composer: a text field other than the sidebar's search.
 function Find-Field($root) {
     $root.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.AndCondition(
         (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)),
@@ -105,7 +93,6 @@ function Find-Field($root) {
             $UIA::NameProperty, 'Search tasks')))))))
 }
 
-# A list item whose text contains $text, as a sidebar row's name is its title.
 function Find-Item($root, [string] $text) {
     $items = $root.FindAll($Scope::Descendants,
         (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))
@@ -150,11 +137,6 @@ if (-not (Wait-For { (Read-Events) -contains 'ready' } 30)) { Finish 'not ready'
 $main = $UIA::FromHandle($process.MainWindowHandle)
 [void][RemoteDesktop]::BringForward($process.MainWindowHandle)
 
-# Settings, the link pasted under Connect to a Mac, Connect.
-# A list redrawn meanwhile leaves an item that no longer takes a pattern, so finding and choosing go together. Just
-# after launch a choice made through UI Automation now and then takes the item's focus but not its selection, so the
-# item is chosen again, once by invoking it, until its pane shows; the summary keeps how many tries it took and how long
-# UI Automation took to answer, which would show a window that stopped answering.
 $summary.connectTries = 0
 $field = $null
 $deadline = (Get-Date).AddSeconds(30)
@@ -182,7 +164,6 @@ $summary.paired = "$paired"
 if (-not $paired -or "$paired" -like 'remote pairing failed: *') { Finish 'not paired' }
 $summary.pairedSeconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 
-# The host's window, its tasks and the connection.
 $hostName = ("$paired" -replace '^remote paired: ', '')
 $hostWindow = Wait-For {
     $UIA::RootElement.FindFirst($Scope::Children, (New-Object System.Windows.Automation.AndCondition(@(
@@ -196,8 +177,6 @@ if (-not $connected) { Finish 'not connected' }
 $tasks = Wait-For { Read-Events | Where-Object { $_ -match '^remote tasks: [1-9]' } | Select-Object -Last 1 } 30
 $summary.tasks = "$tasks"
 if (-not $tasks) { Finish 'no tasks' }
-# The window opens below and right of the main one, past the runner's small screen; it is moved to the screen's corner
-# so the captures show all of it.
 try {
     $hostWindow.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Move(0, 0)
 } catch {
@@ -205,15 +184,12 @@ try {
 }
 [void][RemoteDesktop]::BringForward([IntPtr]$hostWindow.Current.NativeWindowHandle)
 Save-Screen 'host'
-# Each of the host's projects lists its first tasks until Show more, as the main window's sidebar does; the tasks below
-# are looked for in the whole of each list.
 for ($shown = 0; $shown -lt 6; $shown++) {
     $more = Find-Named $hostWindow 'Show more' ([System.Windows.Automation.ControlType]::Button)
     if (-not $more) { break }
     $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 500
 }
-# The host at the foot of the sidebar opens its menu: Try Again while it is not connected, and Remove.
 $footer = Wait-For { $hostWindow.FindAll($Scope::Descendants,
         (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
     Where-Object { $_.Current.Name -like "$hostName, *" } | Select-Object -First 1 } 10
@@ -227,7 +203,6 @@ if ($footer) {
     Start-Sleep -Milliseconds 500
 }
 
-# The task, a message and its answer streaming in.
 $item = Wait-For { $found = Find-Item $hostWindow $Task; if ($found) { Select-Item $found; $true } } 20
 if (-not $item) { Finish "no task named $Task" }
 if (-not (Wait-For { (Read-Events) -contains "remote showing: $Task" } 20)) { Finish 'task not shown' }
@@ -240,14 +215,12 @@ $composer.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).S
 $composer.SetFocus()
 [RemoteDesktop]::Press(0x0D)
 if (-not (Wait-For { (Read-Events) -contains "remote sent: $Message" } 10)) {
-    # The runner now and then drops an injected key; once more.
     [void][RemoteDesktop]::BringForward([IntPtr]$hostWindow.Current.NativeWindowHandle)
     $composer.SetFocus()
     [RemoteDesktop]::Press(0x0D)
 }
 if (-not (Wait-For { (Read-Events) -contains "remote sent: $Message" } 10)) { Finish 'not sent' }
 $summary.streamed = [bool](Wait-For { Read-Events | Where-Object { $_ -like 'remote answer streaming: Done.*' } } 40)
-# While the answer streams, Stop stands where Send was.
 $summary.stopWhileStreaming = [bool](Find-Named $hostWindow 'Stop' ([System.Windows.Automation.ControlType]::Button))
 Save-Screen 'streaming'
 $answered = Wait-For { Read-Events | Where-Object { $_ -like 'remote answer: Done.*' } | Select-Object -Last 1 } 40
@@ -256,8 +229,6 @@ $summary.answeredSeconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1
 if (-not $answered) { Finish 'no answer' }
 Save-Screen 'answered'
 
-# Edit message under the message just sent, as the host offers it (section 15.23): the message goes back into the
-# composer with the edit's banner over it, and Cancel edit gives the composer back what it held.
 $edit = Wait-For { Find-Named $hostWindow 'Edit message' ([System.Windows.Automation.ControlType]::Button) } 10
 if ($edit) {
     $edit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -271,9 +242,6 @@ if ($edit) {
     $summary.editStarted = 'no Edit message'
 }
 
-# The host's tasks that wait on the person or ended on an error, each drawn as its card draws it: an approval, a
-# question, a failed turn, a finished conversation, a plan limit with its actions, and the release, which runs now and
-# then. Only looked at here.
 $cards = [ordered]@{ approval = 'Approve the index migration'; question = 'Pick the release name';
     failed = 'Regenerate the screenshots'; history = 'Summarize the crash reports'; limit = 'Write the migration guide';
     running = 'Build the release bundle' }
@@ -289,8 +257,6 @@ foreach ($card in $cards.GetEnumerator()) {
     }
 }
 
-# The approval answered on the host from its card, as the Mac's window answers it: the answer that saves a rule on the
-# host is asked about first, and cancelled; then Allow goes, and the card reads as allowed once the host takes it.
 $approval = 'Approve the index migration'
 $found = Wait-For { Find-Item $hostWindow $approval } 10
 if (-not $found) { Finish 'no approval task' }
@@ -302,8 +268,6 @@ if ($standing) {
     $summary.standingAsked = [bool](Wait-For { Read-Events | Where-Object { $_ -like 'remote asks: *' } } 10)
     Start-Sleep -Seconds 1
     Save-Screen 'card-standing-asked'
-    # As for Remove's question below, UI Automation does not always reach the popup a question is in; Escape answers
-    # it with Cancel then, sent only while the question is up, since Escape in the composer stops a running turn.
     $cancel = Wait-For { Find-InApp 'Cancel' ([System.Windows.Automation.ControlType]::Button) } 10
     if ($cancel) {
         $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -323,9 +287,6 @@ $summary.standingSent = [bool]((Read-Events) | Where-Object { $_ -like 'remote a
 Start-Sleep -Seconds 3
 Save-Screen 'card-approval-answered'
 
-# New task on the host, from Home at the top of its list (section 15.5): the host's projects over the composer, the
-# title naming the project the task starts in, and the host's harness and new-task settings in the bottom row. A
-# message started there becomes the host's task, which the window then shows with its row chosen.
 $homeItem = Wait-For { $found = Find-Item $hostWindow 'Home'; if ($found) { Select-Item $found; $true } } 10
 if (-not $homeItem) { Finish 'no Home' }
 if (-not (Wait-For { (Read-Events) -contains 'remote new task' } 10)) { Finish 'new task not shown' }
@@ -348,7 +309,6 @@ $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Inv
 if (-not (Wait-For { (Read-Events) -contains "remote new task start: $NewTask" } 10)) { Finish 'new task not started' }
 if (-not (Wait-For { (Read-Events) -contains "remote showing: $NewTask" } 30)) { Finish 'started task not shown' }
 $summary.newTaskStarted = $true
-# The host answers the task's first message, as the window's log says after it showed the task.
 $summary.newTaskAnswered = [bool](Wait-For { $events = @(Read-Events)
     $at = [array]::LastIndexOf($events, "remote showing: $NewTask")
     $at -ge 0 -and @($events | Select-Object -Skip ($at + 1) | Where-Object { $_ -like 'remote answer: *' }).Count -gt 0 } 30)
@@ -357,8 +317,6 @@ $summary.newTaskRowChosen = [bool](Wait-For { $item = Find-Item $hostWindow $New
 Start-Sleep -Seconds 2
 Save-Screen 'new-task-started'
 
-# Remove... on the host under Connect to a Mac in Settings: asked first, then its window closes, the host is forgotten
-# and the list no longer has it. Settings is chosen again until it shows, as for pairing above.
 [void][RemoteDesktop]::BringForward($process.MainWindowHandle)
 $removeName = "Remove $hostName"
 $remove = $null
@@ -378,9 +336,6 @@ while (-not $remove -and (Get-Date) -lt $deadline) {
 if (-not $remove) { Finish 'no Remove button' }
 Save-Screen 'paired'
 $remove.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-# The dialog's own Remove, beside Cancel; the row's button is named for its host. UI Automation does not always reach
-# the popup the question is in (seen on the runner with the question on screen), and its Remove has the focus, so
-# Enter answers it then; the app's log says whether the host was removed.
 $confirm = Wait-For { Find-InApp 'Remove' ([System.Windows.Automation.ControlType]::Button) } 10
 Save-Screen 'remove-asked'
 if ($confirm) {
@@ -396,7 +351,6 @@ $closed = Wait-For { -not $UIA::RootElement.FindFirst($Scope::Children, (New-Obj
     (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, $hostName)))))) } 10
 if (-not $closed) { Finish 'host window still open' }
 if (-not (Wait-For { -not (Find-Named $main $removeName ([System.Windows.Automation.ControlType]::Button)) } 15)) { Finish 'host still listed' }
-# The sidebar still has Settings chosen, as the pane beside it shows.
 $summary.connectChosen = [bool](Wait-For { $item = Find-Item $main 'Settings'
     $item -and $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } 10)
 if (-not $summary.connectChosen) { Finish 'Settings no longer chosen' }

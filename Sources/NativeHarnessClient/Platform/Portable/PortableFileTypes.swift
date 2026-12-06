@@ -1,6 +1,5 @@
 import Foundation
 
-/// What a file's name extension says it holds, for the common types.
 enum FileTypes {
     private static let mimeTypes: [String: String] = [
         "pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
@@ -20,7 +19,6 @@ enum FileTypes {
         mimeTypes[pathExtension.lowercased()]
     }
 
-    /// A PDF or an image, which the Files panel previews.
     static func mediaKind(forExtension pathExtension: String) -> WorkspaceFileMedia.Kind? {
         guard let type = mimeType(forExtension: pathExtension) else { return nil }
         if type == "application/pdf" { return .pdf }

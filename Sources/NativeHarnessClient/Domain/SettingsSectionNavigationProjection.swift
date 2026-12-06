@@ -1,7 +1,5 @@
 import Foundation
 
-/// Deterministic keyboard navigation for the shared Settings section list.
-/// Section IDs stay string-based so the Settings view can keep its enum private.
 enum SettingsSectionNavigationProjection {
     static func focusedIndex(sectionIDs: [String], focusedID: String?) -> Int? {
         guard !sectionIDs.isEmpty else { return nil }

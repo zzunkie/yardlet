@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The saved-card window and the supplement of saved cards must stay what walking the whole
-/// presentation gave, while costing only the newest window.
 final class CodexPersistedTimelineTests: XCTestCase {
     func testTheSavedWindowMatchesWalkingTheWholeThreadAsItStreams() {
         var timeline = CodexPersistedTimeline()
@@ -11,9 +9,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
         XCTAssertEqual(timeline.items(from: state), Self.referenceItems(state))
         XCTAssertEqual(Self.referenceItems(state).count, 500, "The fixture must overflow the window")
 
-        // A running command streams, an answer of an interrupted turn grows, a card settles,
-        // turns arrive and leave, and the walk reuses what did not change. Each window says how it
-        // differs from the last, which decides whether it is saved at once or a second later.
         let last = state.thread!.turns.count - 1
         state.thread!.turns[last].status = .inProgress
         state.thread!.turns[last].items.append(Self.command("live", output: nil, done: false))
@@ -53,8 +48,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
     func testSupplementingSavedCardsMatchesTheWholeThreadFilter() {
         var state = Self.thread(turns: 6, itemsPerTurn: 6)
         let saved = CodexPersistedTimeline().itemsForTest(from: state)
-        // The provider's history: one turn interrupted without its answer and with a card it
-        // left as started, a card it dropped, a turn it has not loaded, and a repeated turn ID.
         state.thread!.turns[2].status = .interrupted
         state.thread!.turns[2].items.removeAll { $0.id == "turn-2-item-5" }
         state.thread!.turns[2].items[2].lifecycle = .inProgress
@@ -75,8 +68,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
         XCTAssertEqual(entries.filter { $0.item.id == "turn-2-item-5" }.count, 2)
         XCTAssertFalse(entries.contains { $0.item.id == "turn-1-extra" })
 
-        // Merged as one page, the cards land as merged one at a time: a card whose ID came earlier
-        // in the page, turns interleaved, and turns the page adds in the order it names them.
         let page = Array(entries.prefix(2)) + [
             CodexItemPageEntry(turnID: "unloaded-b", item: Self.answer("b", "B")),
             CodexItemPageEntry(turnID: "unloaded-a", item: Self.answer("a", "A"))
@@ -91,7 +82,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
         XCTAssertEqual(merged, oneByOne)
         XCTAssertEqual(merged.thread!.turns.suffix(2).map(\.id), ["unloaded-b", "unloaded-a"])
 
-        // Remembered turns answer the same as long as they are the same, and change with them.
         XCTAssertEqual(timeline.supplementEntries(for: state, saved: cards), entries)
         state.thread!.turns[2].items.append(Self.answer("turn-2-item-5", "The provider's own"))
         XCTAssertEqual(timeline.supplementEntries(for: state, saved: cards), Self.referenceEntries(state, cards))
@@ -107,13 +97,9 @@ final class CodexPersistedTimelineTests: XCTestCase {
         XCTAssertEqual(timeline.supplementEntries(for: state, saved: cards), Self.referenceEntries(state, cards))
     }
 
-    /// A streamed state merges its saved cards as their page would merge, and the turns it did not
-    /// change come back in the storage of the last state's merge: what compares them next (settling
-    /// cards, choosing the cards to save, the views) then finds them equal at once.
     func testMergingSavedCardsMatchesMergingTheirPageAndKeepsTheTurnsThatDidNotChange() {
         var state = Self.thread(turns: 6, itemsPerTurn: 6)
         var cards = CodexPersistedTimeline().itemsForTest(from: state)
-        // The provider's history leaves every card it resumed historical, so every saved card replaces its copy.
         for turn in state.thread!.turns.indices {
             for item in state.thread!.turns[turn].items.indices { state.thread!.turns[turn].items[item].lifecycle = .historical }
         }
@@ -134,7 +120,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
         }
         let first = merged(state)
 
-        // The latest turn runs and streams; then a card of it is saved, which changes the saved cards.
         let last = state.thread!.turns.count - 1
         state.thread!.turns[last].status = .inProgress
         state.thread!.turns[last].items.append(Self.command("live", output: "Compiling\n", done: false))
@@ -145,16 +130,12 @@ final class CodexPersistedTimelineTests: XCTestCase {
         let saved = merged(state)
         XCTAssertTrue(sameStorage(streaming, saved, turn: 0), "A card saved in another turn merged this one again")
 
-        // A turn the provider changed, and cards of that turn the app saved again, are merged anew.
         state.thread!.turns[1].items.removeLast()
         XCTAssertFalse(sameStorage(saved, merged(state), turn: 1))
         let removed = cards.remove(at: cards.firstIndex { $0.turnID == state.thread!.turns[2].id }!)
         XCTAssertFalse(merged(state).thread!.turns[2].items.contains { $0.id == removed.pageEntry.item.id
             && $0.lifecycle == .completed }, "A card no longer saved still replaced its copy")
 
-        // Once the window is full, each card the running turn saves pushes the oldest one out. Read
-        // back, the timeline's own window merges as its page would, and a turn whose cards only moved
-        // keeps the items it merged to.
         var long = Self.thread(turns: 3, itemsPerTurn: 600, prefix: "long")
         cards = timeline.items(from: long)
         for turn in long.thread!.turns.indices {
@@ -251,15 +232,11 @@ final class CodexPersistedTimelineTests: XCTestCase {
         }
     }
 
-    // MARK: - The whole-thread walks these replace
-
     private static func referenceTranscript(_ state: CodexTaskState) -> [TranscriptEntry] {
         guard let thread = state.thread else { return [] }
         var entries: [TranscriptEntry] = []
         let unrecorded = TranscriptEntry.unrecordedTime
         for turn in thread.turns {
-            // Only a time the record names: the turn's start for its first request, its end for its
-            // last message, and no time otherwise.
             let firstRequest = turn.items.first { if case .userMessage = $0.content { true } else { false } }?.id
             let lastMessage = turn.items.last { if case .agentMessage = $0.content { true } else { false } }?.id
             for item in turn.items {
@@ -336,8 +313,6 @@ final class CodexPersistedTimelineTests: XCTestCase {
             return true
         }
     }
-
-    // MARK: - Fixture
 
     private static func thread(turns: Int, itemsPerTurn: Int, prefix: String = "turn") -> CodexTaskState {
         var state = CodexTaskState.empty

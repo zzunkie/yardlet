@@ -1,25 +1,10 @@
 import Foundation
 
-/// What a code block in an answer runs in the task's terminal ("Run in terminal" beside "Copy code"), as
-/// the Claude app's code blocks offer it: nil for a block that is not a command.
-///
-/// - A block in a shell language (`sh`, `bash`, `zsh`, `shell`, `shellscript`, `terminal`) runs whole, its
-///   trailing blank lines left out.
-/// - A session block (`console`, `shell-session`), or a shell block whose first line starts with the `$ `
-///   prompt, runs the lines after `$ ` without it, with the lines a command continues onto (after a line ending
-///   in `\`, or a `> ` continuation prompt), and leaves out the output lines between; with no `$ ` line there is
-///   nothing to run.
-/// - A block without a language, or `text`, runs only when every line reads as a command, by the Claude app's
-///   test: no `|`, `&`, `;`, `<`, `>`, `(`, `)`, backquote, `$` or backslash, and a first word (after `sudo` and
-///   `NAME=value` settings) that is a common command line tool or starts with `./`.
-/// - A block holding an invisible formatting or control character (a zero-width space, a direction override)
-///   runs nothing, as the Claude app leaves such a block without the button: what runs would not be what reads.
 enum TerminalCodeBlockCommand {
     static let shellLanguages: Set<String> = ["sh", "bash", "zsh", "shell", "shellscript", "terminal"]
     static let sessionLanguages: Set<String> = ["console", "shell-session"]
     static let plainLanguages: Set<String> = ["", "text", "plaintext", "txt"]
 
-    /// The Claude app's list of the tools a block without a language starts with.
     static let commonTools: Set<String> = [
         "aws", "brew", "bun", "bunx", "cargo", "cd", "chmod", "claude", "cp", "curl", "deno", "docker", "gcloud",
         "gh", "git", "grep", "kubectl", "ls", "mkdir", "mv", "node", "npm", "npx", "pip", "pip3", "pnpm", "python",
@@ -27,7 +12,6 @@ enum TerminalCodeBlockCommand {
     ]
 
     static func command(language: String?, code: String) -> String? {
-        // The info string's first word: "bash title=x" is bash.
         let language = (language ?? "").split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
         guard !hasHiddenCharacters(code) else { return nil }
         let lines = code.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
@@ -52,10 +36,8 @@ enum TerminalCodeBlockCommand {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The lines after `$ `, and the lines they continue onto; the output between them is left out.
     private static func promptedCommands(_ lines: [String]) -> [String] {
         var commands: [String] = []
-        // The command so far ends in `\`: the next line goes on with it.
         var continues = false
         for line in lines {
             if line.hasPrefix("$ ") {
@@ -71,12 +53,10 @@ enum TerminalCodeBlockCommand {
         return commands
     }
 
-    /// A command a `> ` prompt continues: an unclosed quote.
     private static func isOpen(_ command: String) -> Bool {
         command.filter { $0 == "'" }.count % 2 == 1 || command.filter { $0 == "\"" }.count % 2 == 1
     }
 
-    /// The Claude app's test of a line in a block without a language.
     static func readsAsCommand(_ line: String) -> Bool {
         let line = line.trimmingCharacters(in: .whitespaces)
         guard !line.contains(where: { "|&;<>()`$\\".contains($0) }) else { return false }

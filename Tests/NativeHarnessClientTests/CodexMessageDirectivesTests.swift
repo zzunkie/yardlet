@@ -2,15 +2,9 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The directives the Codex app draws in a Codex message (`CodexMessageDirectives`): file citations as
-/// links to the file at its line, follow-ups as their phrase, review comments, a suggested task, a
-/// disclosure and a visualization as cards — in a Codex message only, never in code, and only once a
-/// directive is whole. The fixtures are made up in the shapes the real threads hold.
 @MainActor
 final class CodexMessageDirectivesTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
-
-    // MARK: - File citations
 
     func testAFileCitationIsALinkNamedForTheFileAndItsLines() throws {
         let cases: [(attributes: String, label: String, link: String)] = [
@@ -20,18 +14,15 @@ final class CodexMessageDirectivesTests: XCTestCase {
              "/work/app/Sources/App.swift#L12"),
             (#"path="/work/app/Sources/App.swift" line_range_start=7 line_range_end=7"#, "App.swift (\(line(7)))",
              "/work/app/Sources/App.swift#L7"),
-            // Line 1 is named for code only, as the app names it.
             (#"path="/work/app/tool.py" line_range_start=1"#, "tool.py (\(line(1)))", "/work/app/tool.py#L1"),
             (#"path="/work/app/README.md" line_range_start=1"#, "README.md", "/work/app/README.md#L1"),
             (#"path="/work/app/README.md""#, "README.md", "/work/app/README.md"),
-            // The shape the real threads hold: an output document and its page.
             (#"path="/work/out/report.pdf" artifact_kind="document" page_number="3" purpose="output""#,
              "report.pdf (\(L10n.format("page %lld", 3)))", "/work/out/report.pdf"),
             (#"path="/work/out/deck.pptx" artifact_kind="presentation" slide_number="2" purpose="source""#,
              "deck.pptx (\(L10n.format("slide %lld", 2)))", "/work/out/deck.pptx"),
             (#"path="/work/out/sheet.xlsx" artifact_kind="workbook" sheet="Q3" range="A1:B9""#,
              "sheet.xlsx (Q3!A1:B9)", "/work/out/sheet.xlsx"),
-            // Spaces, parentheses and a hash in a file's name are part of its path.
             (#"path="/work/My Docs/notes (draft)#2.md" line_range_start=4"#, "notes (draft)#2.md (\(line(4)))",
              "/work/My%20Docs/notes%20%28draft%29%232.md#L4"),
             (#"path="Sources/App.swift" line_range_start=3"#, "App.swift (\(line(3)))", "Sources/App.swift#L3")
@@ -51,7 +42,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertEqual(links(in: try inline("Read 【F:/work/app/a.swift†L3-L5】 first.")).map(\.relativeString),
                        ["/work/app/a.swift#L3-L5"])
         XCTAssertEqual(try inline("Read 【/work/app/b.swift†L9】.").plainText, "Read b.swift (\(line(9))).")
-        // Without `F:` the path must be absolute; a range must read `L3-L5`.
         XCTAssertEqual(try inline("Read 【b.swift†L9】.").plainText, "Read 【b.swift†L9】.")
         XCTAssertEqual(try inline("Read 【F:/a.swift†L3-5】.").plainText, "Read 【F:/a.swift†L3-5】.")
     }
@@ -62,11 +52,9 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertEqual(links(in: web).map(\.absoluteString), ["https://example.test/spec%28v2%29"])
         XCTAssertEqual(try inline(#"Docs: :codex-file-citation{path="https://example.test/a"}."#).plainText,
                        "Docs: https://example.test/a.")
-        // A live document of the Codex app has nothing Yardlet can open: its name stays, unlinked.
         let live = try inline(#"Deck: :codex-file-citation{path="deck-1" mode="live" artifact_kind="presentation" title="Plan"}."#)
         XCTAssertEqual(live.plainText, "Deck: Plan.")
         XCTAssertTrue(links(in: live).isEmpty)
-        // The app draws nothing for a citation it cannot read.
         XCTAssertEqual(try inline(#"Gone: :codex-file-citation{line_range_start=3}."#).plainText, "Gone: .")
     }
 
@@ -100,8 +88,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
                        "Next you could:\n- Make the chart bigger\n- Add **totals**\n- ")
     }
 
-    // MARK: - Cards
-
     func testReviewCommentsInARowAreOneCard() {
         let text = """
         Two problems.
@@ -127,12 +113,10 @@ final class CodexMessageDirectivesTests: XCTestCase {
         let workspace = URL(filePath: "/work/app", directoryHint: .isDirectory)
         XCTAssertEqual(first.map { $0.location(relativeTo: workspace) }, ["Sources/Loop.swift:10-12", "Sources/List.swift:4"])
         XCTAssertEqual(first[0].link(relativeTo: workspace)?.absoluteString, "file:///work/app/Sources/Loop.swift#L10-L12")
-        // A path in the task folder may begin with the folder's own name.
         XCTAssertEqual(first[1].link(relativeTo: workspace)?.absoluteString, "file:///work/app/Sources/List.swift#L4")
         XCTAssertEqual(second.map(\.title), ["Typo"])
         XCTAssertEqual(second.first?.location(relativeTo: workspace), "README.md:7", "an end before the start is the start")
         XCTAssertEqual(blocks[2], .markdown("\nOne more, later:"))
-        // A run of comments none of which can be read draws nothing.
         XCTAssertEqual(CodexMessageDirectives.blocks("Done.\n::code-comment{title=\"Only\"}"), [.markdown("Done.")])
     }
 
@@ -178,10 +162,8 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertEqual(blocks[4], .visualization(CodexVisualization(title: "revenue-chart", file: "revenue-chart.html")))
         XCTAssertEqual(blocks[5], .visualization(CodexVisualization(title: "Growth by month", file: "/tmp/viz/growth.html",
                                                                     isWide: true)))
-        // A visualization naming no file is no card.
         XCTAssertEqual(blocks[6], .markdown("::codex-inline-vis{title=\"No file\"}"))
 
-        // The disclosure's Markdown is a Codex message's Markdown too.
         let document = TranscriptMarkdownDocument(text, dialect: .codex)
         guard case let .details(_, _, inside) = document.blocks.first(where: {
             if case .details = $0 { true } else { false }
@@ -208,8 +190,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
         guard case .reviewComments = codex.last else { return XCTFail("\(codex)") }
     }
 
-    // MARK: - While a message is written
-
     func testADrawnDirectiveIsLeftOutUntilItIsWhole() {
         func shown(_ text: String) -> String { CodexDirectiveMarkup.displayText(text, isStreaming: true) }
         XCTAssertEqual(shown("See :codex-file-citation{path=\"/work/a.sw"), "See")
@@ -219,24 +199,18 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertEqual(shown("Done.\n:::github-det"), "Done.")
         XCTAssertEqual(shown("Done.\n::codex-inline-vis{file=\"a"), "Done.")
         XCTAssertEqual(shown("Done.\n::code-comment{title=\"t\" body=\"b\" file=\"a\"}\nMore"), "Done.\nMore")
-        // A card still waiting for its closing line reads as its Markdown until it closes.
         XCTAssertEqual(shown("Logs:\n:::github-details{summary=\"Build\"}\nline one\nline two"), "Logs:\nline one\nline two")
         let closed = "Logs:\n:::github-details{summary=\"Build\"}\nline one\n:::\nAfter"
         XCTAssertEqual(shown(closed), closed)
-        // A finished message keeps them all for the renderer.
         let finished = "See :codex-file-citation{path=\"/work/a.sw"
         XCTAssertEqual(CodexDirectiveMarkup.displayText(finished, isStreaming: false), finished)
         XCTAssertNil(ConversationAutomationText.agentMessage(":codex-file-citation{path=\"/a", harness: .codex,
                                                              inHeartbeatTurn: false, isStreaming: true))
-        // Another harness's message is its own text.
         XCTAssertEqual(ConversationAutomationText.agentMessage("See :codex-file-citation{path=\"/a", harness: .claudeCode,
                                                                inHeartbeatTurn: false, isStreaming: true),
                        "See :codex-file-citation{path=\"/a")
     }
 
-    /// A model writes a visualization as the `visualize` skill teaches: a JSON reference in private-use marks, on a
-    /// line of its own or inside one, or the same without the marks on a line of its own. Each is the card the
-    /// directive draws, and copying leaves it out, as the app does.
     func testAModelsVisualizationReferenceIsItsCard() {
         let path = "/Users/me/.codex/visualizations/2026/11/19/01a1f000/layouts.html"
         let text = "Two layouts, side by side.\n\n\u{E200}visualize\u{E202}{\"path\":\"\(path)\",\"title\":\"첫 화면 배치\","
@@ -252,13 +226,10 @@ final class CodexMessageDirectivesTests: XCTestCase {
         ])
         XCTAssertEqual(CodexMessageDirectives.copyText(text),
                        "Two layouts, side by side.\n\n\nThe steps one fits a first launch. Then: \n and more.\n")
-        // Not a reference: no HTML file, or words around it on its line.
         XCTAssertEqual(CodexMessageDirectives.blocks("visualize{\"path\":\"a.png\"}"), [.markdown("visualize{\"path\":\"a.png\"}")])
         XCTAssertEqual(CodexMessageDirectives.blocks("Call visualize{\"path\":\"a.html\"} here"),
                        [.markdown("Call visualize{\"path\":\"a.html\"} here")])
     }
-
-    // MARK: - Copy
 
     func testCopyingAMessageCopiesWhatTheAppCopies() {
         let text = """
@@ -285,8 +256,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertEqual(CodexMessageDirectives.copyText("Plain words."), "Plain words.")
     }
 
-    // MARK: - Projection and find
-
     func testACodexConversationKeepsItsDirectivesForTheRendererAndFindReadsWhatIsDrawn() {
         let answer = """
         The fix is in :codex-file-citation{path="/work/app/Sources/Parser.swift" line_range_start=42}.
@@ -312,7 +281,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
         let segments = ConversationFindEngine.segments(for: .markdown(text, dialect: .codex)).map(\.text)
         XCTAssertEqual(segments, ["The fix is in Parser.swift (\(line(42))).", "Why it failed", "The tokenizer dropped the last byte."])
 
-        // The same message in a detached Codex task's transcript reads the same way; Claude's does not.
         let entries = [TranscriptEntry(content: .user(text: "Fix the parser")),
                        TranscriptEntry(content: .assistant(text: answer, isStreaming: false))]
         let detached = TranscriptConversationProjection.presentation(from: entries, harness: .codex, status: .ready,
@@ -325,8 +293,6 @@ final class CodexMessageDirectivesTests: XCTestCase {
                                                                    latestTurnIsComplete: true)
         XCTAssertEqual(ConversationFindSource.conversation(claude).units.last?.body, .markdown(answer))
     }
-
-    // MARK: - Opening a citation
 
     func testACitationOpensItsFileAtItsLineInTheFileViewer() throws {
         let workspace = FileManager.default.temporaryDirectory.appending(path: "yardlet-citation-\(UUID().uuidString)",
@@ -341,21 +307,17 @@ final class CodexMessageDirectivesTests: XCTestCase {
             "See :codex-file-citation{path=\"Sources/App.swift\" line_range_start=12}.",
             "See 【F:\(file.path(percentEncoded: false))†L12】."
         ] {
-            // The link the paragraph draws, as the conversation resolves it against the task's folder.
             let resolved = try inline(text).resolved(relativeTo: workspace)
             let link = try XCTUnwrap(resolved.runs.compactMap(\.link).first, text)
             let location = try WorkspaceFileLocation.resolve(link, in: workspace)
             XCTAssertEqual(location.relativePath, "Sources/App.swift", text)
             XCTAssertEqual(location.line, 12, text)
-            // The file viewer the window hands file links to goes to that line.
             let files = WorkspaceFilesState()
             files.open(link, in: workspace)
             XCTAssertEqual(files.requestedLocation, location, text)
             XCTAssertEqual(files.preferences.selectedPath, "Sources/App.swift", text)
         }
     }
-
-    // MARK: - A heartbeat's turn
 
     func testAHeartbeatTurnOffersNoEditOfItsXML() {
         let heartbeat = """
@@ -376,11 +338,9 @@ final class CodexMessageDirectivesTests: XCTestCase {
         XCTAssertFalse(turns[1].actions.canEdit)
         XCTAssertNil(turns[1].actions.failedRequestDraft)
         XCTAssertEqual(ConversationTurnAction.items(for: turns[1].actions, handlers: handlers), [.fork])
-        // A request the person wrote still edits, but only the latest: this one offers none.
         XCTAssertEqual(ConversationTurnAction.items(for: turns[0].actions, handlers: handlers), [.fork])
         XCTAssertTrue(turns[0].actions.editsTurnInComposer)
 
-        // Claude's "Edit message" never takes a heartbeat either.
         let entries = [TranscriptEntry(content: .user(text: heartbeat)),
                        TranscriptEntry(content: .assistant(text: "Green.", isStreaming: false))]
         let claude = TranscriptConversationProjection.presentation(from: entries, harness: .claudeCode, status: .ready,
@@ -408,12 +368,9 @@ final class CodexMessageDirectivesTests: XCTestCase {
                        "README.md:7에서 Typo 보기")
     }
 
-    // MARK: - Helpers
-
     private func line(_ number: Int) -> String { L10n.format("line %lld", number) }
     private func lines(_ start: Int, _ end: Int) -> String { L10n.format("lines %lld-%lld", start, end) }
 
-    /// The first paragraph `text` draws as a Codex message.
     private func inline(_ text: String, file: StaticString = #filePath, line: UInt = #line) throws -> TranscriptInlineContent {
         let blocks = TranscriptMarkdownDocument(text, dialect: .codex).blocks
         guard case let .paragraph(content) = try XCTUnwrap(blocks.first, file: file, line: line) else {

@@ -1,13 +1,5 @@
 import Foundation
 
-/// The context ring beside the model menu and the window it opens, in the form the Claude app's
-/// Code composer gives them (2.37337.1, `KF`/`IF` ring, `c2d611398` popover), for every harness that
-/// reports how full its context window is (D5). The ring is always there for such a task, warns
-/// from 75% and turns critical from 90%; hovering names "Context 45.2k / 200k (23%)", and clicking
-/// opens the window: the same numbers, a bar, what fills the window where the harness breaks it down
-/// (Claude Code's `/context` categories), and how far auto-compact is.
-///
-/// A harness that reports no window gets no ring rather than a guess.
 struct ComposerContextSummary: Equatable, Sendable {
     enum Severity: Equatable, Sendable {
         case normal
@@ -15,30 +7,23 @@ struct ComposerContextSummary: Equatable, Sendable {
         case critical
     }
 
-    /// One row of the breakdown's legend, in the Claude app's order: what fills the window, largest
-    /// first, then the auto-compact buffer, the free space and the tools listed but not loaded.
     struct LegendRow: Equatable, Sendable, Identifiable {
         enum Kind: Equatable, Sendable {
-            /// Content, coloured by its place among the largest (`colorIndex`).
             case used(colorIndex: Int)
             case buffer
             case free
             case deferred
         }
 
-        /// The harness's own name for it, as `/context` lists it.
         let name: String
         let tokens: UInt64
         let kind: Kind
-        /// The share of the window, "12.3%", or "—" for what is not in the window.
         let shareText: String
 
         var id: String { name }
         var tokensText: String { ComposerContextSummary.tokenText(tokens) }
     }
 
-    /// One part of the stacked meter above the legend: at most five used categories, the rest as
-    /// "Other", then the buffer.
     struct MeterSegment: Equatable, Sendable {
         enum Kind: Equatable, Sendable {
             case used(colorIndex: Int)
@@ -50,31 +35,18 @@ struct ComposerContextSummary: Equatable, Sendable {
         let fraction: Double
     }
 
-    /// Tokens in the window, where reported.
     let usedTokens: UInt64?
-    /// The window's size; nil before the harness first reports it.
     let windowTokens: UInt64?
     let legend: [LegendRow]
     let meter: [MeterSegment]
-    /// "120k until auto-compact" or "Auto-compacts soon", where the harness compacts on its own and
-    /// says when.
     let autoCompactHint: String?
 
-    // MARK: The Claude app's constants
-
-    /// `PF`: the ring warns from here.
     static let warningPercent = 75
-    /// `FF`: and is critical from here.
     static let criticalPercent = 90
-    /// `fG` `minPct`: "Compact session" is offered from here.
     static let compactOfferPercent = 50
-    /// `iG`: closer than this to the threshold, auto-compact is "soon".
     static let autoCompactSoonTokens: UInt64 = 30_000
-    /// `le - 1`: the meter draws this many categories before "Other".
     static let meterCategoryLimit = 5
 
-    /// The ring for a task's reported usage. With no window: an empty ring for a harness that
-    /// reports one once a turn has run (`reportsContextWindow`) and has not yet, else none.
     static func make(usage: HarnessProtocolUsage?, reportsContextWindow: Bool) -> ComposerContextSummary? {
         guard let window = usage?.contextWindowTokens, window > 0 else {
             return reportsContextWindow && usage == nil
@@ -104,22 +76,17 @@ struct ComposerContextSummary: Equatable, Sendable {
         return .normal
     }
 
-    /// "45.2k / 200k (23%)", the Claude app's `qF`.
     var summaryText: String? {
         guard let usedTokens, let windowTokens, let percent else { return nil }
         return "\(Self.tokenText(usedTokens)) / \(Self.tokenText(windowTokens)) (\(percent)%)"
     }
 
-    /// The ring's tooltip: "Context 45.2k / 200k (23%)".
     var help: String {
         summaryText.map { L10n.format("Context %@", $0) } ?? L10n.string("Send a message to see context usage.")
     }
 
     var offersCompact: Bool { (percent ?? 0) >= Self.compactOfferPercent }
 
-    // MARK: Words and numbers
-
-    /// The Claude app's `kF`: "950", "45.2k", "200k", "1.5M".
     static func tokenText(_ value: UInt64) -> String {
         func scaled(_ divisor: Double, _ suffix: String) -> String {
             var text = String(format: "%.1f", Double(value) / divisor)
@@ -134,9 +101,6 @@ struct ComposerContextSummary: Equatable, Sendable {
         }
     }
 
-    /// `rG`/`oG`: the threshold is the one reported when it lies inside the window, else the window
-    /// less the buffer row; an API that compacts by itself keeps no buffer and compacts at the
-    /// window. Closer than 30k it is "soon"; otherwise the distance, rounded down to two digits.
     static func autoCompactHint(_ breakdown: HarnessContextBreakdown?, used: UInt64, window: UInt64) -> String? {
         guard let breakdown, breakdown.isAutoCompactEnabled else { return nil }
         let buffer = breakdown.categories.first { $0.kind == .buffer }

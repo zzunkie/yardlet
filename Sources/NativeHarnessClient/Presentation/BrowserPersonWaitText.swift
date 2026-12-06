@@ -1,9 +1,6 @@
 import Foundation
 
-/// What a browser tab waits on from the person (`BrowserPersonWait`), in words: the panel tab's mark, the task's
-/// notification and its sidebar row say it.
 enum BrowserPersonWaitText {
-    /// One sentence naming the site and what it waits for; `site` is the page's host, if it has one.
     static func describe(_ wait: BrowserPersonWait, site: String?) -> String {
         let site = site.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.string("This page")
         return switch wait.kind {

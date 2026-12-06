@@ -3,10 +3,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The one-time removal of addresses that carried a vault password deletes a person's history: only entries whose
-/// address carries a password whole (a query or fragment value, a path segment, an address inside a parameter) may
-/// go, with what hangs on them, and it runs once (docs/BROWSER_VAULT_DESIGN.md, "Filled values and addresses").
-/// Databases in a temporary folder and preferences of the test's own only.
 @MainActor
 final class BrowserFilledValueCleanupTests: XCTestCase {
     private var folder: URL!
@@ -50,7 +46,6 @@ final class BrowserFilledValueCleanupTests: XCTestCase {
     }
 
     func testRemovesOnlyAddressesThatCarryAVaultPasswordWholeAndRunsOnce() throws {
-        // Sent by a GET form; inside a sign-in page's return address; a short password whole, and only in a longer value.
         let form = "https://app.example.com/login?email=ada%40example.com&password=p%40ss+word%2B1%21"
         let nested = "https://app.example.com/sso?returnTo=https%3A%2F%2Fapp.example.com%2Flogin%3Fpassword%3Dp%2540ss%2520word%252B1%2521"
         let pin = "https://shop.test/unlock?pin=4321#done"

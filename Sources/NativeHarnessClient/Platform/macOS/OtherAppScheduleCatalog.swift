@@ -1,17 +1,9 @@
 import Foundation
 
-/// Finds the schedules the Claude app and the Codex app keep on this Mac, read only:
-/// - Claude app: `~/Library/Application Support/Claude/claude-code-sessions/<a>/<b>/scheduled-tasks.json`,
-///   each task's prompt in the `SKILL.md` its `filePath` names (under `~/.claude/scheduled-tasks/<id>/`).
-/// - Codex app: `~/.codex/automations/<id>/automation.toml` (`.run-jitter-salt` and other files are
-///   not read).
-/// Nothing is written to either app's files, and no app is asked anything.
 enum OtherAppScheduleCatalog {
     struct Listing: Equatable {
         var claude: [ImportableSchedule] = []
         var codex: [ImportableSchedule] = []
-        /// The Claude app's session IDs (`local_…`) to their Claude Code session IDs, for the sessions
-        /// the listed Claude schedules report to.
         var claudeAppSessions: [String: String] = [:]
         var all: [ImportableSchedule] { claude + codex }
     }
@@ -53,7 +45,6 @@ enum OtherAppScheduleCatalog {
         return found
     }
 
-    /// The task's `SKILL.md`: the path the app recorded when it is that file, else where the app keeps it.
     private static func promptFile(_ filePath: String?, id: String, home: URL) -> String? {
         var candidates: [URL] = []
         if let filePath, filePath.hasPrefix("/"), filePath.hasSuffix("/SKILL.md") {
@@ -95,7 +86,6 @@ enum OtherAppScheduleCatalog {
 }
 
 extension AppModel {
-    /// Reads both apps' schedules off the main thread and finds each one's Yardlet task.
     func scheduleImportListing() async -> ScheduleImportListing {
         let root = claudeDesktopSessionsRoot
         let found = await Task.detached(priority: .userInitiated) { OtherAppScheduleCatalog.read(claudeRoot: root) }.value
@@ -125,7 +115,6 @@ extension AppModel {
         return listing
     }
 
-    /// Adds the chosen schedules. Returns how many came in (one already here is not added twice).
     @discardableResult
     func importSchedules(_ chosen: [ImportableSchedule], linkedTasks: [String: UUID]) -> Int {
         let schedules = chosen.compactMap { item in

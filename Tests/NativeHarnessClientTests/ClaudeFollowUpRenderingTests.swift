@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Claude's follow-up queue offscreen into `.build/claude-followup-qa`.
 @MainActor
 final class ClaudeFollowUpRenderingTests: XCTestCase {
     func testClaudesQueueShowsWhatClaudeHoldsWhatWaitsAndThePause() throws {
@@ -38,9 +37,6 @@ final class ClaudeFollowUpRenderingTests: XCTestCase {
         }
     }
 
-    /// A follow-up Claude read while it worked is drawn once, where Claude read it: after the work it
-    /// interrupted and before the reply, in the running turn, as the Codex app keeps a steered message
-    /// (D13).
     func testAFollowUpClaudeReadMidTurnIsDrawnWhereItWasRead() throws {
         let directory = try WindowlessRender.directory("claude-followup-qa")
         let entries = [
@@ -52,7 +48,6 @@ final class ClaudeFollowUpRenderingTests: XCTestCase {
             TranscriptEntry(content: .assistant(text: "Switching to Python.", isStreaming: true))
         ]
         for appearance in WindowlessRender.Appearance.allCases {
-            // The messages' copy actions show only on hover; the drawing shows them to count them.
             let drawing = try ConversationDrawing.draw(
                 TaskConversationView(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/yardlet"),
                                      entries: entries, sessionStatus: .running)
@@ -70,7 +65,6 @@ final class ClaudeFollowUpRenderingTests: XCTestCase {
             XCTAssertLessThan(followUp, reply)
             let read = try XCTUnwrap(texts.firstIndex { $0.contains("script.sh") || $0.contains("“Read”") })
             XCTAssertLessThan(read, followUp, "after the work it interrupted")
-            // One turn (no rail), still running: the reply is in progress, with no copy button yet.
             XCTAssertFalse(drawing.elements.contains { ConversationDrawing.isRailTurn($0.label) },
                            texts.joined(separator: "\n"))
             XCTAssertEqual(texts.filter { $0.contains(L10n.string("Copy response")) }.count, 1,
@@ -78,9 +72,6 @@ final class ClaudeFollowUpRenderingTests: XCTestCase {
         }
     }
 
-    /// The queue-or-steer menu's rows, laid out as its popover lays them out, with the key that sends
-    /// each way: by default Return sends now (Codex's Steer, Claude Code's Send now) and ⌘Return
-    /// queues; with Queue set in Settings, the other way round (2026-10-16).
     func testTheQueueOrSteerMenuShowsTheKeyForEachWay() throws {
         let directory = try WindowlessRender.directory("composer-stream-qa")
         for (policy, preferred) in [(FollowUpPolicy.claudeCode, FollowUpMode.steer), (.claudeCode, .queue),

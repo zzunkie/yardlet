@@ -2,8 +2,6 @@ import SwiftUI
 import YardletMobileCore
 import YardletRemote
 
-/// A request the task waits on, answered with the same choices the Mac's card gives (docs/REMOTE_PROTOCOL.md §6.5,
-/// §15.2–§15.4, §15.13, §15.18, §15.19): an approval, a question, a plan to review, an MCP form or a browser tab.
 struct RequestCard: View {
     let item: RemoteItem
     let context: ItemContext
@@ -12,8 +10,6 @@ struct RequestCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(heading, systemImage: symbol)
                 .font(.subheadline.weight(.semibold))
-            // The provider's own words the Mac's card shows above its form or answers (§6.5); an approval shows them
-            // under what it asks to run.
             if form != .approval, let message = item.message, !message.isEmpty {
                 Text(message).font(.subheadline).textSelection(.enabled)
             }
@@ -41,7 +37,6 @@ struct RequestCard: View {
 
     private enum Form { case questions, fields, plan, handoff, approval }
 
-    /// How the card answers: its questions, its fields, a plan review, a handed-over tab, or the approval's choices.
     private var form: Form {
         switch item.requestKind {
         case "question" where item.questionSteps?.isEmpty == false && answers: .questions
@@ -53,14 +48,11 @@ struct RequestCard: View {
         }
     }
 
-    /// The phone may answer the questions itself (§15.2, §15.19).
     private var answers: Bool {
         let options = item.options ?? []
         return options.contains("answer") || options.contains("answerSecret")
     }
 
-    /// What only the Mac's card does. A card with `choices` gives every answer here already (§15.19), so its
-    /// note is for phones that do not read them.
     private var macNote: String? {
         if item.choices?.isEmpty == false && (item.requestKind == "approval" || item.formFields?.isEmpty == false) {
             return nil
@@ -90,8 +82,6 @@ struct RequestCard: View {
     }
 }
 
-// MARK: - Approval
-
 private struct ApprovalAnswer: View {
     let item: RemoteItem
     let context: ItemContext
@@ -119,7 +109,6 @@ private struct ApprovalAnswer: View {
             if let message = item.message, !message.isEmpty {
                 Text(message).font(.subheadline).textSelection(.enabled)
             }
-            // The answers only: the command stays readable while the phone reconnects.
             Group {
                 if let choices = item.choices, !choices.isEmpty {
                     AnswerRow(answers: choices.map { choice in
@@ -158,8 +147,6 @@ private struct ApprovalAnswer: View {
         }
     }
 
-    /// Part of the command is not in view: the Mac sent only part of it (§6.5), or it is folded. The answers that
-    /// allow it wait, so what is allowed is what was shown; a denial does not.
     private var hidesCommand: Bool {
         guard let command = item.command, !command.isEmpty else { return false }
         return item.truncated == true || (isCommandCut && !isCommandOpen)
@@ -198,8 +185,6 @@ private struct ApprovalAnswer: View {
     }
 }
 
-/// One answer to an approval: its words, its role (`primary`, `secondary` or `destructive`), whether it waits for the
-/// whole command to show, and what it does.
 private struct Answer: Identifiable {
     let id: String
     let title: String
@@ -208,9 +193,6 @@ private struct Answer: Identifiable {
     let action: () -> Void
 }
 
-/// A request's answers on one line, as the Mac's card ends its row: Deny (or Decline), an approval's wider allows under
-/// one "Allow More" menu, and the primary answer last, nearest the thumb. A label never wraps: where the line has no
-/// room (a narrow phone, a large text size) the primary answer takes a line of its own above the others.
 private struct AnswerRow: View {
     let answers: [Answer]
 
@@ -226,8 +208,6 @@ private struct AnswerRow: View {
 
     private var deny: Answer? { shown(layout.deny) }
 
-    /// The rest: the session's and the project's allows, and any answer beyond the two, the narrowest first, next to
-    /// "Allow once".
     private var more: [Answer] { layout.more.compactMap(shown) }
 
     var body: some View {
@@ -269,7 +249,6 @@ private struct AnswerRow: View {
         .disabled(answer.locked)
     }
 
-    /// The wider allows, each with where its rule is kept on a second line.
     private var moreMenu: some View {
         Menu {
             ForEach(more) { answer in
@@ -295,9 +274,6 @@ private struct AnswerRow: View {
     }
 }
 
-/// A request's command, wrapped as the Mac's card shows it and folded to three lines until the person opens it.
-/// `isCut`: the folded lines hide part of it. It starts true and is measured while folded, so nothing allows a
-/// command before its lines were laid out.
 private struct CommandText: View {
     let command: String
     @Binding var isOpen: Bool
@@ -313,7 +289,6 @@ private struct CommandText: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0; measure() }
                 .background(alignment: .topLeading) {
-                    // The whole command at the same width, to tell whether three lines hide some of it.
                     text
                         .fixedSize(horizontal: false, vertical: true)
                         .hidden()
@@ -343,7 +318,6 @@ private struct CommandText: View {
     }
 }
 
-/// A card's answer: the primary one filled, the rest tinted.
 struct CardButtonStyle: ButtonStyle {
     let role: String
     @Environment(\.isEnabled) private var isEnabled
@@ -358,8 +332,6 @@ struct CardButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    /// A button not offered now reads as one in the palette's secondary words, which stay legible, rather than at
-    /// half opacity.
     private var foreground: Color {
         guard isEnabled else { return YardletPalette.onSurfaceVariant }
         return switch role {
@@ -378,8 +350,6 @@ struct CardButtonStyle: ButtonStyle {
         }
     }
 }
-
-// MARK: - Questions
 
 private struct QuestionForm: View {
     let item: RemoteItem
@@ -494,13 +464,10 @@ private struct QuestionForm: View {
             let sent = await context.session.perform(.answerQuestion(taskID: context.taskID, requestID: requestID,
                                                                      answers: answers))
             isSending = false
-            // A secret answer is kept only until it is sent (§15.19).
             if sent { written = [:] }
         }
     }
 }
-
-// MARK: - Plan review
 
 private struct PlanReview: View {
     let item: RemoteItem
@@ -556,11 +523,6 @@ private struct PlanReview: View {
     }
 }
 
-// MARK: - Browser tab
-
-/// A browser tab the agent handed to the person (§15.18): the site, the agent's reason, Decline and Hand Back, and where
-/// the Mac shows its tabs to the phone (§15.25), Open Tab to finish the step there. Without it the tab is only on the
-/// Mac, which a line says, so Hand Back is not read as "show me the tab".
 private struct HandoffAnswer: View {
     let item: RemoteItem
     let context: ItemContext
@@ -604,8 +566,6 @@ private struct HandoffAnswer: View {
         }
     }
 }
-
-// MARK: - MCP form
 
 private struct FieldsForm: View {
     let item: RemoteItem

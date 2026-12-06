@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// When a schedule runs: on time, once after a sleep or a closed Yardlet within the Claude app's
-/// seven-day window, never for slots before it was made or while it was paused, off after repeated
-/// failed starts, and done after a one-off. Pure decisions with a fixed clock.
 final class ScheduleRunPolicyTests: XCTestCase {
     private var seoul: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -38,7 +35,6 @@ final class ScheduleRunPolicyTests: XCTestCase {
     func testAfterASleepOnlyTheLatestMissedSlotRunsOnce() {
         var task = schedule(nine, createdAt: date(1))
         task.state.lastSlot = date(10, 9)
-        // The Mac slept from the 10th's evening until the 13th at noon: three slots passed.
         let wake = date(13, 12)
         let decision = ScheduleRunPolicy.decide(task, now: wake, calendar: seoul)
         XCTAssertEqual(decision, .run(slot: date(13, 9), trigger: .missed))
@@ -54,10 +50,8 @@ final class ScheduleRunPolicyTests: XCTestCase {
         let monday = ScheduleTrigger.weekly(days: [.monday], time: ScheduleTime(hour: 9, minute: 0))
         var task = schedule(monday, createdAt: date(1, month: 9))
         task.state.lastSlot = date(28, 9, month: 9)
-        // Yardlet was closed from Sep 28 until Oct 13 (Tuesday): Oct 5 and Oct 12 passed; Oct 12 is within a week.
         XCTAssertEqual(ScheduleRunPolicy.decide(task, now: date(13, 10), calendar: seoul),
                        .run(slot: date(12, 9), trigger: .missed))
-        // A slot older than seven days is never looked for, whatever the last run was.
         XCTAssertNil(monday.latestSlot(after: date(13, 10).addingTimeInterval(-ScheduleRunPolicy.catchUpWindow),
                                        notAfter: date(12, 8, 59), calendar: seoul),
                      "Oct 5 09:00 lies before the window that ends on Oct 13 at 10:00")
@@ -116,7 +110,6 @@ final class ScheduleRunPolicyTests: XCTestCase {
         }
         XCTAssertTrue(task.isEnabled)
         XCTAssertEqual(task.state.consecutiveFailures, 2)
-        // A start in between resets the count.
         let recovered = ScheduleRunPolicy.record(
             ScheduledTaskRun(slot: date(4, 9), at: date(4, 9), trigger: .scheduled, outcome: .started), in: task)
         XCTAssertEqual(recovered.state.consecutiveFailures, 0)

@@ -4,9 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Explicit opt-in: three small real model turns in a new native provider session. The
-/// workbench index, drafts and preferences live in a private test directory/suite. Authentication
-/// remains in the provider's existing native home; no credentials or old histories are copied.
 @MainActor
 final class RealProviderConversationAcceptanceTests: XCTestCase {
     func testSavedNativeReviewResultRendersWithoutAnotherModelAction() async throws {
@@ -321,8 +318,6 @@ final class RealProviderConversationAcceptanceTests: XCTestCase {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
         for (x, y) in [(0, 0), (16, 16), (31, 31)] {
             let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
-            // Device RGB conversion depends on the host display profile; green dominance and
-            // full opacity are the semantic fixture contract, not calibrated component equality.
             XCTAssertGreaterThan(color.greenComponent, 0.85)
             XCTAssertGreaterThan(color.greenComponent, color.redComponent * 2)
             XCTAssertGreaterThan(color.greenComponent, color.blueComponent * 2)
@@ -562,8 +557,6 @@ final class RealProviderConversationAcceptanceTests: XCTestCase {
     }
 
     private func claudeAcceptanceImage() throws -> Data {
-        // Deterministic 32x32 PNG, RGBA (0,255,0,255), generated from explicit PNG scanlines.
-        // Headless AppKit bitmap generation produced a transparent raster in the real probe.
         let data = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAKklEQVR4nO3OMQ0AAAACIPuX1hg+jAIkPRMQEBAQEBAQEBAQEBAQEHgHBlfR+GotGw+YAAAAAElFTkSuQmCC"))
         let decoded = try XCTUnwrap(NSBitmapImageRep(data: data))

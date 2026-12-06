@@ -4,12 +4,10 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders a schedule an agent created, as the conversation draws it, offscreen into
-/// `.build/schedule-tools-qa/`, light and dark.
 @MainActor
 final class ScheduleToolRenderingTests: XCTestCase {
     private static let workspace = URL(filePath: "/work/uploader", directoryHint: .isDirectory)
-    private static let now = Date(timeIntervalSince1970: 1_792_220_400)  // 2026-10-17 20:00 KST
+    private static let now = Date(timeIntervalSince1970: 1_792_220_400)
 
     private let morning = UUID()
     private let paused = UUID()
@@ -120,8 +118,6 @@ final class ScheduleToolRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
     private func center() -> ScheduledTaskCenter {
         var seoul = Calendar(identifier: .gregorian)
         seoul.timeZone = TimeZone(identifier: "Asia/Seoul")!
@@ -215,7 +211,6 @@ final class ScheduleToolRenderingTests: XCTestCase {
         }
     }
 
-    /// What Open asked the window to do. Only the main thread touches it.
     private final class Recorder: @unchecked Sendable {
         var opened: [UUID] = []
     }

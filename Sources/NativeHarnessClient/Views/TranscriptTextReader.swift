@@ -15,15 +15,12 @@ extension EnvironmentValues {
         set { self[TranscriptWorkspaceURLKey.self] = newValue }
     }
 
-    /// Whether the files a transcript names are on this Mac. A record of work done on another computer
-    /// names that computer's files: its file links offer no opening or showing in Finder here.
     var transcriptOpensLocalFiles: Bool {
         get { self[TranscriptOpensLocalFilesKey.self] }
         set { self[TranscriptOpensLocalFilesKey.self] = newValue }
     }
 }
 
-/// AppKit lays out long output on demand and keeps selection and scroll position on updates.
 struct TranscriptTextReader: NSViewRepresentable {
     let text: String
     let fontSize: CGFloat
@@ -56,7 +53,6 @@ struct TranscriptTextReader: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         let selection = view.selectedRanges
         let origin = scroll.contentView.bounds.origin
-        // Code in the code font, at its size for the size given.
         let codeFont = context.environment.yardletCodeFont
         let font: NSFont = monospaced
             ? codeFont.nsFont(ofSize: codeFont.size(fontSize))

@@ -3,15 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders both composers in an unshown window into `.build/composer-editor-qa/<phase>/`
-/// (`COMPOSER_EDITOR_QA_PHASE`, `after` unless set), light and dark, and compares an `after` run
-/// with a `before` run's files when present.
 @MainActor
 final class ComposerEditorRenderingTests: XCTestCase {
     private struct Scenario {
         let name: String
         let size: NSSize
-        /// Typed into the focused editor before drawing.
         var typed: String?
         let view: () -> AnyView
     }
@@ -20,7 +16,6 @@ final class ComposerEditorRenderingTests: XCTestCase {
         ProcessInfo.processInfo.environment["COMPOSER_EDITOR_QA_PHASE"] ?? "after"
     }
 
-    /// A fixed folder so file lists and project names read the same in every run.
     private static let workspace = FileManager.default.temporaryDirectory
         .appending(path: "composer-editor-qa-workspace", directoryHint: .isDirectory)
 
@@ -44,12 +39,9 @@ final class ComposerEditorRenderingTests: XCTestCase {
         ProviderComposerCommand(name: "context", description: "Show context usage", argumentHint: "")
     ]
 
-    /// A draft longer than either composer's field shows.
     private static let longText = (1...14).map { "Line \($0) of a long request that runs past the composer's lines" }
         .joined(separator: "\n")
 
-    /// Markdown as the field shows it while it is typed: nested lists whose long items wrap under their
-    /// text, bold, inline code, a quote and Korean.
     private static let markdownText = """
         이번 주 작업을 **급한 것부터** 정리해 주세요.
         1. 입력창 서식 확인
@@ -113,7 +105,6 @@ final class ComposerEditorRenderingTests: XCTestCase {
                 AnyView(PromptComposer(harness: .claudeCode, composerDraft: Self.taskDraft(Self.markdownText),
                     isRunning: false, mentionRoots: [workspace]))
             },
-            // Past the field's lines it scrolls inside (`ComposerEditorTests` drives the scrolling).
             Scenario(name: "task-claude-long", size: NSSize(width: 760, height: 260)) {
                 AnyView(PromptComposer(harness: .claudeCode, composerDraft: Self.taskDraft(Self.longText),
                     isRunning: false, mentionRoots: [workspace]))
@@ -185,8 +176,6 @@ final class ComposerEditorRenderingTests: XCTestCase {
         }
     }
 
-    /// A `before` list as the editor should expose it now. The intended difference: the field is a
-    /// text area, as a text that takes many lines is. Object addresses differ from run to run.
     private static func expected(after before: String, scenario: String) -> String {
         normalized(before.replacingOccurrences(of: "AXTextField “", with: "AXTextArea “"))
     }
@@ -214,8 +203,6 @@ final class ComposerEditorRenderingTests: XCTestCase {
         return elements
     }
 
-    /// Focuses the composer's field and types `text` through its field editor, one character
-    /// at a time so each keystroke reaches the composer as typing does.
     private func type<Content: View>(_ text: String, in host: WindowlessRender.Host<Content>) throws {
         let field = try XCTUnwrap(views(ComposerMarkdownTextView.self, in: host.hosting).first)
         XCTAssertTrue(host.window.makeFirstResponder(field))
@@ -226,7 +213,6 @@ final class ComposerEditorRenderingTests: XCTestCase {
                                                                            length: 0))
             host.settle(passes: 2)
         }
-        // The file search waits out a burst of keystrokes, then lists off the main thread.
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         host.settle()
     }

@@ -1,9 +1,6 @@
 import Foundation
 
-/// How schedules read in the list, the detail, the editor and the import sheet.
 enum ScheduleText {
-    /// "Every day at 9:00 AM", "Weekdays at 9:00 AM, 1:00 PM", "Every Mon, Wed at 9:00 AM", "Every 3 hours",
-    /// "Once, Oct 18 at 2:30 PM".
     static func summary(_ trigger: ScheduleTrigger, calendar: Calendar = .autoupdatingCurrent,
                         now: Date = Date()) -> String {
         switch trigger {
@@ -24,7 +21,6 @@ enum ScheduleText {
         }
     }
 
-    /// "Mon, Wed, Fri" in the calendar's order and the person's language.
     static func dayList(_ days: Set<ScheduleWeekday>, calendar: Calendar = .autoupdatingCurrent) -> String {
         let symbols = calendar.shortWeekdaySymbols
         return ScheduleWeekday.ordered(days, calendar: calendar)
@@ -32,7 +28,6 @@ enum ScheduleText {
             .joined(separator: ", ")
     }
 
-    /// "9:00 AM, 1:00 PM, 5:00 PM", earliest first.
     static func timeList(_ times: [ScheduleTime], calendar: Calendar = .autoupdatingCurrent) -> String {
         ScheduleTime.ordered(times).map { timeText($0, calendar: calendar) }.joined(separator: ", ")
     }
@@ -43,7 +38,6 @@ enum ScheduleText {
         return ScheduleDateFormatters.shared.formatter(.time, calendar: calendar).string(from: date)
     }
 
-    /// "Today at 9:00 AM", "Tomorrow at 9:00 AM", "Sat 9:00 AM" within the week, else the date.
     static func moment(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
                                            to: calendar.startOfDay(for: date)).day ?? 0
@@ -59,13 +53,11 @@ enum ScheduleText {
         return ScheduleDateFormatters.shared.formatter(style, calendar: calendar).string(from: date)
     }
 
-    /// A run's task title: the schedule's name and when it was due.
     static func runTitle(_ name: String, at date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         let formatter = ScheduleDateFormatters.shared.formatter(.template("MMMd jmm"), calendar: calendar)
         return "\(name) · \(formatter.string(from: date))"
     }
 
-    /// The line under a schedule's name: when it runs next, or why it does not.
     static func status(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date = Date(),
                        calendar: Calendar = .autoupdatingCurrent) -> String {
         if isStarting { return L10n.string("Starting a run…") }
@@ -87,8 +79,6 @@ enum ScheduleText {
         return L10n.format("Next run %@", moment(nextRun, relativeTo: now, calendar: calendar))
     }
 
-    /// How a schedule repeats in a few words, beside its next run in the list: "Every day", "Weekdays",
-    /// "Every Mon, Wed", "Every 3 hours", "Once".
     static func cadence(_ trigger: ScheduleTrigger, calendar: Calendar = .autoupdatingCurrent) -> String {
         switch trigger {
         case .daily:
@@ -104,9 +94,6 @@ enum ScheduleText {
         }
     }
 
-    /// The line under a schedule's name in the list, as both apps' rows pair the next run with a readable
-    /// schedule: "Tomorrow at 9:00 AM · Every day". A schedule that is off says why, a paused one keeps
-    /// how it repeats, and a one-off that ran says when it ran.
     static func row(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date = Date(),
                     calendar: Calendar = .autoupdatingCurrent) -> String {
         if isStarting { return L10n.string("Starting a run…") }
@@ -128,9 +115,6 @@ enum ScheduleText {
         return "\(moment(nextRun, relativeTo: now, calendar: calendar)) · \(cadence)"
     }
 
-    /// A schedule's row in the list, read at a glance under its day (`ScheduleListSections.Day`): the time it
-    /// runs next on the right, and how it repeats under its name. One that does not run on its time says only
-    /// why (`row`), with no time.
     static func listRow(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date = Date(),
                         calendar: Calendar = .autoupdatingCurrent) -> (time: String?, line: String) {
         guard !isStarting, schedule.isEnabled, schedule.state.stopReason == nil, let nextRun,
@@ -141,8 +125,6 @@ enum ScheduleText {
                 cadence(schedule.trigger, calendar: calendar))
     }
 
-    /// A next run as its day's group in the list leaves it to say: "9:00 AM" today or tomorrow, "Sat 9:00 AM"
-    /// within the week, "Nov 20" after.
     static func time(_ date: Date, in day: ScheduleListSections.Day, calendar: Calendar = .autoupdatingCurrent) -> String {
         let style: ScheduleDateFormatters.Style = switch day {
         case .today, .tomorrow: .time
@@ -152,8 +134,6 @@ enum ScheduleText {
         return ScheduleDateFormatters.shared.formatter(style, calendar: calendar).string(from: date)
     }
 
-    /// A next run on its own, where no day's group says the day: "9:00 AM" today, "Tomorrow at 9:00 AM",
-    /// "Sat 9:00 AM" within the week, "Nov 20" after.
     static func shortMoment(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         let day = ScheduleListSections.Day(date, now: now, calendar: calendar)
         guard day == .tomorrow else { return time(date, in: day, calendar: calendar) }
@@ -169,9 +149,6 @@ enum ScheduleText {
         }
     }
 
-    /// A schedule that continues a task, in the task's rail beside its session jobs and in their words: how it
-    /// repeats, then when it runs next ("Every 2 hours · Next run in 42 min"). One that is off, or waits for
-    /// the task, says so as the list's row does.
     static func railDetail(_ schedule: ScheduledTask, nextRun: Date?, now: Date = Date(),
                            calendar: Calendar = .autoupdatingCurrent) -> String {
         guard schedule.isEnabled, schedule.state.stopReason == nil,
@@ -188,13 +165,10 @@ enum ScheduleText {
         schedule.state.lastRunAt.map { lastRun(at: $0, now: now, calendar: calendar) }
     }
 
-    /// "Last run Today at 9:00 AM".
     static func lastRun(at date: Date, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         L10n.format("Last run %@", moment(date, relativeTo: now, calendar: calendar))
     }
 
-    /// A schedule's latest run in one line, for the phone (§15.21): when it was, and for a run that started
-    /// nothing, why, in the run history's words.
     static func latestRun(_ run: ScheduledTaskRun, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         let when = lastRun(at: run.at, now: now, calendar: calendar)
         switch run.outcome {
@@ -233,18 +207,10 @@ enum ScheduleText {
     }
 }
 
-/// The date formatters schedule text shares. Making one costs far more than formatting with it, and a list
-/// formats each schedule's times again on every read, so one is kept for each style, calendar, time zone and
-/// locale. All of them are dropped when the person's locale or the system time zone changes: an
-/// auto-updating calendar compares equal across either change, and a change such as the 24-hour setting
-/// leaves the locale's identifier as it was.
 final class ScheduleDateFormatters: @unchecked Sendable {
     enum Style: Hashable {
-        /// "9:00 AM".
         case time
-        /// "Today at 9:00 AM", "Tomorrow at 9:00 AM": the day word as of when the text is made.
         case relativeDay
-        /// A localized date format template, such as "MMMd jmm".
         case template(String)
     }
 

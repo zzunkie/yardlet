@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Codex command approvals offer the decisions the runtime listed (`availableDecisions`) with
-/// their exact command and host rules, and an MCP elicitation form is filled in and checked
-/// before its `content` is sent; an MCP request Yardlet cannot fill in is only declined or
-/// cancelled (audit F03, F04 of 2026-10-22, Codex 0.163 schema).
 @MainActor
 final class CodexRequestFormRestorationTests: XCTestCase {
     static let commandMethod = "item/commandExecution/requestApproval"
@@ -54,14 +50,11 @@ final class CodexRequestFormRestorationTests: XCTestCase {
             "network_policy_amendment": .object(["host": .string(host), "action": .string(action)])])])
     }
 
-    // MARK: - F03 command decisions
-
     func testACommandApprovalOffersOnlyTheDecisionsTheRuntimeListed() {
         let request = Self.command([.string("accept"), .string("decline")])
         XCTAssertEqual(Self.decisions(request), [.string("decline"), .string("accept")])
         XCTAssertEqual(request.responses.map(\.title), [L10n.string("Deny"), L10n.string("Allow")])
         XCTAssertEqual(request.responses.map(\.role), [.destructive, .primary])
-        // A notification's "Allow once" is one of the card's answers, so it follows the list too.
         let declineOnly = Self.state(.commandExecutionApproval, method: Self.commandMethod, params: .object([
             "command": .string("rm -rf build"), "availableDecisions": .array([.string("decline"), .string("cancel")])]))
         XCTAssertNil(NotificationApprovalProjection.allowOnce(for: declineOnly))
@@ -86,11 +79,9 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         ])
         XCTAssertEqual(request.responses.map(\.role),
                        [.destructive, .destructive, .secondary, .secondary, .secondary, .primary])
-        // Without a plain allow, the narrowest allow offered is the prominent one.
         let ruleOnly = Self.command([.string("decline"), Self.execpolicy])
         XCTAssertEqual(ruleOnly.responses.last?.role, .primary)
         XCTAssertEqual(Self.decisions(ruleOnly).last, Self.execpolicy)
-        // The rule offered is sent, not `proposedExecpolicyAmendment` or a broader one.
         XCTAssertFalse(Self.decisions(ruleOnly).contains(.string("acceptForSession")))
     }
 
@@ -101,7 +92,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
                                     Self.network("", "allow")])
         XCTAssertTrue(unknown.responses.isEmpty)
         XCTAssertNotNil(unknown.unanswerableReason)
-        // A sent list offers only what it lists: empty, or not a list, offers nothing.
         XCTAssertTrue(Self.command([]).responses.isEmpty)
         for malformed: JSONValue in [.string("accept"), .object(["accept": .bool(true)]), .integer(1), .bool(true)] {
             let request = CodexRequestResponseProjection.request(Self.state(
@@ -113,14 +103,11 @@ final class CodexRequestFormRestorationTests: XCTestCase {
                 .commandExecutionApproval, method: Self.commandMethod,
                 params: .object(["availableDecisions": malformed]))))
         }
-        // An explicit null is no list: the compatible decisions stay.
         let null = CodexRequestResponseProjection.request(Self.state(
             .commandExecutionApproval, method: Self.commandMethod,
             params: .object(["command": .string("git status"), "availableDecisions": .null])))
         XCTAssertEqual(Self.decisions(null), [.string("decline"), .string("acceptForSession"), .string("accept")])
     }
-
-    // MARK: - F04 MCP forms
 
     func testARequiredMCPFieldHasAnInputAndSubmitWaitsForIt() throws {
         let request = Self.form(["destination": .object(["type": .string("string"), "title": .string("Destination")])],
@@ -130,7 +117,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         XCTAssertEqual(request.responses.map(\.title),
                        [L10n.string("Decline"), L10n.string("Cancel"), L10n.string("Submit")])
         let submit = try XCTUnwrap(request.responses.last)
-        // No empty Accept: nothing is sent while the required field is empty or blank.
         XCTAssertNil(request.route(for: submit, input: .init()))
         var input = ConversationRequestFormInput()
         input.fields["destination"] = .text("   ")
@@ -140,7 +126,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         guard case let .codex(response) = route else { return XCTFail("\(route)") }
         XCTAssertEqual(response.result(for: Self.mcpMethod),
                        .object(["action": .string("accept"), "content": .object(["destination": .string("Busan")])]))
-        // Decline and Cancel carry no content.
         XCTAssertEqual(request.responses.first?.route, .codex(.mcpElicitation(action: .decline)))
         XCTAssertEqual(request.responses[1].route, .codex(.mcpElicitation(action: .cancel)))
         XCTAssertFalse(request.offeredResponses(canChooseOption: false, canAnswer: false).isEmpty)
@@ -188,7 +173,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
     func testEverySupportedFieldIsSentWithItsSchemasType() throws {
         let request = Self.everyKindRequest
         guard case let .mcpForm(form)? = request.form else { return XCTFail("no form") }
-        // Required fields in `required`'s order, then the rest by name.
         XCTAssertEqual(form.fields.map(\.id), ["name", "count", "seat", "meals", "notify",
                                                "at", "class", "day", "email", "extras", "ratio", "site"])
         let submit = try XCTUnwrap(request.responses.last)
@@ -200,7 +184,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
             "count": .integer(3), "notify": .bool(true), "seat": .string("w"), "class": .string("biz"),
             "meals": .array([.string("veg"), .string("fish")]), "extras": .array([.string("wifi")])
         ]))
-        // Optional fields left empty stay out; a required boolean is sent as shown.
         var minimal = ConversationRequestFormInput()
         minimal.fields = ["name": .text("Lee"), "seat": .picked(["a"]), "meals": .picked(["meat"]), "notify": .flag(false)]
         guard case let .codex(sparse)? = request.route(for: submit, input: minimal) else { return XCTFail() }
@@ -250,9 +233,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         XCTAssertEqual(issue("extras", .picked([])), nil)
     }
 
-    /// `required` asks for presence: an empty string or list the schema allows (`default` `""` or
-    /// `[]`, `minItems` 0) is an answer, while nothing entered yet is not; and the card limits an
-    /// answer no further than the schema does.
     func testAnEmptyValueTheSchemaAllowsIsAnAnswerAndNothingEnteredIsNot() throws {
         let request = Self.form([
             "note": .object(["type": .string("string"), "default": .string("")]),
@@ -267,14 +247,12 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         let submit = try XCTUnwrap(request.responses.last)
         var input = ConversationRequestFormInput()
         input.fields = ["name": .text("Kim"), "picks": .picked(["p"])]
-        // "flags" was never touched and has no default: required, so not yet answered.
         XCTAssertNil(request.route(for: submit, input: input))
         input.fields["flags"] = .picked([])
         guard case let .codex(response)? = request.route(for: submit, input: input) else { return XCTFail() }
         XCTAssertEqual(response.result(for: Self.mcpMethod)?["content"], .object([
             "note": .string(""), "tags": .array([]), "flags": .array([]),
             "name": .string("Kim"), "picks": .array([.string("p")])]))
-        // Without a schema that allows it, an emptied field is no answer.
         input.fields["name"] = .text("")
         XCTAssertNil(request.route(for: submit, input: input))
         input.fields["name"] = .text("Kim")
@@ -324,7 +302,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         }
         XCTAssertEqual(unsupported[0].1.detail,
                        L10n.format("Yardlet can't fill in the field “%@” of this MCP form. Decline or cancel it.", "code"))
-        // The phone denies it without the form; it never accepts it.
         XCTAssertEqual(RemoteApprovalPolicy.answers(for: unsupported[8].1), [.deny])
     }
 
@@ -352,8 +329,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
             .codex(.mcpElicitation(action: .accept, content: .object([:]), meta: .object(["persist": .string("session")])))
         ])
     }
-
-    // MARK: - YHP
 
     func testTypedAnswersCrossTheHarnessProtocolUnchanged() throws {
         let responses: [CodexServerRequestResponse] = [
@@ -426,8 +401,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
     }
 
 
-    // MARK: - Rendering and input
-
     static func card(_ request: ConversationRequest, input: ConversationRequestFormInput = .init(),
                      actions: ConversationActions = ConversationActions(),
                      appearance: WindowlessRender.Appearance, height: CGFloat) -> some View {
@@ -498,8 +471,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
             resolution: resolution))
     }
 
-    /// An answered form reads as what was sent to Codex, from the recorded response, however the
-    /// card is drawn again (a new view, a relaunch): never the schema's defaults or an empty field.
     func testAnAnsweredFormShowsTheContentItSentNotTheDefaults() throws {
         let accepted = Self.answeredForm(.resolved(.object(["action": .string("accept"), "content": .object([
             "destination": .string("Busan"), "travellers": .integer(2), "meals": .array([.string("fish")]),
@@ -535,8 +506,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         }
     }
 
-    /// Typing into the card's fields and pressing its answers, as the person does: Submit stays off
-    /// until the required field holds a valid value, then sends exactly that content.
     func testTypingInTheCardEnablesSubmitAndSendsTheTypedContent() throws {
         let request = Self.form([
             "count": .object(["type": .string("integer"), "title": .string("Travellers"), "minimum": .integer(1)]),
@@ -550,7 +519,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         defer { host.close() }
         host.settle()
 
-        /// Whether the button took the press: a disabled one does not.
         @discardableResult
         func press(_ label: String) throws -> Bool {
             let button = try XCTUnwrap(Self.element(in: host.hosting, label: label, role: .button), label)
@@ -587,8 +555,6 @@ final class CodexRequestFormRestorationTests: XCTestCase {
         }
     }
 
-    /// The accessibility element under `root` with `role` and `label`. SwiftUI builds its tree only
-    /// for an assistive app (`AXEnhancedUserInterface`), which the search announces while it reads.
     static func element(in root: NSView, label: String, role: NSAccessibility.Role) -> AnyObject? {
         WindowlessRender.withAccessibilityTree {
             var queue: [AnyObject] = [root]

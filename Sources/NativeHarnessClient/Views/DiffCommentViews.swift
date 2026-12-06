@@ -1,12 +1,5 @@
 import SwiftUI
 
-// The Codex app's local diff comments drawn natively (`use-diff-annotations` `Vt`, `diff-comment-card`;
-// `commentAttachments` in `app-primary`): a card under the commented line with the author, the line it
-// is on and the words, and one chip in the composer that counts the comments waiting for the message.
-
-/// A comment under its line in the review's diff: a new one being written, or one waiting to be sent.
-/// A new comment has Cancel and Comment; a waiting one shows its words and Delete, and clicking the
-/// words edits them with Delete, Cancel and Save (`code.diffComment.*`).
 struct DiffCommentCard: View {
     let title: String
     let text: String
@@ -150,9 +143,6 @@ struct DiffCommentCard: View {
     }
 }
 
-/// The comments waiting for the next message, one chip in the composer's row as the Codex app has it
-/// (`commentAttachments.numComments`): their count, their places and words on hover, and a button
-/// that removes them all (`commentAttachments.removeAriaLabel`).
 struct DiffCommentsChip: View {
     let comments: [DiffComment]
     let onRemove: () -> Void
@@ -181,10 +171,8 @@ struct DiffCommentsChip: View {
         .accessibilityLabel(Self.title(count: comments.count))
     }
 
-    /// "1 comment", "3 comments".
     static func title(count: Int) -> String { DiffComment.countTitle(count) }
 
-    /// Each comment's file and lines, then its words (`tB` in `app-primary`).
     static func tooltip(_ comments: [DiffComment]) -> String {
         comments.map { comment in
             let words = comment.body.split(whereSeparator: \.isNewline).joined(separator: " ")

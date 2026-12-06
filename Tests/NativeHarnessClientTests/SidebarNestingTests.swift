@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Task rows nested under their project as in the Codex app: collapse remembered per project,
-/// five rows before "Show more", "No chats" for an empty project, pinned and searched rows
-/// unaffected, and Yardlet fallback titles shown without the project's name under it.
 final class SidebarNestingTests: XCTestCase {
     private let base = Date(timeIntervalSince1970: 1_000)
 
@@ -31,8 +28,6 @@ final class SidebarNestingTests: XCTestCase {
         ProjectProjection.visibleGroups(sessions: sessions, projects: projects)
     }
 
-    // MARK: - Projection
-
     func testProjectsNestTheirTasksAndAnEmptyProjectShowsNoChats() throws {
         let projects = [Project(name: "Alpha", primaryRoot: alpha), Project(name: "Empty", primaryRoot: empty),
                         Project(name: "Beta", primaryRoot: beta)]
@@ -54,7 +49,6 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(layout.sections[1].disclosureKey, "project:\(projects[2].id.uuidString)")
         XCTAssertEqual(layout.rows.map(\.id), [.session(a1.id), .session(a2.id), .session(b1.id)])
 
-        // A project whose only task is pinned has tasks, so it lists nothing rather than "No chats".
         let pinnedOnly = groups([task("Pinned", in: empty, minutesAgo: 1, isPinned: true)], projects: projects)
         let pinnedLayout = SidebarProjection.layout(visibleGroups: pinnedOnly, allGroups: pinnedOnly, splits: [],
                                                     isFiltering: false, disclosure: SidebarDisclosure(rowLimit: 5))
@@ -81,18 +75,14 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(alphaSection.allRows.map(\.id), [.session(a1.id), .session(a2.id)])
         XCTAssertFalse(alphaSection.showsEmptyState, "A collapsed project shows nothing under it")
         XCTAssertEqual(alphaSection.hiddenRowCount, 0)
-        // A pinned task stays in Pinned whether its project is open or not.
         XCTAssertEqual(layout.pinned.map(\.id), [.session(pinned.id)])
         XCTAssertEqual(layout.rows.map(\.id), [.session(pinned.id), .session(b1.id)])
         XCTAssertEqual(
             SidebarProjection.adjacentRow(in: layout, selected: .session(pinned.id), offset: 1), .session(b1.id)
         )
-        // The project holding the shown task is found though it lists nothing, so going to that
-        // task can open it; a pinned task belongs to no project.
         XCTAssertEqual(SidebarProjection.section(holding: .session(a2.id), in: layout)?.disclosureKey, key)
         XCTAssertNil(SidebarProjection.section(holding: .session(pinned.id), in: layout))
 
-        // A search lists every match, collapsed project or not.
         let filtered = TaskNavigationProjection.filteredGroups(in: all, query: "A2")
         let searched = SidebarProjection.layout(visibleGroups: filtered, allGroups: all, splits: [], isFiltering: true,
                                                 disclosure: disclosure)
@@ -121,12 +111,10 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(twice.rows.count, 18)
         XCTAssertEqual(twice.hiddenRowCount, 0)
 
-        // The shown task stays listed past the limit, after the first five.
         let selected = section(SidebarDisclosure(rowLimit: 5), selection: .session(many[12].id))
         XCTAssertEqual(selected.rows.map(\.title), (0..<5).map { "Task \($0)" } + ["Task 12"])
         XCTAssertEqual(selected.hiddenRowCount, 12)
 
-        // One row left behind "Show more" is listed instead.
         let six = groups(Array(many.prefix(6)), projects: alphaProject)
         let sixLayout = SidebarProjection.layout(visibleGroups: six, allGroups: six, splits: [], isFiltering: false,
                                                  disclosure: SidebarDisclosure(rowLimit: 5))
@@ -155,8 +143,6 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(SidebarWorktreeProjection.detail(for: worktreeTask), "fix-sidebar")
     }
 
-    /// With nothing collapsed and no project over the limit, the sidebar lists and steps through
-    /// tasks in the same order as before the nesting: Pinned, then each project's tasks by recency.
     func testKeyboardOrderIsUnchangedWhileEveryProjectIsOpen() {
         let a1 = task("A1", in: alpha, minutesAgo: 1)
         let a2 = task("A2", in: alpha, minutesAgo: 4)
@@ -184,12 +170,6 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertNil(targets.previousRow)
     }
 
-    // MARK: - Grouped by state
-
-    /// Grouped by state, the rows go under the Claude app's state groups in its order, each family
-    /// under its most urgent task and each row knowing its project or Chats; Pinned stays as it is. A
-    /// state collapses, lists five rows before "Show more" and is found for the shown task as a project
-    /// is, and a search lists every match.
     func testGroupingByStateListsEachFamilyUnderItsMostUrgentTask() throws {
         let project = Project(name: "Alpha", primaryRoot: alpha)
         let parent = task("Parent", in: alpha, minutesAgo: 9)
@@ -235,7 +215,6 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(grouped.rows.map(\.id), ([pinned, parent, asking, running, unread, quiet, chat]
                                                 + older.prefix(3)).map { .session($0.id) })
 
-        // The shown task stays listed past the limit, and its state is found to open it.
         let shown = layout(selection: .session(older[6].id)).states[3]
         XCTAssertEqual(shown.rows.last?.id, .session(older[6].id))
         let key = SidebarStateSection.disclosureKey(for: .idle)
@@ -248,14 +227,11 @@ final class SidebarNestingTests: XCTestCase {
             visibleGroups: all, allGroups: all, splits: [], isFiltering: false)),
                        SidebarProjection.disclosureKey(for: all.first { $0.displayName == "beta" }!))
 
-        // A search lists every match, its state collapsed or not.
         let searched = layout(SidebarDisclosure(collapsedKeys: [key], rowLimit: 5), filtering: "Older")
         XCTAssertEqual(searched.states.map(\.state), [.idle])
         XCTAssertFalse(searched.states[0].isCollapsed)
         XCTAssertEqual(searched.states[0].rows.count, older.count)
     }
-
-    // MARK: - Remembered state
 
     @MainActor
     func testCollapsingIsRememberedAndForgetsShowMore() throws {
@@ -279,8 +255,6 @@ final class SidebarNestingTests: XCTestCase {
         XCTAssertEqual(SidebarDisclosureStore(defaults: defaults).collapsedKeys, ["folder:/tmp/b"])
     }
 
-    // MARK: - Titles
-
     func testFallbackTitlesDropTheProjectNameOnlyUnderTheProject() {
         let sandbox = URL(filePath: "/tmp/sidebar-nesting/yardlet-sandbox", directoryHint: .isDirectory)
         let request = "test_calc.py를 실행해서 결과를 알려줘"
@@ -299,24 +273,20 @@ final class SidebarNestingTests: XCTestCase {
                                        under: group),
             "작동 상태 확인"
         )
-        // The project's own name, as the person renamed it, counts too.
         XCTAssertEqual(
             SidebarProjection.rowTitle(for: task("Sandbox · Fix tests", in: sandbox, minutesAgo: 0,
                                                  titleOrigin: .provisional), under: group),
             "Fix tests"
         )
-        // A worktree task's fallback names its worktree folder, which the project row stands for.
         let worktreeFolder = URL(filePath: "/tmp/yardlet-worktrees/sandbox/fix-tests", directoryHint: .isDirectory)
         let worktree = task("fix-tests · Fix tests", in: worktreeFolder, minutesAgo: 0, titleOrigin: .automatic,
                             origin: sandbox, worktree: "fix-tests")
         XCTAssertEqual(SidebarProjection.rowTitle(for: worktree, under: group), "Fix tests")
 
-        // Titles a provider or the person gave, and older titles of unknown origin, show as stored.
         for origin in [SessionTitleOrigin.provider, .manual, .legacy] {
             let other = task(fallback, in: sandbox, minutesAgo: 0, titleOrigin: origin)
             XCTAssertEqual(SidebarProjection.rowTitle(for: other, under: group), fallback)
         }
-        // Another folder's name, a name inside the title, and an empty remainder stay.
         XCTAssertEqual(SidebarProjection.rowTitle(
             for: task("website · Fix tests", in: sandbox, minutesAgo: 0, titleOrigin: .automatic), under: group),
             "website · Fix tests")
@@ -351,10 +321,6 @@ final class SidebarNestingTests: XCTestCase {
     }
 }
 
-/// Renders the nested sidebar offscreen into `.build/sidebar-qa`, light and dark: projects with
-/// Codex and Claude Code tasks, an empty project, a collapsed project with a running task,
-/// "Show more", running, unread and shell-busy rows, a worktree task, and Pinned. No provider,
-/// window server interaction, or app launch.
 @MainActor
 final class SidebarNestingRenderingTests: XCTestCase {
     func testNestedSidebarRendersWithoutAWindow() throws {
@@ -414,11 +380,9 @@ final class SidebarNestingRenderingTests: XCTestCase {
                 onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in }, onMarkRead: { _ in },
                 disclosure: disclosure)
                 .environment(\.shellBusyTaskIDs, [shellBusy.id])
-                // A scheduled run's clock sits with the row's end marks, whatever the title's length.
                 .environment(\.scheduledTaskIDs, [unread.id, selected.id, shellBusy.id])
         }
 
-        // The same sidebar with "Show more" pressed and the collapsed project opened.
         disclosure.showMore(layout.sections[0].disclosureKey)
         disclosure.expand(layout.sections[1].disclosureKey)
         let opened = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false,
@@ -475,8 +439,6 @@ final class SidebarNestingRenderingTests: XCTestCase {
             size: size, appearance: .light)
         defer { host.close() }
         host.settle(passes: 8)
-        // The caret after the title is drawn inside the row's button, so the row itself offers showing
-        // the nested tasks as an accessibility action.
         let show = try WindowlessRender.withAccessibilityTree { () throws -> NSAccessibilityCustomAction in
             func visit(_ node: AnyObject) -> NSAccessibilityCustomAction? {
                 for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
@@ -511,9 +473,6 @@ final class SidebarNestingRenderingTests: XCTestCase {
         }
     }
 
-    /// Showing a task in a collapsed project opens the project, when the sidebar appears and when
-    /// another task is shown, as the Codex sidebar does for a new current chat. A project collapsed
-    /// around the shown task stays collapsed until another of its tasks is shown.
     func testGoingToATaskInACollapsedProjectOpensIt() throws {
         let alpha = URL(filePath: "/tmp/sidebar-qa/alpha", directoryHint: .isDirectory)
         let beta = URL(filePath: "/tmp/sidebar-qa/beta", directoryHint: .isDirectory)
@@ -561,8 +520,6 @@ final class SidebarNestingRenderingTests: XCTestCase {
         XCTAssertFalse(disclosure.isCollapsed(try XCTUnwrap(alphaKey)))
     }
 
-    /// A click on a project row collapses it and a second click opens it, through the row's own
-    /// button in an unshown window.
     func testClickingAProjectRowCollapsesAndExpandsIt() throws {
         let alpha = URL(filePath: "/tmp/sidebar-qa/click-alpha", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -582,17 +539,12 @@ final class SidebarNestingRenderingTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         defer { window.contentView = nil; window.close() }
-        // Clicks reach SwiftUI only in an ordered window, as `TranscriptAutoFollowTests` does it:
-        // transparent and off screen.
         window.alphaValue = 0
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         hosting.display()
         settle(hosting)
 
-        // The first project's label sits under New task (32), the search field (8 + 30), the list's
-        // top inset (16), the Projects title (22) and a row gap (1), then its own 4 above its 28:
-        // its middle is 127pt from the top.
         let row = NSPoint(x: ParityTheme.sidebarWidth / 2, y: 400 - 127)
         click(at: row, in: window)
         settle(hosting)
@@ -620,8 +572,6 @@ final class SidebarNestingRenderingTests: XCTestCase {
     }
 
     private func render<Content: View>(name: String, size: NSSize, @ViewBuilder content: () -> Content) throws {
-        // Never ordered on screen: a borderless backing window lets AppKit-backed fields and
-        // scroll views draw, which ImageRenderer replaces with placeholders.
         try WindowlessRender.hostedInBothAppearances(name, in: WindowlessRender.directory("sidebar-qa"), size: size) {
             content()
                 .environment(\.colorScheme, $0.colorScheme)
@@ -638,8 +588,6 @@ private final class ShownItem {
     init(_ item: WindowItem) { self.item = item }
 }
 
-/// The sidebar as the window builds it: the layout follows the remembered disclosure and what
-/// the window shows.
 @MainActor
 private struct SidebarHost: View {
     let shown: ShownItem

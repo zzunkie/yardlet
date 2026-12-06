@@ -2,7 +2,6 @@ import Foundation
 import YardletRemote
 
 extension RemoteConversationProjection {
-    /// The normalized body the host's card reads. Only changed turns call this projection.
     static func body(_ item: ConversationItem, full: Full, workspaceURL: URL?) -> RemoteConversationBody? {
         var body = RemoteConversationBody()
         switch item.kind {
@@ -13,8 +12,6 @@ extension RemoteConversationProjection {
             body.reasoning = RemoteText.short(detail, RemoteText.fullTextLimit)
         case let .command(command):
             body.command = RemoteText.capped(command.command, RemoteText.fullTextLimit).text
-            // The live buffer already keeps the provider's head and latest tail (64 KiB plus its marker).
-            // Cutting it again at the detail endpoint's 64,000-character bound would lose the newest output.
             body.output = command.liveOutputHeadByteCount == nil
                 ? command.output.map { String($0.suffix(RemoteItemDetail.outputLimit)) } : command.output
             body.headBytes = command.liveOutputHeadByteCount.map { min($0, body.output?.utf8.count ?? 0) }
@@ -23,7 +20,6 @@ extension RemoteConversationProjection {
             let rows = change.placesRowsInWorkspace ? change.rows.map { $0.placed(in: workspaceURL) } : change.rows
             var budget = RemoteItemDetail.diffLimit
             body.files = rows.prefix(RemoteItemDetail.diffCount).compactMap { row in
-                // Never send an absolute path outside the task, even as a display label.
                 guard PathRules.current.isRelative(row.displayPath),
                       !PathRules.current.names(row.displayPath).contains("..") else { return nil }
                 let preview = row.preview == .available ? row.previewLines : .empty
@@ -60,7 +56,6 @@ extension RemoteConversationProjection {
                     imageBudget -= 1
                     return .init(kind: "image", image: RemoteImagePreview(data: preview))
                 case let .resourceLink(_, link):
-                    // Task files use the remote window's existing host-file handler. Other host paths stay private.
                     guard let url = link.openableURL, url.user == nil, url.password == nil else { return nil }
                     var uri = link.uri
                     if url.isFileURL {
@@ -82,7 +77,6 @@ extension RemoteConversationProjection {
         URL(string: "data:\(mimeType);base64,\(data.base64EncodedString())")
     }
 
-    /// Images already in the task's content; file previews are restricted to its workspace.
     static func bodyImages(_ item: ConversationItem, workspaceURL: URL?) -> [URL] {
         guard case let .tool(tool) = item.kind else { return [] }
         var urls = tool.images.prefix(4).compactMap(\.url)

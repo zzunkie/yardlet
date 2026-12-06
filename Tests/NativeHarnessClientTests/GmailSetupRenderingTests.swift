@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders Gmail's setup offscreen into `.build/gmail-qa/`, light and dark, with fixture records
-/// and a fake Google.
 @MainActor
 final class GmailSetupRenderingTests: XCTestCase {
     private static let folder = "gmail-qa"
@@ -75,7 +73,6 @@ final class GmailSetupRenderingTests: XCTestCase {
     func testGoogleAccountRowsRenderWithIndependentCalendarStatus() throws {
         var accounts = Self.accounts
         accounts[0].hasGoogleUISignIn = true
-        // Mail lists this one over IMAP, its address written otherwise.
         let mail = MailServerPreset.preset(id: "gmail")!.settings(for: "Developer@Company.test")
         accounts.append(ConnectorRecord(name: "Gmail", slug: "mail", serverURL: IMAPMailSession.address(mail), authorization: .token,
                                         status: .connected, localService: .imapMail, account: "Developer@Company.test",
@@ -99,8 +96,6 @@ final class GmailSetupRenderingTests: XCTestCase {
                        "Only the account Mail does not list offers it: \(text)")
     }
 
-    /// The app password sheet for a Workspace address, and the mail list's note naming accounts connected
-    /// for agent tools only, beside an account's mail and with no account, in both appearances.
     func testShowingAGoogleAccountInMailRendersTheSheetAndTheMailNote() async throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let saved = center(Self.accounts, app: true)
@@ -144,8 +139,6 @@ final class GmailSetupRenderingTests: XCTestCase {
         XCTAssertFalse(remote.contains { $0.contains(L10n.string("Add to Mail…")) }, "No way to add them, no note: \(remote)")
     }
 
-    /// Not `async`: the sheet's scroll to the opened group is a `.task`, which runs only while the
-    /// test is not itself holding the main actor.
     func testTheDirectoryAndSettingsShowEachAccount() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let saved = center(ConnectorsRenderingTests.records.filter { $0.presetID != "gmail" } + Self.accounts, app: true)
@@ -167,7 +160,6 @@ final class GmailSetupRenderingTests: XCTestCase {
         }
         let settingsText = spoken(page(ConnectorSettingsView(center: saved), size: settingsSize, appearance: .light),
                                   size: settingsSize)
-        // A connected account's row counts the tools Yardlet's Gmail server lists.
         for text in ["Gmail · person@example.test", "Gmail · developer@company.test", "Gmail · old.address@example.test",
                      L10n.string("Reconnect")] {
             XCTAssertTrue(settingsText.contains { $0.contains(text) }, "No \(text): \(settingsText)")

@@ -1,8 +1,5 @@
 import Foundation
 
-// What the windows, the remote bridge, the app and tests ask of a task's continuations, as they asked
-// it of the model before `TaskContinuationCoordinator` held them. AppModel's own code calls
-// `continuations` directly.
 extension AppModel {
     var usageLimitAutoContinue: [UUID: UsageLimitAutoContinue] { continuations.usageLimitAutoContinue }
     var usageLimitSwitchErrorBySessionID: [UUID: String] { continuations.usageLimitSwitchErrorBySessionID }
@@ -12,7 +9,6 @@ extension AppModel {
     var accountSwitchesAfterTurn: [UUID: ProviderConnection] { continuations.accountSwitchesAfterTurn }
     var accountMoveHolds: [UUID: AccountMoveHold] { continuations.accountMoveHolds }
 
-    /// Test clocks.
     var usageLimitResumeGrace: Duration {
         get { continuations.usageLimitResumeGrace }
         set { continuations.usageLimitResumeGrace = newValue }

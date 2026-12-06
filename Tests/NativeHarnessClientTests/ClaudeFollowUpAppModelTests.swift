@@ -2,22 +2,15 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Messages sent while a Claude turn runs, through the app model on the product route: they show
-/// as queued until Claude Code reads them, follow the shared follow-up setting, can be sent at
-/// once, removed or edited, and an interrupt holds them until Resume. The CLI is a fake transport
-/// speaking 2.1.291's frames; no model is asked anything.
 @MainActor final class ClaudeFollowUpAppModelTests: XCTestCase {
     func testTheReadyReportFromAttachingDoesNotEndTheFirstTurn() async throws {
         let fixture = try await makeFixture()
-        // Both the attach report and the turn's running report have been applied by now.
         try await waitUntil {
             fixture.model.eventsBySessionID[fixture.task.id]?.contains { $0.payload == .sessionStatusChanged(.ready) } == true
         }
         XCTAssertEqual(fixture.model.store.sessions.first?.status, .running)
     }
 
-    /// Return while Claude runs writes the message to read at the turn's next step; Claude Code
-    /// holds it until then and the turn goes on.
     func testAMessageSentWhileClaudeRunsStaysQueuedUntilClaudeReadsItAtItsNextStep() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -43,7 +36,6 @@ import XCTest
         XCTAssertEqual(lines(model, task), [
             "user: Run the tests", "activity: toolu_01", "user: Use Python instead", "assistant: Switching to Python."
         ])
-        // Read into the running turn, which the conversation keeps it in (D13).
         let entries = model.transcriptBySessionID[task.id] ?? []
         XCTAssertEqual(entries.filter { if case .user = $0.content { true } else { false } }.map(\.joinsRunningTurn),
                        [nil, true])
@@ -86,7 +78,6 @@ import XCTest
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
 
-        // Stop and send: out of the CLI's queue, then again to stop the turn and be read now.
         await model.send(HarnessUserInput(text: "Use Python instead"), to: task)
         let first = try XCTUnwrap(model.followUps.queue(for: task.id).first)
         let firstID = try XCTUnwrap(first.providerMessageID)
@@ -100,7 +91,6 @@ import XCTest
         XCTAssertNotEqual(nowID, firstID, "The CLI drops a second message with an ID it has seen")
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.providerMessageID), [nowID])
 
-        // Remove from queue: withdrawn from the CLI and gone.
         await model.send(HarnessUserInput(text: "Also add a test"), to: task)
         let second = try XCTUnwrap(model.followUps.queue(for: task.id).last)
         await model.removeQueued(second.id, for: task)
@@ -108,7 +98,6 @@ import XCTest
         XCTAssertEqual(cancelledSecond, [firstID, try XCTUnwrap(second.providerMessageID)])
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.id), [first.id])
 
-        // One the CLI already took stays until its bubble appears.
         await transport.setCancelsAsyncMessage(false)
         await model.removeQueued(first.id, for: task)
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.state), [.sent])
@@ -116,7 +105,6 @@ import XCTest
         try await waitUntil { model.followUps.queue(for: task.id).isEmpty }
         XCTAssertEqual(lines(model, task).last, "user: Use Python instead")
 
-        // Edit: back in the composer once withdrawn.
         await transport.setCancelsAsyncMessage(true)
         await model.send(HarnessUserInput(text: "Rename the module"), to: task)
         let third = try XCTUnwrap(model.followUps.queue(for: task.id).first)
@@ -127,7 +115,6 @@ import XCTest
         let cancelledThird = await cancelledIDs(transport)
         XCTAssertEqual(cancelledThird.last, third.providerMessageID)
 
-        // A held message never replaces a draft already in the composer.
         await model.submitFollowUp(HarnessUserInput(text: "Later"), action: .queue, to: task)
         let held = try XCTUnwrap(model.followUps.queue(for: task.id).first)
         XCTAssertNil(model.editQueued(held.id, for: task))
@@ -138,12 +125,6 @@ import XCTest
         XCTAssertEqual(composer.text, "Later")
     }
 
-    /// Send now with a CLI that does not advertise `interrupt_send_now_v1` (this fixture's sends no
-    /// `system/init`): the message is withdrawn and written again with `priority: "now"`. The frames
-    /// are a real 2.1.291 run of that path (before Yardlet used Send now and stamped `origin`): the
-    /// CLI let the command finish, ended that turn without answering it (`terminal_reason:
-    /// "aborted_tools"`, before the message's `started`), then answered the message. The turn's end
-    /// does not send anything else meanwhile, and the bubble lands before the answer.
     func testStopAndSendWhileAToolRunsEndsThatTurnAtTheToolResultInTheRecordedOrder() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -172,7 +153,6 @@ import XCTest
             "user: Run the tests", "activity: toolu_01", "user: Stop what you are doing and reply with exactly NOW_OK.",
             "assistant: NOW_OK"
         ])
-        // The stopped turn ended before Claude read it, so it starts a turn of its own (D13).
         XCTAssertEqual((model.transcriptBySessionID[task.id] ?? []).compactMap { entry -> Bool? in
             if case .user = entry.content { return entry.joinsRunningTurn ?? false }
             return nil
@@ -183,15 +163,6 @@ import XCTest
         XCTAssertEqual(sent.map { $0["priority"]?.stringValue }, [nil, "next", "now"], "The turn's end sent nothing else")
     }
 
-    /// Return while Claude runs never stops the turn (2026-10-16: a message sent while Claude wrote
-    /// its answer cut the answer off), even with a CLI that advertises `interrupt_send_now_v1` (the
-    /// recorded 2.1.291 run's frames, `SendNowFrames`): the message is written for the next step
-    /// (`next`, a person's message) and nothing is pressed; the chip's send leaves it so too. Only
-    /// Stop and send presses `interrupt{send_now:true,message_uuid}`, keeping its uuid; nothing is
-    /// withdrawn or written again. The CLI moves the running command to the background, the turn
-    /// reads the message after the command's "moved to the background" result and answers it. The
-    /// command's card stays running in the background through the turn's end, not stopped, and its
-    /// later completion, with the turn the CLI starts for it, reaches the same card.
     func testReturnWhileACommandRunsWritesTheMessageForTheNextStepAndOnlyStopAndSendPressesIt() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -245,9 +216,6 @@ import XCTest
                       SendNowFrames.initFrame, SendNowFrames.notificationAnswer] {
             await transport.emit(try json(frame))
         }
-        // The CLI answers the finished command in a turn of its own, which runs like any other. It sends
-        // no lifecycle frame and no request for it, so the turn opens with the answer, and NOW_OK stays
-        // the answer of the turn before (2026-10-24).
         try await waitUntil { model.store.sessions.first?.status == .running }
         await transport.emit(try json(SendNowFrames.notificationTurnResult))
         let notified = "assistant: \(SendNowFrames.notificationAnswerText)"
@@ -259,9 +227,6 @@ import XCTest
         XCTAssertNil(model.errorBySessionID[task.id])
     }
 
-    /// Send now on a message Yardlet still holds while the turn runs: it is written to Claude Code
-    /// (`next`, a person's message) and pressed only once the CLI reports it queued, since a Send now
-    /// on a message the CLI is still admitting finds nothing to deliver.
     func testStopAndSendOnAMessageYardletHoldsWritesItAndPressesItOnceClaudeQueuedIt() async throws {
         let fixture = try await makeFixture(followUps: .queue)
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -305,9 +270,6 @@ import XCTest
         XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
     }
 
-    /// Return while Claude writes its final answer (2026-10-16: the answer stopped mid-stream): the
-    /// message is written for the next step and nothing is pressed, so the answer streams to its
-    /// end; the CLI then reads the message in a turn of its own and the answer stays whole.
     func testReturnWhileClaudeWritesItsAnswerLeavesTheAnswerWhole() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -412,7 +374,6 @@ import XCTest
         XCTAssertEqual(lines(model, task).last, "user: Next request")
         XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
 
-        // What the CLI held when Yardlet quit went with it unread; the next launch holds it again.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ClaudeFollowUps.Restore")))
         let repository = UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: "queue.")
         let saved = SessionRecord(harness: .claudeCode, workspaceURL: task.workspaceURL,
@@ -444,8 +405,6 @@ import XCTest
         XCTAssertEqual(restored.followUps.queue(for: session.id).map(\.draft.text), ["held by the CLI", "held by Yardlet"],
                        "One queue per task, in its saved order")
 
-        // The task has no runtime, and Resume starts one for the queue: the message the CLI held
-        // starts the next turn, and the one Yardlet held for the turn's end goes after it.
         restored.resumeQueue(for: session)
         try await waitUntil { restored.followUps.queue(for: session.id).map(\.draft.text) == ["held by Yardlet"] }
         let restarted = try XCTUnwrap(transports.all.first)
@@ -458,10 +417,6 @@ import XCTest
         await restored.shutdown()
     }
 
-    /// A message another task sent waits in the queue too, out of the person's rows. An interrupt's
-    /// pause holds it only while one of the person's messages waits with it: once the person has
-    /// sent or removed each of theirs, it goes as after Resume, and no Resume row is left over an
-    /// empty list (2026-11-02).
     func testThePausePassesWithThePersonsLastMessageAndWhatAnotherTaskSentGoesNext() async throws {
         for ending in ["send", "remove"] {
             let fixture = try await makeFixture()
@@ -497,7 +452,6 @@ import XCTest
             XCTAssertFalse(fixture.queueRepository.isPaused(for: task.id), ending)
             XCTAssertEqual(model.followUps.queue(for: task.id).map(\.isFromAnotherTask), [true], ending)
             if ending == "send" {
-                // The person's message runs first; the other task's goes when that turn ends.
                 let sent = try await lastSent(transport)
                 XCTAssertEqual(sent["message"]?["content"]?.stringValue, "Then update the README")
                 await transport.emit(try json(result))
@@ -531,11 +485,6 @@ import XCTest
         await model.shutdown()
     }
 
-    /// A message the person sends while Claude waits on them goes first, as one for its next step (or held for the
-    /// turn's end, as the setting says), and then the request is declined with words saying the person sent a message
-    /// instead and did not refuse, as Claude Code itself closes an approval a new message arrives after. The turn goes
-    /// on. The Windows app's composer, which sends the task's draft, does the same. A message another task sends
-    /// leaves the request waiting.
     func testThePersonsMessageGoesFirstAndDeclinesWhatClaudeWaitsOn() async throws {
         for (mode, fromDraft) in [(CodexFollowUpMode.steer, false), (.queue, false), (.steer, true)] {
             let fixture = try await makeFixture(followUps: mode)
@@ -582,9 +531,6 @@ import XCTest
         }
     }
 
-    /// A message another task sends while the person's own message is still starting the task's
-    /// runtime waits for that runtime and goes into it. It neither starts a second one for the same
-    /// conversation nor fails with "already attached" (2026-11-11).
     func testAMessageArrivingWhileTheRuntimeStartsWaitsForThatRuntime() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task
@@ -622,8 +568,6 @@ import XCTest
         XCTAssertTrue(sent.contains { TaskMessage.parse($0) != nil }, "\(sent)")
     }
 
-    // MARK: - Fixture
-
     private struct Fixture {
         let model: AppModel
         let task: SessionRecord
@@ -644,11 +588,9 @@ import XCTest
             }
         }
         var all: [FakeClaudeTransport] { lock.withLock { transports } }
-        /// Runtimes started from now on wait in their handshake until it is answered.
         func holdNextHandshakes() { lock.withLock { holdsInitialize = true } }
     }
 
-    /// A Claude task on the product route whose first turn is running.
     private func makeFixture(followUps mode: CodexFollowUpMode? = nil) async throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-follow-ups-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -683,8 +625,6 @@ import XCTest
         let task = try XCTUnwrap(created, model.errorBySessionID.values.first ?? "Missing task")
         let transport = try XCTUnwrap(transports.all.first)
         await model.send(HarnessUserInput(text: "Run the tests"), to: task)
-        // Attaching reported the task ready; that report can land after the send marked it running,
-        // so wait for the turn's own running report.
         try await waitUntil {
             model.eventsBySessionID[task.id]?.contains { $0.payload == .sessionStatusChanged(.running) } == true
                 && model.store.sessions.first?.status == .running
@@ -721,8 +661,6 @@ import XCTest
             .filter { $0["request"]?["subtype"]?.stringValue == "cancel_async_message" }
             .compactMap { $0["request"]?["message_uuid"]?.stringValue }
     }
-
-    // MARK: - Frames (2.1.291)
 
     private func lifecycle(_ id: String, _ state: String) -> String {
         #"{"type":"command_lifecycle","command_uuid":"\#(id)","state":"\#(state)","uuid":"\#(UUID().uuidString)","session_id":"s"}"#

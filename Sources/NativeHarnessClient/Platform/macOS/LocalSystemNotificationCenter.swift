@@ -4,15 +4,11 @@ import UserNotifications
 
 @MainActor
 final class LocalSystemNotificationCenter: SystemNotificationCenter {
-    /// The category of an approval notification that offers "Allow once", as the Claude app's
-    /// `PERMISSION_REQUEST` category carries its `ALLOW_ONCE` action.
     nonisolated static let approvalCategoryIdentifier = "yardlet.approval"
     nonisolated static let allowOnceActionIdentifier = "yardlet.allowOnce"
-    /// In a notification's `userInfo`: shown while Yardlet is in front too (`SystemNotification.showsWhileActive`).
     nonisolated static let showsWhileActiveKey = "yardletShowsWhileActive"
 
     private let injectedCenter: UNUserNotificationCenter?
-    /// The center's delegate. `UNUserNotificationCenter` keeps its delegate weakly.
     private var responseRelay: NotificationResponseRelay?
     private var hasAskedForBadges = false
 
@@ -65,10 +61,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         return await center.deliveredNotifications().map(\.request.identifier)
     }
 
-    /// Badges follow Notifications › Yardlet › Badges. Installs that allowed notifications before
-    /// Yardlet asked for badges ask once more: the person already allowed them (not provisional,
-    /// which a new request would prompt to upgrade), so macOS shows no prompt and adds the Badges
-    /// switch, which then decides.
     func allowsBadges() async -> Bool {
         guard let center = resolvedCenter() else { return false }
         var settings = await Self.settings(of: center)
@@ -102,8 +94,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         ])
     }
 
-    /// A click or an action on a Yardlet notification; nil for a dismissal or a notification
-    /// Yardlet did not post.
     nonisolated static func response(
         actionIdentifier: String,
         userInfo: [AnyHashable: Any]
@@ -160,8 +150,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
     }
 
-    /// Settings › Notifications › Notification sound: macOS's notification sound, one of its alert sounds by name
-    /// (as the Codex app names them to macOS), or none.
     nonisolated static func sound(_ choice: String) -> UNNotificationSound? {
         switch choice {
         case NotificationSound.none: nil
@@ -172,10 +160,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
 
     private func resolvedCenter() -> UNUserNotificationCenter? {
         if let injectedCenter { return injectedCenter }
-        // XCTest and SwiftPM executables do not have an application bundle proxy. Avoid touching
-        // UNUserNotificationCenter.current() outside the packaged Yardlet app. A QA copy has its own
-        // identifier and a QA run (QABackground) may launch any bundle; neither asks for permission
-        // or lands in System Settings › Notifications.
         guard Bundle.main.bundleIdentifier == YardletProduct.bundleIdentifier, !QABackground.isOn else {
             return nil
         }
@@ -183,9 +167,6 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
     }
 }
 
-/// Hands a click or an action to the app on the main actor. While Yardlet is frontmost a
-/// notification is not shown, as before the center had a delegate, unless it asks to be
-/// (`SystemNotification.showsWhileActive`).
 private final class NotificationResponseRelay: NSObject, UNUserNotificationCenterDelegate, Sendable {
     private let deliver: @Sendable (SystemNotificationResponse) -> Void
 

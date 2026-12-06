@@ -1,24 +1,15 @@
 import SwiftUI
 
-/// The line above a task's composer while its background agents and tasks run
-/// (`BackgroundTasksProjection`): the Codex app's background agents row on the composer rail — the
-/// count, "Stop all" and a chevron that lists them inside the rail — with the Claude app's words for
-/// Claude Code's tasks. A row opens the task's conversation in the subtask panel and stops it as its
-/// card does; "Stop all" asks first. Nothing shows while none runs.
 struct BackgroundTasksBar: View {
     let projection: BackgroundTasksProjection
-    /// The task's subtask controls; without them the line only counts and lists.
     let actions: HarnessActivityActions?
-    /// How far the tray runs under the composer, which covers it.
     var tuck: CGFloat = 0
-    /// Starts with the list open (renders only).
     var startsExpanded = false
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @State private var isExpanded: Bool?
     @State private var stopAll = BackgroundTasksStopAll()
 
-    /// The tray on the composer rail, tucked under the composer's top edge like the status panel.
     func attachedAboveComposer() -> some View {
         var tray = self
         tray.tuck = CodexStatusPanel.composerTuck
@@ -117,15 +108,10 @@ struct BackgroundTasksBar: View {
     }
 }
 
-/// One running task in the list: its title, how long it has run, and its stop control in the Claude
-/// app's words ("Stop this task", "Stopping…"). The title opens the agent's conversation where it
-/// has one. The session rail's Background tasks card lists the same rows.
 struct BackgroundTaskRowView: View {
     let row: BackgroundTasksProjection.Row
     let actions: HarnessActivityActions?
-    /// How far the row starts in from the list's edge: under the line's icon, or flush in the rail.
     var leadingInset: CGFloat = 28
-    /// Opens a shell's or a monitor's output beside the task (the rail's card); nil leaves its title quiet.
     var openOutput: ((HarnessActivity) -> Void)? = nil
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
@@ -180,7 +166,6 @@ struct BackgroundTaskRowView: View {
     private var title: some View {
         let label = HStack(spacing: 6) {
             if row.depth > 0 {
-                // Under its subagent's row, as the subagent's own work.
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 9 * interfaceScale))
                     .foregroundStyle(.tertiary)
@@ -203,7 +188,6 @@ struct BackgroundTaskRowView: View {
                 .parityPointer()
                 .help(L10n.string("Open child task"))
         } else if !row.opensConversation, let openOutput {
-            // The Claude app's "Open {name} in Background tasks", the Codex app's output tab.
             Button { openOutput(row.activity) } label: { label.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .parityPointer()
@@ -214,7 +198,6 @@ struct BackgroundTaskRowView: View {
     }
 }
 
-/// A quiet borderless button that fills on hover, as the rail's other controls.
 struct BackgroundTasksGhostButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: Label

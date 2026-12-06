@@ -141,7 +141,6 @@ final class TaskComposerDraftTests: XCTestCase {
         init(_ id: UUID) { self.id = id }
     }
 
-    /// The window's single-task area: each task in the views the window keeps for it (`TaskSurfaceHost`).
     private struct TaskArea: View {
         let shown: ShownTask
         let tasks: [SessionRecord]
@@ -172,9 +171,6 @@ final class TaskComposerDraftTests: XCTestCase {
         }
     }
 
-    /// A queued message brought back into the composer is brought back once: the task shown again in
-    /// the views the window kept keeps what was typed into it since, and the task shown in between keeps
-    /// its own draft.
     func testReturningToATaskKeepsWhatWasTypedIntoAMessageBroughtBack() {
         let tasks = ["Queue", "Other"].map {
             SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/draft-project"),

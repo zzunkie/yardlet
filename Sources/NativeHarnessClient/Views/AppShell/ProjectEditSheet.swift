@@ -1,15 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The single project editing surface: the name, which folders belong to the project, which one
-/// is the primary folder new tasks run in, and the project's Yardlet instructions. Instruction files are
-/// never created, copied, or merged here — adding a root only tells the harness the folder exists,
-/// and the project's instructions stay in Yardlet's own folder.
 struct ProjectEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var projects: ProjectStore
     let projectID: UUID
-    /// Nil where the app has no Yardlet instructions (tests, fixtures); the section is then left out.
     var instructions: YardletInstructionsStore? = nil
     @State private var name = ""
     @State private var didLoadName = false
@@ -60,7 +55,6 @@ struct ProjectEditSheet: View {
 
             HStack {
                 Spacer()
-                // Return is a new line in the instructions; Command-Return closes.
                 Button(L10n.string("Done"), action: done)
                     .modalConfirm(.commandReturn)
                     .parityProminentButton()
@@ -68,7 +62,6 @@ struct ProjectEditSheet: View {
         }
         .padding(22)
         .frame(width: 520)
-        // Escape leaves the name as saved; the folders and instructions are kept as they change.
         .modalKeyboardScope { dismiss() }
         .task {
             guard !didLoadName, let project else { return }
@@ -150,7 +143,6 @@ struct ProjectEditSheet: View {
         .accessibilityValue(isPrimary ? L10n.string("Primary folder") : "")
     }
 
-    /// Done, Command-Return and Return in the name field keep the name typed.
     private func done() {
         projects.rename(projectID, to: name)
         dismiss()

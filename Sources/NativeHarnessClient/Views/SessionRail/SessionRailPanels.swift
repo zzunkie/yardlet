@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// A `run_agent` subagent's conversation in the side panel, as the Codex app opens a subagent as a
-/// side-panel tab: live while the app holds it, else as it was kept when it ended. Its requests are
-/// answered here as at the end of the calling task's turn; nothing else in it acts on the task.
 struct AgentRunPane: View {
     let title: String
     let run: AgentRun?
     let kept: KeptAgentRun?
     let workspaceURL: URL
-    /// The task's conversation actions, narrowed to answering the subagent's requests.
     var actions = ConversationActions()
     var onStop: ((AgentRun) -> Void)? = nil
     let onClose: () -> Void
@@ -49,13 +45,10 @@ struct AgentRunPane: View {
     }
 }
 
-/// A Codex child thread in the side panel, read from the thread (`thread/read`): nothing loads or
-/// resumes it. It reads again when its task's thread moves and on Refresh.
 struct CodexChildThreadPane: View {
     let threadID: String
     let title: String
     let workspaceURL: URL
-    /// Changes when the task's thread does, which may say the child moved on.
     let refreshKey: String
     let load: @MainActor () async throws -> CodexTaskState
     let onClose: () -> Void
@@ -102,8 +95,6 @@ struct CodexChildThreadPane: View {
     }
 }
 
-/// An Antigravity CLI subagent's log in the side panel, read from its own `transcript_full.jsonl`:
-/// nothing loads or resumes it. It reads again when its task moves and on Refresh.
 struct AntigravitySubagentPane: View {
     let conversationID: String
     let title: String
@@ -156,16 +147,11 @@ struct AntigravitySubagentPane: View {
     }
 }
 
-/// A background task's output in the side panel: the Claude app's Background tasks pane ("View live
-/// output") and the Codex app's background terminal tab ("No output yet"). It follows the output
-/// while the task runs and keeps to its newest part.
 struct BackgroundOutputPane: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
     let workspaceURL: URL
-    /// The task still runs: its output is read again every second.
     let isRunning: Bool
-    /// Reads the output now; nil where none can be read.
     let read: @MainActor () async -> (text: String, isTruncated: Bool)?
     let onClose: () -> Void
     @State private var output: (text: String, isTruncated: Bool)?

@@ -1,8 +1,3 @@
-# Opens a window build, measures it and types Korean through the Microsoft Korean IME into its composer, then
-# checks that Shift+Enter starts a new line there and sends nothing.
-# It writes screenshots, the window's own event log (YARDLET_QA_EVENT_LOG) and a summary to -OutDirectory.
-# Runs in Windows PowerShell 5.1, which has System.Drawing and the International module; the file stays
-# ASCII because 5.1 reads a script without a byte order mark in the system code page.
 param(
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $Name,
@@ -12,7 +7,6 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 New-Item -ItemType Directory -Force $OutDirectory | Out-Null
-# The window runs in its own folder, so it gets absolute paths.
 $OutDirectory = (Resolve-Path $OutDirectory).Path
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -85,7 +79,6 @@ function Wait-For([scriptblock] $condition, [int] $seconds) {
 
 $summary = [ordered]@{ name = $Name }
 
-# The Korean keyboard, so the IME is there to switch to.
 $languages = Get-WinUserLanguageList
 if (-not ($languages | Where-Object { $_.LanguageTag -like 'ko*' })) {
     $languages.Add('ko-KR')
@@ -93,33 +86,27 @@ if (-not ($languages | Where-Object { $_.LanguageTag -like 'ko*' })) {
 }
 $summary.languages = ((Get-WinUserLanguageList) | ForEach-Object { "$($_.LanguageTag) [$($_.InputMethodTips -join ', ')]" }) -join '; '
 
-# A crash dump for a window that ends before it shows, read with the Windows SDK's debugger.
 $dumps = Join-Path $env:RUNNER_TEMP "$Name-dumps"
 $dumpKey = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$(Split-Path $Executable -Leaf)"
 New-Item -Force $dumpKey | Out-Null
 Set-ItemProperty $dumpKey DumpFolder $dumps
 Set-ItemProperty $dumpKey DumpType 2
 
-# Windows set to Seoul's time zone, which the app must read as Windows names it (Platform/Windows/WindowsTimeZone.swift);
-# the runner's own zone comes back at the end.
 $zoneBefore = (Get-TimeZone).Id
 Set-TimeZone -Id 'Korea Standard Time'
 
 $eventLog = Join-Path $OutDirectory "$Name-events.log"
 $env:YARDLET_QA_EVENT_LOG = $eventLog
 $started = Get-Date
-# A Swift fatal error says why on standard error, which a windowed process still inherits.
 $standardError = Join-Path $OutDirectory "$Name-stderr.txt"
 $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
     -RedirectStandardError $standardError -RedirectStandardOutput (Join-Path $OutDirectory "$Name-stdout.txt")
-# Keep the process handle so Windows PowerShell can read its exit code after it closes.
 $null = $process.Handle
 $shown = Wait-For { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne [IntPtr]::Zero } 90
 if ($process.HasExited -or -not $shown) {
     $summary.result = if ($process.HasExited) { "exited with $($process.ExitCode) before showing a window" } else { 'no window within 90 seconds' }
     $summary.events = (Read-Events) -join ' | '
     if (Test-Path $standardError) { $summary.standardError = (Get-Content $standardError -Tail 20) -join "`n" }
-    # A crash before the window leaves its exception in the Application event log.
     $summary.eventViewer = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $started } -ErrorAction SilentlyContinue |
         Select-Object -First 6 | ForEach-Object { "$($_.ProviderName): $($_.Message)" }) -join "`n----`n"
     Save-Screen 'no-window'
@@ -142,20 +129,16 @@ $ready = Wait-For { (Read-Events) -contains 'ready' } 30
 $summary.ready = $ready
 $summary.readySeconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 
-# Memory once the window has settled.
 Start-Sleep -Seconds 8
 $process.Refresh()
 $summary.workingSetMB = [math]::Round($process.WorkingSet64 / 1MB, 1)
 $summary.privateMB = [math]::Round($process.PrivateMemorySize64 / 1MB, 1)
 $summary.peakWorkingSetMB = [math]::Round($process.PeakWorkingSet64 / 1MB, 1)
-# Processor time while the window sits idle: a message loop that waits uses next to none.
 $busy = $process.TotalProcessorTime
 Start-Sleep -Seconds 5
 $process.Refresh()
 $summary.idleCpuMsIn5s = [math]::Round(($process.TotalProcessorTime - $busy).TotalMilliseconds)
 
-# What the process loaded, by where it came from; the app's folder and the language runtime are what
-# an installer has to carry.
 $appDirectory = Split-Path $Executable
 $groups = [ordered]@{ app = 0L; swiftRuntime = 0L; dotnetRuntime = 0L; windowsAppRuntime = 0L; system = 0L }
 $counts = [ordered]@{ app = 0; swiftRuntime = 0; dotnetRuntime = 0; windowsAppRuntime = 0; system = 0 }
@@ -186,21 +169,17 @@ if ($MinimumRuntime) {
 
 $window = $process.MainWindowHandle
 $summary.foreground = [Desktop]::BringForward($window)
-# The window's top left corner at the screen's, so all of it is on the runner's small screen.
 [void][Desktop]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 0, 0, 0x0001 -bor 0x0004)
 Start-Sleep -Milliseconds 500
 Save-Screen 'window'
 
-# The second session in the sidebar, chosen as a screen reader would.
 try {
     $automation = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $listItem = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-    # The tasks' rows, not Home above them nor Settings below.
     $sessionItems = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listItem) |
         Where-Object { $_.Current.Name -notin @('Home', 'Settings') })
     $summary.sidebarItems = $sessionItems.Count
-    # Each task's row is named by its title, not by its type.
     $summary.sidebarNames = @($sessionItems | ForEach-Object { $_.Current.Name }) -join ' / '
     $summary.sidebarUnnamed = @($sessionItems | Where-Object { $_.Current.Name -in @('NavigationViewItem', 'ListViewItem', '') }).Count
     if ($sessionItems.Count -ge 2) {
@@ -213,10 +192,6 @@ try {
 $summary.showing = @(Read-Events | Where-Object { $_ -like 'showing: *' }) -join ' / '
 Save-Screen 'selected'
 
-# Click into the composer, switch the window to the Korean keyboard and Hangul mode, and type
-# g k s r m f, which the IME composes as two syllables (U+D55C U+AE00), then press Enter. The runner
-# now and then drops injected keys before they reach the window; when no composition began, the
-# window is brought forward and the keys are typed once more.
 $processId = 0
 $thread = [Desktop]::GetWindowThreadProcessId($window, [ref] $processId)
 $korean = [Desktop]::LoadKeyboardLayout('00000412', 1)
@@ -249,11 +224,9 @@ $summary.tasks = @($events | Where-Object { $_ -like 'tasks:*' }) -join ' / '
 $summary.compositionEvents = @($events | Where-Object { $_ -like 'composition*' }).Count
 $summary.korean = if ($sent -contains $expected) { 'sent as typed' } elseif ($sent.Count) { 'sent, but not as typed' } else { 'nothing sent' }
 
-# Shift+Enter starts a new line in the composer and sends nothing; Send stands beside it.
 try {
     $automation = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $type = [System.Windows.Automation.AutomationElement]::ControlTypeProperty
-    # The composer, not the sidebar's search field above it.
     $edit = $automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition(
         (New-Object System.Windows.Automation.PropertyCondition($type, [System.Windows.Automation.ControlType]::Edit)),
         (New-Object System.Windows.Automation.NotCondition((New-Object System.Windows.Automation.PropertyCondition(

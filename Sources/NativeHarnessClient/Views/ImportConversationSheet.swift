@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Continues a conversation another app or CLI started, as a Yardlet task with the same session.
-/// The list is one folder's history under the chosen account, a project's or one chosen from disk: Claude Code's, Codex's,
-/// Antigravity CLI's, and that of each other ACP agent installed (`ACPSessionHistory`). Codex's can
-/// be searched; a conversation opened from a search shows its match.
 struct ImportConversationSheet: View {
     let model: AppModel
     let projects: [Project]
@@ -13,9 +9,6 @@ struct ImportConversationSheet: View {
 
     @State private var harness: HarnessKind
     @State private var workspacePath: String
-    /// A folder no shown project holds, chosen from disk ("Choose folder…") or the draft's own:
-    /// importing a conversation from a real non-chat, non-hidden folder registers it as a project
-    /// (`ConversationImportPlacement`).
     @State private var otherFolder: URL?
     @State private var accountID: String
     @State private var page = ImportableConversationPage(conversations: [])
@@ -23,15 +16,11 @@ struct ImportConversationSheet: View {
     @State private var isLoadingMore = false
     @State private var error: String?
     @State private var importingID: String?
-    /// What the search field holds, and the search the list shows (submitted with Return or Search).
     @State private var searchTerm: String
     @State private var search: String
     @State private var selectedID: String?
     @FocusState private var isListFocused: Bool
 
-    /// - Parameters:
-    ///   - initialHarness: the harness the sheet opens on; Claude Code unless named.
-    ///   - initialSearchTerm: for Codex, a search the list shows at once.
     init(model: AppModel, projects: [Project], initialWorkspace: URL?, initialHarness: HarnessKind? = nil,
          initialSearchTerm: String? = nil, onDismiss: @escaping () -> Void) {
         self.model = model
@@ -40,8 +29,6 @@ struct ImportConversationSheet: View {
         self.onDismiss = onDismiss
         let harness = initialHarness ?? .claudeCode
         let search = harness == .codex ? (initialSearchTerm ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        // Everything the list is read for is set before the sheet first draws, so opening it reads
-        // the provider once rather than again when the first values arrive.
         let other = initialWorkspace.flatMap { url in
             projects.contains { $0.contains(root: url) } ? nil : url.standardizedFileURL
         }
@@ -73,18 +60,15 @@ struct ImportConversationSheet: View {
             .filter { seen.insert($0.id).inserted }
     }
 
-    /// The folder menu's last item, which asks for a folder rather than naming one.
     private static let chooseFolderTag = "choose-folder"
 
     private var folderSelection: Binding<String> {
         Binding(get: { workspacePath }, set: { id in
             guard id == Self.chooseFolderTag else { workspacePath = id; return }
-            // After the menu closes, so the panel opens over the sheet rather than inside the menu's tracking.
             DispatchQueue.main.async { chooseFolder() }
         })
     }
 
-    /// "Choose folder…": the folder the person picks becomes the list's, and the menu keeps it.
     private func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -103,20 +87,16 @@ struct ImportConversationSheet: View {
 
     private var accounts: [AccountChoice] { Self.accounts(for: harness, in: model.connections) }
 
-    /// Claude Code, Codex and Antigravity CLI, then the other ACP agents installed, in the catalog's order.
     private var harnesses: [HarnessKind] {
         [.claudeCode, .codex, .antigravityCLI] + HarnessCatalog.builtIns.map(\.id).filter {
             ACPSessionHistory.reads($0) && model.runtimeSelections.knownURL(for: $0) != nil
         }
     }
 
-    /// The harness's accounts, then its folders found with a login or history that are not saved
-    /// (importing under one saves it).
     private static func accounts(for harness: HarnessKind, in connections: ProviderConnectionStore) -> [AccountChoice] {
         connections.importChoices(for: harness)
     }
 
-    /// The account the harness's new tasks start on, else its first.
     private static func accountID(for harness: HarnessKind, in connections: ProviderConnectionStore) -> String {
         let accounts = accounts(for: harness, in: connections)
         let selected = connections.selection[harness]
@@ -125,14 +105,11 @@ struct ImportConversationSheet: View {
 
     private var account: AccountChoice? { accounts.first { $0.id == accountID } ?? accounts.first }
 
-    /// Only Codex can search its history; its App Server does it.
     private var searches: Bool { harness == .codex }
 
     var body: some View {
         ScrollViewReader { proxy in
             content
-                // ↑ ↓ and Return work wherever the keyboard is in the sheet, the search field included
-                // once its search is sent.
                 .modalListNavigation(page.conversations.map(\.id), selection: $selectedID, proxy: proxy,
                                      choose: chooseSelected,
                                      returnInTextField: searchTerm.trimmingCharacters(in: .whitespacesAndNewlines) == search)
@@ -162,7 +139,6 @@ struct ImportConversationSheet: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: harnesses.count > 3 ? nil : 420)
             HStack(spacing: 12) {
-                // With no folder to list yet, a menu would select nothing: the button asks for one.
                 if folders.isEmpty {
                     Button(L10n.string("Choose folder…"), action: chooseFolder)
                 } else {
@@ -196,8 +172,6 @@ struct ImportConversationSheet: View {
         .task(id: "\(harness.rawValue)|\(workspacePath)|\(accountID)|\(search)") { await load() }
         .task(id: harness) {
             await model.connections.findUnsavedAccountHomes()
-            // The default login and the saved accounts: one without a login gives way to a
-            // signed-in account once both have answered.
             await model.connections.check(defaultsOf: [harness], savedOf: [harness],
                 runtimeSelections: model.runtimeSelections)
             if !accounts.contains(where: { $0.id == accountID }) || accountID == "native:\(harness.rawValue)" {
@@ -262,7 +236,6 @@ struct ImportConversationSheet: View {
                     if let snippet = conversation.snippet, !snippet.isEmpty, snippet != conversation.title {
                         highlighted(snippet).font(.system(size: 11.5)).lineLimit(2)
                     }
-                    // An ACP agent may list a session without its time.
                     if conversation.updatedAt != .distantPast {
                         Text(conversation.updatedAt.formatted(.relative(presentation: .named)))
                             .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -289,7 +262,6 @@ struct ImportConversationSheet: View {
         .help(conversation.title)
     }
 
-    /// The search's words marked in the matching text, as Codex's own history search shows them.
     private func highlighted(_ text: String) -> Text {
         CodexHistorySearchProjection.segments(text, query: search).reduce(into: Text("")) { result, segment in
             let part = Text(segment.text).foregroundStyle(segment.isMatch ? ParityTheme.accentText : .secondary)
@@ -297,7 +269,6 @@ struct ImportConversationSheet: View {
         }
     }
 
-    /// One still open in another app comes in too, followed read-only until that app lets it go.
     private func canImport(_ conversation: ImportableConversation) -> Bool {
         importingID == nil
     }
@@ -340,7 +311,6 @@ struct ImportConversationSheet: View {
         do {
             let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,
                 connection: account?.connection, searchTerm: searches ? search : "", cursor: cursor)
-            // A list that changed meanwhile keeps its own rows.
             guard request == (harness, workspacePath, accountID, search) else { return }
             page = page.appending(next)
         } catch {
@@ -356,7 +326,6 @@ struct ImportConversationSheet: View {
                                           threadID: conversation.providerSessionID)
         if let task = await model.importConversation(conversation, connection: account?.connection,
                                                      historySelection: selection) {
-            // The imported task opens even when the window was showing another sidebar section.
             model.revealTask(task.id)
             onDismiss()
         } else {

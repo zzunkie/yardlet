@@ -45,7 +45,6 @@ enum GoogleWorkspaceMCPError: LocalizedError, Equatable {
         switch response.statusCode {
         case 400 where continuing: return Self.expired
         case 403:
-            // Never include a tool schema in an error or inspect its tool descriptions as diagnostics.
             let envelope = try? JSONDecoder().decode(ToolJSON.self, from: data)
             let schemaDump = envelope?["result"]?["tools"] != nil
             let error = envelope?["error"]

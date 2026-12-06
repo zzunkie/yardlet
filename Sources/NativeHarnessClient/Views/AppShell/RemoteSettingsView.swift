@@ -4,16 +4,9 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import YardletRemote
 
-/// Settings › Remote: the switch that lets a phone or Yardlet on another computer follow and drive this
-/// Mac's tasks, the switch for connecting from outside through the Yardlet relay, keeping the Mac awake on
-/// power, the paths a device can take now, pairing a device (a QR code or its link, once, for five
-/// minutes), a phone asking to link through the account (signed in to in Settings › Yardlet Account),
-/// and the paired devices with how each is connected and a way to remove each
-/// (docs/REMOTE_PROTOCOL.md §11–§14). Rows follow Settings › General.
 struct RemoteSettingsView: View {
     let service: RemoteControlService
     @State private var deviceToRemove: RemoteDevice?
-    /// The pairing link was just copied, said beside the button for a moment.
     @State private var copiedLink: URL?
 
     var body: some View {
@@ -64,7 +57,6 @@ struct RemoteSettingsView: View {
 
     private var divider: some View { Divider() }
 
-    /// A row as Settings › General draws one, with its line in `detailColor`.
     private func row<Accessory: View>(
         title: String, detail: String, detailColor: Color = .secondary,
         @ViewBuilder accessory: () -> Accessory
@@ -85,19 +77,16 @@ struct RemoteSettingsView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// A switch's row, in the words the settings catalog gives it.
     private func row<Accessory: View>(setting: YardletSetting, @ViewBuilder accessory: () -> Accessory) -> some View {
         row(title: setting.title, detail: setting.detail ?? "", accessory: accessory)
             .settingsAnchor(setting.id)
     }
 
-    /// A phone can reach this Mac some way now.
     private var canPair: Bool {
         let reach = service.reach
         return reach.direct || reach.relay == .connected
     }
 
-    /// The paths, in one line: "Same network · Tailscale · Yardlet server".
     private var reachText: String {
         let reach = service.reach
         var parts: [String] = []
@@ -114,8 +103,6 @@ struct RemoteSettingsView: View {
         if let failure = reach.directFailure { parts.append(L10n.format("Can't listen for connections: %@", failure)) }
         return parts.isEmpty ? L10n.string("Starting…") : parts.joined(separator: " · ")
     }
-
-    // MARK: - Pairing
 
     @ViewBuilder
     private var pairingCard: some View {
@@ -171,7 +158,6 @@ struct RemoteSettingsView: View {
         .parityCard()
     }
 
-    /// The site's page for the phone app, which says where to get it now.
     static let phoneAppPage = URL(string: "https://yardlet.app/#phone")!
 
     private var pairingDescription: String {
@@ -179,13 +165,10 @@ struct RemoteSettingsView: View {
         return L10n.string("A code to scan with your phone, or a link for Yardlet on another computer.")
     }
 
-    /// The pairing link on the clipboard, for Yardlet on another computer: pasted there, or opened as a
-    /// link (Universal Clipboard, AirDrop, a note). It is the QR code's secret, so it is marked as one.
     private func copy(_ url: URL) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(url.absoluteString, forType: .string)
-        // Clipboard managers that honor it keep no history of the secret.
         pasteboard.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         copiedLink = url
         Task {
@@ -198,8 +181,6 @@ struct RemoteSettingsView: View {
         let seconds = max(0, Int(date.timeIntervalSince(now).rounded(.up)))
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
-
-    // MARK: - Link requests
 
     private func linkCard(_ request: RemoteLinkRequest) -> some View {
         HStack(alignment: .center, spacing: 12) {
@@ -217,7 +198,6 @@ struct RemoteSettingsView: View {
             Spacer(minLength: 8)
             Button(L10n.string("Decline")) { Task { await service.answerLink(approve: false) } }
                 .controlSize(.small)
-            // Not the default button: adding a device takes a click after comparing the numbers, not Return.
             Button(L10n.string("Allow")) { Task { await service.answerLink(approve: true) } }
                 .controlSize(.small)
         }
@@ -226,13 +206,10 @@ struct RemoteSettingsView: View {
         .parityCard()
     }
 
-    /// `482913` as `482 913`.
     static func spaced(_ code: String) -> String {
         guard code.count == 6 else { return code }
         return String(code.prefix(3)) + " " + String(code.suffix(3))
     }
-
-    // MARK: - Devices
 
     private var devicesCard: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -328,7 +305,6 @@ struct RemoteSettingsView: View {
         .font(SettingsMetrics.detailFont)
     }
 
-    /// What a permission lets the device do, where its name does not already say it.
     private func permissionDetail(_ permission: RemoteDevicePermission) -> String? {
         switch permission {
         case .terminal: L10n.string("Run shell commands as the host user, and let agents act without asking.")
@@ -338,7 +314,6 @@ struct RemoteSettingsView: View {
         }
     }
 
-    /// A computer reads as one; anything else as the phone it most likely is.
     static func icon(for device: RemoteDevice) -> String {
         switch device.platform {
         case "macos": "laptopcomputer"
@@ -366,7 +341,6 @@ struct RemoteSettingsView: View {
     }
 }
 
-/// A device's kind beside its name: the symbol alone, in the secondary colour.
 struct RemoteSettingsIcon: View {
     static let width: CGFloat = 20
     let systemName: String
@@ -380,8 +354,6 @@ struct RemoteSettingsIcon: View {
     }
 }
 
-/// The pairing URL as a QR code (CoreImage `CIQRCodeGenerator`), black on white in both appearances
-/// so a phone's camera reads it.
 struct RemotePairingQRCode: View {
     let text: String
 

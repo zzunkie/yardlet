@@ -50,7 +50,6 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertEqual(store.project(containingRoot: taskFolder)?.roots, [taskFolder])
         XCTAssertTrue(firstPass.allSatisfy { $0.roots.count == 1 })
 
-        // Running the conversion again neither adds nor rewrites a project.
         store.importFolderPreferences(preferences, sessionWorkspaceURLs: [taskFolder])
         XCTAssertEqual(store.projects, firstPass)
         XCTAssertTrue(store.didImportFolderPreferences)
@@ -126,7 +125,6 @@ final class ProjectStoreTests: XCTestCase {
         let primary = URL(filePath: "/tmp/legacy-grouping-a")
         let secondary = URL(filePath: "/tmp/legacy-grouping-b")
         let project = Project(name: "Legacy grouping", primaryRoot: primary, additionalRoots: [secondary])
-        // Written before projects existed: no project ID, and a cwd that is now an extra root.
         let legacy = session(workspaceURL: secondary)
         let unrelated = session(workspaceURL: URL(filePath: "/tmp/no-project"))
 
@@ -244,7 +242,6 @@ final class ProjectStoreTests: XCTestCase {
         let project = model.projects.ensureProject(forRoot: primary, name: "Two roots")
         model.projects.addRoot(secondary, to: project.id)
 
-        // The attach fails without a runtime; the stored task identity is what matters here.
         _ = await model.createSession(
             harness: .codex,
             workspaceURL: secondary,
@@ -285,7 +282,6 @@ final class ProjectStoreTests: XCTestCase {
         )
         let project = model.projects.ensureProject(forRoot: repositoryRoot, name: "Origin repository")
 
-        // The attach fails without a runtime; the stored task identity is what matters here.
         _ = await model.createSession(
             harness: .codex,
             workspaceURL: worktree,
@@ -390,7 +386,6 @@ final class ProjectStoreTests: XCTestCase {
             ),
             "/Volumes/Work/yardlet"
         )
-        // Windows shows a folder as Windows writes it, never a file URL's `/C:/` path.
         let windowsHome = URL(filePath: "/C:/Users/example", directoryHint: .isDirectory)
         XCTAssertEqual(
             ProjectSidebarPresentation.abbreviatedPath(

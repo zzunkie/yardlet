@@ -2,21 +2,13 @@ import AppKit
 import SwiftUI
 import YardletSimulatorHostProtocol
 
-/// What a task's Simulator tab needs from the app: the devices and who uses them (`SimulatorCenter`), their
-/// screens (`MacSimulatorScreens`), and other tasks' titles for the devices they use. Nil where no Simulator tab
-/// shows (a side chat, another task's conversation in a panel).
 struct SimulatorPanelServices {
     let center: SimulatorCenter
     let screens: MacSimulatorScreens
-    /// A task's title, while it is neither archived nor gone.
     let taskTitle: @MainActor (UUID) -> String?
-    /// The devices the person let agents use, which the device menu takes back; nil offers no such item.
     var approvals: SimulatorApprovals? = nil
-    /// What Install gets for a missing part; nil offers no Install.
     var installs: SimulatorInstalls? = nil
-    /// Opens a store page (Xcode's, in the App Store).
     var openURL: @MainActor (URL) -> Void = { _ in }
-    /// The devices agents handed to the person (`simulator_handoff`), whose bar the tab shows above the device.
     var handoffs: SimulatorHandoffs? = nil
 }
 
@@ -31,32 +23,18 @@ extension EnvironmentValues {
     }
 }
 
-/// One of a task's Simulator tabs: the device attached in it, live, with its platform's buttons and the device menu;
-/// the list of iOS simulators and Android emulators to pick one from while none is attached; or what is missing to use
-/// them on this Mac.
-///
-/// Picking a device attaches it in the tab, claims its input for the task when no task has it, and starts it when it
-/// is off, with progress while it boots. A task can have several Simulator tabs, each with its own device. Several
-/// tasks' tabs can show the same real device; the others offer "Use in This Task" to take its input. A simulator or
-/// emulator another task uses is not shared: picking it opens a separate copy for this task, and a tab that still
-/// attaches it (saved before Yardlet quit) offers that copy. Closing the tab lets go of its device; hiding the panel
-/// keeps it.
 struct SimulatorPane: View {
     let task: UUID
-    /// The tab's key (`TaskSurfaceNavigationProjection.simulatorTabID`).
     let tab: UUID
     let workspaceURL: URL
     let services: SimulatorPanelServices
-    /// The device attached in the tab, which the task's workspace keeps (`TaskWorkspaceState.simulators`).
     let attached: SimulatorDeviceIdentity?
     let onClose: () -> Void
-    /// The devices were read since the tab appeared: until then an empty list is not taken for no devices.
     @State private var hasListed = false
 
     private var center: SimulatorCenter { services.center }
     private var screens: MacSimulatorScreens { services.screens }
     private var device: SimulatorDevice? { attached.flatMap(center.device) }
-    /// The platforms whose devices this Mac can list and run.
     private var listing: [SimulatorPlatform] {
         SimulatorPlatform.allCases.filter { center.checks[$0]?.availability.listsDevices == true }
     }
@@ -69,7 +47,6 @@ struct SimulatorPane: View {
                 workspaceURL: workspaceURL,
                 onClose: onClose
             ) {
-                // Not for another task's simulator, which this tab offers a copy of instead.
                 if let device, center.state(of: device.identity) == .on, screens.link(of: device.identity).isAttached,
                    !center.attachesCopy(device.identity, for: task) {
                     platformButtons(device)
@@ -77,7 +54,6 @@ struct SimulatorPane: View {
                 if device != nil { deviceMenu }
             }
             if let handoffs = services.handoffs, let handoff = handoffs.waiting(for: task), handoff.device == attached {
-                // As `browser_handoff`'s bar over a tab.
                 BrowserHandoffBar(title: L10n.string("The agent handed this device to you"), reason: handoff.reason,
                                   decline: { handoffs.answer(.declined, for: task) },
                                   done: { handoffs.answer(.done, for: task) })
@@ -97,8 +73,6 @@ struct SimulatorPane: View {
         .onDisappear { center.panelDisappeared(for: task, tab: tab) }
     }
 
-    // MARK: - Content
-
     @ViewBuilder
     private var content: some View {
         if !center.isEnabled || center.checks.isEmpty || (center.devices.isEmpty && !hasListed) {
@@ -115,8 +89,6 @@ struct SimulatorPane: View {
         }
     }
 
-    /// The attached device's platform can't run here: a saved tab whose Xcode or Android SDK is gone says only that;
-    /// otherwise, what is missing and what the person does about it, with Install where Yardlet can get it.
     @ViewBuilder
     private func attachedUnavailable(_ platform: SimulatorPlatform, _ check: SimulatorPlatformCheck) -> some View {
         if check.availability == .xcodeMissing || check.availability == .sdkMissing {
@@ -197,7 +169,6 @@ struct SimulatorPane: View {
         }
     }
 
-    /// An iOS simulator's Home button; an Android device's Back, Home and Recents, in the order of its navigation bar.
     @ViewBuilder
     private func platformButtons(_ device: SimulatorDevice) -> some View {
         switch device.platform {
@@ -216,7 +187,6 @@ struct SimulatorPane: View {
         }
     }
 
-    /// Android's own navigation glyphs: a triangle, a circle and a square.
     static func symbol(of button: AndroidNavigationButton) -> String {
         switch button {
         case .back: "arrowtriangle.backward"
@@ -233,13 +203,9 @@ struct SimulatorPane: View {
         }
     }
 
-    // MARK: - Actions
-
     private func pick(_ identity: SimulatorDeviceIdentity) {
         Task { _ = await center.attach(identity, to: task, tab: tab, by: .person) }
     }
-
-    // MARK: - Device menu
 
     private var deviceMenu: some View {
         let menu = SimulatorDeviceMenu.make(for: task, tab: tab, in: center, taskTitle: services.taskTitle,
@@ -287,7 +253,6 @@ struct SimulatorPane: View {
     }
 }
 
-/// What a missing part says in the Simulator tab, and what the person does about it.
 struct SimulatorUnavailableText: Equatable {
     var title: String
     var message: String?
@@ -311,19 +276,13 @@ struct SimulatorUnavailableText: Equatable {
             title = L10n.string("No Android SDK.")
             message = L10n.string("Install Android Studio and create a virtual device in its Device Manager to use Android emulators here.")
         case .available:
-            // An available platform shows its devices.
             title = ""
             message = nil
         }
     }
 }
 
-/// What is missing for each platform the tab can't list devices of, one under the other.
-/// What each platform that can't run here lacks and what the person does about it, one under the other, with Install
-/// under each where Yardlet can get it. Once Install is pressed, that platform's install (`SimulatorMissingPart`) has
-/// the tab to itself until it ends or is cancelled.
 struct SimulatorUnavailableView: View {
-    /// What the check found for each platform.
     let checks: [SimulatorPlatform: SimulatorPlatformCheck]
     var installs: SimulatorInstalls? = nil
     var openURL: @MainActor (URL) -> Void = { _ in }
@@ -367,12 +326,9 @@ struct SimulatorUnavailableView: View {
     }
 }
 
-/// The devices to pick from: those that are on first, then iOS simulators by runtime, then Android emulators by API
-/// level. A device another task uses says which.
 struct SimulatorDeviceList: View {
     let task: UUID
     let entries: [SimulatorListEntry]
-    /// The platforms whose devices are listed, which an empty list says how to add.
     var platforms: [SimulatorPlatform] = [.iOS]
     let taskTitle: @MainActor (UUID) -> String?
     let pick: (SimulatorDeviceIdentity) -> Void
@@ -384,7 +340,6 @@ struct SimulatorDeviceList: View {
                                   systemName: "iphone")
         } else {
             ScrollView {
-                // A Mac's simulators are dozens at most.
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Self.sections(entries), id: \.title) { section in
                         Text(section.title)
@@ -431,7 +386,6 @@ struct SimulatorDeviceList: View {
         .accessibilityLabel([entry.device.name, detail(entry)].compactMap(\.self).joined(separator: ", "))
     }
 
-    /// The line under a device: its runtime among the devices that are on, and the task that uses it.
     private func detail(_ entry: SimulatorListEntry) -> String? {
         var parts: [String] = []
         if entry.device.state.isRunning { parts.append(entry.device.osName) }
@@ -448,7 +402,6 @@ struct SimulatorDeviceList: View {
         }
     }
 
-    /// A device in the device menu: its name, with its runtime.
     static func menuTitle(_ entry: SimulatorListEntry) -> String {
         entry.device.osName.isEmpty ? entry.device.name : "\(entry.device.name) (\(entry.device.osName))"
     }
@@ -458,7 +411,6 @@ struct SimulatorDeviceList: View {
         var entries: [SimulatorListEntry]
     }
 
-    /// Devices that are on, then each runtime's devices, in the center's order.
     static func sections(_ entries: [SimulatorListEntry]) -> [Section] {
         let running = entries.filter { $0.device.state.isRunning }
         var runtimes: [Section] = []
@@ -480,11 +432,9 @@ private extension Optional where Wrapped == MacSimulatorScreens.Link {
     }
 }
 
-/// The device's live screen in SwiftUI.
 struct SimulatorScreenRepresentable: NSViewRepresentable {
     let screens: MacSimulatorScreens
     let configuration: SimulatorScreenView.Configuration
-    /// Read so the view follows the screen's size as the helper reports it.
     let link: MacSimulatorScreens.Link?
     let onPersonInput: () -> Void
     let onCloseTab: () -> Void

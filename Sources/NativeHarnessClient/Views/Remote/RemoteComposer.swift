@@ -2,23 +2,12 @@ import AppKit
 import SwiftUI
 import YardletRemote
 
-/// The composer of a host's task: the app's own editor (`ComposerEditor`) with what the host takes from
-/// another device (docs/REMOTE_PROTOCOL.md §15.14, §15.15, §15.20): words, pictures and files, and while a
-/// turn runs the local composer's own rules and words for where a message goes (`FollowUpPolicy`), with
-/// the host's follow-up setting in place of this Mac's, its queue's rows above the text, and Stop. From a host
-/// that offers them (§15.23) its bottom row draws the task's own settings with the local controls
-/// (`ComposerSessionControls`), "+" and a typed `/` list the slash commands that may run from here, and an
-/// edited message goes as the host's edit. The context ring reads the same host facts as the session rail;
-/// while the host cannot be reached, sending waits and the words stay.
 struct RemoteComposer: View {
     let model: RemoteHostModel
     let taskID: String
     @Bindable var draft: TaskComposerDraft
-    /// Messages waiting in the task's queue on the host.
     var queued: [RemoteItem] = []
-    /// A turn's message being edited, sent as its edit.
     @Binding var editing: RemoteMessageEdit?
-    /// This Mac's keys, which its composers follow, whatever the host's.
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @FocusState private var isFocused: Bool
     @State private var isSending = false
@@ -45,21 +34,16 @@ struct RemoteComposer: View {
 
     private var canSend: Bool { model.isConnected && !isSending && hasMessage }
 
-    /// The harness's way with a message sent while a turn runs (`RemoteHostModel.followUpPolicy`).
     private var policy: FollowUpPolicy { model.followUpPolicy(taskID) }
 
-    /// What Return does while a turn runs: the host's setting (§15.15), as this Mac's setting does locally.
     private var preferred: FollowUpMode { model.preferredFollowUp }
 
-    /// Where Return sends while a turn runs; a harness that cannot steer queues.
     private var returnMode: FollowUpMode { policy.steers ? preferred : .queue }
 
-    /// The task's settings as the local bottom row reads them, from a host that sent them.
     private var options: ComposerSessionOptions? {
         model.railComposerOptions(taskID)
     }
 
-    /// The host's files for an @ mention, when it offers them.
     private var mentionSearch: (@MainActor (String) async -> WorkspaceFileSearchResult)? {
         guard model.offersWorkspaceFiles else { return nil }
         return { await mentionIndex.search($0, model: model, taskID: taskID) }
@@ -80,10 +64,8 @@ struct RemoteComposer: View {
             onAlternateSubmit: isRunning && policy.steers ? { send(preferred.other) } : nil,
             takeSuggestion: takeSuggestion,
             suggestion: !isRunning && draft.text.isEmpty ? draft.nextMessageSuggestion : nil,
-            // Escape stops the running turn, as the local composer's does.
             onEscape: { if isRunning, model.isConnected { model.send(.stopTurn(taskID: taskID)) } },
             onCommandQueryChange: { old, query in
-                // Opening the typed list reads the commands again, as the local list reads what it shows.
                 if old == nil, query != nil { Task { await readCommands() } }
             }
         ) {
@@ -107,8 +89,6 @@ struct RemoteComposer: View {
         } chips: {
             RemoteComposerMentionChips(draft: draft)
         } footer: {
-            // The local composer's bottom row: what goes into the message and the task's settings, then the model
-            // menu and Send pinned at the end.
             AnyLayout(ControlRowLayout(pinsTrailingActions: true)) {
                 inputControls
                 actionControls
@@ -126,8 +106,6 @@ struct RemoteComposer: View {
         .onChange(of: composerState?.nextMessageSuggestion, initial: true) { _, suggestion in
             draft.nextMessageSuggestion = draft.text.isEmpty ? suggestion : nil
         }
-        // What the host's composer says about the task's last message or command (`keepUnsent`, a command that
-        // failed), under the text as the local composer's notice, until the host's goes or this composer's own replaces it.
         .onChange(of: composerState?.notice, initial: true) { previous, notice in
             if let notice { draft.notice = notice } else if draft.notice == previous { draft.notice = nil }
         }
@@ -178,9 +156,6 @@ struct RemoteComposer: View {
         }
     }
 
-    // MARK: - Settings (§15.23)
-
-    /// A menu's choice; one the host's menu asks about first was asked about here too (`ComposerPermissionControl`).
     private func choose(_ choice: ComposerSessionChoice) {
         model.chooseTaskSetting(taskID, choice)
     }
@@ -189,10 +164,6 @@ struct RemoteComposer: View {
         await model.readTaskSettings(taskID, prepare: true)
     }
 
-    // MARK: - "+" and slash commands (§15.23)
-
-    /// The local composer's "+": files and photos where the task takes them, and the slash commands that may run from
-    /// here. From a host that offers no commands it opens the file panel at once, as before.
     private var plusButton: some View {
         let hasMenu = !(commands ?? []).isEmpty || composerState?.connectorList != nil
         return Button {
@@ -239,7 +210,6 @@ struct RemoteComposer: View {
         }
     }
 
-    /// "+" → "Slash commands": the search and the list, with the way back.
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { menu = .attachments }
@@ -257,7 +227,6 @@ struct RemoteComposer: View {
         .onMacShortcutExit { menu = nil }
     }
 
-    /// The host's commands as the local list draws them.
     private var listedCommands: [ProviderComposerCommand] {
         (commands ?? []).map { command in
             ProviderComposerCommand(name: command.name, description: command.description ?? "",
@@ -276,8 +245,6 @@ struct RemoteComposer: View {
         commands = read
     }
 
-    /// As the local list does: a command that runs at once takes the typed `/name` out of the draft and runs (the Codex
-    /// app's); any other is typed into the draft, and runs when sent.
     private func chooseCommand(_ command: ProviderComposerCommand) {
         menu = nil
         guard let remote = commands?.first(where: { $0.name == command.name }) else { return }
@@ -298,7 +265,6 @@ struct RemoteComposer: View {
         }
     }
 
-    /// The draft's first word names one of the host's commands: its name and the words after it.
     private func typedCommand(_ text: String) -> (name: String, arguments: String?)? {
         guard text.hasPrefix("/"), let commands else { return nil }
         let first = text.prefix { !$0.isWhitespace }
@@ -308,9 +274,6 @@ struct RemoteComposer: View {
         return (name, rest.isEmpty ? nil : rest)
     }
 
-    // MARK: - While a turn runs
-
-    /// The local composer's queue-or-steer menu: each row says where the message goes and its key.
     private var followUpButton: some View {
         Button { showsFollowUpMenu = true } label: {
             HStack(spacing: 3) {
@@ -361,7 +324,6 @@ struct RemoteComposer: View {
         }
     }
 
-    /// The key a follow-up menu row names: the send key for where it sends, the other one for the other.
     private func followUpKey(_ mode: FollowUpMode) -> String {
         mode == returnMode ? sendShortcut.sendSymbol : sendShortcut.alternateSymbol
     }
@@ -382,8 +344,6 @@ struct RemoteComposer: View {
         .help(L10n.string("Stop"))
     }
 
-    /// One queued message, as the local composer's row: what it says, where it goes, and the actions the
-    /// host offers for it (§15.15).
     private func queueRow(_ item: RemoteItem) -> some View {
         let index = queued.firstIndex(where: { $0.id == item.id }) ?? 0
         let row = RemoteQueuedRow(item, at: index, of: queued.count, policy: policy, extended: model.composerExtensions)
@@ -429,8 +389,6 @@ struct RemoteComposer: View {
         return true
     }
 
-    // MARK: - Attachments
-
     private func receive(_ input: ComposerExternalInput) {
         switch input {
         case let .files(urls):
@@ -451,9 +409,6 @@ struct RemoteComposer: View {
         for url in panel.urls { RemoteAttachments.add(url, to: draft) }
     }
 
-    // MARK: - Sending
-
-    /// Sends the draft; while a turn runs, queued or steered as `mode` says.
     private func send(_ mode: FollowUpMode?) {
         guard canSend else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -472,7 +427,6 @@ struct RemoteComposer: View {
             return
         }
         if let editing { return sendEdit(editing, text: text) }
-        // A typed command runs as the host's composer runs it once sent.
         if draft.attachments.isEmpty, draft.hostMentions.isEmpty, let command = typedCommand(text) {
             isSending = true
             Task {
@@ -501,7 +455,6 @@ struct RemoteComposer: View {
                 draft.notice = model.commandError
                 return
             }
-            // What was sent leaves the draft; anything typed meanwhile stays.
             if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { hostMentions.contains($0) }
@@ -510,8 +463,6 @@ struct RemoteComposer: View {
         }
     }
 
-    /// The edited message, as the host's composer sends an edit; it leaves the draft once the host took it, as the
-    /// local composer's edit does.
     private func sendEdit(_ edit: RemoteMessageEdit, text: String) {
         let mentions = draft.hostMentions
         let message = RemoteComposerMentionIndex.message(text, mentions: mentions)

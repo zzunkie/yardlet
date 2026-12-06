@@ -14,11 +14,9 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
                 "--resume=cursor-chat", "hello"
             ]
         )
-        // A prompt is never read as one of the CLI's options.
         let arguments = StructuredHeadlessFlavor.cursor.arguments(prompt: "--force", providerSessionID: "chat")
         XCTAssertFalse(arguments.contains("--force"))
         XCTAssertTrue(arguments.contains("\n--force"))
-        // Cursor's own trust flag comes only with the person's answer, and before the prompt.
         XCTAssertEqual(
             StructuredHeadlessFlavor.cursor.arguments(prompt: "hello", providerSessionID: "chat", trustsWorkspace: true)
                 .suffix(2),
@@ -48,8 +46,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         }
     }
 
-    /// The result arrives before the process exits; a prompt sent right after it, as a queued
-    /// follow-up would be, waits for that exit instead of being refused as already running.
     func testAPromptSentBetweenAResultAndItsProcessExitWaitsForTheExit() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -106,8 +102,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         collector.cancel()
     }
 
-    /// Cursor's print mode refuses a folder nobody trusted; the person answers its question on the card, and
-    /// only a "trust" answer runs the message again, with Cursor's own `--trust`.
     func testCursorAsksToTrustTheFolderAndRunsTheMessageOnlyOnceTrusted() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -136,7 +130,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
             let firstRequests = await requests()
             let declined = try XCTUnwrap(firstRequests.first)
             XCTAssertEqual(declined.actions.map(\.decision), [.allow, .deny])
-            // Trust lasts for the folder, so a remote device needs its Terminal permission to give it.
             XCTAssertTrue(RemoteApprovalPolicy.allowsBeyondCall(.providerAction(declined.actions[0])))
             XCTAssertTrue(declined.detail?.contains(fixture.root.path(percentEncoded: false)) == true)
             let readyBeforeDeclining = await recorder.payloads.filter { $0 == .sessionStatusChanged(.ready) }.count
@@ -147,7 +140,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
             let afterDeclining = await recorder.payloads
             XCTAssertFalse(afterDeclining.contains { if case .error = $0 { true } else { false } })
 
-            // A new message replaces the one waiting on the question.
             try await adapter.send("needs-trust", to: handle)
             try await waitUntil { await requests().count == 2 }
             let secondRequests = await requests()
@@ -174,8 +166,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         }
     }
 
-    /// Only a run that printed nothing and did not carry `--trust` stands for Cursor's question; any other failure
-    /// stays a failure, whatever its stderr says. A stop while the question waits expires it.
     func testOnlyARunThatNeverStartedAsksToTrustTheFolder() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -257,8 +247,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         let adapter = StructuredHeadlessAdapter(
             kind: .cursorAgent,
             executableURL: fixture.executable,
-            // Room for the fixture's shell to start and write its pid on a busy Mac; at 500 ms a loaded
-            // machine stopped it before it wrote one.
             cursorChatTimeout: .seconds(2)
         )
         let started = ContinuousClock.now
@@ -489,7 +477,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         let started = ContinuousClock.now
         await adapter.close(handle)
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(3))
-        // `kill(pid, 0)` still succeeds for a zombie, so a failure also shows the turn was reaped.
         try await waitUntil { Darwin.kill(childPID, 0) != 0 }
         try await waitUntil { Darwin.kill(rootPID, 0) != 0 }
     }
@@ -631,8 +618,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         collector.cancel()
     }
 
-    /// A runtime that answers the stop with an error result ("interrupted") and exits 1: the person
-    /// asked for the stop, so the turn ends stopped and the task is ready, not failed.
     func testAStopAnsweredWithAnErrorResultIsNotAFailure() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -754,8 +739,6 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         await adapter.close(handle)
     }
 
-    /// A Cursor Agent stand-in: `create-chat`, `--list-models`, and a turn whose prompt (the last
-    /// argument) picks what the run does.
     private func makeFixtureExecutable(
         flavor: StructuredHeadlessFlavor,
         cursorCreateChat: String = """

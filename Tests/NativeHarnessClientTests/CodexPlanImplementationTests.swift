@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The Codex app's Plan mode follow-up (`implementPlanRequest.*`) and the command card's output
-/// window. The implement request text is the app's `PLEASE IMPLEMENT THIS PLAN:` line.
 final class CodexPlanImplementationTests: XCTestCase {
     private func turn(status: String, items: [JSONValue]) -> CodexTurnState {
         CodexTaskDecoder().turn(from: .object([
@@ -31,7 +29,6 @@ final class CodexPlanImplementationTests: XCTestCase {
         XCTAssertNil(offeredPlan(turn(status: "completed", items: [answer])))
     }
 
-    /// The plan the conversation offers on a thread whose latest turn is `turn`.
     private func offeredPlan(_ turn: CodexTurnState) -> String? {
         var thread = CodexTaskDecoder().thread(from: .object(["id": .string("thread-plan")]))!
         thread.turns = [turn]

@@ -1,11 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Add connector's "From MCP registries": the GitHub MCP Registry's servers that run at the
-/// service, the service's own first, and with a search both registries' matches, programs that
-/// run on this Mac included (docs/CONNECTORS.md, "Registries"). A server at an address connects
-/// like one added by its URL; one that takes a key opens a field; a program opens its own page,
-/// where the person sees what runs before anything does.
 struct ConnectorRegistrySection: View {
     let center: ConnectorCenter
     let query: String
@@ -28,7 +23,6 @@ struct ConnectorRegistrySection: View {
     private var registry: MCPRegistryDirectory { center.registry }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// The directory's own services show above, so their registry entries do not show again.
     private var directoryAddresses: Set<String> {
         Set(ConnectorPreset.all.map { MCPServerAddress.canonical($0.serverURL) })
     }
@@ -84,8 +78,6 @@ struct ConnectorRegistrySection: View {
             }
         }
     }
-
-    // MARK: Rows
 
     private func isAdded(_ entry: MCPRegistryEntry) -> Bool {
         guard let url = entry.remote?.url else { return false }
@@ -169,7 +161,6 @@ struct ConnectorRegistrySection: View {
         }
     }
 
-    /// The row's last line: what connecting needs beyond a click, or why it cannot be connected.
     static func need(_ entry: MCPRegistryEntry) -> String? {
         switch entry.reach {
         case .signIn:
@@ -255,8 +246,6 @@ private extension MCPRegistryEntry.Reach {
     }
 }
 
-/// A program's own page: where it comes from, exactly what will run, the values it needs, and
-/// one button that runs it. Nothing runs before the person presses it.
 struct ConnectorProgramPage: View {
     let center: ConnectorCenter
     let draft: ConnectorProgramDraft

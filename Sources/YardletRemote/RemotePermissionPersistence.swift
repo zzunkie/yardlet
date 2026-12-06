@@ -10,7 +10,6 @@ public struct RemotePermissionKey: Hashable, Codable, Sendable {
     }
 }
 
-/// Recovery facts, not live authorization. Only RemoteServer decides whether an operation is allowed.
 public struct RemotePermissionRecoveryState: Equatable, Sendable {
     public var unsavedDeniedPermissions: Set<RemotePermissionKey>
     public var unsafeDeniedPermissions: Set<RemotePermissionKey>
@@ -39,9 +38,6 @@ struct RemotePermissionWriteResult: Sendable {
     var recovery: RemotePermissionRecoveryState
 }
 
-/// Server-owned desired configuration. Persistence reads the latest complete value, not a queued
-/// grant/deny command. The lock protects only copying/replacing this map, never disk work.
-/// The serial writer reconciles newer denials after each write.
 final class RemotePermissionSnapshot: @unchecked Sendable {
     private let lock = NSLock()
     private var permissions: [String: RemoteDevicePermissions] = [:]

@@ -1,11 +1,5 @@
 import Foundation
 
-/// A tool approval that runs exactly one database change on a provider-hosted site: delete, insert
-/// or update one row. It is executed as the one operation its confirmation summary describes, so it
-/// is allowed once, never remembered, and only when that summary is exactly the provider's canonical
-/// form of a valid change bound to its row. A summary that cannot be checked leaves Allow off.
-///
-/// The connector identity is the provider's constant for its sites connector, not an account's.
 enum DotsSitesDatabaseApproval {
     static let connectorID = "connector_20205bf7d4e99a89d7154bb849718324"
     static let deleteTool = "sites.execute_database_delete"
@@ -15,10 +9,8 @@ enum DotsSitesDatabaseApproval {
 
     struct Recognition: Equatable, Sendable {
         let toolName: String
-        /// The checked change, or nil when it cannot be bound and allowing stays off.
         let summary: [String: JSONValue]?
 
-        /// The change as rows to read before allowing it.
         var details: [DotsApproval.Detail] {
             guard let summary else { return [] }
             let operation = switch toolName {
@@ -45,7 +37,6 @@ enum DotsSitesDatabaseApproval {
         }
     }
 
-    /// The database change `params` asks to approve, or nil when it is not one.
     static func recognize(_ params: JSONValue) -> Recognition? {
         let meta = params["_meta"]
         guard params["mode"]?.stringValue ?? "form" == "form", params["serverName"]?.stringValue == "codex_apps",
@@ -58,7 +49,6 @@ enum DotsSitesDatabaseApproval {
             tool = name
         } else {
             if let name, !name.isEmpty { return nil }
-            // A request that names no tool but carries a plan is the provider's update.
             guard let toolParams, toolParams["confirmation_summary"] != nil || toolParams["plan_token"] != nil else { return nil }
             tool = updateTool
         }
@@ -70,7 +60,6 @@ enum DotsSitesDatabaseApproval {
         return .init(toolName: tool, summary: validate(summary, tool: tool))
     }
 
-    /// The summary's change, when it is short enough, valid for the tool and already canonical.
     static func validate(_ text: String, tool: String) -> [String: JSONValue]? {
         guard text.utf16.count <= summaryLimit,
               let value = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
@@ -113,7 +102,6 @@ enum DotsSitesDatabaseApproval {
     private static func safeInteger(_ value: JSONValue) -> Int64? {
         let limit: Int64 = (1 << 53) - 1
         switch value {
-        // Compared as a range: the magnitude of the smallest Int64 does not fit in one.
         case let .integer(number) where (-limit...limit).contains(number): return number
         case let .number(number) where number.rounded() == number && (-Double(limit)...Double(limit)).contains(number):
             return Int64(number)
@@ -121,16 +109,12 @@ enum DotsSitesDatabaseApproval {
         }
     }
 
-    /// A row key's value as the provider writes it in text: a string as it is, a number or a flag spelled out.
     private static func text(of value: JSONValue) -> String? {
         if let text = value.stringValue { return text }
         if let flag = value.boolValue { return flag ? "true" : "false" }
         return safeInteger(value).map(String.init)
     }
 
-    /// The provider's canonical serialization: keys ordered by code point, no spaces, and every
-    /// character from U+007F up written as a lowercase `\u` escape of its UTF-16 units. Values a
-    /// valid summary cannot hold, such as fractions, have none.
     static func canonical(_ value: JSONValue) -> String? {
         switch value {
         case .null: return "null"

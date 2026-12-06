@@ -2,9 +2,6 @@ import Foundation
 import Security
 import YardletRemote
 
-/// The Mac's remote keys (docs/REMOTE_PROTOCOL.md §11.2) as one generic password in the login keychain:
-/// service `<bundle identifier>.remote`, account `identity`. An item the app adds trusts the app's
-/// designated requirement, so another program cannot read it without asking.
 struct KeychainRemoteIdentityStore: RemoteIdentityStoring {
     let service: String
 
@@ -52,7 +49,6 @@ struct KeychainRemoteIdentityStore: RemoteIdentityStoring {
     }
 }
 
-/// The account token in the login keychain under the remote's own service (`<bundle identifier>.remote`).
 struct KeychainRemoteSecret: RemoteSecretStoring {
     let service: String
     let account: String

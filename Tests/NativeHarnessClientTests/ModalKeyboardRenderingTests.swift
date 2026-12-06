@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The shared sheet keys in a real hosting view, with key events dispatched as the app dispatches
-/// them (key equivalents first, then the first responder): Escape's steps, Return in a `TextEditor`
-/// against Command-Return, and a list's ↑ ↓ Return from the sheet's text field.
 @MainActor
 final class ModalKeyboardRenderingTests: XCTestCase {
     private struct Form: View {
@@ -68,7 +65,6 @@ final class ModalKeyboardRenderingTests: XCTestCase {
         try press("\r", keyCode: 36, modifiers: .command, in: host)
         XCTAssertEqual(log.events.last, "send:h\ni")
 
-        // While an input method composes, Return and Command-Return are its own.
         let sent = log.events.count
         editor.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0),
                              replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -131,10 +127,6 @@ final class ModalKeyboardRenderingTests: XCTestCase {
         XCTAssertEqual(log.events, ["choose:b", "choose:c"], "↑ from the first row wraps to the last")
     }
 
-    // MARK: - Support
-
-    /// As the app dispatches a key: a composing input method's first (the scope's monitor,
-    /// `ModalComposition`), then the window's key equivalents, then its first responder.
     private func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [],
                        in host: WindowlessRender.Host<some View>) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(

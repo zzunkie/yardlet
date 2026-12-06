@@ -2,23 +2,12 @@ import Foundation
 import UWP
 import WinUI
 
-/// The messages of a conversation as the Mac draws them (`ConversationMessageCards.swift`, `SentUserMessage`,
-/// `TranscriptErrorCard`): what the person sent as a gray bubble on the right, at most 472 wide with at least 96 before
-/// it and no name over it, clipped past 20 lines with "Show more"; what another task, a background command or a
-/// schedule sent on the left, under whose it is; a provider's message as its Markdown, "Commentary" over its working
-/// notes; and the turn's error card. A message's copy shows while the pointer is over it or the copy has the
-/// keyboard's focus, and keeps its place while hidden.
 @MainActor
 enum ConversationMessages {
-    // MARK: - What was sent
 
-    /// A sent message: the person's bubble, or on the left what another sender sent in their place. `edit` is the
-    /// turn's Edit message where the task can edit it now (`ConversationTurnActions`), offered beside its copy.
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
                      edit: (@MainActor () -> Void)? = nil) -> UIElement {
         if let notice = item.backgroundTaskNotice {
-            // A background command's notice that started the turn: one line on the left, as the conversation's own
-            // lines read.
             let line = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
                 ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
@@ -45,8 +34,6 @@ enum ConversationMessages {
                       edit: edit)
     }
 
-    /// A message a schedule sent in the person's place: a Codex app automation's as a bubble under "Sent by
-    /// scheduled task", Claude Code's own schedule's on the left under the Claude app's words for it.
     static func scheduled(_ message: ConversationScheduledTaskMessage) -> UIElement {
         if let kind = message.claudeSchedule {
             let stack = StackPanel()
@@ -63,7 +50,6 @@ enum ConversationMessages {
                       accessibleName: L10n.string("Scheduled task"))
     }
 
-    /// The bubble on the right, its images above it and its copy and edit under it.
     private static func bubble(_ text: String, images: [TranscriptImageAttachment], clip: ConversationMessageClip,
                                label: UIElement?, accessibleName: String,
                                edit: (@MainActor () -> Void)? = nil) -> UIElement {
@@ -89,7 +75,6 @@ enum ConversationMessages {
             column.children.append(bubble)
         }
         let area = Grid()
-        // A fill, clear as it is, so the pointer is over the message across the row, as on the Mac.
         area.background = ConversationStyle.clear.brush
         area.children.append(column)
         var actions: [UIElement] = []
@@ -102,7 +87,6 @@ enum ConversationMessages {
             ], spacing: 5), name: L10n.string("Edit message"), action: edit))
         }
         if !actions.isEmpty {
-            // As on the Mac, the message's actions show while the pointer is over it or the focus is in it.
             let row = ConversationStyle.row(actions, spacing: 12)
             row.horizontalAlignment = .right
             column.children.append(row)
@@ -112,7 +96,6 @@ enum ConversationMessages {
         return area
     }
 
-    /// A message another sender sent, in a quiet box on the left.
     private static func received(_ text: String, clip: ConversationMessageClip) -> UIElement {
         let box = Border()
         box.background = WindowsTheme.subtleFill.brush
@@ -124,7 +107,6 @@ enum ConversationMessages {
         return box
     }
 
-    /// The person's own words that a sending task passed on: a quote under the message, whose and when.
     private static func quoted(_ quote: TaskMessage.Quote) -> UIElement {
         let words = StackPanel()
         words.spacing = 2
@@ -148,8 +130,6 @@ enum ConversationMessages {
         return label
     }
 
-    /// A sent message's words, clipped as the Codex app clips them (`ConversationMessageClip`): past its lines it
-    /// shows its first ones and "Show more", which opens the whole message; "Show less" folds it again.
     private static func clipped(_ text: String, clip: ConversationMessageClip) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.lineHeight(ConversationStyle.bodySize)
@@ -157,7 +137,6 @@ enum ConversationMessages {
         let stack = StackPanel()
         stack.spacing = 4
         stack.children.append(words)
-        // The link's words change, not the link: its handler holds no Swift object of the link's own.
         let label = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
         label.foreground = WindowsTheme.accent.brush
         let toggle = HyperlinkButton()
@@ -175,7 +154,6 @@ enum ConversationMessages {
         }
         fold(true)
         toggle.click.addHandler { _, _ in fold(!state.isFolded) }
-        // A message of few lines that wraps past its lines clips too, which only its layout tells.
         words.isTextTrimmedChanged.addHandler { sender, _ in
             guard let sender, state.isFolded, prefix.isWhole else { return }
             toggle.visibility = sender.isTextTrimmed ? .visible : .collapsed
@@ -187,9 +165,6 @@ enum ConversationMessages {
         var isFolded = true
     }
 
-    // MARK: - What the provider said
-
-    /// A provider's message: its Markdown, "Commentary" over its working notes, and once it is written, its copy.
     static func agent(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
                       harness: HarnessKind) -> UIElement {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
@@ -218,11 +193,6 @@ enum ConversationMessages {
         return area
     }
 
-    // MARK: - The error card
-
-    /// The turn's error card (the Mac's `TranscriptErrorCard`): its mark, a plain heading, the error's summary or
-    /// what to do next, the actions the turn offers (`signIn` placed where they go, Retry, and Edit request, which puts
-    /// the request back in the composer without sending it), and the whole error under "Error details" with its copy.
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
         let heading = ConversationStyle.text(
@@ -277,8 +247,6 @@ enum ConversationMessages {
         return frame
     }
 
-    /// "Error details": whether the action or the session failed, the provider's whole text in the code font, and
-    /// its copy.
     private static func errorDetails(_ error: ConversationTurnError) -> UIElement {
         let title = L10n.string("Error details")
         let message = error.message

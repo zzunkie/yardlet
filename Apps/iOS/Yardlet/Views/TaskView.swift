@@ -2,39 +2,25 @@ import QuickLook
 import SwiftUI
 import YardletRemote
 
-/// One task's conversation, latest first at the bottom, earlier turns on request, live while it runs, with the
-/// composer below it (docs/REMOTE_PROTOCOL.md §4.2, §6), in full detail from a Mac that sends it (§15.24). What the
-/// task made, and the files and tasks its answers link, open from here (§15.22).
 struct TaskView: View {
     let session: HostSession
     let taskID: String
     @State private var conversation: ConversationState?
-    /// A turn's message in the composer to edit (§15.23).
     @State private var editing: MessageEdit?
-    /// The line whose output, body or subagent card is open.
     @State private var detailItem: RemoteItem?
-    /// The task a subagent's card chose to open, opened once the card has closed.
     @State private var subtaskToOpen: String?
     @State private var openedSubtask: String?
-    /// A picture shown whole, over the conversation as it goes on changing.
     @State private var openedPreview: OpenedPreview?
-    /// Memory-only loader for inline Markdown local task images and explicitly loaded web images.
     @State private var imageLoader: MarkdownImageLoader?
     @State private var isShowingSettings = false
     @State private var isConfirmingArchive = false
-    /// The end of the conversation is in view; otherwise a button takes the person back to it.
     @State private var isAtLatest = true
     @State private var isShowingOutputs = false
-    /// An output chosen in the Outputs sheet, read once the sheet has closed.
     @State private var outputToOpen: String?
-    /// The file coming from the Mac or shown, and the copy QuickLook shows.
     @State private var reading: MacFileReading?
     @State private var preview: URL?
-    /// Opens another task over this one: a linked task, a fork, or a new chat a command started.
     @Environment(\.openTask) private var openTask
-    /// The title last read from the list, kept while the list is read again after a reconnection.
     @State private var knownTitle = ""
-    /// The task's browser tab screen, while it shows (§15.25).
     @State private var browserTarget: BrowserTarget?
     @Environment(\.dismiss) private var dismiss
     @Environment(PhoneModel.self) private var model
@@ -51,14 +37,12 @@ struct TaskView: View {
             }
         }
         .background(YardletPalette.background)
-        // The bar's edge: one hairline between it and the conversation, as a list's rows are parted.
         .overlay(alignment: .top) {
             Rectangle().fill(YardletPalette.outlineVariant).frame(height: 0.5)
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        // An opaque bar: words scrolled under it would otherwise read through the title and its buttons.
         .toolbarBackground(YardletPalette.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .modifier(TaskSubtitle(title: title, subtitle: subtitle))
@@ -74,7 +58,6 @@ struct TaskView: View {
                 }
                 .plainBarItem()
             }
-            // §15.25: the task's browser, when it has tabs to show.
             if showsBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -98,11 +81,9 @@ struct TaskView: View {
             session.browser.unfollow(taskID)
             imageLoader?.cancelAll()
         }
-        // What the task made: read when it opens, on each connection and when a turn starts or ends.
         .task(id: OutputsReading(offered: session.taskFiles && session.isConnected, running: task?.running == true)) {
             await session.loadOutputs(taskID)
         }
-        // A notification of a tab handed to the person opens it over the conversation.
         .onChange(of: model.browserToOpen, initial: true) { _, opened in
             guard opened == taskID else { return }
             model.browserToOpen = nil
@@ -124,7 +105,6 @@ struct TaskView: View {
         }
         #endif
         .onChange(of: session.isConnected) { _, connected in
-            // Reopened after a reconnection: marks it read again if a result came meanwhile.
             if connected { conversation = session.open(taskID) }
         }
         .sheet(item: $detailItem, onDismiss: {
@@ -158,7 +138,6 @@ struct TaskView: View {
         }
         .quickLookPreview($preview)
         .onChange(of: preview) { _, shown in
-            // The viewer closed: nothing of the file stays on the phone.
             if shown == nil { closeFile() }
         }
         .onDisappear {
@@ -175,7 +154,6 @@ struct TaskView: View {
         }
     }
 
-    /// The Mac shows the task's tabs to the phone and the task has some, or one waits on the person.
     private var showsBrowser: Bool {
         session.browser.isOffered
             && (!session.browser.tabs(for: taskID).isEmpty || task?.pendingKind == "browserHandoff")
@@ -187,18 +165,12 @@ struct TaskView: View {
 
     private var subtitle: String {
         guard let task else { return "" }
-        // Project first, as the task list's rows say it.
         return [session.project(task.projectId)?.name, task.harnessName].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func content(_ conversation: ConversationState) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // Each line of a turn, and each piece of a long answer, is a row of its own: a turn or an answer drawn
-                // as one row thousands of points tall is more than the stack places, and the conversation shows blank
-                // when turns arrive below it, while it runs or after it folds. A turn is not wrapped in `.equatable()`,
-                // which would make its lines one row again; SwiftUI compares it by its own `==` and draws it again
-                // only when it changed.
                 LazyVStack(alignment: .leading, spacing: Self.rowSpacing) {
                     if conversation.hasOlder {
                         Button {
@@ -254,7 +226,6 @@ struct TaskView: View {
                     }
                     .foregroundStyle(YardletPalette.onSurface)
                     .accessibilityLabel("Jump to Latest")
-                    // In the corner, over the conversation's margin as far as it goes, so it covers little of a card.
                     .padding(.trailing, 6)
                     .padding(.bottom, 10)
                     .transition(.opacity)
@@ -276,7 +247,6 @@ struct TaskView: View {
                         FileProgressBar(reading: reading) { closeFile() }
                     }
                     CommandErrorBanner(session: session)
-                    // Before the conversation is read, the placeholder above says what the connection is doing.
                     if conversation.isLoaded { ConnectionBanner(session: session) }
                     TaskNoticesView(session: session, taskID: taskID)
                     VStack(spacing: 0) {
@@ -290,26 +260,19 @@ struct TaskView: View {
     }
 
     private static let latestID = "latest"
-    /// The space between the conversation's rows, which a turn's lines and an answer's pieces are.
     static let rowSpacing: CGFloat = 12
 
-    /// A link in the conversation: a task it names opens as the list opens it, a file it names comes from the Mac, and
-    /// any other link opens as it would elsewhere.
     private func open(_ url: URL) -> OpenURLAction.Result {
         if let linked = ConversationLinks.task(url) {
             if linked != taskID {
                 if session.task(linked) != nil {
                     openTask(linked)
                 } else if url.scheme == nil {
-                    // A conversation link (`conversation://`) that names no listed task is often a
-                    // subagent's, which the phone does not show: it does nothing rather than report a task
-                    // that went away.
                     session.commandError = String(localized: "\(session.name) no longer lists this task.")
                 }
             }
             return .handled
         }
-        // A conversation link the phone cannot read names nothing another app opens either.
         if url.scheme?.lowercased() == "conversation" { return .handled }
         if session.taskFiles, let path = ConversationLinks.file(url) {
             openFile(path)
@@ -318,7 +281,6 @@ struct TaskView: View {
         return .systemAction
     }
 
-    /// Reads one of the task's files from the Mac and shows it with QuickLook, which offers to share or save it.
     private func openFile(_ path: String) {
         closeFile()
         let reading = MacFileReading(path: path, hostID: session.id)
@@ -340,7 +302,6 @@ struct TaskView: View {
         reading = nil
     }
 
-    /// A turn's edit and fork are offered while the Mac takes them from the phone and the task is still listed (§15.23).
     private var offersTurnActions: Bool {
         session.taskControls && session.isConnected && conversation?.isGone != true
     }
@@ -388,8 +349,6 @@ struct TaskView: View {
     }
 }
 
-/// A conversation not read yet, opened from a notification before the Mac is reached: the task it is, what the
-/// connection is doing, and a way back, rather than a blank screen.
 private struct OpeningTaskPlaceholder: View {
     let session: HostSession
     let title: String
@@ -432,33 +391,24 @@ private struct OpeningTaskPlaceholder: View {
     }
 }
 
-/// When a task's outputs are read again: on each connection to a Mac that offers them, and when a turn starts or ends.
 private struct OutputsReading: Equatable {
     let offered: Bool
     let running: Bool
 }
 
-/// What every item view needs to act: the Mac and the task, and the screen's own actions.
 struct ItemContext {
     let session: HostSession
     let taskID: String
     let task: RemoteTask?
-    /// The turns' Edit Message and Fork from Here may be offered now (§15.23).
     var offersTurnActions = false
-    /// Edit Message on a turn's message: its words go into the composer (§15.23).
     var editMessage: (_ turnID: String, _ text: String) -> Void = { _, _ in }
-    /// Opens a task this one started: a fork (§15.23).
     var openTask: (String) -> Void = { _ in }
 
-    /// Fork from Here on a turn: the fork opens, as the Mac's window opens it.
     @MainActor func fork(_ turnID: String) async {
         if let forked = await session.fork(taskID, turnID: turnID) { openTask(forked) }
     }
 }
 
-/// One turn: what was sent, the turn's header, its work (folded once finished, as on the Mac), its answers and the
-/// requests still waiting. As on the Mac, a message sent into the turn that stays in view parts the folded work
-/// (`RemoteTurnFold`).
 struct TurnView: View, @MainActor Equatable {
     let turn: ConversationState.Turn
     let isWorkOpen: Bool
@@ -466,7 +416,6 @@ struct TurnView: View, @MainActor Equatable {
     let toggleWork: () -> Void
     let openDetail: (RemoteItem) -> Void
 
-    /// The messages whose folded work the person opened.
     @State private var openedStretches: Set<String> = []
 
     static func == (lhs: TurnView, rhs: TurnView) -> Bool {
@@ -477,13 +426,10 @@ struct TurnView: View, @MainActor Equatable {
 
     var body: some View {
         let folds = turn.header?.foldsWork == true && !isWorkOpen
-        // Retry goes on the turn's last error, where the Mac's card offers it (§15.31).
         let retryItem = turn.header?.options?.contains(RemoteNextStep.retry.rawValue) == true
             ? turn.items.last { $0.kind == .error }?.id : nil
         let offer = context.offersTurnActions ? TurnOffer(turn.items) : nil
         let rows = RemoteTurnFold.rows(turn.items, folds: folds, opened: openedStretches).flatMap(TurnRow.rows)
-        // The rows themselves, not a stack of them, so the conversation's lazy stack places each line on its own, and
-        // each piece of an answer too.
         ForEach(rows) { row in
             Group {
                 switch row.content {
@@ -505,14 +451,11 @@ struct TurnView: View, @MainActor Equatable {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Turns stand further apart than the lines within one.
             .padding(.top, row.id == rows.first?.id ? 6 : 0)
         }
     }
 }
 
-/// A row of a turn as the conversation's lazy stack places it: one of the turn's lines, or one piece of an answer,
-/// since an answer drawn whole can be thousands of points tall, more than the stack places reliably.
 @MainActor
 private struct TurnRow: Identifiable {
     enum Content {
@@ -537,8 +480,6 @@ private struct TurnRow: Identifiable {
     }
 }
 
-/// A conversation left scrolled far past its end, as when a long turn folds as it finishes, shows its end again:
-/// the scroll view keeps its offset when the content above it shrinks, and the screen would stay blank until a swipe.
 private struct ShowsEndAfterShrinking: ViewModifier {
     let proxy: ScrollViewProxy
     let end: String
@@ -546,7 +487,6 @@ private struct ShowsEndAfterShrinking: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
             content.onScrollGeometryChange(for: Bool.self) { geometry in
-                // Further past the end than a pull at the bottom goes.
                 geometry.contentOffset.y + geometry.containerSize.height
                     > geometry.contentSize.height + geometry.contentInsets.bottom + geometry.containerSize.height / 2
             } action: { _, isPastEnd in
@@ -558,7 +498,6 @@ private struct ShowsEndAfterShrinking: ViewModifier {
     }
 }
 
-/// The fold of the work after a message sent into a folded turn, as the turn's header reads its fold.
 struct StretchFoldView: View {
     let isOpen: Bool
     let toggle: () -> Void
@@ -582,9 +521,7 @@ struct ItemView: View {
     let isWorkOpen: Bool
     let toggleWork: () -> Void
     let openDetail: (RemoteItem) -> Void
-    /// The turn whose error this is, when its header offers Retry.
     var retryTurnID: String?
-    /// What the item's turn offers (§15.23), on the message that opened it, or on its header without one.
     var offer: TurnOffer?
 
     var body: some View {
@@ -624,15 +561,11 @@ struct ItemView: View {
     }
 }
 
-/// The turn's header: "Thinking…" while it runs, "Worked for 1m 30s" once done, which opens its folded work. A turn
-/// no message of the person's opened offers its Fork from Here here, on a long press (§15.23).
 struct TurnHeaderView: View {
     let item: RemoteItem
     let isWorkOpen: Bool
     let toggleWork: () -> Void
-    /// Set when the header holds the turn's fork.
     var context: ItemContext?
-    /// What the running turn waits on the person for: it is not thinking then, so no spinner turns.
     var waitingOn: RemotePendingRequest?
     @State private var isForking = false
 
@@ -706,9 +639,6 @@ struct TurnHeaderView: View {
     }
 }
 
-/// What the person sent, on the right. In full detail the pictures it sent show above it (§15.24); those without a
-/// preview are counted in it. A long press offers Copy and Select Text, and on the message that opened a turn the
-/// turn's Edit Message and Fork from Here (§15.23), as the Claude and ChatGPT apps offer a message's actions.
 struct UserMessageView: View {
     let item: RemoteItem
     var offer: TurnOffer?
@@ -734,7 +664,6 @@ struct UserMessageView: View {
         }
     }
 
-    /// Pictures it sent that came without a preview.
     private var uncounted: Int { max(0, (item.imageCount ?? 0) - (item.images ?? []).count) }
 
     @ViewBuilder
@@ -801,20 +730,15 @@ struct UserMessageView: View {
     }
 }
 
-/// The agent's answer in full, or a working note in smaller, muted type. With `opensFiles`, a code span that names a
-/// file links it (§15.22).
 struct AssistantView: View {
     let item: RemoteItem
     var opensFiles = false
 
-    /// The pieces an answer is drawn in as rows of the conversation, or nil for one drawn whole (a proposed plan's
-    /// card).
     static func pieces(_ item: RemoteItem) -> [MarkdownView.Piece]? {
         guard item.kind == .assistant, item.role != "proposedPlan" else { return nil }
         return MarkdownView.pieces(item.text ?? "")
     }
 
-    /// One piece of an answer, as the whole answer draws it.
     struct Piece: View {
         let item: RemoteItem
         let piece: MarkdownView.Piece
@@ -855,12 +779,8 @@ struct AssistantView: View {
     }
 }
 
-/// One tool, command or step in a line, in the Mac's words (§6.4). A line with more opens its output and changes, or
-/// a subagent's card. In full detail a running command shows its newest output under it, and a tool the pictures it
-/// made (§15.24, §15.31).
 struct ActivityLine: View {
     let item: RemoteItem
-    /// Opens what the line holds; nil where nothing opens (a conversation that is only read).
     let openDetail: ((RemoteItem) -> Void)?
 
     private var opens: Bool { openDetail != nil && item.opensDetail }
@@ -885,8 +805,6 @@ struct ActivityLine: View {
             if opens { openDetail?(item) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // Set on a line of the words' height, so the icon and a running line's spinner (which has no
-                // baseline of its own) sit on the first line of a title that wraps.
                 Text(verbatim: "M")
                     .font(.subheadline)
                     .hidden()
@@ -910,7 +828,6 @@ struct ActivityLine: View {
                     }
                     .font(.footnote.monospacedDigit())
                 }
-                // A subagent on another harness or model than its task says which (§15.24).
                 if let runsOn = item.subagent?.harnessLabel ?? item.subagent?.model {
                     Text(verbatim: runsOn).font(.footnote).foregroundStyle(YardletPalette.onSurfaceVariant).lineLimit(1)
                 }
@@ -924,7 +841,6 @@ struct ActivityLine: View {
         .disabled(!opens)
     }
 
-    /// The Mac's words with the verb muted, as it draws them; the title when the parts are not there.
     private var words: Text {
         guard let words = item.words, !words.isEmpty else {
             return Text(item.title ?? "")
@@ -962,7 +878,6 @@ struct ActivityLine: View {
     }
 }
 
-/// A request already answered, as a line in the work where it happened.
 struct AnsweredRequestLine: View {
     let item: RemoteItem
 
@@ -993,7 +908,6 @@ struct AnsweredRequestLine: View {
     }
 }
 
-/// A step plan or to-do list (§6.6).
 struct PlanStepsView: View {
     let item: RemoteItem
 
@@ -1019,8 +933,6 @@ struct PlanStepsView: View {
 }
 
 extension ToolbarContent {
-    /// A bar button drawn as its symbol alone, without the glass the system puts behind a group of buttons on iOS 26:
-    /// on the bar's opaque band the glass read as buttons floating over the conversation.
     @ToolbarContentBuilder
     func plainBarItem() -> some ToolbarContent {
         if #available(iOS 26, *) {
@@ -1031,8 +943,6 @@ extension ToolbarContent {
     }
 }
 
-/// The task's harness and project under its title: the navigation bar's own subtitle on iOS 26, two lines in the bar's
-/// middle before it.
 private struct TaskSubtitle: ViewModifier {
     let title: String
     let subtitle: String

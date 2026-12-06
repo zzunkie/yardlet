@@ -3,12 +3,8 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Connectors: a remote MCP server Yardlet signs in to once and offers to every harness through
-/// the Yardlet MCP server (docs/CONNECTORS.md). A scripted server plays both the authorization
-/// server and the MCP server, so the whole sign-in and every request's shape are checked here.
 @MainActor
 final class ConnectorTests: XCTestCase {
-    // MARK: - Naming
 
     func testSlugsAreShortLowercaseUniqueAndNeverTheBrowserPrefix() {
         XCTAssertEqual(ConnectorToolNaming.slug(for: "Linear", taken: []), "linear")
@@ -27,13 +23,9 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(first.count, ConnectorToolNaming.maximumLength)
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(first, ConnectorToolNaming.name(slug: "atlassian", tool: "getConfluencePageFooterCommentsForSpaceWithLongName"))
-        // Claude Code adds `mcp__yardlet__`, and Antigravity `mcp_yardlet_<8 hex>_` in its later
-        // sessions of one process; the model APIs stop at 64.
         XCTAssertLessThanOrEqual(("mcp__yardlet__" + first).count, 64)
         XCTAssertLessThanOrEqual(("mcp_yardlet_921068d5_" + first).count, 64)
     }
-
-    // MARK: - Protocol pieces
 
     func testBearerChallengesAsRealServersSendThem() {
         let linear = BearerChallenge(header: #"Bearer realm="OAuth", resource_metadata="https://mcp.linear.app/.well-known/oauth-protected-resource/mcp", scope="read write""#)
@@ -81,7 +73,6 @@ final class ConnectorTests: XCTestCase {
     }
 
     func testAServerWithoutResourceMetadataIsItsOwnAuthorizationServer() async throws {
-        // Atlassian's MCP server answers 401 with no metadata address and 404 at the well-known one.
         let server = FakeConnectorServer(publishesResourceMetadata: false)
         let plan = try await ConnectorOAuth.discover(
             serverURL: FakeConnectorServer.mcpURL,
@@ -92,7 +83,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(plan.resource, "https://mcp.example.test/mcp")
         XCTAssertNil(plan.scope)
 
-        // The sign-in page a server names is opened only when it is a web page: https, or http on this Mac.
         for page in ["https://auth.example.test/authorize", "http://127.0.0.1:8080/authorize", "http://localhost/authorize"] {
             XCTAssertTrue(ConnectorOAuth.isSignInPage(try XCTUnwrap(URL(string: page))), page)
         }
@@ -110,10 +100,6 @@ final class ConnectorTests: XCTestCase {
         }
     }
 
-    /// Protected resource metadata is the server's only when it names the server, or its origin or a
-    /// path above it (RFC 9728 §3.3, as the MCP SDKs compare); otherwise discovery stops before any
-    /// authorization server is asked. A sign-in page on another site than the server's is asked
-    /// about first (`ConnectorSignInConfirmation`).
     func testResourceMetadataMustNameTheServer() async throws {
         for (first, second) in [("mcp.linear.app", "linear.app"), ("mcp.atlassian.com", "auth.atlassian.com"),
                                 ("MCP.Example.com.", "example.com"), ("mcp.example.co.uk", "login.example.co.uk"),
@@ -198,7 +184,6 @@ final class ConnectorTests: XCTestCase {
     }
 
     func testThePKCEChallengeIsTheRFC7636Example() {
-        // RFC 7636 appendix B.
         XCTAssertEqual(
             ConnectorOAuth.codeChallenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", sha256: MacOAuthUserAgent.sha256),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
@@ -228,8 +213,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(token.value(forHTTPHeaderField: "Authorization"), "Basic " + Data("client-1:secret-1".utf8).base64EncodedString())
         XCTAssertFalse(FakeConnectorServer.form(token)["client_secret"] != nil, "A basic client keeps its secret out of the form")
     }
-
-    // MARK: - Sign-in and tools, end to end
 
     private func makeCenter(
         server: FakeConnectorServer,
@@ -274,7 +257,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertTrue(center.offersTools)
         XCTAssertEqual(repository.records, center.connectors, "Saved as it changes")
 
-        // The browser opened the authorization server with PKCE, and the token request proved it.
         let opened = try XCTUnwrap(agent.opened.first)
         XCTAssertEqual(opened.host(), "auth.example.test")
         XCTAssertTrue(agent.confirmations.isEmpty, "A sign-in page on the server's own site is opened without asking")
@@ -296,7 +278,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(tokenForm["client_id"], "client-1")
         XCTAssertEqual(tokenForm["resource"], "https://mcp.example.test/mcp")
 
-        // MCP requests after sign-in carry the token, the session, and the negotiated version.
         let list = try XCTUnwrap(server.requests.last { FakeConnectorServer.rpcMethod($0) == "tools/list" })
         XCTAssertEqual(list.value(forHTTPHeaderField: "Authorization"), "Bearer access-1")
         XCTAssertEqual(list.value(forHTTPHeaderField: "Mcp-Session-Id"), "session-1")
@@ -304,20 +285,17 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(list.value(forHTTPHeaderField: "Accept"), "application/json, text/event-stream")
         XCTAssertTrue(server.requests.contains { FakeConnectorServer.rpcMethod($0) == "notifications/initialized" })
 
-        // Tools reach harnesses under Yardlet's names, led by the service's name.
         let tools = await center.connectorTools(for: ConnectorToolContext())
         XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue }, ["example_list_issues", "example_create_issue", "example_whoami"])
         XCTAssertEqual(tools.first?["description"], .string("[Example] List issues"))
         XCTAssertEqual(tools.first?["title"], .string("Example: list_issues"), "No title: the tool's name")
         XCTAssertEqual(tools[1]["title"], .string("Example: Create issue"))
         XCTAssertEqual(tools.first?["annotations"]?["readOnlyHint"], .bool(true))
-        // Claude Code runs the reads, under the names the list gives them, without its CLI's card (Yardlet asks once).
         let reads = center.readOnlyToolNames(for: ConnectorToolContext())
         XCTAssertTrue(reads.contains("example_list_issues"), "\(reads)")
         XCTAssertFalse(reads.contains("example_create_issue"))
         XCTAssertEqual(tools.last?["inputSchema"], .object(["type": .string("object")]), "A tool with no schema gets an empty object one")
 
-        // A call goes out under the server's own name and its result comes back as sent.
         let result = try XCTUnwrapAsync(await center.callConnectorTool(named: "example_create_issue", arguments: .object(["title": .string("Hi")]), for: ConnectorToolContext()))
         XCTAssertFalse(result.isError)
         XCTAssertEqual(result.content, [.json(.object(["type": .string("text"), "text": .string("created Hi")])),
@@ -339,7 +317,6 @@ final class ConnectorTests: XCTestCase {
         await center.waitForConnection(record.id)
         XCTAssertEqual(try credentials.load(record.id)?.accessToken, "access-1")
 
-        // Within a minute of expiry: refreshed first, without a refused request.
         clock.now = clock.now.addingTimeInterval(3_590)
         let refusedBefore = server.refusedRequests
         _ = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
@@ -350,14 +327,11 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(refresh["grant_type"], "refresh_token")
         XCTAssertEqual(refresh["resource"], "https://mcp.example.test/mcp")
 
-        // The server revokes the token early: one refused call, a refresh, and the retry succeeds.
         server.validTokens.remove("access-2")
         let retried = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         XCTAssertEqual(retried?.isError, false)
         XCTAssertEqual(try credentials.load(record.id)?.accessToken, "access-3")
 
-        // The refresh token stops working too: the call says to sign in again. New sessions are
-        // no reason to inject the server, but the tools stay listed, each call saying to sign in.
         server.validTokens.removeAll()
         server.refreshWorks = false
         let refused = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
@@ -386,8 +360,6 @@ final class ConnectorTests: XCTestCase {
         center.connect(record.id)
         await center.waitForConnection(record.id)
 
-        // Just after waking: the token has expired and the first refresh finds no network. The
-        // next attempt within the same call gets through.
         clock.now = clock.now.addingTimeInterval(3_700)
         server.validTokens.remove("access-1")
         server.failNextTokenRequests([.offline])
@@ -400,8 +372,6 @@ final class ConnectorTests: XCTestCase {
         center.connect(other.id)
         await center.waitForConnection(other.id)
 
-        // Every attempt fails (offline, then the server's own trouble and a rate limit): only the
-        // call fails. The connector stays connected and keeps offering its tools.
         clock.now = clock.now.addingTimeInterval(3_700)
         server.validTokens.removeAll()
         server.failNextTokenRequests([.offline, .status(503), .status(429), .status(502), .status(500), .offline])
@@ -414,8 +384,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertTrue(center.offersTools)
         XCTAssertEqual(try credentials.load(record.id)?.refreshToken, "refresh-1", "The sign-in is kept")
 
-        // Reading its tools again fails the same way: Settings keeps it connected and in its place,
-        // with the reason as its row's note.
         server.failNextTokenRequests([.offline, .offline, .offline])
         center.connect(record.id)
         await center.waitForConnection(record.id)
@@ -425,7 +393,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(ConnectorSettingsState.note(kept, in: center), center.failures[record.id])
         XCTAssertEqual(ConnectorSettingsState.ordered(center).map(\.id), [record.id, other.id])
 
-        // Once the server answers again, the next call refreshes and goes through.
         server.failNextTokenRequests([])
         let later = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         XCTAssertEqual(later?.isError, false, later?.text ?? "")
@@ -442,19 +409,15 @@ final class ConnectorTests: XCTestCase {
         let record = try await first.add(name: "Example", serverURL: FakeConnectorServer.mcpURL)
         first.connect(record.id)
         await first.waitForConnection(record.id)
-        // A second copy of Yardlet with the same keychain item; it has used the token once.
         let second = makeCenter(server: server, credentials: credentials, repository: repository, now: { clock.now })
         let warmUp = await second.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         XCTAssertEqual(warmUp?.isError, false)
 
-        // Near expiry the first copy refreshes; the server rotates the refresh token.
         clock.now = clock.now.addingTimeInterval(3_590)
         _ = await first.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         let rotated = try XCTUnwrap(try credentials.load(record.id))
         XCTAssertEqual(rotated.refreshToken, "refresh-r1")
 
-        // The second copy still holds the spent token. It reads the store first and uses the
-        // first copy's tokens, with no token request and no sign-out.
         let before = server.tokenRequests
         let result = await second.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         XCTAssertEqual(result?.isError, false, result?.text ?? "")
@@ -474,8 +437,6 @@ final class ConnectorTests: XCTestCase {
         await center.waitForConnection(record.id)
         let signedIn = try XCTUnwrap(try credentials.load(record.id))
 
-        // Both copies refresh at the same moment: the other one's request reaches the server
-        // first and saves, so this one's refresh token is refused as spent.
         clock.now = clock.now.addingTimeInterval(3_590)
         let id = record.id
         let now = clock.now
@@ -496,7 +457,6 @@ final class ConnectorTests: XCTestCase {
     }
 
     func testOnlyARealRefusalOfTheTokenRequestSignsOut() async throws {
-        // A 400 that is not about the grant (an unknown client) is final too; a 5xx is not.
         let server = FakeConnectorServer()
         let credentials = InMemoryConnectorCredentialStore()
         let clock = TestClock()
@@ -512,10 +472,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.status, .signInRequired)
     }
 
-    /// One limit covers a whole connector call, so the app answers before the MCP server stops waiting: past it, a
-    /// read says that calling again is safe, and a call that changes something that its outcome is unknown. A read
-    /// the server could not answer goes once more; a call that changes something never goes twice. An MCP SDK's
-    /// refusal of the arguments reads as one, argument by argument.
     func testACallEndsWithinItsLimitAndOnlyAReadIsSentAgain() async throws {
         let server = FakeConnectorServer()
         let center = makeCenter(server: server, toolCallLimit: .seconds(1))
@@ -604,9 +560,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertFalse(guarded.requests.contains { $0.url?.path() == "/register" }, "A token connector never starts a sign-in")
     }
 
-    /// A token saved before credentials were bound to where they go is bound to its connector's address
-    /// on first use, with no new sign-in. A credential bound to one address is not sent to another: a
-    /// token stays home, and a sign-in for the other address goes without the registered client's secret.
     func testASecretGoesOnlyWhereItIsBound() async throws {
         let server = FakeConnectorServer(publishesResourceMetadata: false)
         server.validTokens.insert("pasted")
@@ -689,8 +642,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertNil(center.failures[record.id])
         XCTAssertEqual(center.record(record.id)?.status, .notConnected)
 
-        // A sign-in page on another site is asked about first. No there stops before Yardlet
-        // registers a client or stores anything; yes is remembered for that server and page.
         let elsewhere = FakeConnectorServer(authorizationHost: "login.other.test")
         let asking = FakeUserAgent()
         asking.confirms = false
@@ -719,8 +670,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(asking.opened.count, 2)
         XCTAssertEqual(asking.confirmations.count, 2, "Signing in again on the same page does not ask again")
 
-        // A directory entry's server sending the person to the host checked for it does not ask.
-        // The same entry at another address, or its server sending them to another host, still asks.
         let todoist = try XCTUnwrap(ConnectorPreset.preset(id: "todoist"))
         let vetted = FakeConnectorServer(authorizationHost: "todoist.com", serverHost: "ai.todoist.net")
         let trusting = FakeUserAgent()
@@ -765,7 +714,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertNil(center.record(record.id)?.toolsUpdatedAt)
         XCTAssertEqual(center.appCalls.entries.map(\.connector), [kept])
         XCTAssertFalse(center.offersTools)
-        // Connecting right away signs in again rather than finding the credential being deleted.
         let signInsBefore = server.requests.filter { $0.url?.path() == "/register" }.count
         center.connect(record.id)
         await center.waitForConnection(record.id)
@@ -803,8 +751,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertFalse(text.contains("access"), text)
         XCTAssertTrue(text.contains("\"version\" : 1"))
 
-        // Read off the main thread, as the app reads it at launch, the file starts a center that does
-        // not read it again.
         let settings = await Task.detached { repository.loadSettings() }.value
         try FileManager.default.removeItem(at: directory)
         let center = ConnectorCenter(environment: ConnectorCenter.Environment(
@@ -813,8 +759,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(center.connectors, [record])
         XCTAssertFalse(center.cannotReadSavedSettings)
 
-        // Saves are written off the main thread, together and in order: each part keeps its last
-        // change, and the parts saved in between stay.
         let task = UUID()
         var changed = record
         for index in 0..<100 {
@@ -830,8 +774,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(repository.loadGoogleAppClientID(), "client")
     }
 
-    /// A file that is there but cannot be read, such as one holding a connector this Yardlet cannot
-    /// decode, keeps everything in it: saving leaves it alone rather than starting from nothing.
     func testTheRecordFileIsNotReplacedWhileItCannotBeRead() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "connectors-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -856,7 +798,6 @@ final class ConnectorTests: XCTestCase {
         try await waitUntil { !kept.values.isEmpty }
         XCTAssertFalse(kept.values.contains(true))
 
-        // Gone, it starts again from nothing.
         try FileManager.default.removeItem(at: file)
         XCTAssertTrue(repository.canRead())
         repository.save([record])
@@ -868,8 +809,6 @@ final class ConnectorTests: XCTestCase {
     private final class KeptSaves {
         var values: [Bool] = []
     }
-
-    // MARK: - Through the Yardlet MCP server
 
     func testTheBrokerListsBrowserAndConnectorToolsAndRoutesEachCall() async throws {
         let server = FakeConnectorServer()
@@ -897,7 +836,6 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(names.count, AgentToolCatalog.browserTools.count + 3)
         XCTAssertEqual(Array(names.suffix(3)), ["example_list_issues", "example_create_issue", "example_whoami"])
 
-        // The browser tools off: the server still comes for the connector, without browser tools.
         browserOn.isOn = false
         let withoutBrowser = UUID()
         let second = try XCTUnwrap(broker.agentToolServer(for: withoutBrowser, workspaceRoots: []))
@@ -918,7 +856,6 @@ final class ConnectorTests: XCTestCase {
         let forged = await broker.list(AgentToolCall(token: "0", session: withoutBrowser.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod))
         XCTAssertNil(forged)
 
-        // Neither: no server.
         center.disconnect(record.id)
         XCTAssertNil(broker.agentToolServer(for: UUID(), workspaceRoots: []))
     }
@@ -953,8 +890,6 @@ final class ConnectorTests: XCTestCase {
         let (_, otherResponse) = try await session.data(from: other.url!)
         XCTAssertEqual((otherResponse as? HTTPURLResponse)?.statusCode, 404)
 
-        // Any page in the browser can ask for the redirect path. Without this sign-in's state it is not the
-        // answer: it gets 404 and the wait goes on.
         for query in ["?error=access_denied", "?code=abc&state=other", ""] {
             let stray = URL(string: loopback.redirectURI.absoluteString + query)!
             let (_, strayResponse) = try await session.data(from: stray)
@@ -984,8 +919,6 @@ final class ConnectorTests: XCTestCase {
         }
     }
 
-    /// Writes, reads, replaces, and deletes one item in the login keychain under a service of its
-    /// own, and leaves nothing behind. Opt-in because it touches the user's keychain.
     func testTheKeychainStoreKeepsOneItemPerConnector() throws {
         guard ProcessInfo.processInfo.environment["NHC_KEYCHAIN_LIVE"] == "1" else {
             throw XCTSkip("Set NHC_KEYCHAIN_LIVE=1 to write and delete one test item in the login keychain")
@@ -1014,7 +947,6 @@ final class ConnectorTests: XCTestCase {
     }
 }
 
-/// The browser-tools setting as a test flips it between injections.
 @MainActor
 final class BrowserSetting {
     var isOn = true
@@ -1034,7 +966,6 @@ final class TestClock: @unchecked Sendable {
     }
 }
 
-/// Answers the redirect at once with the `state` it was given, unless told not to answer.
 final class FakeUserAgent: OAuthUserAgent, @unchecked Sendable {
     static let redirect = URL(string: "http://127.0.0.1:5555/callback")!
 
@@ -1050,21 +981,17 @@ final class FakeUserAgent: OAuthUserAgent, @unchecked Sendable {
     var opened: [URL] { lock.withLock { openedURLs } }
 
     private var declining = false
-    /// Answers sign-ins with `error=access_denied`, as Cancel on Google's page does.
     var declines: Bool {
         get { lock.withLock { declining } }
         set { lock.withLock { declining = newValue } }
     }
 
     private var ports: [UInt16?] = []
-    /// The port each sign-in asked to listen on: nil for any, a number for a registered client.
     var loopbackPorts: [UInt16?] { lock.withLock { ports } }
 
     private var asked: [ConnectorSignInConfirmation] = []
     private var agreeing = true
-    /// The questions about sign-in pages on another site, in the order they were asked.
     var confirmations: [ConnectorSignInConfirmation] { lock.withLock { asked } }
-    /// Whether the person goes on when asked.
     var confirms: Bool {
         get { lock.withLock { agreeing } }
         set { lock.withLock { agreeing = newValue } }
@@ -1109,7 +1036,6 @@ final class FakeUserAgent: OAuthUserAgent, @unchecked Sendable {
     }
 }
 
-/// An OAuth authorization server and an MCP server in one, as scripted as the tests need.
 final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
     static let mcpURL = URL(string: "https://mcp.example.test/mcp")!
     static let code = "code-1"
@@ -1127,7 +1053,6 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
         var refreshWorks = true
         var expectedVerifier: String?
         var verifierMatched = false
-        /// The one refresh token the server takes; a rotating server replaces it on each refresh.
         var liveRefreshToken = "refresh-1"
         var rotatesRefreshTokens = false
         var rotations = 0
@@ -1138,7 +1063,6 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
         var callFailures: [URLError.Code] = []
     }
 
-    /// How the token endpoint fails one request: no network, or an HTTP status.
     enum TokenFailure: Sendable {
         case offline
         case status(Int)
@@ -1148,16 +1072,10 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
     let publishesResourceMetadata: Bool
     let supportsRegistration: Bool
     let authMethods: [String]
-    /// Answers `initialize` and `tools/list` to anyone and wants a token only for calls, as
-    /// Google's Workspace servers do.
     let listsToolsToAnyone: Bool
-    /// Takes the token in this query parameter instead of a bearer header, as Browserbase does.
     let queryTokenName: String?
-    /// The authorization server the resource metadata names.
     let authorizationHost: String
-    /// The MCP server's host; its endpoint is `/mcp` there.
     let serverHost: String
-    /// The sign-in page the authorization server names, where it is not its own `/authorize`.
     let authorizationEndpoint: String?
 
     init(requiresToken: Bool = true, publishesResourceMetadata: Bool = true, supportsRegistration: Bool = true,
@@ -1190,13 +1108,11 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
         get { lock.withLock { state.expectedVerifier } }
         set { lock.withLock { state.expectedVerifier = newValue } }
     }
-    /// Each refresh answers with a new refresh token and the old one stops working at once.
     var rotatesRefreshTokens: Bool {
         get { lock.withLock { state.rotatesRefreshTokens } }
         set { lock.withLock { state.rotatesRefreshTokens = newValue } }
     }
     var tokenRequests: Int { lock.withLock { state.tokenRequests } }
-    /// Runs as a refresh request arrives, before the server answers it.
     var beforeRefresh: (@Sendable () -> Void)? {
         get { lock.withLock { state.beforeRefresh } }
         set { lock.withLock { state.beforeRefresh = newValue } }
@@ -1204,16 +1120,13 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
 
     func failNextTokenRequests(_ failures: [TokenFailure]) { lock.withLock { state.tokenFailures = failures } }
 
-    /// How long a `tools/call` waits before the server answers it; nil answers at once.
     var callDelay: Duration? {
         get { lock.withLock { state.callDelay } }
         set { lock.withLock { state.callDelay = newValue } }
     }
 
-    /// The next `tools/call` requests fail on the way, one failure each.
     func failNextCalls(_ failures: [URLError.Code]) { lock.withLock { state.callFailures = failures } }
 
-    /// A refresh by another copy of the app: spends the live refresh token as the server would.
     func refreshElsewhere() -> (access: String, refresh: String) {
         lock.withLock {
             state.issued += 1
@@ -1382,12 +1295,10 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
                     : [.object(["name": .string("whoami")])]
                 var result: [String: ToolJSON] = ["tools": .array(tools)]
                 if first { result["nextCursor"] = .string("page-2") }
-                // The second page arrives as an event stream with a notification first.
                 return first ? rpc(id: id, result: .object(result), url: url) : eventStream(id: id, result: .object(result), url: url)
             case "tools/call":
                 let name = message["params"]?["name"]?.stringValue
                 if name == "create_issue", message["params"]?["arguments"]?["title"] == nil {
-                    // The TypeScript SDK's refusal of arguments its schema does not take.
                     let issue = #"[{"code":"invalid_type","expected":"string","received":"undefined","path":["title"],"message":"Required"}]"#
                     return rpc(id: id, result: .object([
                         "content": .array([.object(["type": .string("text"), "text": .string(

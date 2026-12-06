@@ -1,7 +1,6 @@
 #if DEBUG
 import SwiftUI
 
-/// Provider-free interaction checks using the same transcript and output views as real tasks.
 struct InlineOutputReadingFixtureView: View {
     @State private var output = Self.lines(1...300)
     @State private var mode = "Codex"

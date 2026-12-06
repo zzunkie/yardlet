@@ -3,25 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Commands start folded (decision of 2026-10-16;
-/// `ConversationWorkDisclosure`): a command's line and a summary of commands only start
-/// folded while they run and after, the line marking that it runs; a failed command, a summary with a
-/// failed call and a waiting request stay in view; what the person opened or folded stays so. Claude
-/// Code's Bash call that the CLI also tracks as a task (`local_bash`) is the command's line, not a
-/// subagent card, and stops from the line.
-///
-/// Drawn without a provider, account, network or user data into `.build/command-disclosure-qa/`:
-/// `claude-{light,dark}.png` (a running Claude Code turn as the person reported it: a finished
-/// command, the running command the CLI tracks as a task, a summary of two commands, a failed
-/// command and a waiting request), `codex-{light,dark}.png` (a running Codex turn: a summary of
-/// commands with one running, a running command, a failed command), and `claude-opened-light.png`
-/// (the same Claude turn after opening the running command and the summary).
 @MainActor
 final class CommandDisclosureTests: XCTestCase {
     private static let source = ConversationItemSource.transcript(TranscriptEntry(content: .plan("")))
     private static let workspace = URL(filePath: "/tmp/command-disclosure-qa", directoryHint: .isDirectory)
-
-    // MARK: - The rule
 
     func testACommandStartsFoldedWhileItRunsAndAfterAndOpensWhenItFails() {
         let command = ConversationItemKind.command(ConversationCommand(command: "swift test", status: "inProgress"))
@@ -35,8 +20,6 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertFalse(opens(command, .completed))
         XCTAssertFalse(opens(command, .stopped))
         XCTAssertTrue(opens(command, .failed), "a failed command opens on what went wrong")
-        // Every other call, and the thinking, too (2026-10-16: not even a running call opens):
-        // folded while it runs and after, open when it fails.
         for kind in [tool, edit, thinking] {
             XCTAssertFalse(opens(kind, .running), "\(kind)")
             XCTAssertFalse(opens(kind, .completed), "\(kind)")
@@ -68,11 +51,6 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertFalse(ConversationWorkDisclosure.groupHasFailure([ran, running]))
     }
 
-    // MARK: - Claude Code's shell task
-
-    /// The frames Claude Code 2.1.291 sent for a foreground Bash call it also tracks as a task
-    /// (`task_started`, `task_type: local_bash`): the call stays its command's line, which can stop
-    /// the task, where it used to become a subagent card ("Bash" badge, "Completed").
     func testClaudeCodesShellTaskIsTheCommandsLine() throws {
         var projection = ClaudeSessionProjection()
         var builder = TranscriptBuilder()
@@ -98,8 +76,6 @@ final class CommandDisclosureTests: XCTestCase {
         ))
         XCTAssertFalse(ConversationWorkDisclosure.lineStartsOpen(item))
 
-        // A shell task reported without its call names only its description; an agent stays the
-        // subagent card.
         let bare = HarnessActivity(id: "claude-task:t9", kind: "Task", title: "Watch the build log",
                                    subtask: HarnessSubtaskReference(taskID: "t9", taskType: "local_bash"))
         guard case let .command(shell) = ConversationActivityProjection.kind(
@@ -115,13 +91,6 @@ final class CommandDisclosureTests: XCTestCase {
         else { return XCTFail("an agent is the subagent card") }
     }
 
-    // MARK: - Drawn
-
-    /// The Claude Code turn the person reported, drawn: every message Claude wrote stays in view; the
-    /// finished calls before a later message fold, those between two messages on a line that reads
-    /// them; every call still running stays in view, folded on its line and marked running, the shell
-    /// task with its stop control and without a card; the failed command open on its output; the
-    /// waiting request pinned under the turn with its answers.
     func testAClaudeCodeTurnDrawsItsCommandsFolded() throws {
         let directory = try WindowlessRender.directory("command-disclosure-qa")
         var stopped: [String] = []
@@ -149,16 +118,13 @@ final class CommandDisclosureTests: XCTestCase {
             XCTAssertTrue(elements.contains(text: "error: no such module 'Parser'"), "\(elements)")
             XCTAssertFalse(elements.contains(text: ClaudeTurn.sampleOutput), "the running command's output is folded")
             XCTAssertFalse(elements.contains(text: "swift build"), "the summary's lines are folded: \(elements)")
-            // The subagent card was titled with the description as written.
             XCTAssertFalse(elements.contains(label: ClaudeTurn.measuring), "no card for the shell task: \(elements)")
-            // The waiting request stays in view under the turn with its answers (D1).
             let buttons = elements.filter { $0.role == NSAccessibility.Role.button.rawValue }.map(\.label)
             XCTAssertTrue(buttons.contains(L10n.string("Allow")) && buttons.contains(L10n.string("Deny")), "\(buttons)")
             XCTAssertEqual(buttons.filter { $0 == L10n.string("Stop task") }.count, 1,
                            "the running shell task stops from its line: \(buttons)")
         }
 
-        // The stop control stops that task, by the activity that started it.
         let host = WindowlessRender.Host(
             ClaudeTurn.timeline(entries, actions: ClaudeTurn.actions { stopped.append($0) })
                 .frame(width: ClaudeTurn.size.width, height: ClaudeTurn.size.height, alignment: .top),
@@ -169,7 +135,6 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Stop task")))
         XCTAssertEqual(stopped, ["toolu_measure"])
 
-        // Opened by the person, the running command and the fold between the messages show what they hold.
         XCTAssertTrue(host.hosting.pressButton(labeled: ClaudeTurn.words(ClaudeTurn.measuring, .running)))
         XCTAssertTrue(host.hosting.pressButton(labeled: ClaudeTurn.ranOne))
         let shown = ClaudeTurn.words("Show the working tree", .completed)
@@ -182,7 +147,6 @@ final class CommandDisclosureTests: XCTestCase {
         let opened = host.accessibilityElements()
         XCTAssertTrue(opened.contains(label: ClaudeTurn.words(ClaudeTurn.measuring, .running),
                                       value: L10n.string("Expanded")), "\(opened)")
-        // Its line shows, folded on its own line, and the running one after it with it.
         XCTAssertTrue(opened.contains(label: shown, value: L10n.string("Collapsed")), "\(opened)")
         XCTAssertTrue(opened.contains(label: ClaudeTurn.words("Build the app", .running), value: L10n.string("Collapsed")),
                       "\(opened)")
@@ -190,8 +154,6 @@ final class CommandDisclosureTests: XCTestCase {
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "claude-opened-light.png"))
     }
 
-    /// A running Codex turn: the summary of commands folded on the running command's line, a running
-    /// command folded with its live output, a failed command open on its exit code.
     func testACodexTurnDrawsItsCommandsFolded() throws {
         let directory = try WindowlessRender.directory("command-disclosure-qa")
         let state = CodexTurn.state()
@@ -221,10 +183,6 @@ final class CommandDisclosureTests: XCTestCase {
         }
     }
 
-    // MARK: - The person's choice
-
-    /// What the person opened or folded stays so: under the live line while its calls run, and on
-    /// the line or summary the run settles into once they ran; a call that fails later opens itself.
     func testWhatThePersonOpenedOrFoldedStays() throws {
         let user = TranscriptEntry(content: .user(text: "Build it"))
         let first = UUID(), second = UUID(), third = UUID(), fourth = UUID(), words = UUID()
@@ -252,15 +210,11 @@ final class CommandDisclosureTests: XCTestCase {
         func value(of label: String, in host: WindowlessRender.Host<some View>) -> String? {
             button(host) { $0 == label }?.value
         }
-        /// The live line reads the running call's words, then the turn's steps and time.
         func live(_ words: String, in host: WindowlessRender.Host<some View>) -> WindowlessRender.AccessibilityElement? {
             button(host) { $0.hasPrefix(words + ", ") }
         }
         let collapsed = L10n.string("Collapsed"), expanded = L10n.string("Expanded")
 
-        // One command running: the live line stands for it, folded, and the command is not listed
-        // above it. Opened, it shows the command's line open on what it holds; once the command ran,
-        // its own line stays open.
         let host = WindowlessRender.Host(view([user, bash(first, "a", "swift build", "Build the app", .running,
                                                           output: "Compiling")]),
                                          size: NSSize(width: 760, height: 700), appearance: .light)
@@ -278,17 +232,12 @@ final class CommandDisclosureTests: XCTestCase {
                                                  output: "Build complete!"),
                                       TranscriptEntry(id: words, content: .assistant(text: "Built. Testing next.",
                                                                                      isStreaming: false))])
-        // What Claude said after it folds the finished command under the header; opened there, its line
-        // is still open.
         host.settle(until: { value(of: line("Build the app", .completed), in: host) == nil })
         XCTAssertTrue(host.hosting.pressTurnHeader(), "\(host.accessibilityElements())")
         host.settle(until: { value(of: line("Build the app", .completed), in: host) == expanded })
         XCTAssertEqual(value(of: line("Build the app", .completed), in: host), expanded, "\(host.accessibilityElements())")
         XCTAssertTrue(host.accessibilityElements().contains(text: "Build complete!"))
 
-        // A run of commands: the live line stands for it while one runs. Opened, it stays open as
-        // more commands join it; folded again, it stays folded, and the summary the run settles
-        // into is folded too.
         let ran = bash(second, "b", "swift test", "Run the tests", .completed, output: "Executed 3 tests")
         let two = [user, bash(first, "a", "swift build", "Build the app", .completed, output: "Build complete!"),
                    TranscriptEntry(id: words, content: .assistant(text: "Built. Testing next.", isStreaming: false)),
@@ -320,8 +269,6 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertEqual(value(of: summary, in: host), collapsed, "\(host.accessibilityElements())")
         XCTAssertNil(value(of: line("Run the tests", .completed), in: host), "its lines are folded with it")
 
-        // Opened in the listed work, a run reads open under the live line when a call joins it again;
-        // folded there, it stays folded until a call fails.
         XCTAssertTrue(host.hosting.pressButton(labeled: summary))
         host.settle(until: { value(of: summary, in: host) == expanded })
         XCTAssertEqual(value(of: summary, in: host), expanded)
@@ -333,7 +280,6 @@ final class CommandDisclosureTests: XCTestCase {
         host.settle(until: { live(line("Run the app again", .running), in: host)?.value == collapsed })
         XCTAssertEqual(live(line("Run the app again", .running), in: host)?.value, collapsed)
 
-        // A failure is what needs attention: the summary and the failed line open.
         host.hosting.rootView = view(Array(two.dropLast(2)) + [
             ran, bash(third, "c", "swift run", "Run the app", .failed, output: "Segmentation fault")
         ])
@@ -345,8 +291,6 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertTrue(host.accessibilityElements().contains(text: "Segmentation fault"))
     }
 
-    /// A failed call opens whatever the person chose before; otherwise the person's choice wins over
-    /// where a line, summary or the live line would start.
     func testThePersonsChoiceDecidesWhereALineStarts() {
         func item(_ id: String, _ phase: ConversationItemPhase) -> ConversationItem {
             ConversationItem(id: id, kind: .command(ConversationCommand(command: id, status: "")), phase: phase,
@@ -374,9 +318,6 @@ final class CommandDisclosureTests: XCTestCase {
     }
 }
 
-// MARK: - Fixtures
-
-/// The running Claude Code turn the person reported.
 @MainActor
 private enum ClaudeTurn {
     static let size = NSSize(width: 820, height: 900)
@@ -386,13 +327,11 @@ private enum ClaudeTurn {
     static let sampleOutput = "Sampling process 4242 for 3 seconds with 1 millisecond of run time between samples"
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// A Claude Bash call's line, in the test's language.
     static func words(_ description: String, _ phase: ConversationItemPhase) -> String {
         ConversationLineWording.command(ConversationCommand(command: "x", status: "", description: description),
                                         phase: phase, harness: .claudeCode).map(\.text).joined(separator: ", ")
     }
 
-    /// "Ran a command".
     static var ranOne: String {
         ConversationWorkSummary.title(for: [
             ConversationItem(id: "1", kind: .command(ConversationCommand(command: "a", status: "")), phase: .completed,
@@ -444,7 +383,6 @@ private enum ClaudeTurn {
     }
 }
 
-/// A running Codex turn with a summary of commands, a running command and a failed one.
 private enum CodexTurn {
     static func state() -> CodexTaskState {
         let decoder = CodexTaskDecoder()
@@ -476,8 +414,6 @@ private enum CodexTurn {
                 command("c4", "swift build", "failed", output: "error: no such module 'Parser'\n", exitCode: 1)
             ])
         ]), fallbackID: "turn-1")!]
-        // A thread read decodes its items as history; these two are still running, as the live
-        // stream reports them (`item/started`).
         for index in thread.turns[0].items.indices where ["c2", "c3"].contains(thread.turns[0].items[index].id) {
             thread.turns[0].items[index].lifecycle = .inProgress
         }

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Only the provider API receives an account credential. Signed file downloads
-/// use a separate, credential-free request, including on another provider host.
 struct DotsAttachmentLocation {
     let url: URL
     let authenticated: Bool
@@ -17,7 +15,6 @@ struct DotsAttachmentLocation {
             authenticated = true
         } else if host == "files.oaiusercontent.com" || host.hasSuffix(".oaiusercontent.com")
                     || host.hasSuffix(".blob.core.windows.net") || host == "cdn.openai.com" {
-            // The provider's own pets' sheets are public files on its CDN; that exact host, no other.
             authenticated = false
         } else { throw PersonalAgentFailure.attachmentUnavailable }
         url = value

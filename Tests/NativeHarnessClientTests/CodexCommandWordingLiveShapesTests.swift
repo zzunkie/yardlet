@@ -2,17 +2,11 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in, read-only: reads the Codex `commandExecution` items in `NHC_COMMAND_LIVE_ITEMS` (a JSON
-/// line each, `{"command", "status", "commandActions"}`, as `codex app-server` `thread/read` returns
-/// them) and counts how the conversation words them: each parsed kind, the commands without
-/// actions, and the lines that still show a shell wrapper — only ones whose wrapper is not the exact
-/// shape may. It prints counts only, never a command's text.
 final class CodexCommandWordingLiveShapesTests: XCTestCase {
     func testRealCommandsReadWithoutTheirWrapper() throws {
         guard let path = ProcessInfo.processInfo.environment["NHC_COMMAND_LIVE_ITEMS"] else {
             throw XCTSkip("Set NHC_COMMAND_LIVE_ITEMS to a file of commandExecution items to read.")
         }
-        // Codex's own login-shell wrapper, and any shell's `-c`.
         let codexWrapper = try NSRegularExpression(pattern: #"^(?:/bin/zsh|/bin/bash|zsh|bash) -lc "#)
         let anyShell = try NSRegularExpression(pattern: #"^(?:/bin/|/usr/bin/)?(?:zsh|bash|sh) -l?c "#)
         func matches(_ expression: NSRegularExpression, _ text: String) -> Bool {
@@ -50,7 +44,6 @@ final class CodexCommandWordingLiveShapesTests: XCTestCase {
                 for shown in words.flatMap({ [$0.leading, $0.trailing] }) where !shown.isEmpty {
                     if matches(codexWrapper, shown) {
                         counts["\(language) lines still showing Codex's wrapper", default: 0] += 1
-                        // Only a command whose wrapper is not the exact shape keeps it.
                         if unknownCommands.contains(where: { CodexShellCommand.innerScript(of: $0) != nil }) {
                             notExact = false
                         }

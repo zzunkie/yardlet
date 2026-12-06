@@ -20,11 +20,6 @@ struct YardletApp: App {
     }
 }
 
-/// Push registration, opened notifications, and background pushes that withdraw a notification.
-/// The notification center's delegate methods are `nonisolated`: the center is documented to call them on the main
-/// thread, but a cold launch from a tapped notification must not depend on it, since Swift 6 stops the app on a main
-/// actor method entered from another thread. They read the notification where they are called and do the app's part
-/// on the main actor, calling the completion handler once that is done.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -32,7 +27,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.delegate = self
         center.setNotificationCategories(PushNotice.categories)
         Task {
-            // Asked for once a Mac is paired; registered again on each launch once allowed.
             let settings = await center.notificationSettings()
             if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
                 application.registerForRemoteNotifications()
@@ -47,8 +41,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 
-    /// A background push (docs/REMOTE_PROTOCOL.md §16): a task stopped waiting, so its notification goes, and its count
-    /// on the badge with it. Or the push target a relay sent while the app registers with it (§14.5).
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any])
         async -> UIBackgroundFetchResult {
         if let target = userInfo["pushTarget"] as? String, let room = userInfo["room"] as? String {
@@ -66,7 +58,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .list, .sound, .badge])
     }
 
-    /// A notification opened, or its Allow Once chosen (`PushNotice.allowOnceAction`).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let opened = OpenedNotification(response)
@@ -77,8 +68,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// Runs `work` on the main actor: right away when already on the main thread, so a cold launch sets the task to
-    /// open before the first frame, and otherwise as soon as the main queue runs.
     private nonisolated static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
         if Thread.isMainThread {
             MainActor.assumeIsolated(work)
@@ -88,7 +77,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 }
 
-/// What the app needs of an opened notification, read where the notification center hands it over.
 private struct OpenedNotification: Sendable {
     let taskID: String?
     let hostID: String?
@@ -103,7 +91,6 @@ private struct OpenedNotification: Sendable {
         hostID = info[PushNotice.hostKey] as? String
         requestID = info[PushNotice.requestKey] as? String
         allowOnce = response.actionIdentifier == PushNotice.allowOnceAction
-        // A tab handed to the person opens over its task (§15.18).
         browser = content.categoryIdentifier == PushNotice.Kind.browser.rawValue
     }
 
@@ -116,8 +103,6 @@ private struct OpenedNotification: Sendable {
     }
 }
 
-/// A completion handler the notification center hands over without marking it `Sendable`; it is called once, on the
-/// main actor.
 private struct UncheckedSendable<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }

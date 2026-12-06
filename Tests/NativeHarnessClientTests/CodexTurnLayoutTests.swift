@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The sections the Codex timeline draws a turn in, and what a turn offers, per fixture: the
-/// visual fixture, the timeline rendering fixtures, and the edge cases the rules name.
 final class CodexTurnLayoutTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
 
@@ -12,8 +10,6 @@ final class CodexTurnLayoutTests: XCTestCase {
         let thread = try XCTUnwrap(ConversationFixtures.codexTimeline().thread)
         XCTAssertEqual(thread.turns.map { sections($0, showsTurnLabel: thread.turns.count > 1) }, [
             Sections(
-                // The fixture's answer comes before its calls, so nothing closes the turn: it stays where
-                // Codex wrote it (`ConversationTurnLayout`).
                 prompt: ["visual-user-001"], notice: [],
                 work: ["visual-agent-001", "visual-command-001", "visual-file-001", "visual-collab-001", "visual-unknown-001"],
                 answer: [],
@@ -30,7 +26,6 @@ final class CodexTurnLayoutTests: XCTestCase {
                 hasWorkDetails: true, hasUserMessage: true, showsWorkSummary: true, hasAgentOutput: true
             )
         ])
-        // The running turn neither offers an edit nor a plan.
         XCTAssertNil(CodexTurnLayout.editableTurnID(in: thread))
         XCTAssertNil(CodexTurnLayout.offeredPlan(for: try XCTUnwrap(thread.turns.last), in: thread))
     }
@@ -89,14 +84,10 @@ final class CodexTurnLayoutTests: XCTestCase {
             hasWorkDetails: false, hasUserMessage: true, showsWorkSummary: true, hasAgentOutput: true
         ))
 
-        // A stopped or failed plan turn offers nothing.
         let stopped = self.thread([turn("turn-1", status: "interrupted", items: [user("u1", "Plan"), plan("p1", "# Plan")])])
         XCTAssertNil(CodexTurnLayout.offeredPlan(for: stopped.turns[0], in: stopped))
     }
 
-    /// Commentary is work and a message with an unknown phase answers; only the message that ends the
-    /// turn closes it (`ConversationTurnLayout`), so a compaction after the answers leaves them in the
-    /// work where Codex wrote them, as the Codex app draws no answer under such a turn.
     func testCommentaryIsWorkAndAnUnknownPhaseIsAnAnswer() {
         let turn = turn("turn-1", status: "completed", items: [
             user("u1", "Go"),
@@ -146,7 +137,6 @@ final class CodexTurnLayoutTests: XCTestCase {
     }
 
     func testARequestTheComposerCannotReadBackStaysVisibleWithoutAMenu() {
-        // The empty input a capacity retry sends has nothing to put back in the composer.
         let retried = turn("turn-1", status: "completed", items: [
             .object(["id": .string("u1"), "type": .string("userMessage"), "content": .array([])]),
             answer("a1", "Answered")
@@ -158,7 +148,6 @@ final class CodexTurnLayoutTests: XCTestCase {
     }
 
     func testTheEditableTurnIsTheLatestOneThePersonSentAMessageIn() {
-        // A turn the provider started on its own (no sent message) leaves the edit on the one before.
         let thread = thread([
             turn("turn-1", status: "completed", items: [user("u1", "First")]),
             turn("turn-2", status: "completed", items: [user("u2", "Second"), answer("a2", "Done")]),
@@ -169,8 +158,6 @@ final class CodexTurnLayoutTests: XCTestCase {
             turn("turn-1", status: "completed", items: [answer("a1", "Nothing was sent")])
         ])))
     }
-
-    // MARK: - Fixtures
 
     private struct Sections: Equatable {
         let prompt: [String]
@@ -183,7 +170,6 @@ final class CodexTurnLayoutTests: XCTestCase {
         let hasAgentOutput: Bool
     }
 
-    /// The turn as the projection lays it out: its parts, by the rule every harness shares.
     private func sections(_ turn: CodexTurnState, showsTurnLabel: Bool) -> Sections {
         let layout = CodexTurnLayout(turn: turn)
         let projected = CodexConversationProjection.turn(.init(

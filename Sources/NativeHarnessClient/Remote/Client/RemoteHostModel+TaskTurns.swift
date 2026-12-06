@@ -1,18 +1,11 @@
 import Foundation
 import YardletRemote
 
-/// What a host task's conversation and composer offer, as the Mac's and Windows' host windows both read it: Retry on a
-/// turn, the latest limit card's actions (docs/REMOTE_PROTOCOL.md §15.17), and where a message sent while a turn runs
-/// goes (§15.15).
 extension RemoteHostModel {
-    /// A turn's Retry, as the local task offers it: from a host that takes next steps, while connected, once the task
-    /// is idle, with nothing queued and no message being edited.
     func offersRetry(in conversation: RemoteConversationModel, isEditing: Bool) -> Bool {
         nextSteps && isConnected && task(conversation.taskID)?.running != true && conversation.queued.isEmpty && !isEditing
     }
 
-    /// What the latest limit card offers, as the host offers it (§15.17): continuing under another account that
-    /// shares the task's history, and continuing once the limit resets.
     func limitNotices(for conversation: RemoteConversationModel) -> TaskProviderNotices? {
         guard let limit = conversation.usageLimit else { return nil }
         let options = limit.options ?? []
@@ -31,7 +24,6 @@ extension RemoteHostModel {
                 await self?.response(to: .useUsageReset(taskID: taskID, token: token, confirmed: true)).usageReset
             }
         }
-        // An armed continue is known by the reset it waits for, as on the host.
         if limit.autoContinue == true, let resetsAt = limit.resetsAt {
             notices.autoContinueResetsAt = Date(timeIntervalSince1970: TimeInterval(resetsAt) / 1000)
         }
@@ -50,8 +42,6 @@ extension RemoteHostModel {
         return notices
     }
 
-    /// The harness's way with a message sent while the task's turn runs, as the local composer reads it: Codex adds it
-    /// to the running task, Claude Code delivers it at its next step, any other harness when the turn ends.
     func followUpPolicy(_ taskID: String) -> FollowUpPolicy {
         guard let task = task(taskID), task.steers == true,
               let policy = FollowUpPolicy(harness: HarnessKind(rawValue: task.harness), antigravitySteers: true)
@@ -59,12 +49,9 @@ extension RemoteHostModel {
         return policy
     }
 
-    /// What the send key does while a turn runs: the host's setting, as this computer's own setting does locally.
     var preferredFollowUp: FollowUpMode { followUp == .queue ? .queue : .steer }
 }
 
-/// One message waiting in a host task's queue as the composer draws its row (§15.15): its chip in the harness's words,
-/// and the actions the host offers for it. Moving, retrying and editing it come with the host's composer extensions.
 struct RemoteQueuedRow: Equatable {
     let chip: ComposerQueueChip
     let failed: Bool

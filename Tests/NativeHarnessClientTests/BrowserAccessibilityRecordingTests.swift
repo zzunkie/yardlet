@@ -3,8 +3,6 @@ import XCTest
 import YardletCEFAccessibility
 @testable import NativeHarnessClient
 
-/// Recorded CEF output (Fixtures/cef-accessibility-qa-page.json, the QA server's /a11y page) through
-/// the host's reducer, the engine tree and the macOS elements.
 final class BrowserAccessibilityRecordingTests: XCTestCase {
     struct Recorded {
         var kind: String
@@ -24,7 +22,6 @@ final class BrowserAccessibilityRecordingTests: XCTestCase {
         }
     }
 
-    /// The host's work: reduce, then the JSON the event carries, decoded as Yardlet decodes it.
     static func events(from recording: [Recorded]) throws -> [BrowserHostEvent] {
         try recording.compactMap { recorded in
             if recorded.kind == "tree" {
@@ -54,7 +51,6 @@ final class BrowserAccessibilityRecordingTests: XCTestCase {
         tree.exposedNodes().first { tree.node($0)?.role == role && tree.label(of: $0) == label }
     }
 
-    /// The host builds these by hand (BrowserHost.swift); the shapes must match the Codable enums.
     func testAccessibilityCommandAndScrollEventWireShape() throws {
         let command = try JSONEncoder().encode(BrowserHostCommand.accessibility(tab: 3, isEnabled: true))
         XCTAssertEqual(try JSONSerialization.jsonObject(with: command) as? NSDictionary,
@@ -104,7 +100,6 @@ final class BrowserAccessibilityRecordingTests: XCTestCase {
         for role in ["genericContainer", "paragraph", "labelText", "inlineTextBox", "listMarker", "rootWebArea", "form"] {
             XCTAssertFalse(roles.contains(role), "\(role) is flattened or skipped")
         }
-        // The iframe's tree came before the page's and is kept, lifted into the page.
         let inner = try XCTUnwrap(Self.find(tree, role: "button", label: "Inner button"))
         XCTAssertNotEqual(inner.tree, tree.mainTree)
         let select = try XCTUnwrap(Self.find(tree, role: "comboBoxSelect", label: "Fruit"))
@@ -120,7 +115,6 @@ final class BrowserAccessibilityRecordingTests: XCTestCase {
         for event in events.dropFirst(2) {
             if case .accessibilityTree(_, let change) = event { tree.apply(change) }
         }
-        // The last root update scrolled the page by 200 CSS px (400 device px).
         XCTAssertEqual(tree.pageBounds(of: box), BrowserRect(x: 800, y: -160, width: 400, height: 80))
         let iframeButton = try XCTUnwrap(Self.find(tree, role: "button", label: "Inner button"))
         let frameBounds = try XCTUnwrap(tree.pageBounds(of: iframeButton))
@@ -128,8 +122,6 @@ final class BrowserAccessibilityRecordingTests: XCTestCase {
     }
 }
 
-/// The macOS side: lazy enabling, NSAccessibility roles and values, screen frames, hit testing and
-/// AXPress through the panel's mouse input.
 @MainActor
 final class BrowserAccessibilityBridgeTests: XCTestCase {
     private final class FakeConnection: BrowserHostConnection {
@@ -149,7 +141,6 @@ final class BrowserAccessibilityBridgeTests: XCTestCase {
         }
         self.client = client
         let tab = try client.openTab(url: "about:blank", viewport: BrowserViewport(width: 1200, height: 3000, scale: 2))
-        // Tall enough that every element of the recorded page is on screen (no scrolling needed).
         let view = BrowserHostView(frame: NSRect(x: 0, y: 0, width: 1200, height: 3000))
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1200, height: 3000), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -213,7 +204,6 @@ final class BrowserAccessibilityBridgeTests: XCTestCase {
         XCTAssertTrue(heading.accessibilityParent() as AnyObject === bridge.element(for: tree.exposedParent(of: heading.key)!),
                       "a heading inside main has the main landmark as its parent")
 
-        // Frames: page device pixels ÷ the view's scale, placed in the window, on screen.
         let box = try element("button", "Positioned box")
         let window = try XCTUnwrap(view.window)
         let scale = view.viewport.scale

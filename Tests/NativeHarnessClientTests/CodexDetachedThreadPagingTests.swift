@@ -2,18 +2,10 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A detached Codex task reads its thread a page at a time (docs/NATIVE_SESSION_STORAGE.md): on open,
-/// the thread without its turns and the newest page (`CodexThreadPaging.newestTurns`); as the person
-/// scrolls up, the earlier pages behind the provider's cursor; as another app writes it, the newest
-/// page again, merged into what is loaded. Every read goes through the task's own App Server and
-/// none resumes or attaches the task.
 @MainActor
 final class CodexDetachedThreadPagingTests: XCTestCase {
     private static let threadID = "thread-long"
 
-    /// The first paint asks for one small page whatever the thread's length: the same three requests
-    /// and about the same bytes for a thread of 12 turns and one of 1,200, a small part of what a read
-    /// of the whole thread took.
     func testOpeningAsksForOneSmallPageWhateverTheThreadsLength() async throws {
         var openingBytes: [Int: Int] = [:]
         for turns in [12, 1_200] {
@@ -45,9 +37,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertLessThan(long * 50, wholeBytes, "reading every turn took \(wholeBytes) bytes, opening \(long)")
     }
 
-    /// Scrolling up reads the page before the earliest loaded turn through the task's App Server and
-    /// puts it first; the cursor moves back; nothing attaches or resumes. With no cursor left, nothing
-    /// more is asked.
     func testScrollingUpReadsEarlierPagesWithoutAttaching() async throws {
         let fixture = try LongThreadFixture(turns: 30, in: self)
         let model = fixture.model, task = fixture.task
@@ -80,8 +69,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertEqual(presentation.earlier, .none)
     }
 
-    /// When the rollout changes, the task reads the newest page again, not the thread: the new turn
-    /// arrives, and the earlier page the person brought in stays with its cursor.
     func testFollowingReadsOnlyTheNewestPageAndKeepsEarlierPages() async throws {
         let fixture = try LongThreadFixture(turns: 30, in: self)
         let model = fixture.model, task = fixture.task
@@ -114,8 +101,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertFalse(model.isAttached(task.id))
     }
 
-    // MARK: - Merging the newest page
-
     func testTheNewestPageReplacesItsTurnsAndKeepsTheEarlierOnes() {
         var state = Self.state(turns: 11...30, cursor: "before-10")
         CodexTaskReducer().mergeNewestTurnPage(Self.page(turns: 27...31, cursor: "before-26"), into: &state)
@@ -124,7 +109,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertEqual(state.thread?.turns.last?.status, .completed)
     }
 
-    /// A turn the provider no longer holds after the oldest of the page (a rollback) is gone.
     func testATurnThePageNoLongerHoldsIsRemoved() {
         var state = Self.state(turns: 11...30, cursor: "before-10")
         CodexTaskReducer().mergeNewestTurnPage(Self.page(turns: 24...28, cursor: "before-23"), into: &state)
@@ -132,8 +116,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertEqual(state.thread?.turnsNextCursor, "before-10")
     }
 
-    /// A page that shares no turn with the loaded ones (more turns arrived than a page holds), or
-    /// covers every loaded turn, starts the turns over from it with its cursor.
     func testAPageOverlappingNoLoadedTurnStartsOver() {
         var gap = Self.state(turns: 11...30, cursor: "before-10")
         CodexTaskReducer().mergeNewestTurnPage(Self.page(turns: 41...45, cursor: "before-40"), into: &gap)
@@ -146,8 +128,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         XCTAssertEqual(covered.thread?.turnsNextCursor, "before-26")
     }
 
-    /// An older peer's request without `newestTurns` still reads the whole thread; a host that asks
-    /// for a page sends the field.
     func testTheThreadReadParamsKeepOlderPeersReadingTheWholeThread() throws {
         let older = try JSONDecoder().decode(HarnessProtocolCodexThreadReadParams.self,
                                              from: Data(#"{"threadID":"t"}"#.utf8))
@@ -157,8 +137,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         let whole = try JSONEncoder().encode(HarnessProtocolCodexThreadReadParams(threadID: "t"))
         XCTAssertNil(try JSONDecoder().decode(JSONValue.self, from: whole)["newestTurns"])
     }
-
-    // MARK: - Fixtures
 
     private static func turn(_ index: Int) -> CodexTurnState {
         CodexTaskDecoder().turn(from: LongCodexThreadTransport.turn(index), fallbackID: "turn-\(index)")!
@@ -184,8 +162,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
         return condition()
     }
 
-    /// A saved, detached Codex task behind the product route (the YHP Codex adapter over the App
-    /// Server adapter) whose App Server holds a long thread.
     @MainActor
     struct LongThreadFixture {
         let transport: LongCodexThreadTransport
@@ -237,9 +213,6 @@ final class CodexDetachedThreadPagingTests: XCTestCase {
     }
 }
 
-/// An App Server holding one long saved thread: `thread/read` with or without its turns, and
-/// `thread/turns/list` pages newest first behind "before-<index>" cursors. It counts the bytes it
-/// answers with.
 actor LongCodexThreadTransport: CodexTransport {
     private let threadID: String
     private var turnCount: Int
@@ -255,10 +228,8 @@ actor LongCodexThreadTransport: CodexTransport {
         stream = AsyncStream { _ in }
     }
 
-    /// A turn another app finished.
     func appendTurn() { turnCount += 1 }
 
-    /// One finished turn with a request, a command and its output, and an answer: about 2 KB.
     static func turn(_ index: Int) -> JSONValue {
         .object([
             "id": .string("turn-\(index)"), "status": .string("completed"), "durationMs": .integer(4_000),

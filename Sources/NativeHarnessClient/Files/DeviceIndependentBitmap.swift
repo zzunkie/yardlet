@@ -1,13 +1,6 @@
 import Foundation
 
-/// A picture as Windows' clipboard holds one when the app that copied it offered no PNG (`CF_DIB`: a
-/// `BITMAPINFOHEADER` and its pixels), written as a PNG, which every harness that takes images reads. Pasted into a
-/// composer it joins the message as the Mac's pasted picture does (`ComposerAttachmentIntake.storePastedImage`). The
-/// PNG keeps the picture's colors without its alpha, which a copied picture rarely fills in. Its rows are compressed
-/// here, as nothing on every platform this builds on offers deflate: a screenshot's repeated rows and runs of one
-/// color shrink to references back, so a pasted screen stays small enough for a harness to take.
 enum DeviceIndependentBitmap {
-    /// The PNG of a 24- or 32-bit uncompressed bitmap, or nil for any other.
     static func png(from dib: Data) -> Data? {
         let bytes = [UInt8](dib)
         guard bytes.count >= 40 else { return nil }
@@ -17,7 +10,6 @@ enum DeviceIndependentBitmap {
         let bitCount = Int(le16(bytes, 14))
         let compression = le32(bytes, 16)
         let colorsUsed = Int(le32(bytes, 32))
-        // BI_RGB, or BI_BITFIELDS for 32 bits, whose masks follow a 40-byte header.
         guard headerSize >= 40, width > 0, rawHeight != 0, bitCount == 24 || bitCount == 32,
               compression == 0 || (compression == 3 && bitCount == 32) else { return nil }
         let height = abs(rawHeight)
@@ -26,12 +18,10 @@ enum DeviceIndependentBitmap {
         let stride = (width * bitCount + 31) / 32 * 4
         guard width <= 32_768, height <= 32_768, start + stride * height <= bytes.count else { return nil }
 
-        // Each PNG row is a filter byte (none) and the row's red, green and blue.
         let bytesPerPixel = bitCount / 8
         var raw = [UInt8]()
         raw.reserveCapacity(height * (1 + width * 3))
         for row in 0..<height {
-            // A positive height is a bottom-up bitmap.
             let source = start + (rawHeight > 0 ? height - 1 - row : row) * stride
             raw.append(0)
             for column in 0..<width {
@@ -44,7 +34,7 @@ enum DeviceIndependentBitmap {
 
         var png: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
         var header = be32(UInt32(width)) + be32(UInt32(height))
-        header += [8, 2, 0, 0, 0] // 8 bits per channel, RGB, deflate, no filter, not interlaced
+        header += [8, 2, 0, 0, 0]
         chunk("IHDR", header, into: &png)
         chunk("IDAT", zlib(raw), into: &png)
         chunk("IEND", [], into: &png)
@@ -68,14 +58,11 @@ enum DeviceIndependentBitmap {
         png += be32(UInt32(data.count)) + typed + be32(crc32(typed))
     }
 
-    /// The rows as a zlib stream of one block in deflate's fixed codes. Each run of at least three bytes that
-    /// repeats bytes at most 32 KB back (a row like the one above it, a span of one color) is written as a reference
-    /// to them, found through the last place each three bytes were seen.
     private static func zlib(_ data: [UInt8]) -> [UInt8] {
         var bits = BitWriter()
         bits.bytes.reserveCapacity(data.count / 4 + 64)
-        bits.write(1, 1) // the last block
-        bits.write(1, 2) // fixed codes
+        bits.write(1, 1)
+        bits.write(1, 2)
         var lastSeen = [Int32](repeating: -1, count: 1 << 16)
         func hash(_ at: Int) -> Int {
             ((Int(data[at]) | Int(data[at + 1]) << 8 | Int(data[at + 2]) << 16) &* 2_654_435_761) >> 16 & 0xFFFF
@@ -106,7 +93,6 @@ enum DeviceIndependentBitmap {
             let distanceCode = distanceBase.lastIndex { $0 <= distance } ?? 0
             bits.code(distanceCode, 5)
             bits.write(distance - distanceBase[distanceCode], distanceExtra[distanceCode])
-            // The bytes inside the run are found again too, so the next row can refer back to them.
             var position = index + 1
             while position < min(index + length, data.count - 2) {
                 lastSeen[hash(position)] = Int32(position)
@@ -114,7 +100,7 @@ enum DeviceIndependentBitmap {
             }
             index += length
         }
-        bits.symbol(256) // the end of the block
+        bits.symbol(256)
         bits.flush()
         var a: UInt32 = 1, b: UInt32 = 0
         for byte in data {
@@ -132,7 +118,6 @@ enum DeviceIndependentBitmap {
     private static let distanceExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12,
                                         12, 13, 13]
 
-    /// Deflate's bits, packed from each byte's lowest bit; a Huffman code goes in from its highest.
     private struct BitWriter {
         var bytes: [UInt8] = []
         private var buffer: UInt64 = 0
@@ -154,7 +139,6 @@ enum DeviceIndependentBitmap {
             write(reversed, length)
         }
 
-        /// A literal byte, a length's code or the block's end, in the fixed literal/length codes.
         mutating func symbol(_ symbol: Int) {
             switch symbol {
             case 0...143: code(0x30 + symbol, 8)

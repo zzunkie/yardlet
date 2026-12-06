@@ -1,7 +1,5 @@
 import AppKit
 
-/// A sheet may replace the window's shared field editor. Keep its owning control and selection,
-/// rather than restoring whichever text field happens to use that editor after dismissal.
 @MainActor
 final class WindowFocusBookmark {
     private weak var window: NSWindow?

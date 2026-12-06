@@ -3,14 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the whole main window at several widths into
-/// `.build/conversation-width-render/<phase>/`, light and dark; skipped unless
-/// `CONVERSATION_WIDTH_RENDER` names the phase.
 @MainActor
 final class ConversationWidthRenderingTests: XCTestCase {
-    /// 1800, 1400, 1100 and 1000 points wide; 1407 and 1406, where the rail stands beside the
-    /// conversation and the side panel or gives way; 1127 and 1126, where the side panel stands beside
-    /// the conversation or floats over its edge.
     private static let widths: [CGFloat] = [1800, 1407, 1406, 1400, 1127, 1126, 1100, 1000]
     private static let height: CGFloat = 900
 
@@ -61,7 +55,6 @@ final class ConversationWidthRenderingTests: XCTestCase {
         for directory in [folder, shellHome] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        // A prompt that names no account or Mac.
         try Data("PROMPT='%1~ %% '\n".utf8).write(to: shellHome.appending(path: ".zshrc"))
         try Data("# notes-app\n\nA small note taker.\n".utf8).write(to: folder.appending(path: "README.md"))
         try Data("enum Token { case word, string }\n".utf8).write(to: folder.appending(path: "Lexer.swift"))
@@ -100,8 +93,6 @@ final class ConversationWidthRenderingTests: XCTestCase {
             .init(trailingSurfaceID: "diff", isTerminalPresented: true, trailingTabs: ["diff"], recentTrailingTabs: ["diff"]))
 
         let directory = try WindowlessRender.directory("conversation-width-render/\(phase)")
-        // One appearance at a time, the first window drawn once and dropped: the terminal the windows share
-        // takes the appearance as it settles.
         for appearance in WindowlessRender.Appearance.allCases {
             for (index, width) in ([Self.widths[0]] + Self.widths).enumerated() {
                 let size = NSSize(width: width, height: Self.height)

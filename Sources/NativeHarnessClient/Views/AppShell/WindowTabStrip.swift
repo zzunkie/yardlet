@@ -1,31 +1,20 @@
 import SwiftUI
 
-/// The window's own tab bar, as a browser's: a row of its own at the window's top once the window has two
-/// tabs or more (Safari's default), in the sidebar's tone, over the header of the item the tab shows. The
-/// shown tab stands on the canvas and runs into the header below it without a line, as a browser's shown
-/// tab runs into its page; with the sidebar hidden the bar starts with the title bar's sidebar part, which
-/// keeps the window's buttons on the bar's row.
 struct WindowTabBar<SelectedTitle: View>: View {
     let tabs: TitleBarTabs
-    /// The title bar's part for the window's buttons and the sidebar button (`TitleBarSidebarPart`), while
-    /// the sidebar is hidden.
     var windowLead: AnyView? = nil
-    /// Back and Forward, ahead of the tabs and outside their strip, so a drop's place among the tabs
-    /// leaves them out.
     var history: TitleBarHistory? = nil
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
     var body: some View {
         HStack(spacing: 0) {
             if let windowLead {
-                // The part draws its own ground, so the bar's bottom line runs on over it.
                 windowLead.overlay(alignment: .bottom) {
                     Rectangle().fill(ParityTheme.separator).frame(height: 1)
                 }
             }
             if let history {
                 TitleBarHistoryNavigation(history: history)
-                // A hairline sets them apart from the tabs, so they do not read as the strip's scroll arrows.
                 Rectangle().fill(ParityTheme.separator).frame(width: 1, height: 16)
                     .padding(.leading, ParitySpace.s8)
             }
@@ -39,7 +28,6 @@ struct WindowTabBar<SelectedTitle: View>: View {
             .padding(.trailing, ParitySpace.s8)
         }
         .frame(height: ParityTheme.windowTabBarHeight)
-        // The bar's edge runs under the tabs, and the shown tab covers it where it joins the header below.
         .background(alignment: .bottom) {
             ZStack(alignment: .bottom) {
                 ParityTheme.sidebar
@@ -51,14 +39,6 @@ struct WindowTabBar<SelectedTitle: View>: View {
     }
 }
 
-/// The window's task tabs, as a browser's tab bar (`WindowTabBar`). Each tab has the item's harness mark or
-/// split mark, its title, and the state its sidebar row shows; the tab under the pointer and the active tab
-/// show the close button instead. The active tab holds the shown item's title: a split view's opens its
-/// actions, as a split view has no header of its own. "+" opens a new tab (⌘T).
-///
-/// A tab drags along the bar to another place, and a task's tab drags onto a pane's side to join a split
-/// view (`WindowDragState`); the active tab drags by its mark and the room around its title. A sidebar
-/// task dropped on the bar opens in a new tab where it was dropped, as a link dropped on Safari's tab bar.
 struct WindowTabStrip<SelectedTitle: View>: View {
     let tabs: [WindowTab]
     let selection: WindowItem
@@ -66,16 +46,13 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     let onClose: (WindowItem) -> Void
     let onCloseOthers: (WindowItem) -> Void
     let onNewTab: () -> Void
-    /// A sidebar task dropped before a tab, or after the last (nil).
     var onOpenTask: (UUID, WindowItem?) -> Void = { _, _ in }
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
     @Environment(\.windowDrag) private var drag
     @State private var tabFrames: [WindowItem: CGRect] = [:]
     @State private var stripFrame: CGRect = .zero
-    /// Where a sidebar task dragged over the bar would open.
     @State private var systemDropIndex: Int?
-    /// This bar's registration, which a bar that replaced it keeps.
     @State private var token = UUID()
 
     var body: some View {
@@ -92,7 +69,6 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                                 isSelected: isSelected,
                                 canClose: tabs.count > 1,
                                 showsTitle: isSelected || width >= WindowTabMetrics.titledWidth,
-                                // A hairline parts two tabs side by side; the shown tab's own edge parts it from its neighbours.
                                 showsDivider: index > 0 && !isSelected && tabs[index - 1].id != selection,
                                 onSelect: { onSelect(tab.id) },
                                 onClose: { onClose(tab.id) },
@@ -102,9 +78,7 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                             .frame(width: width)
                             .offset(x: slide(index, width: (tabFrames[draggedItem ?? tab.id]?.width ?? width)
                                                 + WindowTabMetrics.spacing))
-                            // The shown tab's feet reach over its neighbours.
                             .zIndex(draggedIndex == index ? 2 : (isSelected ? 1 : 0))
-                            // Read outside the offset: where the tab is laid out, not where it slid.
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                                 if tabFrames[tab.id] != frame { tabFrames[tab.id] = frame }
                             }
@@ -133,10 +107,8 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                 onDrop: { id, index in onOpenTask(id, tabs.indices.contains(index) ? tabs[index].id : nil) }))
             ParityHeaderButton(systemName: "plus", help: L10n.string("New Tab"), shortcut: MacShortcut.newTab.binding,
                                action: onNewTab)
-                // Level with the tabs, which stand on the bar's bottom edge.
                 .padding(.top, WindowTabMetrics.barHeight - WindowTabMetrics.tabHeight)
         }
-        // The first frames count too: a title bar drawn anew for another item registers its bar at once.
         .onChange(of: stripFrame, initial: true) { register() }
         .onChange(of: tabFrames, initial: true) { register() }
         .onChange(of: tabs.map(\.id)) { register() }
@@ -159,13 +131,11 @@ struct WindowTabStrip<SelectedTitle: View>: View {
         return item
     }
 
-    /// The tab of this bar being dragged, if one is.
     private var draggedIndex: Int? {
         guard case let .windowTab(item)? = drag?.subject else { return nil }
         return tabs.firstIndex { $0.id == item }
     }
 
-    /// The gap a tab of this bar dragged along it would take.
     private var slideGap: Int? {
         guard draggedIndex != nil, case let .windowTabs(index)? = drag?.target else { return nil }
         return index
@@ -175,8 +145,6 @@ struct WindowTabStrip<SelectedTitle: View>: View {
         drag?.slide(index: index, dragged: draggedIndex, gap: slideGap, width: width, tabs: orderedFrames) ?? 0
     }
 
-    /// Where something from elsewhere dragged over the bar would open: a pane's task, another task's
-    /// conversation from a side panel, a sidebar task. The bar's own tabs make room instead.
     private var insertionIndex: Int? {
         if let systemDropIndex { return systemDropIndex }
         guard draggedIndex == nil, case let .windowTabs(index)? = drag?.target else { return nil }
@@ -185,34 +153,22 @@ struct WindowTabStrip<SelectedTitle: View>: View {
 
 }
 
-/// The tab bar's sizes.
 enum WindowTabMetrics {
     static let tabMaxWidth: CGFloat = 240
     static let tabMinWidth: CGFloat = 120
     static let spacing: CGFloat = 0
-    /// The bar's padding on each side, which keeps the shown tab's feet in the bar.
     static let inset: CGFloat = 10
     static let barHeight: CGFloat = ParityTheme.windowTabBarHeight
-    /// A tab stands on the bar's bottom edge, the room above it the bar's.
     static let tabHeight: CGFloat = 30
-    /// The shown tab's top corners, and the curves where its sides meet the bar's edge.
     static let cornerRadius: CGFloat = 8
     static let footRadius: CGFloat = 6
 
-    /// The shown tab's width while the others can still give way; it holds the shown item's title.
     static let shownMinWidth: CGFloat = 170
-    /// The narrowest the shown tab gets once the others are down to their marks; past that the bar scrolls.
     static let shownFloor: CGFloat = 96
-    /// New Tab beside the bar.
     static let newTabWidth: CGFloat = 34
-    /// The narrowest another tab gets: its mark alone.
     static let markWidth: CGFloat = 36
-    /// Narrower than this, another tab shows its mark without its title.
     static let titledWidth: CGFloat = 90
 
-    /// Tabs share the bar equally up to the maximum. Where that leaves a tab narrower than the minimum,
-    /// the shown tab keeps a width its title can be read in and the others shrink, to their mark at the
-    /// least, as Safari's compact tabs do; past that the bar scrolls.
     static func widths(count: Int, available: CGFloat) -> (shown: CGFloat, other: CGFloat) {
         guard count > 0 else { return (tabMaxWidth, tabMaxWidth) }
         let room = available - inset * 2 - CGFloat(count - 1) * spacing
@@ -223,7 +179,6 @@ enum WindowTabMetrics {
         return (min(tabMaxWidth, max(shownFloor, room - others * other)), other)
     }
 
-    /// The bar's width with every tab at its widest; what is left of the title bar moves the window.
     static func idealWidth(count: Int) -> CGFloat {
         CGFloat(count) * tabMaxWidth + CGFloat(max(0, count - 1)) * spacing + inset * 2
     }
@@ -233,9 +188,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     let tab: WindowTab
     let isSelected: Bool
     let canClose: Bool
-    /// A tab squeezed to its mark shows its title in its help.
     var showsTitle = true
-    /// The hairline at its leading edge, between two tabs that are not shown.
     var showsDivider = false
     let onSelect: () -> Void
     let onClose: () -> Void
@@ -249,7 +202,6 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             if isSelected {
-                // The shown item's title opens its actions; the rest of the tab is its handle (`TabDragHandle`).
                 HStack(spacing: 7) {
                     mark.frame(width: 16, height: 16).allowsHitTesting(false)
                     selectedTitle()
@@ -293,7 +245,6 @@ private struct WindowTabButton<SelectedTitle: View>: View {
             }
 
             if showsClose {
-                // ⌘W closes the shown tab only.
                 ParityTabCloseButton(help: ShortcutHelp.text(L10n.string("Close tab"),
                                                              isSelected ? MacShortcut.closeTab.binding : nil),
                                      accessibilityLabel: L10n.format("Close tab %@", tab.title), action: onClose)
@@ -343,10 +294,6 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     }
 }
 
-/// A tab's ground in the window's tab bar. The shown tab stands on the canvas with rounded top corners and a
-/// hairline edge that curves out into the bar's bottom edge, so it runs into the header below without a line,
-/// as a browser's shown tab runs into its page. Another tab shows the hover fill under the pointer, and a
-/// hairline parts it from the tab before it.
 private struct WindowTabGround: View {
     let isSelected: Bool
     let isHovering: Bool
@@ -358,7 +305,6 @@ private struct WindowTabGround: View {
                 WindowTabShape(closesBottom: true).fill(ParityTheme.canvas)
                 WindowTabShape(closesBottom: false)
                     .stroke(ParityTheme.separator, lineWidth: 1)
-                    // The edge's ends lie on the bar's own bottom line.
                     .offset(y: -0.5)
             }
         } else {
@@ -378,10 +324,7 @@ private struct WindowTabGround: View {
     }
 }
 
-/// The shown tab's outline: rounded at the top and open at the bottom, where its sides curve out into the
-/// bar's bottom edge. The curves reach `WindowTabMetrics.footRadius` past the tab on each side.
 struct WindowTabShape: Shape {
-    /// Closed along the bottom for the fill; open for the edge, which the header below continues.
     var closesBottom: Bool
 
     func path(in rect: CGRect) -> Path {

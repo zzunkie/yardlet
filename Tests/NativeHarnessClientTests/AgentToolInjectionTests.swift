@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// The Yardlet MCP server reaches each harness through that harness's own per-session request,
-/// and through the YHP wrappers the app actually routes every harness through.
 @MainActor
 final class AgentToolInjectionTests: XCTestCase {
     private let workspace = URL(filePath: "/tmp/agent-tool-workspace")
@@ -31,8 +29,6 @@ final class AgentToolInjectionTests: XCTestCase {
         return url
     }
 
-    // MARK: - Shapes
-
     func testEachHarnessGetsTheServerInItsOwnConfigurationShape() {
         let server = launch()
         XCTAssertEqual(server.claudeConfig["mcpServers"]?["yardlet"]?["type"], .string("stdio"))
@@ -46,8 +42,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertEqual(codex?["required"], .bool(true),
                        "Marks yardlet-mcp required so Codex's lazy stdio startup does not skip live tool updates or drop readOnlyHint")
         XCTAssertEqual(codex?["tool_timeout_sec"], .integer(1_800))
-        // Codex asks about none of the calls Yardlet weighs itself, a connector's included; the tools that act in a
-        // page or on a device keep Codex's own rule.
         XCTAssertEqual(codex?["default_tools_approval_mode"], .string("approve"))
         XCTAssertEqual(codex?["tools"]?[AgentToolCatalog.evaluate]?["approval_mode"], .string("auto"))
         XCTAssertEqual(codex?["tools"]?[SimulatorToolCatalog.tap]?["approval_mode"], .string("auto"))
@@ -95,8 +89,6 @@ final class AgentToolInjectionTests: XCTestCase {
                             "\(harness) reaches the app through a wrapper that has to carry the server")
         }
     }
-
-    // MARK: - Claude
 
     func testClaudeReadsTheServerFromAPrivateConfigFileGivenLast() throws {
         let directory = try temporaryDirectory()
@@ -185,8 +177,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertNil(offConfiguration?.agentToolConfigPath, "Without a server the launch is unchanged")
     }
 
-    // MARK: - Codex
-
     func testTheCodexRouteTheAppShipsSendsTheServerOnStartResumeAndFork() async throws {
         func routedCodex(_ transport: FakeCodexTransport) -> YHPCodexCompatibilityAdapter {
             YHPCodexCompatibilityAdapter(
@@ -201,7 +191,6 @@ final class AgentToolInjectionTests: XCTestCase {
         let key = "tools.update_plan.enabled"
         let initialized: JSONValue = .object(["platformOs": .string("macos"), "userAgent": .string("codex/0.174.0")])
         let unset: JSONValue = .object(["config": .object([:]), "origins": .object([:])])
-        // config/read reports an explicit false in origins even when its typed config omits update_plan.
         let optedOut: JSONValue = .object(["config": .object(["tools": .object(["web_search": .null])]),
                                           "origins": .object([key: .object(["name": .object(["type": .string("user")])])])])
         let transport = FakeCodexTransport(responses: [
@@ -241,8 +230,6 @@ final class AgentToolInjectionTests: XCTestCase {
 
         XCTAssertEqual(resumeRequests.first { $0.method == "thread/resume" }?.params["config"]?[key], .bool(true))
     }
-
-    // MARK: - ACP
 
     private actor MCPRecordingACPTransport: ACPTransport {
         private let channel = AsyncStream<ACPRawFrame>.makeStream()
@@ -296,8 +283,6 @@ final class AgentToolInjectionTests: XCTestCase {
                        .string(loaded.uuidString))
     }
 
-    // MARK: - Pi
-
     func testThePiRouteTheAppShipsLoadsTheServerFromAPrivateExtensionOnlyWhileItsProcessRuns() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -329,7 +314,6 @@ final class AgentToolInjectionTests: XCTestCase {
         await starting.close(created)
         XCTAssertFalse(written(), "Closing the session deletes the extension, which holds the token")
 
-        // A resumed session's process loads it again; when that process ends on its own, it goes too.
         let resumed = FakePiRPCTransport(sessionFile: "/tmp/pi-tools.jsonl")
         let (resuming, resumingTools) = try routed(resumed)
         await resumingTools.setAgentToolServer(server, for: sessionID)
@@ -347,7 +331,6 @@ final class AgentToolInjectionTests: XCTestCase {
                            "The token stays out of the process arguments")
         }
 
-        // A start that fails leaves none either.
         let failing = FakePiRPCTransport(sessionFile: "/tmp/pi-tools.jsonl")
         await failing.forgetSessionFile()
         let (failingStart, failingTools) = try routed(failing)
@@ -381,8 +364,6 @@ final class AgentToolInjectionTests: XCTestCase {
         let servers = await transport.servers(in: "session/new")
         XCTAssertEqual(servers, .array([]))
     }
-
-    // MARK: - Broker and setting
 
     private func broker(enabled: Bool = true, executable: URL? = URL(filePath: "/bin/sh"),
                         page: BrowserAgentPage? = nil) -> AgentToolBroker {
@@ -422,8 +403,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertFalse(AgentToolPreference.isEnabled(in: defaults))
     }
 
-    /// Each injection makes sure the endpoint listens (the platform starts it once, and again when its socket is
-    /// gone), and a failed start leaves the task without tools.
     func testEachInjectionChecksTheEndpointAndAFailedStartLeavesTheTaskWithoutTools() {
         let failing = broker()
         failing.startEndpoint = { throw CocoaError(.fileWriteNoPermission) }
@@ -490,7 +469,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertTrue(forged.isError)
         XCTAssertTrue(forged.text.contains("does not recognise"), forged.text)
 
-        // The right token from a process that is not under the task's harness is refused too.
         environment = server.environment
         environment[AgentToolEnvironment.endpoint] = path
         var asked: [(UUID, Int32?)] = []
@@ -507,8 +485,6 @@ final class AgentToolInjectionTests: XCTestCase {
         let admitted = await UnixSocketToolInvoker(environment: environment).call(tool: "browser_console_messages", arguments: .object([:]))
         XCTAssertFalse(admitted.isError, admitted.text)
     }
-
-    // MARK: - AppModel
 
     private actor RecordingToolAdapter: HarnessAdapter, HarnessAgentToolConfiguring {
         nonisolated let kind: HarnessKind
@@ -601,8 +577,6 @@ final class AgentToolInjectionTests: XCTestCase {
         await museModel.shutdown()
     }
 
-    // MARK: - Tabs
-
     private final class FakeHostConnection: BrowserHostConnection {
         var eventHandler: ((BrowserHostEvent) -> Void)?
         var sent: [BrowserHostCommand] = []
@@ -636,7 +610,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertEqual(url, "about:blank")
         XCTAssertEqual(viewport, .offscreenDefault, "Opened in the background, without a panel")
 
-        // Dialogs reach the tools through an observer, whoever holds the panel's event handler.
         tab.eventHandler = { _ in }
         connections[0].eventHandler?(.javaScriptDialog(tab: tab.id, dialog: BrowserJavaScriptDialog(
             id: 7, kind: .confirm, message: "Leave?", defaultPrompt: "", origin: "https://example.com", isReload: false
@@ -645,7 +618,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertEqual(first.answerDialog(accept: true, text: nil)?.id, 7)
         XCTAssertEqual(connections[0].sent.last, .javaScriptDialogResult(tab: tab.id, dialog: 7, accepted: true, text: nil))
 
-        // A permission request on the agent's page is the agent's to close while it works; closing it ends the tab's wait.
         connections[0].eventHandler?(.permissionPrompt(tab: tab.id, prompt: BrowserPermissionPrompt(
             id: 12, origin: "https://example.com", permissions: ["notifications"]
         )))
@@ -668,8 +640,6 @@ final class AgentToolInjectionTests: XCTestCase {
             XCTAssertTrue((error as? BrowserAgentToolError)?.message.contains("no browser engine") == true)
         }
     }
-
-    // MARK: - Antigravity connector gateway
 
     @MainActor
     private final class FakeConnectorTools: ConnectorToolProviding {
@@ -708,7 +678,6 @@ final class AgentToolInjectionTests: XCTestCase {
         let connectors = FakeConnectorTools(tools: connectorTools, services: ["Gmail", "Linear"])
         let broker = broker()
         broker.connectors = connectors
-        // With MCP Code Mode off: in Auto, Antigravity gets Code Mode instead (`CodeModeToolTests`).
         broker.codeModeSetting = { .off }
 
         let agyTask = UUID()
@@ -729,7 +698,6 @@ final class AgentToolInjectionTests: XCTestCase {
         let listDesc = agyList.tools.first { $0["name"]?.stringValue == ConnectorGatewayToolCatalog.listTools }?["description"]?.stringValue ?? ""
         XCTAssertTrue(listDesc.contains("Gmail") && listDesc.contains("Linear"), listDesc)
 
-        // Discovery filters by service and exact tool name.
         let filtered = await broker.handle(AgentToolCall(
             token: agyToken, session: agyTask.uuidString,
             tool: ConnectorGatewayToolCatalog.listTools,
@@ -739,7 +707,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertTrue(filtered.text.contains("gmail_search_messages"), filtered.text)
         XCTAssertFalse(filtered.text.contains("linear_list_issues"), filtered.text)
 
-        // Dispatch calls through ConnectorToolProviding with exact arguments.
         let called = await broker.handle(AgentToolCall(
             token: agyToken, session: agyTask.uuidString,
             tool: ConnectorGatewayToolCatalog.callTool,
@@ -754,7 +721,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertEqual(connectors.calls[0].name, "gmail_search_messages")
         XCTAssertEqual(connectors.calls[0].arguments["query"], .string("from:alice"))
 
-        // Unknown connector tool suggests similar names from the underlying catalog.
         let unknown = await broker.handle(AgentToolCall(
             token: agyToken, session: agyTask.uuidString,
             tool: ConnectorGatewayToolCatalog.callTool,
@@ -763,7 +729,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertTrue(unknown.isError)
         XCTAssertTrue(unknown.text.contains("gmail_search_messages"), unknown.text)
 
-        // Non-Antigravity harnesses still receive raw connector tools directly.
         let claudeTask = UUID()
         let claudeLaunch = try XCTUnwrap(broker.agentToolServer(
             for: claudeTask, workspaceRoots: [],
@@ -779,7 +744,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertTrue(claudeNames.contains("linear_list_issues"))
         XCTAssertFalse(claudeNames.contains(ConnectorGatewayToolCatalog.listTools))
 
-        // When no connectors are connected, Antigravity does not list the gateway tools.
         connectors.tools = []
         connectors.services = []
         let emptyListRaw = await broker.list(AgentToolCall(
@@ -790,8 +754,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertFalse(emptyNames.contains(ConnectorGatewayToolCatalog.listTools))
         XCTAssertFalse(emptyNames.contains(ConnectorGatewayToolCatalog.callTool))
 
-        // Antigravity's launch environment stays identical when connected services change within
-        // the same Yardlet run, so `agy` does not hash a second `yardlet_<hex>` server on resume.
         connectors.services = ["Gmail"]
         let beforeChange = try XCTUnwrap(broker.agentToolServer(
             for: agyTask, workspaceRoots: [],
@@ -806,9 +768,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertNil(afterChange.environment[AgentToolEnvironment.services])
     }
 
-    /// A released token's `tools/list` request over `respond` receives an empty released list so a
-    /// stale `yardlet-mcp` (such as one restored by `agy` on `session/load`) advertises zero tools
-    /// and exits instead of falling back to the 45-tool built-in catalog.
     func testReleasedTokenToolsListReturnsEmptyReleasedListOverBrokerRespond() async throws {
         let broker = broker()
         let task = UUID()
@@ -854,12 +813,6 @@ final class AgentToolInjectionTests: XCTestCase {
         }
     }
 
-    /// Antigravity routes simulator tools through a compact 2-tool gateway and compacts core tool
-    /// prose while keeping every structural schema constraint intact and leaving Claude Code and
-    /// Codex untouched. With every Yardlet feature enabled, Antigravity's full serialized
-    /// `tools/list` stays well inside the eager budget `agy` shares among skills, workflows, subagents
-    /// and every MCP server (`customization-token-budget`, 20,000 tokens by default in agy 1.5.17),
-    /// leaving room for the person's own.
     func testAntigravityCompactToolSurfaceFitsEagerBudgetAndPreservesFullSchemasForOtherHarnesses() async throws {
         let broker = broker()
         let suggestions = StubSuggestionHandler()
@@ -903,7 +856,6 @@ final class AgentToolInjectionTests: XCTestCase {
             token: agyToken, session: agyTask.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod
         )))
 
-        // Simulator tools go through the 2-tool gateway on Antigravity.
         let agyNames = Set(agyList.tools.compactMap { $0["name"]?.stringValue })
         XCTAssertTrue(agyNames.contains(SimulatorGatewayToolCatalog.listTools))
         XCTAssertTrue(agyNames.contains(SimulatorGatewayToolCatalog.callTool))
@@ -914,7 +866,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertFalse(agyNames.contains(SimulatorToolCatalog.list))
         XCTAssertFalse(agyNames.contains(SimulatorToolCatalog.attach))
 
-        // Gateway discovery returns all 10 simulator schemas; dispatch validates and forwards.
         let simListed = await broker.handle(AgentToolCall(
             token: agyToken, session: agyTask.uuidString,
             tool: SimulatorGatewayToolCatalog.listTools, arguments: .object([:])
@@ -942,7 +893,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertEqual(simulators.calls[0].name, SimulatorToolCatalog.attach)
         XCTAssertEqual(simulators.calls[0].arguments["device"], .string("iPhone 17"))
 
-        // Claude Code and Codex keep every full description and all 10 direct simulator tools untouched.
         for harness in [HarnessKind.claudeCode, .codex] {
             let task = UUID()
             let launch = try XCTUnwrap(broker.agentToolServer(
@@ -970,7 +920,6 @@ final class AgentToolInjectionTests: XCTestCase {
             }
         }
 
-        // Compact projection preserves every structural JSON Schema constraint and annotation.
         let fullCoreTools = AgentToolCatalog.browserTools + [VaultToolCatalog.tool] + TaskSuggestionToolCatalog.tools
             + [WidgetToolCatalog.tool] + SessionToolCatalog.tools + SettingsToolCatalog.tools
             + [TerminalToolCatalog.tool] + ScheduleToolCatalog.tools
@@ -987,9 +936,6 @@ final class AgentToolInjectionTests: XCTestCase {
                            "Compacting \(full.name) must not alter any structural JSON Schema constraint")
         }
 
-        // Budget pin: the full serialized `tools/list` payload and the `agy` declaration payload stay
-        // well inside that shared budget with every feature enabled. Past it, agy leaves out the largest
-        // items whole, so Yardlet's share is held by its size.
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let fullPayloadBytes = try encoder.encode(ToolJSON.object(["tools": .array(agyList.tools)])).count
@@ -1008,7 +954,6 @@ final class AgentToolInjectionTests: XCTestCase {
         XCTAssertLessThan(agyDeclarationBytes, 38_000,
                           "Antigravity declaration payload (\(agyDeclarationBytes) B) must leave room in agy's shared eager budget")
 
-        // In Auto, the default, Code Mode takes the connector gateway's place and fits the same budget.
         broker.codeModeSetting = { .auto }
         let autoList = try XCTUnwrapAsync(await broker.list(AgentToolCall(
             token: agyToken, session: agyTask.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod

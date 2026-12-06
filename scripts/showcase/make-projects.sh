@@ -1,19 +1,4 @@
 #!/bin/zsh
-# Makes the showcase's demo projects (`--ui-fixture=showcase`) as real Git repositories under
-# <root>, so the session rail and the review panel read real branches and real uncommitted work:
-#
-#   <root>/acme-web        branch feat/settings-sections (pull request #128 in the fixture), with the
-#                          dark mode toggle of the fixture's latest Codex turn left uncommitted
-#   <root>/payments-api    branch main
-#   <root>/design-system   branch main
-#   <worktrees>/acme-web/fix-flaky-checkout
-#                          a linked worktree of acme-web on fix/flaky-checkout, with the Claude Code
-#                          task's one-line fix uncommitted
-#
-# <worktrees> defaults to <root>/../.yardlet/worktrees, where Yardlet keeps the worktrees it makes
-# (with <root> at <qa home>/Developer, that is the QA home's ~/.yardlet/worktrees).
-# Every commit is by the fixture's made-up person. Nothing is pushed and no remote is added.
-# usage: make-projects.sh <root> [<worktrees>]
 set -euo pipefail
 root=${1:?usage: make-projects.sh <root> [<worktrees>]}
 root=${root:A}
@@ -28,8 +13,6 @@ git_in() {
     /usr/bin/git -C "$folder" -c core.hooksPath=/dev/null -c commit.gpgSign=false -c init.defaultBranch=main "$@"
 }
 write() { mkdir -p "${1:h}"; cat > "$1"; }
-
-# MARK: acme-web
 
 web=$root/acme-web
 mkdir -p "$web"
@@ -158,7 +141,6 @@ EOF
 git_in "$web" add -A
 git_in "$web" commit --quiet -m "Split settings into sections"
 
-# The fixture's latest Codex turn, left uncommitted.
 write "$web/src/lib/theme.ts" <<'EOF'
 export type Theme = "system" | "light" | "dark";
 
@@ -236,17 +218,13 @@ export default function SettingsPage() {
   );
 }
 EOF
-# Untracked files count as new in the review panel only once Git knows them.
 git_in "$web" add --intent-to-add src/components/ThemeToggle.tsx
 
-# The Claude Code task's worktree, with its fix uncommitted.
 fix=$worktrees/acme-web/fix-flaky-checkout
 mkdir -p "${fix:h}"
 git_in "$web" worktree add --quiet -b fix/flaky-checkout "$fix" main
 /usr/bin/perl -0pi -e 's/  await page\.waitForTimeout\(500\);\n  await page\.getByRole\("button", \{ name: "Pay" \}\)\.click\(\);\n/  const pay = page.getByRole("button", { name: "Pay" });\n  await expect(pay).toBeEnabled();\n  await pay.click();\n/' \
     "$fix/tests/e2e/checkout.spec.ts"
-
-# MARK: payments-api
 
 api=$root/payments-api
 mkdir -p "$api"
@@ -289,8 +267,6 @@ export function rateLimit({ perMinute }: { perMinute: number }): RequestHandler 
 EOF
 git_in "$api" add -A
 git_in "$api" commit --quiet -m "Rate-limit the public search endpoint"
-
-# MARK: design-system
 
 design=$root/design-system
 mkdir -p "$design"

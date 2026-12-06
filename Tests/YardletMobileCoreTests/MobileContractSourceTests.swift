@@ -1,8 +1,6 @@
 import Foundation
 import XCTest
 
-/// The iPhone app's palette, metrics, Korean line breaks and widget policy are the contract's (mobile-contract/tokens.json
-/// and widget-policy.json): a value changed on one side only fails here, so the Android app can follow the contract.
 final class MobileContractSourceTests: XCTestCase {
     func testThePaletteIsTheContracts() throws {
         let tokens = try MobileContract.json("tokens.json")
@@ -43,7 +41,6 @@ final class MobileContractSourceTests: XCTestCase {
         let directives = try XCTUnwrap(policy["contentSecurityPolicy"] as? [[String]])
         XCTAssertEqual(try MobileContract.iOSWidgetPolicy(), directives)
 
-        // The hosts a widget may load from are exactly the https sources of its script, style and font directives.
         let hosts = try XCTUnwrap(policy["allowedHosts"] as? [String: [String]])
         for (kind, directive) in [("scripts", "script-src"), ("styles", "style-src"), ("fonts", "font-src")] {
             let sources = try XCTUnwrap(directives.first { $0.first == directive }).dropFirst()

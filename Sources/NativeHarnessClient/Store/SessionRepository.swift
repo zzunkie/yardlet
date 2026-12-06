@@ -3,32 +3,17 @@ import Foundation
 
 protocol SessionRepository: Sendable {
     func loadSessions() async throws -> [SessionRecord]
-    /// Saves a task's fields. An archived or deleted task stays archived or deleted, so a save
-    /// that finishes after the task was archived cannot bring it back; `unarchive` does that.
     func upsert(_ session: SessionRecord) async throws
     func archive(id: UUID) async throws
-    /// Archives a task the person can restore later. `providerArchived` records that the
-    /// provider's own thread was archived too, so restoring knows to unarchive it there.
     func archive(id: UUID, providerArchived: Bool) async throws
-    /// Archived tasks, most recently archived first.
     func loadArchivedSessions() async throws -> [ArchivedSessionRecord]
-    /// Returns an archived task to the index exactly as it was archived, or nil when it is not
-    /// archived (already restored, deleted, or never there).
     func unarchive(id: UUID) async throws -> SessionRecord?
-    /// Takes a task out of the index without listing it under archived tasks: a deleted task,
-    /// or one that a failed fork, import, or side chat created and then gave up on.
     func discard(id: UUID) async throws
-    /// The context usage each task in the index last showed (`TaskContextUsageSnapshot`).
     func loadContextUsage() async throws -> [UUID: TaskContextUsageSnapshot]
-    /// Keeps what a task's context usage shows now, beside its row. It is not activity: the task's
-    /// other fields, its place and its last activity stay as they are.
     func saveContextUsage(_ snapshot: TaskContextUsageSnapshot, for id: UUID) async throws
-    /// Every provider session the index has a row for, listed, archived or deleted
-    /// (`SessionListFollow`): a conversation once in Yardlet is not brought in again by itself.
     func indexedProviderSessions() async throws -> Set<SessionListFollow.IndexedSession>
 }
 
-/// The additions are optional for the small test repositories that only exercise the index.
 extension SessionRepository {
     func archive(id: UUID, providerArchived: Bool) async throws {
         try await archive(id: id)
@@ -46,7 +31,6 @@ extension SessionRepository {
 
     func saveContextUsage(_ snapshot: TaskContextUsageSnapshot, for id: UUID) async throws {}
 
-    /// The small test repositories know no deleted rows: the listed and archived ones.
     func indexedProviderSessions() async throws -> Set<SessionListFollow.IndexedSession> {
         let records = try await loadSessions() + loadArchivedSessions().map(\.session)
         return Set(records.compactMap { record in
@@ -55,15 +39,9 @@ extension SessionRepository {
     }
 }
 
-/// An archived task as the index keeps it: the record itself, unchanged, and what archiving did.
 struct ArchivedSessionRecord: Identifiable, Hashable, Sendable {
     let session: SessionRecord
-    /// When Yardlet archived it. Tasks archived before this was recorded have none.
     let archivedAt: Date?
-    /// Whether the provider had the session archived too: Yardlet archived it there (Codex
-    /// `thread/archive`), or Yardlet followed the provider's own archive. Restoring unarchives it
-    /// there only through an adapter that keeps its own sessions. Tasks archived before this was
-    /// recorded read as false, so restoring them never calls the provider.
     let isProviderArchived: Bool
 
     var id: UUID { session.id }
@@ -77,8 +55,6 @@ enum SessionRepositoryError: Error, Equatable, Sendable {
 
 actor SQLiteSessionRepository: SessionRepository {
     private let databaseURL: URL
-    /// The home whose chat folders (`ChatWorkspaces`) a stored title is read against
-    /// (`SessionTitleProjection.storedTitle`).
     private let chatWorkspaceHome: URL
     private let connection = SQLiteConnection()
 
@@ -114,7 +90,6 @@ actor SQLiteSessionRepository: SessionRepository {
 
     func loadArchivedSessions() async throws -> [ArchivedSessionRecord] {
         try ensureOpen()
-        // Rows archived before `archived_at` existed fall back to their last activity.
         let statement = try prepare("""
             SELECT \(Self.recordColumns), archived_at, provider_archived
             FROM sessions
@@ -136,15 +111,12 @@ actor SQLiteSessionRepository: SessionRepository {
         return archived
     }
 
-    /// `archived` is 0 for a task in the index, 1 for an archived task, and 2 for a deleted or
-    /// discarded one. Rows deleted before 2 existed read as archived.
     private enum IndexState: Int32 {
         case active = 0
         case archived = 1
         case discarded = 2
     }
 
-    /// The columns `record(from:)` reads, in order.
     private static let recordColumns = """
         id, harness, workspace_path, runtime_path, title, status,
         created_at, updated_at, provider_session_id, unread, completion_state,
@@ -345,7 +317,6 @@ actor SQLiteSessionRepository: SessionRepository {
 
     func discard(id: UUID) async throws {
         try ensureOpen()
-        // What Yardlet kept of the task's idle compactions goes with it.
         let statement = try prepare(
             "UPDATE sessions SET archived = \(IndexState.discarded.rawValue), idle_compactions = NULL WHERE id = ?;")
         defer { sqlite3_finalize(statement) }
@@ -355,7 +326,6 @@ actor SQLiteSessionRepository: SessionRepository {
         }
     }
 
-    /// Rows in the index with a value this build reads; another value reads as none.
     func loadContextUsage() async throws -> [UUID: TaskContextUsageSnapshot] {
         try ensureOpen()
         let statement = try prepare("""
@@ -453,45 +423,20 @@ actor SQLiteSessionRepository: SessionRepository {
         try addColumnIfMissing(name: "provider_options", definition: "TEXT NOT NULL DEFAULT '{}'")
         try addColumnIfMissing(name: "inherited_context", definition: "TEXT")
         try addColumnIfMissing(name: "connection_binding", definition: "TEXT")
-        // Projects arrived after these rows existed. Existing tasks keep a null project and an
-        // empty root list and are matched to a project by their cwd when the sidebar renders.
         try addColumnIfMissing(name: "project_id", definition: "TEXT")
         try addColumnIfMissing(name: "additional_roots", definition: "TEXT")
-        // Worktree origin arrived later still. Existing rows keep these null: Yardlet does not
-        // rescan saved folders on launch, so a row only gains an origin when its task is opened.
         try addColumnIfMissing(name: "origin_workspace_path", definition: "TEXT")
         try addColumnIfMissing(name: "worktree_name", definition: "TEXT")
         try addColumnIfMissing(name: "branch", definition: "TEXT")
-        // Archive details arrived with restoring archived tasks. Rows archived earlier keep a
-        // null date and read as not archived in the provider.
         try addColumnIfMissing(name: "archived_at", definition: "REAL")
         try addColumnIfMissing(name: "provider_archived", definition: "INTEGER NOT NULL DEFAULT 0")
-        // The task a task was started from arrived with nesting in the sidebar. Existing rows keep
-        // it null (top level) until a link is read for them; an earlier build ignores the column
-        // and its saves leave it as it is.
         try addColumnIfMissing(name: "parent_task_id", definition: "TEXT")
-        // "Detach to top level" arrived later. Existing rows read as not detached; an earlier build
-        // ignores the column and its saves leave it as it is.
         try addColumnIfMissing(name: "lineage_detached", definition: "INTEGER NOT NULL DEFAULT 0")
-        // What the context ring last showed arrived with showing it after a restart. Existing rows
-        // keep it null until the task reports or its history is read; an earlier build ignores the
-        // column, and no save of the task's fields (`upsert`) writes it.
         try addColumnIfMissing(name: "context_usage", definition: "TEXT")
-        // Names the person replaced arrived with renaming from the recent conversation. Existing rows
-        // keep none; an earlier build ignores the column and its saves leave it as it is.
         try addColumnIfMissing(name: "previous_titles", definition: "TEXT")
-        // Who started a task a move placed to keep the sidebar's levels arrived later. Existing rows
-        // keep it null; an earlier build ignores the column and its saves leave it as it is.
         try addColumnIfMissing(name: "placed_started_from_task_id", definition: "TEXT")
-        // "Move to Chats" for a task whose folder a project holds arrived later. Existing rows read as
-        // not moved, so their folder places them as before; an earlier build ignores the column and its
-        // saves leave it as it is.
         try addColumnIfMissing(name: "moved_to_chats", definition: "INTEGER NOT NULL DEFAULT 0")
-        // The compactions Yardlet made of an idle task arrived with idle compaction. Existing rows keep none;
-        // an earlier build ignores the column and its saves leave it as it is.
         try addColumnIfMissing(name: "idle_compactions", definition: "TEXT")
-        // A result the parent task read arrived with keeping it out of attention. Existing rows read as
-        // not read by a parent; an earlier build ignores the column and its saves leave it as it is.
         try addColumnIfMissing(name: "parent_read", definition: "INTEGER NOT NULL DEFAULT 0")
     }
 
@@ -590,7 +535,6 @@ actor InMemorySessionRepository: SessionRepository {
     private var archived: [UUID: (at: Date, providerArchived: Bool)] = [:]
     private var discarded: Set<UUID> = []
 
-    /// `archived` are the IDs among `sessions` that start archived.
     init(sessions: [SessionRecord] = [], archived: [UUID] = []) {
         self.sessions = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
         let now = Date()
@@ -646,7 +590,6 @@ actor InMemorySessionRepository: SessionRepository {
         contextUsage[id] = snapshot
     }
 
-    /// Every row, deleted ones included, as the SQLite index keeps them.
     func indexedProviderSessions() async throws -> Set<SessionListFollow.IndexedSession> {
         Set(sessions.values.compactMap { record in
             record.providerSessionID.map { SessionListFollow.IndexedSession(harness: record.harness, providerSessionID: $0) }

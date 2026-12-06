@@ -1,7 +1,5 @@
 import Foundation
 
-/// The host's Settings values for a remote desktop window (§15.36). Never carries credentials,
-/// tokens, vault entries, device lists, or host file paths.
 public struct RemoteHostSettings: Codable, Equatable, Sendable {
     public struct Instructions: Codable, Equatable, Sendable {
         public var text: String
@@ -212,13 +210,9 @@ public struct RemoteHostSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// True when the connected device is allowed to change settings (`RemoteDevicePermission.settings`).
     public var writable: Bool
-    /// The host's current setting values keyed by `YardletSetting.id`.
     public var values: [String: String]
-    /// When non-nil, the host shows `hide_keys_and_tokens`, and this flag says whether the host build is team-signed.
     public var credentialHidingAllowedBuild: Bool?
-    /// When non-nil, the host shows `keep_working_with_lid_closed` with this helper status (`unavailable`, `off`, `needsApproval`, `ready`).
     public var lidHelperStatus: String?
     public var instructions: Instructions?
     public var cliUpdates: CLIUpdates?

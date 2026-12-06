@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders suggested-task chips as the conversation draws them, offscreen into
-/// `.build/task-suggestion-qa/`, light and dark.
 @MainActor
 final class TaskSuggestionRenderingTests: XCTestCase {
     private static let workspace = URL(filePath: "/work/uploader", directoryHint: .isDirectory)
@@ -92,7 +90,6 @@ final class TaskSuggestionRenderingTests: XCTestCase {
                            "Only the failed one offers its buttons again:\n\(texts)")
         }
 
-        // A card whose one suggestion went here is gone: the message in the conversation says it.
         let alone = TaskSuggestionStore(repository: InMemoryTaskSuggestionRepository())
         alone.markSentHere(chip(1).id, in: task)
         let single = try ConversationDrawing.draw(
@@ -112,7 +109,6 @@ final class TaskSuggestionRenderingTests: XCTestCase {
             chip(1).id: TaskSuggestionStartPlace(label: L10n.format("Starts in %@", "web-app"), startsInWorktree: true,
                                                  settings: "Claude Code · Opus High · " + L10n.string("Bypass permissions")),
             chip(2).id: TaskSuggestionStartPlace(label: L10n.format("As a subtask of ‘%@’", "CS replies"), startsInWorktree: false),
-            // The agent asked for a worktree in a folder outside Git (`suggestedTaskSettingsLabel`).
             chip(3).id: TaskSuggestionStartPlace(startsInWorktree: false,
                                                  settings: L10n.string("Local") + " · Claude Code · Opus High")
         ]
@@ -224,7 +220,6 @@ final class TaskSuggestionRenderingTests: XCTestCase {
         host.settle(passes: 2)
         XCTAssertEqual(started, [choice], "Start starts with what it shows")
 
-        // A folder outside Git the agent wanted a worktree in: Local, quietly, with no menu to choose.
         let notes = URL(filePath: "/work/notes", directoryHint: .isDirectory)
         let local = TaskSuggestionStartChoice(harness: .claudeCode, providerOptions: choice.providerOptions,
                                               place: SuggestedTaskPlace(folder: notes, project: nil, startsInNewWorktree: false))
@@ -247,8 +242,6 @@ final class TaskSuggestionRenderingTests: XCTestCase {
             XCTAssertFalse(texts.contains(L10n.string("New worktree")), "No worktree outside Git:\n\(texts)")
         }
     }
-
-    // MARK: - Fixtures
 
     private func chip(_ number: Int, worktree: Bool = false) -> ConversationTaskSuggestion {
         let suggestions = [
@@ -344,7 +337,6 @@ final class TaskSuggestionRenderingTests: XCTestCase {
         }
     }
 
-    /// What the chip asked the window to do. Only the main thread touches it.
     private final class Recorder: @unchecked Sendable {
         var started: [ConversationTaskSuggestion] = []
         var here: [ConversationTaskSuggestion] = []

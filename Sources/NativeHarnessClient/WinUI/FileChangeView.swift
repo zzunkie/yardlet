@@ -2,21 +2,11 @@ import Foundation
 import UWP
 import WinUI
 
-/// A file's change as the Mac draws it (`CodexFileDiffBox`, `CodexDiffPreviewLines`): the file's name and its lines
-/// added and removed over the diff, in a box with a one-point ring, the diff's lines in the code font at a fixed
-/// height, each with its number and its mark, added lines tinted green and removed ones red. Up to 14 lines show as
-/// they are; more scroll inside a box of that height, and a long line scrolls sideways. The lines are the engine's
-/// (`CodexFileChangeCardProjection.Row`, `PermissionRequestPreviewProjection`), as the Mac reads them. A change's line
-/// in the conversation opens into this box (`ConversationWorkLines`), and so does an approval card's preview of an
-/// edit (`RequestCard`).
 @MainActor
 enum FileChangeView {
-    /// The lines a diff shows before it scrolls.
     static let visibleLineLimit = 14
-    /// A diff line's height, about the Mac's 17 for the code size here.
     private static let lineHeight: Double = 18
 
-    /// A file change's box: its `title` and counts over its lines, or why there are none to show.
     static func diffBox(_ row: CodexFileChangeCardProjection.Row, title: String) -> UIElement {
         var content: [UIElement] = []
         switch row.preview {
@@ -41,8 +31,6 @@ enum FileChangeView {
         return box(title: title, summary: summary, content: content)
     }
 
-    /// A box with `title` and `summary` over `content`, divided by a rule: the frame a file's diff and an approval
-    /// card's preview share.
     static func box(title: String, summary: [UIElement], content: [UIElement]) -> UIElement {
         let name = ConversationStyle.text(title, size: ConversationStyle.captionSize, wraps: false)
         name.textTrimming = .characterEllipsis
@@ -64,7 +52,6 @@ enum FileChangeView {
         return frame
     }
 
-    /// "+n −n", green and red (the Mac's `CodexLineCountsText`).
     static func counts(_ counts: CodexFileChangeCardProjection.LineCounts, size: Double) -> UIElement {
         let added = ConversationStyle.text("+\(counts.additions)", size: size, selectable: false, wraps: false)
         added.foreground = ConversationStyle.green.solid.brush
@@ -76,7 +63,6 @@ enum FileChangeView {
         return row
     }
 
-    /// The diff's lines, scrolling past `visibleLineLimit`, as the Mac's preview lines.
     static func lines(_ lines: [CodexFileChangeCardProjection.Preview.Line]) -> UIElement {
         let largest = lines.compactMap(\.number).max()
         let gutter = largest.map { Double(max(String($0).count, 2)) * 7.5 + 10 } ?? 6
@@ -101,7 +87,6 @@ enum FileChangeView {
         frame.height = lineHeight
         frame.horizontalAlignment = .stretch
         if line.kind == .separator {
-            // A hunk's caption (an approval's edit), or a rule between hunks.
             guard !line.text.isEmpty else {
                 let separator = rule()
                 separator.margin = Thickness(left: 10, top: 0, right: 10, bottom: 0)

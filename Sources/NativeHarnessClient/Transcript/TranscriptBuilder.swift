@@ -1,22 +1,15 @@
 import Foundation
 
 struct TranscriptBuilder: Sendable {
-    /// The entries, which note what changed since a publication last took the change (`takeChange()`).
     private var list = TranscriptEntryList()
     var entries: [TranscriptEntry] { list.elements }
     var pendingPermissionEntries: [TranscriptEntry] { list.pendingPermissionIndices.map { list[$0] } }
     private var currentAssistantEntryID: UUID?
     private var currentReasoningEntryID: UUID?
-    /// The answer and thinking entries streamed since the last completed message, in order. A
-    /// new card between deltas ends a streamed entry and the next delta starts another; the
-    /// completed message then takes the first of them and the rest go (`completeStreamed`).
     private var streamedAssistantIDs: [UUID] = []
     private var streamedReasoningIDs: [UUID] = []
     private var entryLimit = 500
 
-    /// The most entries a builder keeps. A Claude conversation read from its saved transcript
-    /// holds as many as the reads covered (`ClaudeTranscriptTail`), which only a transcript of
-    /// gigabytes would bring near this.
     static let maximumEntryLimit = 200_000
 
     init(entries: [TranscriptEntry] = [], limit: Int = 500) {
@@ -29,8 +22,6 @@ struct TranscriptBuilder: Sendable {
             case let .reasoning(text, _):
                 restored.content = .reasoning(text: text, isStreaming: false)
             case .activity(_, .running), .permission(_, .pending):
-                // A detached snapshot cannot establish either outcome or answerability. Omit the
-                // transient card instead of displaying a false completed/denied state.
                 return nil
             case let .compaction(compaction) where compaction.phase == .started:
                 return nil
@@ -41,8 +32,6 @@ struct TranscriptBuilder: Sendable {
         })
     }
 
-    /// - Parameter joinsRunningTurn: the provider read the message into the turn that was running.
-    /// - Parameter origin: someone other than the person sent it (`TranscriptRequestOrigin`).
     @discardableResult
     mutating func appendUser(
         _ text: String, images: [TranscriptImageAttachment] = [], joinsRunningTurn: Bool = false,
@@ -56,18 +45,11 @@ struct TranscriptBuilder: Sendable {
         return entry.id
     }
 
-    /// Earlier history read from the provider's saved record, put in place of everything before
-    /// `id`: the entries a shorter read began with, which the longer one holds too. They are settled
-    /// as a restored snapshot is, and the limit keeps the newest entries, so what streams after `id`
-    /// is never pushed out. Nothing changes when `id` is not here.
     mutating func replaceEntries(before id: UUID, with earlier: [TranscriptEntry]) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         replaceEntries(upTo: index, with: earlier)
     }
 
-    /// Earlier history read from the provider's saved record put in place of everything through `id`:
-    /// a part of a turn a shorter read began inside, which the longer read holds whole. What streams
-    /// after `id` stays. Nothing changes when `id` is not here.
     mutating func replaceEntries(through id: UUID, with earlier: [TranscriptEntry]) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         replaceEntries(upTo: index + 1, with: earlier)
@@ -86,25 +68,20 @@ struct TranscriptBuilder: Sendable {
         }
     }
 
-    /// What changed in the entries since the change was last taken, which a publication takes with them.
     mutating func takeChange() -> TranscriptChange {
         list.takeChange()
     }
 
-    /// Keeps at least `limit` entries from now on: earlier history read in grows what the builder holds.
     mutating func raiseLimit(to limit: Int) {
         entryLimit = max(entryLimit, min(limit, Self.maximumEntryLimit))
     }
 
-    /// A request whose text is settled after it is shown: a bash-mode command gets its output.
     mutating func replaceUserText(of id: UUID, with text: String) {
         guard let index = entries.lastIndex(where: { $0.id == id }),
               case let .user(_, images) = entries[index].content else { return }
         list[index].content = .user(text: text, images: images)
     }
 
-    /// The request of a turn the provider started itself, read after the turn opened: it takes
-    /// `request`'s words, images and origin in place, so the turn keeps its place and identity.
     mutating func settleRequest(of id: UUID, as request: TranscriptEntry) {
         guard let index = entries.lastIndex(where: { $0.id == id }), case .user = entries[index].content,
               case .user = request.content else { return }
@@ -130,9 +107,6 @@ struct TranscriptBuilder: Sendable {
             completeReasoning(with: text, isProgressUpdate: true)
 
         case let .activityStarted(activity), let .activityUpdated(activity):
-            // A card already shown changes where it is: a background task's progress, which can
-            // arrive while the answer streams, does not cut the answer in two. Nor does a
-            // subagent's own task, which is no card in the session (`isSubagentWork`).
             if !showsActivity(activity.id), activity.subtask?.isSubagentWork != true { finishStreamingBlocks() }
             upsertActivity(activity, state: .running)
 
@@ -168,7 +142,6 @@ struct TranscriptBuilder: Sendable {
         case .turnCompleted:
             endTurn()
             expirePendingPermissions()
-            // The turn went on past a compaction whose end the provider did not announce.
             finishRunningCompaction(as: .completed)
 
         case let .error(message, recoverable, transient):
@@ -190,21 +163,15 @@ struct TranscriptBuilder: Sendable {
         case .sessionStarted, .sessionStatusChanged, .usageUpdated, .providerCapabilitiesChanged,
              .rateLimitUpdated, .providerRetrying, .followUpDelivery, .nextMessageSuggestion, .providerStartedTurn,
              .turnCutOff:
-            // A read follow-up's bubble is added by its owner, which holds the message itself, as is
-            // the request of a turn the provider started itself, which its owner reads. A suggested
-            // next message belongs to the composer, never the conversation.
             break
         }
         trimIfNeeded()
     }
 
-    /// The person stopped the running turn at `date`, which its last entry so far keeps
-    /// (`TranscriptEntry.turnStoppedAt`). A saved record names when it was.
     mutating func markTurnStopped(at date: Date) {
         if let last = entries.indices.last { list[last].turnStoppedAt = date }
     }
 
-    /// The runtime ended, and with its process all the work it ran, the background work too.
     mutating func endRuntime() {
         finishStreamingBlocks()
         forgetStreamedEntries()
@@ -213,20 +180,12 @@ struct TranscriptBuilder: Sendable {
         finishRunningCompaction(as: .failed)
     }
 
-    /// What every end of a turn settles, however it ended: completed, on an error or on a usage limit.
-    /// The provider's background work (a background shell or agent) goes on in its process after the
-    /// turn, which Claude Code shows by reporting such a shell finished minutes after the turn that
-    /// started it hit a limit. It ends with its own report, or with the process: `endRuntime`, or the
-    /// adapter's report that its process ended (`ClaudeSessionProjection.processEnded`).
     private mutating func endTurn() {
         finishStreamingBlocks()
         forgetStreamedEntries()
         completeRunningActivities(includingBackground: false)
     }
 
-    /// One card per stopped turn. The provider can name the window and its reset in a report
-    /// that arrives after its own message about the limit, so a later report fills in the card
-    /// the turn already shows instead of adding a second one.
     private mutating func upsertUsageLimit(_ limit: HarnessRateLimit) {
         guard let last = entries.indices.last,
               case let .usageLimit(existing) = entries[last].content else {
@@ -243,12 +202,7 @@ struct TranscriptBuilder: Sendable {
         list[last].content = .usageLimit(merged)
     }
 
-    /// A compaction shows as one marker that starts running and settles. The provider repeats its
-    /// start while it works and reports the end both as a status and as a boundary carrying the
-    /// token counts, in either order, so those fill in the same marker.
     private mutating func applyCompaction(_ update: HarnessContextCompaction) {
-        // A failed local /compact has no boundary. Older saved commands do not say who sent
-        // them. Keep the turn and its identity, showing the failure in place of the bare command.
         if update.phase == .failed {
             var request = entries.count - 1
             if case let .compaction(previous) = entries.last?.content, previous.phase == .started { request -= 1 }
@@ -336,7 +290,6 @@ struct TranscriptBuilder: Sendable {
     private mutating func completeAssistant(with text: String) {
         finishReasoningIfNeeded()
         if completeStreamed(streamedAssistantIDs, with: text, as: { .assistant(text: $0, isStreaming: false) }) != nil {
-            // The streamed entries were this message's.
         } else if let currentAssistantEntryID,
            let index = entries.lastIndex(where: { $0.id == currentAssistantEntryID }) {
             list[index].content = .assistant(text: text, isStreaming: false)
@@ -349,12 +302,6 @@ struct TranscriptBuilder: Sendable {
         streamedAssistantIDs.removeAll()
     }
 
-    /// The completed message in place of what streamed of it: the entries streamed since the last
-    /// completed message whose texts, joined, begin the message (a card shown between deltas split
-    /// it). The first of them takes the whole message and the others go, so the answer shows once
-    /// and whole where it began. Entries before them that do not begin it are another message's
-    /// (one that never completed) and stay. The entry that took the message, or nil when nothing
-    /// streamed begins it.
     private mutating func completeStreamed(
         _ ids: [UUID], with text: String, as content: (String) -> TranscriptEntryContent
     ) -> UUID? {
@@ -384,8 +331,6 @@ struct TranscriptBuilder: Sendable {
         streamedReasoningIDs.removeAll()
     }
 
-    /// A card for this activity is already in the conversation. Looked for from the newest entry:
-    /// a call reports its progress while it is among the latest, and every report asks.
     private func showsActivity(_ id: String) -> Bool {
         entries.lastIndex { entry in
             guard case let .activity(existing, _) = entry.content else { return false }
@@ -398,8 +343,6 @@ struct TranscriptBuilder: Sendable {
         finishReasoningIfNeeded()
     }
 
-    /// Reasoning is its own block. A thought stream must not merge into the answer, and the
-    /// answer must not reopen a thought the provider already finished.
     private mutating func appendReasoningDelta(_ delta: String) {
         guard !delta.isEmpty else { return }
         finishAssistantIfNeeded()
@@ -415,13 +358,10 @@ struct TranscriptBuilder: Sendable {
         }
     }
 
-    /// - Parameter isProgressUpdate: the block is what the model wrote between tool calls, which
-    ///   streamed as thinking (`TranscriptEntry.isProgressUpdate`).
     private mutating func completeReasoning(with text: String, isProgressUpdate: Bool = false) {
         finishAssistantIfNeeded()
         var completed = completeStreamed(streamedReasoningIDs, with: text, as: { .reasoning(text: $0, isStreaming: false) })
         if completed != nil {
-            // The streamed thinking was this block's.
         } else if let currentReasoningEntryID,
            let index = entries.lastIndex(where: { $0.id == currentReasoningEntryID }) {
             list[index].content = .reasoning(text: text, isStreaming: false)
@@ -486,8 +426,6 @@ struct TranscriptBuilder: Sendable {
         }
     }
 
-    /// A tool update carries only what changed. A completion that reports output must not erase
-    /// the input the start event established, and vice versa.
     static func merging(
         _ existing: HarnessActivity,
         with update: HarnessActivity
@@ -501,7 +439,6 @@ struct TranscriptBuilder: Sendable {
             input: update.input ?? existing.input,
             output: update.output ?? existing.output,
             diff: update.diff ?? existing.diff,
-            // The files a call changes travel together: an update that names any replaces them all.
             additionalDiffs: update.diff == nil ? existing.additionalDiffs : update.additionalDiffs,
             isBackground: update.isBackground ?? existing.isBackground,
             subtask: update.subtask ?? existing.subtask,

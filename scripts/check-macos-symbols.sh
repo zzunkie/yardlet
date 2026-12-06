@@ -1,13 +1,4 @@
 #!/bin/zsh
-# Checks that macOS's own libraries in an older SDK export every symbol a bundle's executables take
-# from them, for each architecture of each executable. A symbol an SDK adds without marking it newer
-# than the deployment target is linked strongly, and dyld stops the app before `main` on a macOS that
-# lacks it; a Mac or CI image on the newest point release of that macOS may already have it. Here
-# the linker resolves the symbols against the SDK's text-based stubs, re-exports included, so the
-# macOS itself is not needed: give the SDK of the oldest macOS the bundle supports
-# (LSMinimumSystemVersion), such as MacOSX15.0.sdk from Xcode 16.0.
-#
-#   ./scripts/check-macos-symbols.sh <Yardlet.app> <MacOSX15.0.sdk>
 set -euo pipefail
 app=${${1:?usage: check-macos-symbols.sh <app bundle> <SDK>}:A}
 sdk=${${2:?usage: check-macos-symbols.sh <app bundle> <SDK>}:A}
@@ -23,10 +14,8 @@ failed=0
 checked=0
 for file in "$app"/**/*(.); do
     archs=$(/usr/bin/lipo -archs "$file" 2>/dev/null) || continue
-    # otool and nm read "name(member)" as an archive member, as in "Yardlet Helper (GPU)".
     /bin/ln -sf "$file" "$work/binary"
     for arch in ${=archs}; do
-        # The system libraries it loads, by the short name nm prints after each import.
         typeset -A stubs=()
         missing_libraries=()
         libraries=$(/usr/bin/otool -L -arch "$arch" "$work/binary")
@@ -41,7 +30,6 @@ for file in "$app"/**/*(.); do
                 missing_libraries+=("$install")
             fi
         done
-        # Its strong imports from those libraries; weak ones may be missing at run time.
         imports=$(/usr/bin/nm -m -u -arch "$arch" "$work/binary")
         print -n > "$work/symbols"
         for line in ${(f)imports}; do

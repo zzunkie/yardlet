@@ -1,16 +1,11 @@
 import Foundation
 
-/// Files and image data pasted or dropped on a composer join the same typed inputs the
-/// attachment and context pickers produce; nothing new travels on the wire.
 enum ComposerAttachmentIntake {
     struct Result: Equatable {
         var inputs: [CodexUserInput] = []
         var notice: String?
     }
 
-    /// Media the harness can carry becomes an attachment, exactly as the `+` picker admits it.
-    /// Every other file or folder becomes a context mention, as the `@` picker makes it, so a
-    /// source file is referenced by path rather than refused or inlined.
     static func inputs(
         forFiles urls: [URL],
         policy: HarnessComposerInputPolicy,
@@ -35,12 +30,8 @@ enum ComposerAttachmentIntake {
         return result
     }
 
-    /// What "+" → "Add files or photos" adds for each chosen file: an image (or, for Codex, audio) the harness
-    /// carries joins as an attachment; any other file joins as context, a path the agent can read.
     static func chosenInputs(_ urls: [URL], policy: HarnessComposerInputPolicy) -> [CodexUserInput] {
         urls.compactMap { url in
-            // Only Codex has an audio envelope, so only its picker attaches one; elsewhere an audio
-            // file is context, a path the model can read, never an attachment the send refuses.
             let kind = CodexUserInput.localAttachmentKind(for: url)
             if (kind == .image && policy.carriesImages) || (kind == .audio && policy.acceptsAudioAttachments),
                let attachment = CodexUserInput.localAttachment(for: url) {
@@ -50,22 +41,17 @@ enum ComposerAttachmentIntake {
         }
     }
 
-    /// What "+" → "Add folder" adds: each folder as context.
     static func chosenFolders(_ urls: [URL]) -> [CodexUserInput] {
         urls.compactMap(CodexUserInput.localMention(for:))
     }
 
-    /// Pasted image data has no file of its own. Providers read local images by path, so it is
-    /// written once to a private temporary folder that only this user can read.
     static var pastedImageDirectory: URL {
         FileManager.default.temporaryDirectory.appending(path: "Yardlet Pasted Images", directoryHint: .isDirectory)
     }
 
     private static let pastedImageComponents = pastedImageDirectory.standardizedFileURL.pathComponents
 
-    /// A file `storePastedImage` wrote, whose name (`image.png`) Yardlet made up rather than the person.
     static func isPastedImage(_ url: URL, in directory: URL? = nil) -> Bool {
-        // `<directory>/<UUID>/image.<extension>`
         guard url.isFileURL, url.lastPathComponent.hasPrefix("image.") else { return false }
         let folder = directory.map { $0.standardizedFileURL.pathComponents } ?? pastedImageComponents
         return Array(url.standardizedFileURL.pathComponents.dropLast(2)) == folder
@@ -83,7 +69,6 @@ enum ComposerAttachmentIntake {
 }
 
 extension CodexUserInput {
-    /// The name a composer's chip shows: a file's own, except a pasted image's, whose file name Yardlet made up.
     var chipLabel: String {
         switch self {
         case let .text(value, _): value

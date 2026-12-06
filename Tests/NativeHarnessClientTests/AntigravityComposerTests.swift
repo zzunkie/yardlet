@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Antigravity's composer controls: the folded model menu and its efforts, the permission modes
-/// with Bypass permissions asked about first and drawn in orange, before and after the task
-/// connects and on the new-task screen; and the windowless review renders of an Antigravity task
-/// (`.build/antigravity-qa/`).
 @MainActor
 final class AntigravityComposerTests: XCTestCase {
     private typealias Fixtures = ComposerUnificationFixtures
@@ -16,12 +12,6 @@ final class AntigravityComposerTests: XCTestCase {
         message: L10n.string("Antigravity will change files and run commands without asking."),
         confirm: L10n.string("Use bypass permissions"))
 
-    // MARK: - Permission
-
-    /// Over ACP the agent asks, and every Antigravity menu offers Default, the session modes the CLI
-    /// lists for the account (not its own Plan) and Bypass permissions: the session's own, and on the
-    /// new-task screen the ones a session last listed. A task keeps Plan, or a mode no session has
-    /// listed yet, where it had it.
     func testEveryAntigravityPermissionMenuOffersTheSessionModesAndAsksBeforeTheBypass() throws {
         let attached = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .antigravityCLI, session: Fixtures.session(.antigravityCLI),
@@ -38,11 +28,9 @@ final class AntigravityComposerTests: XCTestCase {
                            .providerOption(id: "permissionMode", value: "auto"), name)
             XCTAssertFalse(slot.isElevated, name)
         }
-        // Before a session has listed its modes, the new-task screen offers Default and Bypass permissions.
         let unlisted = try XCTUnwrap(ComposerSessionOptionsProjection.newTask(
             harness: .antigravityCLI, choice: nil, catalogs: Self.catalogs(), connection: nil, workspaceURL: nil).permission)
         XCTAssertEqual(unlisted.selector?.choices.map(\.value), ["default", "bypass"])
-        // Before it connects, a task shows the mode it kept, here under the earlier key.
         let detached = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .antigravityCLI, session: Fixtures.session(.antigravityCLI, options: ["executionMode": "accept-edits"]),
             providerCapabilities: nil, providerUsage: nil, isAttached: false).permission)
@@ -67,7 +55,6 @@ final class AntigravityComposerTests: XCTestCase {
         XCTAssertEqual(L10n.string("Antigravity will change files and run commands without asking.", languageCode: "ko"),
                        "Antigravity가 묻지 않고 파일을 바꾸고 명령을 실행합니다.")
 
-        // Claude keeps its own words and other providers ask nothing new.
         XCTAssertEqual(Array(ComposerSessionOptionsProjection.permissionConfirmations(for: .claudeCode).keys), ["bypassPermissions"])
         XCTAssertTrue(ComposerSessionOptionsProjection.permissionConfirmations(for: .cursorAgent).isEmpty)
     }
@@ -81,8 +68,6 @@ final class AntigravityComposerTests: XCTestCase {
         XCTAssertTrue(choices.dropLast().allSatisfy { $0.confirmation == nil })
     }
 
-    // MARK: - Model and effort
-
     func testTheModelMenuIsTheFoldedListAndTheChosenModelsEfforts() throws {
         let menu = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .antigravityCLI, session: Fixtures.session(.antigravityCLI),
@@ -92,7 +77,6 @@ final class AntigravityComposerTests: XCTestCase {
         XCTAssertEqual(menu.title, "Gemini 3.8 Flash · \(L10n.string("Low"))")
         XCTAssertTrue(menu.canChoose)
 
-        // Before the task lists its models in this run: its own choice by ID, and opening reads the list.
         let detached = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .antigravityCLI, session: Fixtures.session(.antigravityCLI),
             providerCapabilities: ProviderCapabilityState(selectors: AntigravityDetachedSelectors.model(
@@ -104,8 +88,6 @@ final class AntigravityComposerTests: XCTestCase {
         XCTAssertEqual(AntigravityDetachedSelectors.model(options: [:]).map(\.currentValue), ["default"])
     }
 
-    /// The new-task screen offers the list a task last read, and the choice becomes the task's own
-    /// options under the keys the task's menus keep them.
     func testTheNewTaskScreenStartsTheTaskOnTheChosenModelEffortAndMode() throws {
         let catalogs = Self.catalogs()
         let empty = try XCTUnwrap(ComposerSessionOptionsProjection.newTask(
@@ -125,7 +107,6 @@ final class AntigravityComposerTests: XCTestCase {
         let menu = try XCTUnwrap(ComposerSessionOptionsProjection.newTask(
             harness: .antigravityCLI, choice: choice, catalogs: catalogs, connection: nil, workspaceURL: nil).model?.menu)
         XCTAssertEqual(menu.effort?.currentValue, "low")
-        // A model without efforts drops the effort, as the CLI would refuse it.
         choose("model", "claude-opus-4-6-thinking")
         XCTAssertNil(choice?.effort)
         XCTAssertNil(NewTaskModelProjection.choosing("reasoningEffort", value: "high", harness: .antigravityCLI,
@@ -136,11 +117,6 @@ final class AntigravityComposerTests: XCTestCase {
         XCTAssertEqual(choice?.providerOptions(for: .antigravityCLI), ["model": "claude-opus-4-6-thinking"])
     }
 
-    // MARK: - Review renders
-
-    /// An Antigravity task — a command with its parameters and output, a failed command and the
-    /// answers — and its composer with the folded model menu and the bypass on, in both appearances.
-    /// Review images: `.build/antigravity-qa/`.
     func testReviewRenders() throws {
         let directory = try WindowlessRender.directory("antigravity-qa")
         let entries = Self.streamedConversation()
@@ -156,7 +132,6 @@ final class AntigravityComposerTests: XCTestCase {
             XCTAssertTrue(drawing.elements.contains { $0.role == "AXGroup" && $0.label == L10n.string("You") })
         }
 
-        // The permission menu as it opens, over ACP: the session's modes and Bypass permissions.
         for appearance in WindowlessRender.Appearance.allCases {
             let menu = ComposerProviderOptionMenu(selector: AntigravityPermissionMode.askingSelector(
                                                     current: "accept-edits", offered: Self.sessionModes),
@@ -189,10 +164,6 @@ final class AntigravityComposerTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// Two turns of an Antigravity task (values made up): a command that ran with its output and an
-    /// answer, then a command that failed and the answer about it.
     private static func streamedConversation() -> [TranscriptEntry] {
         var builder = TranscriptBuilder()
         builder.appendUser("Build the package.")
@@ -230,7 +201,6 @@ final class AntigravityComposerTests: XCTestCase {
         ])
     }
 
-    /// The session modes `agy acp` 1.5.5 lists in `session/new` for an account that has Auto.
     private static let sessionModes = [
         ProviderCapabilityChoice(value: "default", name: "Default", description: "Ask before edits and commands, per your permission settings."),
         ProviderCapabilityChoice(value: "accept-edits", name: "Accept edits", description: "Approve file edits in the workspace without asking."),

@@ -1,9 +1,6 @@
 import Foundation
 import IOKit
 
-/// The real setting, through the IOKit calls `pmset disablesleep` makes. They are exported by IOKit
-/// but declared only in its private headers, so they are looked up at run time; a macOS without them
-/// leaves the setting alone.
 public final class SystemSleepDisabledSetting: SleepDisabledSetting {
     private typealias SetSetting = @convention(c) (CFString, CFTypeRef) -> IOReturn
     private typealias CopySettings = @convention(c) () -> Unmanaged<CFDictionary>?
@@ -29,7 +26,6 @@ public final class SystemSleepDisabledSetting: SleepDisabledSetting {
     }
 }
 
-/// The helper's record, a short text file that also tells a person who finds it what it means.
 public final class SleepDisabledRecordFile: SleepDisabledRecord {
     public static let defaultURL = URL(filePath: "/Library/Application Support/Yardlet/Lid Helper Turned Off Sleep.txt")
 
@@ -58,7 +54,6 @@ public final class SleepDisabledRecordFile: SleepDisabledRecord {
 
     public func remove() {
         try? FileManager.default.removeItem(at: url)
-        // The folder goes too when nothing else is in it (rmdir leaves a folder that has files).
         rmdir(url.deletingLastPathComponent().path)
     }
 }

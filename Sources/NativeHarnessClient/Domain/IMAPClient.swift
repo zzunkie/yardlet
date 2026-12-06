@@ -1,17 +1,9 @@
 import Foundation
 
-/// Why an IMAP command did not succeed, in the server's own words. The account's password never
-/// appears in it, even when a server repeats the command back.
 enum IMAPFailure: Error, Equatable, LocalizedError {
-    /// The server answered NO or BAD: its text, the response code in brackets included
-    /// (`[TRYCREATE] Mailbox doesn't exist`).
     case refused(String)
-    /// The server turned down the account's name and password.
     case signInRefused(String)
-    /// The server lacks what the client needs: STARTTLS on a connection that starts plain, or a way to
-    /// sign in with a password.
     case missingCapability(String)
-    /// The server sent something the client could not read or did not expect.
     case unexpected(String)
 
     var errorDescription: String? {
@@ -24,13 +16,6 @@ enum IMAPFailure: Error, Equatable, LocalizedError {
     }
 }
 
-/// An IMAP connection to one account (RFC 9051, and RFC 3501, which most services still speak), for the
-/// services the mailbox reads without an API of their own. It signs in only over TLS, sends one command
-/// at a time, and reads the server's bytes however the socket splits them.
-///
-/// A failure other than the server's NO or BAD leaves the connection in an unknown state, so the client
-/// closes it; the next command then fails with `MailSocketFailure.closed` until `connect()` is called
-/// again.
 actor IMAPClient {
     private let opener: any MailSocketOpening
     private let host: String
@@ -39,11 +24,7 @@ actor IMAPClient {
     private let username: String
     private let password: String
 
-    /// What the server advertises, uppercased (`IMAP4REV1`, `MOVE`, `AUTH=PLAIN`); read again after
-    /// STARTTLS and after signing in, since both change it.
     private(set) var capabilities: Set<String> = []
-    /// The folder SELECT or EXAMINE opened last, its count kept current from the server's EXISTS and
-    /// EXPUNGE responses.
     private(set) var selection: IMAPSelection?
 
     private var socket: (any MailSocket)?
@@ -64,10 +45,6 @@ actor IMAPClient {
         self.password = password
     }
 
-    // MARK: Commands
-
-    /// Connects, starts TLS when the connection starts plain, and signs in: AUTHENTICATE PLAIN where the
-    /// server offers it, LOGIN otherwise. An open connection is closed first.
     func connect() async throws {
         await acquire()
         defer { release() }
@@ -84,8 +61,6 @@ actor IMAPClient {
         }
     }
 
-    /// Every folder: `LIST "" "*"`, with the special-use attributes (`\Sent`, `\Trash`) where the server
-    /// offers them.
     func list() async throws -> [IMAPMailbox] {
         await acquire()
         defer { release() }
@@ -110,8 +85,6 @@ actor IMAPClient {
         return status
     }
 
-    /// Makes a folder, as other mail apps make an Archive folder the first time a message is archived on
-    /// a server without one. A folder that already exists (`[ALREADYEXISTS]`, RFC 5530) is no failure.
     func create(_ rawName: String) async throws {
         await acquire()
         defer { release() }
@@ -122,11 +95,9 @@ actor IMAPClient {
         }
     }
 
-    /// Opens a folder: SELECT, or EXAMINE when `readOnly`, which leaves flags and \Recent alone.
     func select(_ rawName: String, readOnly: Bool) async throws -> IMAPSelection {
         await acquire()
         defer { release() }
-        // A failed SELECT leaves no folder open (RFC 9051, section 6.3.2).
         selection = nil
         let completion = try await run("\(readOnly ? "EXAMINE" : "SELECT") \(Self.quoted(rawName))")
         var opened = IMAPSelection(exists: 0)
@@ -144,10 +115,6 @@ actor IMAPClient {
         return opened
     }
 
-    /// FETCH for these sequence numbers, or UID FETCH for `uids` when given; all messages when neither
-    /// is. `items` are FETCH's data items as IMAP writes them (`UID FLAGS ENVELOPE`,
-    /// `BODY.PEEK[1]<0.2048>`). Responses for one message are merged, and unsolicited ones for messages
-    /// the command did not name are left out.
     func fetch(sequence: [UInt32]? = nil, uids: [UInt32]? = nil, items: String,
                maximumResponseBytes: Int? = nil) async throws -> [IMAPFetch] {
         await acquire()
@@ -186,9 +153,6 @@ actor IMAPClient {
         return order.compactMap { fetched[$0] }.filter(wanted)
     }
 
-    /// SEARCH with `criteria` as IMAP writes them (`UNSEEN SINCE 1-Nov-2026`): the sequence numbers of
-    /// the open folder's messages that match, for a FETCH that follows at once. Put strings in with
-    /// `quoted(_:)`: one that is not ASCII is sent as a literal, under `CHARSET UTF-8`.
     func search(_ criteria: String) async throws -> [UInt32] {
         await acquire()
         defer { release() }
@@ -202,7 +166,6 @@ actor IMAPClient {
         return found
     }
 
-    /// Adds `flags` to the messages, or removes them, without the server answering with the new flags.
     func uidStore(_ uids: [UInt32], adding: Bool, flags: [String]) async throws {
         await acquire()
         defer { release() }
@@ -210,8 +173,6 @@ actor IMAPClient {
         try await store(uids, adding: adding, flags: flags)
     }
 
-    /// Moves the messages to another folder: UID MOVE where the server offers it, else a copy, the
-    /// originals marked \Deleted and expunged.
     func uidMove(_ uids: [UInt32], to rawName: String) async throws {
         await acquire()
         defer { release() }
@@ -224,8 +185,6 @@ actor IMAPClient {
         }
     }
 
-    /// Deletes the messages for good: marks them \Deleted and expunges them. Without UIDPLUS the server
-    /// can only expunge every message marked \Deleted in the folder, not these alone.
     func uidExpunge(_ uids: [UInt32]) async throws {
         await acquire()
         defer { release() }
@@ -233,8 +192,6 @@ actor IMAPClient {
         try await expunge(uids)
     }
 
-    /// Adds a message to a folder, a draft or a sent copy, and returns its UID when the server tells it
-    /// (UIDPLUS's APPENDUID). The message's line ends become CRLF.
     func append(_ rawName: String, message: Data, flags: [String] = [], date: Date? = nil) async throws -> UInt32? {
         await acquire()
         defer { release() }
@@ -248,14 +205,12 @@ actor IMAPClient {
         return completion.condition.codeArguments[1].number32
     }
 
-    /// Asks the server for what changed (new mail, flags, expunged messages) without doing anything else.
     func noop() async throws {
         await acquire()
         defer { release() }
         try await run("NOOP")
     }
 
-    /// Signs out and closes the connection; a server that has gone away is no failure here.
     func logout() async {
         await acquire()
         defer { release() }
@@ -263,11 +218,6 @@ actor IMAPClient {
         drop()
     }
 
-    // MARK: Command arguments
-
-    /// `text` as an IMAP quoted string, `"` and `\` escaped. A quoted string that is not ASCII is sent as
-    /// a literal, so this suits search terms and passwords in any language. CR, LF and NUL, which no IMAP
-    /// string holds outside a literal, become spaces.
     static func quoted(_ text: String) -> String {
         var out = "\""
         for scalar in text.unicodeScalars {
@@ -280,7 +230,6 @@ actor IMAPClient {
         return out + "\""
     }
 
-    /// UIDs as an IMAP sequence set, runs joined: `[1, 2, 3, 7]` is `1:3,7`.
     static func sequenceSet(_ numbers: [UInt32]) -> String {
         let sorted = Set(numbers).sorted()
         var ranges: [String] = []
@@ -303,8 +252,6 @@ actor IMAPClient {
         }
     }
 
-    /// A command's text in parts, each quoted string that holds non-ASCII bytes taken out as a literal:
-    /// RFC 3501's quoted strings are ASCII.
     private static func parts(_ command: String) -> [Part] {
         let bytes = Array(command.utf8)
         var parts: [Part] = []
@@ -348,8 +295,6 @@ actor IMAPClient {
         return parts
     }
 
-    // MARK: Session
-
     private func openSession(_ socket: any MailSocket) async throws {
         guard case let .untagged(.condition(greeting)) = try await readResponse() else {
             throw IMAPFailure.unexpected("The server sent no greeting.")
@@ -360,7 +305,6 @@ actor IMAPClient {
         case .no, .bad: throw IMAPFailure.unexpected(redacted(greeting.text))
         }
         if security == .startTLS {
-            // A server that says the connection is signed in before TLS began cannot be told to start it.
             guard greeting.kind != .preauth else {
                 throw IMAPFailure.unexpected("The server signed in before the connection was encrypted.")
             }
@@ -388,7 +332,6 @@ actor IMAPClient {
             var answered = capabilities.contains("SASL-IR")
             let command = answered ? "AUTHENTICATE PLAIN \(plainResponse)" : "AUTHENTICATE PLAIN"
             completion = try await run([.text(Array(command.utf8))], refusal: IMAPFailure.signInRefused) { _ in
-                // A second challenge has no answer in PLAIN; `*` cancels the exchange.
                 defer { answered = true }
                 return answered ? Array("*".utf8) : response
             }
@@ -408,7 +351,6 @@ actor IMAPClient {
         Data([0] + Array(username.utf8) + [0] + Array(password.utf8)).base64EncodedString()
     }
 
-    /// Marks the messages \Deleted and expunges them, by UID where UIDPLUS allows.
     private func expunge(_ uids: [UInt32]) async throws {
         try await store(uids, adding: true, flags: ["\\Deleted"])
         if capabilities.contains("UIDPLUS") {
@@ -422,8 +364,6 @@ actor IMAPClient {
         try await run("UID STORE \(Self.sequenceSet(uids)) \(adding ? "+" : "-")FLAGS.SILENT (\(flags.joined(separator: " ")))")
     }
 
-    // MARK: Exchange
-
     private struct Completion {
         var untagged: [IMAPUntagged]
         var condition: IMAPCondition
@@ -434,9 +374,6 @@ actor IMAPClient {
         try await run(Self.parts(command))
     }
 
-    /// Sends one command and reads until its tagged completion, keeping the untagged responses that came
-    /// on the way. A literal waits for the server's `+` unless LITERAL+ (or LITERAL- for small ones) lets
-    /// it follow at once; `continuing` answers any other `+`, as a SASL exchange needs.
     @discardableResult
     private func run(_ parts: [Part], refusal: (String) -> IMAPFailure = IMAPFailure.refused,
                      continuing: ((String) -> [UInt8])? = nil) async throws -> Completion {
@@ -462,7 +399,6 @@ actor IMAPClient {
                             note(response)
                             untagged.append(response)
                         case let .tagged(answered, condition):
-                            // The server turned the command down before taking the literal.
                             return try complete(tag, answered, condition, untagged, refusal)
                         }
                     }
@@ -506,7 +442,6 @@ actor IMAPClient {
         }
     }
 
-    /// Keeps what the server says in passing: its capabilities and the open folder's message count.
     private func note(_ response: IMAPUntagged) {
         switch response {
         case let .capability(names):
@@ -522,7 +457,6 @@ actor IMAPClient {
         }
     }
 
-    /// The server's text with the password, and the PLAIN response that carries it, taken out.
     private func redacted(_ text: String) -> String {
         var text = text
         for secret in [plainResponse, Self.quoted(password), password] where !password.isEmpty {
@@ -530,8 +464,6 @@ actor IMAPClient {
         }
         return text
     }
-
-    // MARK: Reading and writing
 
     private func write(_ bytes: [UInt8]) async throws {
         guard let socket else { throw MailSocketFailure.closed }
@@ -543,7 +475,6 @@ actor IMAPClient {
         }
     }
 
-    /// The next whole response, a line and the literals it announces with `{n}` at its end.
     private func readResponse() async throws -> IMAPResponse {
         do {
             var bytes: [UInt8] = []
@@ -565,7 +496,6 @@ actor IMAPClient {
         }
     }
 
-    /// A literal's length when `line` ends by announcing one: `{123}`, or `~{123}` for BINARY's.
     private static func literalLength(endingLine line: [UInt8]) -> Int? {
         guard line.last == 0x7D, let open = line.lastIndex(of: 0x7B) else { return nil }
         let digits = line[(open + 1)..<(line.count - 1)]
@@ -614,10 +544,6 @@ actor IMAPClient {
         selection = nil
     }
 
-    // MARK: One command at a time
-
-    /// Waits until no other command is in flight. The actor alone does not serialize them: it lets
-    /// another call in while one waits for the server.
     private func acquire() async {
         guard busy else {
             busy = true

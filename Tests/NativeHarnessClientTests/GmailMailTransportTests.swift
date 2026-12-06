@@ -4,9 +4,6 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
-/// The mailbox's Gmail account against a fake Gmail API: the inbox is listed with each thread's
-/// headers and no bodies, a thread is read in full only when opened, reading changes no label, and
-/// the mailbox's changes become the labels Gmail's own app sets.
 final class GmailMailTransportTests: XCTestCase {
     func testTheInboxListsHeadersAndOpeningReadsWithoutChangingLabels() async throws {
         let gmail = FakeGmailThreads()
@@ -119,8 +116,6 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertEqual(gmail.requests.count, count)
     }
 
-    /// A reply is a draft in its thread with `In-Reply-To` and `References`, addressed as mail apps
-    /// address one; saving again replaces that draft, and sending or discarding names it.
     func testARepliesDraftCarriesItsThreadAndIsSentByItsID() async throws {
         let gmail = FakeGmailThreads()
         let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .gmail)
@@ -160,8 +155,6 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertEqual(writes[2].body?["id"]?.stringValue, "d1")
     }
 
-    /// A draft opened to edit keeps its blind copies and files: saving it again reads the files from the
-    /// draft (attachment IDs are hundreds of characters long) and replaces it in place.
     @MainActor
     func testAnEditedDraftKeepsItsBlindCopiesAndFiles() async throws {
         let gmail = FakeGmailThreads()
@@ -209,7 +202,6 @@ final class GmailMailTransportTests: XCTestCase {
     }
 }
 
-/// Gmail's thread list, a thread's headers and the full thread, as the API answers them.
 private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendable {
     struct Seen {
         var method: String
@@ -296,7 +288,6 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
         return (try JSONEncoder().encode(answer), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 
-    /// Gmail's attachment IDs run to hundreds of characters.
     static let longAttachmentID = String(repeating: "ANGjdJ8x", count: 50)
 
     private static func quote(full: Bool) -> [ToolJSON] {

@@ -1,23 +1,14 @@
 import Foundation
 
-/// What picking an element on a page found: the element's context for the task's next message
-/// (`BrowserComment`) and its capture as PNG.
 struct BrowserPickedElement: Equatable, Sendable {
     var comment: BrowserComment
     var png: Data?
 }
 
-/// Picks an element on a tab's page the way Chrome DevTools' "Select an element" does: Chromium's
-/// own inspect mode outlines the element under the pointer (`Overlay.setInspectMode`, DevTools'
-/// colors, as the Claude app's element selection uses it) and reports the one clicked
-/// (`Overlay.inspectNodeRequested`). The element's selector, its HTML without what was typed into its
-/// fields, its main computed styles and its capture are read over CDP. Nothing stays on the page:
-/// stopping turns the mode and the domains it needed off.
 @MainActor
 final class BrowserElementPicker {
     private let devTools: BrowserDevToolsClient
     private var observer: UUID?
-    /// The element the person clicked, by its backend node; the page's Escape ends the mode too.
     var onPick: ((Int64) -> Void)?
     var onCancel: (() -> Void)?
     private(set) var isPicking = false
@@ -26,8 +17,6 @@ final class BrowserElementPicker {
         self.devTools = devTools
     }
 
-    /// DevTools' highlight: content blue, padding green, border yellow, margin orange, with the
-    /// element's name and size beside it.
     static let highlight: JSONValue = .object([
         "showInfo": .bool(true), "showStyles": .bool(false), "showAccessibilityInfo": .bool(false),
         "contentColor": color(111, 168, 220, 0.66), "paddingColor": color(147, 196, 125, 0.55),
@@ -53,7 +42,6 @@ final class BrowserElementPicker {
             }
         }
         do {
-            // Overlay needs the DOM domain.
             _ = try await devTools.send("DOM.enable", timeout: .seconds(10))
             _ = try await devTools.send("Overlay.enable", timeout: .seconds(10))
             _ = try await devTools.send("Overlay.setInspectMode", [
@@ -65,7 +53,6 @@ final class BrowserElementPicker {
         }
     }
 
-    /// Leaves the page as it was: no outline, no inspect mode, no domain left on.
     func stop() async {
         guard isPicking else { return }
         isPicking = false
@@ -77,10 +64,6 @@ final class BrowserElementPicker {
         _ = try? await devTools.send("DOM.disable", timeout: .seconds(5))
     }
 
-    /// The clicked element's context and capture. The outline is off by then (`stop`), so the capture
-    /// shows the page as the person sees it, with every typed value in it hidden while it is taken.
-    /// `scrub` takes out what no tool result carries (values the password manager filled, keys and tokens), and no
-    /// attachment either; with `hidesCredentials`, the capture covers the keys and tokens the page shows too.
     static func describe(_ node: Int64, pageURL: String, on devTools: BrowserDevToolsClient,
                          scrub: (String) -> String, hidesCredentials: Bool) async throws -> BrowserPickedElement {
         let resolved = try await devTools.send("DOM.resolveNode", ["backendNodeId": .integer(node)], timeout: .seconds(10))
@@ -90,8 +73,6 @@ final class BrowserElementPicker {
         defer { Task { _ = try? await devTools.send("Runtime.releaseObject", ["objectId": .string(object)]) } }
         let described = try await devTools.send("Runtime.callFunctionOn", [
             "functionDeclaration": .string(describeElement), "objectId": .string(object),
-            // The page gives more than the message keeps: the cut comes after the vault's values are out,
-            // so none is left cut in two.
             "arguments": .array([.object(["value": .integer(Int64(BrowserComment.htmlLimit * 4))])]),
             "returnByValue": .bool(true)
         ], timeout: .seconds(10))
@@ -126,7 +107,6 @@ final class BrowserElementPicker {
         return BrowserPickedElement(comment: comment, png: png)
     }
 
-    /// The element's box in viewport CSS pixels, as `DOM.getContentQuads` gives it for the main frame.
     private static func bounds(of node: Int64, on devTools: BrowserDevToolsClient) async throws
         -> (x: Double, y: Double, width: Double, height: Double) {
         let quads = try await devTools.send("DOM.getContentQuads", ["backendNodeId": .integer(node)], timeout: .seconds(10))
@@ -136,7 +116,6 @@ final class BrowserElementPicker {
             guard points.count == 8 else { continue }
             let xs = stride(from: 0, to: 8, by: 2).map { points[$0] }, ys = stride(from: 1, to: 8, by: 2).map { points[$0] }
             let box = (x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
-            // An inline element wrapping across lines has a quad per line: the capture takes them all.
             if let union = found {
                 let left = min(union.x, box.x), top = min(union.y, box.y)
                 found = (left, top, max(union.x + union.width, box.x + box.width) - left,
@@ -149,8 +128,6 @@ final class BrowserElementPicker {
         return found
     }
 
-    /// The part of the visible page the element covers, with a little of what is around it, at most
-    /// `longestSide` pixels on its longer side. Typed values in it are hidden for the capture.
     static let margin = 24.0
     static let longestSide = 1_600.0
 
@@ -164,7 +141,6 @@ final class BrowserElementPicker {
         let ratio = try await devTools.send("Runtime.evaluate", ["expression": .string("devicePixelRatio"),
                                                                  "returnByValue": .bool(true)])["result"]?["value"]?.doubleValue ?? 1
         let scale = min(1, longestSide / (max(right - left, bottom - top) * max(ratio, 0.1)))
-        // A picture whose typed values could not be hidden is not taken.
         guard let hidden = try? await devTools.send("Runtime.evaluate", [
             "expression": .string("(\(hideTypedValues))(\(left), \(top), \(right - left), \(bottom - top))"),
             "returnByValue": .bool(true)
@@ -191,14 +167,6 @@ final class BrowserElementPicker {
         _ = try? await devTools.send("Runtime.evaluate", ["expression": .string(showTypedValuesScript)])
     }
 
-    // MARK: Page scripts
-
-    /// Runs with the element as `this`: a selector that finds it in its document (an ID, at most two
-    /// classes and `:nth-of-type`, as the Codex app writes one, climbing only until it is unique), its
-    /// outer HTML from a copy whose fields hold no typed value (no `value` on inputs other than buttons,
-    /// no text in text areas, no chosen option), cut at `limit` characters, its words, and its main
-    /// computed styles (the Claude app's set, and the Codex app's flex ones for a flex or grid box).
-    /// The message's own limits apply after the vault's values are taken out (`describe`).
     static let describeElement = """
         function (limit) {
           const el = this;
@@ -247,7 +215,6 @@ final class BrowserElementPicker {
         }
         """
 
-    /// Makes the typed text of every field in the capture's area transparent until `showTypedValues`.
     static let hideTypedValues = """
         (x, y, width, height) => {
           const kept = new Set(['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'range', 'color', 'file']);

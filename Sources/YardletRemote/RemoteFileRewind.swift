@@ -4,7 +4,6 @@ public enum RemoteFileRewindAction: String, Codable, Sendable {
     case points, preview, restore
 }
 
-/// A task-scoped checkpoint and reviewed receipt. Provider storage and file fingerprints stay on the host.
 public struct RemoteFileRewind: Codable, Equatable, Sendable {
     public struct Point: Codable, Equatable, Sendable {
         public var id: String

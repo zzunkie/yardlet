@@ -2,15 +2,9 @@ import Foundation
 import UWP
 import WinUI
 
-/// What a provider says about the conversation itself, drawn as the Mac draws it (`ProviderNoticeViews`): that its
-/// context was compacted, and the card of a plan limit that stopped the task, with what the task can do about it.
 @MainActor
 enum ConversationNotices {
-    // MARK: - Compaction
 
-    /// A compaction between two rules (the Mac's `CompactionMarker`): a spinner while it runs, else its mark, and the
-    /// provider's words in the middle; under them a failure's reason, and the note on a compaction Yardlet ran while
-    /// the task was idle. Small and quiet, orange when it failed.
     static func compaction(_ compaction: HarnessContextCompaction) -> UIElement {
         let failed = compaction.phase == .failed
         let tone: ConversationStyle.Tone = .secondary
@@ -63,14 +57,6 @@ enum ConversationNotices {
         return rule
     }
 
-    // MARK: - Plan limit
-
-    /// A plan limit's card (the Mac's `UsageLimitCard`): its gauge and which limit stopped the task, when it resets or,
-    /// once armed, when the task continues. The card the task continues from (`isLatest`) offers, while the task is
-    /// idle, to continue under another account that shares its history, and before the reset to continue on its own
-    /// when the limit resets, or once the reset passed, Resume. It comes with the reset its switch waits for, so its
-    /// turn draws it again then and the switch gives way to Resume. Harnesses that report no such actions offer none
-    /// (`AppModel.providerNotices`).
     static func limitCard(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?,
                           now: Date = Date()) -> (card: UIElement, resetsAt: Date?) {
         let offersActions = isLatest && notices?.canContinue == true
@@ -131,7 +117,6 @@ enum ConversationNotices {
         return (frame, waitsForReset)
     }
 
-    /// "Continue with another account ⌄": the accounts other than the task's that share its history, by name.
     private static func accountMenu(_ accounts: [ProviderConnection],
                                     choose: @escaping @MainActor (ProviderConnection) -> Void) -> UIElement {
         let menu = MenuFlyout()
@@ -154,8 +139,6 @@ enum ConversationNotices {
         return button
     }
 
-    /// "Continue with another account ⌄" for another computer's task: the accounts that computer can continue it under,
-    /// read as the card is drawn (`TaskProviderNotices.hostAccounts`), by name and plan.
     private static func hostAccountMenu(load: @escaping @MainActor () async -> [UsageLimitHostAccount],
                                         choose: @escaping @MainActor (String) -> Void) -> UIElement {
         let menu = MenuFlyout()
@@ -182,8 +165,6 @@ enum ConversationNotices {
         return item
     }
 
-    /// "Auto-continue when limits reset", as a small switch. The switch's state is kept apart from the switch, which a
-    /// handler may not hold.
     private static func autoContinueSwitch(isOn: Bool, set: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let state = SwitchState(isOn: isOn)
         let toggle = ToggleSwitch()
@@ -208,7 +189,6 @@ enum ConversationNotices {
         init(isOn: Bool) { self.isOn = isOn }
     }
 
-    /// "Resume": the task continues where the limit stopped it, under its own account.
     private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> UIElement {
         let words = ConversationStyle.text(L10n.string("Resume"), size: ConversationStyle.calloutSize, selectable: false,
                                            wraps: false)

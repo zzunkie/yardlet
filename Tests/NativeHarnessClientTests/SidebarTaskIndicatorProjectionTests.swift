@@ -35,33 +35,28 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
     }
 
     func testEachTaskStatusHasItsOwnRowState() {
-        // Waiting: an approval unless the turn asked a question; a Codex question keeps the turn running.
         XCTAssertEqual(status(task(.waitingForApproval)), .awaitingApproval)
         XCTAssertEqual(status(task(.waitingForApproval), TaskAttentionDetail(pendingRequest: .approval)), .awaitingApproval)
         XCTAssertEqual(status(task(.waitingForApproval), TaskAttentionDetail(pendingRequest: .input)), .needsInput)
         XCTAssertEqual(status(task(.running), TaskAttentionDetail(pendingRequest: .input)), .needsInput)
         XCTAssertEqual(status(task(.waitingForApproval, unread: true)), .awaitingApproval,
                        "A waiting task is not shown as running, as it was before")
-        // Working, and a bash-mode command whatever the provider says.
         XCTAssertEqual(status(task(.running)), .running)
         XCTAssertEqual(status(task(.running, unread: true)), .running)
         for provider in [SessionStatus.ready, .completed, .failed] {
             XCTAssertEqual(status(task(provider, completion: .completed, unread: true), shellBusy: true), .running)
         }
         XCTAssertEqual(status(task(.waitingForApproval), shellBusy: true), .awaitingApproval)
-        // A failed turn, also once the task has reattached and reads ready.
         XCTAssertEqual(status(task(.failed, completion: .failed)), .failed(message: nil))
         XCTAssertEqual(status(task(.ready, completion: .failed, unread: true)), .failed(message: nil))
         XCTAssertEqual(status(task(.failed), TaskAttentionDetail(errorMessage: "Connection lost")),
                        .failed(message: "Connection lost"))
-        // A plan limit names the stop more exactly than the failure it caused.
         XCTAssertEqual(status(task(.completed, completion: .completed), TaskAttentionDetail(usageLimit: limit)),
                        .usageLimit(limit))
         XCTAssertEqual(status(task(.failed, completion: .failed), TaskAttentionDetail(usageLimit: limit)),
                        .usageLimit(limit))
         XCTAssertEqual(status(task(.running), TaskAttentionDetail(usageLimit: limit)), .running,
                        "A new turn running is past the limit")
-        // Unread, however the turn finished or the person marked it.
         XCTAssertEqual(status(task(.completed, completion: .completed, unread: true)), .unread)
         XCTAssertEqual(status(task(.ready, unread: true)), .unread)
         XCTAssertNil(status(task(.ready)))
@@ -83,18 +78,14 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
         XCTAssertEqual(SidebarTaskStatus.failed(message: "Stream closed\n  at reader.swift:12").help,
                        L10n.string("Task encountered a system error") + "\nStream closed")
         XCTAssertEqual(SidebarTaskStatus.failed(message: nil).help, L10n.string("Task encountered a system error"))
-        // A turn the CLI could not sign in for is no system error, and `/login` is no way out here.
         let signedOut = SidebarTaskStatus.failed(message: "Not logged in · Please run /login")
         XCTAssertEqual(signedOut.accessibilityName, L10n.string("Not signed in"))
         XCTAssertEqual(signedOut.help, ProviderSignIn.prompt)
         XCTAssertFalse(ProviderSignIn.asksToSignIn("Invalid API key · Fix external API key"))
-        // Claude Code 2.1.325's refresh another process holds passes, and a connector's sign-in is not the task's.
         XCTAssertFalse(ProviderSignIn.asksToSignIn("Failed to refresh OAuth token: another Claude Code process is refreshing it or exited mid-refresh. This is usually transient; retry in a minute, and if it persists close other Claude Code processes or sign in again"))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Authentication required. Not logged in. Set the KIRO_API_KEY environment variable or run `kiro-cli login` first. Then reconnect to start the Kiro agent."))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Sign in to Kiro to send a prompt."))
         XCTAssertFalse(ProviderSignIn.asksToSignIn("Authentication required for HTTP server"))
-        // Codex token refresh failures are sign-in problems; the prefix alone is not
-        // (it wraps transient errors too).
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again."))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("cached Login token is expired and cannot be refreshed"))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Failed to refresh token: Your access token could not be refreshed"),
@@ -105,9 +96,6 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
                        L10n.string("Session limit reached") + "\n" + (ProviderNoticeText.limitReset(limit) ?? ""))
         XCTAssertEqual(SidebarTaskStatus.running.help, L10n.string("Running"))
 
-        // The Korean catalog names the two waits by what they need, the Claude app's own Korean for the
-        // other marks (ion-dist `ko-KR`), and the Codex app's for the failure, which the Claude app names
-        // by each kind of error.
         let korean = try XCTUnwrap(Bundle.module.path(forResource: "Localizable", ofType: "strings", inDirectory: "ko.lproj"))
         let catalog = try XCTUnwrap(NSDictionary(contentsOfFile: korean) as? [String: String])
         XCTAssertEqual(catalog["Needs approval"], "승인 필요")
@@ -146,7 +134,6 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
             [SidebarTaskStatus.unread, .reconnecting, .running, .usageLimit(limit), .failed(message: nil), .waitingInBrowser,
              .needsInput, .awaitingApproval].map(\.urgency),
             [7, 6, 5, 4, 3, 2, 1, 0])
-        // A tab of the task's browser waiting on the person (a passkey, a dialog) shows whatever the turn does.
         XCTAssertEqual(SidebarTaskIndicatorProjection.status(
             of: idle, detail: TaskAttentionDetail(browserWait: BrowserPersonWait(kind: .passkey, id: "window-1"))),
                        .waitingInBrowser)

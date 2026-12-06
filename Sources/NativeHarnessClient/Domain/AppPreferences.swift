@@ -1,9 +1,5 @@
 import Foundation
 
-// Preferences whose screens or platform layers act on them, kept in the engine so the settings
-// catalog (`YardletSettingCatalog`) can name them on any platform.
-
-/// Settings › Appearance › Theme.
 enum YardletAppearancePreference: String, CaseIterable, Identifiable {
     case system
     case light
@@ -20,7 +16,6 @@ enum YardletAppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Mac color preset. Existing accent-only choices keep their stored names.
 enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Codable {
     case system, ink, grove, iris, nord, catppuccin, ember, tidepool
 
@@ -44,7 +39,6 @@ enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Coda
     }
 }
 
-/// Opaque eight-bit sRGB, stored and exposed to agents as #RRGGBB.
 struct ThemeRGB: Hashable, Codable {
     let value: Int
 
@@ -76,7 +70,6 @@ struct ThemeRGB: Hashable, Codable {
     }
 }
 
-/// Settings › Appearance › Interface size.
 enum YardletInterfaceSizePreference: String, CaseIterable, Identifiable {
     case compact
     case standard
@@ -93,16 +86,10 @@ enum YardletInterfaceSizePreference: String, CaseIterable, Identifiable {
     }
 }
 
-/// View › Zoom In, Zoom Out and Actual Size (⌘+, ⌘− and ⌘0), as in the Claude and Codex apps: how much larger or
-/// smaller than Settings' interface size the app draws its text, code and the controls sized from them. It is the
-/// app's state, kept across launches, not a Settings row; Actual Size removes it.
 enum InterfaceZoom {
     static let key = "YardletInterfaceZoom"
-    /// A browser's steps around 100%, up to the size at which the sidebar and the panels, which keep their widths,
-    /// still show a task's name.
     static let levels: [Double] = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75]
 
-    /// The level a stored value stands for: 1 for none, or for one not offered.
     static func level(_ stored: Double?) -> Double {
         stored.flatMap { levels.contains($0) ? $0 : nil } ?? 1
     }
@@ -134,15 +121,9 @@ enum YardletPreferenceKeys {
     static let interfaceSize = "YardletInterfaceSize"
 }
 
-/// Settings › Appearance › Code font and Code font size: one font for code blocks, diffs, command output, open files
-/// and the terminal, as the Claude app's code font applies to all of them. The default is what they drew before, the
-/// system's monospaced face at 12 points, so it changes nothing. The interface size multiplies on top.
 enum CodeFontPreference {
-    /// A font family's name; missing or empty for the system's monospaced face.
     static let nameKey = "YardletCodeFont"
-    /// Points, as a string (`sizes`).
     static let sizeKey = "YardletCodeFontSize"
-    /// The size code's sizes were set for: what a view drew at `n` points it draws at `n × size / standardSize`.
     static let standardSize = 12
     static let sizes = [10, 11, 12, 13, 14, 15, 16, 18, 20]
 
@@ -154,17 +135,11 @@ enum CodeFontPreference {
         size(defaults.string(forKey: sizeKey))
     }
 
-    /// A stored size, the standard one for anything not offered.
     static func size(_ stored: String?) -> Int {
         stored.flatMap(Int.init).flatMap { sizes.contains($0) ? $0 : nil } ?? standardSize
     }
 }
 
-/// Settings › General › Send shortcut, as the Codex app's: which Return sends from a composer. Return sends by
-/// default, as before. The other two keep Return for a new line, when the draft already has more than one line or
-/// always, and send with ⌘Return, which sends in every mode. While a turn runs the key that sends the other way
-/// (the follow-up setting's other) is ⌘Return where Return sends and ⇧⌘Return where ⌘Return does, as the Codex
-/// app moves it.
 enum SendShortcut: String, CaseIterable, Identifiable, Sendable {
     case `return`
     case commandReturnForMultiline
@@ -186,7 +161,6 @@ enum SendShortcut: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether a plain Return sends this draft; otherwise it adds a line.
     func returnSends(_ draft: String) -> Bool {
         switch self {
         case .return: true
@@ -196,8 +170,6 @@ enum SendShortcut: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Settings › General › "Keep the screen unlocked while tasks work". Off by default: a Mac left alone
-/// stays unlocked while it is on (docs/SLEEP_PREVENTION.md).
 enum KeepScreenAwakePreference {
     static let key = "YardletKeepScreenAwakeWhileWorking"
 
@@ -206,9 +178,6 @@ enum KeepScreenAwakePreference {
     }
 }
 
-/// Settings › General › "Keep tasks working with the lid closed". Off by default. Turning it on asks
-/// macOS to allow Yardlet's lid helper, a launch daemon in the bundle; turning it off removes the
-/// helper (docs/SLEEP_PREVENTION.md).
 enum LidClosedWorkPreference {
     static let key = "YardletKeepWorkingWithLidClosed"
 

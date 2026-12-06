@@ -1,16 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Connectors → Set up Microsoft 365: each Microsoft account signed in once with the
-/// services the person picks for it (Outlook mail and calendar, OneDrive, Teams). Yardlet serves the
-/// four itself over Microsoft Graph, so personal and work or school accounts connect without
-/// Microsoft's own MCP servers (docs/CONNECTORS.md, "Microsoft 365").
-///
-/// A build that carries Yardlet's own Microsoft app (`MicrosoftOAuth.BuiltInApp`) shows only the
-/// sign-in, with a link to set up an app of the person's own instead. Otherwise, or after that
-/// link, it is laid out as the setup assistant (`ConnectorSetupAssistant.microsoft`): each Entra
-/// step with its page and copy buttons, the application and directory fields checked as they are
-/// typed, and a check per step. Once the app is saved, its steps fold into one line.
 struct MicrosoftSetupPage: View {
     let center: ConnectorCenter
     @State private var clientID = ""
@@ -20,16 +10,12 @@ struct MicrosoftSetupPage: View {
     @State private var newAccountServices: Set<LocalConnectorService>
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
-    /// - Parameters:
-    ///   - showsSteps: the app's steps start open even with an app saved (review renders).
-    ///   - clientID, tenant: the fields start with these (review renders).
     init(center: ConnectorCenter, showsSteps: Bool = false, service: LocalConnectorService? = nil,
          clientID: String = "", tenant: String = "") {
         self.center = center
         _clientID = State(initialValue: clientID)
         _tenant = State(initialValue: tenant)
         _showsSteps = State(initialValue: showsSteps)
-        // Teams works only for work or school accounts, so a new account starts without it.
         _newAccountServices = State(initialValue: Set([.outlookMail, .outlookCalendar, .oneDrive]).union(service.map { [$0] } ?? []))
     }
 
@@ -131,8 +117,6 @@ struct MicrosoftSetupPage: View {
         openedSteps = ConnectorSetupProgress.encode(steps)
     }
 
-    // MARK: The Microsoft app
-
     private var savedApp: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
@@ -209,8 +193,6 @@ struct MicrosoftSetupPage: View {
         }
     }
 
-    /// What each service asks Microsoft for: Graph's delegated permissions, none of which needs an
-    /// administrator by Microsoft's own table.
     private var permissionNote: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.string("What Yardlet asks Microsoft for"))

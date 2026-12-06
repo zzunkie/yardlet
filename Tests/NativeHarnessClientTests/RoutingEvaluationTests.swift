@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The routing ledger: off by default, nothing written while off, one line per
-/// ended turn while on, and turning it off removes what was written. The runtime is a fake; no
-/// model is asked anything.
 @MainActor final class RoutingEvaluationTests: XCTestCase {
     private var root: URL!
 
@@ -77,7 +74,6 @@ import XCTest
                                                 runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Ledger")
         let task = try XCTUnwrap(created, model.errorBySessionID.values.first ?? "Missing task")
 
-        // Off: a whole turn leaves nothing.
         await model.send(HarnessUserInput(text: "First"), to: task)
         await adapter.emit(.sessionStatusChanged(.running))
         try await waitUntil { model.store.sessions.first?.status == .running }
@@ -116,14 +112,11 @@ import XCTest
         let stopped = await evaluation.entries().last
         XCTAssertEqual(stopped?.outcome, .stopped)
 
-        // A ready that follows a ready (as on connecting) is no turn.
         await adapter.emit(.sessionStatusChanged(.ready))
         try await Task.sleep(for: .milliseconds(100))
         let total = await evaluation.entries().count
         XCTAssertEqual(total, 2)
     }
-
-    // MARK: - Judging
 
     private func summary(_ harness: String, model: String?, turns: Int = 1, stopped: Int = 0) -> RoutingTaskSummary {
         RoutingTaskSummary(taskID: UUID(), title: "Task", harness: harness, model: model, effort: nil, origin: .person,
@@ -287,7 +280,6 @@ import XCTest
         try await waitUntil { !FileManager.default.fileExists(atPath: store.directory.path(percentEncoded: false)) }
     }
 
-    /// A model whose Antigravity runtime is `adapter`, with the evaluation on.
     private func judgingModel(_ adapter: LedgerRecordingAdapter) throws -> (AppModel, RoutingEvaluationStore) {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RoutingEvaluationRun")))
         let model = AppModel(
@@ -309,8 +301,6 @@ import XCTest
         return (model, evaluation)
     }
 
-    /// A judge starts only where its harness keeps none of it in its own history; one whose harness
-    /// cannot is passed over before any session starts, and the report says why.
     func testAJudgeWhoseHarnessWouldKeepItsOwnHistoryIsPassedOver() async throws {
         let adapter = LedgerRecordingAdapter(keepsNoHistory: false)
         let (model, evaluation) = try judgingModel(adapter)
@@ -364,8 +354,6 @@ import XCTest
         let sentCount = await adapter.sent.count
         XCTAssertEqual(sentCount, 1, "Once a day")
 
-        // The next day's judge is still at work when the evaluation is turned off, and on again at
-        // once: the judge is stopped then and there, and nothing it would have settled is kept.
         let nextDay = start.addingTimeInterval(86_400)
         await evaluation.record(RoutingLedgerEntry(
             kind: .turn, taskID: UUID(), origin: .person, harness: HarnessKind.antigravityCLI.rawValue, model: "argon",
@@ -382,7 +370,6 @@ import XCTest
     }
 }
 
-/// An Antigravity runtime that reports what the test tells it to.
 private actor LedgerRecordingAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, HarnessHistoryFreeSessionConfiguring {
     nonisolated let kind = HarnessKind.antigravityCLI
     private let keepsNoHistory: Bool
@@ -423,7 +410,6 @@ private actor LedgerRecordingAdapter: HarnessAdapter, HarnessLaunchOptionConfigu
 
     func setLaunchOptions(_ options: [String: String], for localSessionID: UUID) async { launchOptions = options }
 
-    /// A scripted answer answers each prompt as one turn.
     func send(_ prompt: String, to session: HarnessSessionHandle) async throws {
         sent.append(prompt)
         guard let answer else { return }

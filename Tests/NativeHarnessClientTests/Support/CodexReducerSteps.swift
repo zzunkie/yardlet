@@ -2,10 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A `CodexTaskReducer` for the reducer tests that keeps every state its calls leave behind. Each
-/// test's sequence then goes through the conversation projection's cache step by step, as a
-/// renderer follows a stream of updates, so the notification sequences those tests already spell
-/// out serve as projection fixtures as they are.
 final class CodexReducerSteps {
     private(set) var states: [(step: String, state: CodexTaskState)] = []
     private let reducer = CodexTaskReducer()
@@ -67,13 +63,10 @@ final class CodexReducerSteps {
         return result
     }
 
-    /// A cache following the recorded steps gives what a fresh projection gives at every step.
     func assertCacheFollowsEveryStep(file: StaticString = #filePath, line: UInt = #line) {
         Self.assertCacheFollows(states, file: file, line: line)
     }
 
-    /// Projects `states` in order through one cache, as a renderer would over a stream of updates,
-    /// and checks each result against a projection made without it.
     static func assertCacheFollows(
         _ states: [(step: String, state: CodexTaskState)],
         workspaceURL: URL = URL(filePath: "/tmp/yardlet-codex-projection", directoryHint: .isDirectory),

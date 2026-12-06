@@ -6,9 +6,6 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// Notifications that lead back to their task, "Allow once" from an approval notification, and the
-/// Dock badge and bounce. Every test uses a recording notification center and a recording Dock, so
-/// nothing reaches Notification Center or the Dock.
 @MainActor
 final class NotificationRoutingTests: XCTestCase {
     func testDisconnectingMailWhileMailboxIsOffWithdrawsDeliveredNotifications() async throws {
@@ -31,7 +28,6 @@ final class NotificationRoutingTests: XCTestCase {
         let firstID = "yardlet-mail-\(first.credentialID.uuidString)-thread"
         let otherID = "yardlet-mail-\(other.credentialID.uuidString)-thread"
         notifications.delivered = [firstID, otherID, "yardlet-mail-batch", "another-notification"]
-        // Signing out of agent tools leaves this Google account in the native mailbox.
         center.disconnect(other.id)
         XCTAssertTrue(center.mailAccounts().contains { $0.0.id == other.credentialID })
         center.disconnect(first.id)
@@ -42,8 +38,6 @@ final class NotificationRoutingTests: XCTestCase {
         try await waitUntil { notifications.removed.contains("yardlet-mail-batch") }
         XCTAssertEqual(Set(notifications.removed), [firstID, otherID, "yardlet-mail-batch"])
     }
-
-    // MARK: - A click opens the task
 
     func testClickingANotificationBringsYardletForwardAndOpensItsTask() async throws {
         let first = task("First"), second = task("Second")
@@ -117,7 +111,6 @@ final class NotificationRoutingTests: XCTestCase {
         let target = SystemNotificationTarget(sessionID: sessionID, requestID: "bash-1")
         let userInfo: [AnyHashable: Any] = target.userInfo
         XCTAssertEqual(SystemNotificationTarget(userInfo: userInfo), target)
-        // A device handed to the person: its click shows the task's Simulator tab.
         let handoff = SystemNotificationTarget(sessionID: sessionID, simulator: true)
         XCTAssertEqual(SystemNotificationTarget(userInfo: handoff.userInfo as [AnyHashable: Any]), handoff)
         XCTAssertFalse(SystemNotificationTarget(userInfo: userInfo)?.simulator ?? true)
@@ -140,8 +133,6 @@ final class NotificationRoutingTests: XCTestCase {
         ))
         XCTAssertNil(SystemNotificationTarget(userInfo: [SystemNotificationTarget.sessionKey: sessionID.uuidString])?.requestID)
 
-        // Where a notification carries words instead (Windows), a click and "Allow once" read back the same, and
-        // what an ID or a dot's JSON holds never splits them.
         let dot = SystemNotificationTarget(personalAgent: PersonalAgentReveal(
             agent: PersonalAgentIdentity(accountID: "a&b=c", userID: "u", agentID: "ag", roomID: "r%20"),
             accountChoiceID: "x y"))
@@ -152,9 +143,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(SystemNotificationResponse(argument: "launch=other"))
     }
 
-    /// A dot's notification carries its dot and account, not a task; its click brings Yardlet forward
-    /// and asks a window to show that dot, even while the task index is read, and selects no task.
-    /// Turning the setting off ends the watch and forgets the account it followed.
     func testADotsNotificationLeadsToItsDotAndTheSettingLeavesNothingWhenOff() async throws {
         let first = task("First")
         let (model, center, attention) = makeModel(sessions: [first])
@@ -183,7 +171,6 @@ final class NotificationRoutingTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("PersonalAgentNotifications")))
         XCTAssertTrue(PersonalAgentNotificationPreference.isOn(in: defaults), "On by default")
         defaults.set("codex:home", forKey: PersonalAgentNotificationPreference.accountKey)
-        // What was kept of the dots in the user's Caches goes with the setting, and nothing more is kept.
         let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: caches) }
         let kept = caches.appending(path: "personal-agents")
@@ -201,15 +188,10 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: caches.path), "Off, nothing is written")
         XCTAssertNil(defaults.object(forKey: PersonalAgentNotificationPreference.accountKey))
         XCTAssertNil(model.personalAgentWatch.source)
-        // A window that reads dots while it is off records nothing.
         model.notePersonalAgentsRead(accountChoiceID: "codex:home", hasAgents: true, defaults: defaults)
         XCTAssertNil(defaults.object(forKey: PersonalAgentNotificationPreference.accountKey))
     }
 
-    // MARK: - Which finished turns are announced
-
-    /// A turn another task's message opened ends without a notification; one the person asked for is
-    /// announced (`TurnCompletionAnnouncement`).
     func testAFinishedTurnIsAnnouncedOnlyWhenThePersonAskedForIt() async throws {
         let claude = try await makeClaudeModel()
         defer { claude.cleanUp() }
@@ -219,8 +201,6 @@ final class NotificationRoutingTests: XCTestCase {
             "type": .string("result"), "subtype": .string("success"), "is_error": .bool(false),
             "session_id": .string(try XCTUnwrap(model.store.sessions.first { $0.id == session.id }?.providerSessionID))
         ])
-        // Over once the task is ready again: Claude Code's result marks the turn completed before the status follows, and
-        // a message sent in between joins the turn that is ending.
         func completed() -> Bool {
             let task = model.store.sessions.first { $0.id == session.id }
             return task?.completionState == .completed && task?.status == .ready
@@ -242,9 +222,6 @@ final class NotificationRoutingTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Settings › Notifications chooses each kind (`TaskNotificationKind`): out of the box a finished turn notifies
-    /// only for a task off screen, as before; "Always" notifies for one on screen too and shows while Yardlet is in
-    /// front, "Never" not at all; approvals and questions each have their own switch.
     func testSettingsChooseWhichKindsOfTaskNotificationGoOut() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NotificationKinds")))
         let claude = try await makeClaudeModel(preferences: defaults)
@@ -261,7 +238,6 @@ final class NotificationRoutingTests: XCTestCase {
             await model.send("Summarize what changed.", to: session)
             try await waitUntil { model.store.sessions.first { $0.id == session.id }?.status == .running }
             await transport.emit(result)
-            // Over once the task is ready again, as above: the next message then starts a turn of its own.
             try await waitUntil {
                 let task = model.store.sessions.first { $0.id == session.id }
                 return task?.completionState == .completed && task?.status == .ready
@@ -296,8 +272,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(question.title, L10n.string("Task has a question"))
         XCTAssertTrue(question.showsWhileActive, "No window draws the task: it shows while Yardlet is in front")
 
-        // A task in a pane beside the chosen one is not on screen, so it notifies, but what it asks is in sight: its
-        // notification does not show while Yardlet is in front.
         await model.respond(
             to: "question-1",
             answer: .questions([.init(question: "Which layout?", selectedLabels: ["Grid"])]),
@@ -323,8 +297,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(drawn.target.requestID, "question-2")
         XCTAssertFalse(drawn.showsWhileActive)
 
-        // A split view that shows the chosen pane alone draws only that pane: what the task beside it asks is out of
-        // sight again, so its notification shows while Yardlet is in front.
         await model.respond(
             to: "question-2",
             answer: .questions([.init(question: "Which color?", selectedLabels: ["Blue"])]),
@@ -345,12 +317,9 @@ final class NotificationRoutingTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Which notifications offer "Allow once"
-
     func testAllowOnceIsOfferedOnlyForAPlainToolApproval() {
         let plain = PermissionRequest(id: "1", title: "Run", detail: nil, command: "ls")
         XCTAssertEqual(NotificationApprovalProjection.allowOnce(for: plain), .decision(.allow))
-        // The composer's Escape denies what its Return allows once, leaving no rule behind.
         XCTAssertEqual(NotificationApprovalProjection.deny(for: plain), .decision(.deny))
 
         let claudeOffer = [
@@ -368,7 +337,6 @@ final class NotificationRoutingTests: XCTestCase {
             id: "reject_always", label: "Always reject", decision: .deny, kind: "reject_always")]
         XCTAssertNil(NotificationApprovalProjection.deny(for: request(actions: standingDenial)))
 
-        // The provider's narrowest allow is standing, so there is no one-time allow to give.
         let onlyAlways = [
             PermissionRequestAction(id: "always", label: "Always", decision: .allow, kind: "allow_always"),
             PermissionRequestAction(id: "reject", label: "Reject", decision: .deny, kind: "reject_once")
@@ -388,8 +356,6 @@ final class NotificationRoutingTests: XCTestCase {
             actions: [PermissionRequestAction(id: "yes", label: "Yes", decision: .allow, kind: "allow_once")]
         )))
 
-        // A message the person sends while one waits declines it once, a question or a plan as a whole too,
-        // and never by a standing rule.
         let decline = NotificationApprovalProjection.messageDecline(for:) as (PermissionRequest) -> ConversationRequestRoute?
         XCTAssertEqual(decline(plain), .decision(.deny))
         XCTAssertEqual(decline(request(actions: claudeOffer)), .providerAction(claudeOffer[2]))
@@ -420,7 +386,6 @@ final class NotificationRoutingTests: XCTestCase {
             NotificationApprovalProjection.deny(for: codexRequest(.execCommandApproval, "execCommandApproval")),
             .codex(.legacyReview(.denied(rejection: L10n.string("Denied"))))
         )
-        // Codex's own offer: its decline or cancel, never a host's network rule listed first.
         let offered = CodexServerRequestState(
             id: "s:1", method: "item/commandExecution/requestApproval", kind: .commandExecutionApproval,
             threadID: "thread", turnID: "turn", itemID: "item", params: .object(["availableDecisions": .array([
@@ -430,7 +395,6 @@ final class NotificationRoutingTests: XCTestCase {
             .string("cancel")
         ])]), resolution: .pending)
         XCTAssertEqual(NotificationApprovalProjection.deny(for: offered), .codex(.command(.cancel)))
-        // More sandbox or network access is Codex's Full access counterpart: answered in the app.
         XCTAssertNil(NotificationApprovalProjection.allowOnce(
             for: codexRequest(.permissionsApproval, "item/permissions/requestApproval")
         ))
@@ -446,8 +410,6 @@ final class NotificationRoutingTests: XCTestCase {
         answered.resolution = .resolved(.object(["decision": .string("accept")]))
         XCTAssertNil(NotificationApprovalProjection.allowOnce(for: answered))
 
-        // A message the person sends while one waits answers it as the Codex app's Stop does: declined, a question
-        // sent back unanswered; nothing for one already answered.
         let decline = NotificationApprovalProjection.messageDecline(for:) as (CodexServerRequestState) -> ConversationRequestRoute?
         XCTAssertEqual(decline(codexRequest(.commandExecutionApproval, "item/commandExecution/requestApproval")),
                        .codex(.command(.decline)))
@@ -462,14 +424,10 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertNil(decline(answered))
     }
 
-    // MARK: - Allow once from the notification (Claude Code, the real adapter on a fake CLI)
-
     func testABackgroundApprovalNotificationNamesItsRequestAndOnlyAToolCallOffersAllowOnce() async throws {
         let claude = try await makeClaudeModel()
         defer { claude.cleanUp() }
         let (model, center, session, transport) = (claude.model, claude.center, claude.session, claude.transport)
-        // The task stays selected, but neither window shows Tasks any more: one turned to personal
-        // agents, the other closed.
         XCTAssertEqual(model.store.selectedSessionID, session.id)
         let (first, second) = (UUID(), UUID())
         model.setShowsTasks(true, inWindow: first)
@@ -533,7 +491,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertTrue(posted.offersAllowOnce)
         let sentBefore = await transport.sentValues.count
 
-        // Another request ID, another task, or no request named: nothing is answered.
         let otherRequest = await model.allowOnce(.init(sessionID: session.id, requestID: "bash-2"))
         let otherTask = await model.allowOnce(.init(sessionID: other.id, requestID: "bash-1"))
         let noRequest = await model.allowOnce(.init(sessionID: session.id))
@@ -548,25 +505,20 @@ final class NotificationRoutingTests: XCTestCase {
         let answer = try XCTUnwrap(sent.last?["response"])
         XCTAssertEqual(answer["request_id"]?.stringValue, "bash-1")
         XCTAssertEqual(answer["response"]?["behavior"]?.stringValue, "allow")
-        // Once: the CLI's "don't ask again" rules are not applied.
         XCTAssertNil(answer["response"]?["updatedPermissions"])
         XCTAssertTrue(model.transcriptBySessionID[session.id]?.contains { entry in
             if case let .permission(request, .allowed) = entry.content { request.id == "bash-1" } else { false }
         } == true)
-        // Answered without bringing Yardlet forward or changing the shown task.
         XCTAssertEqual(claude.attention.bringForwardCount, 0)
         XCTAssertEqual(model.store.selectedSessionID, other.id)
         XCTAssertTrue(center.removed.contains(posted.identifier))
 
-        // The same notification again: the request no longer waits, so the action opens the task.
         await model.handleNotificationResponse(.init(target: posted.target, action: .allowOnce))
         let sentAtEnd = await transport.sentValues.count
         XCTAssertEqual(sentAtEnd, sent.count)
         XCTAssertEqual(model.store.selectedSessionID, session.id)
         XCTAssertEqual(claude.attention.bringForwardCount, 1)
 
-        // The composer's keys answer the oldest request the task waits on the same way: Escape denies
-        // it once, without the CLI's rule, and Return then allows the next one once.
         for id in ["bash-3", "bash-4"] {
             await transport.emit(canUseTool(id, tool: "Bash", input: .object(["command": .string("swift build")]),
                                             suggestions: [Self.bashRule]))
@@ -611,8 +563,6 @@ final class NotificationRoutingTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Allow once from the notification (Codex)
-
     func testAllowOnceAcceptsAPendingCodexCommandButNotAPermissionsRequest() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NotificationRoutingTests")))
@@ -656,7 +606,6 @@ final class NotificationRoutingTests: XCTestCase {
         }
         XCTAssertEqual(model.pendingApprovals(in: model.store.sessions[0]).map(\.id), ["s:access-1", "s:command-1"])
 
-        // The composer's keys answer only the oldest request, and it is one they do not answer.
         XCTAssertFalse(model.answerOldestApproval(in: session.id, allowing: true))
         XCTAssertFalse(model.answerOldestApproval(in: session.id, allowing: false))
         let access = await model.allowOnce(.init(sessionID: session.id, requestID: "s:access-1"))
@@ -672,8 +621,6 @@ final class NotificationRoutingTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Withdrawing answered approvals
-
     func testAnApprovalAnsweredOnItsCardWithdrawsItsNotification() async throws {
         let claude = try await makeClaudeModel()
         defer { claude.cleanUp() }
@@ -684,7 +631,6 @@ final class NotificationRoutingTests: XCTestCase {
         let posted = try await waitForPost(in: center)
         XCTAssertTrue(center.removed.isEmpty)
 
-        // The card's Allow is the same model call as before.
         await model.respond(to: "bash-1", decision: .allow, in: session)
 
         XCTAssertEqual(center.removed, [posted.identifier])
@@ -721,8 +667,6 @@ final class NotificationRoutingTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Dock badge
-
     func testTheBadgeCountsTheTasksTheAttentionCommandWouldVisit() {
         func counted(_ status: SessionStatus, unread: Bool) -> Bool {
             TaskAttentionProjection.needsAttention(task("T", status: status, unread: unread))
@@ -743,7 +687,6 @@ final class NotificationRoutingTests: XCTestCase {
             task("Running", status: .running)
         ]
         XCTAssertEqual(TaskAttentionProjection.count(in: sessions), 2)
-        // The same definition picks ⌥⌘A's next task.
         XCTAssertEqual(TaskAttentionProjection.nextSession(in: sessions, excluding: nil), sessions[0].id)
     }
 
@@ -765,11 +708,9 @@ final class NotificationRoutingTests: XCTestCase {
         try await waitUntil { attention.badges.last == "2" }
         await model.store.markRead(id: idle.id)
         try await model.store.updateSession(id: waiting.id, status: .running)
-        // Nothing needs the person: the badge clears.
         try await waitUntil { attention.badges.last == .some(nil) }
         XCTAssertEqual(model.attentionBadgeCount, 0)
 
-        // Badges turned off in System Settings: none, whatever the count.
         await model.store.markUnread(id: idle.id)
         center.badgesAllowed = false
         await model.refreshNotificationPermission()
@@ -777,8 +718,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(attention.badges.last, .some(nil))
         XCTAssertEqual(model.attentionBadgeCount, 1)
     }
-
-    // MARK: - Dock bounce
 
     func testANewApprovalBouncesTheDockOnceOnlyWhileYardletIsBehind() {
         let attention = RecordingAttention()
@@ -797,7 +736,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertTrue(dock.announceApproval("r3", in: sessionID))
         XCTAssertEqual(attention.attentionRequests, 2)
 
-        // A later turn may reuse a request ID once the task stopped waiting.
         dock.forgetApprovals(in: sessionID)
         XCTAssertTrue(dock.announceApproval("r1", in: sessionID))
         XCTAssertEqual(attention.attentionRequests, 3)
@@ -811,7 +749,6 @@ final class NotificationRoutingTests: XCTestCase {
 
         await transport.emit(canUseTool("bash-1", tool: "Bash", input: .object(["command": .string("ls")])))
         try await waitUntil { claude.attention.attentionRequests == 1 }
-        // The task is shown; the bounce does not depend on which task the window shows.
         XCTAssertEqual(model.store.selectedSessionID, session.id)
 
         await transport.emit(canUseTool("bash-1", tool: "Bash", input: .object(["command": .string("ls")])))
@@ -819,8 +756,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(claude.attention.attentionRequests, 1)
         await model.shutdown()
     }
-
-    // MARK: - Open remote host windows
 
     func testOpenRemoteHostWindowsCountInTheDockBadgeFollowChangesAndWithdrawAnsweredNotifications() async throws {
         typealias ID = RemoteFixtureBridge.ID
@@ -840,17 +775,14 @@ final class NotificationRoutingTests: XCTestCase {
         model.followRemoteHosts(directory)
         let paired = try await directory.pair(link: link.absoluteString)
 
-        // Pairing alone does not open a window or add to the Dock badge.
         XCTAssertEqual(model.attentionBadgeCount, 1)
 
-        // Opening the host window adds its waiting and unread tasks to this Mac's Dock badge.
         let host = try XCTUnwrap(directory.model(for: paired.id))
         try await waitUntil { host.hasSnapshot && host.attentionBadgeCount > 0 }
         let initialRemoteCount = host.attentionBadgeCount
         XCTAssertEqual(model.attentionBadgeCount, 1 + initialRemoteCount)
         try await waitUntil { attention.badges.last == String(1 + initialRemoteCount) }
 
-        // Streaming conversation items does not recount tasks or republish attentionBadgeCount.
         final class Count: @unchecked Sendable { var value = 0 }
         let badgePublications = Count()
         withObservationTracking { _ = model.attentionBadgeCount } onChange: { badgePublications.value += 1 }
@@ -866,7 +798,6 @@ final class NotificationRoutingTests: XCTestCase {
         }
         XCTAssertEqual(badgePublications.value, 0, "Conversation streaming must not republish attentionBadgeCount")
 
-        // Selecting an unread task on the host marks it read, decrements the badge, and withdraws its notification.
         let unreadTaskID = ID.history
         XCTAssertEqual(host.task(unreadTaskID)?.unread, true)
         host.select(.task(unreadTaskID))
@@ -874,7 +805,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(model.attentionBadgeCount, 1 + initialRemoteCount - 1)
         XCTAssertTrue(center.removed.contains(RemoteAttentionNotice.identifier(hostID: host.id, taskID: unreadTaskID)))
 
-        // A new remote approval while Yardlet is behind other apps bounces the Dock once and posts a notification.
         attention.isActive = false
         host.isWindowInFront = true
         host.select(.task(ID.approval))
@@ -893,13 +823,11 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertTrue(posted.showsWhileActive)
         XCTAssertEqual(attention.attentionRequests, 1)
 
-        // The same request does not bounce a second time.
         directory.onAttention?(host, waitingEvent)
         let reposted = try await waitForPost(in: center, count: 2)
         XCTAssertEqual(reposted.identifier, posted.identifier)
         XCTAssertEqual(attention.attentionRequests, 1)
 
-        // When the task is shown in the window in front, no banner is posted and any earlier banner for it is withdrawn.
         attention.isActive = true
         host.isWindowInFront = true
         host.select(.task(ID.approval))
@@ -910,7 +838,6 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(center.posted.count, postedCountBeforeFront)
         XCTAssertEqual(center.removed.dropFirst(removedCountBeforeFront), [posted.identifier])
 
-        // A task deleted on the host before authorization completes is not announced.
         host.isWindowInFront = false
         var deletedTaskEvent = waitingEvent
         deletedTaskEvent.taskId = UUID().uuidString
@@ -918,7 +845,6 @@ final class NotificationRoutingTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(center.posted.count, postedCountBeforeFront)
 
-        // A withdraw that runs while post() is awaiting removes the notice after post() completes.
         center.onPost = { [weak model, weak host] _ in
             guard let host else { return }
             model?.withdrawRemoteTaskNotification(hostID: host.id, taskID: ID.approval)
@@ -928,8 +854,6 @@ final class NotificationRoutingTests: XCTestCase {
         try await waitUntil { center.events.last == "remove:\(posted.identifier)" }
         center.onPost = nil
 
-        // Bringing the task into view while post() is in flight (with no withdraw call and the delivery task
-        // still in remoteNotificationTasks) removes the notice once post() returns.
         host.isWindowInFront = false
         center.onPost = { [weak attention, weak host] _ in
             attention?.isActive = true
@@ -941,7 +865,6 @@ final class NotificationRoutingTests: XCTestCase {
         try await waitUntil { center.events.last == "remove:\(posted.identifier)" }
         center.onPost = nil
 
-        // When system notifications are denied on this Mac, no remote notification is posted.
         center.authorizationStatus = .denied
         host.isWindowInFront = false
         let postedCountBeforeDenied = center.posted.count
@@ -950,20 +873,15 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(center.posted.count, postedCountBeforeDenied)
         center.authorizationStatus = .authorized
 
-        // Answering via "Allow once" from the notification answers on the host, withdraws the notification,
-        // and decrements the Dock badge.
         let countBeforeAnswer = host.attentionBadgeCount
         await model.handleNotificationResponse(.init(target: posted.target, action: .allowOnce))
         try await waitUntil { host.attentionBadgeCount == countBeforeAnswer - 1 }
         XCTAssertTrue(center.removed.contains(posted.identifier))
 
-        // Closing the host window removes its tasks from the Dock badge at once.
         directory.close(paired.id)
         XCTAssertEqual(model.attentionBadgeCount, 1)
         try await waitUntil { attention.badges.last == "1" }
     }
-
-    // MARK: - Helpers
 
     private static let bashRule: JSONValue = .object([
         "type": .string("addRules"),
@@ -1022,7 +940,6 @@ final class NotificationRoutingTests: XCTestCase {
         func cleanUp() { try? FileManager.default.removeItem(at: root) }
     }
 
-    /// A Claude Code task on the real adapter, whose CLI is a fake transport.
     private func makeClaudeModel(preferences: UserDefaults = .yardlet) async throws -> ClaudeModel {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-notification-routing-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -1035,7 +952,6 @@ final class NotificationRoutingTests: XCTestCase {
             adapter: ClaudeAdapter(executableURL: executable, transportFactory: { _ in transport }),
             manifest: HarnessProtocolCompatibilityManifest.claude()
         )
-        // Another task runs on its own adapter; the fake CLI speaks for the Claude task alone.
         let otherAdapter = FakeHarnessAdapter(kind: .codex)
         let center = RecordingCenter()
         let attention = RecordingAttention()
@@ -1088,7 +1004,6 @@ final class NotificationRoutingTests: XCTestCase {
     }
 }
 
-/// Records what Yardlet would post and withdraw; never reaches Notification Center.
 @MainActor
 private final class RecordingCenter: SystemNotificationCenter {
     var authorizationStatus: SystemNotificationAuthorization = .authorized
@@ -1122,7 +1037,6 @@ private final class RecordingCenter: SystemNotificationCenter {
     func allowsBadges() async -> Bool { badgesAllowed }
 }
 
-/// Records Dock badges, bounces and activation; never touches the Dock.
 @MainActor
 private final class RecordingAttention: ApplicationAttention {
     var isActive = true

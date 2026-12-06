@@ -2,33 +2,13 @@ import Foundation
 import UWP
 import WinUI
 
-/// New task's projects over the composer, as the Mac's home lists them (`NewTaskHomeLists`): each project, then the
-/// chats, with its tasks that wait on the person, run or hold an unread result, then its latest tasks, each with the
-/// first line of its latest answer where Yardlet read one; the project's open pull requests as the Claude app's pill
-/// beside its name, with what its folder is on and what finished today; and the projects left alone for a while that
-/// still hold unfinished work, as one more panel. The projects stand side by side in as many columns as fit
-/// (`NewTaskHomeLayout.columns`), the one that needs the person most first, and keep their places while the home shows.
-/// What it lists, in what order and with what words is the engine's (`NewTaskHomeListsProjection`,
-/// `NewTaskHomeListsLayout`), read from the model's tasks (`AppModel.newTaskHomeActivity`) and the pull request lookup
-/// (`TaskPullRequestMonitor`), which asks about the tasks it reads while it shows, as a sidebar row's task is asked. A
-/// host's New task lists the host's tasks (`RemoteHostModel.newTaskHomeActivity`) as the Mac's host window does: the
-/// host's folders and pull requests are the host's, so nothing here reads them.
-///
-/// Choosing a project's name starts the new task there; choosing a task that needs the person answers it in the
-/// composer's place (`onAction` with `.reply`), and a double-click opens it; any other task opens. Ctrl-click opens the
-/// pull request on GitHub, as ⌘-click does on the Mac. An unread result has a ✕ under the pointer that marks it read,
-/// and a project left alone has one that sets it aside until it is active again. Each panel is drawn again only when
-/// what it shows changes, so the home keeps up with tasks streaming events.
 @MainActor
 final class NewTaskHomeListsView {
     let view = StackPanel()
     var onAction: (NewTaskHomeAction) -> Void = { _ in }
-    /// Asks the home to read and draw again: a folder's reading came back, or a section opened.
     var onRedraw: () -> Void = {}
 
-    /// The pull request lookup, nil where the tasks are another computer's.
     private let pullRequests: TaskPullRequestMonitor?
-    /// The projects' folders are on this computer, so their branches and what they left are read.
     private let readsFolders: Bool
     private let log: QAEventLog
     private let columnsGrid = Grid()
@@ -37,23 +17,17 @@ final class NewTaskHomeListsView {
     private var panels: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
     private var placed: [[String]] = []
     private var shownMore: String??
-    /// The sections opened past their first lines while the home shows.
     private var expanded: Set<NewTaskHomeSection> = []
-    /// The projects' places since the home was shown (`NewTaskHomeListsProjection.keepingPlaces`).
     private var places: [String] = []
     private var projectGit: [UUID: NewTaskFolderGitState] = [:]
     private var leftWork: [UUID: GitLeftWork] = [:]
-    /// The projects whose folders were asked about since the home was shown.
     private var gitAsked: Set<UUID> = []
     private var leftWorkAsked: Set<UUID> = []
-    /// Ends the readings of a home no longer shown.
     private var readingGeneration = 0
     private var pullRequestTargets: [TaskPullRequestTarget] = []
-    /// The activity's mark-as-read and set-aside, from the last reading.
     private var markRead: ([UUID]) -> Void = { _ in }
     private var setAside: (UUID, Date) -> Void = { _, _ in }
     private var loggedFacts: String?
-    /// This home's own set of tasks in the pull request lookup.
     private let screenID = UUID()
 
     init(pullRequests: TaskPullRequestMonitor?, readsFolders: Bool = true, log: QAEventLog) {
@@ -73,8 +47,6 @@ final class NewTaskHomeListsView {
         view.children.append(moreProjects)
     }
 
-    /// The home was shown: the sections fold again, the projects take new places and their folders are read anew,
-    /// as the Mac's home does each time it appears.
     func reset() {
         expanded = []
         places = []
@@ -83,7 +55,6 @@ final class NewTaskHomeListsView {
         stopReading()
     }
 
-    /// The home left the window: its tasks leave the pull request lookup and its folders are no longer read.
     func hide() {
         stopReading()
         if !pullRequestTargets.isEmpty {
@@ -92,10 +63,6 @@ final class NewTaskHomeListsView {
         }
     }
 
-    // MARK: Reading
-
-    /// What the lists show now, read where the Mac's lists read it; called inside the home's observation, so a
-    /// change to what it reads draws the home again.
     struct Reading {
         var drawing: Drawing
         var facts: NewTaskHomeProjectFacts
@@ -154,8 +121,6 @@ final class NewTaskHomeListsView {
             idleRoots: candidates.map { ($0.project.id, $0.project.primaryRoot) })
     }
 
-    /// Takes what was read: the projects keep their places, the lookup asks about the tasks read, the folders not
-    /// read yet are read, and the panels whose drawing changed are drawn again.
     func show(_ reading: Reading) {
         places = NewTaskHomeListsProjection.places(places, listing: reading.summaryIDs)
         if reading.targets != pullRequestTargets {
@@ -173,7 +138,6 @@ final class NewTaskHomeListsView {
         draw(reading.drawing)
     }
 
-    /// Each shown project's primary folder, read once while the home shows: its branch and uncommitted files.
     private func readGit(_ roots: [(id: UUID, root: URL)]) {
         let wanted = roots.filter { !gitAsked.contains($0.id) }
         guard !wanted.isEmpty else { return }
@@ -189,8 +153,6 @@ final class NewTaskHomeListsView {
         }
     }
 
-    /// What each project that may have been left holds in its folder, read once while the home shows (and at most
-    /// every few minutes across homes, `GitLeftWork.readingLifetime`).
     private func readLeftWork(_ roots: [(id: UUID, root: URL)]) {
         let wanted = roots.filter { !leftWorkAsked.contains($0.id) }
         guard !wanted.isEmpty else { return }
@@ -206,7 +168,6 @@ final class NewTaskHomeListsView {
         }
     }
 
-    /// Readings still under way are dropped when they come back, and the folders are asked about anew.
     private func stopReading() {
         readingGeneration += 1
         gitAsked = []
@@ -218,13 +179,9 @@ final class NewTaskHomeListsView {
         onRedraw()
     }
 
-    // MARK: What is drawn
-
     struct Drawing: Equatable {
         var columns = 1
-        /// In the order they are dealt into the columns (`NewTaskHomeListsLayout.items`).
         var panels: [PanelDrawing] = []
-        /// "Show {count} more" under the projects, or "Show less".
         var moreProjects: String?
     }
 
@@ -250,7 +207,6 @@ final class NewTaskHomeListsView {
         var help: String
         var choose: NewTaskHomeAction
         var pill: Pill?
-        /// "+{count}" after the pill, with the others' numbers and states.
         var otherPullRequests: OtherPullRequests?
         var lines: [Line]
         var toggle: String?
@@ -261,7 +217,6 @@ final class NewTaskHomeListsView {
         var help: String
     }
 
-    /// An open pull request's Claude-app pill: its number and state, in its state's color.
     struct Pill: Equatable {
         var number: Int
         var title: String
@@ -276,20 +231,16 @@ final class NewTaskHomeListsView {
 
     struct TaskLine: Equatable {
         var id: UUID
-        /// The sidebar's mark; nil for a task that needs nothing.
         var status: SidebarTaskStatus?
-        /// A waiting task's state in words before its title.
         var statusName: String?
         var title: String
         var harness: HarnessKind
         var weight: UInt16
-        /// A failed turn's error or a plan limit's reset, after the title.
         var detail: String?
         var subtasks: String?
         var pullRequestNumber: String?
         var pullRequestURL: URL?
         var time: String
-        /// The first line of the latest answer, under the title.
         var answer: String?
         var canMarkRead: Bool
         var answersInPlace: Bool
@@ -313,7 +264,6 @@ final class NewTaskHomeListsView {
         var open: NewTaskHomeAction
     }
 
-    /// The Mac's words for what the lines show, read once per drawing.
     private struct Words {
         let now: Date
         let pullRequest: (UUID) -> TaskPullRequest?
@@ -373,8 +323,6 @@ final class NewTaskHomeListsView {
             return line
         }
 
-        /// A suggestion opens the task whose conversation shows its chip. Schedules are not here: Windows does not
-        /// run them.
         private func upcoming(_ row: NewTaskUpcomingRow) -> Line? {
             guard case let .suggestion(suggestion, task) = row else { return nil }
             return .suggestion(id: row.id, title: suggestion.title, task: L10n.format("Suggested in %@", task.title),
@@ -395,10 +343,6 @@ final class NewTaskHomeListsView {
         }
     }
 
-    // MARK: Drawing
-
-    /// Draws the panels whose drawing changed and deals them into the columns again when their order or the
-    /// columns change.
     private func draw(_ drawing: Drawing) {
         var kept: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
         var changed = false
@@ -449,7 +393,6 @@ final class NewTaskHomeListsView {
         }
     }
 
-    /// A project: its name, which starts the new task there, then its lines and "Show more".
     private func projectPanel(_ panel: ProjectPanel) -> FrameworkElement {
         let stack = StackPanel()
         stack.spacing = 1
@@ -464,8 +407,6 @@ final class NewTaskHomeListsView {
         return stack
     }
 
-    /// The project's name (the chosen one in the accent), what its folder is on and what finished today, and its
-    /// open pull requests.
     private func header(_ panel: ProjectPanel) -> FrameworkElement {
         let button = Self.rowButton()
         let row = Grid()
@@ -504,7 +445,6 @@ final class NewTaskHomeListsView {
         let action = panel.choose
         let url = panel.pill?.url
         button.click.addHandler { [weak self] _, _ in
-            // Ctrl-click opens the project's pull request on GitHub, as ⌘-click does on the Mac.
             if ComposerKeys.isControlDown, let url {
                 WindowsBrowser.open(url)
             } else {
@@ -514,9 +454,6 @@ final class NewTaskHomeListsView {
         return button
     }
 
-    /// A task's line: its mark, its state's name while it waits, its harness and title, what went wrong or its
-    /// pull request, its time or how long it has run, and under it its latest answer's first line; the reply arrow
-    /// where it is answered in the composer's place, and the ✕ that marks an unread result read.
     private func taskRow(_ task: TaskLine) -> FrameworkElement {
         let button = Self.rowButton()
         if task.isAnswering { button.background = WindowsTheme.selectedFill.brush }
@@ -588,7 +525,6 @@ final class NewTaskHomeListsView {
         let reply = task.answersInPlace
         let url = task.pullRequestURL
         button.click.addHandler { [weak self] _, _ in
-            // Ctrl-click opens the task's pull request on GitHub; a double-click opens the task.
             if ComposerKeys.isControlDown, let url {
                 WindowsBrowser.open(url)
             } else {
@@ -626,7 +562,6 @@ final class NewTaskHomeListsView {
         return button
     }
 
-    /// "Show {count} more" or "Show less" under a panel's lines.
     private func toggleRow(_ words: String, section: NewTaskHomeSection) -> FrameworkElement {
         let button = Self.rowButton()
         let label = ComposerParts.label(words, size: 12, weight: 400)
@@ -636,9 +571,6 @@ final class NewTaskHomeListsView {
         return button
     }
 
-    /// The projects left alone for a while that still hold unfinished work: the name, when it was last active and
-    /// what it left. Choosing one starts the new task there; a double-click opens the task it was left at; its ✕ sets
-    /// it aside until it is active again.
     private func idlePanel(_ panel: IdlePanel) -> FrameworkElement {
         let stack = StackPanel()
         stack.spacing = 1
@@ -708,14 +640,11 @@ final class NewTaskHomeListsView {
         }
     }
 
-    // MARK: Pieces
-
     private static let chevronGlyph = "\u{E76C}"
     private static let replyGlyph = "\u{E97A}"
     private static let lightbulbGlyph = "\u{E82F}"
     private static let dismissGlyph = "\u{E711}"
 
-    /// A line of the lists: no frame, the Mac's fill under the pointer, rounded 8, at least 32 high.
     private static func rowButton() -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, radius: 8)
@@ -726,7 +655,6 @@ final class NewTaskHomeListsView {
         return button
     }
 
-    /// The row with a ✕ at its end while the pointer is on it, in the chevron's place, as the Mac's row has it.
     private static func withDismiss(_ row: Button, chevron: FrameworkElement, label: String,
                                     action: @escaping @MainActor () -> Void) -> FrameworkElement {
         let container = Grid()
@@ -759,7 +687,6 @@ final class NewTaskHomeListsView {
         return container
     }
 
-    /// An open pull request's pill: "#12 Open" in its state's color over a light fill of it.
     private static func pill(_ pill: Pill) -> FrameworkElement {
         let colors = toneColors(pill.tone)
         let border = Border()
@@ -772,7 +699,6 @@ final class NewTaskHomeListsView {
         return border
     }
 
-    /// The Mac's colors for a pull request's state (`TaskPullRequestBadgeView.color`), and their fill at 12%.
     private static func toneColors(_ tone: TaskPullRequestBadge.Tone) -> (text: ThemeColor, fill: ThemeColor) {
         switch tone {
         case .neutral: return (text: WindowsTheme.secondaryText, fill: WindowsTheme.subtleFill)
@@ -791,7 +717,6 @@ final class NewTaskHomeListsView {
 }
 
 private extension UWP.Color {
-    /// A color at 12%, the fill under a pill's words.
     static func tint(_ red: Double, _ green: Double, _ blue: Double) -> UWP.Color {
         func byte(_ value: Double) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
         return UWP.Color(a: byte(0.12), r: byte(red), g: byte(green), b: byte(blue))

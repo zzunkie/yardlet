@@ -10,8 +10,6 @@ enum HarnessProtocolCompatibilityManifest {
     static func structuredHeadless(_ kind: HarnessKind) -> HarnessAdapterManifest {
         precondition(kind == .cursorAgent)
         var capabilities = Array(HarnessAdapterManifestValidator.requiredCapabilities)
-        // Cursor's stream-json carries no plan payload, so the headless adapter declares no plans. Its one
-        // permission request is Cursor's folder trust question (`StructuredHeadlessAdapter.workspaceTrustRequest`).
         capabilities += [.sessionResume, .turnInterrupt, .structuredPermissions, .structuredActivities, .reasoning, .usage]
         return HarnessAdapterManifest(
             adapterID: "com.yardlet.compat.structured-headless.\(kind.rawValue)",
@@ -38,8 +36,6 @@ enum HarnessProtocolCompatibilityManifest {
                 .plans,
                 .reasoning,
                 .usage,
-                // The family can carry an image block; whether a given agent accepts one is
-                // negotiated in `initialize` and reported by the runtime probe.
                 .images
             ],
             extensionNamespaces: ["yardlet.compat", "yardlet.provider"]
@@ -59,9 +55,7 @@ enum HarnessProtocolCompatibilityManifest {
                 .structuredPermissions,
                 .structuredActivities,
                 .reasoning,
-                // `session/tokenUsage` and `session/contextUsage` in the stable MSP v1 surface.
                 .usage,
-                // `turn/start` takes an `image` input part in the stable MSP v1 surface.
                 .images
             ],
             extensionNamespaces: ["yardlet.compat", "yardlet.provider"]
@@ -129,8 +123,6 @@ enum HarnessProtocolCompatibilityManifest {
     }
 }
 
-/// The `yardlet.compat` extension events that carry a provider's plan limits, retries,
-/// compaction, follow-up deliveries and suggested next message across the protocol bridge.
 enum LegacyProviderStatusExtension {
     static let rateLimit = "provider.rate_limit"
     static let usageLimit = "provider.usage_limit"
@@ -172,8 +164,6 @@ enum LegacyHarnessInterruptEventPolicy: Sendable {
     case awaitLegacyTerminal
 }
 
-/// Temporary in-process bridge used to migrate built-in adapters one family at a time.
-/// It never changes the wrapped adapter's transport or provider process ownership.
 actor LegacyHarnessProtocolBridge {
     nonisolated let manifest: HarnessAdapterManifest
 
@@ -191,9 +181,6 @@ actor LegacyHarnessProtocolBridge {
     private var validators: [UUID: HarnessProtocolEventContractValidator] = [:]
     private var permissionActions: [UUID: [String: [HarnessProtocolPermissionAction]]] = [:]
     private var interruptedTurnIDs: [UUID: String] = [:]
-    /// Sessions whose host asked for live Codex presentation patches, and the presentation each
-    /// last sent. Revisions are unique across the bridge's life, so a host never mistakes a
-    /// reattached session's chain for an older one.
     private var codexPatchSessionIDs: Set<UUID> = []
     private var sentCodexPresentations: [UUID: SentCodexPresentation] = [:]
     private var nextCodexPresentationRevision: UInt64 = 1
@@ -368,7 +355,6 @@ actor LegacyHarnessProtocolBridge {
                 )
             }
             if params.livePatches == true, manifest.supports(.codexPresentationPatches) {
-                // The next live update starts the chain again with a complete snapshot.
                 codexPatchSessionIDs.insert(params.localSessionID)
                 sentCodexPresentations.removeValue(forKey: params.localSessionID)
             }
@@ -771,7 +757,6 @@ actor LegacyHarnessProtocolBridge {
             return try payloadCodec.encode(HarnessProtocolCodexTaskTitleSuggestResult(
                 title: try await provider.suggestTaskTitle(fromRecentConversation: params.excerpt)))
         }
-        // Archive and unarchive name the thread, since the task need not be attached.
         if request.method == .codexThreadArchive || request.method == .codexThreadUnarchive {
             let params = try request.decodeParams(HarnessProtocolCodexThreadReference.self)
             guard let provider = adapter as? any HarnessSessionLifecycleProviding else {
@@ -823,9 +808,6 @@ actor LegacyHarnessProtocolBridge {
                     harness: runtime.harness,
                     executablePath: runtime.executableURL.path(percentEncoded: false),
                     version: runtime.version,
-                    // The manifest says what this adapter family can carry. Image input is the
-                    // one capability an agent decides for itself, so it is only reported when
-                    // the wrapped runtime confirms it.
                     capabilities: manifest.capabilities.filter {
                         $0 != .images || runtime.capabilities.acceptsImages
                     },
@@ -934,8 +916,6 @@ actor LegacyHarnessProtocolBridge {
                     params.selectedActionID
                 )
             }
-            // A response that carries an answer the provider asked for must reach the wrapped
-            // adapter as that answer, not as a bare allow or deny that would discard it.
             let structuredAnswer = structuredAnswer(from: params)
             if let structuredAnswer,
                let responder = adapter as? any HarnessStructuredPermissionResponding {
@@ -1027,8 +1007,6 @@ actor LegacyHarnessProtocolBridge {
         }
     }
 
-    /// The adapter ends a session's presentation with its events, and the last state it published is what ends a turn
-    /// the provider left running, so that state crosses before the stream closes behind it.
     private func endEventStream(for localSessionID: UUID) async {
         await presentationRelayTasks[localSessionID]?.value
         guard !Task.isCancelled else { return }
@@ -1044,8 +1022,6 @@ actor LegacyHarnessProtocolBridge {
         let localSessionID = handle.localSessionID
         guard handles[localSessionID] != nil else { return }
         let answerable = await answerableServerRequestIDs(in: state, handle: handle)
-        // Nothing below suspends, so a read that restarts the patch chain cannot fall between
-        // the presentation this compares against and the one it records.
         guard handles[localSessionID] != nil else { return }
         do {
             guard codexPatchSessionIDs.contains(localSessionID) else {
@@ -1110,7 +1086,6 @@ actor LegacyHarnessProtocolBridge {
                 hasUniqueIDs: CodexPresentationDiff.hasUniqueIDs(state)
             )
         } catch {
-            // Presentation projection must not terminate the canonical lifecycle stream.
         }
     }
 
@@ -1213,10 +1188,6 @@ actor LegacyHarnessProtocolBridge {
                 )
 
             case let .reasoningCompleted(text), let .progressUpdateCompleted(text):
-                // YHP streams reasoning as deltas. The completed block is the provider's own
-                // final text, so it travels as a declared compatibility extension rather than
-                // being replayed as another delta the transcript would append. A block that is
-                // what the model wrote between tool calls says so.
                 guard manifest.supports(.reasoning) else { return }
                 var payload: [String: JSONValue] = ["text": .string(text)]
                 if case .progressUpdateCompleted = event.payload { payload["progressUpdate"] = .bool(true) }
@@ -1326,8 +1297,6 @@ actor LegacyHarnessProtocolBridge {
                 try emit(.sessionStatusChanged(status), source: event)
 
             case .providerCapabilitiesChanged:
-                // YHP reads session options on request, so a change the provider made on its
-                // own travels as a signal to read them again rather than as a copy of them.
                 try emit(
                     .extensionEvent(
                         HarnessProtocolExtensionEvent(
@@ -1390,10 +1359,6 @@ actor LegacyHarnessProtocolBridge {
         }
     }
 
-    /// Plan limits, retries, compaction and follow-up deliveries have no YHP event of their own.
-    /// Each travels as a declared compatibility extension carrying the typed value, which the
-    /// compatibility adapter reads back unchanged; it never ends or fails the turn on the protocol
-    /// side.
     private func emitStatusExtension<Value: Encodable>(
         _ name: String,
         _ value: Value,
@@ -1445,7 +1410,6 @@ actor LegacyHarnessProtocolBridge {
         try validator.accept(event)
         validators[localSessionID] = validator
         nextSequence[localSessionID] = sequence + 1
-        // Kept for a subscriber that attaches late; long sessions keep the newest events.
         histories[localSessionID, default: HarnessProtocolEventHistory(limit: 2_000)].append(event)
         continuations[localSessionID]?.yield(event)
     }
@@ -1461,9 +1425,6 @@ actor LegacyHarnessProtocolBridge {
         return handle
     }
 
-    /// Content blocks for an adapter that is not the Codex composer. Text joins the prompt and
-    /// a file block becomes a local image attachment; anything else has no neutral home, so the
-    /// turn fails instead of arriving with part of the submission missing.
     private func userInput(
         from content: [HarnessProtocolContentBlock]
     ) throws -> HarnessUserInput {
@@ -1629,7 +1590,6 @@ actor LegacyHarnessProtocolBridge {
         handle: HarnessSessionHandle
     ) async -> [String] {
         guard let validator = adapter as? any CodexPendingServerRequestValidating else { return [] }
-        // Only a pending request can be answerable; resolved ones accumulate over a long thread.
         let requests = state.serverRequestsByID.values
             .filter { $0.resolution == .pending }
             .map(CodexPendingServerRequest.init)
@@ -1780,8 +1740,6 @@ actor LegacyHarnessProtocolBridge {
         throw HarnessAdapterError.invalidProviderEvent("Invalid Codex legacy review decision")
     }
 
-    /// The answer a permission response carries beyond its behavior. Question answers ride on
-    /// `updatedInput`; a denial reason rides on `message`, which is empty for a plain deny.
     private func structuredAnswer(
         from params: HarnessProtocolPermissionResponseParams
     ) -> PermissionStructuredAnswer? {
@@ -1833,11 +1791,9 @@ actor LegacyHarnessProtocolBridge {
     }
 }
 
-/// The live Codex presentation a bridge last sent for a patch-chain session.
 private struct SentCodexPresentation: Sendable {
     let revision: UInt64
     let state: CodexTaskState
     let answerableServerRequestIDs: [String]
-    /// A presentation with repeated turn or item IDs cannot be the base of a patch.
     let hasUniqueIDs: Bool
 }

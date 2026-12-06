@@ -3,10 +3,6 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
-/// The mailbox's Outlook account against a fake Microsoft Graph: a folder's newest messages become one
-/// line per conversation, a conversation is read in full only when opened, read state and moves are
-/// asked message by message, a reply starts from Graph's own reply, and the inbox's delta link tells what
-/// arrived after it was taken.
 final class OutlookMailTransportTests: XCTestCase {
     func testConversationsAreListedReadChangedAndAnsweredThroughGraph() async throws {
         let graph = FakeGraphMail()
@@ -62,8 +58,6 @@ final class OutlookMailTransportTests: XCTestCase {
         XCTAssertEqual(replyWrites.last?.body?["body"]?["contentType"]?.stringValue, "Text")
     }
 
-    /// The inbox's delta link: a message that came unread after the cursor was taken arrived; a link
-    /// Graph no longer knows starts again from a fresh one.
     func testTheInboxDeltaTellsWhatArrived() async throws {
         let graph = FakeGraphMail()
         let account = MailAccount(id: UUID(), address: "dana@contoso.example", provider: .outlook)
@@ -94,7 +88,6 @@ final class OutlookMailTransportTests: XCTestCase {
     }
 }
 
-/// Graph's mail folders, messages, conversations, replies and the inbox's delta, as it answers them.
 private final class FakeGraphMail: ConnectorHTTPTransport, @unchecked Sendable {
     struct Seen {
         var method: String

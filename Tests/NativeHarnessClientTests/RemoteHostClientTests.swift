@@ -4,9 +4,6 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// Yardlet as a client of another Mac's Yardlet (`RemoteHostConnection`), against the fixture host on
-/// loopback (`LoopbackStack`): pairing by link, the request and event stream in order, a removed device
-/// that stops trying, and an address found on the network tried at once.
 final class RemoteHostClientTests: XCTestCase {
     func testAClientPairsByLinkFollowsTasksAndStopsWhenRemoved() async throws {
         let stack = try await LoopbackStack()
@@ -24,7 +21,6 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(device?.platform, "macos")
         XCTAssertEqual(device?.name, "MacBook Air")
 
-        // The link was spent: another key cannot use it.
         do {
             _ = try await RemoteHostConnection.pair(parsed, clientKey: .generate(), hello: hello)
             XCTFail("A spent link paired a second key")
@@ -50,7 +46,6 @@ final class RemoteHostClientTests: XCTestCase {
         let snapshot = try await inbox.response("1")
         XCTAssertTrue(snapshot.tasks?.contains { $0.id == RemoteFixtureBridge.ID.approval } == true)
 
-        // A subscription's page comes before the events that change it, in one stream.
         _ = await connection.send(id: "2", .subscribeTask(taskID: RemoteFixtureBridge.ID.streaming))
         let page = try await inbox.response("2")
         var items = try XCTUnwrap(page.items)
@@ -68,7 +63,6 @@ final class RemoteHostClientTests: XCTestCase {
         }
         XCTAssertFalse(streamed.isEmpty)
 
-        // Removed on the host: the connection is told so and stops.
         try await stack.server.revoke(deviceID)
         _ = try await inbox.waitFor("revoked") { $0.lastState == .revoked ? true : nil }
         let again = await connection.send(id: "3", .ping)
@@ -111,8 +105,6 @@ final class RemoteHostClientTests: XCTestCase {
         await connection.stop()
     }
 
-    /// A client the account led to a host links without a pairing link (§12.1): it shows the code the host shows,
-    /// becomes a device once the host allows it, and hears a refusal or a signed-out host for what it is.
     func testAClientLinksThroughTheAccountShowingTheHostsCode() async throws {
         let stack = try await LoopbackStack()
         defer { stack.stop() }
@@ -173,7 +165,6 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(RemoteHostConnection.candidates(RemoteHostTarget(hostKey: Data(count: 32), direct: [],
                                                                         relayURL: "https://relay.example.test", room: "abc"),
                                                        includeRelay: true, timing: .init()).map(\.delay), [0])
-        // What Bonjour found goes first, each address once (§11.4).
         let found = RemoteHostConnection.candidates(target, discovered: ["Mac-Studio.local:47616", "192.168.0.2:47616"],
                                                     includeRelay: true, timing: .init())
         XCTAssertEqual(found.map(\.path), [.direct("Mac-Studio.local:47616"), .direct("192.168.0.2:47616"),
@@ -187,8 +178,6 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(both.map(\.delay), [0.7, 0.7])
     }
 
-    /// Bonjour finding the host (§11.4): an address found while waiting out a backoff is tried now, and one
-    /// found while on the relay moves the connection to it.
     func testAnAddressFoundOnTheNetworkIsTriedAtOnce() async throws {
         let stack = try await LoopbackStack()
         defer { stack.stop() }
@@ -205,7 +194,6 @@ final class RemoteHostClientTests: XCTestCase {
             return nil
         }
 
-        // The address the host named is gone and the next attempt is ten minutes off: the found one is tried now.
         var timing = RemoteHostConnection.Timing()
         timing.backoff = [600]
         let waiting = RemoteHostConnection(target: RemoteHostTarget(hostKey: link.macKey, direct: ["127.0.0.1:1"]),
@@ -217,7 +205,6 @@ final class RemoteHostClientTests: XCTestCase {
         _ = try await waits.waitFor("connected") { path($0) == .direct(found) ? true : nil }
         await waiting.stop()
 
-        // On the relay (here the same listener under the relay's path), a found address takes over.
         let relayed = RemoteHostConnection(target: RemoteHostTarget(hostKey: link.macKey, direct: [], relayURL: "ws://\(found)",
                                                                     room: "room"), clientKey: key, hello: hello)
         let inbox = Inbox(relayed.inbound)
@@ -232,8 +219,6 @@ final class RemoteHostClientTests: XCTestCase {
         await relayed.stop()
     }
 
-    /// The relay's second address (§14.2) is raced with the first: it connects a client the first address does not
-    /// answer, it comes from the pairing link and message 2, and a host that names none any more leaves only the first.
     func testAClientRacesTheRelaysSecondAddress() async throws {
         let stack = try await LoopbackStack()
         defer { stack.stop() }
@@ -242,7 +227,6 @@ final class RemoteHostClientTests: XCTestCase {
         defer { silent.stop() }
         let ticket = await stack.server.openPairing()
         let first = "ws://127.0.0.1:\(silentPort)", second = "ws://127.0.0.1:\(stack.port)"
-        // Here the same listener stands under the relay's path.
         let link = RemoteSecurePairingURL(macKey: stack.identity.noise.publicKey, secret: ticket.secret, name: "Loopback", hosts: [],
                                           relayURL: first, room: "room", alternateRelayURL: second)
         let key = RemoteKeyPair.generate()
@@ -269,8 +253,6 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(saved.target?.alternateRelayURL, second)
     }
 
-    /// Asking to connect now while an attempt is under way (the app coming back from Face ID or a permission
-    /// prompt) lets it go on rather than cutting its handshake and starting again.
     func testReconnectingNowLetsAnAttemptUnderWayGoOn() async throws {
         let listener = SilentListener()
         let port = try await listener.start()
@@ -292,8 +274,6 @@ final class RemoteHostClientTests: XCTestCase {
         await connection.stop()
     }
 
-    /// A retry asked for during a race that the relay then wins does not send the connection back to the direct
-    /// address that did not answer; only an address Bonjour found meanwhile is worth trying from the relay.
     func testARetryDuringARaceTheRelayWinsDoesNotTryTheSameAddressAgain() async throws {
         let stack = try await LoopbackStack()
         defer { stack.stop() }
@@ -321,8 +301,6 @@ final class RemoteHostClientTests: XCTestCase {
         await connection.stop()
     }
 
-    /// A file goes up only while the host takes it forward (§15.20): an answer that holds no more than before, or more
-    /// than the file, ends the upload instead of sending the same part again, and removing the attachment stops it.
     func testAFileGoesUpOnlyWhileTheHostTakesItForward() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "upload-\(UUID().uuidString).bin")
         let size = RemoteProtocol.maxUploadPartBytes + 1000
@@ -335,8 +313,6 @@ final class RemoteHostClientTests: XCTestCase {
             var sent: [Int] { lock.withLock { offsets } }
             var started: Int { lock.withLock { entered } }
             func start() { lock.withLock { entered += 1 } }
-            /// Records a part and answers as `received` says; after five parts it refuses, so a client that resends
-            /// forever stops here and the test reads what it sent.
             func answer(_ part: RemoteUploadPart, received: (RemoteUploadPart) -> Int?) -> RemoteResponse {
                 let count = lock.withLock { offsets.append(part.offset); return offsets.count }
                 if count > 5 { return .failure("", RemoteError(.badRequest)) }
@@ -377,14 +353,9 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(removed.sent.count, 1)
     }
 
-    /// A file comes down in order from where each part ended (§15.22), starts over when it changes on the host between
-    /// parts, waits out the host's read budget and a connection that comes back, and leaves nothing behind when it does
-    /// not finish.
     func testAFileComesDownWholeOrLeavesNothing() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "download-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        /// A host serving `versions` of a file 4 bytes a part, the version read chosen by how many parts were asked,
-        /// and errors answered in place of the parts asked for at the given counts.
         final class Host: @unchecked Sendable {
             private let lock = NSLock()
             private var asked: [Int] = []
@@ -468,7 +439,6 @@ final class RemoteHostClientTests: XCTestCase {
         reread.remove(host.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
 
-        // A file this version cannot read is kept aside, not lost to the next save, and the app hears of both.
         try Data("{\"version\": 2, \"computers\": []}".utf8).write(to: file)
         final class Events: @unchecked Sendable { var all: [RemoteHostStore.FileEvent] = [] }
         let events = Events()
@@ -483,7 +453,6 @@ final class RemoteHostClientTests: XCTestCase {
     }
 }
 
-/// What a connection's stream delivered, in order, read by the test as it arrives.
 final class Inbox: @unchecked Sendable {
     private let lock = NSLock()
     private var received: [RemoteHostConnection.Inbound] = []
@@ -519,7 +488,6 @@ final class Inbox: @unchecked Sendable {
     }
 }
 
-/// A TCP listener on loopback that accepts connections and never answers, so a client's handshake waits.
 final class SilentListener: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0

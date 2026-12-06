@@ -3,16 +3,10 @@ import UWP
 import WinAppSDK
 import WinUI
 
-/// A Yardlet window's frame, as Windows 11's own apps frame theirs (Settings, File Explorer): Mica behind the window,
-/// the content reaching up to a title bar of Yardlet's own, which shows Yardlet's mark and the window's title at its
-/// left and leaves Windows' caption buttons at its right, as tall as Windows 11's tall title bar. The Mac's window
-/// likewise has no title bar apart from its content.
 @MainActor
 enum WindowChrome {
     static let titleBarHeight: Double = 48
 
-    /// Makes `content`, under the title bar, the window's content, and has the theme follow its appearance. `subtitle`
-    /// follows the title in the bar, dimmer, as the Mac's window subtitle follows its title.
     static func frame(_ window: Window, title: String, subtitle: TextBlock? = nil, content: FrameworkElement) {
         window.title = title
         window.extendsContentIntoTitleBar = true
@@ -30,14 +24,11 @@ enum WindowChrome {
         try? Grid.setRow(content, 1)
         root.children.append(content)
         window.content = root
-        // Windows moves the window by this element and keeps the caption buttons' area to itself.
         try? window.setTitleBar(bar)
         WindowsTheme.follow(root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
     }
 
-    /// The pane beside a window's sidebar, as Windows 11's apps lay their content over Mica: the layer fill
-    /// (`LayerFillColorDefault`) under a hairline at its top and left edges, rounded at its top left.
     static func styleContent(_ content: Border) {
         content.background = layerFill.brush
         content.borderBrush = layerStroke.brush

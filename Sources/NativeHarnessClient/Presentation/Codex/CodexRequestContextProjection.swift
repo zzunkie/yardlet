@@ -1,6 +1,5 @@
 import Foundation
 
-/// The decision context carried by a request. Routing and account fields stay out of the card.
 struct CodexRequestContextProjection {
     struct Field: Identifiable {
         let id: String
@@ -12,8 +11,6 @@ struct CodexRequestContextProjection {
     let fields: [Field]
     var isEmpty: Bool { messages.isEmpty && fields.isEmpty }
 
-    /// The words a host's card shows with a request another Mac's window draws (`RemoteItem.message`), the
-    /// only context the host sends.
     init(messages: [String]) {
         self.messages = messages
         fields = []
@@ -55,7 +52,6 @@ struct CodexRequestContextProjection {
 }
 
 extension CodexServerRequestKind {
-    /// The heading a request's card shows.
     var cardTitle: String {
         switch self {
         case .commandExecutionApproval: L10n.string("Command approval")
@@ -71,6 +67,5 @@ extension CodexServerRequestKind {
 }
 
 extension CodexApprovalState {
-    /// The heading an approval's card shows.
     static var cardTitle: String { L10n.string("Needs approval") }
 }

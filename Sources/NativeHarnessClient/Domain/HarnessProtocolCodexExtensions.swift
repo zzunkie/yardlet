@@ -3,26 +3,16 @@ import Foundation
 struct HarnessProtocolCodexPresentationReadParams: Codable, Equatable, Sendable {
     let localSessionID: UUID
     let refresh: Bool
-    /// `true` asks an adapter that advertises `yardlet.codex.presentation.patches` to restart
-    /// this session's live chain: its next live update is a complete `presentation.updated`
-    /// with a `revision`, and the ones after it are `presentation.patched`. Absent leaves the
-    /// session's live updates as they are; an older adapter ignores the field.
     var livePatches: Bool? = nil
 }
 
 extension HarnessCapabilityID {
-    /// The adapter can send a session's live Codex presentation as revisioned patches once the
-    /// host asks for them with `livePatches` on `yardlet.codex.presentation.read`.
     static let codexPresentationPatches = Self(rawValue: "yardlet.codex.presentation.patches")
 }
 
-/// `yardlet.codex` extension event names of the live presentation.
 enum HarnessProtocolCodexPresentationEvent {
-    /// A complete `HarnessProtocolCodexPresentationSnapshot`.
     static let updated = "presentation.updated"
-    /// A `HarnessProtocolCodexPresentationPatch` against the previous revision.
     static let patched = "presentation.patched"
-    /// The place of an update a later complete snapshot replaced, kept in replay history.
     static let superseded = "presentation.superseded"
 }
 
@@ -31,9 +21,6 @@ enum HarnessProtocolCodexSubmissionKind: String, Codable, Equatable, Sendable {
     case steer
 }
 
-/// Codex composer inputs stay as their complete provider-owned JSON envelopes. This preserves
-/// text elements, image detail, audio, skills, mentions, and unknown future variants without
-/// forcing them through the smaller canonical content-block vocabulary.
 struct HarnessProtocolCodexComposerSubmitParams: Codable, Equatable, Sendable {
     let localSessionID: UUID
     let clientTurnID: String
@@ -92,7 +79,6 @@ struct HarnessProtocolCodexItem: Codable, Equatable, Sendable {
     let startedAt: Date?
     let completedAt: Date?
     let raw: JSONValue
-    /// Current render payload after streamed deltas; raw retains the original provider frame.
     var rendered: JSONValue? = nil
 }
 
@@ -109,9 +95,7 @@ struct HarnessProtocolCodexTurn: Codable, Equatable, Sendable {
     let tokenUsage: HarnessProtocolCodexThreadTokenUsage?
     let error: JSONValue?
     let raw: JSONValue
-    /// The live turn's aggregated diff (`turn/diff/updated`); absent from older peers.
     var diff: String? = nil
-    /// The live turn's reconnecting stream error (`error` with `willRetry`); absent from older peers.
     var retryingError: JSONValue? = nil
 }
 
@@ -170,28 +154,17 @@ struct HarnessProtocolCodexPresentationSnapshot: Codable, Equatable, Sendable {
     let serverRequests: [HarnessProtocolCodexServerRequest]
     let answerableServerRequestIDs: [String]
     let lastAppliedSequence: UInt64?
-    /// Set on a live `presentation.updated` that starts a patch chain; absent everywhere else.
     var revision: UInt64? = nil
 }
 
-/// What changed in a session's live Codex presentation since revision `baseRevision`. Applying it
-/// to the presentation at `baseRevision` gives the complete presentation at `revision`; a host
-/// holding any other revision asks for a complete snapshot again instead of applying it.
-///
-/// Turns and items are named by their IDs, which are unique within their thread and turn. An
-/// adapter whose presentation has repeated IDs sends complete snapshots instead.
 struct HarnessProtocolCodexPresentationPatch: Codable, Equatable, Sendable {
     let localSessionID: UUID
     let revision: UInt64
     let baseRevision: UInt64
     let activeTurnID: String?
     let lastAppliedSequence: UInt64?
-    /// Complete, like the snapshot's.
     let answerableServerRequestIDs: [String]
-    /// Absent when nothing in the thread changed. The thread itself never appears, disappears,
-    /// or changes identity in a patch; that is a complete snapshot.
     let thread: HarnessProtocolCodexThreadPatch?
-    /// Added or changed approvals and server requests, whole.
     let approvals: [HarnessProtocolCodexApproval]
     let removedApprovalIDs: [String]
     let serverRequests: [HarnessProtocolCodexServerRequest]
@@ -199,24 +172,15 @@ struct HarnessProtocolCodexPresentationPatch: Codable, Equatable, Sendable {
 }
 
 struct HarnessProtocolCodexThreadPatch: Codable, Equatable, Sendable {
-    /// The thread's own fields when any changed. Its `turns` is empty and carries nothing.
     let fields: HarnessProtocolCodexThread?
-    /// Every turn ID in order, when a turn was added, removed, or moved. A turn absent from it
-    /// is gone; a listed turn the base lacks arrives in `turns` with its fields.
     let turnIDs: [String]?
-    /// Turns that were added or changed.
     let turns: [HarnessProtocolCodexTurnPatch]
 }
 
 struct HarnessProtocolCodexTurnPatch: Codable, Equatable, Sendable {
     let id: String
-    /// The turn's own fields when any changed, and always for an added turn. Its `items` is
-    /// empty and carries nothing.
     let fields: HarnessProtocolCodexTurn?
-    /// Every item ID in order, when an item was added, removed, or moved, and always for an
-    /// added turn.
     let itemIDs: [String]?
-    /// Items that were added or changed, whole.
     let items: [HarnessProtocolCodexItem]
 }
 
@@ -237,12 +201,8 @@ struct HarnessProtocolCodexItemPage: Codable, Equatable, Sendable {
     let backwardsCursor: String?
 }
 
-/// A saved thread to read for display, by its provider ID. No session is named: reading loads
-/// nothing and resumes nothing.
 struct HarnessProtocolCodexThreadReadParams: Codable, Equatable, Sendable {
     let threadID: String
-    /// Read the thread without its turns and then only its newest `newestTurns`, with the cursor
-    /// for the ones before them (`turnsNextCursor`). Absent reads every turn, as an older peer does.
     var newestTurns: Int64? = nil
 }
 
@@ -250,8 +210,6 @@ struct HarnessProtocolCodexThreadReadResult: Codable, Equatable, Sendable {
     let thread: HarnessProtocolCodexThread
 }
 
-/// A page of a saved thread's turns, newest first from `cursor` (nil: the newest), read for display
-/// without loading or resuming the thread. The page's turns are oldest first.
 struct HarnessProtocolCodexThreadTurnsReadParams: Codable, Equatable, Sendable {
     let threadID: String
     let cursor: String?
@@ -264,11 +222,9 @@ struct HarnessProtocolCodexHistoryParams: Codable, Equatable, Sendable {
     let limit: Int64
 }
 
-/// A page of every folder's threads a person started, for importing them all at once.
 struct HarnessProtocolCodexHistoryPageParams: Codable, Equatable, Sendable {
     let cursor: String?
     let limit: Int64
-    /// Only the archived threads. Absent, as from callers before it existed, the open ones.
     var archived: Bool? = nil
 }
 
@@ -279,7 +235,6 @@ struct HarnessProtocolCodexHistorySearchParams: Codable, Equatable, Sendable {
     let limit: Int64
 }
 
-/// A provider thread named by its ID, for actions on a thread no session has attached.
 struct HarnessProtocolCodexThreadReference: Codable, Equatable, Sendable {
     let providerSessionID: String
 }
@@ -298,7 +253,6 @@ struct HarnessProtocolCodexThreadSummary: Codable, Equatable, Sendable {
     let workspacePath: String
     let updatedAt: Date
     let forkedFromID: String?
-    /// `CodexThreadSummary.recencyAt`; absent from peers before it existed.
     var recencyAt: Date? = nil
 }
 
@@ -410,9 +364,6 @@ struct HarnessProtocolCodexTurnRetryParams: Codable, Equatable, Sendable {
     let expectedTurnID: String
 }
 
-/// Continues the turn Yardlet's quit or a lost connection cut off (`HarnessInterruptedTurnContinuing`).
-/// `started` is false when the thread's own record says that turn had not ended that way. A peer
-/// that sends no `cut` means the quit.
 struct HarnessProtocolCodexTurnContinueParams: Codable, Equatable, Sendable {
     let localSessionID: UUID
     var cut: TurnCut? = nil
@@ -438,7 +389,6 @@ struct HarnessProtocolCodexThreadRenameParams: Codable, Equatable, Sendable {
     let name: String
 }
 
-/// A name for a task from its recent conversation (`HarnessTaskTitleSuggesting`); no session is needed.
 struct HarnessProtocolCodexTaskTitleSuggestParams: Codable, Equatable, Sendable {
     let excerpt: String
 }
@@ -468,7 +418,6 @@ struct HarnessProtocolCodexServerResponse: Codable, Equatable, Sendable {
     let content: JSONValue?
     let contentItems: [JSONValue]?
     let success: Bool?
-    /// An MCP elicitation answer's `_meta` (Computer Use reads `persist` there).
     var meta: JSONValue? = nil
 }
 

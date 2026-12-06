@@ -1,21 +1,15 @@
 import Foundation
 
-/// The providers' public API prices per million tokens, copied from their pricing pages on the date
-/// each table names, for the API-equivalent cost Settings › Usage shows. Nothing is fetched: a new
-/// table comes with a new Yardlet. A model missing here is counted in tokens only.
 enum TokenUsagePrices {
     struct Table: Sendable {
         let provider: String
         let source: String
-        /// The day the prices were copied, as "yyyy-MM-dd".
         let copied: String
     }
 
-    /// Dollars per million tokens of each kind.
     struct Rates: Equatable, Sendable {
         var input: Double
         var cacheWrite: Double
-        /// Claude's 1-hour cache writes; Codex reports one kind of write.
         var longCacheWrite: Double
         var cacheRead: Double
         var output: Double
@@ -28,10 +22,8 @@ enum TokenUsagePrices {
 
     struct Model: Sendable {
         let rates: Rates
-        /// Rates for a request whose prompt (all its input, cached or not) is over `longPromptOver`.
         var longPrompt: Rates?
         var longPromptOver: Int64 = .max
-        /// What fast mode multiplies every rate by, where the model has it.
         var fastFactor: Double?
     }
 
@@ -48,7 +40,6 @@ enum TokenUsagePrices {
         Rates(input: input, cacheWrite: write5m, longCacheWrite: write1h, cacheRead: read, output: output)
     }
 
-    /// Model ids as the transcripts write them, without a date suffix.
     private static let models: [String: Model] = [
         "claude-fable-5-2": Model(rates: rates(8, 10, 16, 0.2, 40), fastFactor: 2),
         "claude-mythos-5-2": Model(rates: rates(8, 10, 16, 0.2, 40), fastFactor: 2),
@@ -73,8 +64,6 @@ enum TokenUsagePrices {
                                   longPrompt: rates(0.5, 0.625, 1, 0.05, 2.5), longPromptOver: 100_000),
         "claude-haiku-4-5": Model(rates: rates(1, 1.25, 2, 0.1, 5)),
         "claude-3-5-haiku": Model(rates: rates(0.8, 1, 1.6, 0.08, 4)),
-        // OpenAI's Standard tier; a write is priced as its 30-minute write. Over 272K input tokens a
-        // request pays the long-context prices.
         "gpt-6.2-astra": Model(rates: rates(8, 10, 10, 0.4, 40), longPrompt: rates(16, 20, 20, 0.8, 60),
                                longPromptOver: 272_000),
         "gpt-6.2-sol": Model(rates: rates(2, 2.5, 2.5, 0.1, 10), longPrompt: rates(4, 5, 5, 0.2, 15),
@@ -89,15 +78,12 @@ enum TokenUsagePrices {
                             longPromptOver: 272_000),
         "gpt-6-sol": Model(rates: rates(2, 2.5, 2.5, 0.2, 10), longPrompt: rates(4, 5, 5, 0.4, 15),
                            longPromptOver: 272_000),
-        // Google's paid tier, Standard. The Gemini 4 models cache implicitly and price no cache writes; their
-        // output includes thinking.
         "gemini-4-carbon": Model(rates: rates(4, 0, 0, 0.2, 20)),
         "gemini-4-neon": Model(rates: rates(3, 0, 0, 0.15, 15)),
         "gemini-4-hydrogen": Model(rates: rates(1.5, 0, 0, 0.075, 7.5)),
         "gemini-4-argon": Model(rates: rates(4, 0, 0, 0.2, 20))
     ]
 
-    /// The model's prices: its id as written, or without a trailing date (`claude-haiku-4-5-20251001`).
     static func model(_ id: String) -> Model? {
         if let model = models[id] { return model }
         let parts = id.split(separator: "-")
@@ -107,8 +93,6 @@ enum TokenUsagePrices {
         return nil
     }
 
-    /// The rates one request pays: the long-prompt prices over the threshold, then fast mode and US-only
-    /// inference (1.1x on Claude) on top.
     static func rates(model id: String, prompt: Int64, fast: Bool, usOnly: Bool) -> Rates? {
         guard let model = model(id) else { return nil }
         var rates = prompt > model.longPromptOver ? model.longPrompt ?? model.rates : model.rates

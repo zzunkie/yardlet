@@ -5,7 +5,6 @@ final class CodexHistorySearchProjectionTests: XCTestCase {
     func testImportListNavigationUsesListedOrderAndWraps() throws {
         let history = VisualFixtureScenario.conversation.codexHistory.map(\.id)
         XCTAssertEqual(history, ["visual-codex-session", "fixture-history-2"])
-        // A search page that lists the second thread first and repeats it on the next page.
         let listed = [history[1], history[0], history[1]]
         XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: history[1], by: 1), history[0])
         XCTAssertEqual(ListKeyboardNavigation.target(in: listed, from: history[0], by: 1), history[1],

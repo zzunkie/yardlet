@@ -125,7 +125,6 @@ final class CodexWorkspaceRecoveryTests: XCTestCase {
     }
 }
 
-/// The folder change succeeds. The subsequent attach cannot record its ready status.
 private actor RejectReadyStatus: SessionRepository {
     private var task: SessionRecord
     init(_ task: SessionRecord) { self.task = task }

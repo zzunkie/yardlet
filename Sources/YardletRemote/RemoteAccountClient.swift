@@ -4,10 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The relay's optional accounts (docs/REMOTE_PROTOCOL.md §14.4), from an app's side: the sign-in
-/// address with PKCE, exchanging the one-time code for a token, and listing, registering and removing
-/// Macs, and enrolling a device on a Mac on the account. Task content stays on the host. Also a phone's
-/// push targets in a Mac's room (§14.5).
 public struct RemoteAccountClient: Sendable {
     public struct Account: Codable, Equatable, Sendable {
         public var id: String
@@ -33,11 +29,9 @@ public struct RemoteAccountClient: Sendable {
             self.code = code
         }
 
-        /// The token no longer works: sign in again.
         public var isUnauthorized: Bool { status == 401 }
     }
 
-    /// The code verifier an app keeps while the browser signs in, and what it sends.
     public struct PKCE: Equatable, Sendable {
         public let verifier: String
         public var challenge: String {
@@ -51,10 +45,8 @@ public struct RemoteAccountClient: Sendable {
 
     public static let redirectURI = "yardlet-remote://auth"
     public static let callbackScheme = "yardlet-remote"
-    /// The longest device or Mac name the relay keeps, in UTF-16 code units as it counts them.
     public static let maxNameLength = 64
 
-    /// A name as the relay takes it: trimmed, and cut to `maxNameLength` without splitting a character.
     public static func relayName(_ name: String) -> String {
         var result = ""
         for character in name.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -64,12 +56,10 @@ public struct RemoteAccountClient: Sendable {
         return result
     }
 
-    /// Whether a link opened with the app is the browser's return from a sign-in (`redirectURI`).
     public static func isSignInCallback(_ url: URL) -> Bool {
         url.scheme?.lowercased() == callbackScheme && url.host?.lowercased() == "auth"
     }
 
-    /// The error the relay returned to the app instead of a code (`providerFailed`, or the provider's own).
     public static func callbackError(from callback: URL) -> String? {
         let error = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "error" }?.value
         return error?.isEmpty == false ? error : nil
@@ -91,7 +81,6 @@ public struct RemoteAccountClient: Sendable {
         return try await request("v1/auth/providers", as: Answer.self).providers
     }
 
-    /// Where the browser sign-in starts.
     public func startURL(provider: String, pkce: PKCE, state: String) -> URL? {
         var components = URLComponents(url: baseURL.appending(path: "v1/auth/\(provider)/start"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
@@ -102,7 +91,6 @@ public struct RemoteAccountClient: Sendable {
         return components?.url
     }
 
-    /// The one-time code from the browser's return address, when its state is ours.
     public static func code(from callback: URL, state: String) -> String? {
         guard let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems,
               items.first(where: { $0.name == "state" })?.value == state else { return nil }
@@ -121,7 +109,6 @@ public struct RemoteAccountClient: Sendable {
         try await request("v1/account", token: token, as: Account.self)
     }
 
-    /// Puts this Mac on the account, proving it holds the room's key.
     public func registerMac(token: String, identity: RemoteIdentity, name: String, accountID: String) async throws {
         let name = Self.relayName(name)
         let macKey = RemoteEncoding.base64url(identity.noise.publicKey)
@@ -134,8 +121,6 @@ public struct RemoteAccountClient: Sendable {
         ], as: Answer.self)
     }
 
-    /// A one-use enrollment for the authenticated Noise key on this host. Older relays only support
-    /// the number both devices compare; a missing host or an authentication failure is still an error.
     public func linkGrant(token: String, room: String, clientKey: Data) async throws -> String? {
         struct Answer: Decodable { var grant: String }
         do {
@@ -160,11 +145,6 @@ public struct RemoteAccountClient: Sendable {
         try await send("v1/auth/logout", method: "POST", token: token)
     }
 
-    // MARK: - Push targets
-
-    /// Binds this phone's push token to the Mac's room (§14.5): the target `held` names when the room still holds it
-    /// for the token, or nil when the relay sent the target to the token in a push instead. The phone gives the target
-    /// to that Mac; the relay pushes to it for that room alone, and the Mac never holds the token.
     public func registerPushTarget(room: String, provider: String, token: String, held: String?) async throws -> String? {
         struct Answer: Decodable { var target: String? }
         var body = ["provider": provider, "token": token]
@@ -172,12 +152,9 @@ public struct RemoteAccountClient: Sendable {
         return try await request("v1/rooms/\(room)/push-targets", method: "POST", body: body, as: Answer.self).target
     }
 
-    /// Ends a target this phone registered, so its Mac can no longer push to it (§14.5).
     public func removePushTarget(room: String, target: String) async throws {
         try await send("v1/rooms/\(room)/push-targets", method: "DELETE", body: ["target": target])
     }
-
-    // MARK: - HTTP
 
     private func send(_ path: String, method: String, token: String? = nil, body: [String: String]? = nil) async throws {
         var request = URLRequest(url: baseURL.appending(path: path))

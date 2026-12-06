@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The queue row shared by host and remote composers; actions stay with their owner.
 struct ComposerQueueRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -24,7 +23,6 @@ struct ComposerQueueRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            // When the turn ends, or at Claude's next step.
             Text(chip.status)
                 .lineLimit(1)
                 .fixedSize()
@@ -62,8 +60,6 @@ struct ComposerQueueRow: View {
                 .accessibilityLabel(L10n.string("Retry"))
                 .help(L10n.string("Retry"))
             } else if let send = chip.send, let sendQueuedNow = sendNow {
-                // In words, as the Codex app's queued message offers its Steer: the message goes
-                // now and the turn goes on.
                 Button {
                     sendQueuedNow()
                 } label: {
@@ -78,8 +74,6 @@ struct ComposerQueueRow: View {
                 .accessibilityHint(send.help)
                 .help(send.help)
             } else if chip.showsStopAndSendInline, let stop = chip.stopAndSend, let stopAndSend {
-                // Turn-by-turn harnesses have no non-stopping "Send now"; offer "Stop and send"
-                // directly on the row, named for what it does.
                 Button {
                     stopAndSend()
                 } label: {
@@ -146,7 +140,6 @@ struct ComposerQueueRow: View {
                 }
             }
             if let stop = chip.stopAndSend, let stopAndSend = stopAndSend {
-                // The one queue action that stops the running turn, named for it.
                 Button(stop) {
                     stopAndSend()
                 }
@@ -163,7 +156,6 @@ struct ComposerQueueRow: View {
     }
 }
 
-/// The same paused-queue explanation in either window.
 struct ComposerQueuePausedRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     var resume: (() -> Void)?

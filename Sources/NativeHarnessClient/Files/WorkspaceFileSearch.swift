@@ -1,6 +1,5 @@
 import Foundation
 
-/// One file or folder a composer `@` mention can point at, inside one of the task's roots.
 struct WorkspaceFileMatch: Equatable, Identifiable, Sendable {
     let root: URL
     let relativePath: String
@@ -12,7 +11,6 @@ struct WorkspaceFileMatch: Equatable, Identifiable, Sendable {
             .standardizedFileURL
     }
     var name: String { String(relativePath.split(separator: "/").last ?? Substring(relativePath)) }
-    /// The folder part shown beside the name; empty for an entry at the root.
     var folder: String {
         guard let slash = relativePath.lastIndex(of: "/") else { return "" }
         return String(relativePath[..<slash])
@@ -21,13 +19,9 @@ struct WorkspaceFileMatch: Equatable, Identifiable, Sendable {
 
 struct WorkspaceFileSearchResult: Equatable, Sendable {
     var matches: [WorkspaceFileMatch] = []
-    /// No root could be listed at all, so an empty list is not an answer.
     var failed = false
 }
 
-/// The files of one root, as relative paths. Git's own view of the work tree comes first so
-/// ignored output stays out; any other folder gets a bounded walk that skips dependency and
-/// build folders. Both are capped, so a home folder or a huge monorepo cannot stall a mention.
 enum WorkspaceFileListing {
     static let fileLimit = 30_000
     private static let walkVisitLimit = 100_000
@@ -50,7 +44,6 @@ enum WorkspaceFileListing {
         process.executableURL = executableURL
         process.currentDirectoryURL = root.standardizedFileURL
         process.arguments = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-        // Listing must never take the index lock from a harness or the user's own Git.
         process.environment = GitExecutableLocator.environment(for: executableURL, overrides: ["GIT_OPTIONAL_LOCKS": "0"])
         let output = Pipe()
         process.standardOutput = output
@@ -58,7 +51,6 @@ enum WorkspaceFileListing {
         process.standardInput = FileHandle.childNullDevice()
         let exit: ProcessExit
         do { exit = try ProcessExit(running: process) } catch { return nil }
-        // Apple's Git can block while resolving a folder outside the app's file access.
         let watchdog = DispatchWorkItem { if process.isRunning { NativeProcessTree.terminate(process: process) } }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
         defer { watchdog.cancel() }
@@ -100,18 +92,12 @@ enum WorkspaceFileListing {
     }
 }
 
-/// Ranks listed paths for a typed query. A match in the file name beats one only in its folders,
-/// a contiguous match beats a scattered one, and shallower, shorter paths break ties.
 enum WorkspaceFileRanking {
     struct Entry: Sendable {
         let relativePath: String
         let isDirectory: Bool
-        /// The lowercased, precomposed path as UTF-8. Typed Hangul is precomposed while a file
-        /// system may keep names decomposed, so both sides are normalized once, up front, and
-        /// every keystroke then compares bytes.
         let key: [UInt8]
         let nameStart: Int
-        /// Where the name's extension starts; the name's end when it has none.
         let stemEnd: Int
         let depth: Int
 
@@ -146,7 +132,6 @@ enum WorkspaceFileRanking {
         value.lowercased().precomposedStringWithCanonicalMapping
     }
 
-    /// Files plus the folders that contain them, so a folder can be mentioned as well.
     static func entries(forFiles paths: [String]) -> [Entry] {
         var folders = Set<String>()
         var entries: [Entry] = []
@@ -166,8 +151,6 @@ enum WorkspaceFileRanking {
     static func rank(_ entries: [Entry], query: String, limit: Int) -> [Entry] {
         let query = Query(normalized(query))
         guard !query.bytes.isEmpty, limit > 0 else { return [] }
-        // Collect by tier. Once the better tiers already hold `limit` entries, worse tiers can no
-        // longer show, so their costlier checks are skipped for the rest of the listing.
         var tiers = Array(repeating: [(entry: Entry, spread: Int)](), count: tierCount)
         var worstShown = tierCount - 1
         for (index, entry) in entries.enumerated() {
@@ -195,7 +178,6 @@ enum WorkspaceFileRanking {
 
     private static let tierCount = 7
 
-    /// Lower is better; `nil` means no match at `worstTier` or better.
     private static func score(_ entry: Entry, _ query: Query, worstTier: Int) -> (tier: Int, spread: Int)? {
         entry.key.withUnsafeBufferPointer { key in
             query.bytes.withUnsafeBufferPointer { needle in
@@ -213,7 +195,6 @@ enum WorkspaceFileRanking {
                 guard worstTier >= 4 else { return nil }
                 if !query.hasSlash, let spread = spread(of: query, in: key, from: name) {
                     let tier = matchesInitials(query, in: entry) ? 4 : 5
-                    // A folder is offered for its name, not for letters scattered through it.
                     return tier <= worstTier && (tier == 4 || !entry.isDirectory) ? (tier, spread) : nil
                 }
                 guard worstTier >= 6, !entry.isDirectory else { return nil }
@@ -241,8 +222,6 @@ enum WorkspaceFileRanking {
         return false
     }
 
-    /// How far apart the query's characters land when matched in order, or nil when they do not.
-    /// An ASCII query never matches inside a multi-byte character, so it can walk bytes.
     private static func spread(of query: Query, in key: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
         var wanted = 0, first = -1
         if query.isASCII {
@@ -266,8 +245,6 @@ enum WorkspaceFileRanking {
         return nil
     }
 
-    /// Whether the query lands on word starts of the file name, in order: the initials of
-    /// `SessionTranscriptView` or `session_transcript_view`.
     private static func matchesInitials(_ query: Query, in entry: Entry) -> Bool {
         guard query.isASCII else { return false }
         let name = entry.relativePath.utf8.split(separator: slash, omittingEmptySubsequences: false).last ?? []
@@ -291,8 +268,6 @@ enum WorkspaceFileRanking {
     }
 }
 
-/// Lists each root once per short window and ranks off the main thread. A burst of keystrokes
-/// shares one listing; a file created a moment ago appears once the listing expires.
 actor WorkspaceFileSearchIndex {
     static let shared = WorkspaceFileSearchIndex()
 
@@ -325,8 +300,6 @@ actor WorkspaceFileSearchIndex {
             ranked.append((root, WorkspaceFileRanking.rank(listing.entries, query: query, limit: limit)))
         }
         guard !Task.isCancelled else { return .init() }
-        // Each root is already ranked; interleave by rank so one root cannot crowd out another's
-        // best match, and drop a path a nested root lists twice.
         var matches: [WorkspaceFileMatch] = []
         var paths = Set<String>()
         for position in 0..<(ranked.map(\.entries.count).max() ?? 0) {
@@ -358,7 +331,6 @@ actor WorkspaceFileSearchIndex {
         let listing = await load.value
         loads[key] = nil
         listings[key] = listing
-        // Do not keep a large listing around after the reader stops mentioning files.
         let lifetime = lifetime
         Task { [weak self] in
             try? await Task.sleep(for: lifetime)

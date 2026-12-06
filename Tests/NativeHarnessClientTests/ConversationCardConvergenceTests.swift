@@ -3,28 +3,14 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The converged cards (plan M12): every harness's calls, plans and usage drawn with the same cards.
-/// Each conversation is drawn in an unshown window, and the checks name what it lists.
-///
-/// Review images: `.build/conversation-m12-qa/<name>-{light,dark}.png` for a Codex thread, a Claude
-/// Code task and an OpenCode (ACP) task, and every drawing's element list in `<name>-ax.txt`.
 @MainActor
 final class ConversationCardConvergenceTests: XCTestCase {
     static let workspace = URL(filePath: "/tmp/yardlet-m12-fixture", directoryHint: .isDirectory)
 
-    // MARK: - M12b: calls
-
-    /// Claude Code: the Bash call, Edit and Write (with the Codex diff box) and any other call are
-    /// status lines (2026-10-15), the run of calls folded into a summary line that opens when a call in
-    /// it fails; a failed edit reads "Rejected" and opens on its reason; a running call starts folded,
-    /// and the running command is the live line's (2026-10-16); the subagent's open and stop controls
-    /// show without opening its details. A finished turn folds its failed call with the rest of its
-    /// work (D2).
     func testClaudeCallsDrawTheConvergedCards() throws {
         let drawn = try drawTranscript(ConvergenceFixtures.claude(), harness: .claudeCode, name: "claude",
                                        height: 1_500)
         let new = drawn
-        // Claude Code counts the files edited by their paths: calc.py twice is one file.
         let summary = ["Edited a file", "Created a file", "Read a file"].map { L10n.string($0) }.enumerated()
             .map { index, phrase in
                 index > 0 && phrase.first?.isASCII == true ? phrase.prefix(1).lowercased() + phrase.dropFirst() : phrase
@@ -45,7 +31,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         XCTAssertTrue(new.contains(label: L10n.string("Copy item details")))
         XCTAssertFalse(new.contains(text: "No matches found"), "the finished turn folds its failed call (D2)")
         XCTAssertFalse(new.contains(text: "Grep"))
-        // The fold reads the turn's work time when its entries give one (D4, M12e), else "Work details".
         let workTimes = ["Worked for %lld seconds", "Worked for %lld minutes"].map { format in
             NSRegularExpression.escapedPattern(for: L10n.format(format, 7)).replacingOccurrences(of: "7", with: "\\d+")
         }
@@ -55,9 +40,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         }, "\(new)")
     }
 
-    /// Codex: commands, file changes and every other call are the same status lines (2026-10-15), a
-    /// finished command folded on its output, a failed call open on what it was given; a child thread
-    /// is the shared subagent card, which still opens the child as its own task.
     func testCodexCallsDrawTheConvergedCards() throws {
         let state = ConvergenceFixtures.codex()
         let drawn = try draw(name: "codex", height: 1_500) {
@@ -67,25 +49,19 @@ final class ConversationCardConvergenceTests: XCTestCase {
             )
         }
         let new = drawn
-        // The Codex app's words for a command it ran ("Ran …", with the verb last in Korean).
         let ran = ConversationLineWording.codex(.unknown(command: "swift test --filter Reducer"), phase: .completed).text
         XCTAssertTrue(new.contains(L10n.string("Command"), followedBy: [ran]), "\(new)")
         XCTAssertTrue(new.contains(label: ran, value: L10n.string("Collapsed")), "\(new)")
         XCTAssertTrue(new.contains(L10n.string("File change"), followedBy: [L10n.string("Edited") + " A.swift"]), "\(new)")
-        // A failed call opens itself and shows what it was given.
         XCTAssertTrue(new.contains("lookup", followedBy: [L10n.string("Tool call") + " lookup", L10n.string("Input")]),
                       "\(new)")
         XCTAssertTrue(new.contains { $0.label.hasSuffix("codex app server") || $0.value.hasSuffix("codex app server") }
                       && new.contains { $0.label.hasPrefix(L10n.string("Web search")) || $0.value.hasPrefix(L10n.string("Web search")) },
                       "\(new)")
-        // A spawned agent is named by what it was asked; the call's name is its kind.
         XCTAssertTrue(new.contains("Check the docs", followedBy: ["spawn_agent", L10n.string("Completed"),
                                                                   L10n.string("Open child task")]), "\(new)")
     }
 
-    /// OpenCode (ACP): a call that reports its file change is the file change card, its old and new
-    /// contents diffed line by line. While the turn runs its calls stay folded in their summary
-    /// (2026-10-16), which opens on them.
     func testACPCallsDrawTheConvergedCards() throws {
         let drawn = try drawTranscript(ConvergenceFixtures.openCode(), harness: .openCode, name: "opencode",
                                        height: 1_100)
@@ -108,8 +84,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         XCTAssertTrue(opened.contains("Inspect provider output", followedBy: ["read Inspect provider output"]), "\(opened)")
     }
 
-    /// Opening a file change's line draws the Codex diff box: a Claude edit's applied hunks with
-    /// their line numbers, the same box as a Codex patch.
     func testAnOpenedClaudeEditShowsTheDiffBox() throws {
         let diff = HarnessActivityDiff(
             path: Self.workspace.appending(path: "calc.py").path(percentEncoded: false),
@@ -133,7 +107,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         host.settle()
         let elements = host.accessibilityElements()
         XCTAssertTrue(elements.contains(label: toggle, value: L10n.string("Expanded")), "\(elements)")
-        // The box names the file by its path and opens it.
         XCTAssertTrue(elements.contains(label: "calc.py", value: L10n.string("Open file")), "\(elements)")
         XCTAssertTrue(elements.contains { $0.value == "    return a + b" }, "\(elements)")
         XCTAssertTrue(elements.contains { $0.value == "11" }, "the applied hunk keeps its line numbers: \(elements)")
@@ -141,10 +114,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
                                       to: WindowlessRender.directory("conversation-m12-qa").appending(path: "claude-edit-diff-box.png"))
     }
 
-    // MARK: - M12c: plans
-
-    /// A conversation panel without a composer keeps the shared step card inline, including
-    /// plans that read as prose.
     func testEveryHarnessPlanInAConversationPanelUsesTheStepCard() throws {
         let cases: [(String, HarnessKind, String, [String])] = [
             ("plan-claude", .claudeCode, "☑ Run the tests\n◉ Fix add\n☐ Run them again",
@@ -168,10 +137,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         }
     }
 
-    // MARK: - M12g: context and usage
-
-    /// A Codex thread's usage is in the context ring's details (D5), the same details every
-    /// harness's ring opens onto.
     func testCodexUsageIsInTheContextRing() throws {
         let usage = CodexThreadTokenUsage(
             total: CodexTokenUsageBreakdown(inputTokens: 182_000, cachedInputTokens: 120_000, cacheWriteInputTokens: 0,
@@ -212,10 +177,6 @@ final class ConversationCardConvergenceTests: XCTestCase {
         }
     }
 
-    // MARK: - Drawing
-
-    /// Draws a task's transcript, writes the review images and element list, and returns the light
-    /// drawing's elements.
     func drawTranscript(
         _ entries: [TranscriptEntry], harness: HarnessKind, name: String, height: CGFloat,
         status: SessionStatus = .running
@@ -255,8 +216,6 @@ extension [WindowlessRender.AccessibilityElement] {
         contains { $0.label == label && (value == nil || $0.value == value) }
     }
 
-    /// An element labelled `label` with `texts` (labels or values) after it in reading order, within
-    /// the next dozen elements: what one card lists. A container's own value is not listed.
     func contains(_ label: String, followedBy texts: [String]) -> Bool {
         indices.contains { start in
             guard self[start].label == label else { return false }
@@ -275,7 +234,6 @@ extension [WindowlessRender.AccessibilityElement] {
     }
 }
 
-/// Conversations that reach every converged card, for each kind of harness.
 @MainActor
 enum ConvergenceFixtures {
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -297,9 +255,6 @@ enum ConvergenceFixtures {
         ConversationCardConvergenceTests.workspace.appending(path: name).path(percentEncoded: false)
     }
 
-    /// A Claude Code task: a finished turn whose Bash call was allowed and whose Grep failed, and a
-    /// running turn with an applied edit (its hunks from the result), a new file, a rejected edit, a
-    /// call in progress, a running subagent and a running command.
     static func claude() -> [TranscriptEntry] {
         let bash = HarnessActivity(id: "toolu_bash", kind: "Bash", title: "Bash", detail: "python3 test_calc.py",
                                    input: "python3 test_calc.py\n\ndescription: Run the calc tests",
@@ -339,13 +294,9 @@ enum ConvergenceFixtures {
         ])
     }
 
-    /// An OpenCode task: a call that read output, and an edit reporting the file's old and new
-    /// contents, in a running turn.
     static func openCode() -> [TranscriptEntry] {
         entries([
             .user(text: "Retitle the README"),
-            // What it said before its calls stays above them, and the calls after it stay in view while
-            // the turn runs.
             .assistant(text: "Retitling the README.", isStreaming: false),
             .activity(HarnessActivity(id: "read", kind: "read", title: "Inspect provider output",
                                       input: #"{"path":"README.md"}"#, output: "# Yardlet\n\nA workbench."),
@@ -359,7 +310,6 @@ enum ConvergenceFixtures {
         ])
     }
 
-    /// A running turn that has made a plan.
     static func plan(_ text: String) -> [TranscriptEntry] {
         entries([
             .user(text: "Make a plan first"),
@@ -368,8 +318,6 @@ enum ConvergenceFixtures {
         ])
     }
 
-    /// A Codex thread with a command, a patch, a failed dynamic tool, a web search and a child
-    /// thread, in a finished turn and a running one.
     static func codex() -> CodexTaskState {
         let decoder = CodexTaskDecoder()
         func turn(_ id: String, _ status: String, _ items: [JSONValue]) -> CodexTurnState {

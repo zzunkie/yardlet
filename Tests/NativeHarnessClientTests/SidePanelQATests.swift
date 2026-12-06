@@ -3,15 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The side panel in the whole main window, light and dark, into `.build/side-panel-qa/<phase>/`
-/// (`YARDLET_QA_PHASE`, "after" unless set): what the panel opens to the first time in a folder
-/// that is not a Git repository and in one with changes, the Review tab in a folder that is not a
-/// repository and in a clean one, and another task's conversation opened from the launcher as a
-/// tab, replied to there, and shown in a split pane beside the panel's task.
-///
-/// The folders are temporary: one plain, one repository with a change, one clean repository. No
-/// provider is contacted and no task attaches; buttons are pressed through accessibility and the
-/// reply is typed into the panel's composer and sent with Return.
 @MainActor
 final class SidePanelQATests: XCTestCase {
     private static let size = NSSize(width: 1280, height: 760)
@@ -42,8 +33,6 @@ final class SidePanelQATests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0, "git \(arguments.joined(separator: " "))")
     }
 
-    /// - Parameter readsSavedConversations: the model reads the saved conversations as a launch does
-    ///   (`restoreIndex`), which the conversations shown need; nothing else of the person's is read.
     private func makeFixture(cleanIsRunning: Bool = false, readsSavedConversations: Bool = false) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-side-panel-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -115,17 +104,13 @@ final class SidePanelQATests: XCTestCase {
                                       to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
     }
 
-    // MARK: - Accessibility and keys
-
     private struct Element {
         let role: String
         let label: String
-        /// In the window, top-left origin.
         let frame: NSRect
         let object: AnyObject
     }
 
-    /// Every labelled element right of `minX`, with its frame.
     private func elements<Content: View>(in host: WindowlessRender.Host<Content>, rightOf minX: CGFloat) -> [Element] {
         host.hosting.layoutSubtreeIfNeeded()
         let windowFrame = host.window.frame
@@ -182,7 +167,6 @@ final class SidePanelQATests: XCTestCase {
         model.splits.activate(.session(id))
         let host = WindowlessRender.Host(window(model, appearance), size: Self.size, appearance: appearance)
         defer { host.close() }
-        // The Review tab reads Git in the background before it draws.
         host.settle(passes: 40, interval: 0.05)
         let directory = try WindowlessRender.directory(Self.folder)
         try WindowlessRender.writePNG(host.capture().bitmap,
@@ -199,8 +183,6 @@ final class SidePanelQATests: XCTestCase {
         let all = [fixture.plain.id, fixture.dirty.id, fixture.clean.id]
         let toggle = TaskSurfaceNavigationProjection.sidePanelToggleID
         for appearance in WindowlessRender.Appearance.allCases {
-            // A task whose panel was never used, in a folder that is not a repository, then in one
-            // with changes: the title bar's side panel button.
             for (task, name) in [(fixture.plain, "first-open-plain"), (fixture.dirty, "first-open-repo")] {
                 let workspace = model.taskWorkspaces.state(for: task.id)
                 workspace.setPanels(TaskSurfaceNavigationProjection.toggledPanelState(current: workspace.panels,
@@ -209,7 +191,6 @@ final class SidePanelQATests: XCTestCase {
             }
             reset(model, all)
 
-            // Review chosen in a folder that is not a repository, and in a clean repository.
             for (task, name) in [(fixture.plain, "review-plain"), (fixture.clean, "review-clean")] {
                 let workspace = model.taskWorkspaces.state(for: task.id)
                 workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: workspace.panels))
@@ -219,18 +200,11 @@ final class SidePanelQATests: XCTestCase {
         }
     }
 
-    /// The panel's task is the plain folder's; the other task, which is running, opens from the
-    /// launcher's Tasks list as a tab. A reply typed into the tab's composer goes to that task by its
-    /// rules: it is running and Yardlet holds no runtime for it, so ⌘Return (the follow-up setting's
-    /// other way; Steer is the default) queues it there without attaching anything, and nothing
-    /// reaches the panel's task. With the other task in a split pane beside the panel's, the tab says
-    /// so and "Go to Pane" focuses that pane.
     func testAnotherTasksConversationOpensFromTheLauncherAndItsReplyKeepsThatTasksRules() async throws {
         let fixture = try makeFixture(cleanIsRunning: true, readsSavedConversations: true)
         let model = fixture.model
         await model.restoreIndex()
         XCTAssertFalse(model.transcriptBySessionID[fixture.clean.id]?.isEmpty ?? true)
-        // A launch reads a running task as stopped; this one runs, with no runtime in Yardlet.
         try await model.store.updateSession(id: fixture.clean.id, status: .running)
         let owner = fixture.plain, other = fixture.clean
         let tab = TaskSurfaceNavigationProjection.taskTabID(other.id)
@@ -247,7 +221,6 @@ final class SidePanelQATests: XCTestCase {
                                              appearance: appearance)
             defer { host.close() }
             host.settle(passes: 40, interval: 0.05)
-            // The launcher offers Review once Git has said whether a repository holds the folder.
             for _ in 0..<40 where ownerState.hasRepository == nil {
                 try await Task.sleep(for: .milliseconds(25))
                 host.settle(passes: 2, interval: 0.02)
@@ -259,7 +232,6 @@ final class SidePanelQATests: XCTestCase {
             try write(host, "launcher-tasks", appearance)
 
             if light {
-                // The folder is no repository: Files first and no Review, then the tasks.
                 let rows = elements(in: host, rightOf: panelMinX)
                     .filter { $0.role == NSAccessibility.Role.button.rawValue && $0.frame.minY > 120 }
                     .sorted { $0.frame.minY < $1.frame.minY }.map(\.label)
@@ -280,7 +252,6 @@ final class SidePanelQATests: XCTestCase {
             try write(host, "task-tab", appearance)
 
             if light {
-                // The tab's composer is the other task's: type, then ⌘Return.
                 let fields = views(ComposerMarkdownTextView.self, in: host.hosting).filter {
                     $0.convert($0.bounds, to: nil).minX >= panelMinX
                 }
@@ -303,7 +274,6 @@ final class SidePanelQATests: XCTestCase {
                 try write(host, "task-tab-queued", appearance)
             }
 
-            // The other task beside the panel's in a split view: the tab says another pane shows it.
             model.splits.combine(other.id, with: owner.id)
             if let ownerPane = model.splits.activeSplit?.pane(hosting: owner.id) { model.splits.focusPane(ownerPane.id) }
             host.settle(passes: 30, interval: 0.04)

@@ -45,12 +45,10 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     var fileCount: Int { files.count }
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
-    /// The unified diff again, as the remote Review sends it and identifies it before a change (§15.26).
     var text: String { lines.map(\.text).joined(separator: "\n") }
 }
 
 struct UnifiedDiffParser: Sendable {
-    /// Parses at most `byteLimit` bytes, ending on a whole line; a longer text is marked truncated.
     func parse(_ text: String, byteLimit: Int) -> DiffSnapshot {
         guard text.utf8.count > byteLimit else { return parse(text) }
         var head = String(decoding: text.utf8.prefix(byteLimit), as: UTF8.self)
@@ -75,7 +73,6 @@ struct UnifiedDiffParser: Sendable {
                 (oldLine, newLine) = Self.hunkStart(text)
                 kind = .hunkHeader
             } else if oldLine != nil, newLine != nil {
-                // Content can start with --- or +++; only pre-hunk lines are file headers.
                 if text.hasPrefix("+") {
                     kind = .addition; newNumber = newLine; newLine! += 1
                 } else if text.hasPrefix("-") {
@@ -156,7 +153,6 @@ struct UnifiedDiffParser: Sendable {
         return decoded
     }
 
-    /// Git's quoted paths use C escapes and octal UTF-8 bytes, including spaces/newlines.
     private static func unquote(_ value: String) -> String {
         guard value.hasPrefix("\""), value.hasSuffix("\"") else { return value }
         let bytes = Array(value.dropFirst().dropLast().utf8)

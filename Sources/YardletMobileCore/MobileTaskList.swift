@@ -1,18 +1,12 @@
 import YardletRemote
 
-/// How a phone lists a Mac's tasks (mobile-contract/README.md, "Projections"): what waits on the person first, then
-/// the pinned tasks, then the rest by recent activity (Home) or under their projects (Projects). A task whose parent is
-/// in the same list folds under it, and an opened parent lists its subtasks beneath it.
 public enum MobileTaskList {
-    /// How deep subtasks fold; a deeper one still lists, under the last level shown.
     public static let maxDepth = 8
 
     public struct Row: Equatable, Sendable {
         public var task: RemoteTask
         public var depth: Int
-        /// How many tasks fold directly under this one, opened or not.
         public var children: Int
-        /// When this task or one folded under it last moved, which places a parent in Recent.
         public var latestActivityAt: Int64
 
         public init(task: RemoteTask, depth: Int, children: Int, latestActivityAt: Int64) {
@@ -24,25 +18,19 @@ public enum MobileTaskList {
     }
 
     public struct Home: Equatable, Sendable {
-        /// "Waiting for You": every waiting task, subtasks too, unfolded.
         public var waiting: [RemoteTask]
         public var pinned: [Row]
-        /// Top-level tasks by when they or a folded subtask last moved, newest first.
         public var recent: [Row]
     }
 
     public static func home(_ tasks: [RemoteTask], expanded: Set<String>) -> Home {
         let rest = tasks.filter { $0.attention != .waiting }
-        // The Mac's sidebar keeps Pinned as a list of its own, so a pinned task's pinned subtasks fold under it there.
         let pinned = Array(trees(rest.filter(\.pinned), expanded: expanded).joined())
-        // By time alone: a chat that moved a minute ago comes before a project's task idle since morning.
         let recent = trees(rest.filter { !$0.pinned }, expanded: expanded)
             .sorted { $0[0].latestActivityAt > $1[0].latestActivityAt }
         return Home(waiting: tasks.filter { $0.attention == .waiting }, pinned: pinned, recent: Array(recent.joined()))
     }
 
-    /// Each project's tasks that are neither waiting nor pinned, in the order the projects come; a task under a project
-    /// the snapshot did not name lists under a project named `otherName`. Projects without such tasks are left out.
     public static func projects(_ tasks: [RemoteTask], projects: [RemoteProject], expanded: Set<String>,
                                 otherName: String) -> [(project: RemoteProject, rows: [Row])] {
         let listed = tasks.filter { !$0.pinned && $0.attention != .waiting }
@@ -56,8 +44,6 @@ public enum MobileTaskList {
         }
     }
 
-    /// `tasks` with each one whose parent is among them folded under that parent: one group of rows per top-level
-    /// task, in the order given, with a parent's subtasks listed while it is in `expanded`.
     public static func trees(_ tasks: [RemoteTask], expanded: Set<String>) -> [[Row]] {
         let ids = Set(tasks.map(\.id))
         var children: [String: [RemoteTask]] = [:]
@@ -82,7 +68,6 @@ public enum MobileTaskList {
         }
     }
 
-    /// The mark on the Tasks tab: the most pressing of what the tasks show, or nil when nothing asks for a look.
     public enum Badge: String, Equatable, Sendable {
         case awaitingApproval
         case needsInput

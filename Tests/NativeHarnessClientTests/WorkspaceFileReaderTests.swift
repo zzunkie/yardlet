@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The Files panel's reader on TextKit 2: it stays on TextKit 2, finds lines from what it laid out,
-/// restores a far reading position, and keeps the line break it adds after a long last line out of
-/// the text, the selection and every edit.
 @MainActor
 final class WorkspaceFileReaderTests: XCTestCase {
     private final class Switches: @unchecked Sendable { var count = 0 }
@@ -61,7 +58,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         XCTAssertEqual(numbered.first, 41_234)
         XCTAssertEqual(numbered, Array(41_234..<(41_234 + numbered.count)))
 
-        // A link to the last, empty line lands there.
         let end = reader(document, location: .init(relativePath: "notes.txt", line: 60_001))
         defer { end.close() }
         let last = try textView(in: end)
@@ -73,8 +69,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         XCTAssertEqual(last.selectedRange(), NSRange(location: document.utf16Length, length: 0))
     }
 
-    /// A read-only file is drawn through a window of its lines: far places, the end, a link's line and
-    /// what is copied are the file's.
     func testAReadOnlyFileMovesItsWindowWithTheReader() throws {
         let text = (1...300_000).map { "line \($0)" }.joined(separator: "\n") + "\n"
         let document = WorkspaceFileDocument(path: "big.log", text: text, isEditable: false)
@@ -96,7 +90,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         let top = try XCTUnwrap(view.line(atY: clip.bounds.minY))
         XCTAssertEqual(document.line(atUTF16Offset: top.offset), 250_000)
 
-        // The text drawn there is that line's.
         let laid = try XCTUnwrap(view.textLayoutManager?.textLayoutFragment(for: CGPoint(x: 0, y: clip.bounds.minY - view.textContainerOrigin.y + 2)))
         let content = try XCTUnwrap(view.textLayoutManager?.textContentManager)
         let offset = content.offset(from: content.documentRange.location, to: laid.rangeInElement.location)
@@ -110,7 +103,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         host.settle(passes: 2)
         XCTAssertEqual(shownLines().first, 1)
 
-        // A link far away selects its line in the file, and copying gives the file's text.
         let link = reader(document, location: .init(relativePath: "big.log", line: 123_456))
         defer { link.close() }
         let linked = try textView(in: link)
@@ -158,7 +150,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         XCTAssertEqual(view.documentText, text + "y", "The added line break stays")
         XCTAssertEqual(view.textStorage?.length, 5_002)
 
-        // Code is edited as code: typing can be undone and redone, quotes stay straight, and Find is the file's.
         XCTAssertTrue(view.allowsUndo)
         XCTAssertFalse(view.isAutomaticQuoteSubstitutionEnabled)
         XCTAssertFalse(view.isAutomaticDashSubstitutionEnabled)
@@ -176,7 +167,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
         undo.redo()
         XCTAssertEqual(edits.last, "\"z\"" + text + "y")
 
-        // A short last line, or one that ends with a line break, is shown as it is.
         for short in ["let a = 1", String(repeating: "x", count: 5_000) + "\n"] {
             let plain = reader(WorkspaceFileDocument(path: "a.swift", text: short))
             defer { plain.close() }
@@ -197,14 +187,12 @@ final class WorkspaceFileReaderTests: XCTestCase {
         XCTAssertEqual(color(at: 9, in: view), .systemGreen)
         XCTAssertEqual(color(at: 4, in: view), .labelColor)
 
-        // Typing before the string moves its color along with it.
         view.setSelectedRange(NSRange(location: 4, length: 0))
         view.insertText("bb", replacementRange: NSRange(location: NSNotFound, length: 0))
         host.settle(passes: 2)
         XCTAssertEqual(color(at: 11, in: view), .systemGreen)
         XCTAssertEqual(color(at: 0, in: view), .systemPurple)
 
-        // New colors replace them without touching the text or the selection.
         let selection = NSRange(location: 2, length: 3)
         view.setSelectedRange(selection)
         let recolored = WorkspaceFileDocument(id: document.id, path: "a.swift", text: view.documentText)
@@ -221,7 +209,6 @@ final class WorkspaceFileReaderTests: XCTestCase {
 
     func testOnlyTheLinesInViewAreColoredUntilTheyComeIntoView() throws {
         let text = String(repeating: "let value = \"text\" // note\n", count: 40_000)
-        // Small read-only source files use the same viewport colors as editable ones.
         for editable in [true, false] {
             let document = WorkspaceFileDocument(path: "a.swift", text: text, isEditable: editable)
             XCTAssertFalse(document.tokens.isEmpty)

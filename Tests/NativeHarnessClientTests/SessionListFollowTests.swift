@@ -1,11 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Following the Claude app's Code sessions and the Codex threads a person started
-/// (`SessionListFollow`): which conversations come in, which tasks move, take a title or leave
-/// the list, which never do, how often a pass runs, and that the sources are only read. The
-/// fixtures copy the shapes of the Claude app's session files and Codex's `thread/list` answers
-/// with made-up values; the index is in memory.
 @MainActor
 final class SessionListFollowTests: XCTestCase {
     private var root: URL!
@@ -18,10 +13,6 @@ final class SessionListFollowTests: XCTestCase {
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
-    // MARK: - The rules
-
-    /// A conversation open in its source and never in Yardlet comes in; one archived there does
-    /// not, and each comes in once however often it is listed.
     func testOpenConversationsNotInYardletComeInAndArchivedOnesDoNot() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let open = entry("c-open", in: folder, at: 100)
@@ -31,8 +22,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(plan.archives.isEmpty && plan.activity.isEmpty && plan.titles.isEmpty)
     }
 
-    /// Test and scratch runs in temporary folders are not followed: the user's temporary
-    /// directory, `/private/var/folders` and `/tmp`, through links too.
     func testConversationsInTemporaryFoldersAreLeftAlone() {
         for path in [NSTemporaryDirectory() + "Yardlet.Acceptance/workspace", "/private/var/folders/_s/x/T/run",
                      "/var/folders/_s/x/T/run", "/tmp/Yardlet.CommonUI.abc", "/private/tmp/Yardlet.CommonUI.abc"] {
@@ -48,8 +37,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(plan.imports.isEmpty)
     }
 
-    /// A conversation the index has a row for in any state — listed under another account,
-    /// archived, deleted, or attached right now — never comes in a second time.
     func testAConversationOnceInYardletIsNotBroughtInAgainInAnyState() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let entries = ["c-other-account", "c-archived", "c-deleted", "c-attached"].map { entry($0, in: folder, at: 10) }
@@ -58,12 +45,10 @@ final class SessionListFollowTests: XCTestCase {
         })
         let plan = SessionListFollow.plan(entries, state: state(tasks: [], indexed: indexed))
         XCTAssertTrue(plan.isEmpty, "IDs compare in lower case")
-        // A Codex thread with the same ID as a Claude session is another conversation.
         let codex = entry("c-archived", harness: .codex, in: folder, at: 10)
         XCTAssertEqual(SessionListFollow.plan([codex], state: state(tasks: [], indexed: indexed)).imports.count, 1)
     }
 
-    /// The source's last activity moves a task forward in recency order, never back.
     func testLastActivityOnlyMovesForward() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let behind = task("c-behind", in: folder, updatedAt: 100)
@@ -77,8 +62,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(plan.imports.isEmpty, "A conversation with a task is followed, not imported")
     }
 
-    /// Only a title the provider gave follows the source's own title; the person's, Yardlet's
-    /// fallback, the same title and a source without one stay as they are.
     func testOnlyAProviderTitleFollowsTheSource() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let provider = task("c-provider", in: folder, title: "Old", origin: .provider)
@@ -94,9 +77,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(plan.titles, [provider.id: "New title"])
     }
 
-    /// A listed task the source archived leaves the list unless the person is working in it, has
-    /// a draft or queued message, continued it in Yardlet after the source's last activity,
-    /// pinned it, or brought it back from Yardlet's archive.
     func testArchiveSkipsWorkInputNewerActivityPinsAndTasksKeptListed() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let idle = task("c-idle", in: folder, updatedAt: 100)
@@ -115,9 +95,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(plan.titles.isEmpty)
     }
 
-    /// A task archived in Yardlet stays archived when its source has it open: it is not in the
-    /// list, and the open conversation does not come in beside it. A task kept listed is let go
-    /// once its source lists it open again.
     func testATaskArchivedInYardletIsNeverUnarchivedByAnOpenSource() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let kept = task("c-kept", in: folder, updatedAt: 100)
@@ -130,8 +107,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(plan.keptListedReleased, [kept.id])
     }
 
-    /// A native Codex task's thread is listed a moment before the task records its ID: a thread
-    /// in the folder of a task made in the last ten minutes with no ID yet waits for a later pass.
     func testAThreadOfANewTaskThatHasNoIDYetWaitsForTheNextPass() {
         let folder = URL(filePath: "/Users/someone/work/app")
         let now = Date(timeIntervalSince1970: 10_000)
@@ -139,7 +114,6 @@ final class SessionListFollowTests: XCTestCase {
                                      title: "New task", createdAt: now.addingTimeInterval(-30), updatedAt: now)
         let thread = entry("t-new", harness: .codex, in: folder, at: 10_000)
         XCTAssertTrue(SessionListFollow.plan([thread], state: state(tasks: [starting], now: now)).imports.isEmpty)
-        // Another folder, another harness, an older thread or a task long without an ID do not hold it.
         XCTAssertEqual(SessionListFollow.plan([entry("t-new", harness: .codex, in: URL(filePath: "/elsewhere"), at: 10_000)],
                                               state: state(tasks: [starting], now: now)).imports.count, 1)
         XCTAssertEqual(SessionListFollow.plan([entry("t-new", in: folder, at: 10_000)],
@@ -150,7 +124,6 @@ final class SessionListFollowTests: XCTestCase {
             .imports.count, 1)
     }
 
-    /// A pass starts at most once every ten minutes, and never while one is running.
     func testAPassRunsAtMostEveryTenMinutesAndOneAtATime() {
         var schedule = SessionListFollow.Schedule()
         let start = Date(timeIntervalSince1970: 1_000)
@@ -164,12 +137,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertFalse(schedule.begin(at: start.addingTimeInterval(900)))
     }
 
-    // MARK: - Reading the sources and the index
-
-    /// The Claude app's list for following has its open and archived sessions whose transcript
-    /// is in the account's history, each once: open while any of its files is open, with the
-    /// app's own title to follow (none when the app has none, though the import names it from the
-    /// transcript). The import sheet's list stays the open ones.
     func testTheClaudeAppsListIsReadOpenAndArchivedEachOnce() throws {
         let desktop = root.appending(path: "claude-code-sessions")
         let config = root.appending(path: "config")
@@ -177,7 +144,6 @@ final class SessionListFollowTests: XCTestCase {
         try writeSession(desktop, sessionFile(id: Self.ids[0], cwd: project, title: "Open", activity: 3_000))
         try writeSession(desktop, sessionFile(id: Self.ids[1], cwd: project, title: "Archived", archived: true,
                                               activity: 2_000))
-        // Archived under one account, open under another: open.
         try writeSession(desktop, sessionFile(id: Self.ids[2], cwd: project, title: "Both", archived: true,
                                               activity: 5_000))
         try writeSession(desktop, sessionFile(id: Self.ids[2], cwd: project, title: "Both", activity: 1_000),
@@ -201,8 +167,6 @@ final class SessionListFollowTests: XCTestCase {
             .map(\.providerSessionID)), [Self.ids[0], Self.ids[2], Self.ids[3]])
     }
 
-    /// The SQLite index answers which provider sessions it has a row for in any state: listed,
-    /// archived and deleted (or discarded) alike.
     func testTheIndexKnowsListedArchivedAndDeletedSessions() async throws {
         let repository = try SQLiteSessionRepository(databaseURL: root.appending(path: "index.sqlite3"))
         func record(_ id: String?, _ harness: HarnessKind = .claudeCode) -> SessionRecord {
@@ -224,10 +188,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(Set(loaded.map(\.id)), [listed.id, codex.id, none.id], "Reading it changes no row's state")
     }
 
-    /// Opt-in dry run: `NHC_SESSION_LIST_FOLLOW_LIVE=1` with `NHC_SESSION_LIST_FOLLOW_INDEX` (a copy
-    /// of `session-index.sqlite3`) and `NHC_SESSION_LIST_FOLLOW_CLAUDE_HOME` (the Claude account's
-    /// config folder) plans a pass over the Claude app's real session files and prints only counts.
-    /// The copy is read; nothing is written anywhere, and no task is taken as busy.
     func testLiveDryRunOverTheClaudeAppsSessions() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard environment["NHC_SESSION_LIST_FOLLOW_LIVE"] == "1", let index = environment["NHC_SESSION_LIST_FOLLOW_INDEX"],
@@ -262,13 +222,6 @@ final class SessionListFollowTests: XCTestCase {
               "kept by newer Yardlet activity", archivedListed - plan.archives.count)
     }
 
-    // MARK: - A pass in the app
-
-    /// Open conversations come in through the import path: the Claude account the import sheet
-    /// starts on, Codex's default login, the other app's last activity (Codex's `recencyAt`), a
-    /// project for a folder and none for a chat, no task opened. Archived ones, temporary
-    /// folders and sessions without a transcript stay out. Codex is asked only `thread/list`, for
-    /// open and archived threads; no Claude process starts; the sources are not written.
     func testAPassImportsThroughTheImportPathAndWritesNothingToTheSources() async throws {
         let fixture = try makeFixture()
         let chat = Self.chatFolder()
@@ -348,7 +301,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(try desktopFiles(fixture.desktop), filesBefore, "The Claude app's files are only read")
         XCTAssertEqual(try transcripts.map { try Data(contentsOf: $0) }, transcriptsBefore)
 
-        // The next pass adds nothing: each conversation has its task.
         await fixture.codex.enqueue(method: "thread/list", result: .object([
             "data": .array([thread("t-new", "Codex in a folder", in: lone, updatedAt: 1_791_000_900,
                                    recencyAt: 1_791_000_500)]), "nextCursor": .null]))
@@ -356,13 +308,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(fixture.model.store.sessions.count, 4)
     }
 
-    /// Tasks already in Yardlet follow their source: the last activity forward, a provider title,
-    /// the archive. A task the person is in, has a draft in, continued in Yardlet, or pinned
-    /// stays listed with its draft. Following writes nothing to the source: Codex is not asked to
-    /// archive, and no provider ID, scope, account, project, reading state or pin changes. The row
-    /// records that the source has the task archived, so restoring it follows each harness's own
-    /// archive: a Codex thread is unarchived as after Yardlet's own archive, and a Claude session,
-    /// whose archive is only the Claude app's list, is restored in Yardlet alone.
     func testAPassFollowsActivityTitlesAndArchivesWithoutLosingADraft() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -449,9 +394,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(claudeCalls, [], "Nothing is written for the Claude session")
     }
 
-    /// A Claude session Yardlet made (a child task, under an account that shares the history or
-    /// one that does not) is not imported a second time when a source lists it, nor is one the
-    /// person deleted or archived in Yardlet; the archived one stays archived.
     func testAYardletCreatedClaudeSessionIsNotImportedASecondTime() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -496,8 +438,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(model.store.archivedSessions?.map(\.id), [archived.id], "Not unarchived")
     }
 
-    /// Bringing a task back from Yardlet's archive is the person's choice: the source still
-    /// having it archived does not archive it again, until the source lists it open once more.
     func testUnarchivingInYardletIsNotUndoneUntilTheSourceOpensItAgain() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -529,8 +469,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(model.store.sessions.isEmpty, "A later archive in the source counts again")
     }
 
-    /// Launch asks for a pass once the index is restored; another comes only when the person asks
-    /// (File › Refresh from the Claude App and Codex), at any time (2026-10-22 user decision).
     func testLaunchRunsAPassAndTheRefreshRunsOneWhenAsked() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -557,10 +495,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertFalse(model.isFollowingSessionLists)
     }
 
-    /// A pass also reads the person's Codex Cloud tasks with the CLI's own listing, page by page under
-    /// the default Codex home, and only that: the tasks stay out of the index, a page's link never
-    /// names another site or task, a listing that fails keeps the last list and one that succeeds
-    /// replaces it.
     func testAPassListsCodexCloudTasksWithTheCLIsOwnListing() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -611,8 +545,6 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(busy?.isEnabled, false)
     }
 
-    // MARK: - Rule fixtures
-
     private func entry(_ id: String, harness: HarnessKind = .claudeCode, in folder: URL, at seconds: TimeInterval,
                        archived: Bool = false, title: String? = "Title") -> SessionListFollow.Entry {
         SessionListFollow.Entry(
@@ -629,7 +561,6 @@ final class SessionListFollowTests: XCTestCase {
                       updatedAt: Date(timeIntervalSince1970: seconds), providerSessionID: id)
     }
 
-    /// The listed tasks matched by harness and provider ID, as the app matches them under one account.
     private func state(tasks: [SessionRecord], indexed: Set<SessionListFollow.IndexedSession> = [],
                        busy: Set<UUID> = [], keptListed: Set<UUID> = [],
                        now: Date = Date(timeIntervalSince1970: 1_000_000)) -> SessionListFollow.State {
@@ -644,19 +575,14 @@ final class SessionListFollowTests: XCTestCase {
             isBusy: { busy.contains($0.id) }, keptListed: keptListed, now: now)
     }
 
-    // MARK: - App fixtures
-
     private static let ids = (1...8).map { String(format: "%08d-3333-4444-8555-666666666666", $0) }
 
-    /// A chat folder under the real home's Claude app chat root. Only its path is used.
     private static func chatFolder() -> URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appending(path: "Library/Application Support/Claude/scratch-workspaces/yardlet-follow-test-\(UUID().uuidString.prefix(8))",
                        directoryHint: .isDirectory).standardizedFileURL
     }
 
-    /// Answers the Codex CLI's cloud listing with the given pages in turn (nil: the command fails) and
-    /// records each command.
     private actor CloudListAnswers {
         private var pages: [String?]
         private(set) var commands: [CLICommand] = []
@@ -687,10 +613,6 @@ final class SessionListFollowTests: XCTestCase {
         let project: URL
     }
 
-    /// An AppModel with an in-memory index whose Claude runtime records what it is asked and whose
-    /// Codex runtime is a fake App Server behind the YHP bridge; a saved Claude account, chosen for
-    /// new tasks, whose config is a temporary folder; the Claude app's session files in another.
-    /// Folders under `scratch` stand for temporary ones (the fixture itself is in a temporary folder).
     private func makeFixture() throws -> Fixture {
         let project = Project.canonical(root.appending(path: "project"))
         let config = root.appending(path: "config")
@@ -739,7 +661,6 @@ final class SessionListFollowTests: XCTestCase {
                        desktop: desktop, project: project)
     }
 
-    /// A Claude app session file with the keys the app writes, made-up values.
     private func sessionFile(id: String, cwd: URL, title: String?, archived: Bool = false,
                              activity: Int64 = 1_791_000_000_000) -> Data {
         var value: [String: JSONValue] = [
@@ -761,7 +682,6 @@ final class SessionListFollowTests: XCTestCase {
         return file
     }
 
-    /// A one-line Claude Code transcript for the session, where the account's history keeps it.
     @discardableResult
     private func transcript(_ config: URL, _ workspace: URL, _ id: String) throws -> URL {
         let folder = config.appending(path: "projects/\(ClaudeConversationCatalog.projectFolderName(for: workspace))")
@@ -776,7 +696,6 @@ final class SessionListFollowTests: XCTestCase {
         return file
     }
 
-    /// A thread as `thread/list` gives it.
     private func thread(_ id: String, _ name: String, in workspace: URL, source: JSONValue = .string("vscode"),
                         updatedAt: Int64 = 1_791_000_000, recencyAt: Int64? = nil) -> JSONValue {
         var value: [String: JSONValue] = [
@@ -788,7 +707,6 @@ final class SessionListFollowTests: XCTestCase {
         return .object(value)
     }
 
-    /// The Claude app's session files with their bytes and modification dates.
     private func desktopFiles(_ desktop: URL) throws -> [String: [String]] {
         var files: [String: [String]] = [:]
         let enumerator = FileManager.default.enumerator(at: desktop, includingPropertiesForKeys: [.contentModificationDateKey])
@@ -800,7 +718,6 @@ final class SessionListFollowTests: XCTestCase {
     }
 }
 
-/// A Claude runtime that records what it is asked and starts no process.
 private actor FollowClaudeRecorder: HarnessAdapter {
     nonisolated let kind = HarnessKind.claudeCode
     private(set) var calls: [String] = []

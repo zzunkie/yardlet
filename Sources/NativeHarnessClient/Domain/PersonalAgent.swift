@@ -1,14 +1,10 @@
 import Foundation
 
-/// What a window's sidebar and content show: the coding tasks, the personal agents, the mailbox or the calendar,
-/// switched by the words below Scheduled tasks.
 enum ShellSection: String, CaseIterable, Identifiable {
     case tasks, personalAgents, mail, calendar
     var id: Self { self }
 }
 
-/// A cloud agent is not a coding task. Its account, profile and messaging room
-/// remain provider-owned and are never inserted into the local session index.
 struct PersonalAgentIdentity: Hashable, Codable, Sendable {
     let accountID: String
     let userID: String
@@ -23,24 +19,18 @@ struct PersonalAgent: Identifiable, Equatable, Sendable, Codable {
     let isPaused: Bool
     let isPrimary: Bool
     var avatar: PersonalAgentAvatar? = nil
-    /// The pet whose sprite sheet is the dot's animated form, as its profile's avatar manifest names it.
     var petID: String? = nil
 }
 
-/// A pet as the account's pet list names it. The sheet location is a signed provider URL: only the
-/// transport reads it, and it never appears in a description, a log or a saved file.
 struct PersonalAgentPet: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     let id: String
     let location: String
-    /// What tells one sheet from the next: the pet's artwork revision and when it last changed.
     let version: String
 
     var description: String { "PersonalAgentPet(\(version))" }
     var debugDescription: String { description }
 }
 
-/// A dot's sprite sheet as read, one per pet version in a window, shared by every view that shows the
-/// dot. Its identity is what the screen's decoding of it is kept by, and released with.
 final class PersonalAgentSpriteSheet: Sendable {
     let data: Data
     let version: String
@@ -51,15 +41,12 @@ final class PersonalAgentSpriteSheet: Sendable {
     }
 }
 
-/// How a pet's sheet is laid out: eight 192 x 208 cells across, a row per motion, nine rows in the
-/// first version of the sheet and eleven in the second. A dot shows two of them.
 enum PersonalAgentSpriteLayout {
     static let columns = 8
     static let cellWidth = 192
     static let cellHeight = 208
     static let sheetWidth = columns * cellWidth
     static let sheetHeights: Set<Int> = [9 * cellHeight, 11 * cellHeight]
-    /// The most the pet is enlarged to fill its frame.
     static let maximumScale = 1.5
 
     enum Motion: CaseIterable, Sendable {
@@ -72,7 +59,6 @@ enum PersonalAgentSpriteLayout {
             }
         }
 
-        /// Each frame's time on screen, in seconds, left to right from the row's first cell.
         var durations: [Double] {
             switch self {
             case .idle: [1.68, 0.66, 0.66, 0.84, 0.84, 1.92]
@@ -82,11 +68,8 @@ enum PersonalAgentSpriteLayout {
     }
 }
 
-/// A dot's static picture as its profile names it. The location is a signed provider URL: only the
-/// transport reads it, and it never appears in a description, a log or a saved file.
 struct PersonalAgentAvatar: Equatable, Sendable, Codable, CustomStringConvertible, CustomDebugStringConvertible {
     let location: String
-    /// What tells one picture from the next: its snapshot's content hash when the profile has one.
     let version: String
 
     init(location: String, version: String) {
@@ -99,8 +82,6 @@ struct PersonalAgentAvatar: Equatable, Sendable, Codable, CustomStringConvertibl
 
     private enum CodingKeys: String, CodingKey { case version }
 
-    /// Saved as its version alone: a picture read back has no location, and only a profile read
-    /// from the provider gives one to read it from.
     init(from decoder: any Decoder) throws {
         location = ""
         version = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .version)
@@ -112,7 +93,6 @@ struct PersonalAgentAvatar: Equatable, Sendable, Codable, CustomStringConvertibl
     }
 }
 
-/// A dot's task in its Activity: running first, then by when it last changed.
 struct PersonalAgentActivity: Identifiable, Equatable, Sendable {
     enum Status: Equatable, Sendable { case running, completed, unknown }
     enum Outcome: Equatable, Sendable { case succeeded, failed, interrupted, unknown }
@@ -129,24 +109,18 @@ struct PersonalAgentActivityPage: Equatable, Sendable {
     let cursor: String?
 }
 
-/// One of a dot's schedules, as far as its list names it.
 struct PersonalAgentSchedule: Identifiable, Equatable, Sendable {
     let id: String
     let title: String?
     let isEnabled: Bool?
 }
 
-/// A Codex thread a dot's profile binds (`GET /tbo/{dot}/threads`): a conversation root, current or
-/// earlier, or a task one of them spawned, which names that root as its parent. Only this listing ties
-/// a spawned task to its dot: the execution history's own metadata names no parent for it.
 struct PersonalAgentThreadBinding: Identifiable, Equatable, Sendable {
     let id: String
     let parentID: String?
     let attachedAt: Date?
 }
 
-/// A computer the dot's root thread can work on. Being attached is the dot's permission to use it;
-/// whether it is reachable is a separate provider status, unknown when the provider gives none.
 struct PersonalAgentComputer: Identifiable, Equatable, Sendable {
     enum Availability: Equatable, Sendable { case connected, disconnected, offline, unknown }
     let id: String
@@ -165,28 +139,14 @@ struct PersonalAgentMessage: Identifiable, Equatable, Sendable, Codable {
     let isDeleted: Bool
     let attachments: [PersonalAgentAttachment]
     var requestID: String? = nil
-    /// The provider sent something here that Yardlet does not show yet; the dot's own page does.
     var isUnsupported = false
-    /// The input request the message carries (`content.elicitation`), exactly as the provider sent it.
     var inputRequest: JSONValue? = nil
-    /// The message's own metadata (`message_metadata`): an option question, or the option a reply chose.
     var metadata: JSONValue? = nil
-    /// The message this one replies to.
     var replyToMessageID: String? = nil
-    /// The thread this reply belongs to, when the provider names it (`reply_root_message_id`); it
-    /// may differ from the message replied to.
     var replyRootMessageID: String? = nil
-    /// What the provider embedded of the message replied to (`reply_to.message`): optional, bounded
-    /// and never a history of its own. The message itself, where it is read, comes first.
     var replyPreview: PersonalAgentReplyPreview? = nil
-    /// When the provider last changed the message (`updated_at`), which orders two reads of it.
     var updatedAt: Date? = nil
 
-    /// Whether this read of a message, made by a read that started at `epoch`, should stand over
-    /// `other`, made by one that started at `otherEpoch`: a deletion stands over any copy, a later
-    /// change over an earlier one, and where the provider's times do not tell them apart, the read
-    /// that started later. No source is preferred for being the room or a thread, and what a page
-    /// left out never counts as a deletion.
     func supersedes(_ other: PersonalAgentMessage, epoch: Int, otherEpoch: Int) -> Bool {
         if isDeleted != other.isDeleted { return isDeleted }
         if let mine = updatedAt, let theirs = other.updatedAt, mine != theirs { return mine > theirs }
@@ -194,7 +154,6 @@ struct PersonalAgentMessage: Identifiable, Equatable, Sendable, Codable {
     }
 }
 
-/// The quoted parent a reply carries, one level deep.
 struct PersonalAgentReplyPreview: Equatable, Sendable, Codable {
     static let characterLimit = 280
     let messageID: String
@@ -203,8 +162,6 @@ struct PersonalAgentReplyPreview: Equatable, Sendable, Codable {
     let isDeleted: Bool
 }
 
-/// An ordinary reply's target: the message it answers, and the thread that message belongs to. The
-/// two differ when the person replies to a reply.
 struct PersonalAgentReplyTarget: Codable, Hashable, Sendable {
     let messageID: String
     let rootID: String
@@ -214,23 +171,15 @@ struct PersonalAgentAttachment: Equatable, Sendable, Codable {
     let fileID: String?
     let name: String
     let type: String
-    /// The provider is still making or uploading the file (`status` `uploading` or `generating`).
     var isLoading = false
-    /// A link's public web address, kept only when it passes the provider's own check (`publicLink`).
     var url: URL? = nil
-    /// The type the provider declared for the file (`mime_type`), if any.
     var mimeType: String? = nil
-    /// The picture's size in pixels as the provider recorded it (`image_metadata`), if it did.
     var pixelSize: PersonalAgentPixelSize? = nil
 
-    /// A file Yardlet can read and preview; any other attachment is named only.
     var opensHere: Bool { type == "file" && fileID != nil }
 
-    /// The picture types the provider's room shows inline.
     static let imageTypes: Set<String> = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 
-    /// A file the provider's room shows as a picture: a PNG, JPEG, GIF or WebP by its declared type,
-    /// or by its name's extension only when no type was declared.
     var isImage: Bool {
         guard opensHere else { return false }
         if let mimeType = mimeType?.trimmingCharacters(in: .whitespaces).lowercased(), !mimeType.isEmpty {
@@ -239,9 +188,6 @@ struct PersonalAgentAttachment: Equatable, Sendable, Codable {
         return ["png", "jpg", "jpeg", "gif", "webp"].contains(URL(filePath: name).pathExtension.lowercased())
     }
 
-    /// A link the provider's room shows as one: HTTPS, no user or password, no signature or token in
-    /// its query, a title that is not blank, and no conversation it points into, which is a thread
-    /// reference instead. Its title is its name.
     static func publicLink(_ raw: JSONValue) -> PersonalAgentAttachment? {
         guard raw["type"]?.stringValue == "link",
               raw["conversation_id"] == nil || raw["conversation_id"] == .null,
@@ -257,7 +203,6 @@ struct PersonalAgentAttachment: Equatable, Sendable, Codable {
     }
 }
 
-/// A picture's width and height in pixels, both positive.
 struct PersonalAgentPixelSize: Equatable, Sendable, Codable {
     let width: Int
     let height: Int
@@ -268,7 +213,6 @@ struct PersonalAgentPixelSize: Equatable, Sendable, Codable {
         self.height = height
     }
 
-    /// `image_metadata`'s width and height, when both are whole positive numbers.
     init?(_ raw: JSONValue?) {
         func pixels(_ value: JSONValue?) -> Int? {
             switch value {
@@ -282,15 +226,10 @@ struct PersonalAgentPixelSize: Equatable, Sendable, Codable {
     }
 }
 
-/// Where a dot's own surfaces are, outside Yardlet: the dot's page on the provider's website, and the
-/// Dots home of the provider's app, which names no dot. Neither transfers a credential or switches the
-/// sign-in where it opens: each opens with whatever sign-in its browser or app already has.
 enum DotsLinks {
     static let appBundleIdentifier = "com.openai.codex"
-    /// The app takes exactly this address, with nothing after it.
     static let appHome = URL(string: "codex://dots")!
 
-    /// The dot's page, its profile identity as one escaped path component.
     static func web(for agent: PersonalAgent) -> URL? {
         let id = agent.id.agentID
         guard !id.isEmpty, let component = id.addingPercentEncoding(withAllowedCharacters: componentCharacters)
@@ -298,24 +237,17 @@ enum DotsLinks {
         return URL(string: "https://chatgpt.com/dots/" + component)
     }
 
-    /// What a URI component keeps unescaped (`encodeURIComponent`).
     private static let componentCharacters = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 }
 
-/// A message as it is sent, fixed once its request is saved: a retry sends these same words and
-/// file IDs under the same request ID, never files uploaded again.
 struct PersonalAgentSubmission: Codable, Equatable, Sendable {
     let requestID: String
     let text: String
     let timezoneOffsetMinutes: Int
-    /// Files the room already accepted for this message, in the order they were added.
     let attachments: [PersonalAgentUploadedFile]
-    /// The question this message answers, with the option chosen there; nil for an ordinary message.
-    /// The two go together, and never with `replyTarget`.
     var replyToMessageID: String? = nil
     var optionSelection: Int? = nil
-    /// The message an ordinary reply answers, fixed when Send was pressed; nil for any other message.
     var replyTarget: PersonalAgentReplyTarget? = nil
 
     init(text: String, attachments: [PersonalAgentUploadedFile] = [], requestID: String = UUID().uuidString) {
@@ -329,7 +261,6 @@ struct PersonalAgentSubmission: Codable, Equatable, Sendable {
         case requestID, text, timezoneOffsetMinutes, attachments, replyToMessageID, optionSelection, replyTarget
     }
 
-    /// A request saved before attachments or option replies existed carries neither.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         requestID = try container.decode(String.self, forKey: .requestID)
@@ -341,8 +272,6 @@ struct PersonalAgentSubmission: Codable, Equatable, Sendable {
         replyTarget = try container.decodeIfPresent(PersonalAgentReplyTarget.self, forKey: .replyTarget)
     }
 
-    /// What the request says beside its words and files: nothing (a message), an ordinary reply, or
-    /// an option question's answer. Any other combination is not a request this app sends.
     enum Reply: Equatable {
         case message
         case ordinary(parentID: String)
@@ -358,12 +287,9 @@ struct PersonalAgentSubmission: Codable, Equatable, Sendable {
         }
     }
 
-    /// Words or a file: an attachment alone is a message.
     var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
 }
 
-/// A file the dot's room accepted (`POST /messaging/rooms/{room}/files`): its ID there, with the name,
-/// type and size of the bytes that were sent. The ID belongs to that account's room and nowhere else.
 struct PersonalAgentUploadedFile: Codable, Equatable, Sendable {
     let fileID: String
     let name: String
@@ -371,15 +297,12 @@ struct PersonalAgentUploadedFile: Codable, Equatable, Sendable {
     let sizeBytes: Int
 }
 
-/// The bytes that go up for one attachment, after the provider's image preparation.
 struct PersonalAgentPreparedFile: Sendable {
     let data: Data
     let name: String
     let mimeType: String
 }
 
-/// The provider composer's rules for what a file attachment may be (`addFiles`): at most eight in a
-/// message, each of 1 byte to 20 MiB, named by its last path component without control characters.
 enum PersonalAgentFileRules {
     static let maximumCount = 8
     static let maximumBytes = 20 * 1024 * 1024
@@ -393,8 +316,6 @@ enum PersonalAgentFileRules {
         return name.isEmpty || name == "." || name == ".." ? "Attachment" : name
     }
 
-    /// A declared type is kept unless it says nothing (`application/octet-stream`); otherwise the
-    /// provider names a few extensions it recognizes, and anything else is octet-stream.
     static func mimeType(name: String, declared: String?) -> String {
         if let declared = declared?.lowercased(), !declared.isEmpty, declared != "application/octet-stream" { return declared }
         let known = ["png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
@@ -406,8 +327,6 @@ enum PersonalAgentFileRules {
     }
 }
 
-/// What turns a saved copy of a chosen file into the bytes to upload. The platform's version prepares
-/// pictures as the provider's composer does; this one sends the copy as it is.
 protocol PersonalAgentFilePreparing: Sendable {
     func prepare(_ file: URL, name: String, mimeType: String) async throws -> PersonalAgentPreparedFile
 }
@@ -427,7 +346,6 @@ struct PersonalAgentDownload: Sendable {
 struct PersonalAgentPage: Equatable, Sendable {
     let messages: [PersonalAgentMessage]
     let before: String?
-    /// The room's lifecycle when the page was read, if it named one the provider knows.
     var roomLifecycle: String? = nil
 }
 
@@ -436,19 +354,12 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
     case unavailable, invalidResponse, network, stopped
     case deliveryUnknown, sendRejected, verificationRequired, draftStorage, attachmentUnavailable
     case attachmentLimit, uploadFailed, uploadInterrupted, filePreparation, attachmentsIncomplete, attachmentsNotAllowed
-    /// The provider no longer has what was asked for, or this account cannot see it.
     case missing
-    /// A file on the dot's computer could not be read.
     case remoteFile
-    /// The computer a file is on is not known or not available.
     case computerUnavailable
-    /// The provider asked to verify the app before reading a file, which Yardlet cannot do.
     case verificationUnsupported
-    /// A file is larger than Yardlet reads.
     case fileTooLarge
-    /// A web address on the dot's computer, such as localhost, which is another place on this Mac.
     case remoteAddress
-    /// What was asked for is larger than a page can carry, even one item at a time.
     case tooLarge
     case repliesNotAllowed
 
@@ -489,9 +400,7 @@ enum PersonalAgentUpdate: Sendable {
     case changed, reconnecting, connected, failed(PersonalAgentFailure)
 }
 
-/// The account's messaging topic for several rooms at once: which room changed, by its ID.
 enum PersonalAgentRoomUpdate: Equatable, Sendable {
-    /// The topic's subscription was answered; what changed while it was not is unknown.
     case connected
     case changed(roomID: String)
     case reconnecting
@@ -501,68 +410,39 @@ enum PersonalAgentRoomUpdate: Equatable, Sendable {
 protocol PersonalAgentClient: Actor {
     func agents() async throws -> [PersonalAgent]
     func messages(for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage
-    /// A page of one reply thread (`reply_root_message_id`), the latest when `before` is nil. A nil
-    /// cursor in the result ends the thread's earlier pages.
     func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage
     func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate>
-    /// Changes to any of `agents`' rooms on the same topic `updates` reads, each naming its room. It
-    /// takes the reader's one watch, as `updates` does.
     func roomUpdates(for agents: [PersonalAgent]) async -> AsyncStream<PersonalAgentRoomUpdate>
-    /// The dot's room as its provider observes it: each bound state, nil while there is none. Asking
-    /// for another dot's ends the first; ending the stream ends the observation.
     func liveState(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentLiveUpdate>
     func send(_ submission: PersonalAgentSubmission, to agent: PersonalAgent) async throws -> PersonalAgentMessage
-    /// One file into the dot's room, for a later message to name by its returned ID.
     func upload(_ file: PersonalAgentPreparedFile, to agent: PersonalAgent) async throws -> PersonalAgentUploadedFile
     func download(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> PersonalAgentDownload
-    /// The bytes of a picture attachment for its thumbnail, read as `download` reads a file but bounded
-    /// as a picture and refused unless the response is one.
     func image(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> Data
-    /// The bytes of the dot's profile picture, bounded; never read with an account credential on storage hosts.
     func avatar(for agent: PersonalAgent) async throws -> Data
-    /// The pet `id` among the account's, which a dot's profile names; nil when the account has none such.
     func pet(_ id: String, for agent: PersonalAgent) async throws -> PersonalAgentPet?
-    /// The bytes of a pet's sprite sheet, bounded and read as the picture is.
     func spriteSheet(_ pet: PersonalAgentPet, for agent: PersonalAgent) async throws -> Data
     func activity(for agent: PersonalAgent, cursor: String?) async throws -> PersonalAgentActivityPage
     func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule]
     func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer]
-    /// What the provider says now of the input request in a message, read without answering it.
     func inspectRequest(in messageID: String, for agent: PersonalAgent) async throws -> DotsRequestInspection
-    /// Sends one answer to the input request in a message, once: it is never retried (`DotsResponseFailure`).
     func respond(_ result: DotsInputResult, fingerprint: String, in messageID: String,
                  for agent: PersonalAgent) async throws -> DotsResponseOutcome
-    /// A task's metadata, from the dot's Activity. It never holds the task's turns.
     func activityThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState
-    /// A page of the task's turns, oldest first: the newest when `cursor` is nil, else those before it.
-    /// Each turn's items are read on their own.
     func activityTurns(_ threadID: String, cursor: String?, for agent: PersonalAgent) async throws -> CodexTurnPage
-    /// A page of one turn's items, in order, after `cursor`.
     func activityItems(_ threadID: String, turnID: String, cursor: String?,
                        for agent: PersonalAgent) async throws -> CodexItemPage
-    /// The dot's execution threads whose work its Outputs come from: its current root first, then
-    /// the threads its profile binds. Only these, and children verified under them, are read for it.
     func outputThreads(for agent: PersonalAgent) async throws -> [String]
-    /// The same threads as `outputThreads`, with what the profile's listing says of each: the root a
-    /// spawned task names as parent and when it was bound. Each is then read with the `output` reads.
     func boundThreads(for agent: PersonalAgent) async throws -> [PersonalAgentThreadBinding]
-    /// The metadata of a thread `outputThreads` named.
     func outputThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState
-    /// A thread spawned from `parentID`, admitted only when its own metadata names that parent; nil when
-    /// its metadata, read, names another parent or none.
     func outputChild(_ threadID: String, of parentID: String, for agent: PersonalAgent) async throws -> CodexThreadState?
-    /// A page of an admitted thread's turns, oldest first, as `activityTurns` reads them.
     func outputTurns(_ threadID: String, cursor: String?, for agent: PersonalAgent) async throws -> CodexTurnPage
-    /// A page of one turn's items in an admitted thread, as `activityItems` reads them.
     func outputItems(_ threadID: String, turnID: String, cursor: String?,
                      for agent: PersonalAgent) async throws -> CodexItemPage
-    /// The bytes of a file a task left on the dot's computer.
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload
     func stop() async
 }
 
 extension PersonalAgentClient {
-    /// A reader that reads no pictures shows each one's retry.
     func image(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> Data {
         throw PersonalAgentFailure.attachmentUnavailable
     }
@@ -571,10 +451,8 @@ extension PersonalAgentClient {
         throw PersonalAgentFailure.unavailable
     }
 
-    /// A reader that watches no topic reports no change.
     func roomUpdates(for agents: [PersonalAgent]) async -> AsyncStream<PersonalAgentRoomUpdate> { AsyncStream { $0.finish() } }
 
-    /// A reader that observes no room shows every dot idle.
     func liveState(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentLiveUpdate> { AsyncStream { $0.finish() } }
 
     func inspectRequest(in messageID: String, for agent: PersonalAgent) async throws -> DotsRequestInspection {
@@ -586,7 +464,6 @@ extension PersonalAgentClient {
         throw DotsResponseFailure.notDispatched(.unavailable)
     }
 
-    /// A reader that knows no execution threads finds outputs only in the conversation.
     func outputThreads(for agent: PersonalAgent) async throws -> [String] { [] }
     func boundThreads(for agent: PersonalAgent) async throws -> [PersonalAgentThreadBinding] { [] }
     func outputThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
@@ -607,14 +484,11 @@ extension PersonalAgentClient {
     }
 }
 
-/// What the provider answered to a response it received.
 enum DotsResponseOutcome: Equatable, Sendable {
     case applied
-    /// Any other status: the answer may or may not have taken effect, and nothing is resent.
     case unconfirmed
 }
 
-/// Why an answer did not return applied: either it was certainly never sent, or it may have been.
 enum DotsResponseFailure: Error, Equatable, Sendable {
     case notDispatched(PersonalAgentFailure)
     case uncertain(PersonalAgentFailure)
@@ -637,8 +511,6 @@ enum DotsProjection {
         }
     }
 
-    /// A page of the account's pets that have a sheet to read: an HTTPS location, versioned by its
-    /// artwork revision and last change.
     static func pets(_ page: JSONValue) throws -> (pets: [PersonalAgentPet], cursor: String?) {
         guard case let .array(items)? = page["pets"] else { throw PersonalAgentFailure.invalidResponse }
         let pets = items.compactMap { item -> PersonalAgentPet? in
@@ -660,8 +532,6 @@ enum DotsProjection {
         }
     }
 
-    /// The profile's static snapshot. `avatar_file_id` and the snapshot's `sediment://` pointer are
-    /// provider asset pointers, not URLs; only an HTTPS `avatar_url` is a picture to read.
     static func avatar(_ profile: JSONValue) -> PersonalAgentAvatar? {
         guard let raw = profile["avatar_url"]?.stringValue, URL(string: raw)?.scheme == "https" else { return nil }
         let snapshot = profile["avatar_manifest"]?["snapshot"]
@@ -693,7 +563,6 @@ enum DotsProjection {
         return .init(items: sortedActivity(values), cursor: page["next_cursor"]?.stringValue)
     }
 
-    /// The provider's order: running tasks first, interrupted ones after the rest, then the newest change.
     static func sortedActivity(_ items: [PersonalAgentActivity]) -> [PersonalAgentActivity] {
         func rank(_ item: PersonalAgentActivity) -> Int {
             item.status == .running ? 0 : item.outcome == .interrupted ? 2 : 1
@@ -715,7 +584,6 @@ enum DotsProjection {
         }
     }
 
-    /// The computers bound to the root thread the request named; a reply for another thread is not this dot's.
     static func computers(_ value: JSONValue, rootThreadID: String) throws -> [PersonalAgentComputer] {
         guard value["thread_id"]?.stringValue == rootThreadID, case let .array(items)? = value["computers"] else {
             throw PersonalAgentFailure.invalidResponse
@@ -729,7 +597,6 @@ enum DotsProjection {
             default: .unknown
             }
             let name = item["display_name"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-            // The provider's own client treats `user` as a person's computer and every other kind as its cloud.
             let isCloud = kind != "user"
             return .init(id: item["environment_id"]?.stringValue ?? "\(index)-\(kind)",
                          name: name ?? (isCloud ? L10n.string("Cloud computer") : L10n.string("Computer")),
@@ -745,31 +612,23 @@ enum DotsProjection {
         }
     }
 
-    /// A time the provider writes as epoch seconds or as an ISO 8601 string; anything else is none.
     static func time(_ value: JSONValue?) -> Date? {
         if case let .string(text)? = value { return date(text) }
         return epoch(value)
     }
 
-    /// The lifecycle states the provider's room normalizer knows; any other value says nothing.
     static let roomLifecycles: Set<String> = ["share_only", "pending_request", "connected", "accepted"]
 
-    /// The room's lifecycle under the names the provider reads, in its order, if it is a known one.
     static func roomLifecycle(_ room: JSONValue) -> String? {
         let raw = [room["dmLifecycleState"], room["dm_lifecycle_state"], room["lifecycleState"]]
             .lazy.compactMap { $0?.stringValue }.first { !$0.isEmpty }
         return raw.flatMap { roomLifecycles.contains($0) ? $0 : nil }
     }
 
-    /// The provider's gate for files and replies (`mayAttachOrReply`): a room only shared with the
-    /// person, or waiting on a message request in either direction, takes none. A room whose
-    /// lifecycle is unknown is not refused, as the provider's own composer does not refuse it.
     static func allowsAttachments(lifecycle: String?) -> Bool {
         lifecycle != "share_only" && lifecycle != "pending_request"
     }
 
-    /// The room a file is written to, checked as the provider's room reader checks it: this dot's
-    /// room, a direct messaging room, and one that takes files now.
     static func attachmentRoom(_ room: JSONValue, agent: PersonalAgent,
                                refusal: PersonalAgentFailure = .attachmentsNotAllowed) throws {
         _ = try messages(.object(["items": .array([])]), room: room, agent: agent)
@@ -779,8 +638,6 @@ enum DotsProjection {
         guard allowsAttachments(lifecycle: roomLifecycle(room)) else { throw refusal }
     }
 
-    /// A page of the room, or with `thread` a page of one reply thread, whose only earlier cursor is
-    /// the one the provider gives.
     static func messages(_ page: JSONValue, room: JSONValue, agent: PersonalAgent, thread: Bool = false) throws -> PersonalAgentPage {
         guard room["id"]?.stringValue == agent.id.roomID, room["aeon_id"]?.stringValue == agent.id.agentID,
               case let .array(members)? = room["members"], case let .array(items)? = page["items"] else {
@@ -791,8 +648,6 @@ enum DotsProjection {
             let sender = item["account_user_id"]?.stringValue
             let member = members.first { sender != nil && $0["account_user_id"]?.stringValue == sender }
             let author: PersonalAgentMessage.Author
-            // Both a dot and a person can have role=user. Messaging membership
-            // is distinct from the OAuth workspace-membership identifier.
             if member?["aeon_id"]?.stringValue == agent.id.agentID { author = .agent }
             else if sender == agent.id.userID { author = .person }
             else if let name = member?["name"]?.stringValue { author = .other(name) }
@@ -816,7 +671,6 @@ enum DotsProjection {
                 }
             } else { attachments = [] }
             let request = item["content"]?["elicitation"].flatMap { $0 == .null ? nil : $0 }
-            // A request whose identity cannot be read is shown as something Yardlet cannot display yet.
             let unsupported = !deleted && text.isEmpty && attachments.isEmpty && request.flatMap(DotsInputRequest.init) == nil
             if unsupported { text = L10n.string("This message cannot be displayed yet.") }
             let parent = item["reply_to"]?["message_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
@@ -832,14 +686,10 @@ enum DotsProjection {
         }
         guard Set(messages.map(\.id)).count == messages.count else { throw PersonalAgentFailure.invalidResponse }
         let cursor = page["prev_cursor"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
-        // The provider's room client also uses the oldest item when prev_cursor is absent, but never
-        // for a reply thread, where its absence ends the thread. An empty page ends backfill.
         return .init(messages: messages, before: messages.isEmpty ? nil : thread ? cursor : cursor ?? messages.first?.id,
                      roomLifecycle: roomLifecycle(room))
     }
 
-    /// The embedded parent, if it is the one named: deeper nesting is not read, and a deleted one
-    /// keeps nothing of what it said.
     private static func replyPreview(_ value: JSONValue?, parentID: String) -> PersonalAgentReplyPreview? {
         guard let value, case .object = value, value["id"]?.stringValue == parentID else { return nil }
         let deleted = value["deleted_at"] != nil && value["deleted_at"] != .null

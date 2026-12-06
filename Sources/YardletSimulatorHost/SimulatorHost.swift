@@ -2,8 +2,6 @@ import CoreGraphics
 import Foundation
 import YardletSimulatorHostProtocol
 
-/// Takes Yardlet's commands, keeps a session for each attached device and ends the helper a while after the last
-/// device is let go. Commands are taken in order on one queue; each session's work runs on the session's own queues.
 final class SimulatorHost: @unchecked Sendable {
     private let kit: SimulatorKit
     private let output: EventOutput
@@ -13,9 +11,7 @@ final class SimulatorHost: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Yardlet simulator host")
     private let screenshotQueue = DispatchQueue(label: "Yardlet simulator host screenshots", qos: .userInitiated,
                                                 attributes: .concurrent)
-    /// Loaded at the first tree asked for, on the main queue, where trees are read (`AccessibilityTree`).
     private var tree: AccessibilityTree??
-    // On `queue`.
     private var sessions: [UUID: DeviceSession] = [:]
     private var deviceSet: AnyObject?
     private var idleTimer: DispatchWorkItem?
@@ -81,14 +77,11 @@ final class SimulatorHost: @unchecked Sendable {
         case .typeText(let device, let text):
             session(device)?.perform { try $0.type(text) }
         case .diagnose(let request):
-            // A preflight asks the person nothing and records nothing. (AXIsProcessTrusted, by contrast, puts a process
-            // responsible for itself in the Accessibility list of Privacy & Security.)
             output.write(.diagnosis(request: request, processID: getpid(), screenCaptureAccess: CGPreflightScreenCaptureAccess(),
                                     homeReadable: Self.canReadHome(), networkReachable: Self.canReachNetwork()))
         }
     }
 
-    /// Whether a folder in the home folder opens: ~/Library/Preferences, which no privacy permission guards.
     private static func canReadHome() -> Bool {
         guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
         guard let folder = opendir(String(cString: home) + "/Library/Preferences") else { return false }
@@ -96,8 +89,6 @@ final class SimulatorHost: @unchecked Sendable {
         return true
     }
 
-    /// Whether a connection may start: to the loopback discard port, which no one answers, so nothing is sent. The
-    /// sandbox refuses the connection itself (EPERM); otherwise it is refused by the port or still under way.
     private static func canReachNetwork() -> Bool {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         guard descriptor >= 0 else { return false }
@@ -122,7 +113,6 @@ final class SimulatorHost: @unchecked Sendable {
 
     private func attach(_ id: UUID) {
         if let session = sessions[id] {
-            // Again: the device's screen as it is now.
             session.end()
             sessions[id] = nil
         }
@@ -182,7 +172,6 @@ final class SimulatorHost: @unchecked Sendable {
         return device
     }
 
-    /// On `queue`.
     private func scheduleIdleExit() {
         idleTimer?.cancel()
         let timer = DispatchWorkItem { [weak self] in
@@ -194,7 +183,6 @@ final class SimulatorHost: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + idleExit, execute: timer)
     }
 
-    /// Lets go of every device, for the end of the helper.
     func endAll() {
         queue.sync {
             for session in sessions.values { session.end() }

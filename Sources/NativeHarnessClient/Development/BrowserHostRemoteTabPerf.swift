@@ -6,13 +6,6 @@ import Network
 import YardletAgentTools
 import YardletRemote
 
-/// DEBUG-only timing of what a remote device sees of a task's tab (docs/REMOTE_PROTOCOL.md §15.25), run by
-/// `run-check.sh … --ui-fixture-browser-check-only=remote-tab-perf`. A phone watches the agent's tab on `/remote-perf`
-/// through the real server, bridge and browser host, over loopback and over links that delay and narrow the bytes as a
-/// relay path does, and acknowledges each frame once it is decoded, as the phone apps do. For each link it records the
-/// frames a second while the page scrolls, the time from each scroll and each typed character to the first decoded
-/// picture that shows it (the page counts them in two colored blocks), the bytes per frame and the CPU the app and the
-/// browser used. It also times one picture's steps alone. It writes `remote-tab-perf.json` and `result.json`.
 @MainActor
 final class BrowserHostRemoteTabPerf {
     private let output: URL
@@ -24,21 +17,17 @@ final class BrowserHostRemoteTabPerf {
     private var broker: AgentToolBroker { MacAgentToolService.shared.broker }
     private var token = ""
 
-    /// A phone's watch: its screen in CSS pixels and in image pixels.
     static let phone = RemoteTabViewport(width: 390, height: 844, mobile: true)
     static let phonePixels = (width: 1_170, height: 2_532)
 
     struct Link {
         var name: String
         var oneWayMs: Double
-        /// nil for loopback as it is.
         var megabitsPerSecond: Double?
         var runs: Int
-        /// The watch's `framesInFlight`; a server that does not take it sends one at a time.
         var framesInFlight = 1
     }
 
-    /// Each link with one frame at a time and with two, one after the other, so both see the Mac as busy.
     static let links = [
         Link(name: "loopback", oneWayMs: 0, megabitsPerSecond: nil, runs: 3),
         Link(name: "relay", oneWayMs: 40, megabitsPerSecond: 20, runs: 3),
@@ -54,7 +43,6 @@ final class BrowserHostRemoteTabPerf {
         case scroll, type
 
         var inputs: Int { self == .scroll ? 50 : 30 }
-        /// A phone sends scrolls at most ten a second (§15.25); a person types about five characters a second.
         var gap: Double { self == .scroll ? 0.1 : 0.2 }
         var input: String {
             self == .scroll ? #"{"kind":"scroll","x":195,"y":500,"deltaX":0,"deltaY":120}"# : #"{"kind":"text","text":"a"}"#
@@ -86,10 +74,6 @@ final class BrowserHostRemoteTabPerf {
         await finish()
     }
 
-    // MARK: - One picture's steps
-
-    /// The bridge's whole picture, then each CDP call in it alone, then the picture at other qualities and scales, and
-    /// the JSON the server writes for one frame.
     private func timeSteps(_ tab: BrowserTab, model: AppModel) async {
         let hostClient = client
         let bridge = RemoteTabBridge(model: model, environment: RemoteTabBridge.Environment(
@@ -170,8 +154,6 @@ final class BrowserHostRemoteTabPerf {
             }
         }
         steps["screenshots"] = .array(shots)
-        // The visible page without a clip, at a phone's size and at a side panel's: its picture's own size against the
-        // viewports Chromium reports.
         var whole: [JSONValue] = []
         for viewport in [Self.phone, RemoteTabViewport(width: 700, height: 900, mobile: false)] {
             bridge.setWatched([RemoteTabWatch(taskID: task, tabID: tabID, viewport: viewport)])
@@ -229,8 +211,6 @@ final class BrowserHostRemoteTabPerf {
         write()
     }
 
-    // MARK: - Over the server
-
     private func timeRemote(_ tab: BrowserTab, model: AppModel) async {
         let hostClient = client
         let task = session.uuidString
@@ -239,7 +219,6 @@ final class BrowserHostRemoteTabPerf {
             let identity = try RemoteIdentity(noisePrivateKey: Data(RemoteRandom.bytes(32)), relayPrivateKey: Data(RemoteRandom.bytes(32)))
             var configuration = RemoteServer.Configuration(server: RemoteServerInfo(name: "QA Mac", appVersion: "qa"),
                                                            macKey: identity.noise.publicKey)
-            // `--ui-fixture-remote-tab-interval=<seconds>` tries another shortest gap between frames than the server's.
             if let interval = BrowserHostQAFixture.argument("ui-fixture-remote-tab-interval").flatMap(Double.init) {
                 configuration.tabFrameInterval = interval
             }
@@ -316,20 +295,16 @@ final class BrowserHostRemoteTabPerf {
         }
     }
 
-    /// One run: the page back at its top with nothing typed, then the scenario's input at its pace, then whatever
-    /// pictures still come within a few seconds.
     private func measure(_ scenario: Scenario, run: Int, link: Link, phone: PerfPhone, tab: BrowserTab, task: String,
                          tabID: String) async -> JSONValue {
         phone.expectReset()
         await evaluate(tab, "qa.reset()")
         let reset = await waitUntil(.seconds(10)) { !phone.isResetting }
-        // Idle first, as a person looks before they touch.
         try? await Task.sleep(for: .milliseconds(1_200))
         _ = phone.takeFrames()
         let cpuBefore = Self.cpu()
         let started = Self.now()
         var sent: [Double] = []
-        // Each run's requests have their own ids: answers of an earlier run stay apart.
         let prefix = "\(link.name)-\(scenario.rawValue)-\(run)-"
         for index in 0..<scenario.inputs {
             sent.append(Self.now())
@@ -358,7 +333,6 @@ final class BrowserHostRemoteTabPerf {
         }
         let during = frames.filter { $0.receivedAt >= started && $0.receivedAt <= inputsEnded }
         let gaps = zip(during.dropFirst(), during).map { $0.receivedAt - $1.receivedAt }
-        // Seconds, from the clock's milliseconds.
         let span = (inputsEnded - started) / 1_000
         let wall = (ended - started) / 1_000
         return .object([
@@ -380,8 +354,6 @@ final class BrowserHostRemoteTabPerf {
             "pageCounts": counts ?? .null
         ])
     }
-
-    // MARK: - Summary
 
     private static func summarize(_ runs: [JSONValue]) -> JSONValue {
         var groups: [String: [JSONValue]] = [:]
@@ -430,10 +402,8 @@ final class BrowserHostRemoteTabPerf {
 
     private static func round(_ value: Double) -> Double { (value * 10).rounded() / 10 }
 
-    /// Milliseconds on a clock that only goes forward.
     nonisolated static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000 }
 
-    /// CPU seconds this app's process and its descendants (the browser host and its helpers) used so far.
     private static func cpu() -> (app: Double, browser: Double) {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/ps")
@@ -463,8 +433,6 @@ final class BrowserHostRemoteTabPerf {
         let browser = time.filter { descends($0.key) }.values.reduce(0, +)
         return (time[me] ?? 0, browser)
     }
-
-    // MARK: - Page and record
 
     private func evaluate(_ tab: BrowserTab, _ expression: String) async {
         _ = try? await tab.devTools.send("Runtime.evaluate", ["expression": .string(expression), "returnByValue": .bool(true)],
@@ -512,20 +480,15 @@ final class BrowserHostRemoteTabPerf {
     }
 }
 
-/// A phone on one connection: it decodes each frame off the connection's thread, in order, reads how much input the
-/// picture shows from the page's two blocks, and acknowledges the frame once decoded, as the phone apps do.
 private final class PerfPhone: @unchecked Sendable {
     struct Frame {
         var number: Int
         var receivedAt: Double
         var shownAt: Double
         var bytes: Int
-        /// How many inputs the picture shows, counted on from the last reset; nil when the blocks could not be read.
         var count: Int?
         var width: Int
         var height: Int
-        /// Both blocks read white: the bar is not where the page draws it, as when the picture was taken off the
-        /// visible page's place (a white band where the page was not drawn). No count the scenarios reach reads so.
         var shifted: Bool
     }
 
@@ -540,7 +503,6 @@ private final class PerfPhone: @unchecked Sendable {
     private var receivedFrames = 0
     private var misreadsKept = 0
 
-    /// Where a picture whose blocks read as a jump no input explains is kept, to look at.
     private let misreads: URL
 
     init(socket: RemoteClientSocket, misreads: URL) {
@@ -558,12 +520,10 @@ private final class PerfPhone: @unchecked Sendable {
 
     func response(_ id: String) -> RemoteResponse? { lock.withLock { responses[id] } }
     func answered(_ id: String) -> Double? { lock.withLock { answeredAt[id] } }
-    /// Frames received since the phone began, also those before a reset showed.
     var receivedCount: Int { lock.withLock { receivedFrames } }
     var isResetting: Bool { lock.withLock { resetting } }
     var highestCount: Int { lock.withLock { counted } }
 
-    /// The page goes back to no input: frames count again from the first that shows none.
     func expectReset() { lock.withLock { resetting = true } }
 
     func takeFrames() -> [Frame] {
@@ -613,8 +573,6 @@ private final class PerfPhone: @unchecked Sendable {
                             count = 0
                         }
                     } else {
-                        // The blocks count modulo 64; the page's count only grows between resets, and by far less than
-                        // 24 between two pictures. A larger step is a misread: kept aside, not counted.
                         let step = ((shown - counted % 64) + 64) % 64
                         if step <= 24 {
                             counted += step
@@ -636,8 +594,6 @@ private final class PerfPhone: @unchecked Sendable {
     private static let palette: [(Int, Int, Int)] = [(0, 0, 0), (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0),
                                                      (255, 0, 255), (0, 255, 255), (255, 255, 255)]
 
-    /// Decodes the whole picture, as a phone does before it shows it, and reads the two blocks at the bar's right end
-    /// (`/remote-perf`: 36 px blocks, 6 px apart, 8 px from the edge, in a 56 px bar).
     private static func shownCount(_ event: RemoteEvent) -> Int? {
         guard let data = event.image, let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
@@ -668,10 +624,7 @@ private final class PerfPhone: @unchecked Sendable {
     }
 }
 
-/// A loopback TCP link that delays each direction's bytes and lets them through at a rate, as a path through the relay
-/// does: the bytes a chunk needs at the rate, after the chunks before it, then the one-way delay.
 private final class ShapedLink: @unchecked Sendable {
-    /// One direction's bytes; only the link's queue touches it.
     private final class Lane: @unchecked Sendable {
         var free = DispatchTime.now()
         var waiting: [(at: DispatchTime, data: Data)] = []

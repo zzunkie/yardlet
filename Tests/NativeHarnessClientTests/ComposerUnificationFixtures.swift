@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// One task composer per harness family, with each provider's own controls filled in the way a
-/// running app fills them: Codex's typed catalog and run location, Claude Code's selectors, and an
-/// ACP agent's selectors. The review images and the bottom-row comparison draw these.
 @MainActor
 enum ComposerUnificationFixtures {
     struct Scenario {
@@ -113,7 +110,6 @@ enum ComposerUnificationFixtures {
         return draft
     }
 
-    /// The task composers, one per harness family and state.
     static var taskScenarios: [Scenario] {
         [
             Scenario(name: "codex-idle", size: NSSize(width: 760, height: 150)) {
@@ -153,8 +149,6 @@ enum ComposerUnificationFixtures {
         ]
     }
 
-    /// Draws `scenario` in both appearances into `directory`, and returns the light window's
-    /// accessibility elements.
     @discardableResult
     static func render(_ scenario: Scenario, into directory: URL) throws -> [WindowlessRender.AccessibilityElement] {
         var elements: [WindowlessRender.AccessibilityElement] = []

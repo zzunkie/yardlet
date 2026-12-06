@@ -3,9 +3,6 @@ import Foundation
 import Security
 import YardletRemote
 
-/// This Mac's private key for each host it follows as a client (docs/REMOTE_PROTOCOL.md §11.2), each a
-/// generic password in the login keychain: service `<bundle identifier>.remote`, account `client-<host ID>`.
-/// Removing a host deletes its key.
 struct KeychainRemoteClientKeys: RemoteClientKeyStoring {
     let service: String
 
@@ -44,9 +41,6 @@ struct KeychainRemoteClientKeys: RemoteClientKeyStoring {
 }
 
 extension RemoteHostDirectory {
-    /// The app's: the hosts in `~/.yardlet/remote/hosts.json`, their keys in the Keychain, what their
-    /// windows last showed in `~/Library/Caches/<bundle identifier>/remote/`, Bonjour to find them, and this
-    /// Mac named as it names itself.
     static func live() -> RemoteHostDirectory {
         let file = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)

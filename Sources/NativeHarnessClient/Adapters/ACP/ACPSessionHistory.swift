@@ -1,29 +1,15 @@
 import Foundation
 
-/// An ACP agent's saved conversations, read over a connection of their own: `session/list` names a
-/// folder's sessions and `session/load` has the agent replay one as session updates. Each read
-/// starts the agent's process with the arguments and environment a task of that account starts it
-/// with (`ACPLaunchConfiguration.arguments(for:connection:)`), so an account's folder
-/// (`KIMI_CODE_HOME`, `GROK_HOME`, `HERMES_HOME`, OpenCode's XDG folders) is the one read, and stops
-/// it when the read is over. No prompt is sent, no session joins a task's adapter, and no sign-in
-/// changes.
 struct ACPSessionHistory: Sendable {
-    /// The transport one read runs on: the agent's own process unless a test gives its own.
     var makeTransport: @Sendable (URL) -> any ACPTransport
-    /// How long one read may take before its process is stopped.
     var timeout: Duration
 
     static let live = ACPSessionHistory(makeTransport: { ACPProcessTransport(executableURL: $0) }, timeout: .seconds(60))
 
-    /// The harnesses whose conversations are listed and replayed this way: every ACP agent but
-    /// Antigravity CLI, whose own index and log are read instead (`AntigravityConversationStore`).
     static func reads(_ harness: HarnessKind) -> Bool {
         harness != .antigravityCLI && HarnessCatalog.descriptor(for: harness)?.transport == .acp
     }
 
-    /// The agent's sessions in `workspaceURL`, a page at a time from `cursor`, most recent first as the
-    /// agent lists them. The folder is asked of the agent (`cwd`) and checked again here, since an
-    /// agent may list every folder's.
     func sessions(
         of harness: HarnessKind, executableURL: URL, connection: ProviderConnection?,
         in workspaceURL: URL, cursor: String?
@@ -43,8 +29,6 @@ struct ACPSessionHistory: Sendable {
         }
     }
 
-    /// The conversation the agent keeps under `providerSessionID`, as the agent replays it when the
-    /// session loads, in Yardlet's entries (`ACPReplayTranscript`).
     func conversation(
         of harness: HarnessKind, executableURL: URL, connection: ProviderConnection?,
         providerSessionID: String, workspaceURL: URL
@@ -61,8 +45,6 @@ struct ACPSessionHistory: Sendable {
         }
     }
 
-    /// Starts the agent, has it answer `initialize`, runs `body` with its capabilities and stops it,
-    /// however the read ends; past `timeout` the process is stopped and the read fails.
     private func read<Result: Sendable>(
         _ harness: HarnessKind, executableURL: URL, connection: ProviderConnection?, in workspaceURL: URL,
         _ body: (inout ACPReadLink, JSONValue) async throws -> Result
@@ -104,7 +86,6 @@ struct ACPSessionHistory: Sendable {
         }
     }
 
-    /// One session of `session/list` as a conversation to import, when it is `workspaceURL`'s.
     static func conversation(_ session: JSONValue, harness: HarnessKind, in workspaceURL: URL) -> ImportableConversation? {
         guard let id = session["sessionId"]?.stringValue, !id.isEmpty else { return nil }
         let folder = session["cwd"]?.stringValue.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? workspaceURL
@@ -116,7 +97,6 @@ struct ACPSessionHistory: Sendable {
             workspaceURL: workspaceURL, updatedAt: date(session["updatedAt"]) ?? .distantPast, isOpenElsewhere: false)
     }
 
-    /// ACP's `updatedAt` is an ISO 8601 time; seconds since 1970 are taken too.
     private static func date(_ value: JSONValue?) -> Date? {
         if let text = value?.stringValue {
             return (try? Date(text, strategy: .iso8601))
@@ -130,10 +110,6 @@ struct ACPSessionHistory: Sendable {
     }
 }
 
-/// One read's requests and the agent's answers in the order the agent wrote them. A request goes
-/// out without the transport waiting for its answer, so the answer comes through the same stream
-/// as the session updates before it: everything the agent replayed for a `session/load` has
-/// arrived by the time its answer does.
 struct ACPReadLink {
     let transport: any ACPTransport
     var frames: AsyncStream<ACPRawFrame>.AsyncIterator
@@ -144,8 +120,6 @@ struct ACPReadLink {
         self.frames = frames
     }
 
-    /// The result of the request `request` makes with its ID, and the updates of session `updatesOf`
-    /// that came before it.
     mutating func call(
         updatesOf sessionID: String? = nil, _ request: (Int64) -> JSONValue
     ) async throws -> (result: JSONValue, updates: [JSONValue]) {
@@ -163,7 +137,6 @@ struct ACPReadLink {
                 return (value["result"] ?? .object([:]), updates)
             }
             if let requestID = value["id"], value["method"] != nil {
-                // A read has nothing to grant or host: the agent's own requests are declined.
                 try? await transport.send(ACPProtocol.methodNotFound(id: requestID))
                 continue
             }
@@ -177,12 +150,7 @@ struct ACPReadLink {
     }
 }
 
-/// A conversation an ACP agent replayed (`session/load`) in Yardlet's entries, as the live route
-/// shows a turn: the person's message chunks make one request, and the answer, thinking, tool calls
-/// and plan after it go through the same projection as a running turn's (`ACPEventProjector`).
 enum ACPReplayTranscript {
-    /// The session updates that make up a conversation: the rest are the session's state (its
-    /// options, commands, usage and title).
     static let conversationUpdates: Set<String> = [
         "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"
     ]
@@ -217,7 +185,6 @@ enum ACPReplayTranscript {
                     builder.apply(.turnCompleted)
                     answering = false
                 }
-                // Another message of the person's, which a message ID tells apart, is a request of its own.
                 if let pending = request, let messageID, let previous = pending.messageID, previous != messageID {
                     finishRequest()
                 }
@@ -264,14 +231,11 @@ enum ACPReplayTranscript {
         finishRequest()
         finishAnswer()
         builder.apply(.turnCompleted)
-        // The replay carries no times: the entries were made as it was read, not when anyone wrote them.
         return builder.entries.map { $0.made(at: TranscriptEntry.unrecordedTime) }
     }
 }
 
 extension ACPLaunchConfiguration {
-    /// The arguments a task of `connection` starts `harness`'s ACP agent with: the catalog's, then the
-    /// account's own.
     static func arguments(for harness: HarnessKind, connection: ProviderConnection?) -> [String] {
         (HarnessCatalog.descriptor(for: harness)?.launchArguments ?? []) + (connection?.launchArguments ?? [])
     }

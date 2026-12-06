@@ -1,13 +1,10 @@
 import Foundation
 
-/// Side by side (`horizontal`) or stacked (`vertical`).
 enum SplitAxis: String, Codable, Sendable {
     case horizontal
     case vertical
 }
 
-/// Where a split places the new pane relative to the pane it splits. The menu and shortcuts
-/// split right and down; a dropped task can land on any of the four sides.
 enum SplitDirection: String, Codable, Sendable, CaseIterable {
     case right
     case down
@@ -18,7 +15,6 @@ enum SplitDirection: String, Codable, Sendable, CaseIterable {
     var placesAfter: Bool { self == .right || self == .down }
 }
 
-/// Keyboard pane navigation inside one split view.
 enum PaneFocusDirection: String, Codable, Sendable, CaseIterable {
     case left
     case right
@@ -26,8 +22,6 @@ enum PaneFocusDirection: String, Codable, Sendable, CaseIterable {
     case down
 }
 
-/// One pane is one session. A pane without a session shows the new-task composer rather than
-/// becoming an independent conversation-free surface.
 struct SplitPane: Identifiable, Codable, Hashable, Sendable {
     var id: UUID
     var sessionID: UUID?
@@ -38,9 +32,6 @@ struct SplitPane: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-/// A pane arrangement as a split tree, the model tmux, iTerm, and editor groups use. A branch
-/// lays its children along one axis and shares that axis by `fractions`; any pane can split
-/// again, so there is no fixed grid.
 indirect enum SplitNode: Codable, Hashable, Sendable {
     case pane(SplitPane)
     case branch(axis: SplitAxis, children: [SplitNode], fractions: [Double])
@@ -80,9 +71,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         }
     }
 
-    // MARK: - Reading
-
-    /// Panes in reading order: left to right, then top to bottom within each branch.
     var panes: [SplitPane] {
         switch self {
         case let .pane(pane): [pane]
@@ -90,7 +78,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         }
     }
 
-    /// Each pane's rectangle inside `bounds`, used for directional focus movement.
     func frames(in bounds: SplitRect = .unit) -> [UUID: SplitRect] {
         switch self {
         case let .pane(pane):
@@ -111,10 +98,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         }
     }
 
-    // MARK: - Changes
-
-    /// Places `newPane` beside `target`. A branch already laid along the split's axis gains a
-    /// sibling that takes half of the target's share; otherwise the target becomes a new branch.
     func splitting(_ target: UUID, direction: SplitDirection, with newPane: SplitPane) -> SplitNode {
         switch self {
         case let .pane(pane):
@@ -143,8 +126,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         }
     }
 
-    /// Removes a pane. A branch left with one child is replaced by that child, and a child branch
-    /// that ends up on its parent's axis merges into the parent, so the tree stays minimal.
     func removing(_ target: UUID) -> SplitNode? {
         switch self {
         case let .pane(pane):
@@ -168,7 +149,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         }
     }
 
-    /// Replaces the fractions of the branch at `path` (child indexes from the root).
     func resizing(at path: [Int], fractions newFractions: [Double]) -> SplitNode {
         guard case let .branch(axis, children, fractions) = self else { return self }
         guard let first = path.first else {
@@ -181,8 +161,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         return .branch(axis: axis, children: resized, fractions: fractions)
     }
 
-    /// Repairs a decoded or edited tree: fractions match children and sum to one, empty branches
-    /// disappear, single-child branches collapse, and same-axis child branches merge upward.
     func normalized() -> SplitNode? {
         switch self {
         case .pane:
@@ -213,7 +191,6 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
     }
 }
 
-/// A rectangle in the split view's unit square.
 struct SplitRect: Equatable, Sendable {
     static let unit = SplitRect(x: 0, y: 0, width: 1, height: 1)
 
@@ -228,15 +205,10 @@ struct SplitRect: Equatable, Sendable {
     var midY: Double { y + height / 2 }
 }
 
-/// A split view: several sessions arranged in one window, shown in the sidebar as one row beside
-/// ordinary task rows. The split owns which session sits in which pane and which pane has focus;
-/// the session layer inside a pane keeps its own panel state.
 struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
     var id: UUID
-    /// A name the user gave the split. Without one, the row reads its sessions' titles.
     var customName: String?
     var isPinned: Bool
-    /// The first session placed. Its project is where the row appears in the sidebar.
     private(set) var anchorSessionID: UUID?
     private(set) var root: SplitNode
     private(set) var focusedPaneID: UUID
@@ -273,8 +245,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         normalize()
     }
 
-    // MARK: - Reading
-
     var panes: [SplitPane] { root.panes }
 
     var focusedPane: SplitPane {
@@ -285,14 +255,11 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
 
     var sessionIDs: [UUID] { panes.compactMap(\.sessionID) }
 
-    /// A split exists to show more than one pane; one left means the split has ended.
     var isComplete: Bool { panes.count > 1 && !sessionIDs.isEmpty }
 
     func pane(hosting sessionID: UUID) -> SplitPane? {
         panes.first { $0.sessionID == sessionID }
     }
-
-    // MARK: - Layout changes
 
     @discardableResult
     mutating func split(
@@ -308,7 +275,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         return pane.id
     }
 
-    /// Removes a pane and returns it. Focus moves to the pane nearest the removed one.
     @discardableResult
     mutating func closePane(_ id: UUID) -> SplitPane? {
         guard let removed = panes.first(where: { $0.id == id }), panes.count > 1 else { return nil }
@@ -329,8 +295,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         return true
     }
 
-    /// Moves focus to the nearest pane in `direction`, preferring panes that overlap the current
-    /// pane across the movement axis.
     @discardableResult
     mutating func moveFocus(_ direction: PaneFocusDirection) -> Bool {
         let frames = root.frames()
@@ -358,9 +322,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         normalize()
     }
 
-    // MARK: - Session placement
-
-    /// Puts a session in a pane, replacing whatever the pane showed.
     mutating func place(_ sessionID: UUID, in paneID: UUID) {
         root = root.mapPanes { pane in
             var pane = pane
@@ -372,7 +333,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         normalize()
     }
 
-    /// Two panes change places: each shows the other's task, and the focus goes with the first's task.
     mutating func swap(_ first: UUID, _ second: UUID) {
         guard let a = panes.first(where: { $0.id == first }), let b = panes.first(where: { $0.id == second }),
               first != second else { return }
@@ -386,8 +346,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         normalize()
     }
 
-    /// Removes a session's pane. The split may end up with a single pane, which the owner treats
-    /// as the split having ended.
     mutating func removeSession(_ sessionID: UUID) {
         guard let pane = pane(hosting: sessionID) else { return }
         if panes.count > 1 {
@@ -398,14 +356,11 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
-    /// Restoration drops sessions that no longer exist.
     mutating func retainSessions(_ known: Set<UUID>) {
         for sessionID in sessionIDs where !known.contains(sessionID) {
             removeSession(sessionID)
         }
     }
-
-    // MARK: - Internals
 
     private func nearestPane(to rect: SplitRect, among frames: [UUID: SplitRect]) -> SplitPane? {
         panes.min { lhs, rhs in
@@ -457,7 +412,6 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-/// What the window shows: the new-task composer, one task, or a split view.
 enum WindowItem: Codable, Hashable, Sendable {
     case home
     case session(UUID)

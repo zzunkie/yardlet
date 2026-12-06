@@ -1,14 +1,10 @@
 import Foundation
 
-/// Where a client finds a host (docs/REMOTE_PROTOCOL.md §11.4): its static key, the direct addresses it
-/// last named, and its room on the relay.
 public struct RemoteHostTarget: Equatable, Sendable {
     public var hostKey: Data
-    /// `host:port`, an IPv6 host in brackets.
     public var direct: [String]
     public var relayURL: String?
     public var room: String?
-    /// Another address of the same relay, raced against `relayURL` (§14.2).
     public var alternateRelayURL: String?
 
     public init(hostKey: Data, direct: [String], relayURL: String? = nil, room: String? = nil, alternateRelayURL: String? = nil) {
@@ -19,12 +15,10 @@ public struct RemoteHostTarget: Equatable, Sendable {
         self.alternateRelayURL = alternateRelayURL
     }
 
-    /// The WebSocket for a direct address.
     public static func directURL(_ host: String) -> URL? {
         URL(string: "ws://\(host)/")
     }
 
-    /// The WebSocket a client opens on the relay for `room` (§14.3).
     public static func relayURL(base: String, room: String) -> URL? {
         guard var components = URLComponents(string: base) else { return nil }
         switch components.scheme {
@@ -39,26 +33,17 @@ public struct RemoteHostTarget: Equatable, Sendable {
     }
 }
 
-/// The path a connection took.
 public enum RemoteClientPath: Equatable, Sendable {
     case direct(String)
     case relay
 }
 
-/// One host as a client follows it: it races the addresses found on the network, the direct addresses and
-/// the relay, keeps the connection alive with `ping`, moves from the relay to a direct path when one
-/// completes, and connects again with backoff when the connection drops (§11.4, §13.3). What arrives comes
-/// out of `inbound` in the order it arrived, responses and events together, so a client applies them in that
-/// order (§5.3).
 public actor RemoteHostConnection {
     public enum State: Equatable, Sendable {
         case idle
         case connecting
-        /// Message 2's answer: the host's name and version, the device ID, its addresses now.
         case connected(RemoteClientPath, RemoteHandshakeReply)
-        /// The last attempt failed; the next starts at `retryAt`.
         case waiting(retryAt: Date, reason: String)
-        /// The host removed this device or does not know its key. Nothing more is tried.
         case revoked
         case stopped
     }
@@ -74,10 +59,8 @@ public actor RemoteHostConnection {
         public var relayDelay: TimeInterval = 0.7
         public var relayTimeout: TimeInterval = 10
         public var pingInterval: TimeInterval = 25
-        /// A connection that has heard nothing for this long is taken for gone.
         public var silenceLimit: TimeInterval = 60
         public var backoff: [TimeInterval] = [1, 2, 4, 8, 16, 30]
-        /// While on the relay, a direct path is tried again this often.
         public var directRetryInterval: TimeInterval = 60
 
         public init() {}
@@ -91,7 +74,6 @@ public actor RemoteHostConnection {
     private let timing: Timing
     private var socket: RemoteClientSocket?
     private var path: RemoteClientPath?
-    /// Bumped for every socket, so the close of one let go is not taken for the current one's.
     private var generation = 0
     private var running = false
     private var attempt = 0
@@ -99,10 +81,7 @@ public actor RemoteHostConnection {
     private var keepalive: Task<Void, Never>?
     private var upgrade: Task<Void, Never>?
     private var pingCounter = 0
-    /// What Bonjour resolved for the host now (§11.3), tried before the addresses it named; never saved.
     private var discovered: [String] = []
-    /// An attempt is racing. An address Bonjour found meanwhile is tried as soon as it ends (from the relay too); a
-    /// retry asked for meanwhile starts the next attempt at once should it fail.
     private var racing = false
     private var foundWhileRacing = false
     private var retryAfterRace = false
@@ -122,7 +101,6 @@ public actor RemoteHostConnection {
         connectSoon(after: 0)
     }
 
-    /// Closes the connection and stops trying; `inbound` ends.
     public func stop() {
         running = false
         loop?.cancel()
@@ -136,12 +114,9 @@ public actor RemoteHostConnection {
         continuation.finish()
     }
 
-    /// The network changed, or the person asked: try now rather than at the backoff's time, and try a
-    /// direct path while on the relay.
     public func reconnectNow() {
         guard running else { return }
         if socket == nil {
-            // An attempt under way goes on rather than starting over; should it fail, the next starts at once.
             if racing {
                 retryAfterRace = true
                 return
@@ -153,14 +128,10 @@ public actor RemoteHostConnection {
         }
     }
 
-    /// The addresses the host named in its latest message 2, for the next attempt.
     public func update(target: RemoteHostTarget) {
         self.target = target
     }
 
-    /// The addresses Bonjour resolved for the host, each time they change (§11.3): they go first among the
-    /// direct candidates. A new one is tried at once (§11.4): from the relay, and in place of waiting out
-    /// a backoff.
     public func discovered(_ addresses: [String]) {
         let added = !Set(addresses).isSubset(of: discovered)
         discovered = addresses
@@ -177,15 +148,11 @@ public actor RemoteHostConnection {
         }
     }
 
-    /// Sends a request under `id` (unique among the client's requests). False when no connection is open:
-    /// no response will come for it.
     public func send(id: String, _ request: RemoteRequest) -> Bool {
         guard let socket else { return false }
         socket.send(RemoteRequestEnvelope(id: id, request: request).encoded())
         return true
     }
-
-    // MARK: - Connecting
 
     private func connectSoon(after delay: TimeInterval) {
         loop?.cancel()
@@ -212,7 +179,6 @@ public actor RemoteHostConnection {
         switch result {
         case let .success(won):
             adopt(won)
-            // Only a new address is worth trying: the ones the race just had did not complete.
             if foundWhileRacing { tryDirectUpgrade() }
         case let .failure(failure):
             if Self.isRevoked(failure) {
@@ -237,7 +203,6 @@ public actor RemoteHostConnection {
         continuation.yield(.state(.connected(won.path, won.reply)))
         let continuation = continuation
         won.socket.start(onMessage: { data in
-            // Yielded here, on the socket's own thread, so messages leave in the order they arrived.
             if let inbound = Self.decode(data) { continuation.yield(inbound) }
         }, onClose: { [weak self] closing in
             Task { await self?.closed(current, closing) }
@@ -288,7 +253,6 @@ public actor RemoteHostConnection {
     private func ping(_ current: Int) {
         guard current == generation, let socket else { return }
         if Date().timeIntervalSince(socket.lastReceived) > timing.silenceLimit {
-            // Nothing came back, not even a pong: the path is gone without a close.
             socket.close()
             return
         }
@@ -296,7 +260,6 @@ public actor RemoteHostConnection {
         socket.send(RemoteRequestEnvelope(id: "ping-\(pingCounter)", request: .ping).encoded())
     }
 
-    /// While on the relay: a direct path that completes takes over (§11.4).
     private func tryDirectUpgrade() {
         let candidates = Self.candidates(target, discovered: discovered, includeRelay: false, timing: timing)
         guard path == .relay, !candidates.isEmpty else { return }
@@ -316,8 +279,6 @@ public actor RemoteHostConnection {
         adopt(won)
     }
 
-    // MARK: - Racing paths
-
     struct Candidate: Sendable {
         var url: URL
         var path: RemoteClientPath
@@ -331,8 +292,6 @@ public actor RemoteHostConnection {
         var path: RemoteClientPath
     }
 
-    /// The addresses found on the network first, then the ones the host named, each once, at once; the
-    /// relay after them, at each of its addresses.
     static func candidates(_ target: RemoteHostTarget, discovered: [String] = [], includeRelay: Bool,
                            timing: Timing) -> [Candidate] {
         let direct = Array(NSOrderedSet(array: discovered + target.direct)).compactMap { $0 as? String }
@@ -351,9 +310,6 @@ public actor RemoteHostConnection {
         return candidates
     }
 
-    /// Starts every candidate after its delay; the first handshake that completes wins and the others are
-    /// let go. A refusal that names this device (removed, or never paired) or the pairing ends the race at
-    /// once, since every path reaches the same host.
     static func race(_ candidates: [Candidate], clientKey: RemoteKeyPair, hostKey: Data,
                      hello: RemoteHandshakeHello) async -> Result<RaceWinner, RemoteClientSocket.Failure> {
         guard !candidates.isEmpty else { return .failure(RemoteClientSocket.Failure("No address to try")) }
@@ -394,7 +350,6 @@ public actor RemoteHostConnection {
         }
     }
 
-    /// A refusal every path would give alike.
     static func isDefinitive(_ failure: RemoteClientSocket.Failure) -> Bool {
         if isRevoked(failure) { return true }
         switch failure.error?.code {
@@ -407,10 +362,6 @@ public actor RemoteHostConnection {
         failure.error?.code == .unknownDevice || failure.closeCode == Int(RemoteCloseCode.revoked.rawValue)
     }
 
-    // MARK: - Pairing
-
-    /// Pairs with the host a pairing link names (§12): the client's key becomes a device of that host.
-    /// The connection that paired is closed; the host's answer names its addresses and the device.
     public static func pair(_ link: RemoteSecurePairingURL, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello,
                             timing: Timing = Timing()) async throws -> RemoteHandshakeReply {
         var hello = hello
@@ -427,24 +378,13 @@ public actor RemoteHostConnection {
         }
     }
 
-    // MARK: - Linking through an account
-
-    /// Why a link request (§12.1) ended without this client becoming a device.
     public enum LinkFailure: Error, Equatable, Sendable {
-        /// The host, or one of its devices, refused it.
         case refused
-        /// Nobody answered it within the host's time for a request.
         case expired
-        /// The host refused in message 2: `linkUnavailable`, `busy`, `rateLimited` or `unsupportedVersion`.
         case declined(RemoteError)
-        /// No path reached the host, or the connection ended before an answer.
         case unreachable(String)
     }
 
-    /// Asks a host the account lists to take this client as a new device without a pairing link (§12.1): message 1
-    /// commits to a nonce of this client's, message 2 brings the host's, and the first message reveals this client's.
-    /// `onCode` then gets the six digits both sides show, while the host shows the request. Returns message 2 with the
-    /// device the host made once it, or one of its devices, allowed it; the connection is closed either way.
     public static func link(_ target: RemoteHostTarget, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello,
                             timing: Timing = Timing(),
                             onCode: @escaping @Sendable (String) -> Void) async throws -> RemoteHandshakeReply {
@@ -469,7 +409,6 @@ public actor RemoteHostConnection {
         guard won.reply.pending == true,
               let hostNonce = won.reply.linkNonce.flatMap(RemoteEncoding.data(base64url:)),
               hostNonce.count == RemoteLinkCode.nonceLength else {
-            // A host without nonces would show another code than this client computes.
             throw LinkFailure.declined(RemoteError(.unsupportedVersion, "The host did not take the link request"))
         }
         let code = RemoteLinkCode.code(macKey: target.hostKey, phoneKey: clientKey.publicKey, macNonce: hostNonce,
@@ -486,7 +425,6 @@ public actor RemoteHostConnection {
             arrived.yield(.closed(closing))
             arrived.finish()
         })
-        // The first message is the nonce; after it, only `ping` until the answer (§12.1, §13.3).
         socket.send(RemoteRequestEnvelope(id: "reveal", request: .revealLink(nonce: nonce)).encoded())
         let keepalive = Task {
             var count = 0
@@ -529,8 +467,6 @@ public actor RemoteHostConnection {
             socket.close()
         }
     }
-
-    // MARK: - Reading
 
     private struct Probe: Decodable {
         var re: String?

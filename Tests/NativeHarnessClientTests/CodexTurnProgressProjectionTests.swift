@@ -70,8 +70,6 @@ final class CodexTurnProgressProjectionTests: XCTestCase {
         )
     }
 
-    /// The Codex app's `localConversation.userStoppedAfter` replaces "Worked for" on a turn the
-    /// person stopped, so a stopped turn never reads as finished work.
     func testAStoppedTurnReadsAsStoppedRatherThanWorked() {
         typealias Projection = CodexTurnProgressProjection
         XCTAssertEqual(Projection.finishedTitle(status: .completed, duration: .seconds(22)),

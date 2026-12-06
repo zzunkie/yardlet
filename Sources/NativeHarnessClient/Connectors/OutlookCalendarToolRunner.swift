@@ -1,15 +1,9 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs one Outlook calendar tool call against Microsoft Graph and answers with compact JSON text.
-/// Graph is asked for times in UTC and gets them in UTC, so no Windows time zone name is needed;
-/// answers give each time with its offset in the call's zone. Arguments are checked before any
-/// request; Graph's errors and a sign-in that ended are thrown to the connector center.
 struct OutlookCalendarToolRunner {
     let api: GraphAPI
-    /// The signed-in account's address, whose own free and busy times `suggest_time` reads.
     var account: String?
-    /// The zone for a time given without an offset when the call names none: the Mac's.
     var timeZone: TimeZone = .current
     var now: () -> Date = { Date() }
 
@@ -20,7 +14,6 @@ struct OutlookCalendarToolRunner {
 
     static let bodyLimit = 20_000
 
-    /// The requests the calendar shares.
     private var calendar: OutlookCalendarAPI { OutlookCalendarAPI(graph: api) }
 
     func call(_ name: String, _ arguments: ToolJSON) async throws -> AgentToolResult {
@@ -45,8 +38,6 @@ struct OutlookCalendarToolRunner {
             return .error("Not an ID Outlook takes: \(id)")
         }
     }
-
-    // MARK: Reading
 
     private func calendars() async throws -> ToolJSON {
         let list = try await calendar.calendars()
@@ -88,9 +79,6 @@ struct OutlookCalendarToolRunner {
         return .object(fields)
     }
 
-    /// Free times every attendee and the account share: Outlook's free and busy times for all of
-    /// them, everything but free counted busy, and what is left within the working hours, if any,
-    /// cut into times of the length.
     private func suggestTime(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let zone = try zone(arguments)
         let attendees = try Arguments.strings(arguments, "attendeeEmails")
@@ -125,8 +113,6 @@ struct OutlookCalendarToolRunner {
                 }
             }
         } catch GraphAPI.Failure.http(let status, let message) where (400..<500).contains(status) && status != 401 {
-            // A personal Microsoft account has no getSchedule: its own events stand for its busy
-            // times, and the attendees' cannot be read.
             busy = try await ownBusyTimes(from: start, to: end)
             unavailable = attendees.map {
                 .object(["calendar": .string($0), "reason": .string(message.isEmpty ? "Outlook shares free and busy times only "
@@ -145,8 +131,6 @@ struct OutlookCalendarToolRunner {
         return .object(result)
     }
 
-    /// The account's own events that are not free, for an account Outlook gives no free and busy
-    /// times for.
     private func ownBusyTimes(from start: Date, to end: Date) async throws -> [DateInterval] {
         var busy: [DateInterval] = []
         var list = try await api.get(["me", "calendarView"], [
@@ -165,8 +149,6 @@ struct OutlookCalendarToolRunner {
         }
         return busy
     }
-
-    // MARK: Writing
 
     private func create(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let zone = try zone(arguments)
@@ -202,7 +184,6 @@ struct OutlookCalendarToolRunner {
                     throw GraphAPI.Failure.unreadableAnswer
                 }
                 let start = try startText.map { try time($0, in: allDay ? API.utc : zone, name: "startTime") } ?? oldStart
-                // Moving only the start keeps the length.
                 var end = try endText.map { try time($0, in: allDay ? API.utc : zone, name: "endTime") }
                     ?? start.addingTimeInterval(oldEnd.timeIntervalSince(oldStart))
                 if allDay, endText != nil { end = CalendarTime.nextDay(end, in: API.utc) }
@@ -240,7 +221,6 @@ struct OutlookCalendarToolRunner {
         return .object(["eventId": .string(id), "responseStatus": arguments["responseStatus"] ?? .null])
     }
 
-    /// The event fields a create or an update gives as they are.
     private func fields(_ arguments: [String: ToolJSON]) throws -> [String: ToolJSON] {
         var body: [String: ToolJSON] = [:]
         if let text = arguments["description"]?.stringValue { body["body"] = .object(["contentType": .string("text"), "content": .string(text)]) }
@@ -260,8 +240,6 @@ struct OutlookCalendarToolRunner {
         return body
     }
 
-    // MARK: Times
-
     private func zone(_ arguments: [String: ToolJSON]) throws -> TimeZone {
         guard let name = Arguments.string(arguments, "timeZone") else { return timeZone }
         guard let zone = TimeZone(identifier: name) else { throw Problem.invalid("timeZone is an IANA name such as Asia/Seoul.") }
@@ -273,8 +251,6 @@ struct OutlookCalendarToolRunner {
         return parsed.date
     }
 
-    /// An event's start and end: instants, or for an all-day event midnight UTC of the first day
-    /// and of the day after the last, which Outlook keeps on those dates in every zone.
     private func times(start: String, end: String, allDay: Bool, zone: TimeZone) throws -> (Date, Date) {
         if allDay {
             guard let first = CalendarTime.parse(start, in: zone), let last = CalendarTime.parse(end, in: zone) else {
@@ -304,7 +280,6 @@ struct OutlookCalendarToolRunner {
             fields["start"] = .string(allDay ? CalendarTime.dateString(start, in: API.utc) : CalendarTime.rfc3339(start, in: zone))
         }
         if let end = API.instant(event["end"]) {
-            // An all-day event's end is the day after its last; the answer gives the last, as create takes it.
             fields["end"] = .string(allDay ? CalendarTime.dateString(end.addingTimeInterval(-86_400), in: API.utc)
                                            : CalendarTime.rfc3339(end, in: zone))
         }
@@ -336,7 +311,6 @@ private extension Dictionary where Key == String, Value == ToolJSON {
 }
 
 extension GraphShape {
-    /// Graph's attendees for a list of addresses, checked as recipients are.
     static func attendees(_ addresses: [String], type: String) throws -> [ToolJSON] {
         try (recipients(addresses, field: "attendeeEmails").arrayValue ?? []).map {
             .object(["emailAddress": $0["emailAddress"] ?? .null, "type": .string(type)])

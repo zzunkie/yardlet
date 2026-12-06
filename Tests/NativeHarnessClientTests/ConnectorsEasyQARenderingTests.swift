@@ -4,8 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the easier connector setup offscreen into `.build/connectors-easy-qa/`, light and dark,
-/// from fixtures only.
 @MainActor
 final class ConnectorsEasyQARenderingTests: XCTestCase {
     private static let folder = "connectors-easy-qa"
@@ -17,7 +15,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         super.tearDown()
     }
 
-    /// A defaults suite for the assistants' opened steps, so the test never writes the app's own.
     private func defaults(opened: Set<ConnectorSetupAssistant.StepID>) throws -> UserDefaults {
         let name = testDefaultsSuite("ConnectorsEasyQA")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -78,8 +75,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - The assistants
-
     func testGoogleValidatesThePersonalClientInline() throws {
         let empty = center([], app: false)
         let size = NSSize(width: 540, height: 590)
@@ -115,8 +110,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         expect([L10n.format("%lld of %lld done", Int64(2), Int64(3)), L10n.string("Sign in to Slack")], in: filled, "filled")
     }
 
-    // MARK: - Accounts with three services
-
     func testTheGoogleAccountsShowEachServicePerAccount() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let saved = center(Self.googleRecords, app: true)
@@ -132,7 +125,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
                 "Gmail \(L10n.string("Off"))", "Google Drive \(L10n.string("Needs sign-in"))", L10n.string("Reconnect")],
                in: text, "accounts")
 
-        // The settings list has a row per service and account.
         let settingsSize = NSSize(width: 680, height: 900)
         try WindowlessRender.hostedInBothAppearances("settings-google-services", in: directory, size: settingsSize,
                                                      passes: 12) { appearance in
@@ -143,8 +135,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         expect(["Google Calendar · person@example.test", "Google Drive · developer@company.test",
                 L10n.format("%lld tools", Int64(saved.connectors[0].tools.count)), L10n.string("Set up in one go")], in: settings, "settings")
     }
-
-    // MARK: - Used elsewhere
 
     func testSettingsSuggestServicesUsedInClaudeAIAndCodexApps() async throws {
         let directory = try WindowlessRender.directory(Self.folder)
@@ -179,8 +169,6 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
                 L10n.format("Set up %@", "Slack"), L10n.string("Not set up")], in: text, "suggestions")
     }
 
-    /// Not `async`: the sheet's scroll to the opened group is a `.task`, which runs only while the
-    /// test is not itself holding the main actor.
     func testTheAddSheetHasGoogleInOneRow() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let center = center(Array(Self.googleRecords.prefix(3)), app: true)

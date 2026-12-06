@@ -1,14 +1,7 @@
 import Foundation
 import YardletAgentTools
 
-// The settings tools (`SettingsToolCatalog`, docs/AGENT_BROWSER_TOOLS.md, "Settings tools"): an agent reads
-// Yardlet's settings and changes one when the person asks, from the catalog Settings draws its rows from
-// (`YardletSettingCatalog`) and through the same objects and keys its controls change. Which change waits for
-// the person is decided here: a setting that lowers a protection or reaches sign-ins, remote access, what agents
-// may use or kept data asks on the task's approval card every time; any other asks only where the calling task
-// asks, as the other session tools do.
 extension AppModel {
-    /// The settings as the app holds them: the objects and defaults Settings binds.
     var settingsContext: YardletSettingsContext {
         YardletSettingsContext(defaults: preferences, vault: settingsVault, remote: remoteControl, cliUpdates: cliUpdates,
                                instructions: yardletInstructions, evaluation: routingEvaluation, connections: connections,
@@ -38,7 +31,6 @@ extension AppModel {
         var note: String
     }
 
-    /// `list_settings`: what Settings shows now, in its order, and whether changing each asks this caller's person.
     func listSettings(caller: SessionToolCaller) -> AgentToolResult {
         let context = settingsContext
         let asks = sessionToolAsksPerson(caller)
@@ -58,7 +50,6 @@ extension AppModel {
                 + "waits for the person's approval card.")))
     }
 
-    /// `update_setting`: one setting to one of its values, after the person's card where it asks.
     func updateSetting(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let name = arguments["id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard let setting = Self.setting(named: name) else {
@@ -85,7 +76,6 @@ extension AppModel {
                 return .failure("Not changed: the person did not allow changing “\(setting.title)”.", .refused, retry: .no)
             }
         }
-        // Read again: the value may have moved while the card waited.
         let before = setting.value(in: settingsContext) ?? current
         guard before != value else {
             return .text("“\(setting.title)” is already \(setting.title(of: value)); nothing changed.")
@@ -95,7 +85,6 @@ extension AppModel {
         }
         let after = setting.value(in: settingsContext)
         guard after == value else {
-            // Turning off "Hide keys and tokens" also asks Touch ID or the login password, which can be declined.
             return .failure("Not changed: “\(setting.title)” is still \(after.map(setting.title(of:)) ?? "off").",
                             .refused, retry: .no)
         }
@@ -108,22 +97,18 @@ extension AppModel {
         L10n.format("Change “%@”?", setting.title)
     }
 
-    /// A card's lines: where the setting is in Settings, the change, and the setting's help.
     static func settingCardDetail(_ setting: YardletSetting, from current: String, to value: String) -> String {
         [L10n.format("%@ › %@", L10n.string("Settings"), setting.section.title),
          L10n.format("%@ → %@", setting.title(of: current), setting.title(of: value)),
          setting.help].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    /// A setting by its id, or by its title as Settings shows it.
     private static func setting(named name: String) -> YardletSetting? {
         let id = name.lowercased().replacingOccurrences(of: "-", with: "_")
         return YardletSettingCatalog.setting(id)
             ?? YardletSettingCatalog.all.first { $0.title.compare(name, options: [.caseInsensitive]) == .orderedSame }
     }
 
-    /// The value asked for as one of the setting's: its value or its words in either case, and for a switch
-    /// true or false too.
     private static func settingValue(_ value: JSONValue?, of setting: YardletSetting) -> String? {
         let text: String
         switch value {

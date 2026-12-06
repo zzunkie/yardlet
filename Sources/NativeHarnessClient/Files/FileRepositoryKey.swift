@@ -1,28 +1,11 @@
 import Foundation
 
-/// A file named so that the same file in a repository's main checkout and in its worktrees is one:
-/// the repository's main folder and the path inside the checkout. A file outside
-/// any repository is its own path.
 struct FileRepositoryKey: Hashable, Sendable {
-    /// The main checkout's folder; nil outside any repository.
     let repository: String?
-    /// Inside the checkout when `repository` is set, else the whole path.
     let path: String
 }
 
-/// Reads paths into `FileRepositoryKey`s, looking at each folder on the way up from the path, the
-/// nearest first:
-///
-/// 1. a folder a task worked in as a worktree, with the folder it was made from (`knownWorktrees`, the
-///    tasks' `origin_workspace_path`), which holds when the worktree is gone;
-/// 2. Claude Code's worktree folder, `<repository>/.claude/worktrees/<name>`, also once it is gone;
-/// 3. a `.git` folder (a main checkout), or a `.git` file naming the main checkout's `.git` folder (a
-///    linked worktree, through its `commondir`) or its own (a submodule).
-///
-/// Only names on disk are looked at and two small Git files read; no Git command runs. Folders already
-/// read are remembered.
 struct FileRepositoryResolver {
-    /// A worktree's folder and the main checkout it was made from, both standardized.
     let knownWorktrees: [String: String]
     private var checkouts: [String: Checkout?] = [:]
 
@@ -44,7 +27,6 @@ struct FileRepositoryResolver {
         return FileRepositoryKey(repository: checkout.repository, path: inside)
     }
 
-    /// The repository a folder is in: its main folder, or the folder itself outside any repository.
     mutating func repository(of folder: String) -> String {
         let standardized = Self.standardized(folder)
         return checkout(containing: standardized)?.repository ?? standardized
@@ -79,8 +61,6 @@ struct FileRepositoryResolver {
         return Checkout(folder: folder, repository: mainCheckout(gitFile: marker) ?? folder)
     }
 
-    /// The main checkout a linked worktree's `.git` file leads to: `gitdir: <main>/.git/worktrees/<name>`,
-    /// whose `commondir` names `<main>/.git`. Nil for a `.git` file of anything else (a submodule).
     private static func mainCheckout(gitFile: String) -> String? {
         guard let text = try? String(contentsOfFile: gitFile, encoding: .utf8),
               let line = text.split(separator: "\n").first, line.hasPrefix("gitdir:") else { return nil }

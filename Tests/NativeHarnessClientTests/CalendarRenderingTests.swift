@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the calendar in an unshown window with fictional accounts into `.build/calendar-qa/`,
-/// light and dark.
 @MainActor
 final class CalendarRenderingTests: XCTestCase {
     private var korean: Bool { L10n.string("Calendar") == "캘린더" }
@@ -13,7 +11,6 @@ final class CalendarRenderingTests: XCTestCase {
     func testTheCalendarShowsItsWeekAndReadsOnlyWhileShown() async throws {
         let directory = try WindowlessRender.directory("calendar-qa")
         let language = korean ? "ko" : "en"
-        // What the heavy week costs: its runs worked out and split by day, and the days drawn again as it is read.
         let clock = ContinuousClock()
         var slotCount = 0
         let split = try clock.measure {
@@ -46,7 +43,6 @@ final class CalendarRenderingTests: XCTestCase {
                 defer { host.close() }
                 host.settle()
                 let name = "\(language)-\(Int(sidebar))-\(appearance.suffix).png"
-                // Three words with the mailbox on, four with the calendar too.
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "words-3-\(name)"))
                 model.calendar.refreshInterval = .milliseconds(150)
                 model.calendar.setEnabled(true)
@@ -61,7 +57,6 @@ final class CalendarRenderingTests: XCTestCase {
                 await host.settle(until: { host.accessibilityElements().contains { $0.label.hasPrefix(ops) } })
                 XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.string("Search tasks") },
                               "The task sidebar stays visible when Calendar is selected")
-                // The Mac's Holidays calendar is hidden by the person.
                 if let holidays = model.calendar.calendars.first(where: { $0.name == text("대한민국 공휴일", "Holidays") }) {
                     model.calendar.setShown(false, for: holidays)
                 }
@@ -72,15 +67,12 @@ final class CalendarRenderingTests: XCTestCase {
                 XCTAssertTrue(elements.contains {
                     $0.label.hasPrefix(text("투자사 통화", "Investor call")) && $0.value == L10n.string("Not replied")
                 }, "Unreplied invitation should report Not replied: \(report)")
-                // The heavy week: each day's recurring runs are one line of the all-day row, and only the one-off
-                // runs stand among the meetings.
                 let calendar = Calendar.autoupdatingCurrent
                 let week = try XCTUnwrap(calendar.dateInterval(of: .weekOfYear, for: Date()))
                 let days = (0..<7).map { calendar.date(byAdding: .day, value: $0, to: week.start)! }
                 let scheduled = model.scheduledTasks.schedules
                 let runs = CalendarDayRuns.byDay(CalendarScheduleSlot.slots(of: scheduled, in: week, calendar: calendar),
                                                  days: days, calendar: calendar)
-                // Today's runs in the order the day lists them.
                 let today = CalendarScheduleSlot.slots(of: scheduled, in: try XCTUnwrap(calendar.dateInterval(of: .day, for: Date())),
                                                        calendar: calendar)
                 for day in runs {
@@ -93,14 +85,11 @@ final class CalendarRenderingTests: XCTestCase {
                                "An hourly run neither")
                 let onceToday = try XCTUnwrap(ManyRunsFixture.onceRuns(text).first).name
                 XCTAssertTrue(elements.contains { $0.label.hasPrefix(onceToday) }, "A one-off run at its time")
-                // Upcoming folds each day's runs into one row, so the events keep theirs: today's runs still to come
-                // (give or take one passing as the test runs) are one row.
                 let left = today.filter { $0.at >= Date() }.count
                 XCTAssertTrue(left == 0 || elements.contains { element in
                     (left - 1...left + 1).contains { element.label.hasPrefix(L10n.format("%lld scheduled runs", $0)) }
                 }, "Today's runs as one row: \(report)")
 
-                // It keeps reading while it shows, and a read redraws the days a few times however many runs they hold.
                 ViewBodyCensus.isEnabled = true
                 ViewBodyCensus.reset()
                 let shown = reads()
@@ -111,7 +100,6 @@ final class CalendarRenderingTests: XCTestCase {
                 XCTAssertLessThanOrEqual(redraws, 3 * (reads() - shown), "Days drawn again for \(reads() - shown) reads")
                 if appearance == .light, sidebar == 240 { cost.append("redraws \(redraws) for \(reads() - shown) reads") }
 
-                // An invitation opened beside the week, accepted on its own service.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement { $0.hasPrefix(text("투자사 통화", "Investor call")) })
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Accept invitation") } })
                 host.settle(passes: 8)
@@ -121,7 +109,6 @@ final class CalendarRenderingTests: XCTestCase {
                 XCTAssertEqual(services[0].answers.count, 1)
                 XCTAssertTrue(services[0].answers.first?.hasSuffix(" accepted") == true)
 
-                // Handed to an agent: a new chat names the event and the tool that reads it, without its description.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hand to an agent…")))
                 await host.settle(until: { model.composerDrafts.home.text.contains("calendar_get_event") })
                 XCTAssertTrue(model.composerDrafts.home.text.contains("dana@acme.example"), model.composerDrafts.home.text)
@@ -129,12 +116,8 @@ final class CalendarRenderingTests: XCTestCase {
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar")))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label.hasPrefix(ops) } })
 
-                // Today's line of recurring runs shows the day, its runs listed beside its hours.
                 let todayIndex = days.firstIndex { calendar.isDateInToday($0) } ?? 0
                 let todayRuns = runs[todayIndex]
-                // Today's line says what is left of it. With all its runs to come or all gone it reads as a day with as
-                // many runs does, and the days before it come first: on a day whose count an earlier day shares, the
-                // first such line was that day's.
                 let count = todayRuns.recurring.count, toCome = todayRuns.recurring.count { $0.at >= Date() }
                 let isPartly = toCome > 0 && toCome < count
                 let line = isPartly ? L10n.format("%lld recurring runs · %lld left", count, toCome)
@@ -167,7 +150,6 @@ final class CalendarRenderingTests: XCTestCase {
                 }
                 XCTAssertTrue(elements.contains { $0.label.hasPrefix(onceToday) }, "A one-off run stays at its time too")
 
-                // The window returns to tasks via Home: the calendar stays on and reads nothing more.
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Home")))
                 host.settle(passes: 6)
                 try await Task.sleep(for: .milliseconds(200))
@@ -176,9 +158,6 @@ final class CalendarRenderingTests: XCTestCase {
                 XCTAssertEqual(reads(), hidden, "No screen shows the calendar, so nothing is read")
                 XCTAssertTrue(model.calendar.isEnabled)
 
-                // The keyboard goes through the day's runs: a click on the list's heading gives it the keyboard, ↓ goes
-                // past the folded line of past runs to the first run to come, Return opens it. Not while a run comes due
-                // as the test runs, which would move it from to come to past between the two.
                 if appearance == .light, sidebar == 240, !today.contains(where: { abs($0.at.timeIntervalSinceNow) < 90 }),
                    let next = today.first(where: { $0.at > Date() }) {
                     XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar")))
@@ -188,7 +167,6 @@ final class CalendarRenderingTests: XCTestCase {
                     try clickHeader(L10n.string("Runs this day"), in: host)
                     if hasPast { try press(down, keyCode: 125, in: host) }
                     try press("\r", keyCode: 36, in: host)
-                    // The scheduled task opens with its details, its name among them.
                     await host.settle(until: { host.accessibilityElements().contains { $0.value == next.name } })
                     XCTAssertFalse(host.accessibilityElements().contains { $0.label == L10n.string("Runs this day") })
                     XCTAssertFalse(NSApplication.shared.isActive, "Nothing took the person's screen")
@@ -201,8 +179,6 @@ final class CalendarRenderingTests: XCTestCase {
         }
     }
 
-    /// A window the window server has, so keys reach it: transparent, far off every screen, and the test app is never
-    /// activated, so nothing comes to the front or takes the keyboard.
     private func placeOffscreen(_ host: WindowlessRender.Host<some View>) {
         host.window.alphaValue = 0
         host.window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
@@ -213,7 +189,6 @@ final class CalendarRenderingTests: XCTestCase {
 
     private let down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
 
-    /// A click on the heading labelled `label`, sent to the window as the window server would.
     private func clickHeader(_ label: String, in host: WindowlessRender.Host<some View>) throws {
         host.hosting.layoutSubtreeIfNeeded()
         let screen = try XCTUnwrap(WindowlessRender.withAccessibilityTree { () -> NSRect? in
@@ -248,7 +223,6 @@ final class CalendarRenderingTests: XCTestCase {
         host.settle(passes: 4)
     }
 
-    /// A segment of a segmented control, which carries its word as a title rather than a label.
     private func pressSegment(_ title: String, in root: NSView) -> Bool {
         WindowlessRender.withAccessibilityTree {
             func visit(_ node: AnyObject) -> AnyObject? {
@@ -259,14 +233,12 @@ final class CalendarRenderingTests: XCTestCase {
                 }
                 return nil
             }
-            // A segment chooses itself when pressed but answers that it did not.
             guard let segment = visit(root) else { return false }
             _ = segment.accessibilityPerformPress?()
             return true
         }
     }
 
-    /// Two Google accounts, a work one with a team calendar, and the Mac's iCloud calendars, this week.
     private func fixture() -> [FakeCalendarService] {
         let calendar = Calendar.autoupdatingCurrent
         let week = calendar.dateInterval(of: .weekOfYear, for: Date())!
@@ -307,8 +279,6 @@ final class CalendarRenderingTests: XCTestCase {
         return [work, personal, mac]
     }
 
-    /// Yardlet's schedules, made two weeks ago so the whole week shows their runs: three of a light week, and a heavy
-    /// week's (`ManyRunsFixture`).
     private func schedules() -> [ScheduledTask] {
         let made = Date().addingTimeInterval(-14 * 86_400)
         let destination = ScheduleDestination(harness: .claudeCode)

@@ -1,13 +1,8 @@
 import Foundation
 
-/// Starts an emulator, which runs on after the command that started it: the `emulator` program becomes the
-/// emulator's own process (`qemu-system-*`) under the same process ID.
 protocol AndroidEmulatorLaunching: Sendable {
-    /// Starts it without input or output, with these variables over Yardlet's own, and returns its process ID.
     func launch(_ executable: URL, arguments: [String], environment: [String: String]) throws -> Int32
-    /// Whether a process this launcher started has ended; nil for one it did not start.
     func hasEnded(_ processID: Int32) -> Bool?
-    /// Ends a process this launcher started: a copy let go of before adb reaches its console.
     func terminate(_ processID: Int32)
 }
 
@@ -15,7 +10,6 @@ extension AndroidEmulatorLaunching {
     func terminate(_ processID: Int32) {}
 }
 
-/// The emulators this Yardlet started, one entry for each start, so an ended one still answers.
 final class LiveAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unchecked Sendable {
     static let shared = LiveAndroidEmulatorLauncher()
 
@@ -26,7 +20,6 @@ final class LiveAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unchecked Se
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        // No pipe: a pipe would end the emulator with Yardlet, before Yardlet's own stop at quit or its next start.
         process.standardInput = FileHandle.childNullDevice()
         process.standardOutput = FileHandle.childNullDevice()
         process.standardError = FileHandle.childNullDevice()
@@ -46,26 +39,9 @@ final class LiveAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unchecked Se
     }
 }
 
-/// Android emulators and devices, through the person's own SDK. Emulators: AVDs from `emulator -list-avds`, the
-/// running ones from `adb devices -l`, each started without a window (`emulator -avd <name> -no-window -gpu host
-/// -no-boot-anim -no-audio -port <port>`), ready once `sys.boot_completed` is set, and stopped with `adb emu kill`,
-/// which keeps the quick-boot snapshot as Android Studio's stop does. An AVD is never started read-only, so what is
-/// installed on it stays, as in Android Studio. An AVD already running elsewhere is used where it runs and not
-/// started again.
-///
-/// Real devices: the phones and tablets adb lists ready, over USB or `adb connect`, each known by the serial number it
-/// reports (`ro.serialno`), never by adb's serial, which a wireless connection changes. Yardlet never turns one on or
-/// off; one that is unauthorized or offline is not listed, as nothing can be read from it.
-///
-/// Copies (`makeCopy`): an AVD runs once unless every instance of it is read-only, and Android Studio's and Yardlet's
-/// are not, so a task whose AVD another task uses gets a new AVD of the same hardware and system image instead, in
-/// Yardlet's own AVD folder (`copiesHome`), which Android Studio's list never reads. It boots fresh, keeps no
-/// snapshot, and `deleteCopy` removes its folder.
 struct AndroidEmulatorBackend: SimulatorBackend {
-    /// The start of a copy's AVD name, which only Yardlet's AVD folder holds.
     static let copyPrefix = "yardlet_copy_"
 
-    /// The console ports the emulator takes, even ones; each emulator also takes the odd port above for adb.
     static let consolePorts = Array(stride(from: 5554, through: 5682, by: 2))
 
     var runner: any CLICommandRunning = LiveCLICommandRunner()
@@ -74,11 +50,8 @@ struct AndroidEmulatorBackend: SimulatorBackend {
     var locateSDK: @Sendable () -> AndroidSDK? = { AndroidSDKLocator.locate() }
     var avdHome: @Sendable () -> URL = { AndroidSDKLocator.avdHome() }
     var readText: @Sendable (URL) -> String? = { try? String(contentsOf: $0, encoding: .utf8) }
-    /// Yardlet's own AVD folder, holding the copies it made; nil makes none.
     var copiesHome: URL? = nil
-    /// The console ports to start an emulator on, the first free one taken.
     var ports = AndroidEmulatorBackend.consolePorts
-    /// How long to wait for a started emulator to be ready, and between looks.
     var readyTimeout: Duration = .seconds(300)
     var readyPollInterval: Duration = .seconds(1)
     private let launches = Launches()
@@ -98,7 +71,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         let running = try await runningEmulators(sdk, listed: listed)
         let copies = copyNames()
         let names = (await avds.succeeded ? AndroidDeviceList.avdNames(avds.stdout) : []).filter { !copies.contains($0) }
-        // An AVD running from another AVD folder is listed too: it can be used where it runs.
         let all = names + copies + running.keys.filter { !names.contains($0) && !copies.contains($0) }.sorted()
         let emulators = all.map { name in
             let home = home(of: name)
@@ -108,8 +80,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
             }.map(AndroidDeviceList.iniValues) ?? [:]
             let api = AndroidDeviceList.apiLevel(target: entry["target"] ?? config["image.sysdir.1"])
             let adb = running[name]
-            // Listed by adb, it runs: ready once adb may use it. Offline, unauthorized or in another state it is still
-            // on its way as far as Yardlet can tell, and an emulator Yardlet started stays counted as its own.
             let state: SimulatorDeviceState = switch adb?.state {
             case nil: .off
             case .device?: .on
@@ -128,9 +98,7 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         let sdk = AndroidSDK(toolchain: toolchain)
         let avd = device.identity.value
         let listed = try await adbDevices(sdk)
-        // Already running, here or in Android Studio: an AVD runs once, so it is used where it runs.
         if try await runningEmulators(sdk, listed: listed)[avd] != nil { return .alreadyOn }
-        // Taken under the record's lock, so two emulators starting at once never pick the same port.
         guard let port = launches.reservePort(for: avd, from: ports, excluding: Set(listed.compactMap(\.emulatorPort)))
         else { throw SimulatorCommandError(message: "No free emulator port between 5554 and 5682") }
         let processID: Int32
@@ -173,8 +141,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         guard let serial = try await serial(of: avd, sdk: sdk) else { return }
         let result = await adb(sdk, serial, ["emu", "kill"], timeout: .seconds(20))
         guard result.succeeded else { throw SimulatorCommandError(message: result.failureSummary) }
-        // `emu kill` answers before the emulator has saved its snapshot and ended; wait for it to leave adb's list, and
-        // for an emulator this Yardlet started, for its process to end, after which it writes nothing more.
         let deadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < deadline {
             if (try? await adbDevices(sdk))?.contains(where: { $0.serial == serial }) == false { break }
@@ -187,8 +153,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         launches.remove(avd: avd)
     }
 
-    /// The emulator's process, its start time and its AVD: the process this Yardlet started, else the one the
-    /// emulator's console names (`avd discoverypath`, whose file is named after the process).
     func bootIdentity(of device: SimulatorDeviceIdentity, with toolchain: SimulatorToolchain) async
         -> SimulatorBootIdentity? {
         guard device.kind == .androidEmulator else { return nil }
@@ -207,20 +171,11 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         return SimulatorBootIdentity(processID: processID, processStartMicroseconds: start, avdName: device.value)
     }
 
-    /// The emulator's arguments: no window, so the person's screen is never taken; the Mac's GPU, as without a
-    /// window the emulator otherwise draws in software; no audio, as the emulator would open the Mac's microphone,
-    /// which asks the person for Yardlet's access, and the panel carries no sound. A copy keeps no snapshot: it is
-    /// deleted once its task lets go of it, and a snapshot would take gigabytes meanwhile.
     static func launchArguments(avd: String, port: Int, isCopy: Bool = false) -> [String] {
         ["-avd", avd, "-no-window", "-gpu", "host", "-no-boot-anim", "-no-audio", "-port", String(port)]
             + (isCopy ? ["-no-snapshot"] : [])
     }
 
-    // MARK: - Copies
-
-    /// A new AVD in Yardlet's AVD folder with the original's `config.ini`: the same hardware profile and system
-    /// image, its own name, no SD card image (which only the AVD manager makes), and a data partition the emulator
-    /// makes from the system image on its first boot.
     func makeCopy(of device: SimulatorDevice, with toolchain: SimulatorToolchain) async throws -> SimulatorDevice {
         guard device.identity.kind == .androidEmulator, let copiesHome else {
             throw SimulatorCommandError(message: "Yardlet makes copies of emulators only")
@@ -264,7 +219,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
             do {
                 try await shutDown(copy, with: toolchain)
             } catch {
-                // Started so recently that adb does not reach its console yet: its process is ended instead.
                 launcher.terminate(launched.processID)
                 let deadline = ContinuousClock.now + .seconds(30)
                 while ContinuousClock.now < deadline, launcher.hasEnded(launched.processID) == false {
@@ -276,7 +230,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
                 launches.remove(avd: device.value)
             }
         } else if try await serial(of: device.value, sdk: sdk) != nil {
-            // An emulator of an earlier Yardlet: its files go only once it has stopped.
             try await shutDown(copy, with: toolchain)
         }
         for item in [copiesHome.appending(path: "\(device.value).avd", directoryHint: .isDirectory),
@@ -290,10 +243,8 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         }
     }
 
-    /// "Pixel 9 (Yardlet)": the name the copy shows.
     static func copyName(of name: String) -> String { "\(name) (Yardlet)" }
 
-    /// The copies in Yardlet's AVD folder.
     func copyNames() -> [String] {
         guard let copiesHome,
               let items = try? FileManager.default.contentsOfDirectory(atPath: copiesHome.nativePath)
@@ -306,7 +257,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         copiesHome != nil && avd.hasPrefix(Self.copyPrefix)
     }
 
-    /// The AVD folder an AVD is in: Yardlet's for a copy, else the person's.
     private func home(of avd: String) -> URL {
         if isCopy(avd), let copiesHome { return copiesHome }
         return avdHome()
@@ -314,10 +264,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
 
     private static let notTurnedOnOrOff = SimulatorCommandError(message: "Yardlet does not turn real devices on or off")
 
-    // MARK: - Real devices
-
-    /// The real devices adb lists ready for commands, in its order. Two connections that report the same serial number
-    /// are one device, the first listed: emulators reached over `adb connect` report their version's.
     private func connectedDevices(_ listed: [AdbDevice], sdk: AndroidSDK) async -> [SimulatorDevice] {
         var devices: [SimulatorDevice] = []
         var connected: Set<String> = []
@@ -332,8 +278,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         return devices
     }
 
-    /// A real device, asked once for each connection (adb's transport, which a device that connects again, or another
-    /// device at the same address, does not share): its serial number, name, Android version and API level.
     private func connectedDevice(_ device: AdbDevice, connection: String?, sdk: AndroidSDK) async -> SimulatorDevice? {
         if let connection, let known = connections.device(for: connection) { return known }
         let answer = await adb(sdk, device.serial, ["shell", AndroidDeviceList.connectedDeviceCommand],
@@ -347,16 +291,12 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         return found
     }
 
-    // MARK: - adb
-
     private func adbDevices(_ sdk: AndroidSDK) async throws -> [AdbDevice] {
         let result = await runner.run(CLICommand(executable: sdk.adb, arguments: ["devices", "-l"], timeout: .seconds(15)))
         guard result.succeeded else { throw SimulatorCommandError(message: result.failureSummary) }
         return AndroidDeviceList.adbDevices(result.stdout)
     }
 
-    /// The emulators adb lists, by the AVD each runs: known for those this Yardlet started, asked of the others'
-    /// consoles.
     private func runningEmulators(_ sdk: AndroidSDK, listed: [AdbDevice]? = nil) async throws -> [String: AdbDevice] {
         var running: [String: AdbDevice] = [:]
         let emulators: [AdbDevice]
@@ -373,16 +313,12 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         return running
     }
 
-    /// The serial of the emulator running the AVD: the port this Yardlet started it on, else adb's.
     private func serial(of avd: String, sdk: AndroidSDK) async throws -> String? {
         if let launched = liveLaunch(of: avd) { return "emulator-\(launched.port)" }
         return try await runningEmulators(sdk)[avd]?.serial
     }
 
-    /// The emulator this Yardlet started for the AVD, while it runs; one that ended leaves the record, so its port
-    /// names no other emulator later.
     private func liveLaunch(of avd: String) -> Launches.Launch? {
-        // A port reserved for a launch not made yet is no running emulator.
         guard let launched = launches.launch(of: avd), launched.processID > 0 else { return nil }
         guard launcher.hasEnded(launched.processID) != true else {
             launches.remove(avd: avd)
@@ -391,12 +327,10 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         return launched
     }
 
-    /// A command to one device: an emulator's console commands (`emu`) go only to an emulator's serial.
     private func adb(_ sdk: AndroidSDK, _ serial: String, _ arguments: [String], timeout: Duration) async -> CLICommandResult {
         await runner.run(CLICommand(executable: sdk.adb, arguments: ["-s", serial] + arguments, timeout: timeout))
     }
 
-    /// The emulators this Yardlet started, by AVD.
     private final class Launches: @unchecked Sendable {
         struct Launch: Sendable {
             var port: Int
@@ -412,7 +346,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         func add(avd: String, port: Int, processID: Int32) {
             lock.withLock { launches[avd] = Launch(port: port, processID: processID) }
         }
-        /// Holds the first port free of `excluding` and of the other launches for the AVD until it is launched.
         func reservePort(for avd: String, from ports: [Int], excluding taken: Set<Int>) -> Int? {
             lock.withLock {
                 let held = taken.union(launches.filter { $0.key != avd }.map(\.value.port))
@@ -424,7 +357,6 @@ struct AndroidEmulatorBackend: SimulatorBackend {
         func remove(avd: String) { lock.withLock { _ = launches.removeValue(forKey: avd) } }
     }
 
-    /// The real devices read, by connection, while they stay connected.
     private final class Connections: @unchecked Sendable {
         private let lock = NSLock()
         private var devices: [String: SimulatorDevice] = [:]

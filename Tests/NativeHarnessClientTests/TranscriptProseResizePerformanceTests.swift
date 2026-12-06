@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Windowless resize measurements. No provider events are published by this fixture.
 @MainActor
 final class TranscriptProseResizePerformanceTests: XCTestCase {
     override func setUpWithError() throws {
@@ -18,7 +17,6 @@ final class TranscriptProseResizePerformanceTests: XCTestCase {
         view.update(blocks: blocks, style: TranscriptProseStyle())
         return view
     }
-    /// Exercise real message layout separately from provider publications and row construction.
     func testLongMessageWidthChangesReportLayoutCost() throws {
         let source = (0..<1_000).map { index in
             "Paragraph \(index). " + String(repeating: "Words that wrap across the line as an answer does. ", count: 8)
@@ -203,7 +201,6 @@ final class TranscriptProseResizePerformanceTests: XCTestCase {
         func pumpRunLoop() {
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         }
-        // The same eight layout/run-loop passes as Host.settle(), timed separately.
         for _ in 0..<8 {
             let start = CFAbsoluteTimeGetCurrent()
             let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
@@ -216,8 +213,6 @@ final class TranscriptProseResizePerformanceTests: XCTestCase {
             loopCPUMilliseconds.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - loopCPU) / 1_000_000)
             loopMilliseconds.append((CFAbsoluteTimeGetCurrent() - loopStart) * 1_000)
         }
-        // Give geometry tasks that yield on the main actor a chance to finish before accepting
-        // the reading position or closing this case. Their work remains inside the release probe.
         await Task.yield()
         await Task.yield()
         await host.settle(until: {
@@ -286,9 +281,6 @@ final class TranscriptProseResizePerformanceTests: XCTestCase {
     }
 }
 
-/// Continuous main-thread work ends only when the run loop waits. Include direct release/layout
-/// calls before the first wait and between run-loop entries, so splitting the measurement into
-/// explicit layout and run-loop calls cannot hide a longer uninterrupted interval.
 @MainActor
 private final class ResizeReleaseProbe {
     private var observers: [CFRunLoopObserver] = []

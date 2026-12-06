@@ -1,7 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// A review never accepts a free-standing host repository or arbitrary Git revision.
 enum RemoteReviewReader {
     static func read(_ query: RemoteReviewQuery, scope: RemoteFileScope) async -> Result<RemoteReviewResult, RemoteError> {
         guard query.isValid else { return .failure(RemoteError(.badRequest)) }
@@ -83,8 +82,6 @@ enum RemoteReviewReader {
         catch { return .failure(RemoteError(.unavailable)) }
     }
 
-    /// The folder a review request names: the task's folder when it names none. Its spelling is checked before any
-    /// client-supplied path is resolved or Git runs there; nil outside the task's folders.
     static func selection(_ repository: String?, in scope: RemoteFileScope) -> URL? {
         let selected = repository.map { URL(filePath: $0) } ?? scope.folder
         guard ([scope.folder] + scope.otherFolders).contains(where: { $0.standardizedFileURL == selected.standardizedFileURL })
@@ -92,8 +89,6 @@ enum RemoteReviewReader {
         return selected
     }
 
-    /// The selected folder's repository top folder, or nil when it lies outside the task's folders: a task rooted
-    /// inside a larger checkout must not expose or change its siblings through Git.
     static func allowedRoot(of selected: URL, in scope: RemoteFileScope, service: GitDiffService) async throws -> URL? {
         let root = try await service.repositoryRoot(workspaceURL: selected)
         return RemoteFileReader.allowsPage(root.path, in: scope) ? root : nil

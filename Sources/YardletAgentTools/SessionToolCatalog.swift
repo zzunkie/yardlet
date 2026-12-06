@@ -1,26 +1,5 @@
 import Foundation
 
-/// The session tools Yardlet offers every harness that loads its MCP server: reading the person's
-/// other tasks, messaging one, waiting for one, starting a child task, running a prompt as a
-/// subagent on a harness, archiving tasks, listing, adding, hiding and showing the sidebar's projects, and
-/// listing the accounts a child or subagent can run on, and reading the person's personal agents
-/// (ChatGPT dots) and the Codex threads they ran, without sending or answering anything.
-///
-/// One set of names for every harness, in Yardlet's own word for a conversation ("task"), shaped
-/// after the Codex app's thread tools (`codex_app`: `list_threads`, `read_thread`, `wait_threads`,
-/// `send_message_to_thread`, `create_thread`) and read beside the Claude app's `ccd_session_mgmt`
-/// (`list_sessions`, `get_session`, `send_message`, `start_session`), which do the same things
-/// (docs/AGENT_BROWSER_TOOLS.md, "Session tools").
-///
-/// They are conveniences an agent pulls: nothing is pushed into a turn, a description says what a
-/// tool does rather than when to use it, schemas stay small, and none is loaded into every turn
-/// (no `anthropic/alwaysLoad`: Claude Code keeps them behind its tool search). The app answers every
-/// call; reaching into another project, and archiving any task, waits for the person's approval there
-/// unless the calling task runs without asking (bypass permissions, full access). `archive_task` "self"
-/// is the one call whose result ends the calling turn: the app archives the task once its harness has
-/// the result. Adding, hiding or showing a project asks no one: they are the sidebar's own Add project
-/// and reversible Remove project, which reach no folder or task, and their descriptions keep them to the
-/// person's request.
 package enum SessionToolCatalog {
     package static let listTasks = "list_tasks"
     package static let readTask = "read_task"
@@ -38,20 +17,12 @@ package enum SessionToolCatalog {
     package static let readPersonalAgent = "read_personal_agent"
     package static let readPersonalAgentThread = "read_personal_agent_thread"
 
-    /// `task_id: "self"` names the calling task, as the Claude app's `session_id: "self"` does; in
-    /// `archive_task` it archives the calling task and ends its conversation with that result.
     package static let selfReference = "self"
 
-    /// A message or prompt longer than this is refused rather than cut.
     package static let maximumMessageLength = 32_000
     package static let maximumPersonQuotes = 5
-    /// A `person_quotes` phrase shorter than this many characters, spaces aside, is refused unless it is
-    /// a whole message: shorter words ("PR", a three-syllable Korean verb) turn up in a message by
-    /// chance, while a short Korean clause (eight syllables or so) or two English words still fit.
     package static let minimumPersonQuoteLength = 6
-    /// `wait_tasks` waits for at most this many, as the Codex app's `wait_threads` does.
     package static let maximumWaitTargets = 8
-    /// `archive_task` archives at most this many on one approval card, a `list_tasks` page.
     package static let maximumArchiveTargets = 30
 
     package static func definition(named name: String) -> AgentToolDefinition? {

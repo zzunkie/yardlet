@@ -1,9 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A run's line in the history: when, how it came about, how its task stands now (the Codex
-/// app's run states: running now, completed, failed, needs you), and the account it went to when its
-/// own was nearly spent.
 struct ScheduledRunRow: Identifiable, Equatable {
     enum State: Equatable {
         case deferred, expired, running, waiting, completed, failed, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
@@ -42,7 +39,6 @@ struct ScheduledRunRow: Identifiable, Equatable {
         }
     }
 
-    /// Today, Yesterday, Previous 7 days, Older — the Codex app's run history groups.
     static func groups(_ rows: [ScheduledRunRow], now: Date, calendar: Calendar = .autoupdatingCurrent)
         -> [(title: String, rows: [ScheduledRunRow])] {
         let today = calendar.startOfDay(for: now)
@@ -74,15 +70,12 @@ struct ScheduledRunRow: Identifiable, Equatable {
         }
     }
 
-    /// The line under the title: how the run stands, how it came about, and the account it switched to.
     var detailText: String {
         ([title == nil ? nil : stateText, ScheduleText.trigger(trigger), switchLine].compactMap { $0 })
             .joined(separator: " · ")
     }
 }
 
-/// The schedule shown beside the sidebar's list: what it runs, where and when, what its runs used, its actions,
-/// and its run history grouped by day.
 struct ScheduledTaskDetail: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let schedule: ScheduledTask
@@ -286,7 +279,6 @@ struct ScheduledTaskDetail: View {
     }
 
     private func runRow(_ row: ScheduledRunRow) -> some View {
-        // The time, the dot and the chevron on the run's first line, not between its two lines.
         let capHeightSize = NSFont.preferredFont(forTextStyle: .callout).pointSize * interfaceScale
         let content = HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle()
@@ -338,7 +330,6 @@ struct ScheduledTaskDetail: View {
     }
 }
 
-/// The detail's place when no schedule is chosen: what scheduled tasks are and the two ways to add one.
 struct ScheduledTaskEmptyDetail: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let hasSchedules: Bool

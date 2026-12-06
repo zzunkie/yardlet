@@ -10,8 +10,6 @@ extension AppModelRemoteBridge {
         return .success(state)
     }
 
-    /// Dependencies may invalidate together (for example, a provider's capability dictionary),
-    /// but only a changed composer projection asks its clients to read again.
     func watchComposer(of id: UUID) -> RemoteComposerState? {
         guard let model else { return nil }
         let read = { [weak self] in
@@ -37,7 +35,6 @@ extension AppModelRemoteBridge {
             answeredComposer[id] = nil
             return
         }
-        // Rearm even when the projection stayed equal, so a later meaningful change is observed.
         if watchComposer(of: id) != answered { changeHandler?(.composerState(id.uuidString)) }
     }
 
@@ -53,13 +50,10 @@ extension AppModelRemoteBridge {
                 toolCount: row.toolCount, source: row.source == .yardlet ? "yardlet" : "session",
                 connectorID: row.connectorID?.uuidString, presetID: row.presetID)
         }
-        // As mounting the host composer does, retain the empty draft so a suggestion arriving
-        // later can invalidate this observation even when no host window has opened the task.
         let draft = model.composerDrafts.tasks.draft(for: session.id)
         let enabled = NextMessageSuggestionPreference.isOn()
         let suggestion = enabled && session.status != .running && session.status != .waitingForApproval
             ? draft.nextMessageSuggestion : nil
-        // What the Mac's composer says under its text: a message it kept, a command that failed (`keepUnsent`, its commands).
         return RemoteComposerState(nextMessageSuggestion: RemoteText.short(suggestion, RemoteText.userLimit),
             queuePaused: model.followUps.isPaused(session.id), connectors: rows,
             toolListFollowsNextTurn: list?.toolListFollowsNextTurn ?? false,

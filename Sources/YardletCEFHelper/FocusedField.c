@@ -1,13 +1,3 @@
-// The renderer's side of a page's focused field (docs/BROWSER_HOST.md §4). CEF 154's windowless view
-// tells the browser process nothing about the focused field's type (OnVirtualKeyboardRequested carries
-// only `inputmode`, and only when an input method may show), so each renderer reports a focus change in
-// its frames, what kind of text the newly focused element takes (none, an <input type=password>, or
-// another text field and the keyboard it asks for), and answers the browser host's question about a
-// frame's focused field after a new document commits (a page from the back-forward cache keeps its
-// focused field and reports no change). Yardlet's panel turns on secure keyboard entry and Roman input
-// sources while a password field has the keyboard, as Safari and Chrome do; a remote device shows its
-// own keyboard while any text field has it.
-
 #include "FocusedField.h"
 #include "PageState.h"
 
@@ -22,7 +12,6 @@
 #include "include/capi/cef_render_process_handler_capi.h"
 #include "include/capi/cef_values_capi.h"
 
-// The browser host (YardletCEFBridge.c) names the same two messages.
 static const char kFocusedFieldMessage[] = "YardletFocusedField";
 static const char kFocusedFieldQuery[] = "YardletFocusedFieldQuery";
 
@@ -36,8 +25,6 @@ static __typeof__(&cef_string_userfree_utf16_free) p_cef_string_userfree_utf16_f
         if (object) (object)->base.release(&(object)->base);      \
     } while (0)
 
-// Every handler here is a process-lifetime static: CEF may add and release references, but they are
-// never freed.
 static void CEF_CALLBACK static_add_ref(cef_base_ref_counted_t *self) { (void)self; }
 static int CEF_CALLBACK static_release(cef_base_ref_counted_t *self) { (void)self; return 0; }
 static int CEF_CALLBACK static_has_one_ref(cef_base_ref_counted_t *self) { (void)self; return 1; }
@@ -51,8 +38,6 @@ static void init_base(cef_base_ref_counted_t *base, size_t size) {
     base->has_at_least_one_ref = static_has_at_least_one_ref;
 }
 
-// What the focused element takes, as the browser host (YardletCEFBridge.c, YardletCEFEventEditableField)
-// reads the number.
 enum {
     kFieldNone = 0,
     kFieldText = 1,
@@ -65,7 +50,6 @@ enum {
     kFieldSearch = 8,
 };
 
-/// Whether the element has the attribute. Borrows the node's reference.
 static int has_attribute(cef_domnode_t *node, const char *name) {
     cef_string_t wanted = {0};
     p_cef_string_utf8_to_utf16(name, strlen(name), &wanted);
@@ -74,15 +58,12 @@ static int has_attribute(cef_domnode_t *node, const char *name) {
     return has;
 }
 
-/// The element's `inputmode` as a field kind, or kFieldNone when it has none Yardlet reads. Borrows the
-/// node's reference.
 static int input_mode_kind(cef_domnode_t *node) {
     cef_string_t name = {0};
     p_cef_string_utf8_to_utf16("inputmode", strlen("inputmode"), &name);
     cef_string_userfree_t value = node->get_element_attribute(node, &name);
     p_cef_string_utf16_clear(&name);
     if (value == NULL) return kFieldNone;
-    // ASCII only, lowercased: HTML reads the attribute's keywords case-insensitively.
     char mode[16] = {0};
     size_t length = 0;
     for (; length < value->length && length < sizeof(mode) - 1; length++) {
@@ -103,9 +84,6 @@ static int input_mode_kind(cef_domnode_t *node) {
     return kFieldNone;
 }
 
-/// What text the focused element takes: none for a control that takes no typing (a button, a checkbox, a
-/// select, a date picker, a disabled or read-only field), the keyboard a text field asks for by its type or
-/// its `inputmode`, and always kFieldPassword for an <input type=password>. Takes the node's reference.
 static int field_kind(cef_domnode_t *node) {
     if (node == NULL) return kFieldNone;
     int kind = kFieldNone;
@@ -121,13 +99,11 @@ static int field_kind(cef_domnode_t *node) {
         case DOM_FORM_CONTROL_TYPE_INPUT_SEARCH: kind = kFieldSearch; break;
         default: break;
         }
-        // A password field stays one whatever else it says, so the panel's secure input never misses it.
         if (kind != kFieldNone && kind != kFieldPassword
             && (!node->is_editable(node) || has_attribute(node, "readonly") || has_attribute(node, "disabled"))) {
             kind = kFieldNone;
         }
     } else if (node->is_element(node) && node->is_editable(node)) {
-        // contenteditable, or an element inside one.
         kind = kFieldText;
     }
     if (kind != kFieldNone && kind != kFieldPassword) {
@@ -138,9 +114,6 @@ static int field_kind(cef_domnode_t *node) {
     return kind;
 }
 
-/// Sends the frame's focused field to the browser process: whether it is a password field (the first
-/// argument, as before the kinds), its kind, and whether focus moved (1) or the host asked (0). Borrows the
-/// frame's reference.
 static void report(cef_frame_t *frame, int kind, int focus_moved) {
     if (frame == NULL) return;
     cef_string_t name = {0};
@@ -155,7 +128,6 @@ static void report(cef_frame_t *frame, int kind, int focus_moved) {
         arguments->set_bool(arguments, 2, focus_moved);
     }
     RELEASE(arguments);
-    // Passing the message gives the frame our reference.
     frame->send_process_message(frame, PID_BROWSER, message);
 }
 
@@ -167,7 +139,6 @@ static void CEF_CALLBACK render_on_focused_node_changed(cef_render_process_handl
     RELEASE(browser);
 }
 
-// cef_frame_t.visit_dom calls the visitor before it returns.
 static int g_visited_kind;
 
 static void CEF_CALLBACK visit_focused_field(cef_domvisitor_t *self, cef_domdocument_t *document) {
@@ -199,7 +170,6 @@ static int CEF_CALLBACK render_on_process_message_received(cef_render_process_ha
     } else if (source_process == PID_BROWSER && frame != NULL && message != NULL && message_is(message, kFocusedFieldQuery)) {
         handled = 1;
         g_visited_kind = kFieldNone;
-        // Passing the visitor gives up a reference, which a static ignores.
         frame->visit_dom(frame, &g_visitor);
         report(frame, g_visited_kind, 0);
     }
@@ -237,7 +207,6 @@ cef_app_t *yardlet_helper_app(void *framework) {
     p_cef_string_utf16_clear = (__typeof__(p_cef_string_utf16_clear))dlsym(framework, "cef_string_utf16_clear");
     p_cef_string_userfree_utf16_free =
         (__typeof__(p_cef_string_userfree_utf16_free))dlsym(framework, "cef_string_userfree_utf16_free");
-    // Without them the renderer reports nothing and the panel never turns secure input on.
     if (!p_cef_process_message_create || !p_cef_string_utf8_to_utf16 || !p_cef_string_utf16_clear
         || !p_cef_string_userfree_utf16_free || !yardlet_page_state_init(framework)) {
         return NULL;

@@ -2,13 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The Codex app's markup read the way the app reads it: an
-/// automation's heartbeat and its reply, a skipped run, the directives the app does not show, and how
-/// a long sent message clips. Every text here is made up in the shape of the real ones.
 final class CodexAutomationMarkupTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
-
-    // MARK: - The heartbeat a scheduled task sends
 
     private let heartbeat = """
     <heartbeat>
@@ -26,7 +21,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertEqual(message.instructions, "Look at the nightly build.\nTell me only if something failed.")
         XCTAssertEqual(message.automationID, "nightly-build-check")
         XCTAssertEqual(message.currentTimeISO, "2026-10-13T09:00:00Z")
-        // Space around the element is no part of it.
         XCTAssertEqual(ConversationScheduledTaskMessage.parse("\n  \(heartbeat)\n\n"), message)
     }
 
@@ -38,14 +32,11 @@ final class CodexAutomationMarkupTests: XCTestCase {
             "<heartbeat><automation_id>a</automation_id><instructions>Check</instructions></heartbeat>"))
         XCTAssertNil(ConversationScheduledTaskMessage.parse(
             "<heartbeat><automation_id>a</automation_id><current_time_iso>t</current_time_iso></heartbeat>"))
-        // Empty instructions are still a heartbeat; the bubble then has nothing to show.
         XCTAssertEqual(ConversationScheduledTaskMessage.parse(
             "<heartbeat><current_time_iso>t</current_time_iso><instructions>  </instructions></heartbeat>")?.instructions, "")
     }
 
     func testAHeartbeatIsReadAsTheAppReadsItsTags() throws {
-        // The inner tags match without regard to case and the first of each counts; the outer tag is
-        // matched as written.
         let mixed = """
         <heartbeat><CURRENT_TIME_ISO>t</CURRENT_TIME_ISO><Instructions>First</Instructions>\
         <instructions>Second</instructions></heartbeat>
@@ -67,8 +58,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertNil(ConversationScheduledTaskMessage.parse("\(heartbeat)\nWhy did it fire twice?"))
         XCTAssertNil(ConversationScheduledTaskMessage.parse("```xml\n\(heartbeat)\n```"))
     }
-
-    // MARK: - The reply
 
     private let notify = """
     <heartbeat>
@@ -94,8 +83,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         let fenced = try XCTUnwrap(CodexHeartbeatReply.parse("Two tests broke.\n```xml\n\(quiet)\n```"))
         XCTAssertEqual(fenced.decision, .dontNotify)
         XCTAssertEqual(fenced.visibleText, "Two tests broke.")
-        // The decision's case does not matter; a CDATA message is read out of its section; the last
-        // element decides.
         let cdata = "<heartbeat><decision>dont_notify</decision><message><![CDATA[ All quiet ]]></message></heartbeat>"
         XCTAssertEqual(CodexHeartbeatReply.parse(cdata),
                        CodexHeartbeatReply(decision: .dontNotify, visibleText: "", notificationMessage: "All quiet"))
@@ -107,7 +94,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertNil(CodexHeartbeatReply.parse("All fine."))
         XCTAssertNil(CodexHeartbeatReply.parse("<heartbeat><decision>NOTIFY</decision>"), "an unclosed element")
         XCTAssertNil(CodexHeartbeatReply.parse("DONT_NOTIFY"))
-        // In a heartbeat's turn a bare quiet decision is a reply, alone or in a padded CDATA section.
         XCTAssertEqual(CodexHeartbeatReply.parseInHeartbeatTurn(" DONT_NOTIFY\n")?.decision, .dontNotify)
         XCTAssertEqual(CodexHeartbeatReply.parseInHeartbeatTurn("<![CDATA[ DONT_NOTIFY ]]>")?.decision, .dontNotify)
         XCTAssertNil(CodexHeartbeatReply.parseInHeartbeatTurn("NOTIFY"))
@@ -124,11 +110,9 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertEqual(shown("<heartbeat><decision>DONT_NOTIFY</decision></heartbeat>"),
                        L10n.string("Heartbeat completed quietly."))
         XCTAssertNil(shown("<heartbeat><decision>NOTIFY</decision></heartbeat>"), "nothing to show")
-        // Outside a heartbeat's turn, XML without a decision and a bare decision are the model's text.
         let undecided = "<heartbeat><message>Hi</message></heartbeat>"
         XCTAssertEqual(shown(undecided), undecided)
         XCTAssertEqual(shown("DONT_NOTIFY"), "DONT_NOTIFY")
-        // In one, they read as the app reads them.
         XCTAssertEqual(shown(undecided, inHeartbeatTurn: true), "Hi")
         XCTAssertEqual(shown("DONT_NOTIFY", inHeartbeatTurn: true), L10n.string("Heartbeat completed quietly."))
         XCTAssertEqual(shown("Checked again.\n\(undecided)", inHeartbeatTurn: true), "Checked again.")
@@ -143,10 +127,8 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertEqual(shown("The build failed.\n<heart", inHeartbeatTurn: true), "The build failed.")
         XCTAssertEqual(shown("The build failed.\n```xml\n<heartbeat><decision>", inHeartbeatTurn: true), "The build failed.")
         XCTAssertEqual(shown("The build failed.\n```x", inHeartbeatTurn: true), "The build failed.")
-        // A fence that closes one already open is the model's text.
         XCTAssertEqual(shown("```swift\nlet a = 1\n```", inHeartbeatTurn: true), "```swift\nlet a = 1\n```")
         XCTAssertNil(shown("<heartbeat><decision>NOTIFY</deci", inHeartbeatTurn: true), "nothing written yet")
-        // Outside a heartbeat's turn the app reads nothing of a message until it is written.
         XCTAssertEqual(shown("Partial <heartbeat><decision>NOTIFY", inHeartbeatTurn: false),
                        "Partial <heartbeat><decision>NOTIFY")
     }
@@ -159,7 +141,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertEqual(shown("Two tests broke.\n\(notify)"), "Two tests broke.\n\(notify)")
         XCTAssertEqual(shown("DONT_NOTIFY"), "DONT_NOTIFY")
         XCTAssertEqual(shown("```xml\n\(notify)\n```"), "```xml\n\(notify)\n```")
-        // Directives are the Codex app's; another harness's text keeps them.
         XCTAssertEqual(shown("Done.\n::git-commit{cwd=\"/tmp/a\"}"), "Done.\n::git-commit{cwd=\"/tmp/a\"}")
     }
 
@@ -177,8 +158,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         ), "Skipped: ::SKIP_COMPLETION::")
     }
 
-    // MARK: - Directives
-
     func testTheDirectivesTheAppActsOnAreLeftOut() {
         func shown(_ text: String, streaming: Bool = false) -> String {
             CodexDirectiveMarkup.displayText(text, isStreaming: streaming)
@@ -194,10 +173,8 @@ final class CodexAutomationMarkupTests: XCTestCase {
 
         The pull request is next.
         """), "Pushed the branch.\n\nThe pull request is next.")
-        // Braces inside a quoted value, a label, and spaces before or after the directive.
         XCTAssertEqual(shown("A\n  ::inbox-item[Note]{title=\"a } b\" summary=\"c\"}  \nB"), "A\nB")
         XCTAssertEqual(shown("Charted it.\n::codex-live-vis{}"), "Charted it.")
-        // A finished message keeps its review comments for their card; one being written leaves them out.
         let comment = "::code-comment{title=\"Off by one\" body=\"Use <=\" file=\"a.swift\" start=3}"
         XCTAssertEqual(shown(comment), comment)
         XCTAssertEqual(shown("Reviewed.\n\(comment)", streaming: true), "Reviewed.")
@@ -218,7 +195,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         for text in kept {
             XCTAssertEqual(CodexDirectiveMarkup.displayText(text, isStreaming: false), text, text)
         }
-        // After a closed fence, a directive is a directive again.
         XCTAssertEqual(CodexDirectiveMarkup.displayText("```\ncode\n```\n::git-commit{cwd=\"/a\"}", isStreaming: false),
                        "```\ncode\n```")
     }
@@ -236,14 +212,11 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertNil(ConversationAutomationText.agentMessage(
             "::git-stage{cwd=\"/a\"}\n::git-commit{cwd=\"/a\"}", harness: .codex, inHeartbeatTurn: false, isStreaming: false
         ))
-        // A reply's words are Markdown too.
         XCTAssertEqual(ConversationAutomationText.agentMessage(
             "Filed it.\n::inbox-item{title=\"t\" summary=\"s\"}\n\(notify)", harness: .codex, inHeartbeatTurn: true,
             isStreaming: false
         ), "Filed it.")
     }
-
-    // MARK: - Projections
 
     func testACodexThreadDrawsItsHeartbeatTurnAsTheAppDoes() throws {
         let state = codexThread(turns: [
@@ -265,9 +238,7 @@ final class CodexAutomationMarkupTests: XCTestCase {
             [.answer(text: "The build is still green.", isStreaming: false)],
             [.answer(text: "The parser.", isStreaming: false)]
         ])
-        // The record stays reachable: "Copy item details" still carries the reply as Codex wrote it.
         XCTAssertTrue(presentation.turns[0].answers[0].copyDetails?.contains("<decision>NOTIFY</decision>") == true)
-        // Find reads what is drawn.
         let units = ConversationFindSource.conversation(presentation).units
         XCTAssertEqual(units.first?.body, .plain(scheduled.instructions))
         XCTAssertFalse(units.contains { unit in
@@ -308,7 +279,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
             from: entries, harness: .codex, status: .ready, latestTurnIsComplete: true
         ).turns
         XCTAssertEqual(turns[0].prompt.map(\.kind), [.scheduledTaskMessage(try XCTUnwrap(ConversationScheduledTaskMessage.parse(heartbeat)))])
-        // A transcript carries no phases, so what was said before the last message is said to the person.
         XCTAssertEqual(turns[0].work.map(\.kind), [.answer(text: "Checking the build.", isStreaming: false)])
         XCTAssertEqual(turns[0].answers.map(\.kind), [.answer(text: "The build is still green.", isStreaming: false)])
         XCTAssertEqual(turns[1].answers.map(\.kind), [.answer(text: "Done.", isStreaming: false)])
@@ -331,8 +301,6 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertEqual(turns[1].answers.map(\.kind), [.answer(text: "It runs hourly.\n\(quiet)", isStreaming: false)])
     }
 
-    // MARK: - Clipping a long sent message
-
     func testASentMessageClipsPastTwentyLinesAndAHeartbeatPastTwo() {
         let sent = ConversationMessageClip.sentMessage
         XCTAssertEqual(sent.lineCount, 20)
@@ -353,20 +321,16 @@ final class CodexAutomationMarkupTests: XCTestCase {
         XCTAssertTrue(sent.prefix(of: twenty + "\n  \n").isWhole, "spaces after the last line are nothing more")
         XCTAssertEqual(scheduled.prefix(of: "One\nTwo\nThree").text, "One\nTwo")
 
-        // One long line is laid out only as far as the lines a folded message can show.
         let long = String(repeating: "word ", count: 4_000)
         let longFolded = sent.prefix(of: long)
         XCTAssertFalse(longFolded.isWhole)
         XCTAssertEqual(longFolded.text.count, 20 * ConversationMessageClip.charactersPerLine)
 
-        // A whole text clips only when it runs taller than its lines by more than a point.
         XCTAssertFalse(sent.clips(isWhole: true, height: 400, heightAtLineCount: 400))
         XCTAssertFalse(sent.clips(isWhole: true, height: 400.5, heightAtLineCount: 400))
         XCTAssertTrue(sent.clips(isWhole: true, height: 420, heightAtLineCount: 400))
         XCTAssertFalse(sent.clips(isWhole: true, height: 420, heightAtLineCount: 0), "not measured yet")
     }
-
-    // MARK: - Fixtures
 
     private func entry(_ seconds: TimeInterval, _ content: TranscriptEntryContent) -> TranscriptEntry {
         TranscriptEntry(createdAt: start.addingTimeInterval(seconds), content: content)

@@ -1,15 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own App Store Connect server: Apple's App Store Connect API with the person's own API
-/// key, so no other party's server holds the key. Each tool reaches a harness under the key's slug
-/// (`app_store_connect_list_builds`).
-///
-/// Reading comes first: apps, builds and their processing, TestFlight groups, testers, and beta
-/// feedback, customer reviews, and App Store versions with their review. Writing is only what a
-/// release needs: inviting and removing a tester, giving a build to a group, answering a review,
-/// and submitting a version for App Review. Each write asks the person before every call through
-/// the harness's own approval (`approvalRequired`).
 enum AppStoreConnectToolCatalog {
     static let listApps = "list_apps"
     static let listBuilds = "list_builds"
@@ -139,8 +130,6 @@ enum AppStoreConnectToolCatalog {
              properties: ["versionId": string("The App Store version's ID, from list_app_store_versions.")],
              required: ["versionId"], readOnly: false, openWorld: true)
     ]
-
-    // MARK: Schema pieces
 
     private static var appID: ToolJSON { string("The app's ID, from list_apps.") }
 

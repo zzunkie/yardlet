@@ -1,17 +1,11 @@
 import SwiftUI
 
-/// The accounts of a provider whose services Yardlet serves itself (Google's, Microsoft's), as the
-/// setup pages show them: each account's address, a chip per service that turns it on or off for
-/// that account, its state and reasons, and below them the services a new account signs in with
-/// and the button that signs one in (docs/CONNECTORS.md, "UI").
 struct ServiceAccountList: View {
     let center: ConnectorCenter
     let provider: ConnectorAccountProvider
     @Binding var newAccountServices: Set<LocalConnectorService>
-    /// The account whose removal waits for the person's answer.
     @State private var removingAccount: UUID?
     @State private var editingGoogleAccount: ConnectorCenter.ServiceAccount?
-    /// The Google account being added to Mail with an app password.
     @State private var addingToMail: ConnectorCenter.ServiceAccount?
     @State private var calendarIssue: String?
     @State private var calendarSigningIn = false
@@ -51,7 +45,6 @@ struct ServiceAccountList: View {
         .sheet(item: $addingToMail) { account in
             if let address = account.address { GoogleMailboxAppPasswordSheet(center: center, address: address) }
         }
-        // Removing signs the account out of every service, so it asks first, naming the account.
         .confirmationDialog(removalTitle, isPresented: Binding(get: { removingAccount != nil },
                                                                set: { if !$0 { removingAccount = nil } })) {
             Button(L10n.string("Remove"), role: .destructive) {
@@ -185,7 +178,6 @@ struct ServiceAccountList: View {
                 Label(L10n.string("Shown in Mail"), systemImage: "envelope")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            // Chips keep their own width on one line and wrap to the next row when the row runs out.
             SentAttachmentFlow(spacing: 6, alignsTrailing: false) { chips(account) }
             ForEach(reasons, id: \.self) { reason in
                 Text(reason)
@@ -215,7 +207,6 @@ struct ServiceAccountList: View {
         center.googleAppClientID != nil || account.services.contains { $0.googleOAuthClientID != nil }
     }
 
-    /// A service turned on or off for one account, with its state's dot.
     private func serviceChip(_ service: LocalConnectorService, account: ConnectorCenter.ServiceAccount) -> some View {
         let record = account.record(service)
         let state = record.map { ConnectorSettingsState.make($0, in: center) }

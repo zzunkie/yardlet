@@ -4,9 +4,7 @@ import SwiftUI
 struct TranscriptCodeBlock: View {
     let language: String?
     let text: String
-    /// Where this block sits in its message, for find's marks.
     var findKey: ConversationFindSegmentKey? = nil
-    /// A control of the block's own before Copy, such as a diagram's "Show diagram".
     var accessory: AnyView? = nil
     let copyPayload: () -> String?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -55,7 +53,6 @@ struct TranscriptCodeBlock: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(12)
             }
-            // Outside the horizontal scroll view, so finding a match moves the conversation.
             .conversationFindAnchor(findFraction)
             if window.isTruncated {
                 Divider()
@@ -86,12 +83,10 @@ struct TranscriptCodeBlock: View {
         Self.highlighted(text, language: language, isDark: colorScheme == .dark)
     }
 
-    /// Code coloured as the conversation's code blocks colour it, for other code-like rows.
     static func highlighted(_ text: String, language: String?, isDark: Bool) -> AttributedString {
         AttributedString(highlightedText(text, language: language, isDark: isDark))
     }
 
-    /// The same colours for a message's text view, which sets the font.
     static func highlightedText(_ text: String, language: String?, isDark: Bool) -> NSMutableAttributedString {
         let result = NSMutableAttributedString(string: text)
         for token in TranscriptCodeSyntax.tokens(in: text, language: language) {
@@ -116,7 +111,6 @@ struct TranscriptCodeBlock: View {
     }
 }
 
-/// A whole code block in a sheet, from "View full code".
 struct TranscriptFullCodeSheet: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let language: String?

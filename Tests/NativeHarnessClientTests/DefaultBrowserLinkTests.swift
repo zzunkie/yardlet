@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Where a link another app opens with Yardlet, the person's default browser, goes (`AppModel.openExternalLinks`): a new
-/// tab in the shown task's side panel, the new-task screen when the task has no room, another browser when neither has.
 @MainActor
 final class DefaultBrowserLinkTests: XCTestCase {
     private typealias Navigation = TaskSurfaceNavigationProjection
@@ -19,7 +17,6 @@ final class DefaultBrowserLinkTests: XCTestCase {
             Navigation.browserKey(inTab: workspace.panels.trailingSurfaceID).flatMap { workspace.browserTabs.tab($0)?.address }
         }
 
-        // A page opened in a panel asks the window to show its tasks; one sent elsewhere does not.
         var reveals = model.taskSurfaceRevealRequest
         let first = try XCTUnwrap(URL(string: "https://example.test/first"))
         model.openExternalLinks([first], elsewhere: { elsewhere.append($0) })
@@ -44,7 +41,6 @@ final class DefaultBrowserLinkTests: XCTestCase {
         XCTAssertEqual(elsewhere, [third], "with no room anywhere the link goes to another browser")
         XCTAssertEqual(model.taskSurfaceRevealRequest, reveals, "a link sent elsewhere leaves the window as it is")
 
-        // A link chosen in mail opens in the mailbox's own panel, whatever task the window shows, and moves no window.
         model.splits.activate(.session(task.id))
         let taskTabs = workspace.panels.trailingTabs
         let invoice = try XCTUnwrap(URL(string: "https://example.test/invoice"))

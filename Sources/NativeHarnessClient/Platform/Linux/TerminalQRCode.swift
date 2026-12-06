@@ -1,9 +1,6 @@
 import Foundation
 import QRCodeGenerator
 
-/// A pairing link's QR code drawn in a terminal, from the same library the Windows app's Settings › Remote draws it
-/// with: two rows of modules to a line in half-block characters, black on white whatever the terminal's own colours, so
-/// a phone's camera reads it on a dark terminal and a light one alike, with a quiet zone of two modules around it.
 enum TerminalQRCode {
     static func render(_ text: String) -> String? {
         guard let code = try? QRCode.encode(text: text, ecl: .medium) else { return nil }
@@ -16,7 +13,6 @@ enum TerminalQRCode {
         }
         var lines: [String] = []
         for y in stride(from: 0, to: size, by: 2) {
-            // Black text on bright white: the drawn half blocks are the dark modules.
             var line = "\u{1B}[30;107m"
             for x in 0..<size {
                 switch (dark(x, y), dark(x, y + 1)) {

@@ -1,15 +1,5 @@
 import Foundation
 
-/// The scheduled-task tools Yardlet offers every harness that loads its MCP server, after the Claude
-/// app's `scheduled-tasks` server (desktop 2.42304.0, `index.chunk-CCw6oLL3.js`): the same six names,
-/// the same `cronExpression` and `fireAt`, and `prompt`, `enabled` and `limit` as there, answered by
-/// the app against Yardlet's own scheduler (docs/AGENT_BROWSER_TOOLS.md, "Scheduled-task tools"). The rest is Yardlet's schedule: a
-/// name, where each run goes (a new task of a harness in a project or a chat, nested under the task
-/// that made it or a top-level task, or the next message of a task), and the model and permission
-/// mode of each new task, with the choices Scheduled tasks' own editor has.
-///
-/// As there, a tool carries no `anthropic/alwaysLoad`, so Claude Code keeps them behind its tool
-/// search. Unlike there, a description says what a tool does and not when to call it.
 package enum ScheduleToolCatalog {
     package static let create = "create_scheduled_task"
     package static let list = "list_scheduled_tasks"
@@ -18,20 +8,14 @@ package enum ScheduleToolCatalog {
     package static let run = "run_scheduled_task"
     package static let listRuns = "list_task_runs"
 
-    /// The calls that change something outside the conversation. Claude Code asks the person before
-    /// each, with no "always allow", as the Claude app makes it ask (its `iu`, `Su` and `Tl` sets).
     package static let changingTools: Set<String> = [create, update, delete, run]
 
     package static let maximumPromptLength = 32_000
     package static let maximumNameLength = 200
-    /// `list_task_runs`: the Claude app's default and most.
     package static let defaultRunLimit = 10
     package static let maximumRunLimit = 50
-    /// `list_scheduled_tasks`: how much of each prompt a listing of several gives, as the Claude app's list
-    /// cuts a long description and points to the task's file for the rest.
     package static let listedPromptLength = 200
 
-    /// Argument names.
     package enum Key {
         package static let scheduleID = "scheduleId"
         package static let name = "name"
@@ -51,7 +35,6 @@ package enum ScheduleToolCatalog {
         package static let limit = "limit"
         package static let includeFinished = "includeFinished"
 
-        /// The arguments that say where each run goes.
         package static let destination = [continueTaskID, harness, project, chat, useWorktree, topLevel, model, effort,
                                           permissionMode]
     }
@@ -60,12 +43,6 @@ package enum ScheduleToolCatalog {
         tools.first { $0.name == name }
     }
 
-    // MARK: - The created result
-
-    /// `Scheduled task "{name}" created in Yardlet (scheduleId: {id}).` on the first line, as the Claude
-    /// app begins `Scheduled task "{id}" created.`. The words "created in Yardlet (scheduleId: " are only
-    /// Yardlet's, and the conversation reads the schedule from them, so the Claude app's own tool of the
-    /// same name, in a conversation imported from it, stays a tool line.
     package static let createdMarker = "\" created in Yardlet (scheduleId: "
     private static let createdLead = "Scheduled task \""
 
@@ -73,7 +50,6 @@ package enum ScheduleToolCatalog {
         "\(createdLead)\(oneLine(name))\(createdMarker)\(scheduleID)).\n\n\(body)"
     }
 
-    /// The schedule a `create_scheduled_task` result names, when the text is Yardlet's result.
     package static func created(inResult text: String?) -> (scheduleID: String, name: String)? {
         guard let text, text.hasPrefix(createdLead) else { return nil }
         let firstLine = text.prefix { $0 != "\n" }
@@ -94,8 +70,6 @@ package enum ScheduleToolCatalog {
             + "N divides 24 (\"0 */6 * * *\"); fireAt makes one run."
     }
 
-    // MARK: - Schemas
-
     private static func object(_ properties: [String: ToolJSON], required: [String] = []) -> ToolJSON {
         var schema: [String: ToolJSON] = [
             "type": .string("object"),
@@ -112,16 +86,10 @@ package enum ScheduleToolCatalog {
 
     private static let scheduleIDProperty = property("string", "A scheduleId from list_scheduled_tasks.")
 
-    /// The Claude app's own permission modes; `default` is Manual.
     package static let permissionModes = ["default", "plan", "acceptEdits", "auto", "dontAsk", "bypassPermissions"]
-    /// Codex's permissions, the Codex app's menu: Ask for approval (the default), Approve for me, Full access and
-    /// Custom (`config.toml`), then Read-only, which its menu offers only where policy allows nothing more.
     package static let codexPermissionModes = ["askForApproval", "approveForMe", "dangerFullAccess", "custom", "readOnly"]
-    /// Antigravity CLI's permissions: Default, Plan (read-only), Accept edits, Auto, and Bypass permissions.
     package static let antigravityPermissionModes = ["default", "plan", "accept-edits", "auto", "bypass"]
 
-    /// `permissionMode` for a new task, which the session tools take too: one property whose values are each
-    /// harness's own.
     package static func permissionModeProperty(_ lead: String) -> ToolJSON {
         var all = permissionModes
         for mode in codexPermissionModes + antigravityPermissionModes where !all.contains(mode) {

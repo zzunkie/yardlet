@@ -86,6 +86,10 @@ Yardlet reads and stores beside it.
 - The adapter is in `Adapters/<Harness>/`; process launch and environment are in `Runtime/`; Yardlet's own
   index is in `Store/`.
 - Keep a session ID with the storage it was saved in, and never rewrite provider-owned history.
+- A child process pipe stays readable after its writer closes. `FileHandle.readChunks` removes its
+  readability handler before delivering the end callback so an exited child cannot keep a CPU busy.
+- Codex can deliver a terminal event before the reply to `turn/start`. Retry and resume keep that
+  terminal state when the reply arrives. Turn-scoped cleanup must be registered before sending the request.
 - Tests to extend: the adapter's and protocol's own tests (`CodexAdapterTests`, `CodexProtocolTests`,
   `ClaudeAdapterTests`, `ClaudeProtocolTests`, `ACPAdapterTests` and the like), with the shared transcripts in
   `Tests/NativeHarnessClientTests/Support/ConversationFixtures.swift` and `TranscriptProjectionFixtures.swift`.
@@ -111,6 +115,9 @@ Yardlet reads and stores beside it.
 - Change the protocol document in the same pull request, and keep older clients working or say why not.
 - For Windows, read [PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md), "The Windows app", and
   [Windows/README.md](../Windows/README.md).
+- Remote account and Mac agent-tool observers receive preference changes on the posting thread and
+  schedule model updates on the main actor. Synchronously waiting for the main thread here can deadlock
+  a background preference writer against a main-thread flush.
 - Tests to extend: `RemoteProtocolTests`, `RemoteServerTests`, and `relay/test/` for the relay.
 
 ### Performance or main-thread work
@@ -140,6 +147,7 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 
 | Test | Rule |
 | --- | --- |
+| `SourceCommentLintTests` | Swift, C, Objective-C and header files in `Sources/`, `Apps/` and `Tests/` contain only tool directives and license headers in comments. |
 | `EnginePortabilityTests` | Engine code uses no macOS-only frameworks or APIs. |
 | `HarnessBranchLintTests` | The Mac views, the Windows app and the remote bridge compare no harnesses; what differs is decided in a projection (a file named `…Projection.swift`). |
 | `AppModelStateLintTests` | `AppModel` gains no stored properties and no dictionaries keyed by an ID; a feature's state gets an owner of its own. |

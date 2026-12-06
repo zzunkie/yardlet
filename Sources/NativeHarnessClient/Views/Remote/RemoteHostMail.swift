@@ -1,12 +1,7 @@
 import SwiftUI
 import YardletRemote
 
-/// The host's mailbox in its window (docs/REMOTE_PROTOCOL.md §15.38): the local mailbox's sidebar, threads and writing
-/// over the host's accounts, a thread handed to an agent in a new chat on the host, links and the service's web mail in
-/// this Mac's browser, and the host's Settings for a sign-in. A device without the Mail and Calendar permission is told
-/// where to allow it.
 extension RemoteHostView {
-    /// The mailbox shows in the detail surface while the host's is on and the person chose it.
     var showsMail: Bool { shell.section == .mail && model.mailbox.isEnabled && !model.showsSchedules }
 
     @ViewBuilder var mailDetail: some View {
@@ -45,7 +40,6 @@ extension RemoteHostView {
         }
     }
 
-    /// The local mailbox's actions, through the host's mailbox; what opens a page opens it in this Mac's browser.
     private var mailActions: MailActions {
         let mailbox = model.mailbox
         let window = shell.mailWindow

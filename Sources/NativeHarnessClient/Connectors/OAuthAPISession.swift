@@ -3,11 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// One account's access to a REST API Yardlet calls itself (Google's, Microsoft Graph): the bearer
-/// token from the secure store, refreshed a minute before it expires and once more if the API
-/// refuses it, one refresh at a time. A refresh the identity provider refuses (`invalid_grant`:
-/// access revoked, the password changed, months unused, or a 7-day token from a Google app still in
-/// Testing) ends in `signInRequired`; a network failure does not.
 actor OAuthAPISession {
     enum Failure: Error, Equatable {
         case signInRequired
@@ -15,7 +10,6 @@ actor OAuthAPISession {
 
     private let id: UUID
     private let credentials: any ConnectorCredentialStoring
-    /// The transport without the token, for an address that carries its own authorization.
     nonisolated let http: any ConnectorHTTPTransport
     private let onInvalidGrant: (@Sendable () async -> Void)?
     private let now: @Sendable () -> Date
@@ -37,7 +31,6 @@ actor OAuthAPISession {
         loaded = true
     }
 
-    /// Sends a request with the account's bearer token. `make` builds it afresh for a retry.
     func send(maximumBytes: Int? = nil, _ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
         func attempt() async throws -> (Data, HTTPURLResponse) {
             let request = authorized(make())
@@ -78,7 +71,6 @@ actor OAuthAPISession {
         return request
     }
 
-    /// Refreshes unless another call already replaced `staleToken`.
     private func refresh(from staleToken: String?) async throws {
         if let current = credential?.accessToken, current != staleToken { return }
         guard let original = credential else { throw Failure.signInRequired }

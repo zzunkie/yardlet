@@ -1,17 +1,8 @@
 import Foundation
 
-/// Names a Claude Code task from its recent conversation (`RecentConversationTitle`): one
-/// `claude -p` run with the account's latest Haiku, on the task's account, in an empty private
-/// folder. It keeps no conversation (`--no-session-persistence`); `--safe-mode` leaves out the
-/// person's CLAUDE.md, skills, plugins, hooks and MCP servers while the login works as usual; no tool
-/// is offered, a one-line system prompt takes the place of Claude Code's own, and thinking is off
-/// (`MAX_THINKING_TOKENS=0`), which a few words do not need. `--bare` would leave out the same, but it
-/// signs in only with an API key.
 enum ClaudeTitleRequest {
-    /// Claude Code's documented variable for the thinking budget; 0 turns thinking off.
     static let thinkingBudget = "MAX_THINKING_TOKENS"
 
-    /// The conversation goes in on standard input, so it is in no process's arguments.
     static func arguments(model: String) -> [String] {
         ["-p", "--model", model, "--system-prompt", RecentConversationTitle.systemPrompt,
          "--tools", "", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands",
@@ -41,7 +32,6 @@ enum ClaudeTitleRequest {
             let exit = try ProcessExit(running: process, asAgent: true)
 
             let timeoutTask = Task {
-                // Cancellation also starts the grace period. EOF lets Claude finish saving its login.
                 try? await Task.sleep(for: timeout)
                 guard process.isRunning else { return false }
                 if !(await exit.wait(timeout: exitGrace)), process.isRunning {
@@ -50,7 +40,6 @@ enum ClaudeTitleRequest {
                 return true
             }
             return try await withTaskCancellationHandler {
-                // The writer owns stdin through EOF. The deadline can still stop a child that never reads.
                 try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
                 try? input.fileHandleForWriting.close()
                 let stderr = Task.detached { errors.fileHandleForReading.readDataToEndOfFile() }
@@ -72,7 +61,6 @@ enum ClaudeTitleRequest {
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
-    /// The name in the CLI's `--output-format json` result, or the error it reported.
     static func title(fromOutput output: Data, exitCode: Int32, errorOutput: Data = Data()) throws -> String {
         let result = try? JSONDecoder().decode(JSONValue.self, from: output)
         let text = result?["result"]?.stringValue

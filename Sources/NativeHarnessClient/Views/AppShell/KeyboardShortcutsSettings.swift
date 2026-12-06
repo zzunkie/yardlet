@@ -215,8 +215,6 @@ struct KeyboardShortcutsSettings: View {
     }
 }
 
-/// Record only while this row owns the sheet's keyboard. Its event never goes on to a menu, the
-/// composer or a second window. No global event tap or accessibility permission is involved.
 struct ShortcutRecorder: NSViewRepresentable {
     let receive: (NSEvent) -> Void
 
@@ -253,8 +251,6 @@ struct ShortcutRecorder: NSViewRepresentable {
 }
 
 extension KeyboardShortcutsSettings {
-    /// Each command whose key this page changes, for Settings search: found by its name and its place in either
-    /// language, and landing on this page searched for it.
     static var searchItems: [SettingsSearchItem] {
         MacShortcut.all.map { command in
             let item = command.definition

@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a Markdown change in the review and a file's related tasks offscreen into
-/// `.build/file-tasks-qa/`, light and dark.
 @MainActor
 final class FileTasksReviewRenderingTests: XCTestCase {
     private static let before = """
@@ -74,7 +72,6 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         return url
     }
 
-    /// The turn's change to the file, as a Last turn reads one.
     fileprivate static var lastTurn: ReviewLastTurn {
         func lines(_ text: String) -> [String] { Array(text.components(separatedBy: "\n").dropLast()) }
         let hunks = ConversationFileChangeProjection.hunks(old: lines(before), new: lines(after))
@@ -88,7 +85,6 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         var preferences: DiffReviewPreferences?
     }
 
-    /// The review as a task's panel holds it: its preferences are the panel's state.
     private struct Review: View {
         let root: URL
         @State var preferences: DiffReviewPreferences
@@ -143,7 +139,6 @@ final class FileTasksReviewRenderingTests: XCTestCase {
                 try drawn.write(to: directory.appending(path: "\(name)-\(appearance.suffix).txt"), atomically: true, encoding: .utf8)
                 XCTAssertTrue(drawn.contains(L10n.string("Edited in")), drawn)
                 if rendered {
-                    // The change's blocks, both sides, and the table between them folded away.
                     for text in ["The release goes out on Monday.", "Sign it with the Developer ID", "Rollback",
                                  "Point the feed back to it.", "Old closing paragraph."] {
                         XCTAssertTrue(drawn.contains(text), "\(text) is not drawn:\n\(drawn)")
@@ -158,8 +153,6 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         }
     }
 
-    /// The task in the line opens its conversation; the control beside the file's name switches between
-    /// the rendered view and the line diff; the folded blocks open.
     func testTheTasksLineOpensATaskAndTheControlSwitchesTheView() async throws {
         let root = try folder()
         let opened = Opened()
@@ -169,14 +162,12 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         defer { host.close() }
         await host.settle(until: { self.texts(host).contains("Tuesday") && self.texts(host).contains(Self.edited[1].title) })
 
-        // The first task is the review's own: "This task".
         let own = "\(L10n.string("This task")), \(FileTasksLine.day(Self.edited[0].at))"
         let second = "\(Self.edited[1].title), \(FileTasksLine.day(Self.edited[1].at))"
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: second), texts(host))
         XCTAssertEqual(opened.items.map(\.callID), ["call_cookies"])
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: own), texts(host))
         XCTAssertEqual(opened.items.map(\.callID), ["call_cookies", "toolu_home"])
-        // The rest of the tasks are behind the menu, which is never opened here.
         XCTAssertTrue(texts(host).contains(L10n.format("%d more", 2)), texts(host))
 
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.format("%d unchanged blocks", 2)), texts(host))
@@ -211,8 +202,6 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         }
     }
 
-    /// A call another view asked for: the conversation widens its window to the turn holding it, far
-    /// above the latest turns it draws, and goes there.
     func testTheConversationGoesToTheTurnHoldingTheCall() async throws {
         let namespace = UUID(uuidString: "4C4B7F10-55A4-4E8B-9F3C-2B1E0D6A9C21")!
         let entries: [TranscriptEntry] = (1...40).flatMap { index -> [TranscriptEntry] in

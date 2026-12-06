@@ -1,14 +1,9 @@
 import Foundation
 import YardletAgentTools
 
-/// The mailbox's Gmail account, through the Gmail API with the account's connector sign-in
-/// (`gmail.modify`; no other scope). The inbox and searches are thread lists with each thread's
-/// headers; a thread is read in full only when it is opened. Reading never marks anything read: the
-/// mailbox asks for that separately (`MailReadSync`).
 struct GmailMailTransport: MailAccountTransport {
     let api: GmailAPI
     let account: MailAccount
-    /// Threads read at once for a list's headers, as the connector's `search_threads` does.
     static let parallelReads = 5
     static let pageSize = 50
 
@@ -16,9 +11,6 @@ struct GmailMailTransport: MailAccountTransport {
         try await list([URLQueryItem(name: "labelIds", value: "INBOX")], pageToken: pageToken)
     }
 
-    /// Gmail's own mailboxes in the order its web app lists them, All Mail for the archive, then the
-    /// labels the person shows in Gmail's label list, by name. Unread counts are read for the inbox and
-    /// spam, and the drafts count as Gmail shows it (`labels.get`, one request each).
     func folders() async throws -> [MailFolder] {
         let json = try await api.get("users/me/labels")
         let labels = json["labels"]?.arrayValue ?? []
@@ -42,7 +34,6 @@ struct GmailMailTransport: MailAccountTransport {
         return folders
     }
 
-    /// Gmail's system labels the mailbox shows, and All Mail, which has no label.
     static let allMail = "ALL"
     static var systemFolders: [MailFolder] {
         [MailFolder(id: "INBOX", name: L10n.string("Mail inbox"), role: .inbox),
@@ -100,11 +91,6 @@ struct GmailMailTransport: MailAccountTransport {
         ]))
     }
 
-    // MARK: - Drafts
-
-    /// The draft as MIME: the typed recipients, the subject and text, a reply's `In-Reply-To` and
-    /// `References`, the chosen files and, for a forward, the original's files, within Gmail's 25 MB.
-    /// A draft with files goes through the upload endpoint; changing one replaces it with a new draft.
     func saveDraft(_ composition: MailComposition) async throws -> String {
         var message = GmailOutgoingMessage()
         message.to = try GmailOutgoingMessage.validated(MailComposition.recipients(composition.to))
@@ -116,7 +102,6 @@ struct GmailMailTransport: MailAccountTransport {
         message.references = composition.references
         message.attachments = try composition.attachments.map { try GmailAttachmentFiles.attachment($0) }
         if let forwarded = composition.forwardedMessageID { message.attachments += try await files(of: forwarded) }
-        // An edited draft keeps its files: they are read from the draft as it is now.
         if composition.keepsDraftFiles, let id = composition.draftID,
            let current = try await api.get("users/me/drafts/\(try GmailAPI.segment(id))",
                                            [URLQueryItem(name: "format", value: "minimal")])["message"]?["id"]?.stringValue {
@@ -135,7 +120,6 @@ struct GmailMailTransport: MailAccountTransport {
                 answer = try await api.post("users/me/drafts", .object(["message": .object(draft)]))
             }
         } else if let id = composition.draftID {
-            // Replaced in place, so a failed upload leaves the draft as it was.
             answer = try await api.upload("users/me/drafts/\(try GmailAPI.segment(id))",
                                           metadata: .object(["id": .string(id), "message": .object(draft)]),
                                           message: Data(message.mime.utf8), method: "PUT")
@@ -155,7 +139,6 @@ struct GmailMailTransport: MailAccountTransport {
         try await api.delete("users/me/drafts/\(try GmailAPI.segment(draftID))")
     }
 
-    /// Gmail addresses drafts by their own ID; the thread lists the draft's message.
     func draftID(forMessage messageID: String) async throws -> String {
         var pageToken: String?
         repeat {
@@ -171,7 +154,6 @@ struct GmailMailTransport: MailAccountTransport {
         throw MailFailure(kind: .unavailable, message: L10n.string("This draft is no longer in the account."))
     }
 
-    /// A message's attached files with their content, for a forward.
     private func files(of messageID: String) async throws -> [GmailOutgoingMessage.Attachment] {
         var files: [GmailOutgoingMessage.Attachment] = []
         var remaining = GmailAttachmentFiles.limit
@@ -198,9 +180,6 @@ struct GmailMailTransport: MailAccountTransport {
         return cursor
     }
 
-    /// The inbox's history after `cursor` (`users.history.list`, 2 quota units a page): any record is a
-    /// change, and a message added to the inbox unread, not sent or drafted by the account and in the
-    /// Primary category, arrived. Gmail keeps history for at least a week; an older cursor answers 404.
     func changes(since cursor: String) async throws -> MailChanges {
         var next = cursor
         var changed = false
@@ -232,11 +211,9 @@ struct GmailMailTransport: MailAccountTransport {
         return MailChanges(cursor: next, changed: changed, arrivedThreadIDs: arrived)
     }
 
-    /// Labels of mail the person does not hear about: their own, and the other inbox categories.
     static let notAnnounced: Set<String> = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL",
                                             "CATEGORY_UPDATES", "CATEGORY_FORUMS"]
 
-    /// The thread in Gmail on the web, signed in as this account.
     func webURL(_ threadID: String) -> URL? {
         var components = URLComponents(string: "https://mail.google.com/mail/")
         components?.queryItems = [URLQueryItem(name: "authuser", value: account.address)]
@@ -244,15 +221,12 @@ struct GmailMailTransport: MailAccountTransport {
         return components?.url
     }
 
-    // MARK: - Lists
-
     private func list(_ query: [URLQueryItem], pageToken: String?) async throws -> MailPage {
         var items = query + [URLQueryItem(name: "maxResults", value: String(Self.pageSize))]
         if let pageToken { items.append(URLQueryItem(name: "pageToken", value: pageToken)) }
         let json = try await api.get("users/me/threads", items)
         let ids = (json["threads"]?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
         var summaries: [Int: MailThreadSummary] = [:]
-        // Five at a time, in the list's order.
         for start in stride(from: 0, to: ids.count, by: Self.parallelReads) {
             let batch = Array(ids[start..<min(start + Self.parallelReads, ids.count)].enumerated())
             try await withThrowingTaskGroup(of: (Int, MailThreadSummary?).self) { group in
@@ -277,11 +251,6 @@ struct GmailMailTransport: MailAccountTransport {
                             account: account)
     }
 
-    // MARK: - Reading Gmail's answers
-
-    /// A thread's line from its messages (oldest first, as Gmail lists them): the subject of the
-    /// first, the newest sent message's snippet and time, every sender newest first, and whether any
-    /// message is unread, starred, a draft or carries files.
     static func summary(threadID: String, messages: [GmailMessage], account: MailAccount) -> MailThreadSummary? {
         guard !messages.isEmpty else { return nil }
         let sent = messages.filter { !$0.labelIds.contains("DRAFT") }
@@ -308,7 +277,6 @@ struct GmailMailTransport: MailAccountTransport {
             hasDraft: labels.contains("DRAFT"))
     }
 
-    /// A message read in full; nil without an ID.
     static func message(_ message: GmailMessage) -> MailMessage? {
         guard let id = message.id else { return nil }
         let parts = GmailMessage.parts(message.json["payload"])

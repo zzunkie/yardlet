@@ -3,10 +3,7 @@ import Observation
 import SwiftUI
 import YardletRemote
 
-// MARK: - Composite Keys
-
 extension RemoteMailV2ThreadSummary {
-    /// Globally unique key across accounts so `ForEach` never sees duplicate IDs.
     var compositeKey: String { "\(accountId):\(threadId)" }
 }
 
@@ -22,13 +19,6 @@ extension RemoteCalendarV2Event {
     var compositeKey: String { "\(accountId):\(calendarId):\(id):\(occurrenceMs ?? startMs)" }
 }
 
-// MARK: - Mail & Calendar V2 In-Memory Store
-
-/// Strictly memory-only store driving the iOS Mail and Calendar tabs over `mailCalendarV2`.
-///
-/// Nothing read from Mail or Calendar (subjects, bodies, senders, threads, events, calendars) is ever
-/// written to disk or `UserDefaults`. All cached data is cleared immediately on disconnect, Mac switch,
-/// or permission revocation (`!permitted` or `.notAllowed`).
 @MainActor
 @Observable
 final class MailCalendarStore {
@@ -67,13 +57,9 @@ final class MailCalendarStore {
 
     let session: HostSession
 
-    // MARK: - Shared V2 State
-
     private(set) var v2State: RemoteMailCalendarV2State?
     private(set) var stateLoading = false
     private(set) var stateError: String?
-
-    // MARK: - Mail State
 
     private(set) var folder: MailFolder = .inbox
     private(set) var selectedMailAccountId: String?
@@ -91,8 +77,6 @@ final class MailCalendarStore {
     var mailActionError: String?
     var mailBanner: String?
 
-    // MARK: - Calendar State
-
     private(set) var selectedDate: Date
     private(set) var weekStartDate: Date
     private(set) var selectedCalendarKey: String?
@@ -103,8 +87,6 @@ final class MailCalendarStore {
     private(set) var calendarError: String?
     private(set) var rsvpBusyKey: String?
     var calendarActionError: String?
-
-    // MARK: - Private Task Handles & Generations
 
     @ObservationIgnored private var stateTask: Task<Void, Never>?
     @ObservationIgnored private var mailTask: Task<Void, Never>?
@@ -126,8 +108,6 @@ final class MailCalendarStore {
         self.weekStartDate = Self.startOfWeek(containing: today, calendar: cal)
         self.v2State = session.mailCalendarV2State
     }
-
-    // MARK: - Readiness
 
     var isPermitted: Bool { v2State?.permitted == true }
 
@@ -151,7 +131,6 @@ final class MailCalendarStore {
         v2State?.mailAccounts ?? []
     }
 
-    /// Pagination tokens are only valid when targeting a single account (`accountId != nil` or only 1 connected account).
     var canLoadMoreThreads: Bool {
         nextPageToken != nil && effectivePaginationAccountId != nil
     }
@@ -161,8 +140,6 @@ final class MailCalendarStore {
         if mailAccounts.count == 1 { return mailAccounts[0].id }
         return nil
     }
-
-    // MARK: - Lifecycle & Host Event Sync
 
     func cancelAllTasks() {
         stateTask?.cancel()
@@ -336,8 +313,6 @@ final class MailCalendarStore {
         hasLoadedCalendarOnce = false
     }
 
-    // MARK: - Mail Actions
-
     func activateMailTab() {
         guard session.isConnected, session.capabilities.mailCalendarV2 else { return }
         if v2State == nil {
@@ -447,7 +422,6 @@ final class MailCalendarStore {
             guard !Task.isCancelled, mailGeneration == generation else { return }
             let incoming = Self.deduplicateThreads(response.threads ?? [])
             threads = incoming
-            // Only keep nextPageToken when pagination targets a single account.
             nextPageToken = effectivePaginationAccountId != nil ? Self.nonEmpty(response.nextPageToken) : nil
             hasLoadedMailOnce = true
         } catch {
@@ -499,8 +473,6 @@ final class MailCalendarStore {
             }
         }
     }
-
-    // MARK: - Open Thread & Thread Mutations
 
     func loadThread(accountId: String, threadId: String) {
         reloadOpenThread(accountId: accountId, threadId: threadId, clearExisting: true)
@@ -628,13 +600,10 @@ final class MailCalendarStore {
         }
     }
 
-    // MARK: - Reply & Compose
-
     static func replyTargetMessage(in thread: RemoteMailV2Thread) -> RemoteMailV2Message? {
         thread.messages.last(where: { !$0.isDraft }) ?? thread.messages.last
     }
 
-    /// Resolves the exact reply recipient(s) and subject matching Mac `MailComposition.answering`.
     func replyPreview(for thread: RemoteMailV2Thread) -> ReplyPreview {
         let target = Self.replyTargetMessage(in: thread)
         let accountEmail = mailAccounts.first(where: {
@@ -785,8 +754,6 @@ final class MailCalendarStore {
         }
     }
 
-    // MARK: - Calendar Actions
-
     var weekDays: [Date] {
         let cal = Calendar.current
         return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: weekStartDate) }
@@ -871,7 +838,6 @@ final class MailCalendarStore {
             }
         }
 
-        // 1. Load calendars (needed for filter chips and resolving selectedCalendarKey -> accountId/calendarId).
         var currentCalendars = calendars
         do {
             let calResponse = try await session.sendMailCalendarV2(
@@ -889,8 +855,6 @@ final class MailCalendarStore {
             return
         }
 
-        // 2. Load events for the visible week padded by 1 day on each edge to avoid timezone boundary misses
-        // for all-day events while remaining well within the 62-day protocol limit.
         let localCal = Calendar.current
         let windowStart = localCal.date(byAdding: .day, value: -1, to: weekStartDate) ?? weekStartDate
         let windowEnd = localCal.date(byAdding: .day, value: 8, to: weekStartDate) ?? weekStartDate.addingTimeInterval(8 * 86_400)
@@ -956,11 +920,6 @@ final class MailCalendarStore {
         }
     }
 
-    // MARK: - Calendar Date Bucketing
-
-    /// Events overlapping `day`: Gregorian ISO `"YYYY-MM-DD"` (`startDate` inclusive, `endDate` exclusive)
-    /// for all-day events, and local timezone day overlap (including 0-duration events `endMs <= startMs`
-    /// at exact midnight) for timed events.
     func events(on day: Date) -> [RemoteCalendarV2Event] {
         Self.events(events, on: day)
     }
@@ -1007,7 +966,6 @@ final class MailCalendarStore {
         return String(format: "%04d-%02d-%02d", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
     }
 
-    /// Formats an all-day event's ISO date span (`startDate` inclusive, `endDate` exclusive) for display.
     static func allDayRangeLabel(startDate: String?, endDate: String?) -> String {
         let allDay = String(localized: "All day")
         guard let startDate, !startDate.isEmpty else { return allDay }
@@ -1039,9 +997,6 @@ final class MailCalendarStore {
         return calendar.startOfDay(for: date)
     }
 
-    // MARK: - Safe Meeting URL Validation
-
-    /// Strictly validates meeting URLs: `https://` with non-empty host and no embedded credentials.
     static func safeMeetingURL(_ raw: String?) -> URL? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty,
@@ -1054,8 +1009,6 @@ final class MailCalendarStore {
         }
         return components.url
     }
-
-    // MARK: - Formatting & Helpers
 
     static func formattedAddress(_ address: RemoteMailV2Address) -> String {
         let name = address.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1095,8 +1048,6 @@ final class MailCalendarStore {
             blue: Double(value & 0xFF) / 255.0
         )
     }
-
-    // MARK: - Deduplication & Error Handling
 
     private static func deduplicateThreads(_ list: [RemoteMailV2ThreadSummary]) -> [RemoteMailV2ThreadSummary] {
         var seen: Set<String> = []

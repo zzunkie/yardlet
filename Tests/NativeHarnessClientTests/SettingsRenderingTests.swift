@@ -4,7 +4,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// Renders Settings in an unshown window into `.build/settings-qa`, light and dark.
 @MainActor final class SettingsRenderingTests: XCTestCase {
     private let directory = WindowlessRender.repositoryRoot.appending(path: ".build/settings-qa")
     private var roots: [URL] = []
@@ -42,7 +41,6 @@ import XCTest
         }
     }
 
-    /// The sidebar's approval and question marks keep 3:1 against the sidebar and the canvas in both appearances.
     func testStatusMarksStandApartFromTheirSurfacesInBothAppearances() throws {
         for appearance in WindowlessRender.Appearance.allCases {
             var environment = EnvironmentValues()
@@ -60,7 +58,6 @@ import XCTest
         }
     }
 
-    /// The same mounted window picks up a settings write, including a change from one preset to another.
     func testAnOpenWindowFollowsTheAccentSetting() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("WindowAccent")))
         defaults.set("light", forKey: YardletPreferenceKeys.appearance)
@@ -74,7 +71,6 @@ import XCTest
         defer { host.close() }
         for (index, preset) in presets.enumerated() {
             defaults.set(preset.rawValue, forKey: YardletPreferenceKeys.accent)
-            // Compare two rendered pixels in the same display profile.
             host.settle(until: {
                 guard let bitmap = try? host.capture().bitmap else { return false }
                 let width = bitmap.pixelsWide / 4
@@ -95,7 +91,6 @@ import XCTest
             let failures = ThemeContrast.failures(for: theme)
             XCTAssertTrue(failures.isEmpty, "\(preset): \(failures.map(\.message))")
         }
-        // Default theme and tinted text contrast adjustment pass 4.5:1 across light and dark modes.
         XCTAssertTrue(ThemeContrast.failures(for: MacColorTheme()).isEmpty)
         for mode in ThemeMode.allCases {
             var env = EnvironmentValues()
@@ -117,7 +112,6 @@ import XCTest
                 let rail = ParityTheme.innerRail.resolve(in: buttonEnv)
                 XCTAssertGreaterThanOrEqual(Self.contrast(textColor, bubble), 4.49, "\(preset) \(mode) user bubble")
                 XCTAssertGreaterThanOrEqual(Self.contrast(textColor, rail), 4.49, "\(preset) \(mode) inner rail")
-                // An unfocused split pane's faded title (`TaskTitleMenu`) on the pane's washed canvas.
                 let canvas = ThemeContrast.unfocusedPaneCanvas(in: buttonEnv)
                 let alpha = textColor.opacity * Float(ThemeContrast.fadedTextOpacity(0.7, in: buttonEnv))
                 let faded = Color.Resolved(red: textColor.red * alpha + canvas.red * (1 - alpha),
@@ -154,7 +148,6 @@ import XCTest
         )
         defer { host.close() }
         host.settle()
-        // Without caching, ViewThatFits probes (.unspecified, .infinity, concrete width) each measured twice (6+ calls).
         XCTAssertLessThanOrEqual(probe.count, 2, "Expected cached single natural measurement, got \(probe.count)")
     }
 
@@ -200,7 +193,6 @@ import XCTest
             harnessUsage: AccountHarnessScope.Usage(withTasks: [.codex, .claudeCode], chosenForNewTask: .codex),
             fixtureSnapshots: [])
 
-        // The default list shows the harnesses in use: Muse Code is installed here but unused.
         let groups = AccountGroupProjection.groups(from: store.choices(for: AccountHarnessScope.inUse(
             available: AccountHarnessScope.available(catalog: HarnessCatalog.builtIns.map(\.id),
                 installed: [.museCode], savedAccounts: [.claudeCode], signedInDefaults: [.codex]),
@@ -220,10 +212,6 @@ import XCTest
             }
         }
 
-        // Settings › Harnesses › Claude Code and › Codex, opened as a click on their rows opens them.
-        // Claude Code's default login is signed out while four saved accounts are connected: the
-        // harness reads connected, with the default login on a line of its own. Codex's usage keeps
-        // its limits and totals, and its day-by-day history is not listed row by row.
         let signedOut = L10n.string("Default login") + " · " + AccountConnectionPresentation.status(for:
             try XCTUnwrap(store.defaultSnapshots[.claudeCode]))
         for harness in [HarnessKind.claudeCode, .codex] {
@@ -252,8 +240,6 @@ import XCTest
             }
         }
 
-        // Codex's default login is being checked again: its row keeps the remembered reading
-        // with a spinner, and the refresh button waits.
         let gate = CheckGate()
         store.usesFixtureSnapshots = false
         store.defaultLoader = { descriptor, _ in
@@ -281,10 +267,6 @@ import XCTest
         await check.value
     }
 
-    /// Every section the app offers: the Yardlet account above the Personal, Integrations and Harnesses
-    /// headings, with General open and its rows under the App, Tasks, Browser and Terminal headings.
-    /// `list-general-*.png` is the window's size; `general-headings-*.png` is tall enough for every heading.
-    /// "Launch at login" is macOS's login item alone: turned off, nothing of it stays in Yardlet's preferences.
     func testTheWholeListAndGeneralsHeadingsDraw() async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let (store, runtime) = try accountsFixture()
@@ -354,8 +336,6 @@ import XCTest
             clientVersion: "9.9", now: { Date() }))
     }
 
-    /// Codex's default login remembered from an earlier run, and four Claude accounts: one
-    /// remembered, one checked now, one whose check could not finish, and one signed out.
     private func accountsFixture() throws -> (ProviderConnectionStore, RuntimeSelectionStore) {
         let root = FileManager.default.temporaryDirectory.appending(path: "settings-render-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -459,7 +439,6 @@ private final class QuietNotificationCenter: SystemNotificationCenter {
     func post(title: String, body: String, identifier: String) async {}
 }
 
-/// A login item that records what Settings asked of it and never reaches macOS.
 private final class FakeLoginItem: LaunchAtLoginBackend, @unchecked Sendable {
     private(set) var registered = false
 

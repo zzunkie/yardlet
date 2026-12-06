@@ -1,15 +1,11 @@
 import Foundation
 import YardletRemote
 
-/// The JSON a `mail` call carries each way (docs/REMOTE_PROTOCOL.md §15.38), in the mailbox's own shapes, which both Macs
-/// build from the same code. A draft's files travel as uploads (§15.20), never as paths.
 enum RemoteMailWire {
-    /// `accounts`: the host's mail accounts.
     struct Accounts: Codable, Equatable {
         var accounts: [MailAccount]
     }
 
-    /// What is being written, as `saveDraft` takes it: a `MailComposition` without its files, which come as uploads.
     struct Composition: Codable, Equatable {
         var kind: MailComposition.Kind
         var threadID: String?
@@ -41,7 +37,6 @@ enum RemoteMailWire {
             keepsDraftFiles = composition.keepsDraftFiles
         }
 
-        /// The composition on the host, its files the uploads it came with.
         func composition(accountID: UUID, files: [URL]) -> MailComposition {
             var composition = MailComposition(accountID: accountID, kind: kind, threadID: threadID, draftID: draftID, to: to,
                                               cc: cc, bcc: bcc, subject: subject, body: body, inReplyTo: inReplyTo,
@@ -53,7 +48,6 @@ enum RemoteMailWire {
         }
     }
 
-    /// The arguments of every call but `accounts`.
     struct Call: Codable, Equatable {
         var accountID: UUID
         var pageToken: String? = nil
@@ -67,7 +61,6 @@ enum RemoteMailWire {
         var composition: Composition? = nil
     }
 
-    /// The answer of `saveDraft`, `draftID` and `changeCursor`.
     struct Value: Codable, Equatable {
         var value: String
     }

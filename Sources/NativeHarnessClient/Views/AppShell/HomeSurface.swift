@@ -1,32 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// What the new-task screen needs to name and offer a harness's models before a task exists: the
-/// lists and settings defaults Yardlet keeps, and a way to read a list it does not have yet.
 struct NewTaskModelSource {
     let catalogs: HarnessModelCatalogStore
-    /// Reads the harness's model list for this account (harness, runtime, account, project).
     let load: (HarnessKind, URL, ProviderConnection?, URL?) async -> Void
 }
 
-/// The account a new task starts on while its account menu says Automatic: the one the composer names
-/// before it is sent, from the readings at hand, and the one it starts on, picked when it is sent
-/// (`AppModel.newTaskAccountPreview`, `AppModel.newTaskAccount`). Both take the harness and the model.
 struct NewTaskAccountSource {
     let preview: @MainActor (HarnessKind, String?) -> AccountAssignment?
     let pick: @MainActor (HarnessKind, String?) async -> AppModel.AccountStart?
 }
 
-/// The new-task screen, which is Yardlet's home: the projects with what their tasks need, then the
-/// title and composer at the bottom, where the Claude app's Code landing and the Codex app's home put
-/// theirs and where a task's composer is. The project's name in the title is its menu, and choosing a
-/// project on the screen starts the new task there too (`NewTaskHomeLists`). Over the title, what is
-/// wrong now and the chosen folder's rows that start something.
-///
-/// Choosing a task that needs the person answers it here (`reply`): its own conversation and composer
-/// take the title's and the composer's place, under a line naming it, and once the person sends or
-/// answers there the next task that needs them takes its place, then the new task's composer comes
-/// back. Escape or ✕ brings it back sooner. The new task's draft stays as it was throughout.
 struct NewTaskHome: View {
     let recentSessions: [SessionRecord]
     let projects: [Project]
@@ -40,24 +24,16 @@ struct NewTaskHome: View {
     var onManageAccounts: ((HarnessKind) -> Void)? = nil
     var onAddAccount: ((HarnessKind) -> Void)? = nil
     var onConnectAccount: ((AccountChoice) -> Void)? = nil
-    /// Starts the submitted task. Throwing means nothing was created and the error is shown
-    /// beside the draft; nil means the start failed the way any task start can.
     let onCreate: (NewTaskDraft.Submission) async throws -> SessionRecord?
     var onReadCommands: ((URL, URL, ProviderConnection?) async throws -> [ProviderComposerCommand])? = nil
     var onImportConversation: (() -> Void)? = nil
     var onImportFromOtherApps: (() -> Void)? = nil
     var projectName: (URL) -> String = { $0.lastPathComponent }
-    /// Where a recent task is listed, as the sidebar lists it.
     var taskProjectName: (SessionRecord) -> String = { $0.workspaceURL.lastPathComponent }
     var activity = NewTaskHomeActivity()
-    /// Answers a task in the composer's place; nil where the window offers none, and a task's line
-    /// opens it.
     var reply: NewTaskHomeReplyServices? = nil
-    /// Reads a folder's branch and uncommitted files: the chosen folder's rows and each project's line.
     var readFolderGit: @Sendable (URL) async -> NewTaskFolderGitState = { await NewTaskFolderGitState.read($0) }
-    /// Reads what a project left alone for a while left in its folder.
     var readLeftWork: @Sendable (URL) async -> GitLeftWork? = { await GitLeftWork.read($0) }
-    /// Reads the disk, memory and heat the notice line names, while the screen shows.
     var readMacConditions: @Sendable () async -> [NewTaskHomeNotice] = { await MacConditionReader.notices() }
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
@@ -65,32 +41,23 @@ struct NewTaskHome: View {
     @FocusState private var listFocus: NewTaskHomeLists.Part?
     @State private var listKeyboard = NewTaskHomeListKeyboard()
     @State private var listed: [NewTaskHomeLists.Part: [NewTaskHomeListKeyboard.Entry]] = [:]
-    /// Whether the chosen folder is in a Git checkout, read when the folder changes.
     @State private var isInRepository = false
     @State private var folderGit = NewTaskFolderGitState.none
     @State private var macConditions: [NewTaskHomeNotice] = []
-    /// The task the composer answers now, and the one the person just answered there, which the
-    /// next task that needs them replaces.
     @State private var replyTaskID: UUID?
     @State private var answeredTaskID: UUID?
-    /// The view the person chose last, kept for the next home (`NewTaskHomeView.key`).
     @AppStorage(NewTaskHomeView.key, store: .yardlet) private var homeView = NewTaskHomeView.now
-    /// What the projects count, for the header over them.
     @State private var projectFacts = NewTaskHomeProjectFacts()
 
-    /// How often the screen reads the Mac's condition again while it shows.
     static let conditionInterval: Duration = .seconds(60)
 
-    /// The task the composer answers, while the sidebar still lists it.
     private var replyingSession: SessionRecord? {
         guard reply != nil, let id = replyTaskID else { return nil }
         return activity.sessions.first { $0.id == id }
     }
 
-    /// No project and no task yet: the title and the composer alone, with no view to switch to.
     private var isFirstRun: Bool { projects.isEmpty && activity.sessions.isEmpty }
 
-    /// The header with "Now | Projects" shows once there is a project or a task.
     private var showsViewSwitch: Bool { !isFirstRun }
 
     private var showsDesk: Bool { showsViewSwitch && homeView == .now }
@@ -121,32 +88,23 @@ struct NewTaskHome: View {
             if focus == nil {
                 listKeyboard.leave()
             } else if listKeyboard.highlighted == nil {
-                // A click beside the lines, not Tab: the composer keeps the keyboard.
                 returnToComposer()
             }
         }
         .onChange(of: replyTaskID) { old, new in
-            // Seen and left: an unread result the composer answered reads as read, as a side-panel
-            // tab marks it once shown (here once the person moves on, so its line stays put meanwhile).
             if let old, let session = activity.sessions.first(where: { $0.id == old }), session.hasUnreadUpdate {
                 let status = SidebarTaskIndicatorProjection.status(
                     of: session, detail: activity.details[old], isShellBusy: activity.shellBusy.contains(old))
                 if status != .awaitingApproval, status != .needsInput { activity.onMarkRead([old]) }
             }
-            // The folder's rows go while the composer answers a task and come back with the new task.
             if new != nil, listed[.folder] != nil { listed[.folder] = nil; relist() }
             if new == nil {
-                // The new task's composer comes back with this update and takes the keyboard once it is there:
-                // asked before, the window gives the keyboard to the first control that takes it, the header's view
-                // switch.
                 DispatchQueue.main.async { returnToComposer() }
             } else {
                 returnToComposer()
             }
         }
         .onChange(of: answeredTaskID) { _, answered in
-            // After the send's own event, so its composer finishes before its task's view goes. The
-            // next is the one "Next task needing attention" (⌥⌘A) would open.
             guard let answered else { return }
             answeredTaskID = nil
             guard replyTaskID == answered else { return }
@@ -154,7 +112,6 @@ struct NewTaskHome: View {
                 in: activity.sessions, excluding: answered, details: activity.details, shellBusy: activity.shellBusy)
         }
         .onChange(of: replyTaskID != nil && replyingSession == nil) { _, isGone in
-            // The task it answered was archived or removed.
             if isGone { replyTaskID = nil }
         }
         .task {
@@ -173,8 +130,6 @@ struct NewTaskHome: View {
         }
     }
 
-    /// The projects in their columns over the composer, the header with the view switch over them once
-    /// there is a project or a task.
     private func projectsView(viewport: GeometryProxy) -> some View {
         let columns = NewTaskHomeLayout.columns(width: viewport.size.width)
         return VStack(spacing: 0) {
@@ -182,7 +137,6 @@ struct NewTaskHome: View {
                 DeskHeader(date: activity.now, summary: projectFacts.summary) { NewTaskHomeViewSwitch(selection: $homeView) }
                     .modifier(DeskHeaderPlacement(width: viewport.size.width))
             }
-            // Faded at its foot, as the desk's zones are, so a project cut by the window's edge reads as more to scroll.
             DeskScroll {
                 VStack(alignment: .leading, spacing: 22) {
                     if let usage = activity.usage {
@@ -206,11 +160,8 @@ struct NewTaskHome: View {
         }
     }
 
-    /// Under the lists: what is wrong now, then the folder's rows, the title and the composer, or the
-    /// composer answering a task.
     @ViewBuilder
     private func bottom(viewport: GeometryProxy) -> some View {
-        // The usage band stands over the projects only: on the desk this line names the limits nearly spent.
         NewTaskHomeNoticeLine(accounts: activity.notices, showsUsage: activity.usage == nil || showsDesk,
                               conditions: macConditions)
         if let session = replyingSession, let reply {
@@ -242,14 +193,12 @@ struct NewTaskHome: View {
         )
     }
 
-    /// The part over the composer that lists lines now: the desk or the projects.
     private var topPart: NewTaskHomeLists.Part { showsDesk ? .desk : .projects }
 
     private func relist() {
         listKeyboard.list((listed[topPart] ?? []) + (listed[.folder] ?? []))
     }
 
-    /// The task the composer answers: the line naming it, then its own conversation and composer.
     private func replyPane(_ session: SessionRecord, reply: NewTaskHomeReplyServices, height: CGFloat) -> some View {
         let status = SidebarTaskIndicatorProjection.status(
             of: session, detail: activity.details[session.id], isShellBusy: activity.shellBusy.contains(session.id))
@@ -264,13 +213,10 @@ struct NewTaskHome: View {
         }
     }
 
-    /// Back to the new task's composer, its draft as it was.
     private func leaveReply() {
         replyTaskID = nil
     }
 
-    /// The person sent or answered in the task's composer: the next task that needs them takes its
-    /// place, else the new task does (`answeredTaskID`).
     private func replied() {
         answeredTaskID = replyTaskID
     }
@@ -325,7 +271,6 @@ struct NewTaskHome: View {
         draft.startsChat ? L10n.string("Chat (no project)") : L10n.string("Choose project")
     }
 
-    /// The project whose roots the primary-folder picker offers, as the composer reads it.
     private var selectedProject: Project? {
         NewTaskDestination.project(for: draft, in: projects)
     }
@@ -334,8 +279,6 @@ struct NewTaskHome: View {
         isInRepository && draft.startsInNewWorktree(projectID: selectedProject?.id)
     }
 
-    /// Tab in the composer with no list open: the line of the task it answers, else the first row of
-    /// the lists, when there is one.
     private func enterLists(at taskID: UUID? = nil) -> Bool {
         let line = taskID.flatMap { id in
             (listed[topPart] ?? []).first { entry in
@@ -348,7 +291,6 @@ struct NewTaskHome: View {
         return true
     }
 
-    /// The keyboard back to the composer on screen: the answered task's, else the new task's.
     private func returnToComposer() {
         if let id = replyTaskID, let reply {
             reply.focus(id)
@@ -365,7 +307,6 @@ struct NewTaskHome: View {
             if replyTaskID == id { replyTaskID = nil }
             if let session = activity.sessions.first(where: { $0.id == id }) { onSelectSession(session) }
         case let .reply(id):
-            // A task on screen in another pane is answered there, where its draft already is.
             guard let reply, !reply.isShownElsewhere(id) else { return perform(.openTask(id)) }
             if replyTaskID == id { returnToComposer() } else { replyTaskID = id }
         case let .draft(prompt):
@@ -375,7 +316,6 @@ struct NewTaskHome: View {
             if let project = selectedProject { draft.setStartsInNewWorktree(true, projectID: project.id) }
             returnToComposer()
         case let .chooseProject(id):
-            // Where the new task starts: its composer comes back, as for a chat.
             replyTaskID = nil
             if let project = projects.first(where: { $0.id == id }) {
                 NewTaskDestination.select(project, draft: draft)
@@ -393,14 +333,9 @@ struct NewTaskHome: View {
     }
 }
 
-/// What is wrong now, on one line over the title: an account nearly out of its limit (unless the usage
-/// band shows the limits), a disk nearly full, a Mac short of memory or slowing down to cool. Nothing
-/// while all is well. It reads the accounts' limits in its own body, so a new reading redraws this line
-/// alone.
 struct NewTaskHomeNoticeLine: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let accounts: () -> [NewTaskHomeNotice]
-    /// The usage band is not shown, so this line names the accounts' limits.
     let showsUsage: Bool
     let conditions: [NewTaskHomeNotice]
 
@@ -427,14 +362,8 @@ struct NewTaskHomeNoticeLine: View {
     }
 }
 
-/// The Codex app's title (`home.hero.*`): "What should we build in {project}?" for a project in
-/// Git, "What should we work on in {project}?" for one outside it, and "What should we build?" for a
-/// chat or before a project is chosen. The project's name is the project menu, underlined with dots
-/// as the Codex app's `projectSelect` is. The button that clears the project ends the sentence rather
-/// than standing inside it, where it would part the name from a particle written right after it, as in Korean.
 struct NewTaskHeroTitle<Destination: View>: View {
     let kind: NewTaskHeroTitleKind
-    /// Switches from the selected project to a chat with no project; nil hides the clear button.
     var onClearProject: (() -> Void)? = nil
     @ViewBuilder let destination: () -> Destination
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -448,7 +377,6 @@ struct NewTaskHeroTitle<Destination: View>: View {
                 if !parts.before.isEmpty { text(parts.before, size: 22) }
                 line((before: "", project: parts.project, after: parts.after), size: 22)
             }
-            // Narrowest: a line each, the clear button still ending the sentence's last line.
             VStack(spacing: 2) {
                 if !parts.before.isEmpty { text(parts.before, size: 22) }
                 if parts.after.isEmpty {
@@ -473,7 +401,6 @@ struct NewTaskHeroTitle<Destination: View>: View {
         }
     }
 
-    /// Only a title that names a project offers to clear it.
     @ViewBuilder
     private func clearButton(size: CGFloat) -> some View {
         if kind.parts.project != nil, let onClearProject {
@@ -495,8 +422,6 @@ struct NewTaskHeroTitle<Destination: View>: View {
     }
 }
 
-/// The project's name in the title, which opens the project menu: underlined with dots, brighter
-/// while the pointer is on it.
 private struct NewTaskProjectNameMenu<Items: View>: View {
     let name: String
     let size: CGFloat
@@ -507,8 +432,6 @@ private struct NewTaskProjectNameMenu<Items: View>: View {
         Menu {
             items()
         } label: {
-            // The dots are drawn under the name rather than as an underline style: a styled title
-            // reaches assistive technologies as an attributed string where a plain one is expected.
             Text(name)
                 .font(.system(size: size, weight: .semibold))
                 .tracking(-0.45)
@@ -535,7 +458,6 @@ private struct NewTaskProjectNameMenu<Items: View>: View {
     }
 }
 
-/// The small button at the title's end that switches from the chosen project directly to a chat.
 private struct NewTaskProjectClearButton: View {
     let size: CGFloat
     let onClear: () -> Void
@@ -559,7 +481,6 @@ private struct NewTaskProjectClearButton: View {
     }
 }
 
-/// Shown under the title while the draft starts a nested task under an existing sidebar task.
 private struct NewTaskParentBadge: View {
     let title: String
     let onClear: () -> Void
@@ -597,7 +518,6 @@ private struct NewTaskParentBadge: View {
     }
 }
 
-/// A horizontal line through the middle of its frame, dashed by its stroke.
 private struct NewTaskDottedLine: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
@@ -607,8 +527,6 @@ private struct NewTaskDottedLine: Shape {
     }
 }
 
-/// Under a title without a project: a small button naming where the task starts, which opens the
-/// same project menu.
 struct NewTaskDestinationButton<Items: View>: View {
     let title: String
     let systemName: String
@@ -629,11 +547,7 @@ struct NewTaskDestinationButton<Items: View>: View {
     }
 }
 
-/// Where a new task starts, whichever control opens the menu: a folder chosen from disk, a chat with
-/// no project (in a folder made for it when it starts, as the Codex app starts a chat), or a project.
 enum NewTaskDestination {
-    /// The project the draft starts in. A folder chosen directly still resolves to the project
-    /// that owns it.
     @MainActor
     static func project(for draft: NewTaskDraft, in projects: [Project]) -> Project? {
         if let id = draft.projectID, let match = projects.first(where: { $0.id == id }) { return match }
@@ -648,9 +562,6 @@ enum NewTaskDestination {
         draft.workspaceURL = project.primaryRoot
     }
 
-    /// A folder chosen from disk is kept on the draft without registering a project yet; starting a
-    /// task in a real non-chat, non-hidden folder (or its linked worktree's repository root)
-    /// registers it as a project.
     @MainActor
     static func chooseFolder(draft: NewTaskDraft, projects: [Project]) {
         guard let selectedURL = askForFolder() else { return }
@@ -659,7 +570,6 @@ enum NewTaskDestination {
         draft.projectID = projects.first { $0.contains(root: selectedURL) }?.id
     }
 
-    /// "Choose folder…": the folder the person picks, or nil when they cancel.
     @MainActor
     static func askForFolder(prompt: String = L10n.string("Choose project")) -> URL? {
         let panel = NSOpenPanel()
@@ -672,8 +582,6 @@ enum NewTaskDestination {
     }
 }
 
-/// The project menu's items: Choose folder…, Chat (no project), then the projects, the current
-/// one checked.
 struct NewTaskDestinationMenuItems: View {
     @Bindable var draft: NewTaskDraft
     let projects: [Project]
@@ -709,10 +617,6 @@ struct NewTaskDestinationMenuItems: View {
     }
 }
 
-/// Which account the next task starts on while its account menu says Automatic, and why, in the words
-/// a task's hover card uses: "name · Chosen automatically · 5 hour limit 12% used · Resets 3:00 PM".
-/// Before the task is sent it is the account the readings at hand pick; once it is sent, the one it
-/// was given. Its own view, so the tasks and readings the pick reads redraw only this line.
 private struct NewTaskAutomaticAccountLine: View {
     let assignment: AccountAssignment?
     let preview: () -> AccountAssignment?
@@ -724,7 +628,6 @@ private struct NewTaskAutomaticAccountLine: View {
     }
 }
 
-/// The automatic account's explanation, drawn identically for local and host-projected choices.
 struct NewTaskAccountExplanation: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let line: String
@@ -754,25 +657,19 @@ private struct NewTaskComposer: View {
     var onConnectAccount: ((AccountChoice) -> Void)? = nil
     let onCreate: (NewTaskDraft.Submission) async throws -> SessionRecord?
     var onReadCommands: ((URL, URL, ProviderConnection?) async throws -> [ProviderComposerCommand])? = nil
-    /// Whether the chosen folder is in a Git checkout (`NewTaskHome` reads it when the folder changes).
     let isInRepository: Bool
     var isPromptFocused: FocusState<Bool>.Binding
-    /// Tab with no typed list open; true when the keyboard moved to the lists.
     let onTab: () -> Bool
     @State private var commands: [ProviderComposerCommand] = []
     @State private var commandSearch = ""
     @State private var commandError: String?
     @State private var isLoadingCommands = false
-    /// The "+" menu's open page: what can be added, or the slash commands it leads to.
     @State private var addMenuPage: AddMenuPage?
-    /// The "+" menu was opened from the keyboard: its first row starts highlighted.
     @State private var addMenuOpenedFromKeyboard = false
-    /// The editor's typed `/` list is showing; Start waits until it closes.
     @State private var showsTypedCommands = false
     @State private var commandLoad: Task<Void, Never>?
     @State private var commandRequestID: UUID?
     @State private var hasReadCommandCatalog = false
-    /// The account a task being sent on Automatic was given, and why, until it has started.
     @State private var startingAccount: AccountAssignment?
 
     private var availableHarnesses: [HarnessDescriptor] {
@@ -787,16 +684,11 @@ private struct NewTaskComposer: View {
     private var canCreate: Bool {
         guard draft.canCreate(runtimeURL: runtimeURL) else { return false }
         guard let harness = draft.harness, let connections else { return true }
-        // Automatic is offered only with more than one account a task can start on.
         if startsOnAutomaticAccount { return true }
         guard let choice = connections.choices(for: [harness]).first(where: { $0.connection?.id == connections.selection[harness] }) else { return false }
         return choice.canSelect
     }
 
-    /// The account the next task starts on, when it has to be signed in to first. Said before the
-    /// first message rather than as that message's failure. Start stays on: a sign-in made in
-    /// Terminal is not known here yet, and `AppModel.createTask` reads the login again and keeps the
-    /// person on this screen when it is still missing.
     private var accountNeedingSignIn: AccountChoice? {
         guard let harness = draft.harness, let connections, runtimeURL != nil, !startsOnAutomaticAccount,
               let choice = connections.choices(for: [harness]).first(where: { $0.connection?.id == connections.selection[harness] }),
@@ -805,13 +697,11 @@ private struct NewTaskComposer: View {
         return choice
     }
 
-    /// The next task starts on the account automatic assignment picks when it is sent.
     private var startsOnAutomaticAccount: Bool {
         guard let harness = draft.harness else { return false }
         return connections?.startsNewTasksAutomatically(for: harness) == true
     }
 
-    /// The model the next task names, for the limits of one model.
     private var chosenModel: String? {
         draft.harness.flatMap { harness in
             draft.modelChoices[harness].flatMap { AppModel.modelOption($0.providerOptions(for: harness), harness: harness) }
@@ -832,7 +722,6 @@ private struct NewTaskComposer: View {
         draft.harness.flatMap { connections?.selected(for: $0) }
     }
 
-    /// What the chosen harness can take before its task exists, as the task composer offers it.
     private var sessionOptions: ComposerSessionOptions? {
         draft.harness.map { harness in
             ComposerSessionOptionsProjection.newTask(harness: harness, choice: draft.modelChoices[harness],
@@ -840,9 +729,6 @@ private struct NewTaskComposer: View {
         }
     }
 
-    /// The task composer's session controls, for what the new task starts with: the model and
-    /// effort beside Start, and the permission where the harness takes one at its start. Choices
-    /// are remembered for the harness and become the task's own.
     @ViewBuilder private func sessionControls(_ placement: ComposerSessionControls.Placement) -> some View {
         if let harness = draft.harness, let options = sessionOptions {
             ComposerSessionControls(options: options, placement: placement, isDisabled: draft.isCreating,
@@ -870,8 +756,6 @@ private struct NewTaskComposer: View {
                     onManage: { onManageAccounts?(harness) ?? onShowHarnesses() },
                     onAdd: { onAddAccount?(harness) ?? onShowHarnesses() },
                     onConnect: { onConnectAccount?($0) ?? onShowHarnesses() })
-                    // As wide as the account's name (up to the picker's own limit), so the
-                    // permission control that follows sits beside it.
                     .fixedSize(horizontal: true, vertical: false)
             }
     }
@@ -886,7 +770,6 @@ private struct NewTaskComposer: View {
         ) {
             if draft.creationFailed {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    // The mark carries the red; the sentence stays readable text.
                     Label {
                         Text(draft.creationError ?? L10n.string("The task could not start. Your draft is still here."))
                             .foregroundStyle(.primary)
@@ -916,8 +799,6 @@ private struct NewTaskComposer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.bottom, 10)
             }
-            // Where the task starts is the title's project menu (`NewTaskHeroTitle`), and the
-            // same-folder warning is a row under the composer (`NewTaskFolderRow.runningHere`).
             if draft.harness != nil && runtimeURL == nil {
                 homeGuidance("The selected harness is unavailable. Choose another harness or manage harnesses.",
                              action: "Manage harnesses", perform: onShowHarnesses)
@@ -941,7 +822,6 @@ private struct NewTaskComposer: View {
                 addMenu
                 primaryRootMenu
                 worktreeMenu
-                // With no harness connected the guidance's button is the way on; the menu would only repeat it.
                 if !availableHarnesses.isEmpty { harnessMenu }
             } secondary: {
                 accountPicker
@@ -951,7 +831,6 @@ private struct NewTaskComposer: View {
                 startAction
             }
             .task(id: modelSettingsContext) {
-                // Files only: the account's settings name its default model. Nothing starts.
                 guard let context = modelSettingsContext, let models else { return }
                 await models.catalogs.refreshDefaults(for: context.harness, connection: context.connection,
                                                       workspaceURL: context.workspace)
@@ -976,24 +855,19 @@ private struct NewTaskComposer: View {
         .onChange(of: projects.map(\.id), initial: true) { _, _ in
             draft.dropUnavailableProject(visible: projects)
         }
-        // A start stopped for its sign-in is over once the sign-in is done or another account chosen.
         .onChange(of: accountNeedingSignIn == nil) { _, needsNone in
             if needsNone { draft.clearFailure() }
         }
     }
 
-    /// The Codex app's placeholder in the chosen harness's name (`composer.placeholder.newTask.doAnything`).
     private var placeholder: String {
         NewTaskComposerText.placeholder(harnessName: draft.harness?.displayName)
     }
 
-    /// The project whose roots the primary-folder picker offers. A folder chosen directly still
-    /// resolves to the project that owns it, so the picker stays correct either way.
     private var selectedProject: Project? {
         NewTaskDestination.project(for: draft, in: projects)
     }
 
-    /// One root means there is nothing to choose, so no control appears.
     @ViewBuilder
     private var primaryRootMenu: some View {
         if let project = selectedProject, project.hasMultipleRoots {
@@ -1026,9 +900,6 @@ private struct NewTaskComposer: View {
         }
     }
 
-    /// Whether the task starts in the chosen folder or in a new worktree of its repository. Only a
-    /// folder in Git can have a worktree, so a folder outside Git shows no control and starts
-    /// locally, as in the Codex app.
     private var startsInNewWorktree: Bool {
         isInRepository && draft.startsInNewWorktree(projectID: selectedProject?.id)
     }
@@ -1097,7 +968,6 @@ private struct NewTaskComposer: View {
     private func create() {
         guard canCreate else { return }
         guard !draft.refusesAttachments(options: sessionOptions) else { return }
-        // The runtime's file is looked at as the task starts; the screen reads what was last found (`knownURL(for:)`).
         guard let begun = draft.beginSubmission(runtimeURL: draft.harness.flatMap { runtimeSelections.selectedURL(for: $0) },
             connection: draft.harness.flatMap { connections?.selected(for: $0) },
             startsInNewWorktree: startsInNewWorktree) else { return }
@@ -1126,15 +996,12 @@ private struct NewTaskComposer: View {
         let connection: ProviderConnection?
     }
 
-    /// Where the home list reads its commands, for a harness whose new task has a slash list.
     private var commandContext: CommandContext? {
         guard let harness = draft.harness, sessionOptions?.commands != nil, let workspace = draft.workspaceURL,
               let runtime = runtimeURL else { return nil }
         return CommandContext(workspace: workspace, runtime: runtime, connection: connections?.selected(for: harness))
     }
 
-    /// The typed `/` list, read once per project, runtime and account from a session that sends
-    /// nothing, when a slash is first typed.
     private var editorCommands: ComposerEditorCommands? {
         guard commandContext != nil, onReadCommands != nil else { return nil }
         return ComposerEditorCommands(
@@ -1147,9 +1014,6 @@ private struct NewTaskComposer: View {
 
     private enum AddMenuPage { case additions, commands }
 
-    /// One "+" for everything that is added to a message, as the task composer has it and as the
-    /// Codex and Claude apps have it in a new chat: files or photos and a folder, then the slash
-    /// commands where the harness lists them. A typed `@` still searches the project's files.
     @ViewBuilder private var addMenu: some View {
         if let input = inputPolicy, input.showsMentionControl {
             Button {
@@ -1196,7 +1060,6 @@ private struct NewTaskComposer: View {
             openConnectors: nil)
     }
 
-    /// "+" → "Slash commands": the search and the list, with the way back.
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { addMenuPage = .additions }
@@ -1241,7 +1104,6 @@ private struct NewTaskComposer: View {
         sessionOptions?.input
     }
 
-    /// The chosen folder first, then the project's other roots, as the task will receive them.
     private var mentionRoots: [URL] {
         guard let workspace = draft.workspaceURL else { return [] }
         let others = selectedProject.map { project in
@@ -1250,8 +1112,6 @@ private struct NewTaskComposer: View {
         return [workspace] + others
     }
 
-    /// A line in the composer that says what is missing, with the button that fixes it; `prominent` when that
-    /// button is the only way on.
     private func homeGuidance(_ message: String, action: String, prominent: Bool = false,
                               perform: @escaping () -> Void) -> some View {
         ViewThatFits(in: .horizontal) {

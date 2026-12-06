@@ -1,24 +1,16 @@
 import SwiftUI
 
-// The cards a Codex message's directives draw inside the message, after the Codex app's own
-// (`CodexMessageDirectives`). A file citation needs no card: it
-// is a link in the text, which the window opens in the task's file viewer like any file link.
-
 private struct StartSuggestedTaskKey: EnvironmentKey {
     static let defaultValue: (@MainActor @Sendable (String) -> Void)? = nil
 }
 
 extension EnvironmentValues {
-    /// Opens a new task whose composer holds a suggested task's prompt ("Use suggestion"). Nil where
-    /// the conversation cannot start a task, and the card then offers nothing.
     var startSuggestedTask: (@MainActor @Sendable (String) -> Void)? {
         get { self[StartSuggestedTaskKey.self] }
         set { self[StartSuggestedTaskKey.self] = newValue }
     }
 }
 
-/// `task-stub`: "Suggested task" over the task's title, and "Use suggestion", which in the Codex app
-/// opens a new thread with the prompt in its composer (`qol`). Yardlet opens a new task the same way.
 struct CodexSuggestedTaskCard: View {
     let task: CodexSuggestedTask
 
@@ -54,8 +46,6 @@ struct CodexSuggestedTaskCard: View {
     }
 }
 
-/// `github-details`: a disclosure of Markdown under its summary, open from the start when it says so
-/// (`Hol`). Find's current match inside it opens it, as the app reveals one.
 struct CodexDetailsBlock<Content: View>: View {
     let summary: String
     let path: [Int]
@@ -108,7 +98,6 @@ struct CodexDetailsBlock<Content: View>: View {
         }
     }
 
-    /// The match sits in the Markdown inside the disclosure.
     private func holds(_ key: ConversationFindSegmentKey) -> Bool {
         switch key {
         case let .block(inner), let .cell(inner, _, _): inner.count > path.count && inner.starts(with: path)
@@ -117,14 +106,9 @@ struct CodexDetailsBlock<Content: View>: View {
     }
 }
 
-/// `code-comment` lines: the review comments the model left, in a card that counts them and lists
-/// the first three, each with its priority, title and place, and opens the rest on request (`bb`, `rb`).
-/// A comment opens its file at its line in the task's file viewer; the Codex app opens it on the
-/// diff, which Yardlet's review panel does not annotate. Hovering a comment shows its words.
 struct CodexReviewCommentsCard: View {
     let comments: [CodexReviewComment]
 
-    /// The comments shown before "Show more" (`hb`).
     static let foldedCount = 3
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -228,13 +212,9 @@ struct CodexReviewCommentsCard: View {
     }
 }
 
-/// `codex-inline-vis` where its page could not be drawn (`CodexVisualizationView`): the visualization's name and,
-/// in the Codex CLI's words for the same case, that it cannot be shown here, with a way to try again and its file.
 struct CodexVisualizationCard: View {
     let visualization: CodexVisualization
-    /// Draws it again, where it could be drawn and was not.
     var retry: (() -> Void)? = nil
-    /// Opens its file in the Files panel.
     var openFile: (() -> Void)? = nil
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -280,17 +260,12 @@ private struct TranscriptItemIDKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The conversation item whose Markdown is drawn below, which a visualization's page is kept by while its message
-    /// streams.
     var transcriptItemID: String? {
         get { self[TranscriptItemIDKey.self] }
         set { self[TranscriptItemIDKey.self] = newValue }
     }
 }
 
-/// What the task's area gives a conversation to put words in its composer after what is typed there, without sending
-/// them: a Codex visualization's follow-up. A conversation without a composer of its own has none. Equal while it is
-/// there or not, as `TranscriptTerminalRun` is, so the area's redraws leave the conversation alone.
 struct TranscriptComposerDraft: Equatable {
     var draft: (@MainActor (String) -> Void)?
 
@@ -310,17 +285,9 @@ extension EnvironmentValues {
     }
 }
 
-/// A Codex inline visualization drawn in the conversation, as the Codex app draws it: the page the model wrote, in
-/// the sandbox MCP App views use (`MCPAppViewController.startVisualization`), as tall as it reports up to a limit and
-/// scrolling inside past it. A placeholder keeps its place until it is live; one that cannot be drawn is its card.
-/// "Expand visualization" on hover moves the same page into a sheet as wide as the skill's wide layout, as a table
-/// expands, so what the person chose in it stays.
 struct CodexVisualizationView: View {
     let visualization: CodexVisualization
-    /// The row's identity across redraws.
     let key: String
-    /// A `show_widget` call's view, drawn from its HTML rather than a file (docs/CONVERSATION_MEDIA.md, "Views from
-    /// other harnesses"); `visualization` then only names it.
     var widget: ConversationWidget? = nil
 
     init(visualization: CodexVisualization, key: String) {
@@ -335,7 +302,6 @@ struct CodexVisualizationView: View {
         self.widget = widget
     }
 
-    /// Past this the page scrolls inside, so one tall page does not push the conversation away.
     static let maximumHeight: CGFloat = 1_200
 
     @Environment(\.colorScheme) private var colorScheme
@@ -379,7 +345,6 @@ struct CodexVisualizationView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(alignment: .topTrailing) {
-                // In the corner the skill keeps clear for the host's controls.
                 if display.state == .live, isHovering || revealsActions, !isExpanded {
                     TranscriptBlockButton(systemName: "arrow.up.left.and.arrow.down.right",
                                           title: L10n.string("Expand visualization"), action: expand)
@@ -390,13 +355,10 @@ struct CodexVisualizationView: View {
                 }
             }
             .pointerHover { isHovering = $0 }
-            // The page's right-click menu offers the row's own Expand and the file it was read from.
             .onAppear {
                 controller.expand = expand
                 controller.openFile = widget == nil ? fileURL.map { url in { openURL(url) } } : nil
             }
-            // Also as the card appears: a row drawn again finds its pooled page still live, in the appearance it
-            // started with.
             .onChange(of: colorScheme, initial: true) { _, scheme in controller.setDark(scheme == .dark) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(visualization.title)
@@ -420,7 +382,6 @@ struct CodexVisualizationView: View {
         isExpanded = true
     }
 
-    /// The visualization's file, for "Open file" on its card.
     private var fileURL: URL? {
         let file = visualization.file.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !file.isEmpty else { return nil }
@@ -430,8 +391,6 @@ struct CodexVisualizationView: View {
     }
 }
 
-/// An expanded visualization: its page moved out of the row into a sheet, at the width the skill designs a wide
-/// visualization for, scrolling inside when taller.
 struct CodexVisualizationExpanded: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -451,7 +410,6 @@ struct CodexVisualizationExpanded: View {
             }
             .padding(14)
             Divider()
-            // In the row the page lines up with the message's words; here it keeps off the sheet's edges.
             MCPAppExpandedPlace(controller: controller)
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
@@ -462,7 +420,6 @@ struct CodexVisualizationExpanded: View {
     }
 }
 
-/// The sheet's place for a view's web view, which goes back to its row when the sheet goes.
 struct MCPAppExpandedPlace: NSViewRepresentable {
     let controller: MCPAppViewController
 

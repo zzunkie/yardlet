@@ -1,6 +1,5 @@
 import Foundation
 
-/// The follow-up policy for every projected task uses the same steering preference.
 @MainActor
 final class RemoteSnapshotPreferences {
     private(set) var antigravitySteers: Bool

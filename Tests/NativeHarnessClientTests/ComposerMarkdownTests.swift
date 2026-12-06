@@ -3,12 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The composer's Markdown as it is typed: the list keys' edits (`ComposerMarkdown`), what is drawn
-/// differently (`ComposerMarkdownSpans`, `ComposerMarkdownStyler`), and the text view's promise to leave
-/// an input method's composition alone. The draft always holds the plain Markdown typed.
 @MainActor
 final class ComposerMarkdownTests: XCTestCase {
-    /// `text` with `|` as the caret, or `[` and `]` around a selection.
     private func marked(_ text: String) -> (String, NSRange) {
         var plain = text
         if let caret = plain.range(of: "|") {
@@ -25,7 +21,6 @@ final class ComposerMarkdownTests: XCTestCase {
         return (plain, NSRange(location: start, length: end - start))
     }
 
-    /// The text and selection after `edit`, marked as `marked` reads them.
     private func result(_ edit: ComposerMarkdown.Edit?, on text: String) -> String? {
         guard let edit else { return nil }
         let changed = edit.applied(to: text) as NSString
@@ -109,7 +104,6 @@ final class ComposerMarkdownTests: XCTestCase {
         XCTAssertEqual(toggle(.code, "run [swift build]"), "run `[swift build]`")
         XCTAssertEqual(toggle(.code, "run `[swift build]`"), "run [swift build]")
         XCTAssertEqual(toggle(.bold, "type |"), "type **|**", "With no selection the caret goes between the marks")
-        // ⌘B, ⌘I, ⌘I: bold, then bold and italic, then bold again.
         XCTAssertEqual(toggle(.italic, "***[word]***"), "**[word]**", "Only italic's star goes")
         XCTAssertEqual(toggle(.bold, "***[word]***"), "*[word]*", "Only bold's stars go")
     }
@@ -144,15 +138,11 @@ final class ComposerMarkdownTests: XCTestCase {
         XCTAssertEqual(item?.hangingPrefix, NSRange(location: text.range(of: "  - item").location, length: 4))
         XCTAssertEqual(item?.indent?.length, 2)
 
-        // A range inside the block still knows it is code: fences are read from the start.
         let inner = text.range(of: "**not bold**")
         let partial = ComposerMarkdownSpans(text: text, range: inner)
         XCTAssertEqual(partial.runs.map(\.kind), [.codeBlock])
     }
 
-    /// The text view hangs a list item's wrapped lines under its text, draws bold and code in their
-    /// faces, and keeps the draft the plain Markdown typed. While an input method composes, neither the
-    /// text's styles nor the draft change; the commit brings both.
     func testTheFieldStylesWhatIsTypedButNeverAComposition() throws {
         var draft = ""
         let controller = ComposerTextController()
@@ -175,7 +165,6 @@ final class ComposerMarkdownTests: XCTestCase {
         let code = (textView.string as NSString).range(of: "code").location
         XCTAssertNotNil(storage.attribute(.backgroundColor, at: code, effectiveRange: nil))
 
-        // A composition is the input method's: nothing restyled, nothing in the draft.
         let typed = draft
         let end = (textView.string as NSString).length
         textView.setSelectedRange(NSRange(location: end, length: 0))
@@ -195,8 +184,6 @@ final class ComposerMarkdownTests: XCTestCase {
         let committed = try XCTUnwrap(storage.attribute(.font, at: end + 2, effectiveRange: nil) as? NSFont)
         XCTAssertGreaterThan(committed.fontDescriptor.weight, NSFont.Weight.regular.rawValue, "And is styled then")
 
-        // A composition committed by a send or a click elsewhere (`unmarkText`, no `textDidChange`)
-        // reaches the draft too.
         let before = draft
         textView.setMarkedText("녕", selectedRange: NSRange(location: 1, length: 0),
                                replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -204,22 +191,18 @@ final class ComposerMarkdownTests: XCTestCase {
         textView.unmarkText()
         XCTAssertEqual(draft, before + "녕", "The last syllable is kept")
 
-        // A new line after a list item starts flush, not hanging under the item.
         textView.insertText("\n", replacementRange: textView.selectedRange())
         XCTAssertEqual((textView.typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.headIndent ?? 0, 0)
 
-        // A disabled composer takes no typing.
         controller.setEnabled(false)
         XCTAssertFalse(textView.isEditable)
         controller.setEnabled(true)
 
-        // The draft set from outside (a sent message, a chosen command) replaces the text and its undo.
         controller.replaceText(with: "")
         XCTAssertEqual(textView.string, "")
         XCTAssertFalse(textView.undoManager?.canUndo ?? true)
     }
 
-    /// Bash mode's text is a shell command: no Markdown look and no list keys.
     func testBashModeIsPlainText() throws {
         var draft = ""
         let controller = ComposerTextController()

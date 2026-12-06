@@ -2886,6 +2886,8 @@ even from the same paired device, cannot read or answer it.
 - `answer` carries `reply` with `stepID` and either `value` (the listener URL or callback URL) or
   `accepted` (the browser/confirmation result). The host requires a loopback HTTP redirect at
   `127.0.0.1`, the requested fixed port when present, `/callback`, and the matching OAuth state.
+  On iOS the sign-in browser stays inside the app so the loopback listener remains active. The listener
+  accepts exactly one `state` parameter matching the operation.
   PKCE, discovery, dynamic registration, token exchange and credential storage run on the host.
   The client stops its listener when setup ends; it never persists the operation's credentials.
 - Setup supports network MCP presets, custom HTTP servers, access tokens, registered OAuth clients,

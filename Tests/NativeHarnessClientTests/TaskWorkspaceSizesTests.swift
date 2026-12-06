@@ -2,9 +2,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The side panel's width and the terminal's height are one pair for every task, as the Codex app
-/// keeps one right-panel width and one bottom-panel height for all its threads; and the View menu's
-/// side panel (⌘⌥B, the Codex app's `toggleSidePanel`) and terminal (⌘J, both apps).
 @MainActor
 final class TaskWorkspaceSizesTests: XCTestCase {
     private func repository() -> UserDefaultsTaskWorkspaceRepository {
@@ -29,9 +26,6 @@ final class TaskWorkspaceSizesTests: XCTestCase {
         XCTAssertEqual(restarted.state(for: UUID()).layout.terminalHeight, 300)
     }
 
-    /// Until the shared sizes were saved once, the first task whose snapshot carries sizes of its
-    /// own seeds them (a build before this one kept them per task); a later task's own sizes do
-    /// not move them again, and once saved, the saved pair wins over every task's.
     func testSizesSeedOnceFromATaskThatKeptItsOwn() {
         let repository = repository()
         let first = UUID(), second = UUID()
@@ -49,7 +43,6 @@ final class TaskWorkspaceSizesTests: XCTestCase {
         XCTAssertEqual(restarted.state(for: first).layout.panelWidth, 560)
     }
 
-    /// A task whose snapshot still says the defaults does not seed, so a task resized later can.
     func testATaskAtTheDefaultsLeavesSeedingToTheNextTask() {
         let repository = repository()
         let untouched = UUID(), resized = UUID()
@@ -76,7 +69,6 @@ final class TaskWorkspaceSizesTests: XCTestCase {
         XCTAssertNil(TaskWorkspaceSizeStore(.init(panelWidthRatio: .infinity)).sizes.panelWidthRatio)
     }
 
-    /// A task drawn without a store (a render) keeps the sizes its snapshot carries.
     func testATaskOnItsOwnKeepsItsSnapshotsSizes() {
         let state = TaskWorkspaceState(snapshot: .init(layout: .init(panelWidth: 360, terminalHeight: 200, isExpanded: true)))
         XCTAssertEqual(state.layout, .init(panelWidth: 360, terminalHeight: 200, isExpanded: true))

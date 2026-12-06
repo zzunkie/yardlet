@@ -2,8 +2,6 @@ import Foundation
 import YardletAgentTools
 
 extension AppModel {
-    /// The task's way to the views its connector calls name (docs/CONNECTORS.md, "MCP Apps"); nil without connectors
-    /// (tests, fixtures). One per task, so its conversation keeps the same one while it redraws.
     func connectorViewHost(for taskID: UUID) -> ConnectorViewHost? {
         guard let center = connectorCenter else { return nil }
         if let host = connectorViewHosts[taskID] { return host }
@@ -23,8 +21,6 @@ extension AppModel {
         return host
     }
 
-    /// Asks the person, on the task's request card, whether a view may run a tool that may change something. A view
-    /// is a server's page whose script can call without a click, so this is asked in every permission mode.
     func askAboutViewCall(in taskID: UUID, connector: String, tool: String, arguments: ToolJSON) async -> Bool {
         let request = PermissionRequest(
             id: SessionToolApproval.idPrefix + UUID().uuidString.lowercased(),

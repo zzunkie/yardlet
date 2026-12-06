@@ -22,8 +22,6 @@ extension RemoteHostModel {
     }
 }
 
-/// A bounded host listing is shared by successive queries. Only ranking happens per keystroke;
-/// host paths are values and are never opened on this Mac.
 @MainActor
 final class RemoteComposerMentionIndex {
     private var key: String?
@@ -64,7 +62,6 @@ final class RemoteComposerMentionIndex {
         }.value
     }
 
-    /// Chips retain the host identity separately from files attached on this Mac.
     static func insert(_ match: WorkspaceFileMatch, replacing token: ComposerMentionToken,
                        into draft: some ComposerDraftEditing) -> ComposerMentionEdit? {
         guard let edit = ComposerMentions.removing(token, from: draft.text) else { return nil }
@@ -73,8 +70,6 @@ final class RemoteComposerMentionIndex {
         return ComposerMentionEdit(caret: edit.caret)
     }
 
-    /// The ordinary host text path accepts quoted references without resolving client URLs. They are relative to
-    /// the task's folder, so no host path lands in this Mac's drafts and a task in a new worktree reads its own copy.
     static func message(_ text: String, mentions: [WorkspaceFileMatch]) -> String {
         let references = mentions.map { match in
             let path = match.isDirectory && !match.relativePath.hasSuffix("/") ? match.relativePath + "/" : match.relativePath

@@ -1,17 +1,11 @@
 import Foundation
 
-/// The frames a real Claude Code 2.1.291 run (haiku, 2026-10-08) sent around Send now pressed while
-/// a foreground Bash command ran: Yardlet wrote the message (`priority: "next"`, `origin: {kind:
-/// "human"}`), the CLI reported it `queued`, and Yardlet sent `interrupt{send_now: true,
-/// message_uuid}`. Recorded by `RealModelParityLiveTests.testClaudeSendNowMovesTheRunningCommandToTheBackground`
-/// (`.build/live-parity/…jsonl`); usage blobs are left out, the message's uuid is the test's own.
 enum SendNowFrames {
     static let sessionID = "e02d3f46-0312-445a-a5dc-ffbc936ea60a"
     static let text = "Reply with exactly NOW_OK right away. Do not wait for the command."
     static let toolUseID = "toolu_01B7rRvVrPDB7ViGwP155jYZ"
     static let taskID = "bm2z66s29"
 
-    /// `system/init`, at the start of each turn; only its capabilities matter here.
     static let initFrame = #"""
     {"type":"system","subtype":"init","session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a",
      "capabilities":["interrupt_receipt_v1","interrupt_cancel_queued_v1","interrupt_send_now_v1","msg_lifecycle_v1","sdk_mcp_tools_list_changed","sdk_mcp_manifests","mcp_read_resource_v1","mcp_tool_ui_meta_v1","ui_surface_v1"]}
@@ -25,13 +19,9 @@ enum SendNowFrames {
     {"description":"Run sleep 20 seconds then print done","is_backgrounded":false,"session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a","subtype":"task_started","task_id":"bm2z66s29","task_type":"local_bash","tool_use_id":"toolu_01B7rRvVrPDB7ViGwP155jYZ","type":"system","uuid":"ece79bc5-8e1b-4188-8588-2a119d46d196"}
     """#
 
-    /// The `interrupt` answer, 2 ms after the request.
     static func receipt(_ messageID: String) -> String {
         #"{"send_now":"delivering","still_queued":["\#(messageID)"]}"#
     }
-
-    // What the CLI sent next, in this order: the command goes to the background (1 s after the
-    // press its call returns), the turn takes the message in and answers it.
 
     static let backgroundTasksChanged = #"""
     {"session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a","subtype":"background_tasks_changed","tasks":[{"description":"Run sleep 20 seconds then print done","task_id":"bm2z66s29","task_type":"local_bash"}],"type":"system","uuid":"1218b324-e1f8-45f6-a7a4-38b2147046ad"}
@@ -57,8 +47,6 @@ enum SendNowFrames {
         """#
     }
 
-    // About 15 s later the command ends; the CLI reports it and starts a turn of its own.
-
     static let backgroundTasksEmptied = #"""
     {"session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a","subtype":"background_tasks_changed","tasks":[],"type":"system","uuid":"d5373c39-477a-445a-b1dc-31aadc4fc866"}
     """#
@@ -83,7 +71,6 @@ enum SendNowFrames {
     {"api_error_status":null,"duration_api_ms":6706,"duration_ms":2752,"is_error":false,"num_turns":1,"origin":{"kind":"task-notification","producer":"session-task"},"queued_turn_count":0,"result":"The command finished. `sleep 20 && echo done` ran successfully and exited with code 0.","result_index":1,"session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a","stop_reason":"end_turn","subtype":"success","terminal_reason":"completed","type":"result","uuid":"3e47d9ca-9b47-4d42-84c3-e052a831696c"}
     """#
 
-    /// The lifecycle frame's shape, under the test's own message uuid.
     static func lifecycle(_ messageID: String, _ state: String) -> String {
         #"{"command_uuid":"\#(messageID)","session_id":"e02d3f46-0312-445a-a5dc-ffbc936ea60a","state":"\#(state)","type":"command_lifecycle","uuid":"\#(UUID().uuidString.lowercased())"}"#
     }

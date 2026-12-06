@@ -64,7 +64,6 @@ actor HarnessAccountBroker {
                 executableURL: executableURL, statusOnly: statusOnly
             )
         } catch {
-            // A status check that did not finish still knows whose login it is.
             let known = descriptor.id == .claudeCode ? claudeConfigIdentity() : nil
             return HarnessAccountSnapshot(
                 id: descriptor.id == .pi ? "pi:openai-codex" : descriptor.id.rawValue,
@@ -83,9 +82,6 @@ actor HarnessAccountBroker {
         }
     }
 
-    /// Starts the account-center-scoped Codex notification monitor. The caller must
-    /// stop it when the Account Center closes so a dormant account sheet cannot keep
-    /// an App Server process alive.
     func startCodexAccountUpdates(
         executableURL: URL
     ) async throws -> AsyncStream<HarnessAccountSnapshot> {
@@ -111,8 +107,6 @@ actor HarnessAccountBroker {
         await monitor?.stop()
     }
 
-    /// The harness's own sign-in command. `email`, the address of an account signing in again,
-    /// fills Claude's sign-in page (`claude auth login --email`); other harnesses ignore it.
     func loginCommand(
         for harness: HarnessKind,
         executableURL: URL,
@@ -143,24 +137,18 @@ actor HarnessAccountBroker {
             initialInput = nil
             startupMessage = nil
         case .kiroCLI:
-            // Opens Kiro's sign-in page in the browser, with every way to sign in, and waits for it.
             arguments = ["login"]
             initialInput = nil
             startupMessage = nil
         case .hermes:
-            // Hermes owns provider/model selection and authentication. Its ACP
-            // --check only checks imports; it is never account evidence.
             arguments = ["acp", "--setup"]
             initialInput = nil
             startupMessage = nil
         case .openCode:
-            // OpenCode owns its provider picker and provider-specific authentication.
             arguments = ["auth", "login"]
             initialInput = nil
             startupMessage = nil
         case .museCode:
-            // Muse owns the browser/device-code handoff. Yardlet only hosts the
-            // official command's terminal and never handles the credential.
             arguments = ["login"]
             initialInput = nil
             startupMessage = nil
@@ -283,12 +271,6 @@ actor HarnessAccountBroker {
             let accountUsage: JSONValue?
             let isApiKey = account?["account"]?["type"]?.stringValue == "apiKey"
             if Self.codexAccountIsSignedIn(account) {
-                // Quota endpoints require authentication and are supplementary to
-                // the account state. A missing/older endpoint must not turn a valid
-                // signed-in or signed-out account snapshot into an internal error.
-                // However, an authentication failure here (the App Server tried to
-                // refresh the token and it was rejected) proves the login is expired.
-                // API-key accounts do not use OAuth tokens and are not affected.
                 do {
                     rateLimits = try await transport.request(
                         CodexProtocol.accountRateLimits(id: 3)
@@ -363,8 +345,6 @@ actor HarnessAccountBroker {
                   value?["reason"]?.stringValue == "credentials_not_configured" {
             state = .signedOut
         } else {
-            // Pi also returns `invalid` and `provider_not_found`. Neither proves
-            // that a user's credential is missing, and future schemas fail closed.
             state = .unknown
         }
         let detail: String = switch state {
@@ -428,8 +408,6 @@ actor HarnessAccountBroker {
                 executableURL: executableURL,
                 arguments: arguments,
                 environment: accountEnvironment(for: descriptor.id),
-                // Claude Code reads its login from the Keychain, which can answer slowly. A check
-                // cut off here reads as "not verified", which says less than the answer it waits for.
                 timeout: descriptor.id == .claudeCode ? Self.claudeStatusTimeout : .seconds(12)
             )
         }
@@ -460,7 +438,6 @@ actor HarnessAccountBroker {
                 metrics = []
             case .failed:
                 usageProbeFailed = true
-                // A failed renewal can clear the login while the usage command runs.
                 started = .now
                 do {
                     let latest = try await readStatus()
@@ -500,7 +477,6 @@ actor HarnessAccountBroker {
         } else if descriptor.id == .openCode {
             detail = L10n.string("OpenCode provider status could not be confirmed.")
         } else if descriptor.id == .claudeCode, state == .signedOut {
-            // A folder of its own is signed in to on purpose, whatever the shell sets for the default login.
             detail = connection?.homePath == nil
                 ? ProviderSignIn.claudeSignedOutDetail(shellVariables: LoginShellPath.claudeSignInVariables)
                 : ProviderSignIn.neededHere(.claudeCode)
@@ -511,14 +487,9 @@ actor HarnessAccountBroker {
         } else {
             detail = L10n.string("Account status could not be confirmed.")
         }
-        // Claude publishes the signed-in identity in the same structured payload
-        // that proves the session. Read only those fields; never the credential.
         var claudeIdentity = descriptor.id == .claudeCode && state == .signedIn
             ? Self.claudeAccountIdentity(from: result.output)
             : nil
-        // A CLI that named no address, or answered in a way this source cannot read, still keeps
-        // the account's name in its config file, which needs no prompt. A key or a token the CLI got
-        // from elsewhere is no account, so a name left there from an earlier sign-in is not used.
         if descriptor.id == .claudeCode, state != .signedOut, claudeIdentity?.email == nil,
            ["claude.ai", nil].contains(Self.claudeStatusFields(from: result.output).authMethod),
            let known = claudeConfigIdentity() {
@@ -536,8 +507,6 @@ actor HarnessAccountBroker {
                 detail: L10n.string("Claude Code did not report plan limits for this login."),
                 resetsAt: nil, evidence: .notExposed)]
         }
-        // A signed-out or expired login whose config still names its last account keeps that name
-        // for display and for signing in to it again; the config holds no credential.
         let lastAccount = descriptor.id == .claudeCode && state == .signedOut
             ? claudeConfigIdentity().flatMap { RememberedAccount(label: $0.email, organization: $0.organization) } : nil
         let accountLabel: String? = switch (descriptor.id, state) {
@@ -570,19 +539,14 @@ actor HarnessAccountBroker {
         )
     }
 
-    /// How long a Claude status check may take, past a Keychain that answers slowly.
     static let claudeStatusTimeout: Duration = .seconds(30)
 
-    /// The account the login's `.claude.json` names, read from the file with no process and no
-    /// prompt; the credential is elsewhere. Nil for a config folder with no account in it.
     private func claudeConfigIdentity() -> ClaudeAccountIdentity? {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let folder = claudeConfigFolder.map { URL(filePath: $0) } ?? home.appending(path: ".claude")
         return Self.claudeConfigIdentity(file: NativeMCPHome.claudeConfigFile(configDirectory: folder, homeURL: home))
     }
 
-    /// What `CLAUDE_CONFIG_DIR` is for this login's CLI: a saved account's folder, or the value the
-    /// app runs the default login with. Nil for `~/.claude`.
     private var claudeConfigFolder: String? {
         connection?.homePath ?? RuntimeProcessEnvironment.app["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -599,15 +563,12 @@ actor HarnessAccountBroker {
         return ClaudeAccountIdentity(email: email, organization: text("organizationName"), subscription: nil)
     }
 
-    /// Non-secret metadata the CLI reports about its login.
     static func claudeStatusFields(from output: String) -> (authMethod: String?, apiProvider: String?, loginExpiresAt: Date?) {
         let payload = structuredAccountPayload(from: output)
         return (payload?["authMethod"]?.stringValue, payload?["apiProvider"]?.stringValue,
                 payload?["loginExpiresAt"]?.stringValue.flatMap(ClaudeUsageProbe.date))
     }
 
-    /// One Claude status check, for `AccountCheckLog`. The Keychain item is looked at only when the
-    /// CLI found no login, which is when it tells "no login here" from "a login it could not read".
     private func logClaudeCheck(runtime: URL, state: AccountAuthState?, result: AccountCommandResult?,
                                 milliseconds: Int, failure: String?, usageProbeFailed: Bool? = nil) {
         guard AccountCheckLog.fileURL != nil else { return }
@@ -630,8 +591,6 @@ actor HarnessAccountBroker {
         AccountCheckLog.record(entry)
     }
 
-    /// Read in the environment the account's Grok runs in: a saved account's `GROK_HOME`, without
-    /// the API keys an account folder does not inherit.
     private func grokSnapshot(descriptor: HarnessDescriptor) -> HarnessAccountSnapshot {
         let credential = Self.grokCredentialState(environment: RuntimeProcessEnvironment.accountScoped(
             ProcessInfo.processInfo.environment.merging(connection?.environment ?? [:]) { _, new in new }))
@@ -711,9 +670,6 @@ actor HarnessAccountBroker {
         )
     }
 
-    /// The sign-in `AGY_CLI_CDE_AUTH_ACTION=check agy` confirms, with the address it names. The check
-    /// reads the stored login and starts no turn or browser. Anything else it answers (signed out,
-    /// offline, an `agy` without the action) leaves the state to the keychain item's presence.
     static func antigravityAccountCheck(
         _ result: AccountCommandResult?,
         fallbackState: @autoclosure () -> AccountAuthState
@@ -749,12 +705,6 @@ actor HarnessAccountBroker {
         return label
     }
 
-    /// Muse's `muse usage --json` reads the Meta account's subscription allowance without a model
-    /// turn: it succeeds only with a login and says "not logged in" without one, so it is the
-    /// login's evidence too. Anything else (an API key in the environment, a network failure)
-    /// leaves the state unknown. The usage shown is the newest of that read and what a running
-    /// Muse session last read from its host, as of the host's own arrival stamp; before any
-    /// observation there is no row.
     private func museCodeSnapshot(descriptor: HarnessDescriptor, executableURL: URL) async -> HarnessAccountSnapshot {
         let result = try? await AccountCommandRunner.run(executableURL: executableURL,
             arguments: ["usage", "--json"], environment: accountEnvironment(for: .museCode))
@@ -788,8 +738,6 @@ actor HarnessAccountBroker {
         return AccountLoginController.stripANSI(result.output).lowercased().contains("not logged in") ? .signedOut : .unknown
     }
 
-    /// The allowance `muse usage --json` printed: MSP's one usage shape (`SubscriptionUsage`),
-    /// alone or as the `usage` member of a `usage/read`-style answer.
     static func museUsage(fromCommandOutput output: String) -> MuseSubscriptionUsage? {
         guard let value = structuredAccountPayload(from: output) else { return nil }
         return MuseSubscriptionUsage(value["usage"]) ?? MuseSubscriptionUsage(value)
@@ -836,11 +784,6 @@ actor HarnessAccountBroker {
         }
     }
 
-    /// Converts command output into account truth without treating a successful
-    /// model/provider-list command as proof of authentication. Several runtimes
-    /// return exit code zero while merely listing built-in models or providers.
-    /// Signed-in state therefore requires explicit machine-readable or textual
-    /// evidence; absence of that evidence remains unknown.
     static func commandAccountState(
         for harness: HarnessKind,
         result: AccountCommandResult
@@ -890,26 +833,18 @@ actor HarnessAccountBroker {
         return .unknown
     }
 
-    /// The account fields `claude auth status` publishes beside its login truth.
-    /// Only the identity is read here; the credential stays owned by the CLI.
     struct ClaudeAccountIdentity: Equatable, Sendable {
         let email: String?
         let organization: String?
         let subscription: String?
 
-        /// The email is the account. An organization alone still names the
-        /// account, but it must not also be repeated as the plan line.
         var displayLabel: String? { email ?? organization }
         var groupingOrganization: String? { email == nil ? nil : organization }
-        /// The plan as the Claude app names it ("Max"). The organization goes beside the address
-        /// (`AccountChoice.organizationTitle`); an organization alone names the account.
         var planLabel: String? {
             subscription.map { L10n.format("Claude %@ plan", HarnessAccountBroker.planName($0)) }
         }
     }
 
-    /// A plan id as the Codex and Claude apps write it ("ChatGPT Plus", "Max"): "max" → "Max",
-    /// "pro" → "Pro". A name already written for people stays as it is.
     static func planName(_ id: String) -> String {
         guard !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_") }) else { return id }
         return id.split(separator: "_").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
@@ -947,9 +882,6 @@ actor HarnessAccountBroker {
         let environmentVariableCount: Int?
     }
 
-    /// `opencode auth list` reports persisted credentials and environment-backed
-    /// keys separately. Only a stored credential is an explicit OpenCode connection;
-    /// inheriting a shell key must not claim that the user connected a provider.
     static func openCodeProviderState(from normalizedOutput: String) -> AccountAuthState? {
         guard let evidence = openCodeProviderEvidence(from: normalizedOutput) else { return nil }
         return evidence.persistedCredentialCount > 0 ? .signedIn : .signedOut
@@ -960,8 +892,6 @@ actor HarnessAccountBroker {
             .split(whereSeparator: { $0.isNewline })
             .map(String.init)
         func count(labelPattern: String) -> Int? {
-            // Match the summary row, not `┌ Credentials <path>`. The heading
-            // appears first and its path may itself contain unrelated numbers.
             guard let expression = try? NSRegularExpression(
                 pattern: #"^\s*(?:└\s*)?([0-9]+)\s+"# + labelPattern + #"\s*$"#
             ) else { return nil }
@@ -981,10 +911,6 @@ actor HarnessAccountBroker {
         )
     }
 
-    /// `kimi provider list` prints one `<id>  type=<type>  models=<n>  source=<source>` row per
-    /// configured provider (`kimi login` adds `managed:kimi-code` with source `oauth`), and
-    /// "No providers configured." without one. A configured provider is Kimi's connection, as for
-    /// OpenCode. Its `--json` form is not read because it carries the providers' keys.
     static func kimiHasConfiguredProvider(_ normalizedOutput: String) -> Bool {
         normalizedOutput.split(whereSeparator: \.isNewline).contains {
             $0.range(of: #"^\S+\s+type=\S+\s+models=[0-9]+\s+source="#, options: .regularExpression) != nil
@@ -1000,8 +926,6 @@ actor HarnessAccountBroker {
         return email
     }
 
-    /// `kiro-cli whoami` prints "Logged in with <method>" and, for a sign-in that has one, an
-    /// `Email: <address>` line; it prints "Not logged in" and exits 1 without a sign-in.
     static func kiroAccountEmail(from output: String) -> String? {
         for line in AccountLoginController.stripANSI(output).split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -1012,8 +936,6 @@ actor HarnessAccountBroker {
         return nil
     }
 
-    /// Environment-backed providers cannot be removed by `opencode auth logout`.
-    /// Expose disconnect only when OpenCode reports at least one stored credential.
     static func openCodePersistedCredentialCount(from normalizedOutput: String) -> Int? {
         openCodeProviderEvidence(from: normalizedOutput)?.persistedCredentialCount
     }
@@ -1035,9 +957,6 @@ actor HarnessAccountBroker {
         Self.codexRateLimitUsage(from: value)
     }
 
-    /// Projects the installed response's multi-bucket view, falling back to its
-    /// required backward-compatible single `rateLimits` bucket when the newer
-    /// keyed map is absent. It never treats an absent/partial window as quota.
     static func codexRateLimitUsage(from value: JSONValue?) -> [AccountUsageMetric] {
         guard let value else { return [] }
         let entries: [(String, JSONValue)]
@@ -1058,8 +977,6 @@ actor HarnessAccountBroker {
                 return (windowID, window, used)
             })
         }.filter { !$0.windows.isEmpty }
-        // Several buckets are told apart by name; Codex's one default bucket ("codex") needs none, as
-        // the Codex app's Usage page says only "5-hour limit".
         return buckets.flatMap { bucket in
             bucket.windows.map { windowID, window, used in
                 let label = usageWindowLabel(
@@ -1078,7 +995,6 @@ actor HarnessAccountBroker {
         }
     }
 
-    /// A usage window named by its length, as the provider reported it.
     static func usageWindowLabel(minutes: Double?, fallback: String) -> String {
         guard let minutes, minutes > 0 else { return fallback }
         if minutes.truncatingRemainder(dividingBy: 1_440) == 0 {
@@ -1088,9 +1004,6 @@ actor HarnessAccountBroker {
         return L10n.format("%.0f minute limit", minutes)
     }
 
-    /// Projects a Muse host's last-observed subscription usage as provider quota, the same rows
-    /// Codex rate limits produce. MSP sends no length for the weekly block; it is the rolling
-    /// seven days its name says.
     static func museSubscriptionUsage(from usage: MuseSubscriptionUsage) -> [AccountUsageMetric] {
         let windows: [(String, MuseSubscriptionUsage.Window?, String)] = [
             ("window", usage.window, L10n.string("Primary limit")),
@@ -1116,11 +1029,6 @@ actor HarnessAccountBroker {
         }
     }
 
-    /// Merges the installed sparse `account/rateLimits/updated` notification into
-    /// the most recent `account/rateLimits/read` response. Nullable account metadata
-    /// in the notification is intentionally ignored so a rolling update cannot erase
-    /// a previously observed label, plan, or window. The legacy single-bucket view and
-    /// the keyed view are both kept coherent when the keyed view is present.
     static func mergedCodexRateLimits(
         previous: JSONValue?,
         update: JSONValue?
@@ -1158,9 +1066,6 @@ actor HarnessAccountBroker {
         return .object(merged)
     }
 
-    /// Builds one account snapshot from already-read runtime values. This is shared
-    /// by the one-shot account probe and the opt-in live monitor, keeping their
-    /// evidence and unavailable behavior identical.
     static func codexSnapshot(
         account: JSONValue?,
         rateLimits: JSONValue?,
@@ -1168,7 +1073,6 @@ actor HarnessAccountBroker {
     ) -> HarnessAccountSnapshot {
         let accountValue = account?["account"]
         let signedIn = codexAccountIsSignedIn(account)
-        // A provider of the person's own (`requires_openai_auth` off) runs Codex with no account here.
         let needsSignIn = !signedIn && account?["requiresOpenaiAuth"]?.boolValue != false
         let email = accountValue?["email"]?.stringValue
         let plan = accountValue?["planType"]?.stringValue
@@ -1188,7 +1092,6 @@ actor HarnessAccountBroker {
             checkedAt: Date(),
             usage: usage.isEmpty ? notExposedUsage : usage,
             usageResets: signedIn ? codexUsageResets(from: rateLimits, plan: plan).map { resets in
-                // A reset restores the general Codex limit (`codex`), not a model's own.
                 var resets = resets
                 resets.restores = usage.filter { $0.evidence == .exactQuota && $0.id.hasPrefix("codex:") }.map(\.id)
                 return resets
@@ -1198,12 +1101,8 @@ actor HarnessAccountBroker {
         )
     }
 
-    /// The Codex app's "Buy an instant reset" page. The app offers it to personal plans only.
     static let codexResetPurchaseURL = URL(string: "https://chatgpt.com/codex/purchase/reset")!
 
-    /// The resets of its plan limits the account holds (`rateLimitResetCredits`): the count, and the
-    /// available ones the service listed, soonest to expire first. An App Server that reports none
-    /// gives nil.
     static func codexUsageResets(from value: JSONValue?, plan: String? = nil) -> AccountUsageResets? {
         guard let summary = value?["rateLimitResetCredits"], summary.objectValue != nil,
               let count = summary["availableCount"]?.doubleValue, count.isFinite else { return nil }
@@ -1219,9 +1118,6 @@ actor HarnessAccountBroker {
             purchaseURL: ["plus", "pro", "prolite", "promax"].contains(plan ?? "") ? codexResetPurchaseURL : nil)
     }
 
-    /// Uses one reset of the account's plan limits through the harness's own call. Only Codex has
-    /// one: the App Server's `account/rateLimitResetCredit/consume`, under this broker's login.
-    /// The caller keeps `attemptID` until it gets an answer, and sends it again on a retry.
     func useUsageReset(harness: HarnessKind, executableURL: URL, attemptID: String,
                        resetID: String?) async throws -> AccountUsageResetOutcome {
         guard harness == .codex else { throw AccountUsageResetError.unsupported }
@@ -1248,11 +1144,6 @@ actor HarnessAccountBroker {
         account?["account"]?.objectValue != nil
     }
 
-    /// Whether an error from a Codex RPC call or App Server exit is an unambiguous token-expiry
-    /// rejection, not a transient failure. Checks:
-    /// - `CodexRPCRequestFailure`: `payload["message"]` as a string, plus every string leaf
-    ///   inside `payload["data"]` (which may be a nested JSON object).
-    /// - `HarnessAdapterError.processExited`: the stderr the App Server wrote before exiting.
     static func isTokenExpiredError(_ error: Error) -> Bool {
         if let failure = error as? CodexRPCRequestFailure {
             if let message = failure.payload["message"]?.stringValue,
@@ -1285,8 +1176,6 @@ actor HarnessAccountBroker {
         )]
     }
 
-    /// A snapshot for a Codex account whose cached token is confirmed expired. The
-    /// `account` from `account/read` is kept so the email and provider ID survive.
     static func codexExpiredTokenSnapshot(account: JSONValue? = nil) -> HarnessAccountSnapshot {
         let accountValue = account?["account"]
         let email = accountValue?["email"]?.stringValue
@@ -1313,8 +1202,6 @@ actor HarnessAccountBroker {
     ) -> [String: JSONValue] {
         var merged = previous
         for (key, value) in update {
-            // Nullable account metadata in the sparse notification means
-            // “not available in this update”, not “clear the snapshot”.
             if case .null = value { continue }
             if key == "primary" || key == "secondary",
                case let .object(window) = value,
@@ -1332,10 +1219,6 @@ actor HarnessAccountBroker {
         return merged
     }
 
-    /// Projects the locked `GetAccountTokenUsageResponse` without inventing a
-    /// quota fraction. Token history is an account-wide usage series, not a
-    /// rate-limit window, so it remains visibly distinct from `exactQuota`.
-    /// The id each day of Codex's account history starts with, before its date.
     static let dailyUsageIDPrefix = "account-daily-"
 
     static func codexAccountUsage(from value: JSONValue?) -> [AccountUsageMetric] {
@@ -1390,8 +1273,6 @@ actor HarnessAccountBroker {
         )
     }
 
-    /// An address to hand a sign-in command as the value of an option: a plain address, never one
-    /// the command could read as an option of its own.
     static func loginEmail(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.hasPrefix("-"),
               value.range(of: #"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#,

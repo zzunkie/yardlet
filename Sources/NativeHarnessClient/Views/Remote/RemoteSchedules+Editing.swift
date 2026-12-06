@@ -1,7 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// Capable hosts use the same list and detail as this Mac. Older hosts keep their read-only presentation.
 struct RemoteScheduleList: View {
     let model: RemoteHostModel
     var now: Date = Date()
@@ -83,7 +82,6 @@ private struct RemoteScheduleOptionsKey: Equatable {
     }
 }
 
-/// The editor shares the schedule fields; its destination controls read only host choices.
 struct RemoteScheduleEditor: View {
     let model: RemoteHostModel
     let request: ScheduledTasksWindowState.EditorRequest
@@ -154,7 +152,6 @@ struct RemoteScheduleEditor: View {
 
     private func send(_ schedule: ScheduledTask, confirmed: Bool) {
         var schedule = schedule
-        // The host resolves project identity; presentation-only folders never travel.
         if schedule.destination.workspacePath != "yardlet-host-folder" { schedule.destination.workspacePath = nil }
         guard let definition = try? JSONEncoder().encode(schedule) else { return }
         saving = true
@@ -325,8 +322,6 @@ private struct RemoteScheduleDestination: View {
                 settings["serviceTier"] = nil
             }
             settings[id] = value
-            // The shared permission control calls back only after its confirmation was accepted.
-            // Reuse that consent only for the same destination, account and validated settings.
             if options?.settings?.first(where: { $0.id == id })?.choices.first(where: { $0.value == value })?.confirm != nil {
                 consentedOptions = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
             }

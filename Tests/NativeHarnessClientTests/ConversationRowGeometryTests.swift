@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The row list's place keeping (`ConversationRowGeometry`), without a window: whatever changes in the
-/// list, the viewport goes back to the row it showed at the same point of it, or to the end while
-/// following, and only the reader's scrolling moves what they see.
 final class ConversationRowGeometryTests: XCTestCase {
     private let viewport: CGFloat = 600
 
@@ -29,7 +26,6 @@ final class ConversationRowGeometryTests: XCTestCase {
     }
 
     func testTheFirstRowsLeadGivingWayToRowsAboveMovesNothingInView() {
-        // The first row's lead is the conversation's top; once rows arrive above it, the space between turns.
         var geometry = ConversationRowGeometry(ids: ["c", "d"], heights: [460, 500], leads: [60, 24])
         let anchor = geometry.anchor(offset: 100, following: false)
         XCTAssertEqual(anchor, .row(id: "c", into: 40, height: 400))
@@ -65,7 +61,6 @@ final class ConversationRowGeometryTests: XCTestCase {
         var geometry = ConversationRowGeometry(ids: ["a", "b", "c"], heights: [400, 1_000, 600])
         let anchor = geometry.anchor(offset: 900, following: false)
         XCTAssertEqual(anchor, .row(id: "b", into: 500, height: 1_000))
-        // Narrower: every row's lines wrap more, b half as tall again.
         geometry.setRows(["a", "b", "c"], heights: [600, 1_500, 900])
         XCTAssertEqual(geometry.offset(for: anchor, viewportHeight: viewport, scales: true, fallback: 900), 1_350,
                        "halfway into b, as before")

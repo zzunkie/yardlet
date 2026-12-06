@@ -37,8 +37,6 @@ final class TranscriptInlineReadingTests: XCTestCase {
         XCTAssertNil(value.attributed.runs.compactMap(\.link).first?.scheme)
     }
 
-    /// A file named in code opens as Claude Code's `file_path:line_number` and Codex's inline path do, and
-    /// a folder too (in Finder); a path that is not there, `/` alone and a plain word stay code.
     func testAFileNamedInCodeLinksWhenItIsThere() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-code-file-\(UUID())")
         try FileManager.default.createDirectory(at: root.appending(path: "Sources"), withIntermediateDirectories: true)
@@ -56,7 +54,6 @@ final class TranscriptInlineReadingTests: XCTestCase {
         XCTAssertTrue(value.attributed.runs.allSatisfy { $0.link == nil }, "The parsed content keeps no file links")
     }
 
-    /// `..` is read from the task's folder without an extra level, and `~/` from the home folder.
     func testLinksOutsideTheWorkspaceResolveFromItsParentAndTheHomeFolder() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-inline-link-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -78,7 +75,6 @@ final class TranscriptInlineReadingTests: XCTestCase {
     }
 
     func testNestedStylesCombineWithoutLosingCodeOrEscapes() throws {
-        // A picture is a block of its own (`TranscriptMarkdownDocumentTests`); inside a link it is its words.
         let value = try content(#"***both*** and **`code`** and ~~old~~ &amp; [see ![alt](image.png)](notes.md)"#)
         XCTAssertEqual(value.plainText, "both and code and old & see alt")
         let both = try XCTUnwrap(value.attributed.runs.first)
@@ -89,7 +85,6 @@ final class TranscriptInlineReadingTests: XCTestCase {
         XCTAssertEqual(value.attributed.runs.compactMap(\.link).map(\.relativeString), ["notes.md"])
     }
 
-    /// Only two tildes strike; one stays a tilde, as a range ("240~400ms") or "about" ("~5") writes it.
     func testOnlyDoubleTildesStrike() throws {
         func struck(_ value: TranscriptInlineContent) -> [String] {
             value.attributed.runs.filter { $0.inlinePresentationIntent?.contains(.strikethrough) == true }
@@ -100,7 +95,6 @@ final class TranscriptInlineReadingTests: XCTestCase {
         XCTAssertEqual(struck(range), ["gone"])
         XCTAssertEqual(range.attributed.runs.first { $0.inlinePresentationIntent == .emphasized }
             .map { String(range.attributed[$0.range].characters) }, "about")
-        // The same in a list, a quote and a table, and around and inside a double pair.
         let nested = try XCTUnwrap(TranscriptMarkdownDocument("- > ~~a ~b~ c~~ 1~2").blocks.first)
         guard case let .unorderedList(items, _) = nested, case let .blockQuote(quoted) = items.first?.blocks.first,
               case let .paragraph(quote) = quoted.first else { return XCTFail("\(nested)") }

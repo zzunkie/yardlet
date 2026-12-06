@@ -8,11 +8,6 @@ import XCTest
 @testable import YardletAgentTools
 @testable import YardletRemote
 
-/// The Mac side of the phone remote: the conversation the phone reads is the one model the Mac's
-/// timeline draws (projected from transcript and Codex fixtures), its requests offer only "Allow
-/// once" and the card's plain deny, nothing beyond the conversation (command output, file contents)
-/// is sent, and the app model bridge reads the sidebar's tasks and carries out commands through the
-/// window's own model calls — on a fake adapter, so no provider runs.
 @MainActor
 final class RemoteBridgeTests: XCTestCase {
     func testSnapshotCachesAntigravitySteeringAndPublishesBackgroundChanges() async throws {
@@ -163,8 +158,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(stale?.code, .notFound)
     }
 
-    /// SwiftTerm can report a shell that has not finished exiting as 0 (`TerminalExitStatus`): the status is read once it
-    /// is ready, and a 0 it read itself stands.
     func testAShellsExitStatusIsReadOnceItIsReady() async throws {
         var shell: pid_t = 0
         let arguments = [strdup("/bin/sh"), strdup("-c"), strdup("sleep 0.3; exit 7"), nil]
@@ -181,9 +174,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(TerminalExitStatus.read(processID: shell, reported: 0), .known(0), "The shell is reaped once")
     }
 
-    /// A renderer that attaches to a running shell (§15.29) shows the host emulator's screen as it is: each cell's
-    /// character and pen, wide characters, the alternate screen, the cursor and the scroll region, with the key modes a
-    /// renderer encodes input by. A renderer that showed the shell before keeps its scrollback but none of its stale screen.
     func testARepaintDrawsTheHostsScreenOnARendererThatShowedItBefore() {
         final class Probe: TerminalDelegate {
             lazy var terminal: Terminal = {
@@ -205,7 +195,6 @@ final class RemoteBridgeTests: XCTestCase {
             let expected = (0..<host.terminal.rows).map { row in
                 (0..<host.terminal.cols).compactMap { host.terminal.getCharData(col: $0, row: row) }
             }
-            // A view on the host scrolled back through its history; the repaint is still the shell's screen.
             if !alternate { host.terminal.buffer.yDisp = 0 }
             let renderer = Probe()
             renderer.terminal.feed(text: "\u{1b}[?1049h\u{1b}[31mstale picture\u{1b}[?2004h\u{1b}[?1h\u{1b}[?1049l\r\nscrollback" + String(repeating: "\r\n", count: 8))
@@ -273,7 +262,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(exitCode, 7 << 8, "The exit follows EOF and every output chunk, as raw waitpid status")
         await bridge.closeTerminal(taskID: task.id.uuidString, terminalID: "tail")
 
-        // A host-side close revokes the actual capacity gate, not only the PTY process.
         let stoppedPermit = RemoteTerminalPermit()
         let stoppedSink = PausedTerminalSink()
         await stoppedSink.resume()
@@ -295,8 +283,6 @@ final class RemoteBridgeTests: XCTestCase {
         try await waitUntil { await stoppedSink.hasExited }
         await model.shutdown()
     }
-
-    // MARK: - Projection from timeline fixtures
 
     func testAClaudeTurnReadsAsTheTimelineDrawsIt() throws {
         let permission = PermissionRequest(
@@ -325,11 +311,8 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(turn.items.map(\.kind), [.user, .turn, .assistant, .activity, .activity, .approval])
         XCTAssertEqual(turn.items[0].text, "Run the migration tests")
         XCTAssertEqual(turn.items[1].status, "running")
-        // Claude Code marks no working notes: what it said is said to the person, in view while the turn
-        // folds, and the calls after it stay in view while it runs.
         XCTAssertEqual(turn.items[2].role, "answer")
         XCTAssertNil(turn.items[2].inWork)
-        // The lines the Mac shows, in Claude Code's words.
         let mac = presentation.turns.last!.work.compactMap { item -> String? in
             switch item.kind {
             case let .tool(tool):
@@ -355,8 +338,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(request.moreOnMac, true, "Always allow stays on the Mac")
         XCTAssertNil(request.inWork)
         XCTAssertNil(request.truncated)
-        // A pending command comes whole up to full detail's limit, since the phone allows what it read; an answered
-        // one is cut to the history's limit, and a command cut says so.
         func projected(_ count: Int, _ state: ConversationRequestState = .pending) throws -> RemoteItem {
             let long = PermissionRequest(id: "bash-2", title: "Bash", detail: nil, command: String(repeating: "x", count: count))
             let waiting = TranscriptConversationProjection.presentation(
@@ -400,7 +381,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(turn.items[1].foldsWork, true)
     }
 
-    /// A phone answers questions and plan reviews the way the Mac's card does (§15.2–§15.4).
     func testQuestionsAndPlanReviewsAreAnsweredFromPhones() throws {
         let question = PermissionRequest(
             id: "question-1", title: "Question", detail: nil, command: nil,
@@ -421,7 +401,6 @@ final class RemoteBridgeTests: XCTestCase {
                                                                 options: [.init(label: "Grid"), .init(label: "List")], custom: true,
                                                                 skippable: true)])
 
-        // The phone's answers become the card's form input and its route.
         let pending = try XCTUnwrap(Self.waiting(on: question).turns.last?.requests.first)
         let steps = pending.form?.questionSteps ?? []
         let submit = try XCTUnwrap(pending.responses.first { $0.route == .structured })
@@ -434,7 +413,6 @@ final class RemoteBridgeTests: XCTestCase {
                        .answer(.questions([PermissionQuestionAnswer(question: "Which layout?", selectedLabels: [], customAnswer: "Masonry")])))
         XCTAssertNil(route([RemoteQuestionAnswer(questionId: "Which layout?", options: ["Table"])]), "not one of its options")
         XCTAssertNil(route([RemoteQuestionAnswer(questionId: "Which layout?", options: ["Grid", "List"])]), "one answer only")
-        // Claude Code takes an answer that leaves a question out.
         XCTAssertEqual(route([RemoteQuestionAnswer(questionId: "Which layout?", skipped: true)]), .answer(.questions([])))
         XCTAssertNil(route([]), "unanswered")
     }
@@ -445,8 +423,6 @@ final class RemoteBridgeTests: XCTestCase {
             harness: .claudeCode, status: .waitingForApproval, latestTurnIsComplete: false)
     }
 
-    /// A card's answers go with the catalog keys they were made from and a line with its words, so another
-    /// Mac's Yardlet shows them in its own language and draws the verb as the Mac does (§6.4, §15.19).
     func testAnswersCarryTheirKeysAndLinesTheirWords() throws {
         let offer = ClaudePermissionSuggestionOffer(
             action: PermissionRequestAction(id: ClaudePermissionSuggestions.ActionID.allowAlways,
@@ -478,8 +454,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(read.title, ConversationLineWords(leading: words.leading ?? "", verb: words.verb,
                                                          trailing: words.trailing ?? "").text)
 
-        // A client shows a key in its own language, here a Korean one reading an English Mac's answer, and the
-        // Mac's words where its catalog lacks the key or the key does not take the arguments sent.
         let korean: (String) -> String? = { key in
             let value = L10n.string(key, languageCode: "ko")
             return value == key ? nil : value
@@ -516,7 +490,6 @@ final class RemoteBridgeTests: XCTestCase {
             PermissionRequestAction(id: "reject_always", label: "Never", decision: .deny, kind: "reject_always")
         ]), [.allowOnce], "A standing deny is a rule too")
 
-        // Claude Code's suggestion kept for the session joins them (§15.13); one saved to a file does not.
         let session = [
             PermissionRequestAction(id: "allow", label: "Allow", decision: .allow, kind: "allow_once"),
             PermissionRequestAction(id: "allow_session", label: "Allow and switch to Accept edits mode for this session",
@@ -535,13 +508,10 @@ final class RemoteBridgeTests: XCTestCase {
         ]
         XCTAssertEqual(answers(saved), [.allowOnce, .deny])
         let kept = RemoteConversationProjection.request(try XCTUnwrap(pending(saved)), turnID: "t", inWork: false)
-        // Every answer of the card, in its order and words, is a choice; the one saved to a file asks once more (§15.19).
         XCTAssertEqual(kept.choices?.map(\.title), try XCTUnwrap(pending(saved)).responses.map(\.title))
         XCTAssertEqual(kept.choices?.filter { $0.standing == true }.map(\.title),
                        ["Always allow in this project (saved to .claude/settings.local.json)"])
         XCTAssertEqual(item.choices?.contains { $0.standing == true }, false, "Allow for session ends with the task")
-        // What takes the device's Terminal permission (§15.28): an allow for the session or by a rule, never a one-time
-        // allow or a denial.
         func beyondCall(_ actions: [PermissionRequestAction]) throws -> [String] {
             try XCTUnwrap(pending(actions)).responses.filter { RemoteApprovalPolicy.allowsBeyondCall($0.route) }.map(\.title)
         }
@@ -563,8 +533,6 @@ final class RemoteBridgeTests: XCTestCase {
     }
 
     func testANewTaskFromThePhoneOffersTheNewTaskScreensChoicesButNotThoseTheMacConfirms() {
-        // Claude Code launches in a permission mode; Bypass permissions asks first on the Mac, so the
-        // phone is not offered it (§15.16), and a createTask naming it is refused until confirmed.
         let options = ComposerSessionOptionsProjection.newTask(harness: .claudeCode, choice: nil, catalogs: HarnessModelCatalogStore(),
                                                                connection: nil, workspaceURL: nil)
         let settings = AppModelRemoteBridge.settings(options)
@@ -586,7 +554,6 @@ final class RemoteBridgeTests: XCTestCase {
     }
 
     func testNewTaskComposerChecksConfirmationAndKeepsTheHostsChoices() async throws {
-        // The harnesses' settings files are this test's own, empty ones.
         let root = FileManager.default.temporaryDirectory.appending(path: "remote-new-task-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let model = try Self.model(sessions: [], transcripts: [:], modelCatalogs: HarnessModelCatalogStore(
@@ -595,7 +562,6 @@ final class RemoteBridgeTests: XCTestCase {
         model.connections.usesFixtureSnapshots = true
         model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
         let bridge = AppModelRemoteBridge(model: model)
-        // The Mac's new-task screen remembers Bypass permissions, which a phone that cannot confirm may not start in.
         model.composerDrafts.home.modelChoices[.claudeCode] = NewTaskModelChoice(
             model: nil, permissionMode: ClaudePermissionMode.bypassPermissions)
         let beforeSelection = model.connections.selection
@@ -619,21 +585,16 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(error.code, .notAllowed)
         XCTAssertEqual(error.reason, .confirmation)
         XCTAssertEqual(error.setting, ClaudeLaunchOption.permissionMode)
-        // The composer catalog shows the Mac's own choice, to confirm; the phone's is the permission it would start on.
         XCTAssertEqual(options.settings.first { $0.role == "permission" }?.value, ClaudePermissionMode.bypassPermissions)
         let phone = try await bridge.newTaskOptions(projectID: RemoteTaskProjection.chatsProjectID,
                                                     harness: HarnessKind.claudeCode.rawValue, settings: [:]).get()
         let phonePermission = try XCTUnwrap(phone.settings.first { $0.id == ClaudeLaunchOption.permissionMode })
         XCTAssertEqual(phonePermission.value, ClaudePermissionMode.manual)
         XCTAssertTrue(phonePermission.choices.contains { $0.value == phonePermission.value })
-        // An unconfirmed start that names no permission passes the confirmation check on that one; asking for a worktree
-        // in Chats is what refuses it here, so no task starts.
         let unnamed = await bridge.createTask(RemoteTaskStart(projectID: RemoteTaskProjection.chatsProjectID,
             text: "Run", harness: HarnessKind.claudeCode.rawValue, worktree: true))
         guard case let .failure(later) = unnamed else { return XCTFail("A worktree in Chats is refused") }
         XCTAssertEqual(later.reason, .worktree)
-        // The desktop sends every setting its composer showed, Codex's speed among them, and none of them asks; a
-        // model the settings file names before the list has it is shown, so it is taken back too.
         try FileManager.default.createDirectory(at: root.appending(path: "codex"), withIntermediateDirectories: true)
         try Data(#"model = "gpt-next""#.utf8).write(to: root.appending(path: "codex/config.toml"))
         model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .codex)
@@ -663,7 +624,6 @@ final class RemoteBridgeTests: XCTestCase {
     }
 
     func testASuggestionsOptionsReadItsChipAndStartPassesTheNewTaskChecks() async throws {
-        // A chip in a Claude Code task that runs in Bypass permissions: its Start inherits that level (§15.9).
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-suggestion-\(UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -678,7 +638,6 @@ final class RemoteBridgeTests: XCTestCase {
                 input: #"{"title":"Add a link checker to CI","prompt":"Add a CI job that checks every footer link."}"#,
                 output: TaskSuggestionToolCatalog.notedResult(taskID: chip)), state: .completed))
         ]
-        // No runtime is found on this Mac and every harness is a fake one, so nothing reaches a provider.
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteBridgeTests.suggestion")))
         let model = AppModel(
             store: SessionStore(sessions: [source], repository: InMemorySessionRepository(sessions: [source])),
@@ -690,7 +649,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(bridge.snapshot().suggestionOptions)
         let taskID = source.id.uuidString
 
-        // A phone that cannot confirm is shown the permission it would start on; the desktop the chip's own, to confirm.
         let phone = try await bridge.suggestionOptions(taskID: taskID, suggestionID: chip, harness: nil, settings: [:],
                                                        projectID: nil, accountID: nil, composer: false).get()
         XCTAssertEqual(phone.harness.harness, HarnessKind.claudeCode.rawValue)
@@ -705,8 +663,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNotNil(permission.choices.first { $0.value == permission.value }?.confirm)
         XCTAssertNil(model.taskSuggestions.choice(of: chip, in: source.id), "Reading changes nothing")
 
-        // Start with choices passes createTask's checks: a choice that asks is refused unconfirmed, as is a harness the
-        // Mac does not offer or a worktree outside Git, and none of them touches the chip.
         let named = await bridge.startSuggestion(taskID: taskID, suggestionID: chip, with: RemoteSuggestionStart(
             settings: [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions]))
         XCTAssertEqual(named?.reason, .confirmation)
@@ -719,8 +675,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(model.taskSuggestions.choice(of: chip, in: source.id))
         XCTAssertNil(model.taskSuggestions.progress(of: chip, in: source.id))
 
-        // Confirmed, the choice that asks stands; the chip keeps it for its Start, which fails here only because no
-        // Claude Code runtime is selected.
         let bypass = [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions]
         let confirmed = await bridge.startSuggestion(taskID: taskID, suggestionID: chip,
                                                      with: RemoteSuggestionStart(settings: bypass, confirmed: true))
@@ -728,7 +682,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(model.taskSuggestions.choice(of: chip, in: source.id)?.providerOptions[ClaudeLaunchOption.permissionMode],
                        ClaudePermissionMode.bypassPermissions)
         try await waitUntil { if case .failed? = model.taskSuggestions.progress(of: chip, in: source.id) { true } else { false } }
-        // Unconfirmed, the chip's Bypass permissions gives way to the harness's default, as the phone was shown.
         let unconfirmed = await bridge.startSuggestion(taskID: taskID, suggestionID: chip, with: RemoteSuggestionStart(worktree: false))
         XCTAssertNil(unconfirmed)
         XCTAssertNil(model.taskSuggestions.choice(of: chip, in: source.id)?.providerOptions[ClaudeLaunchOption.permissionMode])
@@ -772,7 +725,6 @@ final class RemoteBridgeTests: XCTestCase {
         let localAccount = try XCTUnwrap(connections.choices(for: [.claudeCode]).first)
         XCTAssertEqual(reply.accounts?.first { $0.current == true }?.name, ProviderConnectionDisplay(choice: localAccount).title)
         XCTAssertEqual(reply.accounts?.first { $0.current == true }?.name, "Current connection")
-        // Each row carries what the picker's limit bars draw, as the host's own new-task list reads it.
         let current = try XCTUnwrap(reply.accounts?.first { $0.current == true })
         XCTAssertEqual(current.usage, [RemoteAccount.Usage(label: "5-hour limit", usedPercent: 42,
             resetsAt: RemoteJSON.milliseconds(resetsAt), detail: "", evidence: UsageEvidenceKind.exactQuota.rawValue)])
@@ -792,10 +744,8 @@ final class RemoteBridgeTests: XCTestCase {
         ])
         XCTAssertEqual(try? AppModelRemoteBridge.fieldValues(["count": .number(3), "private": .flag(false)], for: form).get(),
                        ["count": .text("3"), "private": .flag(false)])
-        // A number too large for an integer does not stop Yardlet: the form's own check refuses it.
         let huge = try? AppModelRemoteBridge.fieldValues(["count": .number(1e20)], for: form).get()
         XCTAssertNotNil(huge.flatMap { form.issue(of: form.fields[0], in: $0) })
-        // A value of the wrong kind is refused, never replaced by the default.
         XCTAssertNil(try? AppModelRemoteBridge.fieldValues(["private": .text("false")], for: form).get())
         XCTAssertNil(try? AppModelRemoteBridge.fieldValues(["other": .flag(true)], for: form).get())
     }
@@ -817,14 +767,12 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(items.allSatisfy { ($0.title?.count ?? 0) <= RemoteText.titleLimit })
         XCTAssertTrue(items.allSatisfy { ($0.detail?.count ?? 0) <= RemoteText.requestDetailLimit })
         XCTAssertTrue(items.contains { $0.kind == .activity && $0.activity == "command" })
-        // Pending Codex requests offer what the notification's "Allow once" would.
         for request in presentation.turns.flatMap(\.requests) where request.state == .pending {
             let item = try XCTUnwrap(items.first { $0.id == "req:\(request.id)" })
             let allowOnce: ConversationRequestRoute? = if case let .codexServerRequest(server) = request.source {
                 NotificationApprovalProjection.allowOnce(for: server)
             } else { nil }
             XCTAssertEqual(item.options?.contains("allowOnce"), allowOnce != nil, request.id)
-            // And the card's allow for the session on a command or file change, never more permissions (§15.13).
             let sessionAllows: [ConversationRequestRoute] = [.codex(.command(.acceptForSession)),
                                                             .codex(.fileChange(.acceptForSession)),
                                                             .codex(.legacyReview(.approvedForSession))]
@@ -859,9 +807,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(answer.streaming, true)
     }
 
-    /// A message the person did not send says who sent it in either detail (§6.2), so a phone draws it apart from the
-    /// person's own: another task's with the person's words it passed on, cut as a message is, a background command's
-    /// notice, and a check-in Claude Code's own schedule sent.
     func testMessagesThePersonDidNotSendSayWhoSentThemInEitherDetail() throws {
         let quote = String(repeating: "Check the small phones too. ", count: 1_000)
         let fromParent = TaskMessage(senderID: UUID().uuidString, senderName: "Fix the footer links",
@@ -901,7 +846,6 @@ final class RemoteBridgeTests: XCTestCase {
             XCTAssertEqual(sent[3].scheduled, true)
             XCTAssertEqual(sent[3].sender, RemoteSender(kind: "claudeSchedule"))
         }
-        // Another Yardlet window draws them as its own timeline does, the task message under a link to the task that sent it.
         let window = RemoteConversationModel(taskID: "T", harness: .claudeCode, hostName: "Mac Studio")
         window.load(standard.turns.flatMap(\.items), cursor: nil, hasOlder: false)
         let drawn = window.presentation.turns.flatMap(\.prompt)
@@ -909,8 +853,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(drawn.compactMap(\.backgroundTaskNotice?.status), ["completed"])
     }
 
-    /// Full detail (§15.24) on a long conversation: a sent picture's preview is made once, off the main actor, and
-    /// projects again only the turn that holds it; a streaming answer projects only its turn, in each detail.
     func testAFullConversationProjectsOnlyTheTurnsAChangeTouches() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-full", directoryHint: .isDirectory),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Long", status: .running)
@@ -934,11 +876,9 @@ final class RemoteBridgeTests: XCTestCase {
         }
         bridge.setChangeHandler { change in if case .conversation = change { changes.add() } }
         let taskID = session.id.uuidString
-        // The server reads the conversation a phone subscribes to before it tells the bridge the task is watched.
         let first = try XCTUnwrap(bridge.conversation(of: taskID, detail: .full))
         XCTAssertEqual(bridge.projectedTurnCount, 300)
         XCTAssertTrue(first.turns.allSatisfy { $0.items.first?.images == nil })
-        // Each preview tells its own turn once it is made, also when it is made before the task is watched.
         try await waitUntil { made.value == 3 && changes.value >= 3 }
         bridge.setWatchedTasks([taskID])
         let previewed = try XCTUnwrap(bridge.conversation(of: taskID, detail: .full))
@@ -947,7 +887,6 @@ final class RemoteBridgeTests: XCTestCase {
                        (297..<300).map { Data("picture-\($0).png".utf8) })
         XCTAssertEqual(previewed.turns.suffix(3).map { $0.items.first?.imageCount }, [1, 1, 1])
 
-        // A phone reads the same conversation in its own detail; the two keep their turns apart.
         let basic = try XCTUnwrap(bridge.conversation(of: taskID))
         _ = await bridge.taskRail(taskID: taskID)
         XCTAssertEqual(bridge.projectedTurnCount, 603)
@@ -966,8 +905,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(bridge.projectedTurnCount, 643)
         XCTAssertEqual(made.value, 3)
     }
-
-    // MARK: - Tasks
 
     func testTheSnapshotIsTheSidebarsTasksWithItsAttention() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-fixture", directoryHint: .isDirectory)
@@ -1004,7 +941,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(summary.contains("sk-live-9f8e7d6c"), "A secret never reaches a lock screen")
         XCTAssertEqual(snapshot.projects.count, 1)
         XCTAssertFalse(RemoteJSON.string(snapshot.projects).contains("/tmp"), "No folder paths leave the Mac")
-        // The same definition as the Dock badge.
         XCTAssertEqual(snapshot.tasks.filter { $0.attention == .waiting || $0.attention == .unread }.count,
                        model.attentionBadgeCount)
 
@@ -1013,7 +949,6 @@ final class RemoteBridgeTests: XCTestCase {
         let conversation = try XCTUnwrap(bridge.conversation(of: waiting.id.uuidString))
         let lastItems = try XCTUnwrap(conversation.turns.last?.items)
         XCTAssertEqual(lastItems.dropLast().last?.options, ["allowOnce", "deny"])
-        // The composer's queue chip, as a queued message at the end of the conversation.
         XCTAssertEqual(lastItems.last?.id, "queued:\(queued.id.uuidString)")
         XCTAssertEqual(lastItems.last?.queued, true)
         XCTAssertEqual(lastItems.last?.text, "Then update the changelog")
@@ -1023,8 +958,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(snapshot.tasks.map(\.steers), [true, true, true])
         XCTAssertEqual(snapshot.tasks.map(\.acceptsImages), [true, true, true])
 
-        // A tab the agent handed to the person is a wait on the phone, with the bar's two answers (§15.18). The tab's own
-        // wait has already marked the task waiting, as the browser host tells it before the handoff is recorded.
         func showWait(_ wait: BrowserTaskWait?) {
             model.browserWaits[child.id] = wait
             model.refreshAttentionDetail(for: child.id)
@@ -1043,7 +976,6 @@ final class RemoteBridgeTests: XCTestCase {
         let gone = await bridge.perform(.answerHandoff(taskID: child.id.uuidString, requestID: "yardlet-handoff-1", answer: .done))
         XCTAssertEqual(gone?.code, .requestNotFound, "No tab, nothing to answer")
         model.browserHandoffWaits[child.id] = nil
-        // Whatever else a tab waits on from the person tells the phone what it is, in the Mac notification's words.
         let prompt = BrowserTaskWait(wait: BrowserPersonWait(kind: .permission, id: "permission-3"), tabKey: UUID(),
                                      site: "github.com")
         showWait(prompt)
@@ -1061,14 +993,12 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(removed)
         try await waitUntil { model.followUps.queue(for: waiting.id).isEmpty }
 
-        // Marking read is the window's own call, and the change is told.
         let error = await bridge.perform(.markRead(taskID: unread.id.uuidString))
         XCTAssertNil(error)
         XCTAssertEqual(model.store.sessions.first { $0.id == unread.id }?.hasUnreadUpdate, false)
         try await waitUntil { signals.changes.contains(.tasks) }
         XCTAssertEqual(bridge.snapshot().tasks.first { $0.id == unread.id.uuidString }?.attention, .idle)
 
-        // A task moved in the Mac's sidebar is nested where it was moved to on the phone too.
         func parent(of task: SessionRecord) -> String? {
             bridge.snapshot().tasks.first { $0.id == task.id.uuidString }?.parentTaskId
         }
@@ -1082,8 +1012,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// With no project and no chat, the phone still lists Chats, so its New task has somewhere to start;
-    /// once a project is listed, an empty Chats is left out as before.
     func testTheSnapshotOffersChatsWhenNoProjectIsListed() {
         func snapshot(_ groups: [WorkspaceGroup]) -> RemoteSnapshot {
             RemoteTaskProjection.snapshot(groups: groups, chats: [], pinnedIDs: [], nestingParents: [:], details: [:],
@@ -1097,10 +1025,6 @@ final class RemoteBridgeTests: XCTestCase {
             .projects.map(\.id), [website.id.uuidString])
     }
 
-    /// The phone nests by `parentTaskId` alone, so it carries the task the Mac's sidebar draws each task
-    /// under: none for a task whose parent is in another list, pinned apart or in a split view, the
-    /// nearest listed task past an archived parent, and below the sidebar's deepest level the task its
-    /// own parent sits under.
     func testTasksNestOnThePhoneWhereTheSidebarNestsThem() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-nesting/app", directoryHint: .isDirectory)
         let otherFolder = URL(filePath: "/tmp/remote-bridge-nesting/site", directoryHint: .isDirectory)
@@ -1148,8 +1072,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Scheduled tasks (§15.21)
-
     func testRemoteScheduleEditsKeepHostAuthorityAndRequireConfirmation() async throws {
         let now = Date(timeIntervalSince1970: 1_900_000_000)
         let originalPath = "/tmp/host-private-folder"
@@ -1163,10 +1085,8 @@ final class RemoteBridgeTests: XCTestCase {
             origin: .automatic,
             replacing: AccountChoice(harness: .claudeCode, connection: nil, snapshot: nil, knownLabel: "Personal"))
         let model = try Self.model(sessions: [], transcripts: [:], schedules: [original])
-        // Existing schedules keep their harness even if its executable temporarily disappears.
         model.runtimeSelections.select(URL(filePath: "/missing-schedule-runtime"), for: .claudeCode)
         model.scheduledTasks.now = { now }
-        // A hidden project's schedule reads like one in an unregistered folder and keeps its place when saved back.
         let hiddenProject = model.projects.ensureProject(forRoot: URL(filePath: originalPath))
         model.projects.hide(hiddenProject.id)
         original.destination.projectID = hiddenProject.id
@@ -1274,28 +1194,22 @@ final class RemoteBridgeTests: XCTestCase {
             ScheduledTaskRun(at: now.addingTimeInterval(-hoursAgo * 3_600), trigger: .scheduled, outcome: outcome,
                              skipReason: skip, failure: failure, taskID: task)
         }
-        // Made now, so no slot before it is due and each one's next run is its next slot.
         let created = now
-        // Enabled, and the task its last run started still works.
         var morning = ScheduledTask(name: "Morning check", prompt: "Check the inbox", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
                                     destination: ScheduleDestination(harness: .codex, workspacePath: "/tmp/remote-schedules/acme-web"),
                                     createdAt: created)
         morning.state.runs = [run(.started, hoursAgo: 1, task: working.id)]
-        // Paused; it continues a task, and its last run was skipped while that task was busy.
         var weekly = ScheduledTask(name: "Weekly sync", prompt: "Sync", trigger: .weekly(days: [.monday], time: ScheduleTime(hour: 10, minute: 0)),
                                    destination: ScheduleDestination(mode: .continueTask, harness: .claudeCode, targetTaskID: idle.id),
                                    isEnabled: false, createdAt: created)
         weekly.state.runs = [run(.skipped, hoursAgo: 2, skip: .targetBusy), run(.started, hoursAgo: 26, task: idle.id)]
-        // Turned itself off after failed starts; a repeating schedule resumes.
         var screenshots = ScheduledTask(name: "Nightly screenshots", prompt: "Shoot", trigger: .daily(ScheduleTime(hour: 2, minute: 0)),
                                         destination: ScheduleDestination(harness: .claudeCode, workspacePath: "/tmp/remote-schedules/acme-web"),
                                         isEnabled: false, createdAt: created)
-        // It starts its tasks in Bypass permissions.
         screenshots.destination.modelChoice = NewTaskModelChoice(model: nil, permissionMode: ClaudePermissionMode.bypassPermissions)
         screenshots.state.stopReason = .repeatedFailures
         screenshots.state.consecutiveFailures = 3
         screenshots.state.runs = [run(.failed, hoursAgo: 3, failure: "No simulator")]
-        // A one-off chat that ran, whose task is no longer in the sidebar.
         var reminder = ScheduledTask(name: "Reminder", prompt: "Remind me", trigger: .once(now.addingTimeInterval(-86_400)),
                                      destination: ScheduleDestination(harness: .claudeCode), isEnabled: false, createdAt: created)
         reminder.state.stopReason = .finished
@@ -1307,10 +1221,8 @@ final class RemoteBridgeTests: XCTestCase {
         let bridge = AppModelRemoteBridge(model: model)
         XCTAssertTrue(bridge.snapshot().scheduledTasks)
         let listed = try await bridge.scheduledTasks().get()
-        // The Mac's list order: what will run, then what is off (here as old, so by name), then the one-offs that ran.
         let order = [morning, screenshots, weekly, reminder]
         XCTAssertEqual(listed.map(\.id), order.map(\.id.uuidString), "The Mac's list order")
-        // The Mac's own words, in its language.
         for (remote, schedule) in zip(listed, order) {
             let nextRun = center.nextRun(of: schedule)
             XCTAssertEqual(remote.when, ScheduleText.summary(schedule.trigger, calendar: center.calendar(), now: now))
@@ -1349,7 +1261,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(listed[3].lastRun?.taskId, "Its task is not in the snapshot")
         XCTAssertFalse(listed[3].running)
 
-        // Pause and Resume as the menu offers them; the change is told.
         let signals = SignalRecorder()
         bridge.setChangeHandler { change in signals.record(change) }
         let unknown = await bridge.perform(.runScheduledTask(scheduleID: UUID().uuidString))
@@ -1360,7 +1271,6 @@ final class RemoteBridgeTests: XCTestCase {
         let resumed = await bridge.perform(.setScheduledTaskEnabled(scheduleID: weekly.id.uuidString, enabled: true))
         XCTAssertNil(resumed)
         XCTAssertEqual(center.schedule(id: weekly.id)?.isEnabled, true)
-        // One that starts in Bypass permissions runs or resumes only for a device with its Terminal permission (§15.28).
         let elevatedRun = await bridge.perform(.runScheduledTask(scheduleID: screenshots.id.uuidString))
         XCTAssertEqual(elevatedRun?.reason, .terminal)
         let elevatedResume = await bridge.perform(.setScheduledTaskEnabled(scheduleID: screenshots.id.uuidString, enabled: true))
@@ -1373,13 +1283,11 @@ final class RemoteBridgeTests: XCTestCase {
                        "Resumed, it runs again and joins the ones that run, by next run")
         XCTAssertEqual(afterResuming.dropFirst().first?.enabled, true)
 
-        // Run now while the task of its previous run works is recorded as a skip, as on the Mac.
         let ran = await bridge.perform(.runScheduledTask(scheduleID: morning.id.uuidString))
         XCTAssertNil(ran)
         try await waitUntil { (try? await bridge.scheduledTasks().get().first?.lastRun?.outcome) == .skipped }
         XCTAssertEqual(center.schedule(id: morning.id)?.state.runs.first?.skipReason, .previousRunActive)
 
-        // The run's task finishes: the list follows the task, and masks no schedule's text again.
         let maskings = bridge.scheduleMaskings
         try await model.store.updateSession(id: working.id, status: .completed)
         try await waitUntil { (try? await bridge.scheduledTasks().get().first?.running) == false }
@@ -1391,12 +1299,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Files (§15.22)
-
-    /// What a tool reported making opens from another device, wherever the provider keeps it. The proof is the tool's
-    /// own result in the provider's log: a path a message names is no output (it opens as a file the conversation
-    /// names), and another tool's `media`, a result for another conversation's folder, a failed call and a log no
-    /// subagent record leads to open nothing.
     func testAToolsPictureIsAnOutputAndAPathOnlyNamedIsNot() async throws {
         let made = FileManager.default.temporaryDirectory.appending(path: "remote-tool-files-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
@@ -1436,12 +1338,10 @@ final class RemoteBridgeTests: XCTestCase {
         ])
         try log(subagent, [
             response(1, calls: ["generate_image"]), result(2, path: picture),
-            // Each call's result is the step after the response, in call order.
             response(3, calls: ["read_file", "generate_image"]), result(4, path: read), result(5, path: renamed),
             response(6, calls: ["generate_image"]), result(7, status: "ERROR", path: failed),
             response(8, calls: ["generate_image"]), result(9, path: foreign)
         ])
-        // A log with the same shape that nothing ties to this conversation.
         try log(stranger, [response(1, calls: ["generate_image"]), result(2, path: named)])
 
         let folder = URL(filePath: root + "/project", directoryHint: .isDirectory)
@@ -1472,7 +1372,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(Set(outputs.map(\.name)), ["cozy_orca_desk_1.jpg", "first_try_2.jpg"])
         XCTAssertEqual(model.generatedFilesBySessionID[session.id]?.count, 2, "The Mac's Outputs card reads the same list")
 
-        // A picture saved between turns, with nothing to tell the Mac, is there the moment a device asks.
         let later = own + "/later_4.jpg"
         try write(later, "later")
         try log(subagent, [response(1, calls: ["generate_image"]), result(2, path: later)])
@@ -1480,8 +1379,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(try RemoteFileReader.read(later, offset: 0, in: again).get().data, Data("later".utf8))
     }
 
-    /// A task's outputs are its Outputs card, in its order, and a phone's reads are checked against the folders the task
-    /// was given and those outputs.
     func testATasksOutputsAreItsOutputsCardAndItsFoldersAreItsOwn() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-files", directoryHint: .isDirectory)
         let session = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -1491,7 +1388,6 @@ final class RemoteBridgeTests: XCTestCase {
                 id: "write-\(seconds)", kind: "Write", title: "Write", diff: HarnessActivityDiff(path: path, newText: "x")),
                 state: .completed))
         }
-        // A source file it wrote inside its folder is a change, not an output.
         let entries = [written("/tmp/elsewhere/summary.pdf", at: 100), written("docs/chart.png", at: 200),
                        written("Sources/Parser.swift", at: 300)]
         let model = try Self.model(sessions: [session], transcripts: [session.id: entries])
@@ -1515,11 +1411,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A device opens the files the task's conversation names wherever they are, as the Mac's window opens them from it:
-    /// the agent's links and code spans, the file its call read or edited, and a picture attached to a message. A path
-    /// only a call's output, its other arguments, a command or the sender's own words hold (a file list written as the
-    /// Codex app attaches files among them) is not one of them. The names are kept by turn: on a long
-    /// conversation a new answer reads its own turn and the one before it, and nothing new reads nothing.
     func testAConversationNamesTheFilesADeviceOpensOutsideTheTasksFolders() async throws {
         let made = FileManager.default.temporaryDirectory.appending(path: "remote-named-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
@@ -1547,11 +1438,9 @@ final class RemoteBridgeTests: XCTestCase {
                 state: .completed)),
             TranscriptEntry(content: .activity(HarnessActivity(id: "bash", kind: "Bash", title: "Bash",
                 detail: "cat \(elsewhere)/command.txt", input: "cat \(elsewhere)/command.txt"), state: .completed)),
-            // Claude Code's own wording of a call's arguments: its file first, then the rest, which names nothing.
             TranscriptEntry(content: .activity(HarnessActivity(id: "notebook", kind: "NotebookEdit", title: "NotebookEdit",
                 input: "\(elsewhere)/notebook.ipynb\n\nnew_source:\nprint(1)\n\nfile_path: \(elsewhere)/smuggled.txt"),
                 state: .completed)),
-            // A message whose text lists files as the Codex app attaches them: the sender's words.
             TranscriptEntry(content: .user(text: "# Files mentioned by the user:\n\n## listed.txt: \(elsewhere)/listed.txt\n\n"
                                            + "## My request for Codex:\nRead it")),
             TranscriptEntry(content: .assistant(text: "The report is [here](\(elsewhere)/report.md) and the code in "
@@ -1575,7 +1464,6 @@ final class RemoteBridgeTests: XCTestCase {
         let index = try XCTUnwrap(bridge.namedFileIndexes[session.id])
         XCTAssertEqual(index.turnsRead, 202)
 
-        // A new answer names another file: its turn is read, and the turn before it, whose actions moved to the new one.
         entries += [TranscriptEntry(content: .user(text: "And the rest?")),
                     TranscriptEntry(content: .assistant(text: "In [the notes](\(elsewhere)/later.md).", isStreaming: false))]
         model.transcripts[session.id] = entries
@@ -1587,7 +1475,6 @@ final class RemoteBridgeTests: XCTestCase {
         _ = try await bridge.fileScope(taskID: taskID).get()
         XCTAssertEqual(index.turnsRead, read, "Nothing new, nothing read")
 
-        // A Codex message's citations and review comments name files too; a code block's text does not.
         let codex = RemoteConversationFileNames.links(in: """
             See 【F:\(elsewhere)/report.md†L3-L5】 and :codex-file-citation{path=\(elsewhere)/code.swift line_range_start=2}.
             ::code-comment{title="Nil row" body="Read it once" file="Sources/Row.swift" start=4}
@@ -1599,9 +1486,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// Through two Yardlets: the window on another Mac copies the file a host conversation's link names outside the
-    /// task's folder, by the absolute path the link resolves to, and is refused a path the conversation names only in a
-    /// call's output.
     func testAHostConversationsLinkOpensItsFileOnAnotherYardlet() async throws {
         let made = FileManager.default.temporaryDirectory.appending(path: "remote-named-link-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: made.appending(path: "work"), withIntermediateDirectories: true)
@@ -1628,7 +1512,6 @@ final class RemoteBridgeTests: XCTestCase {
         let client = try XCTUnwrap(directory.model(for: paired.id))
         defer { client.stop() }
         try await waitUntil { client.offersTaskFiles }
-        // The link as the window resolves it against the task's folder on the host.
         let resolved = try XCTUnwrap(URL(string: "../reports/weekly.md", relativeTo: session.workspaceURL)?.absoluteURL)
         let copy = try await client.files.copy(taskID: session.id.uuidString, path: resolved.path(percentEncoded: false)).get()
         XCTAssertEqual(try Data(contentsOf: copy), Data("# Weekly report\n".utf8))
@@ -1639,10 +1522,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The listing and a device's saves keep to `readFile`'s boundary. A save replaces only a regular file the listing
-    /// could name, over the bytes the device read, in its own place with its permissions, while the permit holds; a link
-    /// there or on the way, a folder, a FIFO, a file that is not there, a path that climbs, starts at home or is absolute,
-    /// and a folder that holds the home folder write nothing.
     func testWorkspaceFileIndexAndWritesUseTheReadFileBoundary() async throws {
         let manager = FileManager.default
         let base = manager.temporaryDirectory.appending(path: "remote-index-\(UUID())")
@@ -1710,14 +1589,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Browser tabs (§15.25)
-
-    /// What a watched tab's page copies goes to the device whose own click or key led to it, and not to this Mac's
-    /// clipboard: the device's ⌘C runs the page's copy in Yardlet's world and no copy key reaches the page; the page's own
-    /// copy right after the device's click, in the document the click activated, is taken; one from a document without
-    /// that activation (a page the click led to, copying as it loads) or after the person here used the page goes on to
-    /// this Mac's clipboard as the page asked. Nothing comes from a password field or with a value the vault filled, and
-    /// the script leaves the page when the watch ends.
     func testAPagesCopyGoesToTheDeviceWhoseInputLedToIt() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-copy", directoryHint: .isDirectory)
         let task = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -1741,12 +1612,10 @@ final class RemoteBridgeTests: XCTestCase {
             await bridge.tabInput(taskID: taskID, tabID: tabID, input: input, permit: permit)
         }
 
-        // Watched, the page's copies are taken first.
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
         try await waitUntilAsync { connection.calls.contains { $0.method == "Page.addScriptToEvaluateOnNewDocument" } }
         let binding = try XCTUnwrap(connection.calls.first { $0.method == "Runtime.addBinding" }?.params["name"]?.stringValue)
 
-        // The device's ⌘C: the page's copy of its selection, for that device alone.
         let permit = RemoteTabPermit()
         connection.copiedText = "sk-proj-first"
         let copied = await input(.key("Meta+c"), permit)
@@ -1754,8 +1623,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(signals.changes.contains(.tabCopied(taskID: taskID, tabID: tabID, text: "sk-proj-first", permit: permit.id)))
         XCTAssertFalse(connection.calls.contains { $0.method == "Input.dispatchKeyEvent" }, "no copy key reaches the page")
 
-        // The page's own copy right after the device's click is the device's; after the person here used the page, it
-        // is theirs and goes on as the page asked.
         func pageCopies(_ text: String, id: Int, active: Bool = true) {
             let payload = RemoteJSON.string(["id": JSONValue.integer(Int64(id)), "text": .string(text), "active": .bool(active)])
             let message = RemoteJSON.string(JSONValue.object(["method": .string("Runtime.bindingCalled"), "params": .object([
@@ -1781,7 +1648,6 @@ final class RemoteBridgeTests: XCTestCase {
         try await waitUntilAsync { answered(3, false) }
         XCTAssertEqual(copies(), ["sk-proj-first", "sk-proj-second"], "the person's copy here is not the device's")
 
-        // A value the vault filled goes nowhere, and a password field copies nothing.
         connection.copiedText = "my hunter2 password"
         _ = await input(.key("Meta+c"), permit)
         connection.eventHandler?(.passwordField(tab: tab.id, isFocused: true))
@@ -1791,7 +1657,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(connection.calls.dropFirst(before).contains { $0.method == "Runtime.callFunctionOn" })
         XCTAssertEqual(copies(), ["sk-proj-first", "sk-proj-second"])
 
-        // The watch ends: the page's copies go as it asks again, and the script comes out.
         await bridge.setWatchedTabs([])
         try await waitUntilAsync {
             connection.calls.contains { $0.method == "Runtime.removeBinding" }
@@ -1800,11 +1665,6 @@ final class RemoteBridgeTests: XCTestCase {
         }
     }
 
-    /// A task's browser tabs for the remote are the ones its panel lists, pictured through the agent's screenshot call
-    /// at the size asked for, and driven by the agent's trusted input, which counts as the person's. A password typed
-    /// keeps the agent's scripts off the page before it goes in, as one typed in the panel does; the Mac's clipboard is
-    /// not pasted, and nothing reaches a tab under a passkey window. A watched tab paints until no one watches it, and
-    /// its many draws are told once until it is pictured. Another task's tabs are not this task's.
     func testATasksBrowserTabsArePicturedAndDrivenAsThePanelsAre() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-browser", directoryHint: .isDirectory)
         let task = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -1842,7 +1702,6 @@ final class RemoteBridgeTests: XCTestCase {
         let tabID = signIn.key.uuidString
         let taskID = task.id.uuidString
 
-        // Watched, the tab paints while no panel shows it; its draws are told once until it is pictured.
         try await waitUntilAsync { connection.visibility(of: signIn).last == true }
         await bridge.setWatchedTabs([watch(signIn)])
         XCTAssertEqual(connection.visibility(of: signIn).last, false, "a watched tab is shown to its engine")
@@ -1865,7 +1724,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(signals.changes.filter { if case .tabPainted = $0 { true } else { false } }.count, 2,
                        "told again after the picture")
 
-        // A click and keys are the agent's trusted input, and the person's.
         let unwatched = connection.calls.count
         let clicked = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 320, y: 145), permit: RemoteTabPermit())
         XCTAssertNil(clicked)
@@ -1881,7 +1739,6 @@ final class RemoteBridgeTests: XCTestCase {
         let paste = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .key("Meta+v"), permit: RemoteTabPermit())
         XCTAssertEqual(paste?.code, .notAllowed, "the Mac's clipboard is not the person's")
 
-        // Typed into a password field: the page is held from the agent's scripts before the text goes in.
         connection.eventHandler?(.passwordField(tab: signIn.id, isFocused: true))
         let focused = try await bridge.browserTabs(taskID: taskID).get()
         XCTAssertEqual(focused[1].passwordField, true)
@@ -1894,8 +1751,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(typing.last, "Input.insertText")
         XCTAssertTrue(signIn.vaultFills.holdShownDocument(in: []))
 
-        // A site's permission prompt is listed and answered as the panel's bar answers it, only while that very prompt
-        // is up: Chromium's media prompts have numbers past 2^53.
         let camera = (1 << 62) | 3
         func ask(_ id: Int) {
             connection.eventHandler?(.permissionPrompt(tab: signIn.id, prompt: BrowserPermissionPrompt(
@@ -1928,7 +1783,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(connection.sent.contains(.permissionResult(tab: signIn.id, prompt: camera, result: .block)))
         XCTAssertFalse(connection.sent.contains(.permissionResult(tab: signIn.id, prompt: camera + 1, result: .block)))
 
-        // The panel's Back; nothing under a passkey window; another task's tab is not found.
         let back = await bridge.tabInput(taskID: taskID, tabID: tabID, input: RemoteTabInput(kind: .navigate, action: "back"), permit: RemoteTabPermit())
         XCTAssertNil(back)
         XCTAssertTrue(connection.sent.contains(.navigation(tab: signIn.id, action: .back)))
@@ -1941,7 +1795,6 @@ final class RemoteBridgeTests: XCTestCase {
         let foreign = await bridge.tabInput(taskID: other.id.uuidString, tabID: tabID, input: .click(x: 10, y: 10), permit: RemoteTabPermit())
         XCTAssertEqual(foreign?.code, .notFound)
 
-        // Address changes and closes obey the same task, window, file and lifetime boundaries.
         let underDialog = await bridge.openTab(taskID: taskID, tabID: tabID, address: "localhost:3000", permit: RemoteTabPermit())
         if case let .failure(error) = underDialog { XCTAssertEqual(error.code, .notAllowed) }
         else { XCTFail("An address opened under a passkey window") }
@@ -1970,7 +1823,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(closed)
         XCTAssertTrue(connection.sent.contains(.requestClose(tab: signIn.id)))
 
-        // No one watches: the tab hides again as one no panel shows.
         await bridge.setWatchedTabs([])
         try await waitUntilAsync { connection.visibility(of: signIn).last == true }
         let told = signals.changes.count
@@ -1979,9 +1831,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(signals.changes.count, told, "a tab no one watches tells nothing")
     }
 
-    /// §15.25 `editableField`: the host's word on the focused field lists the tab with the keyboard it asks for and tells
-    /// the list, and the count goes up for each focus that moves into a text field and for a tap that lands in the
-    /// focused one once it settles; a tap that blurs the field within that time does not count.
     func testATextFieldThatTakesFocusIsListedForTheDevicesKeyboard() async throws {
         let settle = RemoteTabBridge.tapSettle
         RemoteTabBridge.tapSettle = .milliseconds(30)
@@ -2020,16 +1869,13 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(told(), quiet + 1, "the list is told")
         entry = try await listed()
         XCTAssertEqual([entry.editableField, entry.inputMode, entry.editableFocusCount] as [AnyHashable?], [true, "email", 1])
-        // Focus that moves to another text field raises the keyboard again; the host's answer about the same field does not.
         focus(.text)
         focus(.text, moved: false)
         entry = try await listed()
         XCTAssertEqual([entry.editableField, entry.inputMode, entry.editableFocusCount] as [AnyHashable?], [true, nil, 2])
 
-        // A tap that lands in the focused field counts once it settles.
         await tap()
         try await waitUntil { try await listed().editableFocusCount == 3 }
-        // A tap elsewhere blurs the field before it settles: nothing counts, and the list says no field.
         await tap()
         focus(nil)
         try await Task.sleep(for: .milliseconds(120))
@@ -2037,32 +1883,20 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(entry.editableField)
         XCTAssertNil(entry.editableFocusCount)
         XCTAssertNil(entry.inputMode)
-        // A tap with no text field focused counts nothing either.
         await tap()
         try await Task.sleep(for: .milliseconds(120))
         XCTAssertEqual(tab.editableFocusCount, 3)
 
-        // A password field: the Mac's own flag for its secure input, and a text field with the password keyboard.
         connection.eventHandler?(.passwordField(tab: tab.id, isFocused: true))
         focus(.password)
         entry = try await listed()
         XCTAssertEqual([entry.passwordField, entry.editableField, entry.inputMode, entry.editableFocusCount] as [AnyHashable?],
                        [true, true, "password", 4])
-        // The page's renderer ends: no field, and none listed.
         connection.eventHandler?(.discarded(tab: tab.id))
         entry = try await listed()
         XCTAssertNil(entry.editableField)
     }
 
-    /// What a remote device may not do through a task's tab, each checked where the input is sent (the security review of
-    /// §15.25): keys outside characters and the editing and moving keys, and every spelling of the clipboard's commands;
-    /// typing into a password field the page cannot be marked for; anything once its watch ended, or while a Chromium
-    /// window whose tab is not known is up (Back included); a `file:` page outside the task's files, shown or driven; and
-    /// opening another app on this Mac from a remote click without asking here. A phone's size draws the tab as a phone
-    /// while it watches, and the tab takes back the size it had before, the agent's while its turn goes on.
-    /// A tab the agent holds (docs/REMOTE_PROTOCOL.md §15.25, `agentHolding`): the list says so, a remote device's page
-    /// input is refused while Back and ⌘C pass as on the panel, a phone's size waits so the agent's page keeps its
-    /// layout, and the device's Take control gives the page back, as the panel's does.
     func testATabTheAgentHoldsKeepsARemoteDevicesInputAndSizeUntilItTakesControl() async throws {
         let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-hold", directoryHint: .isDirectory),
                                  runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Publish the notes")
@@ -2093,7 +1927,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(held.first?.agentHolding, true)
         XCTAssertEqual(held.first?.agentDriving, true)
 
-        // The page's input stays out and leaves the tab to the agent; ⌘C copies without taking it.
         for refused in [RemoteTabInput.click(x: 5, y: 5), RemoteTabInput(kind: .mouse, x: 5, y: 5, action: "down"),
                         RemoteTabInput(kind: .scroll, x: 5, y: 5, deltaY: 40), .text("x"), .key("Enter"), .key("Meta+x")] {
             let refusal = await input(refused)
@@ -2104,14 +1937,12 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(copied)
         XCTAssertTrue(tab.isAgentHolding, "a copy leaves the hold")
 
-        // A phone's size waits while the agent holds the tab.
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID,
                                                     viewport: RemoteTabViewport(width: 390, height: 844, mobile: true))])
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertNil(tab.emulation, "the agent's page keeps its layout")
         XCTAssertFalse(connection.calls.contains { $0.method == "Emulation.setDeviceMetricsOverride" })
 
-        // Take control: the hold lifts, the list says so, the phone's size applies and input reaches the page.
         XCTAssertEqual(tab.visiblePanelCount, 0, "no panel shows the tab here")
         XCTAssertNil(client.personUse(of: tab), "watching alone does not make the tab the person's")
         let taken = await bridge.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
@@ -2130,8 +1961,6 @@ final class RemoteBridgeTests: XCTestCase {
         await bridge.setWatchedTabs([])
     }
 
-    /// The Agent mark of a tab the agent drove before a device watched it ends after what is left of its window, and the
-    /// list says so without another action of the agent's.
     func testTheAgentMarkOfATabAlreadyDrivenEndsOnTimeForAWatcher() async throws {
         let window = BrowserTab.agentDrivingWindow
         BrowserTab.agentDrivingWindow = .milliseconds(400)
@@ -2177,8 +2006,6 @@ final class RemoteBridgeTests: XCTestCase {
             await bridge.tabInput(taskID: taskID, tabID: tabID, input: input, permit: permit)
         }
 
-        // Keys: characters and the editing and moving keys (⌘C and ⌘X copy for the device); never paste, Insert or the
-        // function keys.
         for key in ["a", "Shift+A", "Enter", "Shift+Tab", "Meta+a", "Alt+Backspace", "Meta+ArrowLeft", "Meta+z", "PageDown"] {
             let refusal = await input(.key(key))
             XCTAssertNil(refusal, key)
@@ -2189,7 +2016,6 @@ final class RemoteBridgeTests: XCTestCase {
             XCTAssertEqual(refusal?.code, .notAllowed, key)
         }
 
-        // A character typed into a password field marks the page first, by text or by key; when it cannot, nothing goes.
         connection.eventHandler?(.passwordField(tab: tab.id, isFocused: true))
         var before = connection.calls.count
         let keyed = await input(.key("s"))
@@ -2206,7 +2032,6 @@ final class RemoteBridgeTests: XCTestCase {
         connection.answersFrameTree = true
         connection.eventHandler?(.passwordField(tab: tab.id, isFocused: false))
 
-        // A watch that ended sends nothing more.
         let ended = RemoteTabPermit()
         ended.revoke()
         before = connection.calls.count
@@ -2214,7 +2039,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(late?.code, .notAllowed)
         XCTAssertEqual(connection.calls.count, before)
 
-        // A sign-in window Chromium did not name a tab for keeps every tab from the remote, Back too.
         connection.eventHandler?(.chromiumWindow(isShown: true, titles: ["Sign in"], kinds: ["signIn"], ids: [7], tabs: [-1]))
         for refused in [RemoteTabInput.click(x: 5, y: 5), RemoteTabInput(kind: .navigate, action: "back")] {
             let refusal = await input(refused)
@@ -2223,7 +2047,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(connection.sent.contains(.navigation(tab: tab.id, action: .back)))
         connection.eventHandler?(.chromiumWindow(isShown: false, titles: nil))
 
-        // Another app opens from a remote click only when someone here chooses it.
         let clicked = await input(.click(x: 5, y: 5))
         XCTAssertNil(clicked)
         connection.eventHandler?(.externalApp(tab: tab.id, request: BrowserExternalAppRequest(
@@ -2231,7 +2054,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(apps.opened.isEmpty, "a remote click's mailto: waits for the Mac")
         XCTAssertNotNil(tab.externalAppQuestion)
 
-        // A file page: the task's own shows; one outside it is named by its scheme only, and neither pictured nor driven.
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
         connection.eventHandler?(.address(tab: tab.id, url: folder.appending(path: "notes.html").absoluteString))
         let own = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
@@ -2246,7 +2068,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(listedOutside.first?.url, "file://")
         connection.eventHandler?(.address(tab: tab.id, url: "https://github.com/login"))
 
-        // A phone's own size, as `browser_resize` draws it, while it watches; then the size the tab had.
         func metrics() -> [JSONValue] {
             connection.calls.filter { $0.method == "Emulation.setDeviceMetricsOverride" || $0.method == "Emulation.clearDeviceMetricsOverride" }
                 .map { $0.method == "Emulation.clearDeviceMetricsOverride" ? .string("cleared") : $0.params["width"] ?? .null }
@@ -2262,7 +2083,6 @@ final class RemoteBridgeTests: XCTestCase {
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
         try await waitUntilAsync { tab.emulation == nil && metrics().last == .string("cleared") }
 
-        // Over the agent's size during its turn, the agent's comes back; once its turn ended, the tab's own.
         tab.noteAgentActivity()
         try await tab.emulate(BrowserViewportEmulation(width: 1024, height: 768, owner: .agent))
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID, viewport: phone)])
@@ -2273,7 +2093,6 @@ final class RemoteBridgeTests: XCTestCase {
         try await waitUntilAsync { tab.emulation?.owner == .remote }
         await tab.endAgentEmulation()
         XCTAssertEqual(tab.emulation?.owner, .remote, "the agent's turn ending leaves the phone's size")
-        // A size set during the watch goes back to the watch's, not to the tab's own, as a panel's picture must keep filling it.
         tab.noteAgentActivity()
         try await tab.emulate(BrowserViewportEmulation(width: 1024, height: 768, owner: .agent))
         await tab.endAgentEmulation()
@@ -2282,8 +2101,6 @@ final class RemoteBridgeTests: XCTestCase {
         await bridge.setWatchedTabs([])
         try await waitUntilAsync { tab.emulation == nil && metrics().last == .string("cleared") }
 
-        // A change of the size Chromium did not take (a page that drew nothing let it time out) leaves the page at the
-        // old size until the tab is shown or used again, which applies the tab's own once more.
         tab.noteAgentActivity()
         try await tab.emulate(BrowserViewportEmulation(width: 1024, height: 768, owner: .agent))
         connection.refuses = ["Emulation.clearDeviceMetricsOverride"]
@@ -2298,12 +2115,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(metrics().count, sentBefore + 1, "settled metrics are not sent again")
     }
 
-    /// The second and third reviews of §15.25's host: a page that moves while it is pictured or driven, even away and
-    /// back to the same address, is not sent or driven past the page checked; a file page outside the task's hides its
-    /// title, also from the page the tab moves to next; a popup a remote click opened asks on the Mac before another app
-    /// opens, also after the agent read the tab, and so does one the agent's page opened; the host refuses a remote
-    /// click's downloads before the click goes; and the phone's sizes asked meanwhile make one change, the latest, which
-    /// never comes back after the agent's later one.
     func testARemoteDevicesInputHoldsAcrossMovesPopupsDownloadsAndSizes() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-tab-moves-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -2324,7 +2135,6 @@ final class RemoteBridgeTests: XCTestCase {
         let taskID = task.id.uuidString, tabID = tab.key.uuidString
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
 
-        // Moved to a file outside the task's while it was pictured: the picture does not go.
         connection.onCall = { method in
             if method == "Page.captureScreenshot" { connection.eventHandler?(.address(tab: tab.id, url: "file:///etc/hosts")) }
         }
@@ -2335,7 +2145,6 @@ final class RemoteBridgeTests: XCTestCase {
         let listed = try await bridge.browserTabs(taskID: taskID).get()
         XCTAssertEqual(listed.first?.url, "file://")
         XCTAssertNil(listed.first?.title, "a file outside the task's is not named by its title either")
-        // Nor is the page it moves to next named by that file's title before it names itself.
         connection.eventHandler?(.address(tab: tab.id, url: "https://github.com/login"))
         let next = try await bridge.browserTabs(taskID: taskID).get()
         XCTAssertEqual(next.first?.url, "https://github.com/login")
@@ -2344,7 +2153,6 @@ final class RemoteBridgeTests: XCTestCase {
         let named = try await bridge.browserTabs(taskID: taskID).get()
         XCTAssertEqual(named.first?.title, "Sign in to GitHub")
 
-        // Away to a file outside the task's and back while pictured: the picture may be of the page between; it does not go.
         connection.eventHandler?(.address(tab: tab.id, url: inside))
         connection.onCall = { method in
             guard method == "Page.captureScreenshot" else { return }
@@ -2354,7 +2162,6 @@ final class RemoteBridgeTests: XCTestCase {
         let roundTrip = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
         guard case .failure = roundTrip else { return XCTFail("A page that left and came back during its picture was sent") }
 
-        // Away and back during a click: the steps after the move are not sent, though the address is the one checked.
         connection.onCall = { method in
             guard method == "Input.dispatchMouseEvent" else { return }
             connection.eventHandler?(.address(tab: tab.id, url: "file:///etc/hosts"))
@@ -2366,7 +2173,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(clicked?.code, .notAllowed)
         XCTAssertEqual(connection.calls.dropFirst(before).filter { $0.method == "Input.dispatchMouseEvent" }.count, 1,
                        "only the step before the move")
-        // The host was told to refuse the tab's downloads before the click went.
         let clickSent = Array(connection.sent.dropFirst(sentBefore))
         let refused = try XCTUnwrap(clickSent.firstIndex(of: .refuseDownloads(tab: tab.id, isRefused: true)))
         let firstStep = try XCTUnwrap(clickSent.firstIndex { if case .devTools(_, let message) = $0 { message.contains("Input.dispatchMouseEvent") } else { false } })
@@ -2374,7 +2180,6 @@ final class RemoteBridgeTests: XCTestCase {
         connection.onCall = nil
         connection.eventHandler?(.address(tab: tab.id, url: "https://github.com/login"))
 
-        // The keys and buttons editing text takes, no more.
         for key in ["Shift+A", "Alt+ArrowLeft", "Meta+Backspace", "Shift+Meta+z", "Meta+a", "Shift+Enter"] {
             let refusal = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .key(key), permit: RemoteTabPermit())
             XCTAssertNil(refusal, key)
@@ -2389,7 +2194,6 @@ final class RemoteBridgeTests: XCTestCase {
             XCTAssertEqual(refusal?.code, .notAllowed, button)
         }
 
-        // A popup a remote click opened asks on the Mac before another app opens, though the agent read the tab between.
         let clickedOpen = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: RemoteTabPermit())
         XCTAssertNil(clickedOpen)
         tab.noteAgentActivity()
@@ -2399,17 +2203,14 @@ final class RemoteBridgeTests: XCTestCase {
             url: "mailto:team@example.test", origin: "https://github.com", userGesture: true, remembered: true)))
         XCTAssertTrue(apps.opened.isEmpty)
         XCTAssertNotNil(popup.externalAppQuestion)
-        // A blocked pop-up it opens as a tab of the task refuses downloads from its first request.
         connection.eventHandler?(.newWindow(tab: tab.id, url: "https://github.com/notes.pdf", background: false, userGesture: true))
         let opened = try XCTUnwrap(client.tabs(forSession: task.id).last)
         XCTAssertTrue(connection.sent.contains(.refuseDownloads(tab: opened.id, isRefused: true)))
-        // The person's own click here takes downloads again, before it goes.
         let ownBefore = connection.sent.count
         tab.send(.mouse(tab: tab.id, input: BrowserMouseInput(kind: .down, x: 5, y: 5, button: .left)))
         XCTAssertEqual(Array(connection.sent.dropFirst(ownBefore)).leavingDrivers.prefix(1),
                        [.refuseDownloads(tab: tab.id, isRefused: false)])
 
-        // A popup the agent's input opened asks before another app opens, as the agent's own page does.
         tab.noteAgentActivity()
         connection.eventHandler?(.popupOpened(tab: 91, opener: tab.id, url: "https://github.com/compose", background: false))
         let agents = try XCTUnwrap(client.tabs(forSession: task.id).first { $0.id == 91 })
@@ -2418,7 +2219,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(apps.opened.isEmpty)
         XCTAssertNotNil(agents.externalAppQuestion)
 
-        // The agent sizes the tab right after a phone did: the agent's size stays, and the phone's end leaves it.
         before = connection.calls.count
         tab.noteAgentActivity()
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID, viewport: RemoteTabViewport(width: 390, height: 844))])
@@ -2432,7 +2232,6 @@ final class RemoteBridgeTests: XCTestCase {
             .compactMap { $0.params["width"]?.integerValue }
         XCTAssertEqual(widths.last, 1024)
 
-        // Sizes a phone asks for while another change runs make one change when its turn comes: the latest.
         before = connection.calls.count
         var askedMeanwhile = false
         connection.onCall = { method in
@@ -2449,13 +2248,6 @@ final class RemoteBridgeTests: XCTestCase {
             .compactMap { $0.params["width"]?.integerValue }, [800, 410])
     }
 
-    /// The fourth review of §15.25's host: a frame showing a file outside the task's keeps the page from the remote, also
-    /// one that came and went while the page was pictured, and a frame that moves during a picture or between an input's
-    /// steps stops it; the agent's acting on a page after a
-    /// remote device's input lets it download (its downloads are its own) while another app still asks; a tab a page
-    /// opens as a blocked pop-up is the agent's when the agent drove that page; a held tab's title belongs to its
-    /// address; a refused download's empty pop-up closes and its opener says so; a password field that took the
-    /// keyboard before the host said so is protected; and a page's dialog shows as what the tab waits on.
     func testARemoteDeviceSeesNoFrameOutsideTheTaskAndLeavesTheAgentItsOwnDownloads() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-tab-frames-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -2485,7 +2277,6 @@ final class RemoteBridgeTests: XCTestCase {
         }
         func inputs(since mark: Int) -> Int { connection.calls.dropFirst(mark).filter { $0.method.hasPrefix("Input.") }.count }
 
-        // A frame of the task's page shows a file outside the task's: neither pictured nor driven.
         connection.frameTree = frames(child: "file:///etc/hosts")
         let embedded = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
         guard case let .failure(refused) = embedded else { return XCTFail("A page framing a file outside the task's was pictured") }
@@ -2495,8 +2286,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(drivenEmbedded?.code, .notAllowed)
         XCTAssertEqual(inputs(since: before), 0)
 
-        // Its frame shows one of the task's own: pictured. A frame that moves while pictured, or between a click's steps,
-        // stops it, though the tab's address stays.
         connection.frameTree = frames(child: notes)
         let own = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
         XCTAssertNotNil(try? own.get())
@@ -2505,8 +2294,6 @@ final class RemoteBridgeTests: XCTestCase {
         }
         let framed = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
         guard case .failure = framed else { return XCTFail("A page whose frame moved during its picture was sent") }
-        // A frame that shows a file outside the task's and goes again while the page is pictured: the tree reads the
-        // same before and after, and the picture still does not go.
         connection.onCall = { method in
             guard method == "Page.captureScreenshot" else { return }
             connection.eventHandler?(.devTools(tab: tab.id, message:
@@ -2526,15 +2313,12 @@ final class RemoteBridgeTests: XCTestCase {
         connection.frameTree = nil
         connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/receipts"))
 
-        // After the remote click the tab's downloads are refused; the agent reading it keeps that, the agent acting on
-        // it lifts it before its input goes, and another app still asks.
         XCTAssertTrue(connection.sent.contains(.refuseDownloads(tab: tab.id, isRefused: true)))
         before = connection.sent.count
         tab.noteAgentActivity()
         XCTAssertFalse(connection.sent.dropFirst(before).contains(.refuseDownloads(tab: tab.id, isRefused: false)))
         tab.noteAgentInput()
         XCTAssertEqual(Array(connection.sent.dropFirst(before)).leavingDrivers, [.refuseDownloads(tab: tab.id, isRefused: false)])
-        // An act that failed before it reached the page gives the refusal back; one that went keeps it lifted.
         tab.undoAgentInput()
         XCTAssertEqual(connection.sent.last, .refuseDownloads(tab: tab.id, isRefused: true))
         tab.noteAgentInput()
@@ -2545,14 +2329,11 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNotNil(tab.externalAppQuestion)
         tab.answerExternalApp(open: false, alwaysAllow: false)
 
-        // A blocked pop-up the agent's page opens as a tab is the agent's.
         connection.eventHandler?(.newWindow(tab: tab.id, url: "https://example.com/receipt.pdf", background: false, userGesture: true))
         let opened = try XCTUnwrap(client.tabs(forSession: task.id).last)
         XCTAssertTrue(opened.openedByAgent)
         XCTAssertFalse(connection.sent.contains(.refuseDownloads(tab: opened.id, isRefused: true)))
 
-        // A remote click again; its download, refused in an empty pop-up the page opened for it, closes that pop-up and
-        // says so on the tab.
         let clicked = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: RemoteTabPermit())
         XCTAssertNil(clicked)
         var told: [String] = []
@@ -2563,7 +2344,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(client.tabs(forSession: task.id).first { $0.id == 95 }, "the empty pop-up closed")
         XCTAssertEqual(told, ["receipt.pdf"])
 
-        // A password field that took the keyboard (a Tab) before the host said so is protected before the text goes in.
         XCTAssertFalse(tab.isPasswordFieldFocused)
         connection.focusedField = "password"
         before = connection.calls.count
@@ -2573,7 +2353,6 @@ final class RemoteBridgeTests: XCTestCase {
         let typing = connection.calls.dropFirst(before).map(\.method)
         XCTAssertLessThan(try XCTUnwrap(typing.firstIndex(of: "Runtime.evaluate")), try XCTUnwrap(typing.firstIndex(of: "Input.insertText")))
 
-        // A page's dialog is what the tab waits on, for the remote to say, and holds it from the remote.
         connection.eventHandler?(.javaScriptDialog(tab: tab.id, dialog: BrowserJavaScriptDialog(
             id: 3, kind: .confirm, message: "Leave?", defaultPrompt: "", origin: "https://example.com", isReload: false)))
         let waiting = try await bridge.browserTabs(taskID: taskID).get()
@@ -2582,7 +2361,6 @@ final class RemoteBridgeTests: XCTestCase {
         guard case let .failure(dialogRefusal) = underDialog else { return XCTFail("A page under its dialog was pictured") }
         XCTAssertEqual(dialogRefusal.code, .notAllowed)
 
-        // A held tab's title is its address's: a file's does not name the page the tab moves to next.
         client.rememberTabs(BrowserRememberedTabs(addresses: ["https://example.com", "file:///etc/hosts"], keys: [UUID(), UUID()],
                                                   titles: ["Example", "hosts"], favicons: [nil, nil], fronted: 0),
                             forSession: other.id)
@@ -2594,11 +2372,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(next.last?.title)
     }
 
-    /// A file outside the task's files shows to a remote device only as the page the task's agent opened in that tab
-    /// (`browser_navigate`, `BrowserTab.noteAgentOpened`): listed by its address and title, pictured and driven there.
-    /// The remote's own opening of it, the page moving to another file (and a frame showing one), and the tab after the
-    /// agent opened another address stay refused, though the tab closes from there; a tab opened again after Yardlet
-    /// restarted knows of no such page.
     func testTheFileTheAgentOpenedInATabShowsToARemoteDeviceAndNoOtherFile() async throws {
         let base = FileManager.default.temporaryDirectory.appending(path: "remote-agent-file-\(UUID().uuidString)")
         let work = base.appending(path: "work"), scratch = base.appending(path: "scratch")
@@ -2636,7 +2409,6 @@ final class RemoteBridgeTests: XCTestCase {
             try await bridge.browserTabs(taskID: taskID).get().first { $0.tabId == tabID }
         }
 
-        // Shown in the tab, not opened there by the agent: named by its scheme alone, neither pictured nor driven.
         show(queue)
         let unopened = try await listed()
         XCTAssertEqual(unopened?.url, "file://")
@@ -2644,7 +2416,6 @@ final class RemoteBridgeTests: XCTestCase {
         let unopenedPicture = await pictured()
         XCTAssertEqual(unopenedPicture, .notAllowed)
 
-        // The agent opened it there: listed, pictured and driven, its own reload included.
         tab.noteAgentOpened(queue)
         let opened = try await listed()
         XCTAssertEqual(opened?.url, queue)
@@ -2657,15 +2428,12 @@ final class RemoteBridgeTests: XCTestCase {
                                              permit: RemoteTabPermit())
         XCTAssertNil(reloaded)
 
-        // The remote device's own opening of a file stays refused, of that same file too.
         for (address, inTab) in [(queue, tabID), (queue, nil), (other, tabID)] as [(String, String?)] {
             let refused = await bridge.openTab(taskID: taskID, tabID: inTab, address: address, permit: RemoteTabPermit())
             guard case let .failure(error) = refused else { return XCTFail("The remote opened \(address)") }
             XCTAssertEqual(error.code, .notAllowed, address)
         }
 
-        // The page moves to another file (a link, a script, Back): refused; back on the agent's file, shown again. A frame
-        // of the agent's page that shows another file keeps the picture too.
         show(other)
         let moved = await pictured()
         XCTAssertEqual(moved, .notAllowed)
@@ -2680,7 +2448,6 @@ final class RemoteBridgeTests: XCTestCase {
         let framed = await pictured()
         XCTAssertEqual(framed, .notAllowed)
 
-        // The agent opens another file in the tab: that one shows, the first no longer; after it opens a site, neither.
         tab.noteAgentOpened(other)
         show(other)
         let next = await pictured()
@@ -2692,12 +2459,10 @@ final class RemoteBridgeTests: XCTestCase {
         show(other)
         let afterSite = await pictured()
         XCTAssertEqual(afterSite, .notAllowed)
-        // Listed only as `file://`, it still closes from there: a close shows and drives nothing of the page.
         let closed = await bridge.closeTab(taskID: taskID, tabID: tabID, permit: RemoteTabPermit())
         XCTAssertNil(closed)
         XCTAssertTrue(connection.sent.contains(.requestClose(tab: tab.id)))
 
-        // A tab opened again after Yardlet restarted does not know who opened its file: it stays the host's.
         client.rememberTabs(BrowserRememberedTabs(addresses: [queue], keys: [UUID()], titles: ["Posting queue"], favicons: [nil],
                                                   fronted: 0), forSession: restarted.id)
         _ = try await bridge.browserTabs(taskID: restarted.id.uuidString).get()
@@ -2708,9 +2473,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(reopened.map(\.url), ["file://"])
     }
 
-    /// A `file:` page the task's conversation names is one of the task's files to a remote device, wherever it is: listed
-    /// by its address and title, pictured, driven, and opened from there. A link from it to another file the conversation
-    /// names shows too; a page it does not name stays the host's.
     func testAFilePageTheConversationNamesShowsToARemoteDevice() async throws {
         let made = FileManager.default.temporaryDirectory.appending(path: "remote-named-page-\(UUID().uuidString)")
         let base = URL(filePath: try XCTUnwrap(RemoteFileReader.realPath({
@@ -2763,17 +2525,14 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(shownPicture)
         let clicked = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: RemoteTabPermit())
         XCTAssertNil(clicked)
-        // A link on it to the notes, which the answer names in code: shown there too.
         show(notes)
         let linked = await pictured()
         XCTAssertNil(linked)
-        // A page the conversation does not name stays the host's.
         show(other)
         let unnamed = try await listed()
         XCTAssertEqual(unnamed?.url, "file://")
         let unnamedPicture = await pictured()
         XCTAssertEqual(unnamedPicture, .notAllowed)
-        // The remote device opens a named file itself; not an unnamed one.
         let opened = await bridge.openTab(taskID: taskID, tabID: nil, address: queue, permit: RemoteTabPermit())
         XCTAssertNotEqual(try opened.get(), tabID, "In a tab of its own")
         let refused = await bridge.openTab(taskID: taskID, tabID: nil, address: other, permit: RemoteTabPermit())
@@ -2798,13 +2557,11 @@ final class RemoteBridgeTests: XCTestCase {
         let signals = SignalRecorder()
         bridge.setChangeHandler { signals.record($0) }
 
-        // Open tab on a 1x display viewport to verify mobile emulation bumps CEF scale to 2x.
         let oneX = BrowserViewport(width: 1280, height: 800, scale: 1)
         let tab = try client.openTab(forSession: task.id, url: "https://example.com/app", viewport: oneX)
         connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/app"))
         let taskID = task.id.uuidString, tabID = tab.key.uuidString
 
-        // Multi-watcher priority: a newer desktop watcher wins over an earlier phone watcher instead of clamping to 390px.
         let phone = RemoteTabViewport(width: 390, height: 844, mobile: true)
         let desktop = RemoteTabViewport(width: 1200, height: 800, mobile: false)
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID, viewport: phone)])
@@ -2822,12 +2579,9 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(tab.viewport?.height, 800)
         XCTAssertEqual(tab.viewport?.scale, 1, "desktop emulation restores host scale")
 
-        // Emulation resize must still reach CEF even if an attached panel skipped reporting (e.g. empty bounds).
         client.attachPanel(to: tab)
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID, viewport: phone)])
-        // captureTab awaits the in-flight sizeForRemote before capturing.
         connection.layout = (width: 390, height: 844, pageY: 0, ratio: 2)
-        // Return a real JPEG whose pixel width disagrees with 390*2 (simulating a mismatched backing buffer on unclipped shot).
         let mismatchJPEG = try XCTUnwrap(Self.makeSolidJPEG(width: 400, height: 600))
         connection.screenshotData = mismatchJPEG
         let cdpFrame = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 1170, maxHeight: 2532).get()
@@ -2839,23 +2593,18 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(cdpFrame.height, 600)
         client.detachPanel(from: tab)
 
-        // Fast IOSurface capture path: 780x1688 (390x844 @ 2x) with red top half and blue bottom half.
         let surface = try XCTUnwrap(Self.makeTestIOSurface(width: 780, height: 1688))
         let surfaceFrame = BrowserFrame(layer: .view, surface: 42, pixelWidth: 780, pixelHeight: 1688,
                                         sequence: 10, paintedAt: 0, source: "accelerated")
         currentSurface = (surfaceFrame, surface)
 
-        // Pipe-ahead guard: before MainActor receives `.frame(sequence: 10)`, latestSurface is ahead of MainActor
-        // event order and must be rejected (falling back to CDP).
         let callsBeforeAhead = connection.calls.count
         let aheadFallback = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 390, maxHeight: 844).get()
         XCTAssertTrue(connection.calls.dropFirst(callsBeforeAhead).contains { $0.method == "Page.captureScreenshot" },
                       "a surface whose sequence has not yet reached MainActor must not bypass event ordering")
         XCTAssertEqual(aheadFallback.viewportWidth, 390)
 
-        // Deliver the frame event on MainActor: now sequence 10 is in order and > minimumValidFrameSequence.
         connection.eventHandler?(.frame(tab: tab.id, frame: surfaceFrame))
-        // First IOSurface capture verifies frame tree once (Page.enable was already sent, so only 1 Page.getFrameTree).
         let callsBeforeFirst = connection.calls.count
         let firstSurface = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 390, maxHeight: 844).get()
         let firstMethods = connection.calls.dropFirst(callsBeforeFirst).map(\.method)
@@ -2869,7 +2618,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(firstSurface.viewportHeight, 844)
         XCTAssertFalse(IOSurfaceIsInUse(surface), "PinnedSurface must release IOSurface use count after encoding")
 
-        // Verify orientation and channel order (top half red, bottom half blue).
         let source = try XCTUnwrap(CGImageSourceCreateWithData(firstSurface.image as CFData, nil))
         let cgImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         let bitmap = NSBitmapImageRep(cgImage: cgImage)
@@ -2880,7 +2628,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertGreaterThan(bottomColor.blueComponent, 0.7)
         XCTAssertLessThan(bottomColor.redComponent, 0.3)
 
-        // Second consecutive capture on the unchanged https: document makes ZERO CDP calls and schedules a crisp settle paint.
         let callsBeforeSecond = connection.calls.count
         let paintedBefore = signals.changes.filter { if case .tabPainted = $0 { true } else { false } }.count
         let secondSurface = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 390, maxHeight: 844).get()
@@ -2890,8 +2637,6 @@ final class RemoteBridgeTests: XCTestCase {
             signals.changes.filter { if case .tabPainted = $0 { true } else { false } }.count > paintedBefore
         }
 
-        // Security — stale IOSurface after navigation: navigating from an outside file: page to https: invalidates
-        // sequence 10 so the old surface cannot be encoded until a fresh post-navigation frame arrives on MainActor.
         connection.eventHandler?(.address(tab: tab.id, url: "file:///etc/hosts"))
         let fileSurfaceFrame = BrowserFrame(layer: .view, surface: 42, pixelWidth: 780, pixelHeight: 1688,
                                             sequence: 11, paintedAt: 0, source: "accelerated")
@@ -2904,9 +2649,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertTrue(connection.calls.dropFirst(callsAfterNav).contains { $0.method == "Page.captureScreenshot" },
                       "stale surface from before navigation must fall back to CDP instead of leaking prior page pixels")
 
-        // Security — stale IOSurface after emulation change (mobile toggled at identical pixel dimensions):
-        // Use a 2x tab so both mobile=true and mobile=false have exact 780x1688 backing pixels; toggling mobile
-        // must still invalidate earlier surface sequences via `minimumValidFrameSequence`.
         let retinaTab = try client.newTab(forSession: task.id, url: "https://example.com/toggle",
                                           viewport: BrowserViewport(width: 390, height: 844, scale: 2), select: true)
         connection.eventHandler?(.address(tab: retinaTab.id, url: "https://example.com/toggle"))
@@ -2917,11 +2659,9 @@ final class RemoteBridgeTests: XCTestCase {
                                           sequence: 12, paintedAt: 0, source: "accelerated")
         currentSurface = (preToggleFrame, surface)
         connection.eventHandler?(.frame(tab: retinaTab.id, frame: preToggleFrame))
-        // Confirm sequence 12 takes the IOSurface fast path before the toggle.
         let callsBeforeToggle = connection.calls.count
         _ = try await bridge.captureTab(taskID: taskID, tabID: retinaTabID, maxWidth: 390, maxHeight: 844).get()
         XCTAssertFalse(connection.calls.dropFirst(callsBeforeToggle).contains { $0.method == "Page.captureScreenshot" })
-        // Toggle mobile: true -> false at the exact same 390x844 @ 2x (780x1688 pixels).
         let desktopSameSize = RemoteTabViewport(width: 390, height: 844, mobile: false)
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: retinaTabID, viewport: desktopSameSize)])
         await retinaTab.waitForEmulation()
@@ -2932,7 +2672,6 @@ final class RemoteBridgeTests: XCTestCase {
                       "emulation toggle at identical 780x1688 pixel size must invalidate earlier surface sequence")
         retinaTab.close()
 
-        // Switch back to the original phone-emulated tab and deliver fresh sequence 13 for subframe navigation check.
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID, viewport: phone)])
         await tab.waitForEmulation()
         let freshFrame = BrowserFrame(layer: .view, surface: 42, pixelWidth: 780, pixelHeight: 1688,
@@ -2943,8 +2682,6 @@ final class RemoteBridgeTests: XCTestCase {
         _ = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 390, maxHeight: 844).get()
         XCTAssertFalse(connection.calls.dropFirst(callsBeforeFresh).contains { $0.method == "Page.captureScreenshot" })
 
-        // Security preserved on IOSurface fast path: a transient file: frame navigation (even if a newer frame paints)
-        // refuses capture with `.notAllowed`.
         connection.eventHandler?(.devTools(tab: tab.id, message:
             #"{"method":"Page.frameNavigated","params":{"frame":{"id":"child","parentId":"main","loaderId":"F1","url":"file:///etc/hosts"}}}"#))
         let transientFileFrame = BrowserFrame(layer: .view, surface: 42, pixelWidth: 780, pixelHeight: 1688,
@@ -2957,7 +2694,6 @@ final class RemoteBridgeTests: XCTestCase {
         }
         XCTAssertEqual(fileError.code, .notAllowed)
 
-        // Mismatched stale IOSurface dimensions fall back cleanly to CDP instead of sending a wrong-width frame.
         let staleSurface = try XCTUnwrap(Self.makeTestIOSurface(width: 1200, height: 800))
         let staleFrame = BrowserFrame(layer: .view, surface: 43, pixelWidth: 1200, pixelHeight: 800,
                                       sequence: 15, paintedAt: 0, source: "accelerated")
@@ -2969,7 +2705,6 @@ final class RemoteBridgeTests: XCTestCase {
                       "stale IOSurface size must fall back to CDP")
         XCTAssertEqual(fallback.viewportWidth, 390)
 
-        // Security — when Page.enable fails, IOSurface fast path must NEVER be used.
         let noEnableTab = try client.newTab(forSession: task.id, url: "https://example.com/no-page-enable",
                                             viewport: BrowserViewport(width: 390, height: 844, scale: 2), select: true)
         connection.eventHandler?(.address(tab: noEnableTab.id, url: "https://example.com/no-page-enable"))
@@ -2984,8 +2719,6 @@ final class RemoteBridgeTests: XCTestCase {
                       "IOSurface fast path must be disabled when Page.enable failed")
         connection.refuses = []
 
-        // Deterministic multi-watcher tie-breaker: simultaneous viewports in a single setWatchedTabs call share the
-        // same watchSequence and deterministically choose the wider viewport regardless of Set iteration order.
         for _ in 0..<8 {
             let tieBridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { client }))
             let tieTab = try client.newTab(forSession: task.id, url: "https://example.com/tie",
@@ -3010,7 +2743,7 @@ final class RemoteBridgeTests: XCTestCase {
             kIOSurfaceWidth: width,
             kIOSurfaceHeight: height,
             kIOSurfaceBytesPerElement: 4,
-            kIOSurfacePixelFormat: OSType(0x4247_5241) // 'BGRA'
+            kIOSurfacePixelFormat: OSType(0x4247_5241)
         ]
         guard let surface = IOSurfaceCreate(properties as CFDictionary) else { return nil }
         IOSurfaceLock(surface, [], nil)
@@ -3022,10 +2755,10 @@ final class RemoteBridgeTests: XCTestCase {
             let isTop = y < height / 2
             for x in 0..<width {
                 let offset = x * 4
-                row[offset + 0] = isTop ? 0 : 255   // B
-                row[offset + 1] = 0                 // G
-                row[offset + 2] = isTop ? 255 : 0   // R
-                row[offset + 3] = 255               // A
+                row[offset + 0] = isTop ? 0 : 255
+                row[offset + 1] = 0
+                row[offset + 2] = isTop ? 255 : 0
+                row[offset + 3] = 255
             }
         }
         return surface
@@ -3042,8 +2775,6 @@ final class RemoteBridgeTests: XCTestCase {
     private static let frame = BrowserFrame(layer: .view, surface: 1, pixelWidth: 2560, pixelHeight: 1600, sequence: 1,
                                             paintedAt: 0, source: "accelerated")
 
-    // MARK: - Commands through the window's paths
-
     func testCommandsGoThroughTheComposerTheCardAndTheStopButton() async throws {
         let adapter = FakeHarnessAdapter(kind: .claudeCode)
         let suite = testDefaultsSuite("RemoteBridgeTests")
@@ -3059,7 +2790,6 @@ final class RemoteBridgeTests: XCTestCase {
         let bridge = AppModelRemoteBridge(model: model)
         let taskID = session.id.uuidString
 
-        // Not attached yet: an answer has nowhere to go.
         let awaited28 = await bridge.perform(.answerApproval(taskID: taskID, requestID: "x", answer: .allowOnce))?.code
         XCTAssertEqual(awaited28,
                        .requestNotFound)
@@ -3068,7 +2798,6 @@ final class RemoteBridgeTests: XCTestCase {
         let awaited30 = await bridge.perform(.markRead(taskID: UUID().uuidString))?.code
         XCTAssertEqual(awaited30, .notFound)
 
-        // The composer's send: it attaches and sends, with the task's own settings.
         let awaited31 = await bridge.perform(.sendMessage(taskID: taskID, text: "Run the tests"))
         XCTAssertNil(awaited31)
         try await waitUntilAsync { await adapter.sentPrompts == ["Run the tests"] }
@@ -3086,7 +2815,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(decisions["bash-1"], .allow)
         XCTAssertTrue(model.transcriptBySessionID[session.id]?.contains { $0.content == .permission(permission, state: .allowed) } == true)
 
-        // A choice the card offers goes by its own route (§15.19).
         let second = PermissionRequest(id: "bash-2", title: "Bash", detail: nil, command: "rm -rf build")
         await adapter.emit(.permissionRequested(second), for: session.id, sequence: 4)
         try await waitUntil { bridge.conversation(of: taskID)?.turns.last?.items.contains { $0.requestId == "bash-2" } == true }
@@ -3099,7 +2827,6 @@ final class RemoteBridgeTests: XCTestCase {
         let denied = await adapter.permissionDecisions
         XCTAssertEqual(denied["bash-2"], .deny)
 
-        // An answer that allows past this call takes the device's Terminal permission (§15.28).
         let third = PermissionRequest(id: "bash-3", title: "Bash", detail: nil, command: "swift build", actions: [
             PermissionRequestAction(id: "allow", label: "Allow", decision: .allow, kind: "allow_once"),
             PermissionRequestAction(id: "allow_session", label: "Allow for this session", decision: .allow, kind: "allow_session"),
@@ -3117,7 +2844,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertNil(withTerminal)
         try await waitUntilAsync { await adapter.permissionDecisions["bash-3"] == .allow }
 
-        // Editing a message on the Mac: the phone's text is not taken as the edit.
         model.composerDrafts.tasks.draft(for: session.id).editState = ConversationEditState(
             session: session, targetID: "t", previousID: nil, originalText: "x", draft: TaskDraftSnapshot(), entries: [])
         let awaited34 = await bridge.perform(.sendMessage(taskID: taskID, text: "Other"))
@@ -3125,7 +2851,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(awaited34?.reason, .editing, "Said as what it is about, for the device's own words")
         model.composerDrafts.tasks.draft(for: session.id).editState = nil
 
-        // A message sent while a request waits declines it, as the composer's does, and goes the way the phone chose.
         let fourth = PermissionRequest(id: "bash-4", title: "Bash", detail: nil, command: "rm -rf DerivedData")
         await adapter.emit(.permissionRequested(fourth), for: session.id, sequence: 7)
         await adapter.emit(.sessionStatusChanged(.waitingForApproval), for: session.id, sequence: 8)
@@ -3142,7 +2867,6 @@ final class RemoteBridgeTests: XCTestCase {
         let awaited35 = await bridge.perform(.stopTurn(taskID: taskID))
         XCTAssertNil(awaited35)
 
-        // The sidebar's Archive, which takes a running task too.
         await adapter.emit(.sessionStatusChanged(.running), for: session.id, sequence: 5)
         try await waitUntil { model.store.sessions.first?.status == .running }
         let archived = await bridge.perform(.archiveTask(taskID: taskID))
@@ -3294,7 +3018,6 @@ final class RemoteBridgeTests: XCTestCase {
                     serverURL: URL(string: "https://mcp.linear.app/mcp")!,
                     authorization: .oauth, status: .notConnected, presetID: "linear"
                 ),
-                // A program on the host names its path; only a masked summary may travel.
                 ConnectorRecord(
                     name: "Local server", slug: "local-server", serverURL: URL(string: "stdio://local-server")!,
                     status: .connected,
@@ -3394,8 +3117,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Helpers
-
     private static func model(sessions: [SessionRecord], transcripts: [UUID: [TranscriptEntry]],
                               queues: [UUID: [QueuedFollowUp]] = [:], schedules: [ScheduledTask] = [],
                               archived: [SessionRecord] = [], modelCatalogs: HarnessModelCatalogStore? = nil) throws -> AppModel {
@@ -3422,8 +3143,6 @@ final class RemoteBridgeTests: XCTestCase {
         }
     }
 
-    // MARK: - Sleep
-
     func testAPairedPhoneKeepsTheMacAwakeWhileATaskWaitsOnAnApproval() {
         let folder = URL(filePath: "/tmp/remote-bridge-fixture", directoryHint: .isDirectory)
         let waiting = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -3436,8 +3155,6 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(AppModel.keepsMacAwake(hasRunningWork: false, phoneCanAnswer: true, sessions: [idle]))
         XCTAssertTrue(AppModel.keepsMacAwake(hasRunningWork: true, phoneCanAnswer: false, sessions: [idle]))
     }
-
-    // MARK: - Host Settings (§15.36)
 
     func testHostSettingsBridgeValidatesMutationsAndSignalsChanges() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-bridge-settings-\(UUID().uuidString)")
@@ -3473,36 +3190,30 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(initial.instructions?.hasEvaluation, true)
         XCTAssertEqual(initial.lidHelperStatus, "needsApproval")
 
-        // A client-local setting cannot be changed through setHostSetting.
         let localRefusal = await bridge.setHostSetting(setting: "language", value: "ko", confirmed: true)
         guard case let .failure(localError) = localRefusal else { return XCTFail("Expected client-local setting refusal") }
         XCTAssertEqual(localError.code, .notAllowed)
 
-        // Settings with asksEveryTime require confirmed: true.
         let unconfirmed = await bridge.setHostSetting(setting: "agent_browser_tools", value: "off", confirmed: false)
         guard case let .failure(unconfirmedError) = unconfirmed else { return XCTFail("Expected unconfirmed refusal") }
         XCTAssertEqual(unconfirmedError.code, .notAllowed)
         let confirmed = try await bridge.setHostSetting(setting: "agent_browser_tools", value: "off", confirmed: true).get()
         XCTAssertEqual(confirmed.values["agent_browser_tools"], "off")
 
-        // Turning off lid-closed sleep when the helper is not ready on the host is refused.
         let lidRefusal = await bridge.setHostSetting(setting: "keep_working_with_lid_closed", value: "on", confirmed: true)
         guard case let .failure(lidError) = lidRefusal else { return XCTFail("Expected lid helper refusal") }
         XCTAssertEqual(lidError.code, .notAllowed)
 
-        // When the helper is ready on the host, the lid-closed setting can be turned on and off.
         model.lidSleepHelper = LidSleepHelper(backend: FakeLidSleepHelperBackend(status: .ready))
         let lidAllowed = try await bridge.setHostSetting(setting: "keep_working_with_lid_closed", value: "on", confirmed: true).get()
         XCTAssertEqual(lidAllowed.values["keep_working_with_lid_closed"], "on")
 
-        // Ordinary host settings apply immediately and emit .hostSettings while watched.
         await bridge.setWatchesHostSettings(true)
         let followUp = try await bridge.setHostSetting(setting: "follow_up_behavior", value: "queue", confirmed: false).get()
         XCTAssertEqual(followUp.values["follow_up_behavior"], "queue")
         XCTAssertEqual(defaults.string(forKey: FollowUpMode.preferenceKey), "queue")
         try await waitUntilAsync { signals.changes.contains(.hostSettings) }
 
-        // Instructions save updates the store and rejects oversized payloads.
         let savedInstructions = try await bridge.saveHostInstructions(text: "Run focused tests first.").get()
         XCTAssertEqual(savedInstructions.instructions?.text, "Run focused tests first.")
         XCTAssertEqual(instructions.text, "Run focused tests first.")
@@ -3514,7 +3225,6 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The page is built for any change of a setting or the vault, and the rows read every counted session.
     func testHostUsageRowsAreReadAgainOnlyWhenWhatTheyShowChanges() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-bridge-usage-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -3532,7 +3242,6 @@ final class RemoteBridgeTests: XCTestCase {
             amount.requests = requests
             let tasks: [TokenUsageSummary.Key: TokenUsageAmount] = [
                 TokenUsageSummary.Key(harness: .claudeCode, value: "provider", folder: workspace.path): amount,
-                // Sessions Yardlet did not start, under the task's folder and in no project's.
                 TokenUsageSummary.Key(harness: .claudeCode, value: "nested", folder: workspace.appending(path: "packages/web").path): amount,
                 TokenUsageSummary.Key(harness: .claudeCode, value: "outside", folder: folder.appending(path: "tools").standardizedFileURL.path): amount
             ]
@@ -3566,27 +3275,18 @@ final class RemoteBridgeTests: XCTestCase {
     }
 }
 
-/// A browser host whose tabs answer DevTools as an idle page does: the layout `layout` names, a picture, and an empty
-/// result for anything else.
 @MainActor
 final class AnsweringHostConnection: BrowserHostConnection {
     var eventHandler: ((BrowserHostEvent) -> Void)?
     private(set) var sent: [BrowserHostCommand] = []
     private(set) var calls: [(method: String, params: JSONValue)] = []
     var layout = (width: 1280.0, height: 800.0, pageY: 0.0, ratio: 2.0)
-    /// Off: the page does not say which document it shows, as when it is between documents.
     var answersFrameTree = true
-    /// The page's frames when set (`Page.getFrameTree`'s result), else one main frame.
     var frameTree: String?
-    /// What the focused field is, as the vault's world reads it: `password`, `other` or `unknown`.
     var focusedField = "other"
-    /// Called with each DevTools method as it arrives, before it is answered.
     var onCall: ((String) -> Void)?
-    /// Methods answered with an error, as Chromium answers a call it cannot take.
     var refuses: Set<String> = []
-    /// What the page's copy of its selection gives (`RemoteTabCopies.copyFunction`): nil copies nothing.
     var copiedText: String?
-    /// Custom screenshot payload returned by `Page.captureScreenshot`, defaulting to `"JPEG"`.
     var screenshotData: Data?
 
     func send(_ command: BrowserHostCommand) {
@@ -3629,7 +3329,6 @@ final class AnsweringHostConnection: BrowserHostConnection {
     }
 }
 
-/// The Mac's other apps as the browser asks for them: every address has an app, and what was opened is kept.
 @MainActor
 final class RecordingExternalApps: BrowserExternalApps {
     private(set) var opened: [URL] = []
@@ -3652,7 +3351,6 @@ private extension RemoteEvent {
     }
 }
 
-/// A follow-up queue kept in memory only.
 final class InMemoryRemoteQueueRepository: CodexQueueRepository {
     private var queues: [UUID: [QueuedFollowUp]] = [:]
     private var paused = Set<UUID>()
@@ -3695,7 +3393,5 @@ private actor PausedTerminalSink {
 }
 
 private extension Array where Element == BrowserHostCommand {
-    /// The commands without the host's word of who drives the tab (`drivenByAgent`), which the checks of downloads leave
-    /// aside.
     var leavingDrivers: [BrowserHostCommand] { filter { if case .drivenByAgent = $0 { false } else { true } } }
 }

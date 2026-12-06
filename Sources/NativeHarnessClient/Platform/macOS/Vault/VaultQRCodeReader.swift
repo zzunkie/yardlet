@@ -1,8 +1,6 @@
 import Foundation
 import Vision
 
-/// The QR codes in an image, read with Vision on this Mac: a page's screenshot (a site's two-factor
-/// setup) or a picture of an authenticator app's export (docs/BROWSER_VAULT_DESIGN.md §14).
 enum VaultQRCodeReader {
     static func messages(in image: Data) -> [String] {
         messages(VNImageRequestHandler(data: image, options: [:]))
@@ -12,7 +10,6 @@ enum VaultQRCodeReader {
         messages(VNImageRequestHandler(url: file, options: [:]))
     }
 
-    /// The two-factor codes in images, and how many accounts in them Yardlet cannot keep.
     static func setups(in messages: [String]) -> (setups: [OneTimeCodeSetup], unsupported: Int) {
         messages.reduce(into: ([OneTimeCodeSetup](), 0)) { found, message in
             let codes = OneTimeCodeSetup.setups(in: message)

@@ -1,9 +1,5 @@
 import Foundation
 
-/// Settings › General › Simulator: the side panel's Simulator tab and what runs for it. On by default, and offered
-/// on the Mac only, the one app with a simulator panel; it shows whether or not Xcode is installed, and the tab says
-/// what is missing. Turned off, the launcher and the + menu leave Simulator out, open Simulator tabs close, the
-/// simulator host ends and the devices Yardlet started stop (`SimulatorCenter.setEnabled(_:)`).
 enum SimulatorPreference {
     static let key = "YardletSimulator"
 
@@ -18,7 +14,6 @@ enum SimulatorPreference {
     }
 }
 
-/// The symbol of a Simulator tab and of a device: its platform's device, an iPhone while none is attached.
 enum SimulatorTabSymbol {
     static func name(for platform: SimulatorPlatform?) -> String {
         switch platform {

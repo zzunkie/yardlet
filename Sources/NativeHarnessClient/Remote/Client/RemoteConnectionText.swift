@@ -1,8 +1,6 @@
 import Foundation
 
-/// How a host's window says the host is reached now, on the Mac and on Windows.
 enum RemoteConnectionText {
-    /// The window's subtitle: how the host is reached now.
     static func line(_ connection: RemoteHostModel.Connection) -> String {
         switch connection {
         case let .connected(.direct(address)):
@@ -16,7 +14,6 @@ enum RemoteConnectionText {
         }
     }
 
-    /// Tailscale's addresses (100.64.0.0/10, fd7a:115c:a1e0::/48) and MagicDNS names.
     static func isTailscale(_ address: String) -> Bool {
         let host = address.hasPrefix("[") ? String(address.dropFirst().prefix { $0 != "]" })
             : String(address.split(separator: ":").first ?? "")

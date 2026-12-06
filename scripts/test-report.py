@@ -27,11 +27,8 @@ CASE_START = re.compile(r"^Test Case '-\[(\S+)\.(\S+) (\S+)\]' started\.")
 SKIP = re.compile(r": -\[(\S+)\.(\S+) (\S+)\] : Test skipped(?: - (.*))?$")
 BLOCK_START = "Test Suite 'Selected tests' started at"
 BLOCK_END = re.compile(r"^\s*Executed \d+ tests?, .* seconds$")
-# xctest-batches.py's line as a batch ends; it also closes a batch whose process ended early.
 BATCH_END = re.compile(r"^\[\d+/\d+\] batch \d+ ")
-# A failure XCTest reports outside a test, such as in a class's own setUp.
 FAILURE = re.compile(r": error: ")
-# `-v` also prints how it compiled each package manifest: kept in the log, not shown.
 MANIFEST = re.compile(r"^(warning: '[^']+': /\S+/swift-frontend |/\S+/clang \S+Package-\d+\.o |Apple Swift version |Target: )")
 
 
@@ -43,14 +40,13 @@ def main():
     arguments = parser.parse_args()
 
     log = open(arguments.log, "w") if arguments.log else None
-    cases = []  # (class, test, result, seconds)
-    skips = {}  # (class, test) -> reason
-    block = False  # inside one process's XCTest output
-    case = None  # (class, test, its lines so far) while a test runs
-    closing = False  # the block saw its 'Selected tests' end; its Executed line closes it
+    cases = []
+    skips = {}
+    block = False
+    case = None
+    closing = False
 
     def flush():
-        # The block ended; a test still running then never finished, as when its process crashed.
         nonlocal block, case
         if case is not None:
             sys.stdout.writelines(case[2])

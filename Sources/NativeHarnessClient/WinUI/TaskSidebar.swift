@@ -3,38 +3,22 @@ import Observation
 import UWP
 import WinUI
 
-/// What the window shows beside the sidebar, which the sidebar shows chosen.
 enum SidebarPlace: Equatable {
-    /// New task, the Mac's home.
     case home
     case task(UUID)
     case settings
 }
 
-/// A window's sidebar, as the Mac's (`TaskSidebar`): Home and "Search tasks" at the top; then the pinned tasks, the
-/// chats and the projects, each project under its name, which collapses it and opens its menu, listing its first five
-/// tasks until "Show more"; each task nested under the task it was started from; and Settings at the bottom, or the
-/// window's own footer. What it lists, in what order and with what state is the Mac's own reading of the tasks
-/// (`SidebarProjection`, `SidebarTaskIndicatorProjection`), followed through Observation; only the drawing is Windows'.
-/// The tasks are this computer's or another computer's (`TaskSource`), as the Mac's host window draws the same sidebar
-/// from its host's mirror. The search narrows the lists by the tasks' titles and the projects' names. The Mac's split
-/// views, activity view, grouping by state, hover cards and drags are the Mac's alone.
 @MainActor
 final class TaskSidebar {
     let view = Grid()
-    /// Called when the person chooses a place: Home, a task, Settings.
     var onChoose: (SidebarPlace) -> Void = { _ in }
-    /// New task in a project, from its menu: the project's folder.
     var onNewTaskInProject: (URL) -> Void = { _ in }
-    /// The + beside Projects.
     var onAddProject: () -> Void = {}
-    /// The rows as last drawn, in order, which the window's keys move through.
     private(set) var layout = SidebarProjection.Layout()
 
     private let source: TaskSource
     private let actions: TaskActions
-    /// Which projects and families are collapsed: kept across launches for this computer's tasks, and only while the
-    /// window is open for another computer's, which leaves nothing of its projects here.
     private let disclosure: SidebarDisclosureStore
     private var query: String?
     private var chosen: SidebarPlace?
@@ -56,13 +40,9 @@ final class TaskSidebar {
     private var shownProjectKeys: [String] = []
     private let footer = SidebarList()
     private var rows: [UUID: SidebarTaskRow] = [:]
-    /// The lines under collapsed families, by the task at the top of each.
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
-    /// Where each of the footer's rows goes.
     private var footerPlaces: [String: SidebarPlace] = [:]
 
-    /// - Parameter footer: what the sidebar ends in, in place of Settings: another computer's window names that
-    ///   computer there, as the Mac's does.
     init(source: TaskSource, actions: TaskActions, footer: FrameworkElement? = nil) {
         self.source = source
         self.actions = actions
@@ -71,22 +51,16 @@ final class TaskSidebar {
         follow()
     }
 
-    // MARK: Choosing
-
-    /// Shows `place` chosen, as the window shows it, without telling `onChoose`.
     func choose(_ place: SidebarPlace?) {
         let isNew = place != chosen
         chosen = place
         markChosen()
-        // A task chosen elsewhere (a notification, the window's keys) in a collapsed project opens it, as on the Mac.
-        // The project of the task already shown stays collapsed when the person collapses it.
         if isNew, case let .task(id) = place,
            let key = SidebarProjection.disclosureKey(holding: .session(id), in: layout), disclosure.isCollapsed(key) {
             disclosure.expand(key)
         }
     }
 
-    /// Marks the chosen place's row in the lists.
     private func markChosen() {
         places.choose(chosen == .home ? Self.homeKey : nil)
         let taskKey: String? = if case let .task(id) = chosen { Self.key(id) } else { nil }
@@ -106,8 +80,6 @@ final class TaskSidebar {
 
     private static let homeKey = "home"
     private static func key(_ id: UUID) -> String { "task:" + id.uuidString }
-
-    // MARK: Making
 
     private func make(footer custom: FrameworkElement?) {
         view.width = WindowsTheme.sidebarWidth
@@ -159,8 +131,6 @@ final class TaskSidebar {
         try? Grid.setRow(scroller, 2)
         view.children.append(scroller)
 
-        // The Mac's account button at the bottom is Settings here, as Windows apps keep it, under a line.
-        // Import conversation is New task's link, as on the Mac's home.
         footer.fill([(key: "settings", item: SidebarList.actionRow(glyph: "\u{E713}", title: L10n.string("Settings")))])
         footerPlaces["settings"] = .settings
         footer.onPick = { [weak self] key in
@@ -176,8 +146,6 @@ final class TaskSidebar {
         view.children.append(footerFrame)
     }
 
-    /// "Search tasks", as the Mac's field: its magnifier in the rows' gutter and the words where titles start, on a
-    /// light fill. Windows' own clear button and focus line stay.
     private func makeSearch() -> Grid {
         let row = Grid()
         row.margin = Thickness(left: SidebarStyle.rowInset, top: 8, right: SidebarStyle.rowInset, bottom: 4)
@@ -216,7 +184,6 @@ final class TaskSidebar {
         return row
     }
 
-    /// "Projects" with the + that adds one, as the Mac's section title.
     private func makeProjectsTitle() {
         projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: 12, right: SidebarStyle.rowInset, bottom: 0)
         SidebarStyle.columns(projectsTitle, [SidebarStyle.star, SidebarStyle.auto])
@@ -234,13 +201,11 @@ final class TaskSidebar {
         try? AutomationProperties.setName(add, L10n.string("Add project"))
         try? ToolTipService.setToolTip(add, L10n.string("Add project"))
         add.click.addHandler { [weak self] _, _ in self?.onAddProject() }
-        // Another computer's projects are added there, as the Mac's host window offers no +.
         add.visibility = source.managesProjects ? .visible : .collapsed
         try? Grid.setColumn(add, 1)
         projectsTitle.children.append(add)
     }
 
-    /// "Show more" as a list's last row, which `button` shows and is named for.
     static func showMore(in button: Button) {
         let words = SidebarStyle.label(L10n.string("Show more"), size: SidebarStyle.titleFontSize,
                                        color: WindowsTheme.tertiaryText)
@@ -250,7 +215,6 @@ final class TaskSidebar {
     }
 
     private func pickTask(_ key: String) {
-        // The line under a collapsed family shows the family again; the task shown stays chosen.
         if key.hasPrefix("family:") {
             disclosure.toggle(key)
             markChosen()
@@ -260,8 +224,6 @@ final class TaskSidebar {
         pick(.task(id))
     }
 
-    /// What a task's row menu offers for its family, as the Mac's row menu reads it when it opens: Hide or Show nested
-    /// sessions for a task with tasks nested under it, and its moves among the families of its list.
     private func family(of id: UUID) -> TaskActions.Family {
         let key = SidebarProjection.familyKey(for: id)
         let hasFamily = layout.rows.contains { $0.id == .session(id) && $0.hasFamily }
@@ -271,9 +233,6 @@ final class TaskSidebar {
             nesting: TaskNesting.options(for: id, in: layout))
     }
 
-    // MARK: Following the tasks
-
-    /// What the lists show, worked out from the model.
     private struct Drawing {
         struct Project {
             let key: String
@@ -282,11 +241,9 @@ final class TaskSidebar {
             let rows: [Entry]
             let hiddenRowCount: Int
             let showsEmptyState: Bool
-            /// A collapsed project's most urgent task's state.
             let status: SidebarTaskStatus?
         }
 
-        /// A row of a list: a task, or the line under a collapsed family, under the task at its top.
         enum Entry: Equatable {
             case task(UUID, SidebarTaskRow.State)
             case familySummary(UUID, SidebarFamilySummaryRow.State)
@@ -298,12 +255,9 @@ final class TaskSidebar {
         var chatsHidden = 0
         var projects: [Project] = []
         var isRestoring = false
-        /// Home heads the list: always here, and for another computer while it can start a task.
         var showsHome = true
     }
 
-    /// The lists drawn now and again whenever what they read changes: the tasks, their state, the projects, which are
-    /// collapsed and how many each lists. A change waits for the window's next turn, so a burst of changes draws once.
     private func follow() {
         generation += 1
         let generation = generation
@@ -342,7 +296,6 @@ final class TaskSidebar {
             isFiltering: query != nil, disclosure: disclosure.disclosure, selection: selection, waiting: waiting,
             archivedParents: lists.archivedParents)
 
-        // Each task, the tasks nested under it, and, while its family is collapsed, the line counting what it hides.
         func states(_ rows: [SidebarRow], title: (SidebarRow, SessionRecord) -> String) -> [Drawing.Entry] {
             rows.flatMap { family -> [Drawing.Entry] in
                 var entries: [Drawing.Entry] = family.rowsWithChildren.compactMap { row in
@@ -380,9 +333,6 @@ final class TaskSidebar {
         return drawing
     }
 
-    /// Draws `drawing`: rows whose state changed are redrawn in place, and a list is filled again only when its rows
-    /// or their order change. Every list that changes is emptied before any is filled, so a row moving from one list to
-    /// another (a task pinned, moved to a project) is never in two.
     private func draw(_ drawing: Drawing) {
         layout = drawing.layout
         places.view.visibility = drawing.showsHome ? .visible : .collapsed
@@ -423,7 +373,6 @@ final class TaskSidebar {
             plans.append((section.list, items(project.rows)))
             sections.append(section)
         }
-        // A project no longer listed lets its rows go first.
         for (key, section) in projects where !keptKeys.contains(key) {
             plans.append((section.list, []))
         }
@@ -446,14 +395,12 @@ final class TaskSidebar {
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chats.view.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chatsMore.visibility = drawing.chatsHidden > 0 ? .visible : .collapsed
-        // While searching, Projects heads only the projects with a match, as on the Mac.
         projectsTitle.visibility = query != nil && drawing.projects.isEmpty ? .collapsed : .visible
         let isEmpty = drawing.pinned.isEmpty && drawing.chats.isEmpty && drawing.projects.allSatisfy(\.rows.isEmpty)
         let note = drawing.isRestoring && isEmpty ? L10n.string("Restoring tasks…")
             : query != nil && isEmpty ? L10n.string("No matching tasks.") : ""
         status.text = note
         status.visibility = note.isEmpty ? .collapsed : .visible
-        // The rows are chosen again as the window shows them; a list filled again has none chosen.
         markChosen()
     }
 
@@ -470,23 +417,17 @@ final class TaskSidebar {
             self.onNewTaskInProject(folder)
         }
         section.onNewTask = newTask
-        // One menu for a right click on the name and one for its options button, which open on their own.
         section.header.contextFlyout = actions.projectMenu(for: group, newTask: newTask)
         section.options.flyout = actions.projectMenu(for: group, newTask: newTask)
         return section
     }
 }
 
-/// A project in the sidebar, as the Mac's: its name, which collapses and expands it (with a caret while collapsed
-/// and, then, its most urgent task's state at its end) and opens the project's menu on a right click; under the
-/// pointer, the Mac's Project options and New task in project at its end; its tasks; and "Show more", or "No chats"
-/// for a project with none.
 @MainActor
 final class SidebarProjectSection {
     let key: String
     let view = StackPanel()
     let header = Button()
-    /// Project options, the project's menu, at the name's end under the pointer.
     let options = Button()
     let list = SidebarList()
     var onToggle: () -> Void = {}
@@ -547,7 +488,6 @@ final class SidebarProjectSection {
             hoverButtons.children.append(button)
         }
         headerRow.children.append(hoverButtons)
-        // The Mac shows the project's buttons in place of its state while the pointer is over its name.
         headerRow.pointerEntered.addHandler { [weak self] _, _ in self?.showHoverButtons(true) }
         headerRow.pointerExited.addHandler { [weak self] _, _ in self?.showHoverButtons(false) }
         view.children.append(headerRow)
@@ -579,7 +519,6 @@ final class SidebarProjectSection {
         empty.visibility = showsEmptyState ? .visible : .collapsed
         end.children.clear()
         if let status { end.children.append(SidebarStatusMark.view(status)) }
-        // The Mac's words for the project's row, with whether it is open.
         try? AutomationProperties.setName(header, L10n.format("Project %@", group.displayName))
         let help = [group.displayName, L10n.string(isCollapsed ? "Expand folder" : "Collapse folder")]
             + (status.map { [$0.help] } ?? [])

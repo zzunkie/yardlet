@@ -1,11 +1,7 @@
 import SwiftUI
 
-/// The account a working task moves to when its turn ends (`AppModel.chooseAccount`), and the way
-/// to keep it where it is.
 struct TaskAccountMoveNotice {
     let accountName: String
-    /// What the move waits for: the task's turn, and after it what still keeps the task busy
-    /// (`AccountMoveHold`).
     var waitsFor: AccountMoveBlocker = .turn
     let cancel: @MainActor () -> Void
 }
@@ -15,16 +11,12 @@ private struct TaskAccountMoveNoticeKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The shown task moves to another account when its turn ends. Its composer queues what Return
-    /// sends during the turn, which goes after the move.
     var taskAccountMove: TaskAccountMoveNotice? {
         get { self[TaskAccountMoveNoticeKey.self] }
         set { self[TaskAccountMoveNoticeKey.self] = newValue }
     }
 }
 
-/// A line just above the composer, with the provider's notices (`ProviderNoticeLines`), in the words
-/// the Claude app uses for a task that moves to another computer after its turn.
 struct TaskAccountMoveLine: View {
     let notice: TaskAccountMoveNotice
 

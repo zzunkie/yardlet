@@ -1,7 +1,5 @@
 import Foundation
 
-/// The account a task runs on, as the rail's Settings and Usage cards show it: its name and the
-/// limit windows its last check read (`AccountChoice.quotas`), five-hour and weekly first.
 struct SessionRailAccount: Equatable, Sendable {
     var name: String
     var windows: [AccountLimitWindow]
@@ -13,9 +11,6 @@ struct SessionRailAccount: Equatable, Sendable {
         self.checkedAt = checkedAt
     }
 
-    /// The account of a choice, with the windows its Usage line names (`summaryMetrics`): the
-    /// five-hour and weekly ones, one a model group when the limits come in groups, otherwise every
-    /// window it read.
     init(choice: AccountChoice) {
         self.init(name: choice.fullTitle,
                   windows: MenuBarMenuProjection.summaryMetrics(choice.quotas).map { AccountLimitWindow(metric: $0.metric) },
@@ -23,14 +18,11 @@ struct SessionRailAccount: Equatable, Sendable {
     }
 }
 
-/// What Git says about the task's folder for the rail, read off the main actor.
 struct SessionRailGitInfo: Equatable, Sendable {
     var branch: String?
-    /// The branch's page on GitHub, when the folder has a GitHub remote.
     var branchURL: URL?
     var changes: GitChangeSummary?
 
-    /// Reads the folder's branch and GitHub remote from Git's files, and its uncommitted work with Git.
     static func read(folder: URL, knownBranch: String?) async -> SessionRailGitInfo {
         let files = await Task.detached(priority: .utility) { () -> (String?, URL?) in
             let branch = GitWorktreeOriginResolver.currentBranch(folder) ?? knownBranch
@@ -47,17 +39,10 @@ private func both<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
     return (a, b)
 }
 
-/// What one task's rail shows, card by card. A card is nil where its harness or the task has nothing
-/// for it, so it is left out rather than drawn empty.
-/// Which harness reports what is decided before this — in `ComposerSessionOptionsProjection` (the
-/// composer's controls, context window and connectors), the transcript's own entries (background
-/// tasks, plans) and Codex's typed state — so the rail reads the same values the composer does.
 struct SessionRailContent: Equatable {
     struct Environment: Equatable {
-        /// The worktree's name when the task runs in one, nil for the folder itself.
         var worktreeName: String?
         var folderName: String
-        /// The folder on this Mac, which the card reveals; nil for another Mac's task, whose folder is the host's.
         var folderURL: URL?
         var additionalRoots: [String]
         var branch: String?
@@ -65,10 +50,8 @@ struct SessionRailContent: Equatable {
         var instructionSources: TaskInstructionSources
         var harness: HarnessKind
 
-        /// The host name for a task running on another Mac.
         var hostName: String? = nil
 
-        /// Where the task runs, the Claude app's folded line.
         var locationTitle: String { worktreeName == nil ? (hostName ?? L10n.string("Local")) : L10n.string("Worktree") }
     }
 
@@ -95,15 +78,12 @@ struct SessionRailContent: Equatable {
         var total: Int { plan.steps.count }
         var done: Int { plan.completedCount }
 
-        /// The step being worked on: the one in progress, otherwise — once a step is done — the first
-        /// one still pending (the Claude app's `nD`).
         var currentStepID: String? {
             if let step = plan.steps.first(where: { $0.status == .inProgress }) { return step.id }
             guard done > 0 else { return nil }
             return plan.steps.first { $0.status == .pending }?.id
         }
 
-        /// "2 of 5" (`hd07WZo2x3`).
         var summary: String { L10n.format("%lld of %lld", Int64(done), Int64(total)) }
     }
 
@@ -111,7 +91,6 @@ struct SessionRailContent: Equatable {
         var summary: GitChangeSummary?
         var pullRequest: TaskPullRequest?
         var pullRequestState: PullRequestDetailCenter.TaskState?
-        /// The task's auto-fix record, and whether the card asks the person about it now.
         var autoFix: PullRequestAutoFixRecord?
         var asksAboutAutoFix = false
 
@@ -135,24 +114,14 @@ struct SessionRailContent: Equatable {
     var progress: Progress?
     var changes: Changes?
     var agents: SessionRailAgents?
-    /// The task's suggestions (`spawn_task`) nobody has started, sent here or dismissed, in the order
-    /// it made them: its chips, kept in sight however far the conversation scrolls.
     var suggestions: [ConversationTaskSuggestion] = []
     var backgroundTasks: BackgroundTasksProjection?
-    /// Codex's background terminals, listed with the background tasks.
     var backgroundTerminals: [CodexBackgroundTerminal] = []
-    /// The session jobs a Claude Code task's CLI holds, listed with the background tasks as the Claude
-    /// app lists its loops there.
     var sessionJobs: [ClaudeSessionJob] = []
-    /// Yardlet's schedules whose runs continue the task, listed with its session jobs as the Codex app
-    /// shows a heartbeat on its thread: those that will run or can be resumed, as Scheduled tasks offers
-    /// Resume. A one-off that ran, or whose time passed, is left to Scheduled tasks.
     var schedules: [ScheduledTask] = []
     var preview: SessionRailPreview?
-    /// Files the task wrote, newest first (`outputs(entries:codexChanges:workspaceURL:)`).
     var outputs: [Output] = []
 
-    /// A file the task wrote: Claude Code's `Write`, a harness's whole-file change, Codex's added file.
     struct Output: Identifiable, Equatable {
         let url: URL
         let writtenAt: Date?
@@ -160,9 +129,6 @@ struct SessionRailContent: Equatable {
         var name: String { url.lastPathComponent }
     }
 
-    /// The Claude app's Outputs card keeps the newest 50 and, for a file inside the task's folder,
-    /// only documents and media (`Rv`, `kv`): source files the task edits are its changes, not its
-    /// outputs. A file outside the folder (a report it saved elsewhere) always counts.
     static let outputLimit = 50
     static let documentExtensions: Set<String> = [
         "md", "markdown", "txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "key", "pages", "numbers", "csv",
@@ -170,16 +136,6 @@ struct SessionRailContent: Equatable {
         "wav", "m4a", "zip"
     ]
 
-    /// - Parameters:
-    ///   - options: the task composer's options, from `ComposerSessionOptionsProjection.make` with the
-    ///     same inputs the composer has.
-    ///   - connectors: the composer's connector list for the task (`ComposerConnectorList.make`).
-    ///   - codexPlan: a Codex task's latest plan (`turn/plan/updated`).
-    ///   - suggestionResolution: what became of each of the task's suggestions, as its chips read it;
-    ///     nil where nothing can start one (the rail then lists none).
-    ///   - generatedFiles: what the task's tools reported making beyond its transcript
-    ///     (`AppModel.generatedFilesBySessionID`).
-    ///   - agentCalls: the `run_agent` calls this rail read before, kept between its draws.
     static func make(
         session: SessionRecord,
         projectName: String,
@@ -223,7 +179,6 @@ struct SessionRailContent: Equatable {
             || settings.accountName != nil
 
         let plan = codexPlan.map(ConversationPlan.init(codex:)) ?? Self.latestPlan(in: entries)
-        // Agents have their own card; this one keeps the shells, monitors and the like.
         let background = BackgroundTasksProjection(entries: entries, includesAgents: false)
         let changes = Changes(
             summary: git?.changes, pullRequest: pullRequest, pullRequestState: pullRequestState, autoFix: autoFix,
@@ -240,7 +195,6 @@ struct SessionRailContent: Equatable {
             usageBreakdowns: options.usageBreakdowns,
             contextLimit: options.contextLimit,
             usage: account.flatMap { $0.windows.isEmpty ? nil : $0 },
-            // A list with nothing in it is no card (Claude's: "when there is at least one connector").
             connectors: connectors.flatMap { $0.rows.isEmpty ? nil : $0 },
             progress: plan.flatMap { $0.steps.isEmpty ? nil : Progress(plan: $0) },
             changes: hasChanges ? changes : nil,
@@ -261,12 +215,6 @@ struct SessionRailContent: Equatable {
                              workspaceURL: session.workspaceURL))
     }
 
-    /// Whether the rail, the composer or its line of background tasks reads the entry: a plan, a
-    /// request that waits, and the calls that are a provider's subtasks and agents, Yardlet's
-    /// subagents, task suggestions or files written whole. Whatever `make` and the composer read of a
-    /// transcript is among these, so a long conversation gives them its few such entries
-    /// (`TranscriptTurns.railEntries`) instead of all of them. A running turn is read again on each of
-    /// its publications, so a `run_agent` call is told by its name, without reading its prompt.
     static func reads(_ entry: TranscriptEntry) -> Bool {
         switch entry.content {
         case .plan, .permission(_, .pending):
@@ -284,10 +232,6 @@ struct SessionRailContent: Equatable {
         }
     }
 
-    /// Whether the rail reads a Codex thread's item: the agents a turn spawned and their activity, MCP
-    /// calls (Yardlet's subagents, task suggestions, computer use's screens), file changes and generated
-    /// pictures. Whatever `make`, the rail's preview and its Changes and Outputs read of a Codex thread is
-    /// among these, with each turn's identity, status, start, plan and token usage (`CodexRailStates`).
     static func reads(_ item: CodexItemState) -> Bool {
         switch item.content {
         case .collaboration, .subagentActivity, .mcpToolCall, .fileChange, .imageGeneration: true
@@ -295,15 +239,8 @@ struct SessionRailContent: Equatable {
         }
     }
 
-    /// The files the task wrote, newest first, each once: completed calls that wrote a whole file
-    /// (Claude Code's `Write`, an ACP or Pi diff with no old text), the files Codex added, once the
-    /// patch that added them was applied (a declined or failed one never wrote them), and `generatedFiles`,
-    /// newest first, the files a tool reported making that the transcript does not carry
-    /// (`generatedImages(in:)`, `AppModel.generatedFilesBySessionID`). A path only a message names is none of these.
     static func outputs(entries: [TranscriptEntry], codexChanges: [CodexChangeHandoff],
                         generatedFiles: [Output] = [], workspaceURL: URL) -> [Output] {
-        // `standardized` works on the text alone: the rail reads this on every draw, and
-        // `standardizedFileURL` asks the disk about `/private` and `..` paths.
         let root = PathRules.current.path(of: workspaceURL.standardized)
         var seen = Set<String>()
         var result: [Output] = []
@@ -326,7 +263,6 @@ struct SessionRailContent: Equatable {
             guard result.count < outputLimit else { break }
             if let url = change.verifiedURL { add(url, at: nil) }
         }
-        // By its date among the others, so the newest are the ones kept; one without a date goes last.
         for file in generatedFiles.prefix(outputLimit) {
             let url = file.url.standardized
             guard seen.insert(url.path(percentEncoded: false)).inserted else { continue }
@@ -336,8 +272,6 @@ struct SessionRailContent: Equatable {
         return Array(result.prefix(outputLimit))
     }
 
-    /// The pictures a Codex thread's `imageGeneration` items saved, newest first: where the item itself says, once
-    /// it completed without a failure.
     static func generatedImages(in state: CodexTaskState?) -> [Output] {
         (state?.thread?.turns ?? []).reversed().flatMap { turn in
             turn.items.reversed().compactMap { item -> Output? in
@@ -349,7 +283,6 @@ struct SessionRailContent: Equatable {
         }
     }
 
-    /// Whether the card has something to show.
     func has(_ kind: SessionRailCardKind) -> Bool {
         switch kind {
         case .environment: true
@@ -365,17 +298,14 @@ struct SessionRailContent: Equatable {
             backgroundTasks != nil || !backgroundTerminals.isEmpty || !sessionJobs.isEmpty || !schedules.isEmpty
         case .preview: preview != nil
         case .outputs: !outputs.isEmpty
-        // Not drawn yet: no harness's goal or servers reach the rail.
         case .goal, .servers: false
         }
     }
 
-    /// The cards the rail draws, in the person's order: those with something to show and not hidden.
     func cards(_ preferences: SessionRailPreferences) -> [SessionRailCardKind] {
         preferences.resolvedOrder.filter { has($0) && !preferences.isHidden($0) }
     }
 
-    /// What a folded card's header says on its right (the Claude app's rollups).
     func rollup(_ kind: SessionRailCardKind) -> String? {
         switch kind {
         case .environment:
@@ -385,8 +315,6 @@ struct SessionRailContent: Equatable {
         case .context:
             return context?.percent.map { "\($0)%" }
         case .usage:
-            // Both the session and the weekly window when the account has both, as the card shows them,
-            // expressed as share used so the Usage and Context rollups read in the same direction.
             let measured = (usage?.windows ?? []).filter { $0.usedPercent != nil }
             if measured.count > 1 {
                 return measured.prefix(2).map { window in
@@ -435,8 +363,6 @@ struct SessionRailContent: Equatable {
         }
     }
 
-    /// The small meter beside a folded card's rollup: the context window's share used, or the share
-    /// used of the account's only window (two windows say both in words instead).
     func meter(_ kind: SessionRailCardKind) -> Double? {
         switch kind {
         case .context: context?.fraction
@@ -447,8 +373,6 @@ struct SessionRailContent: Equatable {
         }
     }
 
-    /// A window's name without its "limit" word, for a folded header: `5 hour limit` → `5 hour`,
-    /// the Korean "limit" word likewise, `5h limit` → `5h`.
     static func shortWindowName(_ name: String) -> String {
         var short = name.trimmingCharacters(in: .whitespaces)
         for suffix in [" limit", " Limit", " 한도", "한도"] where short.hasSuffix(suffix) {
@@ -458,8 +382,6 @@ struct SessionRailContent: Equatable {
         return short.isEmpty ? name : short
     }
 
-    /// The latest plan the conversation holds: Claude Code's task list (`TodoWrite`, `Task*`), an ACP
-    /// or Pi plan, read as steps.
     static func latestPlan(in entries: [TranscriptEntry]) -> ConversationPlan? {
         for entry in entries.reversed() {
             if case let .plan(text) = entry.content {

@@ -1,14 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// The fixture's browser tabs (§15.25): "Publish the release notes" waits on a sign-in page handed to the person, which
-/// takes clicks, typing and keys as a page would (the username shows, the password as dots, Sign in checks that both
-/// are there), and a second tab of the same task holds a static page whose site asks for the camera and microphone, as
-/// a permission prompt the phone answers (its number past 2^53, as Chromium's media prompts have). A phone that asks for
-/// its own size (`viewport`) gets the pages laid out at it. ⌘C (`Meta+c`) in the username field copies it for the phone
-/// (`tabCopied`) and ⌘X cuts it; in the password field neither copies anything. Once its prompt is answered, the agent
-/// holds the static page (`agentHolding`) until the phone takes control. Nothing typed is kept but the username and the
-/// password's length.
 struct RemoteFixtureTabs {
     enum Field: Equatable {
         case username
@@ -19,27 +11,20 @@ struct RemoteFixtureTabs {
     static let docsTab = "0F1E7AB2-0000-4000-8000-00000000007B"
     static let firstPermission = RemoteTabPermission(prompt: (1 << 62) | 1, origin: "https://docs.github.com",
                                                      permissions: ["camera", "microphone"])
-    /// The pages' size in CSS pixels when no one asks for another, drawn one pixel per CSS pixel.
     static let viewport = (width: 640, height: 400)
-    /// The size a watching phone asked for, which the pages are laid out at while it watches.
     var size = RemoteFixtureTabs.viewport
 
     var username = ""
     var passwordLength = 0
     var focus: Field?
-    /// Goes up each time a field takes focus or a tap lands in the focused one (§15.25 `editableFocusCount`).
     var focusCount = 0
     var signedIn = false
     var refused = false
-    /// The front tab of the task's panel.
     var front = signInTab
-    /// The static page's permission prompt until it is answered (`askAgain` brings another).
     var permission: RemoteTabPermission? = RemoteFixtureTabs.firstPermission
-    /// The agent works in the static page, which it holds while nothing there waits on the person.
     var agentHolds = true
     var isAgentHoldingDocs: Bool { agentHolds && permission == nil }
 
-    /// The task's tabs, the sign-in page handed over while `handoff` waits.
     func listed(handoff: (requestID: String, reason: String)?) -> [RemoteBrowserTab] {
         [
             RemoteBrowserTab(tabId: Self.docsTab, title: "Managing releases in a repository",
@@ -57,9 +42,6 @@ struct RemoteFixtureTabs {
         ]
     }
 
-    // MARK: - Input
-
-    /// What the input changed: the page's picture, its list entry (title, focused field), or nothing.
     struct Change: OptionSet {
         let rawValue: Int
         static let picture = Change(rawValue: 1)
@@ -67,7 +49,6 @@ struct RemoteFixtureTabs {
     }
 
     private typealias Box = (x: Int, y: Int, width: Int, height: Int)
-    /// The form's column, centered and at most 300 wide.
     private var column: (x: Int, width: Int) {
         let width = min(300, size.width - 40)
         return ((size.width - width) / 2, width)
@@ -130,7 +111,6 @@ struct RemoteFixtureTabs {
         return change
     }
 
-    /// What ⌘C or ⌘X copies for the phone: the username field's text, never the password's.
     mutating func copy(_ input: RemoteTabInput, on tabID: String) -> String? {
         guard tabID == Self.signInTab, input.kind == .key, ["Meta+c", "Meta+x"].contains(input.key ?? ""),
               !signedIn, focus == .username, !username.isEmpty else { return nil }
@@ -149,20 +129,16 @@ struct RemoteFixtureTabs {
         }
     }
 
-    /// Back to the sign-in page, for the next handoff; the static page's prompt stays as it is.
     mutating func signOut() {
         let permission = permission
         self = RemoteFixtureTabs(size: size, front: front)
         self.permission = permission
     }
 
-    /// The static page asks again, under the next number: an answer to the last one reaches nothing.
     mutating func askAgain(after prompt: Int) {
         permission = RemoteTabPermission(prompt: prompt + 1, origin: Self.firstPermission.origin,
                                          permissions: Self.firstPermission.permissions)
     }
-
-    // MARK: - Pictures
 
     private enum Color: UInt8 {
         case white, ink, muted, line, header, headerText, accent, button, buttonText, error, field
@@ -174,12 +150,10 @@ struct RemoteFixtureTabs {
         (0xF6, 0xF8, 0xFA)
     ]
 
-    /// The tab's page as PNG, at most `maxWidth` by `maxHeight` pixels.
     func frame(of tabID: String, maxWidth: Int, maxHeight: Int) -> RemoteTabFrame? {
         guard tabID == Self.signInTab || tabID == Self.docsTab else { return nil }
         var picture = RemoteFixturePicture(width: size.width, height: size.height, palette: Self.palette)
         picture.fill(x: 0, y: 0, width: size.width, height: 44, color: Color.header.rawValue)
-        // A site of its own words, not a copy of a real one's sign-in page.
         picture.text(tabID == Self.docsTab ? "Docs" : "acme/web", x: 16, y: 14, scale: 2, color: Color.headerText.rawValue)
         if tabID == Self.docsTab {
             drawDocs(&picture)

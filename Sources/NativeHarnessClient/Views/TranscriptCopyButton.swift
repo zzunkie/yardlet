@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 
 @MainActor
-/// The one place the app writes text for the person to paste. A test process writes to a pasteboard of
-/// its own, never the person's: a test that pressed Copy once replaced what they had copied (an image
-/// they meant to paste came back as a test's sample message, 2026-10-23).
 enum TranscriptClipboard {
     static let pasteboard: NSPasteboard = NSClassFromString("XCTestCase") == nil
         ? .general : NSPasteboard(name: NSPasteboard.Name("Yardlet.tests.\(ProcessInfo.processInfo.processIdentifier)"))
@@ -19,7 +16,6 @@ enum TranscriptClipboard {
 
 struct TranscriptCopyButton: View {
     let title: String
-    /// What the button copies, for assistive apps, where several such buttons sit side by side.
     var detail: String? = nil
     let payload: () -> String?
     @State private var feedback: Bool?
@@ -36,7 +32,6 @@ struct TranscriptCopyButton: View {
         }
         .buttonStyle(.borderless)
         .parityPointer()
-        // The size of the message actions it often sits beside.
         .font(.yardlet(.caption, scale: interfaceScale))
         .foregroundStyle(.secondary)
         .accessibilityLabel(title)

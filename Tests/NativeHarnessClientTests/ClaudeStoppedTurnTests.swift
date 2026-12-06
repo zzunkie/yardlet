@@ -3,18 +3,13 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A turn Yardlet asked Claude Code to stop still ends with a `result`, as an error. Stop and a
-/// Send now the CLI answered by stopping the turn end it as stopped: no error card, the text it
-/// streamed stays, and the task is ready. A failure Yardlet did not cause shows as before.
 final class ClaudeStoppedTurnTests: XCTestCase {
-    // MARK: - The CLI's result
 
     func testOnlyAnAbortedTurnsResultReadsAsAStop() throws {
         XCTAssertTrue(ClaudeProtocol.endsAbortedTurn(try json(StoppedTurnFrames.abortedWhileAnswering),
                                                      allowingUnstatedReason: false))
         XCTAssertTrue(ClaudeProtocol.endsAbortedTurn(try json(StoppedTurnFrames.abortedWhileToolsRan),
                                                      allowingUnstatedReason: false))
-        // A CLI from before `terminal_reason` says only the subtype.
         let unstated = try json(StoppedTurnFrames.abortedWithoutReason)
         XCTAssertTrue(ClaudeProtocol.endsAbortedTurn(unstated, allowingUnstatedReason: true))
         XCTAssertFalse(ClaudeProtocol.endsAbortedTurn(unstated, allowingUnstatedReason: false))
@@ -28,10 +23,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
                        "A subagent's result is not the conversation's turn")
     }
 
-    // MARK: - Stop
-
-    /// Stop on both routes: the aborted result ends the turn as stopped. What streamed stays and
-    /// no error card is drawn.
     func testStopEndsTheTurnAsStoppedAndKeepsWhatStreamed() async throws {
         for routed in [false, true] {
             let session = try await StoppedTurnSession(routed: routed)
@@ -57,9 +48,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         }
     }
 
-    /// Stop while calls run: the CLI answers each call it cut with a failed result, one the call's own
-    /// (a command cut short), one a refusal addressed to the model. Each reads as stopped without that
-    /// text, the turn as the person's stop, on both routes. A call that finished before keeps its result.
     func testStopEndsTheCallsItCutAsStopped() async throws {
         for routed in [false, true] {
             let payloads = try await StoppedTurnSession.stoppedWhileCallsRan(
@@ -83,8 +71,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         }
     }
 
-    /// A Stop with no turn running asks the CLI all the same, but marks nothing: the next turn's
-    /// failure is still one.
     func testStopWithNoTurnRunningLeavesTheNextTurnsFailureAsItIs() async throws {
         let session = try await StoppedTurnSession(routed: false)
         try await session.adapter.interrupt(session.handle)
@@ -97,8 +83,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         await session.close()
     }
 
-    /// Stop asks for the turn to end, not for a failure to be hidden: an API error, or a result
-    /// that says the turn failed for another reason, shows as before.
     func testAFailureAfterStopStillShows() async throws {
         for failure in [StoppedTurnFrames.apiError, StoppedTurnFrames.setupFailed] {
             let session = try await StoppedTurnSession(routed: false)
@@ -114,8 +98,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         }
     }
 
-    /// The stop settles at the turn's own result: a turn that finished before the Stop reached
-    /// the CLI leaves nothing that would hide the next turn's failure.
     func testAStopSettlesAtTheNextResult() async throws {
         let session = try await StoppedTurnSession(routed: false)
         try await session.adapter.send("Run the tests", to: session.handle)
@@ -130,8 +112,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         await session.close()
     }
 
-    /// Without any stop from Yardlet, the same aborted-turn result is still an error, as before, and a
-    /// call that failed reads as failed with what it returned.
     func testAnAbortedResultYardletDidNotCauseStillShows() async throws {
         let session = try await StoppedTurnSession(routed: true)
         try await session.adapter.send("Run the tests", to: session.handle)
@@ -152,10 +132,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         await session.close()
     }
 
-    // MARK: - Send now
-
-    /// Send now that the CLI answered `stopped`: its aborted turn ends as stopped on both routes,
-    /// and the message then starts its own turn.
     func testSendNowThatStopsTheTurnEndsItAsStopped() async throws {
         for routed in [false, true] {
             let session = try await StoppedTurnSession(routed: routed)
@@ -179,8 +155,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         }
     }
 
-    /// The CLI writes the stopped turn's result after its answer, but the result can be read
-    /// first. It still ends the turn as stopped, and the answer read after it marks nothing more.
     func testSendNowWhoseResultIsReadBeforeItsAnswerStillEndsTheTurnAsStopped() async throws {
         let session = try await StoppedTurnSession(routed: false)
         let id = try await session.runningTurnWithQueuedFollowUp()
@@ -198,7 +172,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         var payloads = await session.log.payloads
         XCTAssertFalse(payloads.contains { if case .error = $0 { true } else { false } })
 
-        // The message's own turn then fails on its own, without a `terminal_reason`: that shows.
         await session.emit(SendNowFrames.lifecycle(id, "started"))
         await session.emit(StoppedTurnFrames.abortedWithoutReason)
         try await session.waitFor { $0.last == .sessionStatusChanged(.failed) }
@@ -207,8 +180,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         await session.close()
     }
 
-    /// Send now that the CLI is delivering stopped nothing, so a failure of that turn is still one.
-    /// Only a result that says the turn was aborted (the CLI stopping it after all) ends it as stopped.
     func testSendNowThatDeliversWithoutAStopLeavesTheTurnsFailureAsItIs() async throws {
         for (frame, isStop) in [(StoppedTurnFrames.abortedWithoutReason, false), (StoppedTurnFrames.apiError, false),
                                 (StoppedTurnFrames.abortedWhileToolsRan, true)] {
@@ -225,7 +196,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
         }
     }
 
-    /// Send now on a message the CLI already took stops nothing either.
     func testSendNowWithNothingWaitingMarksNothing() async throws {
         let session = try await StoppedTurnSession(routed: false)
         let id = try await session.runningTurnWithQueuedFollowUp()
@@ -242,10 +212,6 @@ final class ClaudeStoppedTurnTests: XCTestCase {
     }
 }
 
-/// The `result` frames a turn ends with, in the shapes Claude Code 2.1.295 builds them (read from
-/// the installed binary's own result builder with `strings`; no run was recorded): an aborted turn
-/// is `error_during_execution` with `terminal_reason` `aborted_streaming` or `aborted_tools`, no
-/// `result`, and the CLI's `[ede_diagnostic]` line in `errors`.
 enum StoppedTurnFrames {
     static let sessionID = "5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77"
 
@@ -257,12 +223,10 @@ enum StoppedTurnFrames {
     {"type":"result","subtype":"error_during_execution","duration_ms":9020,"duration_api_ms":2100,"is_error":true,"num_turns":2,"stop_reason":"tool_use","session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","total_cost_usd":0.02,"usage":{"input_tokens":30,"output_tokens":60},"modelUsage":{},"permission_denials":[],"terminal_reason":"aborted_tools","errors":["[ede_diagnostic] result_type=assistant last_content_type=tool_use stop_reason=tool_use"],"uuid":"1e7d2a3f-9b54-4c6f-8d82-4f3a5b6c7d8e"}
     """#
 
-    /// The same without `terminal_reason`, as a CLI that predates it sends, or as a turn that threw.
     static let abortedWithoutReason = #"""
     {"type":"result","subtype":"error_during_execution","duration_ms":3000,"duration_api_ms":2800,"is_error":true,"num_turns":1,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":20},"permission_denials":[],"errors":[],"uuid":"2f8e3b4a-0c65-4d7a-9e93-5a4b6c7d8e9f"}
     """#
 
-    /// An API error ends a turn as `success` with `is_error` and the error's text.
     static let apiError = #"""
     {"type":"result","subtype":"success","is_error":true,"api_error_status":500,"result":"API Error: 500 Internal server error","duration_ms":2000,"duration_api_ms":1900,"num_turns":1,"stop_reason":"stop_sequence","session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"terminal_reason":"api_error","uuid":"3a9f4c5b-1d76-4e8b-8fa4-6b5c7d8e9f0a"}
     """#
@@ -277,17 +241,14 @@ enum StoppedTurnFrames {
     {"type":"result","subtype":"success","is_error":false,"result":"Done.","stop_reason":"end_turn","terminal_reason":"completed","num_turns":1,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","uuid":"5c1b6e7d-3f98-4a0d-8bc6-8d7e9f0a1b2c"}
     """#
 
-    /// The interruption marker the CLI keeps in its transcript. It is not the user's message.
     static let interruptionMarker = #"""
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
     """#
 
-    /// The same where the stop cut tool calls.
     static let toolUseInterruptionMarker = #"""
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}
     """#
 
-    /// A call that finished before the stop, and its result.
     static let versionCall = #"""
     {"type":"assistant","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"id":"msg_v","role":"assistant","content":[{"type":"tool_use","id":"toolu_version","name":"Bash","input":{"command":"python3 -m sample_app --version","description":"Print the app version"}}]}}
     """#
@@ -296,20 +257,13 @@ enum StoppedTurnFrames {
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_version","is_error":false,"content":"0.4.2"}]},"tool_use_result":{"stdout":"0.4.2","stderr":"","interrupted":false}}
     """#
 
-    /// A step of two Bash calls; the second waits for the first.
     static let twoCommands = #"""
     {"type":"assistant","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"id":"msg_s","role":"assistant","content":[{"type":"tool_use","id":"toolu_sleep","name":"Bash","input":{"command":"python3 -c \"import time; time.sleep(30)\"; echo done","description":"Sleep 30 seconds in Python then print done"}},{"type":"tool_use","id":"toolu_tests","name":"Bash","input":{"command":"PYTHONPATH=src python3 -m unittest discover -s tests -v 2>&1","description":"Run the unit test suite"}}]}}
     """#
 
-    /// The CLI tracks a foreground command as a task, as it reported one in a recorded run (`SendNowFrames`).
     static let sleepStarted = #"""
     {"type":"system","subtype":"task_started","session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","task_id":"b7sleep01","task_type":"local_bash","tool_use_id":"toolu_sleep","description":"Sleep 30 seconds in Python then print done","is_backgrounded":false}
     """#
-
-    // After a Stop, the results the CLI writes for the calls it cut, as 2.1.322 builds them (read from
-    // the installed binary with `strings`; no run was recorded): the running command's own result cut
-    // short, and for a call that had not run, a refusal addressed to the model with its typed result
-    // "User rejected tool use".
 
     static let sleepCutShort = #"""
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_sleep","is_error":true,"content":"<error>Command was aborted before completion</error>"}]},"tool_use_result":{"stdout":"","stderr":"","interrupted":true}}
@@ -319,7 +273,6 @@ enum StoppedTurnFrames {
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_tests","is_error":true,"content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.\n\nNote: The user's next message may contain a correction or preference. Pay close attention \u2014 if they explain what went wrong or how they'd prefer you to work, consider saving that to memory for future sessions."}]},"tool_use_result":"User rejected tool use","tool_result_meta":[{"id":"toolu_tests","non_execution_kind":"user-rejected"}]}
     """#
 
-    /// A call that failed on its own.
     static let testsFailed = #"""
     {"type":"user","parent_tool_use_id":null,"session_id":"5b9f1a52-6c1e-4f7a-9d0e-2a4c8e1f3b77","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_tests","is_error":true,"content":"Exit code 1\nFAILED (failures=1)"}]},"tool_use_result":"Error: Exit code 1\nFAILED (failures=1)"}
     """#
@@ -329,7 +282,6 @@ enum StoppedTurnFrames {
     }
 }
 
-/// One Claude task on a fake CLI, directly or behind the product route, with its events logged.
 private struct StoppedTurnSession {
     let transport = FakeClaudeTransport()
     let adapter: any HarnessAdapter
@@ -356,8 +308,6 @@ private struct StoppedTurnSession {
         await transport.emit(value)
     }
 
-    /// The payloads of a turn Stop ended while its calls ran: one call finished, then the stop cut the
-    /// command running and the one waiting behind it.
     static func stoppedWhileCallsRan(request: String, routed: Bool) async throws -> [HarnessEventPayload] {
         let session = try await StoppedTurnSession(routed: routed)
         try await session.adapter.send(request, to: session.handle)
@@ -377,7 +327,6 @@ private struct StoppedTurnSession {
         return payloads
     }
 
-    /// A turn running with a follow-up the CLI holds in its queue, where Send now can find it.
     func runningTurnWithQueuedFollowUp() async throws -> String {
         try await adapter.send("Run the tests", to: handle)
         let id = UUID().uuidString.lowercased()
@@ -389,7 +338,6 @@ private struct StoppedTurnSession {
         return id
     }
 
-    /// The turn's end: the ready status after the one attaching set, or its failure.
     func waitForTurnEnd(failed: Bool = false) async throws {
         try await waitFor {
             failed ? $0.last == .sessionStatusChanged(.failed)
@@ -422,9 +370,6 @@ private actor StoppedTurnPayloadLog {
     func append(_ payload: HarnessEventPayload) { payloads.append(payload) }
 }
 
-/// The turn Stop ended while its calls ran, drawn from the frames the CLI sends, in both appearances,
-/// into `.build/claude-stop-qa/`: as the conversation shows it (`stopped-turn-*.png`), and with its run
-/// of calls and each call opened (`stopped-calls-*.png`).
 @MainActor
 final class ClaudeStoppedTurnRenderingTests: XCTestCase {
     func testTheStoppedTurnRenders() async throws {
@@ -433,7 +378,6 @@ final class ClaudeStoppedTurnRenderingTests: XCTestCase {
         var transcript = TranscriptBuilder()
         transcript.appendUser(request)
         payloads.forEach { transcript.apply($0) }
-        // At the times a person sees them: the calls 4 seconds after the request, the stop at 13.
         let start = Date(timeIntervalSince1970: 1_794_000_000)
         let entries = transcript.entries.enumerated().map { index, entry in
             TranscriptEntry(id: entry.id, createdAt: start.addingTimeInterval(index == 0 ? 0 : 4), content: entry.content,

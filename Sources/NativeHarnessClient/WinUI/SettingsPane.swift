@@ -5,9 +5,6 @@ import UWP
 import WinUI
 import YardletRemote
 
-/// Settings groups related rows in one box, with each setting's words at the left and its control at the right.
-/// Settings › Remote controls access to this computer's tasks. Connect to a Mac accepts a pairing link and lists
-/// previously paired Macs, each of which opens in its own window.
 @MainActor
 final class SettingsPane {
     let view = ScrollViewer()
@@ -44,19 +41,16 @@ final class SettingsPane {
         view.verticalScrollBarVisibility = .auto
     }
 
-    /// Opens a paired Mac's window.
     var onOpenHost: (String) -> Void {
         get { connect.onOpen }
         set { connect.onOpen = newValue }
     }
 
-    /// Closes a paired Mac's window before it is forgotten.
     var onRemoveHost: (String) -> Void {
         get { connect.onRemove }
         set { connect.onRemove = newValue }
     }
 
-    /// The page as it opens: the devices read again, as the Mac's view reads them.
     func show() {
         remote?.show()
         Task {
@@ -100,7 +94,6 @@ final class SettingsPane {
     }
 }
 
-/// A box around related settings, with an inset divider between rows. Hiding a row hides its divider too.
 @MainActor
 final class SettingsGroup {
     let view = Border()
@@ -139,7 +132,6 @@ final class SettingsGroup {
         return block
     }
 
-    /// A setting's title and description at the left and its control at the right.
     static func row(title: String, description: String? = nil, control: FrameworkElement? = nil)
         -> (row: Grid, description: TextBlock) {
         let row = Grid()
@@ -171,7 +163,6 @@ final class SettingsGroup {
         return block
     }
 
-    /// A switch for a card's end, with no words of its own: the card's title names it.
     static func toggle(named name: String) -> ToggleSwitch {
         let toggle = ToggleSwitch()
         toggle.onContent = ""
@@ -189,8 +180,6 @@ final class SettingsGroup {
     }
 }
 
-/// Connect to a Mac in Settings, as the Mac's Connect window: the link another Mac copies, pasted into a field, and
-/// Connect, which pairs with that Mac and opens its window; then the Macs paired before (`PairedMacsList`).
 @MainActor
 final class ConnectToMacSection {
     let view = StackPanel()
@@ -249,7 +238,6 @@ final class ConnectToMacSection {
         connectStatus.visibility = words.isEmpty ? .collapsed : .visible
     }
 
-    /// Pairs with the host the pasted link names; nothing pairs until Connect is chosen.
     private func connect() {
         let link = linkField.text
         guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

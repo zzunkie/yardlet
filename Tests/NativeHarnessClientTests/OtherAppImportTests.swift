@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Importing the conversations open in the Claude and Codex apps all at once: where each one is
-/// read from, where it goes in Yardlet, what it carries over, that importing starts no runtime, and
-/// how a conversation another app still holds is refused and followed read-only. The fixtures copy
-/// the shapes of the real files and answers with made-up values.
 @MainActor
 final class OtherAppImportTests: XCTestCase {
     private var root: URL!
@@ -19,10 +15,6 @@ final class OtherAppImportTests: XCTestCase {
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
-    // MARK: - Claude desktop sessions
-
-    /// One session file as the Claude app writes it, reduced to what importing uses. Keys it does not
-    /// need, a missing key, a worktree and an oversized or ID-less file are all handled.
     func testASessionFileReadsTheFieldsImportUsesAndToleratesMissingOnes() throws {
         let repo = root.appending(path: "repo")
         let worktree = repo.appending(path: ".claude/worktrees/brave-otter")
@@ -44,7 +36,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertFalse(session.isArchived)
         XCTAssertEqual(session.lastActivityAt, Date(timeIntervalSince1970: 1_791_000_000))
 
-        // Only the CLI session and the folder are needed.
         let bare = try JSONEncoder().encode(JSONValue.object([
             "cliSessionId": .string(Self.ids[1].uppercased()), "cwd": .string(repo.path)]))
         let minimal = try XCTUnwrap(ClaudeDesktopSessionCatalog.session(from: bare))
@@ -55,7 +46,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertNil(minimal.lastActivityAt)
         XCTAssertFalse(minimal.isArchived)
 
-        // `originCwd` names the same folder, or one the session is not inside: no worktree.
         let same = sessionFile(id: Self.ids[2], cwd: repo, origin: repo, title: "Plain")
         XCTAssertNil(try XCTUnwrap(ClaudeDesktopSessionCatalog.session(from: same)).originWorkspaceURL)
         let elsewhere = sessionFile(id: Self.ids[2], cwd: repo, origin: root.appending(path: "other"), title: "Plain")
@@ -73,9 +63,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertNil(ClaudeDesktopSessionCatalog.session(from: oversized), "A file far larger than a session is not read")
     }
 
-    /// The list is the app's open sessions whose transcript is in the chosen account's history, the
-    /// most recent first, each once. Archived ones and ones whose transcript is elsewhere are left
-    /// out; one a live process holds is marked. The settings come over under Yardlet's keys.
     func testOnlyOpenSessionsWithATranscriptInTheAccountsHistoryAreListed() throws {
         let desktop = root.appending(path: "claude-code-sessions")
         let config = root.appending(path: "config")
@@ -98,7 +85,6 @@ final class OtherAppImportTests: XCTestCase {
             activity: 5_000))
         try writeSession(desktop, sessionFile(id: Self.ids[4], cwd: project, origin: project, title: nil,
             activity: 1_000))
-        // The same session under a second account folder is listed once.
         try writeSession(desktop, sessionFile(id: Self.ids[0], cwd: project, origin: project, title: "Newest",
             activity: 3_000), account: "account-2")
         try Data("{}".utf8).write(to: desktop.appending(path: "org-1/account-1/scheduled-tasks.json"))
@@ -134,8 +120,6 @@ final class OtherAppImportTests: XCTestCase {
                                                                 configDirectory: config).isEmpty)
     }
 
-    /// Opt-in: `NHC_OTHER_APP_IMPORT_LIVE=1` reads the Claude app's real session files against
-    /// `~/.claude` and prints only counts. Nothing is written.
     func testLiveClaudeAppSessionsAreListed() throws {
         guard ProcessInfo.processInfo.environment["NHC_OTHER_APP_IMPORT_LIVE"] == "1" else {
             throw XCTSkip("Set NHC_OTHER_APP_IMPORT_LIVE=1")
@@ -158,7 +142,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertFalse(found.isEmpty)
     }
 
-    /// A Claude process Yardlet started holds nothing "elsewhere": only another app's process does.
     func testYardletsOwnProcessDoesNotHoldAConversationElsewhere() throws {
         let config = root.appending(path: "config")
         let child = Process()
@@ -177,10 +160,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(ClaudeConversationCatalog.runningSessionIDs(configDirectory: config, excludingProcessesOf: 999_999),
                        [Self.ids[0]], "Another app's process with the same registration holds it")
 
-        // A Yardlet that crashed leaves its Claude processes to launchd, still registered with
-        // Yardlet's entrypoint: they hold nothing, and continuing the conversation ends them.
-        // Another app's orphan still holds its conversation, as does a process another running
-        // Yardlet started, and a registration whose process ID now names a later process does not.
         let leftover = try orphan()
         let otherApps = try orphan()
         defer { _ = kill(leftover.pid, SIGKILL); _ = kill(otherApps.pid, SIGKILL) }
@@ -201,11 +180,6 @@ final class OtherAppImportTests: XCTestCase {
                        [child.processIdentifier, otherApps.pid])
     }
 
-    /// Yardlet runs Claude Code under its Yardlet Agents helper, so a Yardlet that crashed leaves the
-    /// helper to launchd and Claude Code still under it: a leftover too, which continuing the
-    /// conversation ends with its helper. A helper another running Yardlet started still has that
-    /// Yardlet as parent, and its Claude process still holds the conversation, as does another app's
-    /// process under an orphaned helper, and a Yardlet registration under an orphan of another name.
     func testClaudeUnderAnOrphanedAgentsHelperIsALeftover() async throws {
         let config = root.appending(path: "config")
         let helper = try waitingParent(named: "Yardlet Agents")
@@ -226,7 +200,6 @@ final class OtherAppImportTests: XCTestCase {
         let otherApps = try orphan(of: helper)
         let unrelated = try orphan(of: wrapper)
         let lingering = try orphan(of: helper, lingers: true)
-        // One that ignores SIGTERM, as a CLI in a tool call may, is ended with its tree.
         let stubborn = try orphan(of: helper, lingers: true, ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 30"])
         running.executableURL = helper
         running.arguments = ["/bin/sleep", "30"]
@@ -262,11 +235,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertTrue(running.isRunning)
     }
 
-    // MARK: - Codex threads
-
-    /// Codex's list is every folder's threads a person started, from the default Codex login: one
-    /// `thread/list` without a folder, asking for the interactive source kinds. A thread the answer
-    /// still marks as an `exec` run, a subagent or ephemeral is left out too. Nothing loads.
     func testCodexListsEveryFoldersThreadsAPersonStartedWithoutExecRunsOrSubagents() async throws {
         let fixture = try makeFixture()
         let chat = Self.chatFolder("Codex")
@@ -307,11 +275,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertTrue(fixture.model.store.sessions.isEmpty)
     }
 
-    // MARK: - Placement
-
-    /// A real non-chat, non-hidden folder (or a worktree's repository root) lands in a project; a
-    /// chat folder or a hidden project's folder stays in Chats. The task's folder stays the
-    /// conversation's own.
     func testPlacementSendsWorktreesToTheirRepositoryAndChatOrHiddenFoldersToChats() {
         let home = URL(filePath: "/Users/someone")
         func conversation(_ path: String, origin: String? = nil) -> ImportableConversation {
@@ -359,8 +322,6 @@ final class OtherAppImportTests: XCTestCase {
                        .project(root: chats), "A chat's folder the person added is a project")
     }
 
-    /// A conversation in a folder inside a project's folder joins that project; the nearest one wins,
-    /// and the home folder never counts.
     func testAConversationInAFolderInsideAProjectsFolderJoinsThatProject() {
         let home = URL(filePath: "/Users/someone")
         func placement(_ path: String, roots: [String]) -> ConversationImportPlacement {
@@ -383,8 +344,6 @@ final class OtherAppImportTests: XCTestCase {
                        "The home folder takes in nothing, so the real folder becomes its own project")
     }
 
-    /// A conversation in a worktree another app made (the Codex app's `~/.codex/worktrees`) is given
-    /// its repository as origin from Git's own files, so it goes with that repository's project.
     func testAConversationInAnotherAppsWorktreeGoesWithItsRepository() {
         let reader = GitMetadataReader(
             kind: { $0 == "/Users/someone/.codex/worktrees/a539/brain/.git" ? .file : nil },
@@ -413,12 +372,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertNil(resolved.claude[0].workspaceOrigin, "A folder that is no worktree keeps no origin")
     }
 
-    /// Importing a mixed list places each conversation (a worktree joins its repository's project and
-    /// keeps its origin even when the folder is gone; a real non-chat, non-hidden folder registers as
-    /// a project and groups its subfolders under it; a chat folder or a hidden project's folder comes
-    /// in under Chats without creating or unhiding a project), carries the title, settings, the Claude
-    /// app's other folders and the account over, keeps the other app's last activity, opens nothing,
-    /// and adds no second task for one already imported.
     func testBulkImportPlacesEachConversationAndAddsNoSecondTask() async throws {
         let fixture = try makeFixture()
         let repo = root.appending(path: "repo")
@@ -535,7 +488,6 @@ final class OtherAppImportTests: XCTestCase {
         let methods = await fixture.codex.requestMethods
         XCTAssertEqual(methods, ["initialize", "thread/list"], "Importing sends Codex nothing after the list")
 
-        // Importing the same list again adds nothing.
         let again = await fixture.model.importConversations(listed.all, claudeConnection: fixture.claudeAccount)
         XCTAssertEqual(again, [:])
         XCTAssertEqual(fixture.model.store.sessions.count, 7)
@@ -544,7 +496,6 @@ final class OtherAppImportTests: XCTestCase {
         })
     }
 
-    /// A conversation that cannot be imported says why on its own; the rest still come in.
     func testABulkImportReportsEachFailureAndKeepsTheOthers() async throws {
         let fixture = try makeFixture()
         let claude = ImportableConversation(harness: .claudeCode, providerSessionID: Self.ids[0], title: "Fine",
@@ -556,8 +507,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(fixture.model.store.sessions.map(\.providerSessionID), [Self.ids[0]])
     }
 
-    /// After a relaunch, a task a project already shows (here a worktree under its repository's
-    /// project) and a chat get no project for their own folder; a task from before projects still does.
     func testRelaunchMakesNoProjectForAChatOrAWorktreeTask() throws {
         let repo = root.appending(path: "repo")
         let owner = Project(name: "Repository", primaryRoot: repo)
@@ -580,12 +529,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertNil(model.projects.project(containingRoot: worktree))
     }
 
-    // MARK: - Detached import
-
-    /// An imported task starts nothing; opening it reads the provider's own history the way a task
-    /// restored after relaunch does: Claude's transcript, Codex's thread with `thread/read`. Importing
-    /// one conversation opens its task, and choosing a task starts that read (docs/NATIVE_SESSION_STORAGE.md,
-    /// "Reading long histories in parts"), so the checks wait for the read rather than for the import alone.
     func testImportStartsNoRuntimeAndOpeningShowsTheHistory() async throws {
         let fixture = try makeFixture()
         try transcript(fixture.config, fixture.project, Self.ids[0], lines: [
@@ -623,12 +566,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(fixture.model.codexPresentationBySessionID[codexTask.id]?.thread?.turns.map(\.id), ["turn-1"])
     }
 
-    // MARK: - Held elsewhere
-
-    /// Another app's process holds the conversation: sending is refused with a notice in the task,
-    /// the message stays in the composer, nothing starts and the task does not fail. Once that
-    /// process is gone, sending attaches as for any detached task; a process a crashed Yardlet
-    /// left in the conversation holds nothing, and is ended first.
     func testSendingAConversationHeldElsewhereIsRefusedAndKeepsTheDraft() async throws {
         let fixture = try makeFixture()
         try transcript(fixture.config, fixture.project, Self.ids[0], lines: [user("Still open", id: Self.ids[0])])
@@ -640,12 +577,10 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertTrue(fixture.model.isHeldElsewhere(task))
         let notice = L10n.string("This conversation is still open in the Claude app. It continues here once you close it there.")
 
-        // The composer clears its draft before it sends; the refusal puts the message back.
         let draft = fixture.model.composerDrafts.tasks.draft(for: task.id)
         await fixture.model.send(HarnessUserInput(text: "Keep going"), to: task)
         XCTAssertEqual(draft.text, "Keep going")
         XCTAssertEqual(draft.notice, notice)
-        // A draft the person kept typing is left as it is.
         draft.text = "Keep going, and test it"
         await fixture.model.send(HarnessUserInput(text: "Keep going"), to: task)
         XCTAssertEqual(draft.text, "Keep going, and test it")
@@ -680,8 +615,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(calls, ["resume \(Self.ids[0])", "send Keep going"])
     }
 
-    /// While shown and held elsewhere, a Claude task follows the other app's writes to its
-    /// transcript: each change is read again, nothing is sent and no process starts.
     func testAConversationHeldElsewhereIsFollowedReadOnly() async throws {
         let fixture = try makeFixture()
         let file = try transcript(fixture.config, fixture.project, Self.ids[0], lines: [
@@ -713,9 +646,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertFalse(fixture.model.isAttached(task.id))
     }
 
-    /// A shown detached Codex task reads its newest turns again when its rollout file changes, and
-    /// only those (`thread/turns/list`'s first page), merged into the turns it shows. Codex has no
-    /// registry of another app's loaded threads, so this is the only signal; sending is not guarded.
     func testADetachedCodexTaskFollowsItsRolloutReadOnly() async throws {
         let fixture = try makeFixture()
         let rollout = root.appending(path: "rollout-t-1.jsonl")
@@ -730,8 +660,6 @@ final class OtherAppImportTests: XCTestCase {
             id: "t-1", title: "Fix the list", preview: "", workspaceURL: fixture.project, updatedAt: Date(),
             forkedFromID: nil)), connection: nil))
         fixture.model.detachedFollowInterval = .milliseconds(40)
-        // Importing opened the task, which reads it; a second read now would take the page kept
-        // for the change below.
         let opened = await eventually { !fixture.model.isReadingSavedConversation(task.id) }
         XCTAssertTrue(opened)
         XCTAssertEqual(fixture.model.codexPresentationBySessionID[task.id]?.thread?.turns.count, 1)
@@ -757,11 +685,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertFalse(fixture.model.isAttached(task.id))
     }
 
-    // MARK: - Sheet
-
-    /// The sheet drawn without a window into `.build/other-app-import-qa/`, light and dark: projects
-    /// then Chats, each row with its harness, folder and time; one already in Yardlet, one still
-    /// open in the Claude app.
     func testWindowlessOtherAppImportSheetRenders() async throws {
         let directory = try WindowlessRender.directory("other-app-import-qa")
         let fixture = try makeFixture()
@@ -774,7 +697,6 @@ final class OtherAppImportTests: XCTestCase {
         let repo = root.appending(path: "yardlet")
         let worktree = repo.appending(path: ".claude/worktrees/brave-otter")
         let chat = Self.chatFolder("Claude")
-        // The repository is a project the person added; the other folders are not.
         _ = model.projects.ensureProject(forRoot: repo)
         let rows: [(String, URL, URL, String, TimeInterval)] = [
             (Self.ids[0], fixture.project, fixture.project, "Polish the import sheet", 600),
@@ -835,12 +757,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(calls, [])
     }
 
-    // MARK: - Sessions started from another session
-
-    /// The Claude app records which session started which only in its own session files: the child's
-    /// `spawnedFrom.sessionId` (the app's `local_` ID of the parent), else `forkedFromSessionId`;
-    /// `lineageDetached` once the person moved it to top level. `spawnSeed` and
-    /// `lastSpawnRootDetected` are about relaunching the CLI, not about links.
     func testSessionFilesSayWhichSessionStartedWhich() throws {
         let desktop = root.appending(path: "claude-code-sessions")
         let workspace = root.appending(path: "project")
@@ -876,9 +792,6 @@ final class OtherAppImportTests: XCTestCase {
         ], "Detached (3) and a parent the files do not have (5) give no link")
     }
 
-    /// Importing keeps the link when the parent is in Yardlet too, in whatever order the two come in;
-    /// a session moved to top level and one whose parent stays in the other app are not linked. A
-    /// forked Codex thread links to the task of the thread it was forked from.
     func testImportKeepsTheLinkWhenTheParentIsInYardletToo() async throws {
         let fixture = try makeFixture()
         func file(_ index: Int, archived: Bool = false, extra: [String: JSONValue] = [:]) throws {
@@ -908,7 +821,6 @@ final class OtherAppImportTests: XCTestCase {
                        "The parent may be archived in the app")
         XCTAssertEqual(listed.codex.first { $0.providerSessionID == "t-fork" }?.parentProviderSessionID, "t-parent")
 
-        // The grandchild first, then its parent; the root comes in a later import.
         let byID = Dictionary(uniqueKeysWithValues: listed.all.map { ($0.providerSessionID, $0) })
         let firstBatch = try [Self.ids[2], Self.ids[1], Self.ids[3], Self.ids[5], "t-fork", "t-parent"].map { try XCTUnwrap(byID[$0]) }
         let failures = await fixture.model.importConversations(firstBatch, claudeConnection: fixture.claudeAccount)
@@ -930,9 +842,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(resumed, [], "Linking starts no Claude process")
     }
 
-    /// Tasks imported before links were kept are linked once from the Claude app's files, read only:
-    /// running it again changes nothing, an existing link stays, the files and the transcripts are
-    /// untouched, and the tasks keep their place. The launch-once read does not run twice.
     func testTasksImportedBeforeAreLinkedOnceFromTheClaudeAppsFiles() async throws {
         let fixture = try makeFixture()
         func file(_ index: Int, extra: [String: JSONValue] = [:]) throws {
@@ -976,7 +885,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(fixture.model.store.sessions, linked, "Reading again changes nothing")
         XCTAssertEqual(try desktopFiles(fixture.desktop), filesBefore, "The Claude app's files are only read")
 
-        // The launch-once read is done: a link the files gain later waits for the next import.
         try FileManager.default.removeItem(at: fixture.desktop)
         try file(0, extra: started(by: 1))
         await fixture.model.linkTasksStartedInTheClaudeAppOnce(defaults: defaults)
@@ -986,10 +894,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(calls, [], "No Claude process, no history touched")
     }
 
-    /// A task the person detached to the top level in Yardlet stays there: the Claude app's files
-    /// still say which session started it, but neither the read of those files nor a later import
-    /// (which reads them again) links it, while a session imported after it still links. Only the
-    /// index changes; no Claude process runs.
     func testATaskDetachedInYardletIsNotLinkedAgainByTheClaudeAppsFilesOrALaterImport() async throws {
         let fixture = try makeFixture()
         func file(_ index: Int, extra: [String: JSONValue] = [:]) throws {
@@ -1033,8 +937,6 @@ final class OtherAppImportTests: XCTestCase {
         XCTAssertEqual(calls, [], "No Claude process")
     }
 
-    /// The Claude app's session files with their bytes and modification dates, to show reading
-    /// changed nothing.
     private func desktopFiles(_ desktop: URL) throws -> [String: [String]] {
         var files: [String: [String]] = [:]
         let enumerator = FileManager.default.enumerator(at: desktop, includingPropertiesForKeys: [.contentModificationDateKey])
@@ -1051,11 +953,8 @@ final class OtherAppImportTests: XCTestCase {
         return .object(fields)
     }
 
-    // MARK: - Fixtures
-
     private static let ids = (1...6).map { String(format: "%08d-2222-4333-8444-555555555555", $0) }
 
-    /// A chat folder under the real home's chat roots. Only its path is used; nothing is created.
     private static func chatFolder(_ app: String) -> URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let name = "yardlet-import-test-\(UUID().uuidString.prefix(8))"
@@ -1079,9 +978,6 @@ final class OtherAppImportTests: XCTestCase {
         let project: URL
     }
 
-    /// An AppModel whose Claude runtime records what it is asked and whose Codex runtime is a fake
-    /// App Server behind the YHP bridge; a saved Claude account whose config is a temporary folder;
-    /// the Claude app's session files in another.
     private func makeFixture() throws -> Fixture {
         let project = Project.canonical(root.appending(path: "project"))
         let config = root.appending(path: "config")
@@ -1126,7 +1022,6 @@ final class OtherAppImportTests: XCTestCase {
                        desktop: desktop, project: project)
     }
 
-    /// A Claude app session file with the keys the app writes, made-up values.
     private func sessionFile(
         id: String, cwd: URL, origin: URL, title: String?, archived: Bool = false, model: String? = nil,
         effort: String? = nil, permission: String? = nil, activity: Int64 = 1_791_000_000_000,
@@ -1154,13 +1049,11 @@ final class OtherAppImportTests: XCTestCase {
         try data.write(to: folder.appending(path: "local_\(UUID().uuidString.lowercased()).json"))
     }
 
-    /// Registers this test process, as another app's would be, as holding the session.
     @discardableResult
     private func hold(_ id: String, in config: URL) throws -> URL {
         try register(getpid(), id, in: config)
     }
 
-    /// Registers a process as Claude Code does, in `sessions/` with the session it runs.
     @discardableResult
     private func register(_ pid: pid_t, _ id: String, in config: URL, entrypoint: String? = nil,
                           procStart: String? = nil) throws -> URL {
@@ -1174,9 +1067,6 @@ final class OtherAppImportTests: XCTestCase {
         return file
     }
 
-    /// A process whose parent has gone, as a Claude process is after its Yardlet crashed: `sleep`
-    /// in the background of a shell that has exited, adopted by launchd. Its start is what the CLI
-    /// records as `procStart`, `ps -o lstart=` in the C locale and UTC.
     private func orphan() throws -> (pid: pid_t, start: String) {
         func run(_ path: String, _ arguments: [String], environment: [String: String]? = nil) throws -> String {
             let process = Process()
@@ -1195,9 +1085,6 @@ final class OtherAppImportTests: XCTestCase {
         return (pid, start)
     }
 
-    /// A program named `name` that runs its arguments as its child, prints the child's process,
-    /// and waits for it, as Yardlet Agents runs Claude Code. Copies of the system's programs do not
-    /// run, so it is compiled.
     private func waitingParent(named name: String) throws -> URL {
         let folder = root.appending(path: "\(name).app/Contents/MacOS", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1230,8 +1117,6 @@ final class OtherAppImportTests: XCTestCase {
         return program
     }
 
-    /// `program` under `parent` (`waitingParent`), both left to launchd by a shell that exited.
-    /// A parent that `lingers` stays after its child ends.
     private func orphanedChild(of parent: URL, lingers: Bool, _ program: [String]) throws -> (host: pid_t, child: pid_t) {
         let shell = Process()
         if lingers { shell.environment = ["LINGER": "1"] }
@@ -1274,7 +1159,6 @@ final class OtherAppImportTests: XCTestCase {
         return file
     }
 
-    /// A thread as `thread/list` gives it.
     private func thread(_ id: String, _ name: String, in workspace: URL, source: JSONValue, parent: String? = nil,
                         ephemeral: Bool = false, updatedAt: Date = Date(timeIntervalSince1970: 1_791_000_000)) -> JSONValue {
         .object(["id": .string(id), "name": .string(name), "preview": .string(name),
@@ -1284,7 +1168,6 @@ final class OtherAppImportTests: XCTestCase {
                  "status": .object(["type": .string("notLoaded")])])
     }
 
-    /// A not-loaded thread as `thread/read` with its turns gives it.
     private func savedThread(_ id: String, turns: Int, path: String? = nil) -> JSONValue {
         var thread: [String: JSONValue] = [
             "id": .string(id), "status": .object(["type": .string("notLoaded")]), "historyMode": .string("paginated"),
@@ -1302,7 +1185,6 @@ final class OtherAppImportTests: XCTestCase {
         return .object(thread)
     }
 
-    /// `XCTUnwrap` for a value an `await` produced (its autoclosure cannot await).
     private func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
         try XCTUnwrap(value, file: file, line: line)
     }
@@ -1319,7 +1201,6 @@ final class OtherAppImportTests: XCTestCase {
     }
 }
 
-/// A Claude runtime that records what it is asked and starts no process.
 private actor ClaudeRecorder: HarnessAdapter {
     nonisolated let kind = HarnessKind.claudeCode
     private(set) var calls: [String] = []

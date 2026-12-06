@@ -7,17 +7,6 @@ import XCTest
 import YardletSimulatorHostProtocol
 @testable import NativeHarnessClient
 
-/// Android screens against a real, running emulator: how long decoding takes, the first frame, the navigation
-/// buttons, a swipe, keys, a rotation, screenshots in dp with and without a stream, and that the stream and the
-/// server on the device end with the last panel. Run by scripts/simulator-qa/run-android-check.sh, which makes a
-/// throwaway AVD, starts it without a window and deletes it after; without `YARDLET_ANDROID_QA_SERIAL` the test is
-/// skipped.
-///
-///   YARDLET_ANDROID_QA_SERIAL   the running emulator's adb serial (emulator-<port>)
-///   YARDLET_ANDROID_QA_AVD      its AVD's name
-///   YARDLET_ANDROID_QA_ADB      the SDK's adb
-///   YARDLET_ANDROID_QA_SERVER   the scrcpy server file (ScrcpyServer's pinned release)
-///   YARDLET_ANDROID_QA_OUTPUT   where the screenshots are written
 @MainActor
 final class AndroidScreenQATests: XCTestCase {
     private struct Setup {
@@ -54,7 +43,6 @@ final class AndroidScreenQATests: XCTestCase {
         let ended = Ended()
         client.onStreamEnded = { _, end in ended.note(String(describing: end)) }
 
-        // The first frame, decoded and shown off the main thread.
         let layer = CALayer()
         let display = SimulatorFrameDisplay(layer: layer)
         let frames = FrameCount()
@@ -75,7 +63,6 @@ final class AndroidScreenQATests: XCTestCase {
         let home = try await screenshot(client, setup, "1-home")
         XCTAssertTrue((home.width, home.height) == portrait, "the screenshot is \(home.width)x\(home.height), not dp")
 
-        // From the Recents button to the first frame that shows its effect.
         let framesBeforeRecents = frames.count
         let pressed = ContinuousClock.now
         client.press(.recents, on: target)
@@ -85,7 +72,6 @@ final class AndroidScreenQATests: XCTestCase {
         client.press(.home, on: target)
         _ = try await screenshot(client, setup, "3-home-again", "Home did not return") { $0.difference(from: home) < 0.05 }
 
-        // A swipe up opens the app drawer.
         try await drag(client, from: (0.5, 0.85), to: (0.5, 0.3), on: target)
         _ = try await screenshot(client, setup, "4-drawer", "the swipe did not open the app drawer") {
             $0.difference(from: home) > 0.3
@@ -93,8 +79,6 @@ final class AndroidScreenQATests: XCTestCase {
         client.press(.home, on: target)
         _ = try await screenshot(client, setup, "4-home-again", "Home did not close the drawer") { $0.difference(from: home) < 0.05 }
 
-        // A tap on Settings' search bar, and keys type into its field: each Mac key by its place on the keyboard.
-        // The device's UI tree says when each step took; the screenshots show it.
         try await shell(target, "settings put system accelerometer_rotation 1; am force-stop com.google.android.settings.intelligence; "
                         + "am start -S -W -a android.settings.SETTINGS")
         var searchBar: SimulatorPoint?
@@ -109,7 +93,6 @@ final class AndroidScreenQATests: XCTestCase {
         try await waitUntil(message: "the tap did not open the search") {
             try await self.uiTree(target).contains("open_search_view_edit_text")
         }
-        // The on-screen keyboard slides up first.
         try await Task.sleep(for: .seconds(1))
         _ = try await screenshot(client, setup, "5-search")
         for scalar in "wifi".unicodeScalars {
@@ -120,13 +103,11 @@ final class AndroidScreenQATests: XCTestCase {
         try await waitUntil(message: "the keys did not type wifi") { try await self.uiTree(target).contains("text=\"wifi\"") }
         _ = try await screenshot(client, setup, "5-typed")
 
-        // Turned with an app that turns, the stream starts a new capture in landscape.
         try await adb(target, ["emu", "rotate"])
         try await waitUntil(message: "the stream did not turn") {
             guard let frame = display.current?.frame else { return false }
             return frame.pixelWidth > frame.pixelHeight
         }
-        // The device animates the turn in the new frames.
         try await Task.sleep(for: .seconds(2))
         let turned = try await screenshot(client, setup, "6-turned", "the screenshot did not turn") { $0.width > $0.height }
         XCTAssertTrue((turned.width, turned.height) == (portrait.height, portrait.width))
@@ -139,7 +120,6 @@ final class AndroidScreenQATests: XCTestCase {
         client.press(.home, on: target)
         try await Task.sleep(for: .seconds(1))
 
-        // The last panel gone: no stream, no server on the device, no tunnel, and no more frames.
         client.stopShowingFrames(of: target, in: display)
         XCTAssertFalse(client.isStreaming(target))
         try await waitUntil(message: "the server still runs on the device") {
@@ -152,7 +132,6 @@ final class AndroidScreenQATests: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(frames.count, framesAfterStop, "frames kept coming with no panel")
 
-        // Without a stream, a screenshot comes from screencap, at the same size.
         let captured = try await client.screenshot(of: target, format: .png)
         try captured.data.write(to: setup.output.appending(path: "7-screencap.png"))
         XCTAssertTrue((captured.width, captured.height) == portrait)
@@ -163,8 +142,6 @@ final class AndroidScreenQATests: XCTestCase {
               + "screen \(metrics.width)x\(metrics.height) at \(metrics.density) dpi, dp \(portrait)")
     }
 
-    /// A session and a decoder of their own while the screen moves: how long each picture takes from its arrival
-    /// to its decoded frame, and the CPU the whole process uses meanwhile.
     private func measureDecoding(_ setup: Setup) async throws {
         let target = setup.target
         let session = ScrcpySession(adb: target.adb, serial: target.serial, serverFile: setup.server)
@@ -177,7 +154,7 @@ final class AndroidScreenQATests: XCTestCase {
         try await waitUntil(message: "no frame was decoded") { timing.count > 0 }
         let cpuBefore = Self.cpuSeconds()
         let clock = ContinuousClock.now
-        for keycode: UInt32 in [187, 3, 187, 3] { // Recents and Home, each animating the screen
+        for keycode: UInt32 in [187, 3, 187, 3] {
             try await session.send(.key(.down, keycode: keycode))
             try await session.send(.key(.up, keycode: keycode))
             try await Task.sleep(for: .milliseconds(800))
@@ -195,8 +172,6 @@ final class AndroidScreenQATests: XCTestCase {
         print(String(format: "Android QA: %d pictures (%d bytes) decoded, arrival to frame median %.2f ms, p95 %.2f ms, max %.2f ms; process CPU %.1f%% over %.1f s",
                      latencies.count, timing.bytes, median, p95, latencies.last!, cpu / elapsed * 100, elapsed))
     }
-
-    // MARK: Helpers
 
     private func drag(_ client: AndroidScreenClient, from start: (Double, Double), to end: (Double, Double),
                       on target: AndroidScreenTarget) async throws {
@@ -229,12 +204,10 @@ final class AndroidScreenQATests: XCTestCase {
         return pixels
     }
 
-    /// The device's UI tree as `uiautomator` dumps it.
     private func uiTree(_ target: AndroidScreenTarget) async throws -> String {
         try await shell(target, "uiautomator dump /data/local/tmp/yardlet-qa-ui.xml >/dev/null && cat /data/local/tmp/yardlet-qa-ui.xml")
     }
 
-    /// The middle of the view with `resourceID`, as fractions of a portrait screen.
     private func center(of resourceID: String, on target: AndroidScreenTarget,
                         metrics: AndroidDisplayMetrics) async throws -> SimulatorPoint? {
         let tree = try await uiTree(target)
@@ -299,7 +272,6 @@ final class AndroidScreenQATests: XCTestCase {
         func note(_ end: String) { lock.withLock { noted.append(end) } }
     }
 
-    /// Each picture packet's arrival, matched in order with the frames the decoder puts out.
     private final class DecodeTiming: @unchecked Sendable {
         private let lock = NSLock()
         private var arrivals: [UInt64] = []
@@ -326,7 +298,6 @@ final class AndroidScreenQATests: XCTestCase {
         }
     }
 
-    /// RGBA pixels at a fixed small size, for comparing screens.
     private struct Pixels {
         static let side = 128
         let bytes: [UInt8]
@@ -358,7 +329,6 @@ final class AndroidScreenQATests: XCTestCase {
                 .makeImage()
         }
 
-        /// The share of pixels whose color moved by more than a little.
         func difference(from other: Pixels) -> Double {
             var changed = 0
             for index in stride(from: 0, to: bytes.count, by: 4) {

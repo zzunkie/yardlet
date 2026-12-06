@@ -1,26 +1,12 @@
 import AppKit
 import XCTest
 
-/// Reads every frame Core Animation commits for a window that is never shown, and says which of them
-/// drew a blank conversation: a scroll view whose layers put nothing but the canvas on screen, or no
-/// conversation at all.
-///
-/// An unshown window has no display cycle of its own, so the probe gives it one: before the run loop
-/// waits it lays the hosting view out and displays it, as a shown window does before each frame.
-/// Core Animation commits at observer order 2,000,000; the probe reads the committed layers right
-/// after (2,100,000), with `CALayer.render(in:)`, so it sees what that frame put on screen.
-/// An unsignalled source keeps that display cycle available when the mode has no other input or timers.
 @MainActor
 final class BlankFrameProbe {
     struct Frame: CustomStringConvertible {
-        /// Seconds since `record` began.
         let time: TimeInterval
-        /// The share of the conversation's area its layers draw on (`ink(_:)`); 0 when there is no
-        /// conversation scroll view.
         let ink: Double
-        /// What the probe was told happened last before this frame.
         let action: String
-        /// The scroll view's visible rect and its document's height then.
         var visible: CGRect = .zero
         var documentHeight: CGFloat = 0
 
@@ -29,8 +15,6 @@ final class BlankFrameProbe {
         }
     }
 
-    /// A run of blank frames: where it starts, how many frames, and how long until a frame drew again
-    /// (or until recording stopped).
     struct BlankRun: CustomStringConvertible {
         let start: Int
         let count: Int
@@ -41,9 +25,6 @@ final class BlankFrameProbe {
         }
     }
 
-    /// Below this share of drawn samples a frame reads as blank. The scenarios' conversations fill
-    /// the viewport with text and draw 2–30 % (a request bubble and a two-line answer about 2 %); the
-    /// empty state's icon and line, or a loading spinner, draw under 0.6 %: no conversation either.
     static let blankInk = 0.008
 
     private let hosting: NSView
@@ -54,18 +35,13 @@ final class BlankFrameProbe {
     private var probe: CFRunLoopObserver?
     private var started = Date()
     private(set) var frames: [Frame] = []
-    /// What the test did last, recorded with each frame.
     var action = "start"
     var maximumFrames = 3000
 
-    /// - Parameter conversation: finds the conversation's scroll view now; it can be a new one after
-    ///   a task switch rebuilt the surface.
     init(hosting: NSView, runLoopMode: CFRunLoopMode = .commonModes, conversation: @escaping () -> NSScrollView?) {
         self.hosting = hosting
         self.conversation = conversation
         self.runLoopMode = runLoopMode
-        // Observers do not keep a run-loop mode runnable. Without a source, an idle offscreen
-        // window can produce zero samples because run(until:) returns before the display observer.
         var context = CFRunLoopSourceContext()
         context.perform = { _ in }
         let source = CFRunLoopSourceCreate(nil, 0, &context)
@@ -80,7 +56,6 @@ final class BlankFrameProbe {
         CFRunLoopAddObserver(CFRunLoopGetMain(), display, runLoopMode)
     }
 
-    /// Starts reading frames, from none.
     func record(_ action: String = "start") {
         frames = []
         started = Date()
@@ -93,7 +68,6 @@ final class BlankFrameProbe {
         CFRunLoopAddObserver(CFRunLoopGetMain(), probe, runLoopMode)
     }
 
-    /// Stops reading frames; the display cycle goes on until `close()`.
     func stop() {
         if let probe { CFRunLoopRemoveObserver(CFRunLoopGetMain(), probe, runLoopMode) }
         probe = nil
@@ -110,14 +84,12 @@ final class BlankFrameProbe {
         displaySource = nil
     }
 
-    /// Notes what the test does next and turns the run loop for `seconds`.
     func run(_ action: String, for seconds: TimeInterval = 0, _ change: () -> Void = {}) {
         self.action = action
         change()
         if seconds > 0 { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
     }
 
-    /// Where the first blank frame of each run is written, when set.
     var blankImageDirectory: URL?
     private var wroteBlankImage = false
 
@@ -159,14 +131,11 @@ final class BlankFrameProbe {
         return runs
     }
 
-    /// The longest a blank conversation stayed on screen.
     var longestBlank: TimeInterval { blankRuns.map(\.duration).max() ?? 0 }
 
-    /// What one measurement found.
     struct Summary {
         let frames: Int
         let blank: Int
-        /// Blank frames after the first one that drew: a conversation that loaded and then went blank.
         let blankAfterDrawn: Int
         let runs: Int
         let longest: TimeInterval
@@ -186,15 +155,10 @@ final class BlankFrameProbe {
             + (runs.isEmpty ? "" : ": " + runs.prefix(6).map(\.description).joined(separator: "; "))
     }
 
-    // MARK: - Reading a frame
-
-    /// The conversation's scroll view in a window: the leftmost scroll view right of `minX` (the
-    /// sidebar's) that is taller than a composer, whose own text views scroll too.
     static func conversationScrollView(in root: NSView, minX: CGFloat = 0) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(all)
         }
-        // The leftmost: the session rail and side panels scroll too, beside it on the right.
         var best: NSScrollView?
         var bestX = CGFloat.infinity
         for scroll in all(root) where !scroll.isHiddenOrHasHiddenAncestor && scroll.window != nil {
@@ -205,18 +169,14 @@ final class BlankFrameProbe {
         return best
     }
 
-    /// How far the scroll view is from the end of its document.
     static func distance(_ scroll: NSScrollView) -> CGFloat {
         (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.maxY
     }
 
-    /// The share of the scroll view's area its committed layers draw on: 0 when they draw nothing
-    /// but the light canvas (or the window's gray background behind it).
     static func ink(_ scroll: NSScrollView) -> Double {
         ink(scroll, image: nil)
     }
 
-    /// `ink(_:)`, and the rendered layers as an image in `image` when asked for.
     static func ink(_ scroll: NSScrollView, image: UnsafeMutablePointer<CGImage?>?) -> Double {
         guard let layer = scroll.layer else { return 0 }
         let width = Int(scroll.bounds.width), height = Int(scroll.bounds.height)
@@ -225,19 +185,16 @@ final class BlankFrameProbe {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return 0 }
-        // Nothing drawn reads as fully transparent.
         context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         layer.render(in: context)
         guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
         image?.pointee = context.makeImage()
         let bytesPerRow = context.bytesPerRow
         var drawn = 0, total = 0
-        // The scroll bar's track and the "Latest response" button sit at the right edge.
         for y in stride(from: 4, to: height - 4, by: 3) {
             for x in stride(from: 40, to: width - 60, by: 3) {
                 total += 1
                 let red = data[y * bytesPerRow + x * 4], alpha = data[y * bytesPerRow + x * 4 + 3]
-                // Text, bubbles and rows are darker than the light canvas and the window's gray.
                 if alpha > 0, red < 200 { drawn += 1 }
             }
         }

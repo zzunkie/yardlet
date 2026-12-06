@@ -7,7 +7,6 @@ import { Peer, RELAY, connect, macFrame, macKey, openMac, openPhone, upgrade } f
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 
-/** Makes the room's Mac sockets look as if their last frame came long ago, rather than waiting. */
 async function silence(room: string): Promise<void> {
   await runInDurableObject(env.ROOM.get(env.ROOM.idFromName(roomObjectName(room))), (_, state) => {
     for (const ws of state.getWebSockets("mac")) {
@@ -16,7 +15,6 @@ async function silence(room: string): Promise<void> {
   });
 }
 
-/** Ends a phone's wait for the Mac's first frame now, rather than after 15 s. */
 async function endWait(room: string, c: number): Promise<void> {
   const stub = env.ROOM.get(env.ROOM.idFromName(roomObjectName(room)));
   await runInDurableObject(stub, (_, ctx) => {
@@ -43,7 +41,6 @@ describe("routes", () => {
     expect(roomLocation("BR", "SA")).toBe("sam");
     expect(roomLocation("ZA", "AF")).toBe("afr");
     expect(roomLocation("AU", "OC")).toBe("oc");
-    // Networks that already arrive nearby keep Cloudflare's own choice.
     expect(roomLocation("US", "NA")).toBeUndefined();
     expect(roomLocation("DE", "EU")).toBeUndefined();
     expect(roomLocation(undefined, undefined)).toBeUndefined();
@@ -93,7 +90,6 @@ describe("the Mac's socket", () => {
     const mac = await connect(`/v1/rooms/${key.room}/host`);
     await mac.json();
     const stub = env.ROOM.get(env.ROOM.idFromName(roomObjectName(key.room)));
-    // Move the 10 s deadline into the past rather than waiting for it.
     await runInDurableObject(stub, (_, state) => {
       for (const ws of state.getWebSockets("mac")) {
         ws.serializeAttachment({ ...(ws.deserializeAttachment() as object), deadline: 0 });
@@ -111,7 +107,6 @@ describe("the Mac's socket", () => {
 
   it("lets a Mac still in a room's old object go when a phone asks for the room", async () => {
     const key = await macKey();
-    // A Mac connected before rooms moved to their new object names: its socket is in the old object.
     const response = await env.ROOM.get(env.ROOM.idFromName(key.room)).fetch(`${RELAY}/v1/rooms/${key.room}/host`, {
       headers: { Upgrade: "websocket" },
     });
@@ -119,10 +114,8 @@ describe("the Mac's socket", () => {
     const { nonce } = await stale.json();
     stale.ws.send(JSON.stringify({ t: "auth", key: key.publicKey, sig: await key.sign(hostChallengeMessage(key.room, nonce as string)) }));
     expect(await stale.json()).toEqual({ t: "ready" });
-    // A phone asks for the room through the Worker, which looks in the new object and tells the old one.
     expect((await upgrade(`/v1/rooms/${key.room}/connect`)).status).toBe(404);
     expect(await stale.closeCode()).toBe(1012);
-    // The Mac connects again and lands in the room's new object, where its phones find it.
     const { mac } = await openMac(key);
     const { phone: again } = await openPhone(key.room, mac);
     again.ws.close(1000, "done");
@@ -146,7 +139,6 @@ describe("a phone's socket", () => {
   it("gets 404 when no Mac holds the room", async () => {
     const key = await macKey();
     expect((await upgrade(`/v1/rooms/${key.room}/connect`)).status).toBe(404);
-    // A Mac that has not authenticated does not hold it either.
     const mac = await connect(`/v1/rooms/${key.room}/host`);
     await mac.json();
     expect((await upgrade(`/v1/rooms/${key.room}/connect`)).status).toBe(404);
@@ -206,7 +198,6 @@ describe("a phone's socket", () => {
     const { mac, key } = await openMac();
     const first = await openPhone(key.room, mac);
     await openPhone(key.room, mac);
-    // A third from the same address closes the oldest that is still unanswered.
     const thirdPhone = await connect(`/v1/rooms/${key.room}/connect`);
     expect(await mac.json()).toEqual({ t: "closed", c: first.c, code: 4503 });
     const third = { phone: thirdPhone, c: (await mac.json()).c as number };
@@ -214,7 +205,6 @@ describe("a phone's socket", () => {
     mac.ws.send(macFrame(third.c, bytes(1)));
     expect(await third.phone.binary()).toEqual(bytes(1));
 
-    // One the Mac does not answer in time is closed.
     const silent = await openPhone(key.room, mac);
     const stub = env.ROOM.get(env.ROOM.idFromName(roomObjectName(key.room)));
     await runInDurableObject(stub, (_, state) => {
@@ -224,7 +214,6 @@ describe("a phone's socket", () => {
     });
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await silent.phone.closeCode()).toBe(4408);
-    // The answered one stays.
     mac.ws.send(macFrame(third.c, bytes(2)));
     expect(await third.phone.binary()).toEqual(bytes(2));
   });
@@ -242,7 +231,6 @@ describe("a phone's socket", () => {
     expect(await answered.phone.closeCode()).toBe(4404);
     expect((await upgrade(`/v1/rooms/${key.room}/connect`)).status).toBe(404);
 
-    // The Mac comes back, and its room works.
     const { mac: again } = await openMac(key);
     const next = await openPhone(key.room, again);
     again.ws.send(macFrame(next.c, bytes(2)));
@@ -263,14 +251,12 @@ describe("a phone's socket", () => {
     await silence(key.room);
     mac.ws.send("ping");
     expect(await mac.next()).toBe("pong");
-    // The ping's time outlives the room's memory.
     await evictDurableObject(env.ROOM.get(env.ROOM.idFromName(roomObjectName(key.room))));
     const first = await openPhone(key.room, mac);
     await endWait(key.room, first.c);
     expect(await first.phone.closeCode()).toBe(4408);
     expect(await mac.json()).toEqual({ t: "closed", c: first.c, code: 4408 });
 
-    // Frames alone count too: this Mac never pinged.
     const { mac: other, key: otherKey } = await openMac();
     const busy = await openPhone(otherKey.room, other);
     const second = await openPhone(otherKey.room, other);
@@ -290,7 +276,6 @@ describe("a phone's socket", () => {
     const { mac: newer } = await openMac(key);
     expect(await older.closeCode()).toBe(4409);
     expect(await phone.closeCode()).toBe(4409);
-    // A wait that began before the new Mac's socket ends: that socket is judged by itself.
     const old = await openPhone(key.room, newer);
     await endWait(key.room, old.c);
     expect(await old.phone.closeCode()).toBe(4408);

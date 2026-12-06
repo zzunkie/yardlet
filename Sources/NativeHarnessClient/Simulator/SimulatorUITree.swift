@@ -1,7 +1,5 @@
 import Foundation
 
-/// A rectangle on a device's screen in the units the agent's tools use (points on iOS, dp on Android), from the
-/// screen's top left.
 struct SimulatorUIRect: Equatable, Sendable {
     var x: Double
     var y: Double
@@ -12,32 +10,23 @@ struct SimulatorUIRect: Equatable, Sendable {
     var midY: Double { y + height / 2 }
 }
 
-/// An element of the screen's accessibility tree, as the platform describes it: iOS's accessibility runtime, Android's
-/// UI Automator.
 struct SimulatorUIElement: Equatable, Sendable {
-    /// What the element is, in a few words: `button`, `text field`, `static text`, `image`, `switch`.
     var role: String
     var label: String?
     var value: String?
-    /// The app's own name for it: an accessibility identifier on iOS, a resource id on Android.
     var identifier: String?
     var frame: SimulatorUIRect
     var children: [SimulatorUIElement] = []
 }
 
-/// The elements of the app in front, and whether the platform's reading stopped at its limit before the end.
 struct SimulatorUITree: Equatable, Sendable {
     var elements: [SimulatorUIElement]
     var truncated = false
 }
 
-/// `simulator_snapshot`'s text: one line for each element that names or shows something, indented by nesting, with a
-/// reference (`@e3`) for each one whose middle is on the screen, which `simulator_tap` takes in place of a point.
-/// Groups and layouts without a label or value are read through, their children at their place. Every label, value and identifier is scrubbed before it is cut.
 enum SimulatorSnapshot {
     struct Target: Equatable, Sendable {
         var frame: SimulatorUIRect
-        /// The element as the line names it: `button “Settings”`.
         var name: String
     }
 
@@ -50,7 +39,6 @@ enum SimulatorSnapshot {
     static let longestText = 200
     static let maximumNesting = 64
 
-    /// Roles that say nothing by themselves: their elements are shown only when they carry a label or value.
     static let containerRoles: Set<String> = ["group", "unknown", "layout", "view", "scroll area", "window"]
 
     static func render(_ tree: SimulatorUITree, screen: SimulatorToolScreen, maximumLength: Int = 40_000,
@@ -67,7 +55,6 @@ enum SimulatorSnapshot {
         return Result(text: text, refs: renderer.refs, isTruncated: truncated)
     }
 
-    /// A platform's role in the tools' words: `AXStaticText` reads `static text`.
     static func roleName(_ role: String) -> String {
         guard role.hasPrefix("AX"), role.count > 2 else { return role }
         var words: [String] = []
@@ -98,7 +85,6 @@ enum SimulatorSnapshot {
             let label = cleaned(element.label)
             let value = cleaned(element.value).flatMap { $0 == label ? nil : $0 }
             let identifier = cleaned(element.identifier).flatMap { $0 == label ? nil : $0 }
-            // A layout's id alone (Android's `content`, `main_content`) says nothing to the agent.
             let isContainer = SimulatorSnapshot.containerRoles.contains(role)
             guard label != nil || value != nil || !isContainer else {
                 for child in element.children { visit(child, depth: depth, nesting: nesting + 1) }
@@ -127,7 +113,6 @@ enum SimulatorSnapshot {
             for child in element.children { visit(child, depth: depth + 1, nesting: nesting + 1) }
         }
 
-        /// Scrubbed, on one line, and cut.
         private func cleaned(_ text: String?) -> String? {
             guard let text else { return nil }
             let flat = scrub(text).split(whereSeparator: \.isNewline).joined(separator: " ")

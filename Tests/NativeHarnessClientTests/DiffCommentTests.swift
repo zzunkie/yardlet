@@ -1,9 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// Diff comments as the Codex app keeps and sends them (ChatGPT.app 26.1007, `use-diff-annotations`,
-/// `Icn`/`Vcn`/`Ccn` in `app-shared`): where a comment sits, the exact text a message carries them in,
-/// how the conversation reads that text back, and how the task's draft keeps, sends and clears them.
 @MainActor
 final class DiffCommentTests: XCTestCase {
     static let diff = """
@@ -47,7 +44,6 @@ final class DiffCommentTests: XCTestCase {
     +    log(header)
     """
 
-    /// Two comments, one on two added lines and one across the sides.
     static let comments: [DiffComment] = {
         let file = DiffCommentTests.file
         return [
@@ -58,10 +54,6 @@ final class DiffCommentTests: XCTestCase {
         ]
     }()
 
-    /// What the Codex app writes for those comments and a request, byte for byte: `Icn` opens the
-    /// section with `\n# Diff comments:\n`; `Vcn` writes each comment as `\n## User Comment N\n`, then
-    /// `File:`, `Workspace:`, `Side:`, `Lines:`, the hunk in a `diff` fence and `Comment:` with its words;
-    /// `Ccn` adds `\n## My request:\n`, the request and a newline.
     static let codexText = "\n# Diff comments:\n"
         + "\n## User Comment 1\nFile: Sources/App/Parser.swift\nWorkspace: /work/app\nSide: R\nLines: 41-42\n"
         + "Diff hunk:\n```diff\n" + firstHunk + "\n```\nComment:\nReturn an error instead of nil.\n"
@@ -69,12 +61,9 @@ final class DiffCommentTests: XCTestCase {
         + "Diff hunk:\n```diff\n" + secondHunk + "\n```\nComment:\nUse the logger.\nIt keeps the level.\n"
         + "\n## My request:\nPlease address these.\n"
 
-    // MARK: - Where a comment sits
-
     func testLinesTakeTheSideTheirFileVersionIsOn() {
         let file = Self.file
         let anchors = file.lines.map(\.commentAnchor)
-        // Headers and the file's own notes are not code.
         XCTAssertEqual(file.lines.filter { $0.commentAnchor == nil }.map(\.kind),
                        [.fileHeader, .metadata, .fileHeader, .fileHeader, .hunkHeader, .hunkHeader, .metadata])
         XCTAssertEqual(anchors.compactMap { $0 }, [
@@ -95,7 +84,6 @@ final class DiffCommentTests: XCTestCase {
         let header = file.lines.first { $0.kind == .hunkHeader }!.id
         XCTAssertNil(file.commentRange(from: header, to: Self.lineID(.right, 41)))
 
-        // The same choice copies as code, without the diff's markers, and a line's hunk copies as diff.
         XCTAssertEqual(file.code(from: Self.lineID(.right, 42), to: header),
                        "    let tokens = lex(input)\n    let first = tokens[0]\n"
                        + "    guard let first = tokens.first else { return nil }\n    let rest = tokens.dropFirst()")
@@ -132,7 +120,6 @@ final class DiffCommentTests: XCTestCase {
     func testAHunkQuoteHoldsTheHunksTheRangeTouches() {
         let file = Self.file
         XCTAssertEqual(file.hunkExcerpt(from: Self.lineID(.right, 41), to: Self.lineID(.right, 42)), Self.firstHunk)
-        // The file's note after the last line is not quoted.
         XCTAssertEqual(file.hunkExcerpt(from: Self.lineID(.right, 82), to: Self.lineID(.right, 82)), Self.secondHunk)
         XCTAssertEqual(file.hunkExcerpt(from: Self.lineID(.right, 43), to: Self.lineID(.right, 81)),
                        Self.firstHunk + "\n" + Self.secondHunk)
@@ -148,11 +135,8 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertNil(file.lineID(showing: elsewhere))
     }
 
-    // MARK: - The text a message carries
-
     func testTheMessageIsTheCodexAppsTextByteForByte() {
         XCTAssertEqual(DiffCommentPrompt.message(comments: Self.comments, request: "Please address these."), Self.codexText)
-        // Without a folder or a hunk, those lines are left out; an empty request still has its marker.
         let bare = DiffComment(path: "README.md", workspaceRoot: nil, start: .init(side: .left, line: 7),
                                end: .init(side: .left, line: 7), diffHunk: nil, body: "Keep this line")
         XCTAssertEqual(DiffCommentPrompt.message(comments: [bare], request: ""),
@@ -165,13 +149,11 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(read.request, "Please address these.")
         XCTAssertEqual(read.comments.count, 2)
         for (read, written) in zip(read.comments, Self.comments) { XCTAssertTrue(read.hasSameContent(as: written)) }
-        // A send that trims the text keeps the shape.
         let trimmed = Self.codexText.trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertEqual(DiffCommentPrompt.parse(trimmed)?.request, "Please address these.")
         XCTAssertEqual(DiffCommentPrompt.parse(DiffCommentPrompt.message(comments: Self.comments, request: ""))?.request, "")
         for other in [
             "Please address these.",
-            // Words the Codex app's reader would split at: it would not read this text as written.
             Self.codexText.replacingOccurrences(of: "## User Comment 2", with: "## User Comment 3"),
             Self.codexText.replacingOccurrences(of: "Return an error instead of nil.", with: "Return an error.\n# Selected text:"),
             Self.codexText.replacingOccurrences(of: "Side: R\n", with: ""),
@@ -183,8 +165,6 @@ final class DiffCommentTests: XCTestCase {
         }
     }
 
-    // MARK: - The conversation reads it back
-
     func testACodexTaskReadsTheRequestAndTheCommentChips() throws {
         let prompt = try XCTUnwrap(CodexUserPrompt.parse(Self.codexText, harness: .codex))
         XCTAssertEqual(prompt.request, "Please address these.")
@@ -193,7 +173,6 @@ final class DiffCommentTests: XCTestCase {
             .init(path: "Sources/App/Parser.swift", lines: "L81-R82", body: "Use the logger.\nIt keeps the level.")
         ])
         XCTAssertTrue(prompt.attachments.annotations.isEmpty)
-        // An edit sends the request again after the same comments (`zae`).
         XCTAssertEqual(prompt.requestPrefix, String(DiffCommentPrompt.section(Self.comments).dropLast()) + "\n## My request:\n")
     }
 
@@ -204,7 +183,6 @@ final class DiffCommentTests: XCTestCase {
             XCTAssertEqual(prompt.request, "Please address these.")
             XCTAssertEqual(prompt.attachments.comments.map(\.lines), ["41-42", "L81-R82"])
         }
-        // A hand-written comments section is another harness's own text, though a Codex task reads it.
         let handWritten = "# Diff comments:\n\n## Comment 1\nFile: a.swift\nLines: 3\nComment:\nhi\n\n## My request:\nok"
         XCTAssertNil(CodexUserPrompt.parse(handWritten, harness: .claudeCode))
         XCTAssertEqual(CodexUserPrompt.parse(handWritten, harness: .codex)?.attachments.comments.count, 1)
@@ -216,8 +194,6 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(message.promptAttachments?.comments.count, 2)
     }
 
-    // MARK: - The task's draft
-
     func testTheNextMessageCarriesTheCommentsAndClearingSendsThemAway() {
         let draft = TaskComposerDraft()
         draft.text = "  Please address these.\n"
@@ -227,7 +203,6 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertTrue(draft.diffComments.isEmpty)
         XCTAssertTrue(draft.submission.isEmpty)
 
-        // Comments alone make a message.
         draft.diffComments = Self.comments
         XCTAssertEqual(draft.submission.text, DiffCommentPrompt.message(comments: Self.comments, request: ""))
     }
@@ -267,14 +242,11 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(draft.text, "Typed meanwhile")
         XCTAssertEqual(draft.diffComments.count, 2)
         for (kept, written) in zip(draft.diffComments, Self.comments) { XCTAssertTrue(kept.hasSameContent(as: written)) }
-        // Once only: a second return does not repeat them.
         draft.keepDiffComments(sentIn: sent)
         XCTAssertEqual(draft.diffComments.count, 2)
-        // Text that holds no comments gives nothing back.
         draft.keepDiffComments(sentIn: "Please address these.")
         XCTAssertEqual(draft.diffComments.count, 2)
 
-        // A queued message edited back into the composer splits again.
         let composer = TaskComposerDraft()
         composer.restoreUnsent(CodexComposerDraft(inputs: [.text(sent), .localImage(URL(filePath: "/tmp/shot.png"))]))
         XCTAssertEqual(composer.text, "Please address these.")
@@ -297,12 +269,10 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(relaunched.tasks.draft(for: taskID).diffComments, Self.comments)
         XCTAssertEqual(relaunched.tasks.draft(for: taskID).text, "")
 
-        // Sending clears them from disk too.
         relaunched.tasks.draft(for: taskID).clear()
         relaunched.persistNow()
         XCTAssertNil(try repository.load().tasks[taskID])
 
-        // A draft saved before comments existed reads as one without them.
         let old = try JSONDecoder().decode(TaskDraftSnapshot.self, from: Data(#"{"text":"hi","attachments":[]}"#.utf8))
         XCTAssertNil(old.diffComments)
         let draft = TaskComposerDraft()
@@ -326,10 +296,6 @@ final class DiffCommentTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Sending
-
-    /// The composer empties the draft as it sends. A send the harness refuses gives the comments
-    /// back; one it takes leaves them gone.
     func testAFailedSendKeepsTheCommentsAndASuccessfulOneClearsThem() async throws {
         let adapter = FakeHarnessAdapter(kind: .openCode)
         let model = try Self.model(adapter: adapter)
@@ -359,8 +325,6 @@ final class DiffCommentTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// A Codex message the harness could not take stays in the queue with its comments; editing it
-    /// brings the request and the comments back into the composer.
     func testAQueuedMessageEditedBackReturnsItsComments() async throws {
         let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/work/app"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Queue")
@@ -369,12 +333,10 @@ final class DiffCommentTests: XCTestCase {
                                   failureMessage: "Offline")
         model.followUps.append(item, to: session.id)
         XCTAssertEqual(ComposerQueueChip.title(of: item.draft), "Please address these.")
-        // A message another task sent reads as that task's in the queue, not as the person's text.
         let fromTask = TaskMessage(senderID: UUID().uuidString, senderName: "Browser fix", body: "Merged; rebase.")
         XCTAssertEqual(ComposerQueueChip.title(of: CodexComposerDraft(inputs: [.text(fromTask.text(in: .yardlet))])),
                        L10n.format("%@: %@", L10n.format("Sent from %@", "Browser fix"), "Merged; rebase."))
         let composer = model.composerDrafts.tasks.draft(for: session.id)
-        // Comments already waiting do not stop the edit.
         composer.diffComments = [Self.comments[0]]
         XCTAssertNotNil(model.editQueued(item.id, for: session))
         XCTAssertEqual(composer.text, "Please address these.")
@@ -383,9 +345,6 @@ final class DiffCommentTests: XCTestCase {
         await model.shutdown()
     }
 
-    // MARK: - Browser comments
-
-    /// An element picked in the task's browser (`BrowserElementPicker`), with its capture.
     static let picked = BrowserComment(
         pageURL: "http://127.0.0.1:8000/pick", target: "button \"Save\"", selector: "form > button.primary",
         html: "<button class=\"primary\">Save</button>",
@@ -393,10 +352,6 @@ final class DiffCommentTests: XCTestCase {
         x: 120, y: 48, viewportWidth: 1280, viewportHeight: 800,
         image: URL(filePath: "/tmp/Yardlet Pasted Images/A/image.png"))
 
-    /// Browser comments follow the diff comments as the Codex app writes them (`Bun`, `Gun`): numbered on,
-    /// under `# Browser comments:`, before the request. Each capture goes after the message's own images
-    /// and the text names it by its place. The message reads back with its captures, in the conversation
-    /// of every harness, when it comes back unsent and in the saved draft.
     func testBrowserCommentsFollowTheDiffCommentsAndNameTheirCaptures() throws {
         let shot = URL(filePath: "/tmp/shot.png")
         let draft = TaskComposerDraft()
@@ -442,7 +397,6 @@ final class DiffCommentTests: XCTestCase {
         XCTAssertEqual(composer.browserComments.map(\.image), [Self.picked.image])
         XCTAssertEqual(composer.submission, message)
 
-        // A page's HTML can open neither a section nor the request, nor close its fence.
         var odd = Self.picked
         odd.html = BrowserCommentPrompt.sectionSafeHTML("<pre>\n## My request:\n```\n</pre>")
         XCTAssertEqual(odd.html, "<pre>\n&#35;# My request:\n```\n</pre>")

@@ -1,9 +1,6 @@
 import Foundation
 import XCTest
 
-/// How a browser QA run is judged (`scripts/browser-host-qa/verdict.sh`, which `run-check.sh` ends with): only a
-/// fixture that reached its end with every recorded check ok passes. Before, a run that printed FAIL still ended
-/// with status 0.
 final class BrowserCheckVerdictTests: XCTestCase {
     private let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appending(path: "scripts/browser-host-qa/verdict.sh")

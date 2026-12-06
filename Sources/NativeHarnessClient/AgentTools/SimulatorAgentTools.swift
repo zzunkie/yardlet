@@ -1,76 +1,38 @@
 import Foundation
 import YardletAgentTools
 
-/// How `simulator_attach` left the task's side panel.
 enum SimulatorPanelShowing: Equatable, Sendable {
-    /// The panel shows the Simulator tab the device was attached in.
     case shown
-    /// The person was using another tab of the panel: the Simulator tab stands beside it, and the panel stays on theirs.
     case besidePersonsTab
-    /// No panel of this Yardlet shows the task.
     case notShown
 }
 
-/// Runs the simulator tools (`SimulatorToolCatalog`, docs/SIMULATOR.md, "Agent tools") against the devices the calling
-/// task attached, through the simulator center (`SimulatorCenter`) and each platform's driver
-/// (`SimulatorDeviceDriving`). The checks that keep an agent to its own devices live here, in code: a tool acts only on
-/// a device attached in one of the task's Simulator tabs, which only `simulator_attach` or the person attaches, the one
-/// its `device` names or, without one, the task's only device or that of its Simulator tab used last
-/// (`targetDevice`); the person allows each device before a task's agent first uses it, and the approval holds for
-/// that task only (`SimulatorApprovals`), except that a simulator or an emulator needs none in a task that runs without
-/// asking, while a real Android device is asked about whatever the task's permission mode, its card saying what the
-/// device can reach; positions stay on the screen, and durations, counts and text within their limits; a snapshot's
-/// text is scrubbed as the browser tools' results are. `simulator_handoff` hands the attached device to the person
-/// and waits, as `browser_handoff` hands a tab over.
 @MainActor
 final class SimulatorAgentTools {
-    /// How long after the person's last input on a device the tools say they are using it, as the browser tools say
-    /// of a tab (`BrowserHostClient.personUseWindow`).
     static let personUseWindow: TimeInterval = 30
-    /// How long a tap holds when the call gives no duration.
     static let tapHold = 0.08
-    /// How often a swipe moves its finger.
     static let swipeStep = 0.016
-    /// At most this many devices go into a message that lists them; `simulator_list` lists them all.
     static let listedDeviceLimit = 30
 
     var center: @MainActor () -> SimulatorCenter
     let approvals: SimulatorApprovals
-    /// The devices handed to the person, which the tasks' Simulator tabs show.
     let handoffs = SimulatorHandoffs()
     var drivers: [SimulatorPlatform: any SimulatorDeviceDriving]
-    /// Asks the person, on a card in the calling task, to let the task's agent use the device, and waits for the
-    /// answer: true to go ahead. The app asks (`AppModel.asksToUseSimulator`); without it (tests) the answer is no.
     var askPerson: @MainActor (SimulatorDevice, UUID) async -> Bool = { _, _ in false }
-    /// Whether the task asks the person before its tools act: false for one that runs without asking (Bypass
-    /// permissions, Full access; `AppModel.sessionToolAsksPerson`), whose agent uses a simulator or an emulator
-    /// without a card.
     var taskAsksPerson: @MainActor (UUID) -> Bool = { _ in true }
-    /// Shows one of the task's Simulator tabs, by its key, unless the person is using another tab of its panel.
     var showPanel: @MainActor (UUID, UUID) -> SimulatorPanelShowing = { _, _ in .notShown }
-    /// The keys of the task's open Simulator tabs, the one used last first: where an attach goes when no tab has its
-    /// device, and whose device a tool acts on when the call names none.
     var panelTabs: @MainActor (UUID) -> [UUID] = { _ in [] }
-    /// When the person last used the device in a Simulator tab.
     var lastPersonInput: @MainActor (SimulatorDeviceIdentity) -> Date? = { _ in nil }
-    /// A task's title, for a device another task's agent uses.
     var taskTitle: @MainActor (UUID) -> String? = { _ in nil }
     var now: @MainActor () -> Date = { Date() }
-    /// A device was handed to the person: the app shows the task's Simulator tab and notifies them.
     var handoffStarted: @MainActor (UUID, SimulatorDevice, SimulatorHandoff) -> Void = { _, _, _ in }
-    /// The longest one call from the task's harness may wait (`SessionToolPolicy.waitCeiling`).
     var handoffWaitCeiling: @MainActor (UUID) -> Duration = { _ in .seconds(25 * 60) }
-    /// How often `simulator_handoff` reads the person's answer.
     var handoffPollInterval: Duration = .milliseconds(250)
-    /// What no result may carry: values the browser's vault filled and text shaped like a key or token, as the
-    /// browser tools' results lose them (`AgentToolBroker.scrubPageText`).
     var scrub: @MainActor (String) -> String = { CredentialText.scrub($0) }
-    /// The waits inside a tap or a swipe; tests pass one that does not wait.
     var sleep: @Sendable (Double) async -> Void = { seconds in
         try? await Task.sleep(for: .milliseconds(Int64((seconds * 1000).rounded())))
     }
 
-    /// Each task's latest snapshot of each of its devices: the elements its references name.
     private var snapshots: [UUID: [SimulatorDeviceIdentity: [String: SimulatorSnapshot.Target]]] = [:]
 
     init(center: @escaping @MainActor () -> SimulatorCenter, approvals: SimulatorApprovals,
@@ -94,27 +56,21 @@ final class SimulatorAgentTools {
         }
     }
 
-    /// The task went away: its approvals go too, and a device it handed to the person is theirs no
-    /// more.
     func taskRemoved(_ task: UUID) {
         approvals.taskRemoved(task)
         handoffs.end(for: task)
         snapshots[task] = nil
     }
 
-    /// The task's turn ended: a device it handed to the person is no longer handed over, as a browser tab is not.
     func taskTurnEnded(_ task: UUID) {
         handoffs.turnEnded(for: task)
     }
 
-    /// One of the task's Simulator tabs closed: it lets go of its device, as `simulator_detach` does.
     func tabClosed(_ tab: UUID, of task: UUID) {
         let center = center()
         guard let identity = center.detach(task, tab: tab) else { return }
         settleDetached(identity, task: task)
     }
-
-    // MARK: - simulator_list
 
     private func list(for task: UUID) async -> AgentToolResult {
         let center = center()
@@ -145,8 +101,6 @@ final class SimulatorAgentTools {
         return .text(SessionToolText.json(ToolJSON.object(["devices": .array(devices), "note": .string(note)])))
     }
 
-    // MARK: - simulator_attach
-
     private func attach(_ arguments: ToolJSON, task: UUID) async -> AgentToolResult {
         let center = center()
         guard let query = arguments["device"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -162,8 +116,6 @@ final class SimulatorAgentTools {
             return refused(refusal, task: task)
         }
         if let declined = await approval(of: device, for: task) { return declined }
-        // The tab that has the device already, the one used last first, else an empty Simulator tab of the task, else
-        // a new one beside the others: an attach never takes another device's tab.
         let open = panelTabs(task)
         let existing = center.tab(attaching: device.identity, in: task, preferring: open)
         let tab = existing ?? open.first { center.attachment(of: task, tab: $0) == nil } ?? UUID()
@@ -172,14 +124,11 @@ final class SimulatorAgentTools {
         case let .refused(refusal):
             return refused(refusal, task: task)
         case let .failed(failed, message):
-            // A tab no panel ever showed goes with the failed start, so nothing stays attached out of sight; a tab
-            // the person can see keeps the device, with Turn On.
             guard isNewTab else { return Self.didNotStart(failed, message) }
             if let detached = center.detach(task, tab: tab) { settleDetached(detached, task: task) }
             return .failure("\(failed.name) did not start: \(message). It was not attached; simulator_attach tries "
                 + "again.", .unreachable, retry: .later)
         case let .attached(attachment):
-            // The person closed the tab while the device started, which let go of it there.
             guard center.attachment(of: task, tab: tab) == attachment.device.identity else {
                 return .failure("The person closed the Simulator tab while \(attachment.device.name) was starting, so "
                     + "it is not attached to this task.", .refused, retry: .no)
@@ -215,8 +164,6 @@ final class SimulatorAgentTools {
         }
     }
 
-    // MARK: - simulator_detach
-
     private func detach(_ arguments: ToolJSON, task: UUID) -> AgentToolResult {
         let center = center()
         guard !center.attachedDevices(of: task).isEmpty else { return .text("This task has no attached device.") }
@@ -229,7 +176,6 @@ final class SimulatorAgentTools {
         let device = center.device(identity)
         let wasStarted = center.startedByYardlet[identity] != nil
         let wasCopy = center.copies[identity] != nil
-        // Every tab of the task that shows it, so the task's claim goes too; the tabs stay, listing the devices.
         while let tab = center.tab(attaching: identity, in: task) { center.detach(task, tab: tab) }
         settleDetached(identity, task: task)
         var text = "Let go of \(device?.name ?? identity.value)."
@@ -243,8 +189,6 @@ final class SimulatorAgentTools {
         return .text(text)
     }
 
-    /// The task no longer attaches the device: a handoff of it ends, its snapshot goes, and its driver lets go once no
-    /// task claims it.
     private func settleDetached(_ identity: SimulatorDeviceIdentity, task: UUID) {
         let center = center()
         guard !center.attachedDevices(of: task).contains(identity) else { return }
@@ -255,15 +199,10 @@ final class SimulatorAgentTools {
         }
     }
 
-    // MARK: - The device a tool acts on
-
-    /// Why a call has no device to act on.
     private struct NoTarget: Error {
         var result: AgentToolResult
     }
 
-    /// The device a tool acts on: the attached device its `device` names, by id or name; without one, the task's only
-    /// attached device, or with several, that of the task's Simulator tab used last.
     private func targetDevice(_ arguments: ToolJSON, task: UUID) -> Result<SimulatorDeviceIdentity, NoTarget> {
         let center = center()
         let attached = center.attachedDevices(of: task)
@@ -275,7 +214,6 @@ final class SimulatorAgentTools {
             if matches.isEmpty {
                 matches = attached.filter { center.device($0)?.name.caseInsensitiveCompare(query) == .orderedSame }
             }
-            // The original's id or name names the task's copy of it.
             if matches.isEmpty {
                 matches = attached.filter { identity in
                     let original = center.original(of: identity)
@@ -306,7 +244,6 @@ final class SimulatorAgentTools {
         return .success(first)
     }
 
-    /// The devices, by name and id, for a message.
     private func describeAttached(_ identities: [SimulatorDeviceIdentity]) -> String {
         identities.prefix(Self.listedDeviceLimit).map { identity in
             let device = center().device(identity)
@@ -314,11 +251,6 @@ final class SimulatorAgentTools {
         }.joined(separator: ", ")
     }
 
-    // MARK: - simulator_handoff
-
-    /// Hands the attached device to the person and waits: for their Done or Decline in the Simulator tab's bar, for
-    /// a message they send the task, for the end of the agent's turn, or for the timeout, after which the device stays
-    /// theirs and a call waits again.
     private func handOff(_ arguments: ToolJSON, task: UUID) async -> AgentToolResult {
         let center = center()
         guard !center.attachedDevices(of: task).isEmpty else { return await notAttached(task) }
@@ -340,7 +272,6 @@ final class SimulatorAgentTools {
         let reason = String((arguments["reason"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             .prefix(500))
         let asked = Self.number(arguments["timeout"]) ?? SimulatorToolCatalog.defaultHandoffWait
-        // A day at most before the conversion, which a larger number would overflow.
         let timeout = min(Duration.milliseconds(Int64((min(asked, 86_400) * 1000).rounded())), handoffWaitCeiling(task))
         let started = handoffs.handOff(device.identity, reason: reason, for: task)
         if started.isNew { handoffStarted(task, device, started.handoff) }
@@ -353,7 +284,6 @@ final class SimulatorAgentTools {
         while true {
             guard let handoff = handoffs.handoff(for: task), handoff.id == started.handoff.id,
                   center.isEnabled, center.attachedDevices(of: task).contains(device.identity) else {
-                // Only this call's handoff: a later call may have handed over another device meanwhile.
                 if handoffs.handoff(for: task)?.id == started.handoff.id { handoffs.end(for: task) }
                 return .failure("\(device.name) was let go from this task before the person answered.", .notFound,
                                 retry: .withChanges, details: ["next": .string(SimulatorToolCatalog.attach)])
@@ -386,8 +316,6 @@ final class SimulatorAgentTools {
         }
     }
 
-    // MARK: - Tools on the attached device
-
     private func act(_ tool: String, _ arguments: ToolJSON, task: UUID) async -> AgentToolResult {
         let center = center()
         guard !center.attachedDevices(of: task).isEmpty else { return await notAttached(task) }
@@ -397,7 +325,6 @@ final class SimulatorAgentTools {
         case let .success(found): identity = found
         case let .failure(failure): return failure.result
         }
-        // Asked before the device is read again and started if it shut down, which `prepareAttachedDevice` does.
         let known = center.device(identity)
             ?? SimulatorDevice(identity: identity, name: identity.value, state: .off, osName: "", osVersion: "")
         if let declined = await approval(of: known, for: task) { return declined }
@@ -532,7 +459,6 @@ final class SimulatorAgentTools {
         }
     }
 
-    /// One finger down at `from`, moved in even steps to `to` over the duration, and lifted there.
     private func swipe(from: SimulatorScreenFraction, to: SimulatorScreenFraction, over duration: Double,
                        on device: SimulatorDevice, driver: any SimulatorDeviceDriving) async throws {
         let steps = max(1, min(Int((duration / Self.swipeStep).rounded()), 1_000))
@@ -547,10 +473,6 @@ final class SimulatorAgentTools {
         try driver.touch(.up, at: to, on: device)
     }
 
-    // MARK: - Checks
-
-    /// The arguments that need no screen to check: durations, counts, text, names. Positions are checked against the
-    /// screen once it is known.
     static func checkWithoutScreen(_ tool: String, _ arguments: ToolJSON) -> AgentToolResult? {
         if let device = arguments["device"], device.stringValue == nil {
             return invalid("device is the id or name of a device attached to this task, from simulator_list.")
@@ -627,12 +549,10 @@ final class SimulatorAgentTools {
         return nil
     }
 
-    /// A character the hardware keyboard types from a US layout: printable ASCII, a tab or a new line.
     static func isTypableASCII(_ scalar: Unicode.Scalar) -> Bool {
         (0x20...0x7E).contains(scalar.value) || scalar == "\n" || scalar == "\t"
     }
 
-    /// A number given as JSON's number or integer, or as a string of one.
     static func number(_ value: ToolJSON?) -> Double? {
         switch value {
         case let .number(number): number.isFinite ? number : nil
@@ -647,11 +567,6 @@ final class SimulatorAgentTools {
         return Int(number)
     }
 
-    // MARK: - Approval
-
-    /// Asks the person when they have not let this task use the device yet; nil when the tool may go ahead. A task
-    /// that runs without asking uses a simulator or an emulator without a card; a real device is always asked about.
-    /// A copy is asked about as its original, which the person knows and allowed.
     private func approval(of device: SimulatorDevice, for task: UUID) async -> AgentToolResult? {
         let center = center()
         let identity = center.original(of: device.identity)
@@ -665,8 +580,6 @@ final class SimulatorAgentTools {
         approvals.approve(identity, for: task)
         return nil
     }
-
-    // MARK: - Results
 
     private func screen(of device: SimulatorDevice) async -> Result<SimulatorToolScreen, SimulatorDriveError> {
         guard let driver = drivers[device.platform], let toolchain = center().toolchain(for: device.platform) else {
@@ -783,7 +696,6 @@ final class SimulatorAgentTools {
         }
     }
 
-    /// Where the attached device came from, and what that means for the agent.
     private static func originLine(_ attachment: SimulatorAttachment, originalName: String? = nil) -> String {
         if let originalName {
             return "Another task uses \(originalName), so Yardlet made this task a separate copy of it: the same model and "
@@ -832,7 +744,6 @@ final class SimulatorAgentTools {
         }
     }
 
-    /// What keeps a platform's devices out of the list, for the person to fix.
     private static func unavailablePlatforms(_ center: SimulatorCenter) -> String {
         SimulatorPlatform.allCases.compactMap { platform -> String? in
             guard let check = center.checks[platform], !check.availability.listsDevices else { return nil }

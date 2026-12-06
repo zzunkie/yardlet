@@ -276,7 +276,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.string("Focus pane left", languageCode: "ko"), "왼쪽 구획 포커스")
         XCTAssertEqual(L10n.string("Focus pane below", languageCode: "ko"), "아래쪽 구획 포커스")
         XCTAssertEqual(L10n.string("Split pane left", languageCode: "ko"), "구획 왼쪽 분할")
-        // The existing Codex sandbox label keeps its own meaning.
         XCTAssertEqual(L10n.string("Workspace", languageCode: "ko"), "작업 공간")
         XCTAssertEqual(
             L10n.string(
@@ -309,9 +308,6 @@ final class LocalizationTests: XCTestCase {
         )
     }
 
-    /// Tier 1 (enforced on every PR): English is the single source of truth.
-    /// Every `L10n.string/format("...")` literal in `Sources/NativeHarnessClient` must exist in
-    /// `en.lproj/Localizable.strings`, with no empty or duplicate keys.
     func testEnglishCatalogCoversAllSourceLiteralsWithoutEmptyOrDuplicateKeys() throws {
         let englishURL = resourcesDirectory.appending(path: "en.lproj/Localizable.strings")
         let parsed = try parseStringsFile(at: englishURL)
@@ -357,10 +353,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(missing, [])
     }
 
-    /// Tier 1 (enforced on every PR): every bundled non-English `.lproj/Localizable.strings`
-    /// must parse cleanly, have no duplicate keys or empty values, and preserve exact format-specifier
-    /// parity with `en.lproj` (allowing positional reordering like `%2$@ ... %1$@`).
-    /// Full 100% key parity and orphan cleanup are checked separately by `scripts/l10n.py check --strict`.
     func testNonEnglishCatalogsAreValidWithExactFormatSpecifierParity() throws {
         let englishURL = resourcesDirectory.appending(path: "en.lproj/Localizable.strings")
         let english = try parseStringsFile(at: englishURL).entries
@@ -406,7 +398,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertNil(formatSpecifierParityError(english: "%.1f%% of input", translated: "입력의 %.1f%%"))
         XCTAssertNil(formatSpecifierParityError(english: "CPU %", translated: "CPU %"))
         XCTAssertNil(formatSpecifierParityError(english: "Battery under 20%", translated: "배터리 20% 미만"))
-        // Prose percentages must not false-positive as printf space-flagged specifiers (% d, % o, % f, % s).
         XCTAssertNil(formatSpecifierParityError(english: "50% done", translated: "50% 완료"))
         XCTAssertNil(formatSpecifierParityError(english: "10% off", translated: "10% 할인"))
         XCTAssertNil(formatSpecifierParityError(english: "20% faster", translated: "20% 더 빠름"))
@@ -419,31 +410,25 @@ final class LocalizationTests: XCTestCase {
         XCTAssertNotNil(formatSpecifierParityError(english: "%1$@ and %2$@", translated: "%1$@ and %@"))
         XCTAssertNotNil(formatSpecifierParityError(english: "Plain text", translated: "Plain %@"))
 
-        // Unescaped '%' in a format string fails specifically with stray-percent detection.
         let straySig = try extractFormatSpecifiers(from: "%lld% left").get()
         XCTAssertEqual(straySig.placeholders, [1: "lld"])
         XCTAssertTrue(straySig.hasStrayPercent)
         let strayError = try XCTUnwrap(formatSpecifierParityError(english: "%lld%% left", translated: "%lld% left"))
         XCTAssertTrue(strayError.contains("unescaped '%'"), strayError)
 
-        // English format strings with unescaped '%' are also rejected.
         let englishStrayError = try XCTUnwrap(formatSpecifierParityError(english: "%lld% left", translated: "%lld%% left"))
         XCTAssertTrue(englishStrayError.contains("unescaped '%'"), englishStrayError)
 
-        // Malformed percent sequences like %50%, %1$%, %ll% are not accepted as literal %%.
         for bad in ["%lld %50%", "%lld %1$%", "%lld %ll%"] {
             let badSig = try extractFormatSpecifiers(from: bad).get()
             XCTAssertTrue(badSig.hasStrayPercent, "Expected stray percent for \(bad)")
             XCTAssertNotNil(formatSpecifierParityError(english: "%lld%% done", translated: bad))
         }
 
-        // Dynamic '*' width/precision specifiers are rejected rather than silently equating %*d with %d.
         XCTAssertNotNil(formatSpecifierParityError(english: "Count %d", translated: "Count %*d"))
         XCTAssertNotNil(formatSpecifierParityError(english: "Value %f", translated: "Value %.*f"))
     }
 
-    /// Proves that a key present in `en.lproj` but missing in a non-English `.lproj` falls back to
-    /// the English catalog's value (not merely the raw key string) and formats safely without crashing.
     func testMissingKeysFallBackToEnglishCatalogValue() throws {
         let bundleURL = FileManager.default.temporaryDirectory
             .appending(path: "YardletL10nFallback-\(UUID().uuidString).bundle")
@@ -478,19 +463,14 @@ final class LocalizationTests: XCTestCase {
         let enTable = L10n.stringsTable(for: "en", in: bundle)
         let jaBundle = try XCTUnwrap(bundle.path(forResource: "ja", ofType: "lproj").flatMap(Bundle.init(path:)))
 
-        // Translated key uses the target localization.
         XCTAssertEqual(L10n.string("New task", languageCode: "ja", in: bundle), "新しいタスク")
 
-        // Missing identity key falls back to English.
         XCTAssertEqual(L10n.string("Only in English", languageCode: "ja", in: bundle), "Only in English")
 
-        // Missing semantic key whose English value differs from its key falls back to the English
-        // catalog VALUE (with its format specifier intact), not the raw key.
         let fallbackFormat = L10n.string("Archive split view confirmation", languageCode: "ja", in: bundle)
         XCTAssertEqual(fallbackFormat, "Archives all %lld tasks in this split view.")
         XCTAssertEqual(String(format: fallbackFormat, Int64(3)), "Archives all 3 tasks in this split view.")
 
-        // Direct `L10n.resolve` against the partial localization bundle matches the same contract.
         XCTAssertEqual(
             L10n.resolve("Archive split view confirmation", in: jaBundle, englishFallback: enTable, defaultValue: "fallback"),
             "Archives all %lld tasks in this split view."
@@ -500,15 +480,12 @@ final class LocalizationTests: XCTestCase {
             "Custom fallback"
         )
 
-        // Unbundled language code also falls back to the English catalog value.
         XCTAssertEqual(
             L10n.string("Archive split view confirmation", languageCode: "fr", in: bundle),
             "Archives all %lld tasks in this split view."
         )
         XCTAssertEqual(L10n.string("Completely unknown key", languageCode: "ja", in: bundle), "Completely unknown key")
 
-        // `bundledLocalizations(in:)` unions `bundle.localizations` with a directory scan so flat
-        // `.lproj` directories at the bundle root are discovered even if `bundle.localizations` omits them.
         try FileManager.default.createDirectory(at: bundleURL.appending(path: "zh-Hans.lproj"), withIntermediateDirectories: true)
         let discovered = L10n.bundledLocalizations(in: bundle)
         XCTAssertTrue(discovered.contains("en"))
@@ -516,8 +493,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(discovered.contains("zh-Hans"))
     }
 
-    /// The app's own `AppleLanguages`, as System Settings writes it per app: a language puts that one
-    /// code there, and System removes the key instead of storing a value.
     func testAppLanguageIsTheAppsOwnAppleLanguagesAndSystemRemovesIt() throws {
         let suite = testDefaultsSuite("AppLanguage")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -533,7 +508,6 @@ final class LocalizationTests: XCTestCase {
         XCTAssertNil(stored())
         XCTAssertEqual(AppLanguagePreference.stored(in: defaults, domain: suite), .system)
 
-        // A region-qualified choice made in System Settings reads as its language.
         defaults.set(["ko-KR"], forKey: AppLanguagePreference.key)
         XCTAssertEqual(AppLanguagePreference.stored(in: defaults, domain: suite), .korean)
         defaults.set(["ja-JP"], forKey: AppLanguagePreference.key)
@@ -541,7 +515,6 @@ final class LocalizationTests: XCTestCase {
         defaults.set(["zh-Hans-CN"], forKey: AppLanguagePreference.key)
         XCTAssertEqual(AppLanguagePreference.stored(in: defaults, domain: suite), .chineseSimplified)
 
-        // Settings only lists languages whose `.lproj` catalog is bundled.
         XCTAssertEqual(AppLanguagePreference.availableCases(bundledLocalizations: ["en"]), [.system, .english])
         XCTAssertEqual(AppLanguagePreference.availableCases(bundledLocalizations: ["en", "ko"]), [.system, .english, .korean])
         XCTAssertEqual(
@@ -549,7 +522,6 @@ final class LocalizationTests: XCTestCase {
             [.system, .english, .korean, .japanese, .chineseSimplified]
         )
 
-        // Windows BCP-47 language tag resolution maps Simplified Chinese and Japanese tags cleanly.
         let shipped = ["en", "ko", "ja", "zh-Hans"]
         XCTAssertEqual(L10n.preferredLocalization(from: shipped, forWindowsLanguages: ["ja-JP", "en-US"]), "ja")
         XCTAssertEqual(L10n.preferredLocalization(from: shipped, forWindowsLanguages: ["zh-Hans-CN", "en-US"]), "zh-Hans")
@@ -561,19 +533,15 @@ final class LocalizationTests: XCTestCase {
         )
         XCTAssertEqual(L10n.preferredLocalization(from: shipped, forWindowsLanguages: ["fr-FR", "en-US"]), "en")
 
-        // CEF browser locale maps each shipped localization to Chromium's expected locale code.
         XCTAssertEqual(L10n.cefBrowserLocale(shownLocalization: "ko").locale, "ko")
         XCTAssertEqual(L10n.cefBrowserLocale(shownLocalization: "ja").locale, "ja")
         XCTAssertEqual(L10n.cefBrowserLocale(shownLocalization: "zh-Hans").locale, "zh-CN")
         XCTAssertEqual(L10n.cefBrowserLocale(shownLocalization: "en").locale, "en-US")
 
-        // Settings offers Relaunch for a language other than the one the bundle chose as Yardlet opened.
         let shown = try XCTUnwrap(L10n.shownLocalization.flatMap(AppLanguagePreference.init(rawValue:)))
         XCTAssertFalse(shown.changesShownLanguage(in: defaults))
         XCTAssertTrue((shown == .english ? AppLanguagePreference.korean : .english).changesShownLanguage(in: defaults))
     }
-
-    // MARK: - Helpers
 
     private var repositoryRoot: URL {
         URL(filePath: #filePath)
@@ -604,8 +572,6 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
-    /// Strict `.strings` parser that preserves duplicate detection (which `PropertyListSerialization`
-    /// overwrites silently).
     private func parseStringsFile(at url: URL) throws -> ParsedStrings {
         var text = try String(contentsOf: url, encoding: .utf8)
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }

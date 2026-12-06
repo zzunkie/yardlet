@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The result body of an MCP tool call, shown in the timeline card that already names the server
-/// and tool. Text keeps the bounded monospaced treatment the command output uses; an image is shown
-/// whole as any call's image is (`ConversationToolImageTile`) and opens over the window with the
-/// result's other images; a resource link is its name, description and URI.
 struct CodexMCPResultContent: View {
     let projection: CodexMCPResultProjection
 
@@ -36,9 +32,6 @@ struct CodexMCPResultContent: View {
     }
 }
 
-/// A link the tool returned. One Yardlet opens (a web page, a file) is a link in the accent color
-/// that goes through the conversation's `openURL`, as a link in a message does; any other URI is
-/// plain text the person can read and select, never something a click launches.
 private struct CodexMCPResultLink: View {
     let link: CodexMCPResultProjection.ResourceLink
 

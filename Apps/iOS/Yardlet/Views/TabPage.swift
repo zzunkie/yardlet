@@ -2,10 +2,6 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-/// The watched tab's picture (docs/REMOTE_PROTOCOL.md §15.25), fitted to the page area at its top and zoomed and moved
-/// with two fingers. A tap is a click at that point of the page, a second tap soon after at the same place a click with
-/// `clickCount` 2, and one finger's drag scrolls the page, or drags on it when `isDragging` is on. While the keyboard
-/// covers `covered` points of the area's bottom, the picture moves up so the place last tapped stays in sight.
 struct TabPage: UIViewRepresentable {
     let tabID: String?
     let picture: TaskBrowser.Picture?
@@ -36,7 +32,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
     var scroll: (Double, Double, Double, Double) -> Void = { _, _, _, _ in }
     var mouse: (String, Double, Double) -> Void = { _, _, _ in }
     var isDragging = false
-    /// How much of the area's bottom the keyboard covers.
     var covered: CGFloat = 0 {
         didSet { if covered != oldValue { moveForKeyboard() } }
     }
@@ -44,14 +39,11 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
     private let imageView = UIImageView()
     private var shown: UIImage?
     private var tabID: String?
-    /// The page's visible size in CSS pixels, as the last picture gave it.
     private var viewport = CGSize.zero
     private var laidOut = CGSize.zero
     private var scale: CGFloat = 1
     private var offset = CGPoint.zero
-    /// How far the picture moved up for the keyboard.
     private var shift: CGFloat = 0
-    /// The last tap's height in the area, before any move for the keyboard.
     private var tappedAt: CGFloat?
     private var lastTap: (time: CFTimeInterval, point: CGPoint)?
     private var lastPinch: CGPoint?
@@ -60,11 +52,9 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
     private let pinch: UIPinchGestureRecognizer
 
     static let maxZoom: CGFloat = 5
-    /// The place tapped goes about a third down what stays in sight over the keyboard, so the fields under it show too.
     static let keyboardAnchor: CGFloat = 0.35
     static let doubleTapInterval: CFTimeInterval = 0.35
     static let doubleTapDistance: CGFloat = 24
-    /// A drag's moves, about twenty a second.
     static let dragInterval: CFTimeInterval = 0.05
 
     init() {
@@ -91,7 +81,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
 
     func show(_ picture: TaskBrowser.Picture?, of tabID: String?) {
         let size = picture.map { CGSize(width: $0.viewportWidth, height: $0.viewportHeight) } ?? viewport
-        // Another tab, or a page of another size (the phone turned), starts fitted again.
         if tabID != self.tabID {
             self.tabID = tabID
             tappedAt = nil
@@ -122,9 +111,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         place()
     }
 
-    // MARK: - Geometry
-
-    /// Points per CSS pixel before zooming.
     private var fit: CGFloat {
         guard viewport.width > 0, viewport.height > 0, bounds.width > 0, bounds.height > 0 else { return 0 }
         return min(bounds.width / viewport.width, bounds.height / viewport.height)
@@ -141,14 +127,12 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         UIView.performWithoutAnimation { imageView.frame = shown == nil || fit <= 0 ? .zero : drawn }
     }
 
-    /// The page's CSS point under a point of the area, or nil off the picture.
     private func page(_ point: CGPoint) -> CGPoint? {
         guard fit > 0, let held = pageHeld(point) else { return nil }
         let rect = drawn
         return rect.contains(point) ? held : nil
     }
 
-    /// As `page`, held to the page's edges: where a drag or a scroll that left the picture is.
     private func pageHeld(_ point: CGPoint) -> CGPoint? {
         guard fit > 0 else { return nil }
         let rect = drawn
@@ -157,7 +141,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         return CGPoint(x: min(max(x, 0), viewport.width), y: min(max(y, 0), viewport.height))
     }
 
-    /// An offset that keeps a zoomed picture over the area, and an unzoomed one in place.
     private func held(_ offset: CGPoint, scale: CGFloat) -> CGPoint {
         let width = viewport.width * fit * scale
         let height = viewport.height * fit * scale
@@ -180,8 +163,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    // MARK: - Gestures
-
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         let point = recognizer.location(in: self)
         guard let target = page(point) else { return }
@@ -190,7 +171,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
             now - $0.time < Self.doubleTapInterval && hypot(point.x - $0.point.x, point.y - $0.point.y) < Self.doubleTapDistance
         } ?? false
         tap(target.x, target.y, second ? 2 : 1)
-        // A third tap starts a new pair.
         lastTap = second ? nil : (now, point)
         tappedAt = point.y + shift
     }
@@ -229,7 +209,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    /// A finger moving up scrolls the page down: the movement in CSS pixels, its sign reversed.
     private func scrollPage(by moved: CGPoint, at point: CGPoint) {
         guard fit > 0, let at = pageHeld(point) else { return }
         let perPoint = 1 / (fit * scale)
@@ -242,7 +221,6 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
         if let at = pageHeld(point) { mouse("up", at.x, at.y) }
     }
 
-    /// Two fingers zoom the picture about their middle and move it, on the phone alone.
     @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
         guard fit > 0 else { return }
         let centroid = recognizer.location(in: self)
@@ -272,25 +250,18 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// Lets the screen act on the typing field: commit what the keyboard composes before a tap, empty it, or put the
-/// keyboard away.
 @MainActor
 final class TabTyping {
     fileprivate weak var field: TabTypingTextField?
-    /// A keyboard asked for and not yet up; an end, a clear or another ask cancels it.
     private var raiseTask: Task<Void, Never>?
 
-    /// What the field holds goes to the page now, composing or not, and the field empties: a tap moves on.
     func commit() { field?.commitAll() }
 
-    /// Empties the field without sending what it holds: another tab, or the page's field changed.
     func clear() {
         raiseTask?.cancel()
         field?.clear()
     }
 
-    /// The keyboard comes up for the field, after the update under way has given the field the page field's kind (secure
-    /// or not, and its keyboard), so the keyboard that comes up is that one.
     func beginTyping() {
         raiseTask?.cancel()
         raiseTask = Task { @MainActor [weak self] in
@@ -299,7 +270,6 @@ final class TabTyping {
         }
     }
 
-    /// The keyboard goes down and what the field holds goes without reaching the page: the agent holds it now.
     func discard() {
         raiseTask?.cancel()
         guard let field else { return }
@@ -307,8 +277,6 @@ final class TabTyping {
         if field.isFirstResponder { field.resignFirstResponder() }
     }
 
-    /// What was typed goes to the page, and the keyboard goes down. Only while the field has the keyboard: what it holds
-    /// otherwise was not meant for the page's field now.
     func endTyping() {
         raiseTask?.cancel()
         guard let field else { return }
@@ -321,20 +289,12 @@ final class TabTyping {
     }
 }
 
-/// The phone's own field for typing into the tab's page (§15.25), drawn nowhere: what is typed shows on the page's
-/// picture, as the page's own field takes it. A UIKit field so the keyboard's commits, its composition
-/// (`markedTextRange`) and its keys can be told apart: committed text goes to the page as `text`, and Return, Backspace
-/// on an empty field and Tab as keys. It shows the keyboard the page's field asks for (`inputMode`). While the page's
-/// focused field is a password field, it hides what it holds, takes no corrections or suggestions, and the keyboard
-/// learns nothing from it. It keeps nothing: emptied when it leaves the screen, and never saved.
 struct TabTypingField: UIViewRepresentable {
     let typing: TabTyping
     let isPassword: Bool
-    /// The page field's `inputMode` (§15.25); nil for plain text.
     let inputMode: String?
     let typed: (TypedText.Typed) -> Void
     let key: (String) -> Void
-    /// Whether the keyboard is up for the field.
     let editing: (Bool) -> Void
 
     func makeUIView(context: Context) -> TabTypingTextField {
@@ -354,7 +314,6 @@ struct TabTypingField: UIViewRepresentable {
         field.isEnabled = context.environment.isEnabled
     }
 
-    /// The phone's keyboard for the page field's `inputMode`, as a phone's browser picks it.
     static func keyboardType(_ inputMode: String?) -> UIKeyboardType {
         switch inputMode {
         case "email": .emailAddress
@@ -384,7 +343,6 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
             if isFirstResponder { reloadInputViews() }
         }
     }
-    /// A keyboard of another kind shows at once, as the page's focus moves.
     var keyboard: UIKeyboardType = .default {
         didSet {
             guard keyboard != oldValue else { return }
@@ -400,7 +358,6 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
         delegate = self
         font = .preferredFont(forTextStyle: .body)
         adjustsFontForContentSizeCategory = true
-        // What the person types is what the page gets: no capitals, corrections or smart punctuation of the phone's.
         autocapitalizationType = .none
         autocorrectionType = .no
         spellCheckingType = .no
@@ -417,11 +374,9 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
 
     @objc private func edited() { read() }
 
-    /// What the field holds now, against what the page has; with `committing`, all of it, composing or not.
     private func read(committing: Bool = false) {
         let text = text ?? ""
         let composing = committing ? nil : markedTextRange.map { offset(from: beginningOfDocument, to: $0.start) }
-        // iOS's Korean keyboard marks nothing: it replaces the last syllable as its letters join.
         let inPlace = !committing && textInputMode?.primaryLanguage?.hasPrefix("ko") == true
         for item in sent.changed(text, composingFrom: composing, composesInPlace: inPlace) { typed(item) }
     }
@@ -438,8 +393,6 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
     }
 
     func textFieldDidBeginEditing(_ textField: UITextField) {
-        // A password field empties itself on the next key once it is left: start from nothing, so the page keeps what
-        // it has.
         if isSecureTextEntry { clear() }
         editingChanged(true)
     }
@@ -449,7 +402,6 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
     }
 
     func textFieldDidChangeSelection(_ textField: UITextField) {
-        // The caret stays at the end, where the page's is.
         if markedTextRange == nil, let selected = selectedTextRange,
            offset(from: selected.start, to: endOfDocument) != 0 || offset(from: selected.end, to: endOfDocument) != 0 {
             selectedTextRange = textRange(from: endOfDocument, to: endOfDocument)
@@ -463,7 +415,6 @@ final class TabTypingTextField: UITextField, UITextFieldDelegate {
         return false
     }
 
-    /// Deleting before the start of the field is deleting on the page.
     override func deleteBackward() {
         if text?.isEmpty != false {
             key("Backspace")

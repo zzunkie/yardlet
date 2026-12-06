@@ -2,14 +2,10 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The one composer's options per harness (plan M11, A6.3): which controls each harness's
-/// composer offers, in whose words, and the path each choice takes. The frame is shared; the
-/// choices, names and effects stay the provider's.
 @MainActor
 final class ComposerSessionOptionsProjectionTests: XCTestCase {
     private typealias Fixtures = ComposerUnificationFixtures
 
-    /// One line per harness: what its task composer offers.
     private struct Row: Equatable, CustomStringConvertible {
         var placeholder: String
         var bashMode: Bool
@@ -78,8 +74,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
                                                             enabled: false, scope: "user", path: "/skills/off")]
         return state
     }
-
-    // MARK: - The table
 
     func testEachHarnessOffersItsOwnChoicesInTheSharedSlots() {
         let codex = ComposerSessionOptionsProjection.make(
@@ -155,15 +149,12 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertNotNil(claude.commands)
         XCTAssertEqual(claude.contextUsage, Fixtures.providerUsage, "The ring shows whatever usage the task reported")
 
-        // Codex's own controls do not depend on the task record.
         let codex = ComposerSessionOptionsProjection.make(harness: .codex, session: nil, codexCapabilities: codexState,
                                                           providerCapabilities: nil, providerUsage: nil, isAttached: false)
         XCTAssertNotNil(codex.permission)
         XCTAssertNotNil(codex.model)
         XCTAssertTrue(codex.refreshesStatusOnAttach)
     }
-
-    // MARK: - Permissions
 
     func testCodexPermissionsAreTheCodexAppsMenuAndFullAccessAsksFirst() throws {
         let slot = ComposerSessionOptionsProjection.codexPermission(.askForApproval, config: CodexPermissionConfig())
@@ -189,17 +180,14 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertNil(slot.apply.choice(id: selector.id, value: "bypass"))
         XCTAssertTrue(ComposerSessionOptionsProjection.codexPermission(.dangerFullAccess, config: .init()).isElevated)
 
-        // config.toml turns Approve for me off and sets permissions none of the modes is: the app's Custom.
         let custom = ComposerSessionOptionsProjection.codexPermission(
             .custom, config: CodexPermissionConfig(offersApproveForMe: false, offersCustom: true))
         XCTAssertEqual(custom.selector?.choices.map(\.value), ["askForApproval", "dangerFullAccess", "custom"])
         XCTAssertEqual(custom.selector?.choices.last?.name, L10n.string("Custom (config.toml)"))
         XCTAssertEqual(custom.title, L10n.string("Custom"))
-        // A task already on a choice the menu no longer offers keeps it listed; Read-only comes first.
         let readOnly = ComposerSessionOptionsProjection.codexPermission(
             .readOnly, config: CodexPermissionConfig(offersApproveForMe: false))
         XCTAssertEqual(readOnly.selector?.choices.map(\.value), ["readOnly", "askForApproval", "dangerFullAccess"])
-        // In Korean, the app's words, with Yardlet's own for Full access and Custom.
         XCTAssertEqual(["Ask for approval", "Approve for me", "Full access", "Custom (config.toml)"]
             .map { L10n.string($0, languageCode: "ko") }, ["승인 요청", "나 대신 승인", "전체 접근", "사용자 지정 (config.toml)"])
         XCTAssertEqual(L10n.string("Only ask for actions detected as potentially unsafe", languageCode: "ko"),
@@ -207,7 +195,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
     }
 
     func testAProviderPermissionsControlKeepsItsSelectorAndWording() throws {
-        // Attached: Claude's own modes, applied as its selector's values.
         let attached = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .claudeCode, session: Fixtures.session(.claudeCode), providerCapabilities: Fixtures.claudeLiveCapabilities,
             providerUsage: nil, isAttached: true).permission)
@@ -220,22 +207,17 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertFalse(attached.preparesBeforeOpening)
         XCTAssertEqual(attached.help, L10n.string("Show permission details"))
 
-        // Detached with a live selector still around: opening reads the settings first, and the
-        // choices wait for the task to resume.
         let detached = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .claudeCode, session: Fixtures.session(.claudeCode), providerCapabilities: Fixtures.claudeLiveCapabilities,
             providerUsage: nil, isAttached: false).permission)
         XCTAssertTrue(detached.preparesBeforeOpening)
         XCTAssertFalse(detached.canChoose)
 
-        // Before it connects, a Claude task that saved no mode names the one it launches in, as
-        // the new-task screen and the connected selector do.
         let unsaved = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .claudeCode, session: Fixtures.session(.claudeCode),
             providerCapabilities: Fixtures.claudeDetachedCapabilities, providerUsage: nil, isAttached: false).permission)
         XCTAssertEqual(unsaved.title, L10n.string("Manual"))
 
-        // A pending request, with no selector: the control keeps naming the policy and points at the card.
         let waiting = Fixtures.session(.openCode, status: .waitingForApproval)
         let pending = try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .openCode, session: waiting, providerCapabilities: nil, providerUsage: nil, isAttached: true).permission)
@@ -244,7 +226,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(pending.explanation, .init(
             text: L10n.string("Review the pending request card to approve or deny this action."), icon: "hand.raised.fill"))
 
-        // A pending request card in the conversation counts the same way.
         let entry = TranscriptEntry(content: .permission(
             PermissionRequest(id: "r1", title: "Run", detail: nil, command: "ls"), state: .pending))
         let counted = try XCTUnwrap(ComposerSessionOptionsProjection.make(
@@ -252,7 +233,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
             entries: [entry], isAttached: true).permission)
         XCTAssertTrue(counted.hasPendingRequest)
 
-        // An elevated provider policy is drawn in orange.
         var bypass = Fixtures.acpCapabilities
         bypass.selectors.append(ProviderCapabilitySelector(id: "approvalPolicy", name: "Approvals", description: nil,
             category: nil, currentValue: "full", choices: [.init(value: "ask", name: "Ask", description: nil),
@@ -260,8 +240,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(ComposerSessionOptionsProjection.make(harness: .openCode, session: Fixtures.session(.openCode),
             providerCapabilities: bypass, providerUsage: nil, isAttached: true).permission?.isElevated, true)
     }
-
-    // MARK: - Model and mode
 
     func testModelChoicesTakeEachProvidersOwnPath() throws {
         let codex = try XCTUnwrap(ComposerSessionOptionsProjection.make(
@@ -288,7 +266,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertFalse(canChoose)
         XCTAssertEqual(apply.choice(id: "mode", value: "plan"), .providerOption(id: "mode", value: "plan"))
 
-        // Codex shows Plan only while Plan mode is on.
         var defaultMode = codexState
         defaultMode.selectedModeID = Fixtures.defaultPreset.id
         XCTAssertNil(ComposerSessionOptionsProjection.make(harness: .codex, session: nil, codexCapabilities: defaultMode,
@@ -308,8 +285,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
             if case let .value(_, text, _) = row { return text == words.format("%lld%% left", Int64(75)) }
             return false
         }, "/status reports the same 75% left")
-        // D5: without a window the ring has no fill but still opens onto the turn's tokens, which the
-        // Codex usage footer under the conversation used to list.
         let windowless = try XCTUnwrap(ComposerSessionOptionsProjection.codexContextUsage(
             CodexThreadTokenUsage(total: Fixtures.codexTokenUsage.total, last: Fixtures.codexTokenUsage.last,
                                   modelContextWindow: nil)))
@@ -317,8 +292,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertNil(ComposerSessionOptionsProjection.codexContextUsage(nil))
     }
 
-    /// D5: the ring's details list what the Codex usage footer did — the last turn and the thread's
-    /// running total, every count with the cache hit share — and a provider's usage under "Usage".
     func testTheContextRingListsTheUsageFootersCounts() throws {
         let codex = ComposerSessionOptionsProjection.make(
             harness: .codex, session: Fixtures.session(.codex), codexCapabilities: codexState,
@@ -345,8 +318,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertTrue(openCode.usageBreakdowns.isEmpty)
     }
 
-    // MARK: - Queue, sends and commands
-
     func testQueueChipsKeepEachProvidersWordingAndMoves() {
         let queue = [
             CodexQueuedSubmission(draft: CodexComposerDraft(inputs: [.text("sent")]), state: .sent),
@@ -354,8 +325,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
             CodexQueuedSubmission(draft: CodexComposerDraft(inputs: [.text("failed")]), state: .failed, failureMessage: "No")
         ]
         let claude = (0..<3).map { ComposerQueueChip.make(policy: .claudeCode, queue: queue, at: $0, canSend: true) }
-        // Each chip says where its message goes: delivered for Claude's next step, or when the turn
-        // ends with "Send now", which leaves the turn running.
         XCTAssertEqual(claude.map(\.status), [L10n.string("Delivered · Claude reads it at its next step"),
                                               L10n.string("Send when this turn ends"), L10n.string("Failed")])
         XCTAssertEqual(claude.map { $0.send?.label }, [nil, L10n.string("Send now"), nil],
@@ -399,7 +368,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(codexOptions.followUp?.runningPlaceholder(preferred: .queue, keys: .return), "↩ \(after) · ⌘↩ \(add)")
         XCTAssertEqual(codexOptions.followUp?.returnHint(preferred: .steer, keys: .return),
                        L10n.format("%@ key: %@. %@ key: %@.", "Return", add, "Command-Return", after))
-        // With the ⌘Return shortcuts ⌘Return sends and ⇧⌘Return sends the other way, as the Codex app moves it.
         for keys in [SendShortcut.commandReturnForMultiline, .commandReturn] {
             XCTAssertEqual(codexOptions.followUp?.runningPlaceholder(preferred: .steer, keys: keys), "⌘↩ \(add) · ⇧⌘↩ \(after)")
             XCTAssertEqual(codexOptions.followUp?.returnHint(preferred: .steer, keys: keys),
@@ -409,7 +377,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(claudeOptions.followUp?.runningPlaceholder(preferred: .steer, keys: .return), "↩ \(next) · ⌘↩ \(after)")
         XCTAssertEqual(claudeOptions.followUp?.runningPlaceholder(preferred: .queue, keys: .return), "↩ \(after) · ⌘↩ \(next)")
 
-        // A harness that takes nothing while its turn runs keeps what is sent for the next turn.
         let antigravity = ComposerSessionOptionsProjection.make(harness: .antigravityCLI, session: nil,
                                                                 providerCapabilities: nil, providerUsage: nil, isAttached: true)
         XCTAssertEqual(antigravity.followUp?.policy, .afterTurn)
@@ -440,8 +407,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
                                                            providerUsage: nil, isAttached: true)
         XCTAssertEqual(claude.commands?.source, .provider(state.composerCommands))
         XCTAssertEqual(claude.commands?.error, "Claude Code could not list its commands")
-        // `/plugin` runs only in Claude Code's terminal, so the composer offers it as the sheet's
-        // Plugins section, by either name, until the CLI lists a command of that name itself.
         let manager = claude.commands?.harnessSettingsCommands.first
         XCTAssertEqual(claude.commands?.harnessSettingsCommands.count, 1)
         XCTAssertEqual(manager?.section, .plugins)
@@ -457,8 +422,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(codex.commands?.harnessSettingsCommands, [])
     }
 
-    // MARK: - Wiring
-
     func testTheWindowsWiringAgreesWithTheComposerForEveryHarness() {
         for descriptor in HarnessCatalog.builtIns {
             let harness = descriptor.id
@@ -473,8 +436,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
                            harness.rawValue)
         }
     }
-
-    // MARK: - The new-task composer
 
     func testTheNewTaskComposerOffersWhatEachHarnessCanStartWith() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "composer-options-\(UUID().uuidString)")
@@ -504,8 +465,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
             choice: NewTaskModelChoice(model: nil, permissionMode: "plan"), catalogs: catalogs, connection: nil, workspaceURL: nil)
         XCTAssertEqual(chosen.permission?.title, L10n.string("Plan"))
 
-        // Codex's permission, with the same control, choices and Full access question as a task's composer;
-        // the thread starts with it.
         let codex = ComposerSessionOptionsProjection.newTask(harness: .codex, choice: nil, catalogs: catalogs,
                                                             connection: nil, workspaceURL: nil)
         let codexPermission = try XCTUnwrap(codex.permission)
@@ -522,7 +481,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertNotNil(codex.model)
         XCTAssertEqual(codex.submission, .codexDraft)
 
-        // An agent whose models and modes exist only inside a session offers nothing before one.
         let openCode = ComposerSessionOptionsProjection.newTask(harness: .openCode, choice: nil, catalogs: catalogs,
                                                                connection: nil, workspaceURL: nil)
         XCTAssertNil(openCode.model)
@@ -551,7 +509,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
             choice: nil, catalogs: catalogs, connection: nil, workspaceURL: nil))
         XCTAssertEqual(choice.providerOptions(for: .claudeCode), ["model": "opus", "permissionMode": "acceptEdits"])
 
-        // Codex's permission is kept the same way, under the key its task keeps it.
         catalogs.recordCodex(Fixtures.codexCatalog.models, for: nil)
         var codex = try XCTUnwrap(NewTaskModelProjection.choosing(.codexRunLocation(.dangerFullAccess), harness: .codex,
             choice: nil, catalogs: catalogs, connection: nil, workspaceURL: nil))
@@ -567,7 +524,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertNil(NewTaskModelProjection.choosing(.codexRunLocation(.readOnly), harness: .claudeCode, choice: nil,
             catalogs: catalogs, connection: nil, workspaceURL: nil))
 
-        // A draft saved before the field existed still decodes, with no mode.
         let old = try JSONDecoder().decode(NewTaskModelChoice.self, from: Data(#"{"model":"opus","effort":"high"}"#.utf8))
         XCTAssertEqual(old, NewTaskModelChoice(model: "opus", effort: "high"))
         let draft = NewTaskDraft()
@@ -601,8 +557,6 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         let arguments = ClaudeProcessTransport.arguments(for: configuration)
         let flag = try XCTUnwrap(arguments.firstIndex(of: "--permission-mode"))
         XCTAssertEqual(arguments[flag + 1], "plan")
-        // The fake CLI does not report its mode in `initialize` as Claude Code does, so the task's
-        // restore may ask again; it never asks for another mode.
         let requests = await transport.requestedValues
         XCTAssertTrue(requests.filter { $0["request"]?["subtype"] == .string("set_permission_mode") }
             .allSatisfy { $0["request"]?["mode"] == .string("plan") })

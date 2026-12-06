@@ -2,34 +2,22 @@ import Foundation
 import UWP
 import WinUI
 
-/// A provider's pending request and its answers. Once the person answers, the same card moves into
-/// the turn as a compact record, keeping its form input until the provider records the answer.
 @MainActor
 final class RequestCard {
     let view = Border()
     private let content = StackPanel()
     private(set) var request: ConversationRequest
-    /// Carries out an answer, with the route the form made; nil where the conversation cannot be answered here,
-    /// and then `note` says where it is.
     private var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
-    /// Asks before an answer goes, where one needs it; false leaves the card as it was.
     var confirm: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     private var note: String?
     private var answeredByComposerKeys: Bool
-    /// The task's folder, which a previewed edit's path is read against.
     private let workspaceURL: URL?
     private var input = ConversationRequestFormInput()
     private var questionIndex = 0
-    /// What the card sent for a question form, which it reads as until the provider's record arrives.
     private var sent: ConversationRequestFormInput?
-    /// The questions whose own answer the person chose before typing it.
     private var customChosen: Set<String> = []
-    /// The panel the card was placed in, which it leaves when it is placed again.
     private var host: StackPanel?
-    /// What follows the form's input without being drawn again, so a field keeps its focus while the person types.
     private var refreshers: [() -> Void] = []
-    /// The fields whose handlers read them back. A handler holds its field weakly, as a field holding its own
-    /// handler's closure would never be freed, so the card keeps the field's Swift object while it is drawn.
     private var fields: [Control] = []
 
     init(request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
@@ -39,13 +27,11 @@ final class RequestCard {
         self.note = note
         self.workspaceURL = workspaceURL
         self.answeredByComposerKeys = answeredByComposerKeys
-        // A waiting question that takes one answer starts on its first option, as both apps start it.
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
         view.child = content
         draw()
     }
 
-    /// The request as it stands; the card draws again only when it changed, keeping what its form holds.
     func update(_ request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
                 note: String?, answeredByComposerKeys: Bool = false) {
         let canRespondChanged = (self.respond == nil) != (respond == nil)
@@ -58,7 +44,6 @@ final class RequestCard {
         draw()
     }
 
-    /// Puts the card at the end of `panel`, out of the panel it was in.
     func place(in panel: StackPanel) {
         if let host {
             var index: UInt32 = 0
@@ -68,14 +53,10 @@ final class RequestCard {
         host = panel
     }
 
-    // MARK: - Drawing
-
-    /// The answers the card offers while the request waits: all of them where the conversation is answered here.
     private var responses: [ConversationRequestResponse] {
         respond != nil && request.state == .pending ? request.responses : []
     }
 
-    /// The form takes input only while one of the offered answers sends it.
     private var answersForm: Bool { responses.contains { $0.route == .structured } }
 
     private func draw() {
@@ -115,7 +96,6 @@ final class RequestCard {
         } else if let command = request.command {
             body.children.append(Self.code(command))
         }
-        // The provider's own reasons and fields (Codex); a free-text question shows its questions instead.
         if !isFreeText, let context = request.codexContext { providerContext(context, in: body) }
 
         var drawsAnswers = false
@@ -160,9 +140,6 @@ final class RequestCard {
         }
     }
 
-    /// The panel's header band, as the Mac's `ConversationRequestSurface`: an accent symbol for what the request waits
-    /// for and its title (or the tool's name when the provider described the call), plus a question form's label and
-    /// pager on the same band.
     private func headerBand() -> Border {
         let headerContent: FrameworkElement
         if let steps = request.form?.questionSteps, !steps.isEmpty {
@@ -232,10 +209,6 @@ final class RequestCard {
         return bar
     }
 
-    // MARK: - What the request would do
-
-    /// The change a tool request would make (the Mac's `PermissionRequestPreviewView`): a file's edits or new
-    /// contents in the file change card's box, or a command with its description.
     private func previewView(_ preview: PermissionRequestPreview) -> UIElement {
         switch preview {
         case let .edits(path, edits, omittedEditCount):
@@ -278,7 +251,6 @@ final class RequestCard {
                                   summary: [summary], content: content)
     }
 
-    /// The provider's own decision context (Codex): its reasons, and its fields under their titles.
     private func providerContext(_ context: CodexRequestContextProjection, in panel: StackPanel) {
         for message in context.messages {
             panel.children.append(Self.text(message, size: ConversationStyle.calloutSize))
@@ -300,15 +272,10 @@ final class RequestCard {
         }
     }
 
-    /// Every control that follows the form's input, as it stands now.
     private func refresh() {
         for refresher in refreshers { refresher() }
     }
 
-    // MARK: - Questions
-
-    /// Shows one pending question and its choices. The question's label and pager live in the panel's header band, so
-    /// the body opens directly on the question's text at 14 pt semibold.
     private func questionForm(_ steps: [ConversationQuestionStep], in panel: StackPanel) -> Bool {
         let stepper = ConversationQuestionStepper(steps: steps, index: questionIndex)
         guard let step = stepper.current else { return false }
@@ -341,7 +308,6 @@ final class RequestCard {
         return true
     }
 
-    /// The shared header band of a waiting request panel (`subtleFill` + hairline bottom divider) at a stable height.
     static func panelHeaderBand(_ content: FrameworkElement, tooltip: String? = nil) -> Border {
         content.minHeight = 20
         let band = Border()
@@ -356,7 +322,6 @@ final class RequestCard {
         return band
     }
 
-    /// The start of a waiting request's header band: the accent symbol and title.
     static func bandTitle(symbol: String, title: String, wraps: Bool = true) -> Grid {
         let row = Grid()
         row.columnSpacing = 6
@@ -373,8 +338,6 @@ final class RequestCard {
         return row
     }
 
-    /// A waiting question panel's header band (`ConversationQuestionBand`): the accent question symbol, title,
-    /// optional question label on the left, and the pager (`1 / N` with prev/next) on the right when multi-question.
     static func questionBand(title: String, steps: [ConversationQuestionStep], index: Int,
                              onMove: @escaping @MainActor (Int) -> Void) -> Grid {
         let stepper = ConversationQuestionStepper(steps: steps, index: index)
@@ -455,8 +418,6 @@ final class RequestCard {
         return button
     }
 
-    /// The options on the left and the picked option's preview on the right, which says when the option has none
-    /// (Claude Code's layout, the Mac's `ConversationQuestionPreview`).
     private func withPreview(_ options: UIElement, step: ConversationQuestionStep) -> UIElement {
         let grid = Grid()
         grid.columnSpacing = 12
@@ -496,12 +457,10 @@ final class RequestCard {
         return grid
     }
 
-    /// A radio or check box, with the provider's label above its description.
     private func optionControl(_ step: ConversationQuestionStep, _ option: PermissionQuestionOption,
                                isAnswerable: Bool) -> UIElement {
         let label = StackPanel()
         label.spacing = 2
-        // Words a click picks the option by, not a selection.
         let title = ConversationStyle.text(option.label, size: ConversationStyle.calloutSize, selectable: false)
         label.children.append(title)
         if let description = option.description, !description.isEmpty {
@@ -544,8 +503,6 @@ final class RequestCard {
         return row
     }
 
-    /// The person's own answer, as the last option: Claude Code's "Other", the Codex app's field under the options.
-    /// Typing chooses it over the options of a question that takes one answer.
     private func customAnswerRow(_ step: ConversationQuestionStep, steps: [ConversationQuestionStep],
                                  isAnswerable: Bool) -> UIElement {
         let field = answerField(step, placeholder: L10n.string("Type your own answer"), steps: steps,
@@ -597,7 +554,6 @@ final class RequestCard {
         return row
     }
 
-    /// The person's words for `step`, or a hidden field for a secret. Enter goes on, as Next does.
     private func answerField(_ step: ConversationQuestionStep, placeholder: String, steps: [ConversationQuestionStep],
                              isAnswerable: Bool) -> Control {
         let goOn = { [weak self] in self?.goOn(from: step, steps: steps) }
@@ -642,8 +598,6 @@ final class RequestCard {
         return field
     }
 
-    /// Skip where the provider allows it, then Next, or on the last question the answers. Next waits for an
-    /// answer or a skip.
     private func stepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper,
                              steps: [ConversationQuestionStep]) -> UIElement {
         var buttons: [Button] = []
@@ -674,7 +628,6 @@ final class RequestCard {
         draw()
     }
 
-    /// Next, or on the last question the answers once every question is settled; nothing while the question waits.
     private func goOn(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
         guard answersForm, input.isSettled(step) else { return }
         let stepper = ConversationQuestionStepper(steps: steps, index: questionIndex)
@@ -688,8 +641,6 @@ final class RequestCard {
         }
     }
 
-    /// An answered form as both apps show one: each question, and under it what it was answered with, or that it
-    /// was not answered. With no answers known it lists the questions alone.
     static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?) -> StackPanel {
         let list = StackPanel()
         list.spacing = 10
@@ -708,7 +659,6 @@ final class RequestCard {
                 }
             }
             if let preview = step.preview(for: answers?[step.id]) {
-                // The Claude app keeps the picked option's preview with the answer.
                 let box = Border()
                 box.background = WindowsTheme.elevated.brush
                 box.borderBrush = WindowsTheme.separator.brush
@@ -723,9 +673,6 @@ final class RequestCard {
         return list
     }
 
-    // MARK: - Plan review
-
-    /// The plan exactly as the provider wrote it, and while it waits, what to change if planning goes on.
     private func planReview(_ plan: String, in panel: StackPanel) {
         let box = Border()
         box.background = WindowsTheme.subtleFill.brush
@@ -749,10 +696,6 @@ final class RequestCard {
         panel.children.append(reason)
     }
 
-    // MARK: - MCP form
-
-    /// Each field under the server's title and description, with what it takes and, once something is entered,
-    /// why it cannot be sent yet. An answered form shows what was sent.
     private func mcpForm(_ form: CodexMCPElicitationForm, in panel: StackPanel) {
         for field in form.fields {
             panel.children.append(form.recorded != nil ? sentRow(form, field) : fieldView(form, field))
@@ -838,7 +781,6 @@ final class RequestCard {
         return panel
     }
 
-    /// A choice field's options: radio buttons for one value, check boxes for several.
     private func choiceControls(_ form: CodexMCPElicitationForm, _ field: CodexMCPElicitationForm.Field,
                                 _ options: [CodexMCPElicitationForm.Option], isMultiple: Bool, isAnswerable: Bool,
                                 in panel: StackPanel) {
@@ -870,9 +812,6 @@ final class RequestCard {
         }
     }
 
-    // MARK: - Answers
-
-    /// The answers in one row, the prominent one last.
     private func answerRow(_ responses: [ConversationRequestResponse]) -> UIElement {
         let controls = ConversationRequestResponses.controls(responses).map { control -> FrameworkElement in
             switch control {
@@ -883,7 +822,6 @@ final class RequestCard {
         return Self.buttonRow(controls)
     }
 
-    /// The narrowest broad allow on the face, and every choice with its scope in the native split menu.
     private func widerAllowsButton(_ wider: [ConversationRequestResponse]) -> SplitButton {
         let first = wider[0]
         let button = SplitButton()
@@ -913,7 +851,6 @@ final class RequestCard {
         return button
     }
 
-    /// An answer, on only while the form can be sent with it: the prominent one in Yardlet's accent, the others gray.
     private func answerButton(_ response: ConversationRequestResponse) -> Button {
         let send: @MainActor () -> Void = { [weak self] in self?.send(response) }
         let button = response.role == .primary
@@ -944,7 +881,6 @@ final class RequestCard {
         return button
     }
 
-    /// The two keys the empty Windows task composer can give, only on the request they answer.
     private func composerKey(for response: ConversationRequestResponse) -> String? {
         guard answeredByComposerKeys,
               let pending = NotificationApprovalProjection.pendingRequest(for: request) else { return nil }
@@ -953,8 +889,6 @@ final class RequestCard {
         return nil
     }
 
-    /// Sends `response` by the route the form makes of it, once the person agreed where `confirm` asks. One answer per
-    /// request: the card stops taking clicks, and draws again once the task takes the answer.
     private func send(_ response: ConversationRequestResponse) {
         guard respond != nil, let route = request.route(for: response, input: input) else { return }
         let recordsForm = response.route == .structured && request.form?.questionSteps.isEmpty == false
@@ -976,14 +910,10 @@ final class RequestCard {
         respond(request, answer)
     }
 
-    // MARK: - Pieces
-
-    /// Suppresses Windows' heavy focus ring on request card controls; selection fills, carets and keycaps show focus.
     static func suppressFocusVisual(_ control: Control) {
         control.useSystemFocusVisuals = false
     }
 
-    /// Radio buttons answer one question or field of this request together.
     private func groupName(_ id: String) -> String { "\(request.id)\n\(id)" }
 
     static func text(_ string: String, size: Double = ConversationStyle.bodySize, semibold: Bool = false,
@@ -997,8 +927,6 @@ final class RequestCard {
         return block
     }
 
-    /// The card keeps the row alive in its refresher. The native pointer event's generic sender
-    /// need not be the same Swift wrapper as the border that paints the option.
     private func optionRow(isAnswerable: Bool, isPicked: @escaping () -> Bool) -> Border {
         Self.makeOptionRow(isAnswerable: isAnswerable, isPicked: isPicked, refreshers: &refreshers)
     }
@@ -1044,8 +972,6 @@ final class RequestCard {
         return rule
     }
 
-    /// `buttons` in one row on the right, or where they do not fit side by side, stacked on the right, as the Mac's
-    /// card stacks its answers. The buttons keep their own widths either way, which is what the row is measured by.
     static func buttonRow(_ buttons: [FrameworkElement]) -> Grid {
         let row = StackPanel()
         row.orientation = .horizontal
@@ -1074,9 +1000,6 @@ final class RequestCard {
     }
 }
 
-/// The questions a Codex turn asks (`request_user_input_async`), on the same waiting panel and header band as
-/// `RequestCard` (matching the Mac's `CodexQuestionOptions`). Once answered, reads as each question's answer under
-/// the answered request's 2 pt rule.
 @MainActor
 final class CodexQuestionCard {
     let view = Border()

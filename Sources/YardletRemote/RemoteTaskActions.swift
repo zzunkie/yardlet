@@ -13,7 +13,6 @@ public struct RemoteTaskPullRequest: Codable, Equatable, Sendable {
     }
 }
 
-/// Sidebar mutations use host IDs only; values are never audit-log fields (§15.32).
 public struct RemoteTaskAction: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case rename, markUnread, move, nest, delete, unarchive, resume, chooseAccount }
     public var kind: Kind
@@ -25,7 +24,6 @@ public struct RemoteTaskAction: Codable, Equatable, Sendable {
 }
 
 extension RemoteAccount {
-    /// Presentation only. A state introduced by a newer host is unavailable to this client.
     public enum State: String, Codable, Sendable {
         case signedIn, signedOut, paymentRequired, actionRequired, unavailable, unknown
 

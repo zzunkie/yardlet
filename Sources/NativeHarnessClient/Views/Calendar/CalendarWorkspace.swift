@@ -1,20 +1,14 @@
 import SwiftUI
 
-/// The calendar beside its sidebar: the month and the days shown in the title bar's row with Today, the arrows and
-/// Day or Week, and the days below, with a day's scheduled runs listed beside it in Day and the chosen event's
-/// details in their place. While it shows, the calendar reads the days shown and the sidebar's upcoming
-/// days (`CalendarCenter.show`), and nothing once it goes.
 struct CalendarWorkspace: View {
     let center: CalendarCenter
     @Bindable var window: CalendarWindowState
     let schedules: [ScheduledTask]
-    /// The window's title bar with the calendar's own row in it.
     let titleBar: (AnyView) -> AnyView
     let onOpenSchedule: (UUID) -> Void
     var showsList = true
     var onSelectEvent: ((CalendarEvent) -> Void)? = nil
     var onOpenConnectors: (() -> Void)? = nil
-    /// "Hand to an agent…": a chat whose draft names the event.
     let onAskAgent: (CalendarEvent, CalendarAccount) -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -81,7 +75,6 @@ struct CalendarWorkspace: View {
         }
     }
 
-    /// The days shown, and the upcoming days unless one range holds both.
     private func show(_ ranges: [DateInterval]) {
         center.show(ranges[0], for: window.daysViewer)
         if ranges.count > 1 {
@@ -105,7 +98,6 @@ struct CalendarWorkspace: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             WindowDragRegion().frame(maxWidth: .infinity)
-            // Only the first read of the days shows; reading them again keeps what is shown.
             if center.loading.contains(where: { $0.contains(window.range) }),
                !center.shownEvents.keys.contains(where: { $0.contains(window.range) }) {
                 ProgressView().controlSize(.mini).accessibilityLabel(L10n.string("Reading the calendar…"))
@@ -129,7 +121,6 @@ struct CalendarWorkspace: View {
     }
 }
 
-/// Each calendar's color as its service gives it, else the accent.
 @MainActor
 enum CalendarColors {
     static func byCalendar(_ center: CalendarCenter) -> [CalendarKey: Color] {
@@ -146,7 +137,6 @@ private struct CalendarCenterKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The app's calendar, for the sidebar's Calendar word.
     var calendarCenter: CalendarCenter? {
         get { self[CalendarCenterKey.self] }
         set { self[CalendarCenterKey.self] = newValue }
@@ -154,7 +144,5 @@ extension EnvironmentValues {
 }
 
 extension EnvironmentValues {
-    /// Whether the sidebar's words offer Personal agents: another Mac's window shows its host's tasks, mail and calendar,
-    /// and no personal agents.
     @Entry var offersPersonalAgents = true
 }

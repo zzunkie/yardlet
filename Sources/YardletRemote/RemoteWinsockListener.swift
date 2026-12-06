@@ -2,16 +2,6 @@
 import Foundation
 import WinSDK
 
-/// The v2 listener for direct paths on Windows (§11.1, §11.3), as `RemoteSecureListener` is on the Mac: one listener on
-/// every interface, port 47616 or a free one when that is taken, advertised with DNS-SD (`DnsServiceRegister`, Windows'
-/// own, Windows 10 1903 and later) under the computer's discovery id rather than its name. Winsock hands it bytes, so it
-/// speaks the WebSocket itself (`RemoteWebSocket`): an opening request is read up to 8 KB and answered only when it is a
-/// WebSocket upgrade without Origin (a browser must not reach the remote), with `X-Yardlet-Remote: 2`, and 400
-/// otherwise; a frame RFC 6455 does not allow closes with 1002, a text frame with 1003 and a message over 65,535 bytes
-/// with 1009; a ping is answered and a close answered and ended; and each whole binary message goes to the connection's
-/// `RemoteSecureConnection`. Connections that have not finished their handshakes are held as the Mac holds them
-/// (`RemoteHandshakeAdmission`). One thread serves every socket with `WSAPoll`; other threads queue frames for it and
-/// wake it. Stopping closes the listening socket and every connection before it returns.
 public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Sendable {
     public typealias State = RemoteDirectListenerState
     public typealias Advertisement = RemoteDirectAdvertisement
@@ -24,7 +14,6 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     private var serving: RemoteWinsockServing?
     private var registration: RemoteDNSServiceRegistration?
     private var state = State.stopped
-    /// Told whenever its state changes: on the thread that starts or stops it, or on its own when it fails.
     public var onStateChange: (@Sendable (State) -> Void)?
 
     public init(server: RemoteServer, staticKey: RemoteKeyPair, port: UInt16 = RemoteProtocol.securePort,
@@ -41,8 +30,6 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
             update(.starting)
             guard RemoteWinsock.isStarted else { return update(.failed("Winsock did not start")) }
             var opened = RemoteWinsockServing.open(port: preferredPort)
-            // The preferred port is taken (another Yardlet, an old process, a range Windows keeps for itself): any
-            // free port, which DNS-SD and message 2 name.
             if case .failure = opened, preferredPort != 0 { opened = RemoteWinsockServing.open(port: 0) }
             switch opened {
             case let .success(serving):
@@ -70,7 +57,6 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
         lock.withLock { state }
     }
 
-    /// The thread's own socket failed: the listener stops, and says why.
     private func fail(_ failed: RemoteWinsockServing, _ message: String) {
         let registration = lock.withLock { () -> RemoteDNSServiceRegistration? in
             guard serving === failed else { return nil }
@@ -81,7 +67,6 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
         registration?.remove()
     }
 
-    /// Under `lock`.
     private func update(_ new: State) {
         guard state != new else { return }
         state = new
@@ -89,7 +74,6 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     }
 }
 
-/// A Winsock call that failed, by its error.
 struct RemoteWinsockFailure: Error {
     var message: String
 
@@ -98,18 +82,15 @@ struct RemoteWinsockFailure: Error {
     }
 }
 
-/// One start of the listener: its sockets, served on a thread of its own until it stops.
 private final class RemoteWinsockServing: @unchecked Sendable {
     let port: UInt16
     private let listening: SOCKET
-    /// A socket on loopback that other threads send a byte to, to wake the thread's poll.
     private let wake: SOCKET
     private let wakeAddress: sockaddr_in
     private let lock = NSLock()
     private var stopping = false
     private var wakeClosed = false
     private let finished = DispatchSemaphore(value: 0)
-    /// The connections, on the thread alone.
     private var channels: [RemoteWinsockChannel] = []
 
     private init(listening: SOCKET, port: UInt16, wake: SOCKET, wakeAddress: sockaddr_in) {
@@ -119,9 +100,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         self.wakeAddress = wakeAddress
     }
 
-    /// Listens on every interface at `port`: IPv6 and IPv4 on one socket where the computer has IPv6, IPv4 alone where
-    /// it does not. Not shared (`SO_EXCLUSIVEADDRUSE`): a second Yardlet (a QA build) must not take half of this one's
-    /// phones; it falls back to a free port instead.
     static func open(port: UInt16) -> Result<RemoteWinsockServing, RemoteWinsockFailure> {
         var listening = openSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP.rawValue)
         let dualStack = listening != INVALID_SOCKET
@@ -153,7 +131,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         guard bound == 0 else { return fail("bind") }
         guard listen(listening, SOMAXCONN) == 0 else { return fail("listen") }
         guard setNonBlocking(listening), let listeningPort = localPort(of: listening) else { return fail("ioctlsocket") }
-        // The wake socket: UDP on loopback, which other devices cannot reach.
         let wake = openSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP.rawValue)
         guard wake != INVALID_SOCKET else { return fail("socket") }
         var loopback = sockaddr_in()
@@ -172,14 +149,10 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         return .success(RemoteWinsockServing(listening: listening, port: listeningPort, wake: wake, wakeAddress: loopback))
     }
 
-    /// A socket of this process alone. Windows lets a process Yardlet starts (a harness, Git) inherit every socket
-    /// otherwise, and a socket it inherited stays open after Yardlet closes its own: the port would go on listening once
-    /// the remote is off, and a phone's connection would not end.
     private static func openSocket(_ family: Int32, _ type: Int32, _ proto: Int32) -> SOCKET {
         WSASocketW(family, type, proto, nil, 0, DWORD(WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT))
     }
 
-    /// An accepted socket kept from the processes Yardlet starts, as `openSocket` keeps its own.
     private static func keepFromChildren(_ socket: SOCKET) -> Bool {
         SetHandleInformation(HANDLE(bitPattern: UInt(socket)), HANDLE_FLAG_INHERIT, 0)
     }
@@ -202,7 +175,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &length) }
         }
         guard read == 0 else { return nil }
-        // The port sits at the same place in an IPv4 and an IPv6 address: after the family.
         return withUnsafeBytes(of: address) { UInt16(bigEndian: $0.load(fromByteOffset: 2, as: UInt16.self)) }
     }
 
@@ -212,14 +184,12 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         thread.start()
     }
 
-    /// Closes every connection and the sockets, and waits for the thread to have.
     func stop() {
         lock.withLock { stopping = true }
         poke()
         _ = finished.wait(timeout: .now() + 5)
     }
 
-    /// Wakes the thread, to send what was queued or to stop.
     func poke() {
         lock.withLock {
             guard !wakeClosed else { return }
@@ -247,8 +217,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             polled += channels.map {
                 WSAPOLLFD(fd: $0.socket, events: SHORT(POLLRDNORM) | ($0.isWaitingToSend ? SHORT(POLLWRNORM) : 0), revents: 0)
             }
-            // A handshake or a close not done in time ends its connection, so the thread looks every second while
-            // one is under way.
             let timeout: Int32 = channels.contains { $0.isHandshaking || $0.isClosing } ? 1_000 : -1
             guard WSAPoll(&polled, ULONG(polled.count), timeout) != SOCKET_ERROR else {
                 onFailure(RemoteWinsockFailure("WSAPoll").message)
@@ -280,8 +248,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         finished.signal()
     }
 
-    /// Every connection waiting to be accepted. A listener holds at most a few that have not finished their
-    /// handshakes from one address, and a few more in all (§7): the oldest goes for a new one.
     private func acceptWaiting() {
         while true {
             var address = sockaddr_storage()
@@ -297,7 +263,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
                 closesocket(socket)
                 continue
             }
-            // Each frame goes out whole at once: a small one does not wait for the last one's acknowledgement.
             _ = Self.setOption(socket, IPPROTO_TCP.rawValue, TCP_NODELAY, 1)
             let waiting = channels.filter(\.isHandshaking).map { (id: ObjectIdentifier($0), host: $0.host, since: $0.acceptedAt) }
             let displaced = Set(RemoteHandshakeAdmission.displaced(waiting: waiting, host: host))
@@ -308,11 +273,9 @@ private final class RemoteWinsockServing: @unchecked Sendable {
     }
 
     private func read(_ channel: RemoteWinsockChannel, into buffer: inout [UInt8], server: RemoteServer, staticKey: RemoteKeyPair) {
-        // The opening request is read no further than its limit and a byte, which is past it.
         let limit = channel.request.map { RemoteWebSocket.maxRequestBytes + 1 - $0.count } ?? buffer.count
         let count = Self.receive(channel.socket, into: &buffer, limit: limit)
         guard count > 0 else {
-            // The phone closed (0), or the socket failed; nothing to read yet is not an end.
             if count == 0 || WSAGetLastError() != WSAEWOULDBLOCK { channel.drop() }
             return
         }
@@ -333,12 +296,10 @@ private final class RemoteWinsockServing: @unchecked Sendable {
                 bytes = rest
             }
         }
-        // Refused: what follows is not read.
         guard let secure = channel.secure else { return }
         for event in channel.reader.read(bytes) {
             switch event {
             case let .binary(message):
-                // A whole message: one that does not decrypt is refused.
                 if !secure.receive(message) { secure.refuse() }
             case let .ping(payload):
                 channel.queue(RemoteWebSocket.frame(.pong, payload))
@@ -350,7 +311,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         }
     }
 
-    /// What the socket holds, up to `limit` bytes, read into `buffer`, as `recv` returns it.
     private static func receive(_ socket: SOCKET, into buffer: inout [UInt8], limit: Int) -> Int32 {
         buffer.withUnsafeMutableBytes {
             recv(socket, $0.baseAddress?.assumingMemoryBound(to: CChar.self), Int32(min(limit, $0.count)), 0)
@@ -363,8 +323,6 @@ private final class RemoteWinsockServing: @unchecked Sendable {
     }
 }
 
-/// One phone's socket on the Windows listener, a WebSocket carrying binary frames, as `RemoteNWFrameChannel` is on the
-/// Mac. Only the listener's thread reads, writes and closes the socket; any thread may queue frames, which it sends.
 final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     private enum Ending {
         case afterSending
@@ -375,18 +333,15 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     let host: String
     let path: RemotePath
     let acceptedAt = Date()
-    /// The opening request as it comes in, until it is answered; on the listener's thread, as are the two below.
     var request: Data? = Data()
     var reader = RemoteWebSocketReader()
     var secure: RemoteSecureConnection?
     private let poke: @Sendable () -> Void
     private let lock = NSLock()
-    /// What waits for the socket, in order, and how much of the first it has taken (under `lock`).
     private var outbox: [Data] = []
     private var sentOfFirst = 0
     private var unsent = 0
     private var ending: Ending?
-    /// When a close began to wait for the socket to take its last bytes.
     private var closingSince: Date?
 
     init(socket: SOCKET, host: String, path: RemotePath, poke: @escaping @Sendable () -> Void) {
@@ -396,15 +351,12 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
         self.poke = poke
     }
 
-    /// Not yet past message 2: the WebSocket is still opening or the Noise handshake is not done.
     var isHandshaking: Bool { secure?.isHandshaking ?? true }
 
     var isWaitingToSend: Bool { lock.withLock { !outbox.isEmpty } }
 
     var isClosing: Bool { lock.withLock { ending != nil } }
 
-    /// Not past its handshakes, or not done sending its close, in the time either may take: a phone that stops reading
-    /// cannot hold the socket.
     func isOverdue(at now: Date) -> Bool {
         let since = lock.withLock { closingSince } ?? (isHandshaking ? acceptedAt : nil)
         return since.map { now.timeIntervalSince($0) > RemoteHandshakeAdmission.handshakeTimeout } ?? false
@@ -413,8 +365,6 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     func sendFrame(_ frame: Data) {
         let queued = lock.withLock { () -> Bool in
             guard ending == nil else { return false }
-            // A phone that asks and never reads would leave every answer here: past the limit the connection goes,
-            // with what it held (§7).
             guard unsent + frame.count <= RemoteProtocol.maxUnsentBytes else {
                 ending = .now
                 return true
@@ -436,15 +386,12 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
         if queued { poke() }
     }
 
-    /// Bytes besides the frames the connection sends: the handshake's answer, a pong. On the listener's thread,
-    /// which sends them before it next waits.
     func queue(_ bytes: Data) {
         lock.withLock {
             if ending == nil { append(bytes) }
         }
     }
 
-    /// The opening refused: its answer, then the end.
     func refuse(with response: Data) {
         lock.withLock {
             guard ending == nil else { return }
@@ -454,19 +401,15 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
         }
     }
 
-    /// Ends the connection at the listener's next turn, with whatever waits.
     func drop() {
         lock.withLock { ending = .now }
     }
 
-    /// Under `lock`.
     private func append(_ bytes: Data) {
         outbox.append(bytes)
         unsent += bytes.count
     }
 
-    /// Hands the socket what waits until it takes no more; on the listener's thread. False once the connection is to
-    /// end: dropped, its last bytes sent after a close, or the socket failed.
     func flush() -> Bool {
         while true {
             let next = lock.withLock { () -> Data? in
@@ -490,14 +433,10 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     }
 }
 
-/// The listener's DNS-SD service (§11.3), registered with Windows on every interface until the listener stops. Windows
-/// may read the request and the service until it has reported the registration and its removal done, so they are let
-/// go once both reports have come.
 private final class RemoteDNSServiceRegistration: @unchecked Sendable {
     private let lock = NSLock()
     private let request: UnsafeMutablePointer<DNS_SERVICE_REGISTER_REQUEST>
     private let instance: PDNS_SERVICE_INSTANCE
-    /// Reports still to come.
     private var reports = 0
     private var isRemoving = false
 
@@ -507,8 +446,6 @@ private final class RemoteDNSServiceRegistration: @unchecked Sendable {
         request.initialize(to: DNS_SERVICE_REGISTER_REQUEST())
     }
 
-    /// Registers `Yardlet-<discovery id>._yardlet._tcp.local` on `port`, at this computer's own `.local` name; nil when
-    /// Windows refuses at once.
     static func register(_ advertisement: RemoteDirectAdvertisement, port: UInt16) -> RemoteDNSServiceRegistration? {
         let keys = advertisement.txt.keys.sorted()
         let texts = ["\(advertisement.name).\(RemoteProtocol.bonjourType).local", "\(hostName()).local"]
@@ -529,11 +466,9 @@ private final class RemoteDNSServiceRegistration: @unchecked Sendable {
         registration.request.pointee.InterfaceIndex = 0
         registration.request.pointee.pServiceInstance = instance
         registration.request.pointee.pRegisterCompletionCallback = { _, context, copy in
-            // Each report hands over a copy of the service, which is the receiver's to free.
             if let copy { DnsServiceFreeInstance(copy) }
             if let context { Unmanaged<RemoteDNSServiceRegistration>.fromOpaque(context).takeUnretainedValue().reported() }
         }
-        // Kept until both reports have come.
         registration.request.pointee.pQueryContext = Unmanaged.passRetained(registration).toOpaque()
         registration.reports = 1
         guard DnsServiceRegister(registration.request, nil) == DWORD(DNS_REQUEST_PENDING) else {
@@ -544,7 +479,6 @@ private final class RemoteDNSServiceRegistration: @unchecked Sendable {
         return registration
     }
 
-    /// Takes the service off the network.
     func remove() {
         lock.withLock {
             isRemoving = true
@@ -569,7 +503,6 @@ private final class RemoteDNSServiceRegistration: @unchecked Sendable {
         if let context { Unmanaged<RemoteDNSServiceRegistration>.fromOpaque(context).release() }
     }
 
-    /// The computer's DNS host name, whose `.local` name Windows answers for itself.
     private static func hostName() -> String {
         var size = DWORD(256)
         var name = [WCHAR](repeating: 0, count: Int(size))

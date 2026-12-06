@@ -1,7 +1,5 @@
 import Foundation
 
-/// An Android SDK with the two programs the simulator panel runs: adb and the emulator. Yardlet ships no SDK; it
-/// uses the one the person has, as Android Studio installs it.
 struct AndroidSDK: Equatable, Sendable {
     var root: URL
 
@@ -11,7 +9,6 @@ struct AndroidSDK: Equatable, Sendable {
 
     init(root: URL) { self.root = root }
 
-    /// The SDK a check found, from its toolchain.
     init(toolchain: SimulatorToolchain) {
         root = URL(filePath: toolchain.directory, directoryHint: .isDirectory)
     }
@@ -25,9 +22,6 @@ struct AndroidSDK: Equatable, Sendable {
     }
 }
 
-/// Where the SDK is: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the folder whose `platform-tools` or `emulator` the
-/// person's login shell puts on its `PATH` (an app opened from the Dock gets no shell variables, and Yardlet reads
-/// only the login shell's `PATH`, `LoginShellPath`), then where Android Studio installs it on this platform.
 enum AndroidSDKLocator {
     static func locate(environment: [String: String] = ProcessInfo.processInfo.environment,
                        loginShellPath: String? = LoginShellPath.value,
@@ -64,8 +58,6 @@ enum AndroidSDKLocator {
         return found
     }
 
-    /// Where the emulator keeps the AVDs: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME` or
-    /// `ANDROID_EMULATOR_HOME`, else `~/.android/avd`.
     static func avdHome(environment: [String: String] = ProcessInfo.processInfo.environment,
                         home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         if let folder = environment["ANDROID_AVD_HOME"], !folder.isEmpty {

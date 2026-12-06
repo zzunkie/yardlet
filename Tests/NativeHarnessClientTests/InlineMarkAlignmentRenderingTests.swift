@@ -3,17 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A caret, spinner or icon set beside a line's words sits on the words' visual middle (their cap
-/// height), not on their baseline or the top of the row (2026-10-22 alignment audit). Each line is
-/// drawn alone, without a window on screen, light and dark, into `.build/alignment-qa/`; the test
-/// finds the words' ink and the mark's ink and compares their vertical middles.
 @MainActor
 final class InlineMarkAlignmentRenderingTests: XCTestCase {
-    /// How far a mark's middle may sit from the words' middle, in points, in a drawing at `scale`:
-    /// under a pixel at 2× or more. At 1×, as on a CI runner's display, layout puts the mark and its
-    /// words each on a whole pixel, up to half a pixel from where 2× puts them, and a mark and words of
-    /// odd and even heights cannot share a middle row: they can sit a pixel and a half apart where 2×
-    /// draws them on one middle, still well under the points a baseline or a row's top would part them.
     static func tolerance(atScale scale: CGFloat) -> CGFloat {
         scale >= 2 ? 0.6 : 1.5 / scale
     }
@@ -43,7 +34,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
     }
 
     func testADetailsBlocksCaretSitsOnItsSummarysMiddle() throws {
-        // The card's left border is the first ink; the caret follows it.
         let (offset, tolerance) = try Self.offset(named: "details-block-caret", markIsFirst: true, skipsBorder: true) {
             CodexDetailsBlock(summary: "EHEH", startsOpen: false, path: [0]) { EmptyView() }
         }
@@ -52,7 +42,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
 
     func testTheTurnHeadersCaretSitsOnItsWordsMiddle() throws {
         let (offset, tolerance) = try Self.offset(named: "turn-header-caret") {
-            // As the turn header lays it out, in a row.
             HStack(spacing: 8) {
                 CodexWorkSummaryLabel(
                     turn: ConversationTurn(id: "turn", status: .completed,
@@ -65,7 +54,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
     }
 
     func testAFamilySummarysNewDotSitsOnItsWordsMiddle() throws {
-        // The dot inline in the words, compared with the count after it ("1 new").
         let unread = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/w"),
                                    runtimeExecutableURL: URL(filePath: "/tmp/agent"), title: "EHEH",
                                    titleOrigin: .provider, status: .ready, hasUnreadUpdate: true)
@@ -80,9 +68,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
     }
 
     func testTheNewTaskTitlesClearButtonSitsOnItsWordsMiddle() throws {
-        // The button ends the sentence, set on its words' capitals. The sentence follows the system language and
-        // ends in "?" in English and Korean, as tall as the capitals and parted from the word before it by a
-        // narrower gap than words: ink is split at half a point so the "?" stands alone and is the measure.
         let (offset, tolerance) = try Self.offset(named: "new-task-title-clear", size: NSSize(width: 640, height: 60),
                                                   gap: 0.5, pick: { clusters, scale in
             guard let button = clusters.lastIndex(where: { $0.isRound(widthPoints: 6...14, scale: scale) }),
@@ -94,13 +79,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(offset), tolerance, "\(offset) pt")
     }
 
-    // MARK: - Measuring
-
-    /// The mark's vertical middle less the words' (positive: the mark sits low), in points, from the
-    /// light drawing, with the tolerance for the scale it was drawn at. The mark is the last cluster
-    /// of ink, or the first when `markIsFirst`.
-    /// `pick` chooses the mark and the words among the clusters, for a line whose mark is neither its
-    /// first nor its last ink.
     private static func offset<Content: View>(
         named name: String, markIsFirst: Bool = false, skipsBorder: Bool = false,
         size: NSSize = NSSize(width: 360, height: 44), gap: CGFloat = 4,
@@ -136,18 +114,13 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
         var middle: CGFloat { CGFloat(minY + maxY + 1) / 2 }
         var description: String { "x \(minX)…\(maxX) y \(minY)…\(maxY)" }
 
-        /// About as wide as it is high, and `widthPoints` wide: a dot, not a letter or a middle dot.
         func isRound(widthPoints: ClosedRange<CGFloat>, scale: CGFloat) -> Bool {
             let width = CGFloat(maxX - minX + 1), height = CGFloat(maxY - minY + 1)
             return widthPoints.contains(width / scale) && abs(width - height) <= max(1, scale)
         }
     }
 
-    /// Runs of columns with ink, split where at least a few blank columns separate them, each with
-    /// the rows its ink covers. "EHEH" is one cluster: its letters sit closer than the gap.
-    /// Ink split where `gap` points of blank columns part it.
     private static func inkClusters(_ bitmap: NSBitmapImageRep, scale: CGFloat, gap: CGFloat = 4) -> [Cluster] {
-        // Inside a card when the line draws one: the right end of the middle row holds no ink.
         let background = bitmap.colorAt(x: bitmap.pixelsWide - 40, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB)
         func isInk(_ x: Int, _ y: Int) -> Bool {
             guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), let b = background else { return false }
@@ -158,7 +131,6 @@ final class InlineMarkAlignmentRenderingTests: XCTestCase {
         let gap = max(1, Int(gap * scale))
         var clusters: [Cluster] = []
         var blank = gap
-        // Inside the card's border, which is ink of its own.
         let inset = Int(8 * scale)
         for x in inset..<(bitmap.pixelsWide - inset) {
             let rows = (inset..<(bitmap.pixelsHigh - inset)).filter { isInk(x, $0) }

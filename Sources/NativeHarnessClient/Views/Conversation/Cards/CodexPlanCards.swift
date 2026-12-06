@@ -8,7 +8,6 @@ struct CodexPlanCard: View {
         self.plan = plan
     }
 
-    /// A conversation's step plan, drawn as the Codex plan card.
     init(plan: ConversationPlan) {
         self.plan = CodexPlanState(explanation: plan.explanation, steps: plan.steps.map { step in
             let status: CodexPlanStepStatus = switch step.status {
@@ -82,7 +81,6 @@ struct CodexPlanCard: View {
     }
 }
 
-/// The plan a Plan mode turn proposes, shown in the answer area as the Codex app's Plan card.
 struct CodexProposedPlanCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let text: String
@@ -118,18 +116,9 @@ struct CodexProposedPlanCard: View {
     }
 }
 
-/// The questions a Codex turn ended on (`request_user_input_async`), asked as the Codex app's input
-/// panel asks them and as the request card asks a provider's questions (`ConversationQuestionStepsView`):
-/// one at a time, each with its options and the person's own answer, skipped or answered, then sent
-/// at once as the Codex app's reply message (`CodexAsyncQuestionReply`). Typing in the composer
-/// instead answers with a message of the person's own. Once answered, the card reads as each
-/// question's answer, from the reply the thread holds (`answers`), or as it sent them until the
-/// reply arrives.
 struct CodexQuestionOptions: View {
     let questions: [CodexAsyncQuestion]
-    /// The answers the reply recorded, by each question's `itemID`; nil while the questions wait.
     var answers: [String: ConversationQuestionAnswer]? = nil
-    /// Sends the reply as the next message; nil while the task cannot take one.
     var onAnswer: ((String) -> Void)? = nil
 
     @State private var input: ConversationRequestFormInput
@@ -148,8 +137,6 @@ struct CodexQuestionOptions: View {
 
     private var steps: [ConversationQuestionStep] { questions.map(ConversationQuestionStep.init) }
 
-    /// Waiting, on a request's panel; answered, as an answered request's questions read
-    /// (`ConversationAnsweredBlock`). The reply that answered them draws no message of its own.
     var body: some View {
         let steps = steps
         Group {
@@ -180,7 +167,6 @@ struct CodexQuestionOptions: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Every question is answered or skipped.
     private var canSend: Bool {
         onAnswer != nil && steps.allSatisfy(input.isSettled)
     }
@@ -191,8 +177,6 @@ struct CodexQuestionOptions: View {
         onAnswer(Self.reply(questions, input: input))
     }
 
-    /// The Codex app's reply for what the form holds: each question answered, with its option or the
-    /// person's own words, in the questions' order; a skipped one left out.
     static func reply(_ questions: [CodexAsyncQuestion], input: ConversationRequestFormInput) -> String {
         CodexAsyncQuestionReply.message(questions.compactMap { question in
             guard let value = input.answer(for: ConversationQuestionStep(question))?.values.first else { return nil }

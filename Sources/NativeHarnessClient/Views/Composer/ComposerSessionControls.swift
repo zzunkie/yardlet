@@ -1,13 +1,5 @@
 import SwiftUI
 
-/// The composer's session controls, in the one bottom row every harness shares (plan A6.2):
-///
-///     [+][@][mode | Plan][permissions][skills] … [context ring][model][queue/steer][Send | Stop]
-///
-/// `leading` draws what follows `+` and `@`; `trailing` what precedes the queue and Send. Which
-/// controls appear, their choices, names and current values come from `ComposerSessionOptions`;
-/// a choice goes back through `onChoose` in the form its provider applies. Each control is its
-/// own subview of the row, so the row wraps them like the controls around them.
 struct ComposerSessionControls: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     enum Placement {
@@ -18,24 +10,15 @@ struct ComposerSessionControls: View {
     let options: ComposerSessionOptions
     let placement: Placement
     var isDisabled = false
-    /// The Model and Reasoning slash commands open the model menu at their own list.
     var modelOpenRequest: CodexModelPickerRequest? = nil
-    /// Whether its model control answers the task's keyboard requests (Tab order, ⌃⇧M); a copy
-    /// elsewhere in the task, such as a suggestion's Options, leaves them to the composer's.
     var registersTaskFocus = true
     let onChoose: (ComposerSessionChoice) -> Void
-    /// Reads choices a control does not have yet: a detached task's settings or a model list.
     var prepareModels: ((_ hasChoices: Bool) async -> Void)?
     let onPrepare: () async -> Void
-    /// Turns Codex's Plan mode off. Without it the Plan indicator is not drawn.
     var onTurnOffPlanMode: (() -> Void)? = nil
     var onInsertSkill: (CodexSkillSummary) -> Void = { _ in }
-    /// The Skills list's last row, "Manage skills…", where the composer can open the task's sheet.
     var onManageSkills: (() -> Void)? = nil
-    /// The context window's "Compact session", where the task's composer can compact.
     var compact: ComposerContextUsageDetails.Compact? = nil
-    /// The model control shortens its words when the row cannot give it its whole width, as a task
-    /// composer's last row does when Send and the controls beside it are all that is left on it.
     var shortensModelToFit = false
 
     @State private var isPreparing = false
@@ -60,8 +43,6 @@ struct ComposerSessionControls: View {
             EmptyView()
         }
         if let permission = options.permission {
-            // The row wraps a control whole rather than shorten its words; the session rail's
-            // Settings card, in a fixed column, lets the same controls shorten theirs.
             ComposerPermissionControl(slot: permission, isPreparing: $isPreparing, isDisabled: isDisabled,
                                       onChoose: onChoose, onPrepare: onPrepare)
                 .fixedSize()
@@ -91,7 +72,6 @@ struct ComposerSessionControls: View {
                                           breakdowns: options.usageBreakdowns, compact: compact,
                                           limit: .make(options.contextLimit, onChoose: onChoose))
         }
-        // Beside Send, as both reference apps place it.
         if let model = options.model {
             ComposerModelControl(menu: model.menu, onPrepare: onPrepare, prepareModels: prepareModels, onSetOption: { id, value in
                 if let choice = model.apply.choice(id: id, value: value) { onChoose(choice) }
@@ -101,8 +81,6 @@ struct ComposerSessionControls: View {
     }
 }
 
-/// The Codex app's footer indicator: Plan mode is on for the next turn, and clicking it turns
-/// Plan mode off.
 private struct ComposerPlanIndicator: View {
     let onTurnOff: () -> Void
     @State private var isHovered = false
@@ -115,14 +93,12 @@ private struct ComposerPlanIndicator: View {
         .buttonStyle(.borderless)
         .parityPointer()
         .onHover { isHovered = $0 }
-        // A click turns plan mode off, which the tooltip says.
         .help(L10n.string("Turn plan mode off"))
         .accessibilityLabel(L10n.string("Plan mode indicator"))
         .accessibilityHint(L10n.string("Turn plan mode off"))
     }
 }
 
-/// A provider's own session mode selector, in the composer's row and the session rail's Settings card.
 struct ComposerModeControl: View {
     let selector: ProviderCapabilitySelector
     let canChoose: Bool
@@ -139,7 +115,6 @@ struct ComposerModeControl: View {
     var body: some View {
         Button {
             guard canChoose else {
-                // A detached task reads its settings first; nothing is changed by opening.
                 isPreparing = true
                 Task { @MainActor in
                     await onPrepare()
@@ -172,15 +147,12 @@ struct ComposerModeControl: View {
     }
 }
 
-/// The policy the next turn runs with, and the provider's choices of it. A choice the provider
-/// asks about first (Codex's Full access) is confirmed in the provider's words before it applies.
 struct ComposerPermissionControl: View {
     let slot: ComposerPermissionSlot
     @Binding var isPreparing: Bool
     let isDisabled: Bool
     let onChoose: (ComposerSessionChoice) -> Void
     let onPrepare: () async -> Void
-    /// The composer's control takes the task's permissions focus; the session rail's copy does not.
     var registersTaskFocus = true
 
     @State private var isPresented = false
@@ -201,8 +173,6 @@ struct ComposerPermissionControl: View {
                 title: slot.title,
                 systemName: "checkmark.shield",
                 showsChevron: true,
-                // Orange marks a policy that lifts the sandbox or skips asking; a waiting request is
-                // the conversation's to show, on its progress line.
                 tint: slot.isElevated ? .orange : .secondary,
                 isActive: isPresented
             )
@@ -215,7 +185,6 @@ struct ComposerPermissionControl: View {
         .accessibilityLabel(L10n.string("Permissions"))
         .accessibilityValue(slot.title)
         .accessibilityHint(slot.accessibilityHint)
-        // The slot's own tooltip where it has one, otherwise what a click does.
         .help(slot.help ?? slot.accessibilityHint)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) { menu }
         .onChange(of: isPresented) { _, shown in
@@ -281,8 +250,6 @@ struct ComposerPermissionControl: View {
     }
 }
 
-/// The permission control's menu: the policy now, then the provider's description and choices, or
-/// what the session says about permissions without them.
 struct ComposerPermissionMenu: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let slot: ComposerPermissionSlot
@@ -333,11 +300,9 @@ struct ComposerPermissionMenu: View {
     }
 }
 
-/// Skills the next message can carry.
 private struct ComposerSkillsControl: View {
     let skills: [CodexSkillSummary]
     let onInsert: (CodexSkillSummary) -> Void
-    /// Opens the task's harness settings at Skills, where each skill is turned on and off.
     var onManage: (() -> Void)? = nil
 
     @State private var isPresented = false
@@ -364,7 +329,6 @@ private struct ComposerSkillsControl: View {
                 onInsert(skill)
             }, onManage: onManage.map { manage in {
                 dismiss()
-                // The sheet opens once the popover has gone.
                 DispatchQueue.main.async { manage() }
             } })
             .onAppear { if opensFromKeyboard { focusedSkill = skills.first?.id } }
@@ -386,8 +350,6 @@ private struct ComposerSkillsControl: View {
     }
 }
 
-/// What the composer's Skills popover lists: each skill to insert into the next message, then
-/// "Manage skills…" under a divider where the task's harness settings can open.
 struct ComposerSkillsList: View {
     static let manageRowID = "manage-skills"
 

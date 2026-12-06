@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the new-task screen into `.build/new-task-qa/`, light and dark, without running a
-/// provider, `gh` or Git.
 @MainActor
 final class NewTaskHomeRenderingTests: XCTestCase {
     private var root: URL!
@@ -15,7 +13,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         repository = root.appending(path: "yardlet", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repository.appending(path: ".git"), withIntermediateDirectories: true)
         try Data("ref: refs/heads/feature/home\n".utf8).write(to: repository.appending(path: ".git/HEAD"))
-        // Most of these draw the projects; the desk's own tests forget the choice and the home opens on it.
         NewTaskHomeView.choose(.projects)
     }
 
@@ -23,8 +20,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         NewTaskHomeView.choose(nil)
         try? FileManager.default.removeItem(at: root)
     }
-
-    // MARK: - Fixture
 
     private func task(_ title: String, minutesAgo: Double, status: SessionStatus = .completed, unread: Bool = false,
                       in folder: URL, harness: HarnessKind = .claudeCode) -> SessionRecord {
@@ -40,9 +35,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                         state: state, checks: checks, review: review)
     }
 
-    /// The home of someone with four projects and a chat: tasks waiting, unread with their answers'
-    /// first lines, running with subtasks, quiet projects with their latest results, open pull
-    /// requests, schedules and a suggestion, and two notices.
     private func homeFixture() -> Fixture {
         let shop = root.appending(path: "example-web", directoryHint: .isDirectory)
         let designKit = root.appending(path: "design-kit", directoryHint: .isDirectory)
@@ -58,7 +50,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         var turns: [UUID: TaskLatestTurn] = [:]
         var answers: [UUID: String] = [:]
 
-        // yardlet: one waiting, one unread, one running with two subtasks, two finished with pull requests.
         let approve = task("Approve schema migration", minutesAgo: 2, status: .waitingForApproval, in: repository)
         var notes = task("Summarize release notes", minutesAgo: 6, unread: true, in: repository)
         notes.completionState = .completed
@@ -74,7 +65,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         answers[shipped.id] = "Badges now follow one rule in the sidebar and the rail."
         let merged = task("Tidy the connector list", minutesAgo: 150, in: repository)
 
-        // example-web: a question, a failure, an unread result, a running task, an approved pull request.
         let question = task("Pick a CLI flag name", minutesAgo: 4, status: .running, in: shop, harness: .codex)
         details[question.id] = TaskAttentionDetail(pendingRequest: .input)
         let flaky = task("Upload test fails now and then", minutesAgo: 12, status: .failed, unread: true, in: shop,
@@ -86,25 +76,20 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         turns[webhook.id] = TaskLatestTurn(startedAt: at(3))
         let checkout = task("Checkout page accessibility", minutesAgo: 200, in: shop)
 
-        // design-kit: a plan limit and an unread result.
         let weekly = task("Tidy the weekly report", minutesAgo: 41, status: .completed, unread: true, in: designKit)
         details[weekly.id] = TaskAttentionDetail(usageLimit: HarnessRateLimit(
             status: .rejected, window: .session, resetsAt: Calendar.current.date(byAdding: .hour, value: 2, to: now)))
         let copy = task("Polish the onboarding copy", minutesAgo: 70, unread: true, in: designKit)
         answers[copy.id] = "Fixed three places: the first screen's title, the account hint, the empty list."
 
-        // web-app: quiet, its latest conversations from yesterday.
         let pricing = task("Tidy the vehicle rates API", minutesAgo: 60 * 20, in: rental)
         answers[pricing.id] = "Moved the rate math to one place on the server; screens only get results."
         let seo = task("Blog post meta tags", minutesAgo: 60 * 26, in: rental, harness: .codex)
         answers[seo.id] = "Added canonical and og tags per language and checked three previews."
 
-        // A chat with no project.
         let contract = task("Compare contract clauses", minutesAgo: 180, in: chatFolder)
         answers[contract.id] = "The two termination clauses differ only in notice period (30 and 60 days)."
 
-        // Left alone for a while, with work left: files and worktrees (ledger-app, four days), an open
-        // pull request and a commit not pushed (field-notes, twelve days). Old-notes left nothing.
         let ledger = root.appending(path: "ledger-app", directoryHint: .isDirectory)
         let fieldNotes = root.appending(path: "field-notes", directoryHint: .isDirectory)
         let oldNotes = root.appending(path: "old-notes", directoryHint: .isDirectory)
@@ -118,7 +103,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         let sessions = [approve, notes, sidebar, child, hover, shipped, merged, question, flaky, blog, webhook, checkout,
                         weekly, copy, pricing, seo, reconcile, sync, archive]
 
-        // What the waiting tasks and an unread result said, for the composer's place.
         var conversations: [UUID: [TranscriptEntry]] = [:]
         conversations[approve.id] = [
             TranscriptEntry(content: .user(text: "Add a provider_scope column to the session index")),
@@ -199,7 +183,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                                     oldProject], names, conversations)
     }
 
-    /// What the projects left alone for a while left in their folders.
     nonisolated private static func leftWork(_ folder: URL) -> GitLeftWork? {
         switch folder.lastPathComponent {
         case "ledger-app": GitLeftWork(uncommittedFiles: 21, openWorktrees: 3)
@@ -213,7 +196,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
     private typealias Fixture = (activity: NewTaskHomeActivity, monitor: TaskPullRequestMonitor, projects: [Project],
                                  names: [String: String], conversations: [UUID: [TranscriptEntry]])
 
-    /// - Parameter resizable: the screen follows its window's size, rather than `size`.
     private func home(_ scene: Scene = .full, fixture: Fixture? = nil, size: NSSize, resizable: Bool = false,
                       scheme: ColorScheme, runtimes: RuntimeSelectionStore, draft: NewTaskDraft = NewTaskDraft(),
                       chat: Bool = false, reply: ReplyFixture? = nil, onMarkRead: @escaping ([UUID]) -> Void = { _ in },
@@ -225,7 +207,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         case .full:
             break
         case .quiet:
-            // A quiet morning: nothing waits or runs; yesterday's conversations and one schedule.
             let quietTitles: Set<String> = ["Tidy the vehicle rates API", "Blog post meta tags", "Ship PR badges"]
             activity.groups = activity.groups.map {
                 WorkspaceGroup(workspaceURL: $0.workspaceURL,
@@ -236,7 +217,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             activity.schedules = Array(activity.schedules.prefix(1))
             activity.notices = { [] }
         case .few:
-            // Someone starting out: one project and two results already read; nothing waits, runs or is scheduled.
             let project = fixture.projects[0]
             let done = [task("Set up the project", minutesAgo: 26 * 60, in: project.primaryRoot),
                         task("Fix the sign-in button", minutesAgo: 3 * 60, in: project.primaryRoot)]
@@ -291,10 +271,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         return store
     }
 
-    // MARK: - Renders
-
-    /// Token usage over the projects (`TokenUsageHomeBand`), at two widths of the Home surface, in
-    /// both appearances, into `.build/token-usage-qa/`.
     func testTheHomeShowsTokenUsageOverTheProjects() throws {
         let directory = try WindowlessRender.directory("token-usage-qa")
         let runtimes = try runtimes()
@@ -354,7 +330,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             }
         }
 
-        // Waiting projects first, then unread, then the quiet ones by their latest conversation.
         XCTAssertEqual(headers("home-wide"), ["yardlet", "example-web", "design-kit", L10n.string("Chats"), "web-app"],
                        report["home-wide"]!)
         XCTAssertTrue((elements["home-wide"] ?? []).contains {
@@ -371,7 +346,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                        "A waiting task is its project's line, not a folder row too")
         XCTAssertTrue(shows("home-wide", L10n.format("What should we build in %@?", "yardlet")))
 
-        // Projects left alone for a while, with what they left; one that left nothing is not named.
         XCTAssertTrue(shows("home-wide", L10n.string("Left for a while")), report["home-wide"]!)
         XCTAssertTrue(shows("home-wide", L10n.format("%lld uncommitted files", 21)))
         XCTAssertTrue(shows("home-wide", L10n.format("%lld worktrees with work left", 3)))
@@ -380,29 +354,23 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertFalse(shows("home-wide", "old-notes"))
         XCTAssertTrue(shows("home-narrow-short", L10n.string("Left for a while")), "In sight in a short window too")
 
-        // A short narrow window shows three projects and the rest behind Show more.
         XCTAssertEqual(headers("home-narrow-short").count, 3, report["home-narrow-short"]!)
         XCTAssertTrue(shows("home-narrow-short", L10n.format("Show %lld more", 2)))
 
-        // Quiet: the latest conversations with their answers, and a schedule.
         XCTAssertTrue(shows("home-quiet", "Moved the rate math to one place on the server; screens only get results."), report["home-quiet"]!)
         XCTAssertTrue(shows("home-quiet", "Dependency audit"))
 
-        // A chat chosen: the chats say new tasks start there.
         XCTAssertTrue((elements["home-chat"] ?? []).contains {
             $0.label.hasPrefix(L10n.string("Chats")) && $0.value == L10n.string("New tasks start here")
         }, report["home-chat"]!)
         XCTAssertTrue(shows("home-chat", L10n.string("What should we build?")))
 
-        // Nothing to show and no task yet: one way to import, under no empty heading.
         XCTAssertFalse(shows("home-empty", L10n.string("Recent tasks")), report["home-empty"]!)
         XCTAssertTrue(shows("home-empty", L10n.string("Import Conversations from Other Apps…")), report["home-empty"]!)
         XCTAssertFalse((elements["home-empty"] ?? []).contains { $0.label == L10n.string("Import conversation…") },
                        report["home-empty"]!)
     }
 
-    /// Compare active controls without making the test window key or visible. An unshown window's
-    /// inactive borderless buttons are not evidence of the foreground app's text contrast.
     func testDesignAuditHomeWithActiveControls() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["YARDLET_DESIGN_AUDIT"] == "1")
         let directory = try WindowlessRender.directory("design-audit/home-active")
@@ -423,20 +391,12 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - The desk
-
     private enum DeskDay { case busy, cleared, quiet }
 
-    /// Words in the language the test process runs in, so a Korean run reads as a Korean person's day.
     private static func words(_ ko: String, _ en: String) -> String {
         (Locale.preferredLanguages.first ?? "en").hasPrefix("ko") ? ko : en
     }
 
-    /// The same 9 November as the desk's mock: two coordinators (one with four subtasks, one with one),
-    /// a task running alone, an approval with a long command, a question, a coordinator's report, a
-    /// pull request whose checks fail, a plan limit, two results just finished, three daily schedules and a
-    /// one-off run, and three unread threads. A subtask its coordinator already read is not on the desk. `cleared` is the same
-    /// day after the last waiting line was handled; `quiet` has nothing waiting, running or unread.
     private func deskFixture(_ day: DeskDay) -> (fixture: Fixture, requestLines: [UUID: NewTaskHomeRequestLine]) {
         let w = Self.words
         let web = root.appending(path: "example-web", directoryHint: .isDirectory)
@@ -558,7 +518,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         return ((activity, monitor, [yardlet, webProject, designProject], names, conversations), lines)
     }
 
-    /// Three unread threads in one inbox, read through the mailbox as the window's would be.
     private func deskMailbox() async throws -> MailboxCenter {
         let mail = MailFixture()
         let account = MailFixture.work.id
@@ -584,10 +543,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         return mailbox
     }
 
-    /// The desk at the widths a person's window gives the home (1,280 × 820 less a 240 pt sidebar,
-    /// 1,800 × 1,125 less 351 pt, 980 × 760 less 240 pt), on a busy day, after the last waiting line was
-    /// handled, on a quiet day, for someone with a project and two tasks read (mail off), and on the first day,
-    /// in both appearances, into `.build/desk-qa/<language>/`.
     func testTheDeskShowsWhatWaitsWhatRunsAndToday() async throws {
         let language = (Locale.preferredLanguages.first ?? "en").hasPrefix("ko") ? "ko" : "en"
         let directory = try WindowlessRender.directory("desk-qa/\(language)")
@@ -624,7 +579,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             (elements[scene] ?? []).contains { $0.label.contains(text) || $0.value.contains(text) }
         }
         let w = Self.words
-        // A busy day: five lines wait, four tasks run, two results just finished; the header says so.
         let busy = "busy-1040"
         XCTAssertTrue(shows(busy, L10n.format("%lld waiting", 5) + " · " + L10n.format("%lld running now", 4) + " · "
                                   + L10n.format("%lld left today", 1)), report[busy]!)
@@ -648,23 +602,16 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertTrue(shows(busy, "Google Play Console"), "Unread mail")
         XCTAssertFalse(shows(busy, "Issue 412"), "Read mail is not on the desk")
         XCTAssertTrue(shows(busy, L10n.string("Now")), "The view switch")
-        // Narrow: one column, the families without their members.
         XCTAssertFalse(shows("busy-740", w("문제 신고 메뉴", "Report a Problem menu")), report["busy-740"]!)
         XCTAssertTrue(shows("busy-740", w("원격 패널 터미널 다시 붙기", "Reattach the remote panel's terminal")))
-        // The last waiting line handled: the zone says nothing waits.
         XCTAssertTrue(shows("cleared-1040", L10n.string("Nothing is waiting on you")), report["cleared-1040"]!)
-        // A quiet day: today and the composer.
         XCTAssertFalse(shows("quiet-1040", L10n.string("Waiting on you (home)")), report["quiet-1040"]!)
         XCTAssertTrue(shows("quiet-1040", L10n.string("Unread mail")))
-        // A project and two tasks read: the header with the view switch, and the composer.
         XCTAssertTrue(shows("few-1040", L10n.string("Now")), report["few-1040"]!)
         XCTAssertFalse(shows("few-1040", L10n.string("Waiting on you (home)")), report["few-1040"]!)
-        // The first day: the title and the composer, no view to switch to.
         XCTAssertFalse(shows("first-run-1040", L10n.string("Now")), report["first-run-1040"]!)
     }
 
-    /// The day of the desk's fixture in a calendar: a meeting that ended, an invitation not answered yet that
-    /// starts in an hour, and an all-day release target, read through a fake Google account.
     private func deskCalendar() throws -> (center: CalendarCenter, service: FakeCalendarService) {
         let w = Self.words
         let day = DeskProjection.today(of: Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 15, minute: 25))!)
@@ -683,12 +630,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         return (center, service)
     }
 
-    /// The desk with the calendar on: three zones with today on a time axis in a wide window (1,800 × 1,125 less
-    /// 351 pt), two columns in the same window with the calendar off, and two columns whose today lists the events
-    /// with the runs at 1,280 × 820 less 240 pt, then both with a heavy day of runs (`ManyRunsFixture`), whose
-    /// recurring runs to come fold into one line, in both appearances, into `.build/desk-qa/<language>/calendar-*`.
-    /// The axis opens on the hour before now as the calendar's lines load above it. The calendar is read for today
-    /// while the desk shows, and not before or once the Projects view replaces it.
     func testTheDeskLaysTodayOnATimeAxisWithTheCalendarOn() async throws {
         let language = (Locale.preferredLanguages.first ?? "en").hasPrefix("ko") ? "ko" : "en"
         let directory = try WindowlessRender.directory("desk-qa/\(language)")
@@ -720,9 +661,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                 } else {
                     host.settle(passes: 10)
                 }
-                // How far under the axis's top the team meeting starts, at 14:00, the hour before now, against a
-                // quarter of its hour. The axis opens on that hour and keeps it as the lines above it load, which
-                // shorten its column after it appeared.
                 func openingHour() -> (gap: CGFloat, quarter: CGFloat)? {
                     guard let block = controls(in: host).first(where: { $0.label.hasPrefix(teamMeeting) }),
                           let axis = controls(in: host, role: .scrollArea).first(where: {
@@ -743,7 +681,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                 let axis = elements.contains { $0.label == L10n.format("Time axis now %@", "15:25") }
                 switch scene.name {
                 case "calendar-zones-1449":
-                    // The one-off run to come and the invitation; the meeting ended, the recurring runs count apart.
                     XCTAssertTrue(shows(L10n.format("%lld left today with the calendar", 2)), report)
                     XCTAssertTrue(shows(L10n.format("%lld recurring runs left", 2)), report)
                     XCTAssertFalse(shows(w("설계 검토 매일 평가", "Design review daily check")), "Off the axis until chosen")
@@ -757,7 +694,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                     XCTAssertFalse(shows(w("홍보 확인 · 오전", "Promotion check · morning")), "The axis folds a run that ran")
                     XCTAssertTrue(elements.contains { $0.label.hasPrefix(L10n.format("%lld of today's runs already ran", 1)) },
                                   "Into its hour's block: \(report)")
-                    // What just finished stands under what waits, in its column.
                     let lines = controls(in: host)
                     let question = try XCTUnwrap(lines.first { $0.label.contains(w("탐색 메뉴 이름 정하기", "Name the archive menu")) })
                     let result = try XCTUnwrap(lines.first { $0.label.contains(w("블로그 소재 고르기", "Pick the next blog topic")) })
@@ -766,8 +702,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                     XCTAssertTrue(shows(L10n.string("Unread mail")))
                     XCTAssertFalse(shows("Google Play Console"), "The mail folds to one line beside the axis")
                 case "calendar-many-zones-1449", "calendar-many-two-1040":
-                    // A heavy day: what is left counts the one-off runs and the invitation; the recurring runs to
-                    // come are one line, and the rest of today keeps its room.
                     let runs = DeskProjection.todayRuns(schedules: fixture.activity.schedules, now: fixture.activity.now)
                     let once = runs.filter { $0.kind == .upcoming && !$0.schedule.trigger.isRecurring }.count
                     XCTAssertEqual(once, 2)
@@ -796,7 +730,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                     XCTAssertTrue(shows("Google Play Console"), "The mail lists its threads in two columns")
                 }
                 if scene.name == "calendar-two-1040" {
-                    // The Projects view replaces the desk: nothing more is read, though what was read goes stale.
                     placeOffscreen(host)
                     let projects = try XCTUnwrap(controls(in: host, role: .radioButton).first { $0.label == L10n.string("Projects") })
                     try click(projects, in: host)
@@ -805,7 +738,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(450))
                     host.settle(passes: 5)
                     XCTAssertEqual(service.reads, reads, "Nothing is read while the desk is not shown")
-                    // The home keeps the view chosen; the next scene opens on the desk again.
                     NewTaskHomeView.choose(nil)
                 }
             }
@@ -813,8 +745,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertGreaterThan(service.reads, 0)
     }
 
-    /// The home's clock moving on draws the time axis again once its minute changes, and no line of the desk, on
-    /// the fixture's day and on a heavy day of runs (`ManyRunsFixture`).
     func testTheTimeAxisAloneIsDrawnAgainAsTheMinuteChanges() async throws {
         for heavy in [false, true] { try await timeAxisAloneDrawnAgain(heavy: heavy) }
     }
@@ -853,7 +783,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertEqual(ViewBodyCensus[.deskRow], 0, "No line of the desk is drawn again")
         XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.format("Time axis now %@", "15:26") })
         if heavy {
-            // The desk works out today from each schedule's runs of today, not from all it ever ran.
             let clock = ContinuousClock()
             let took = clock.measure {
                 _ = DeskProjection.desk(sessions: fixture.activity.sessions, schedules: fixture.activity.schedules,
@@ -866,14 +795,11 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         }
     }
 
-    /// A heavy day of runs on the desk's day (`ManyRunsFixture`): each schedule with what it ran today and its next run.
     private static func heavyDay(now: Date) -> [(schedule: ScheduledTask, nextRun: Date)] {
         let schedules = ManyRunsFixture.schedules(today: now, made: now.addingTimeInterval(-21 * 86_400), words: words)
         return ManyRunsFixture.ranToday(schedules, now: now).map { (schedule: $0.0, nextRun: $0.1) }
     }
 
-    /// Choosing the approval's line answers it in the composer's place: its card shows the whole command
-    /// the line cut short. Then the Projects view, with the header over today's project columns.
     func testTheDeskAnswersALineInTheComposersPlaceAndSwitchesToTheProjects() async throws {
         let language = (Locale.preferredLanguages.first ?? "en").hasPrefix("ko") ? "ko" : "en"
         let directory = try WindowlessRender.directory("desk-qa/\(language)")
@@ -889,7 +815,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                     size: size, appearance: appearance)
                 defer { host.close() }
                 placeOffscreen(host)
-                // The waiting line, which starts with its state; the family's member line carries the title too.
                 let waiting = try XCTUnwrap(controls(in: host).first {
                     $0.label.hasPrefix(SidebarTaskStatus.awaitingApproval.homeName)
                         && $0.label.contains(Self.words("원격 패널 터미널 다시 붙기", "Reattach the remote panel's terminal"))
@@ -904,12 +829,9 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                 XCTAssertTrue(elements.contains { $0.role == "AXStaticText" && $0.value.hasSuffix("--label bug --draft") },
                               "The card shows the whole command: \(report)")
 
-                // The Projects view: today's project columns under the same header.
                 let projects = try XCTUnwrap(controls(in: host, role: .radioButton).first { $0.label == L10n.string("Projects") },
                                              report)
                 try click(projects, in: host)
-                // Waits for the columns rather than a fixed number of passes: in an async test a view's tasks finish only
-                // while the test awaits.
                 await host.settle(until: { host.accessibilityElements().contains { $0.label.hasPrefix("example-web") } })
                 if name == "reply-1040" {
                     try WindowlessRender.writePNG(try host.capture().bitmap,
@@ -921,9 +843,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         }
     }
 
-    /// The home opens on the desk until the person chooses a view, and on the view chosen last after. The
-    /// Projects view is the projects under the header the desk shares, which counts them. Drawn at the widths
-    /// a person's window gives the home, into `.build/desk-qa/<language>/`.
     func testTheHomeOpensOnTheDeskAndThenOnTheViewChosen() throws {
         let language = (Locale.preferredLanguages.first ?? "en").hasPrefix("ko") ? "ko" : "en"
         let directory = try WindowlessRender.directory("desk-qa/\(language)")
@@ -959,9 +878,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         }
     }
 
-    /// The keyboard goes through the desk as through the projects: Tab from the composer to the first line
-    /// waiting on the person, Return answers it in the composer's place; ↓ past what waits reaches what
-    /// runs, and Return opens it.
     func testTheKeyboardGoesThroughTheDesksZones() async throws {
         let runtimes = try runtimes()
         let mailbox = try await deskMailbox()
@@ -996,8 +912,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                       + elements.map(\.description).joined(separator: "\n"))
     }
 
-    // MARK: - In a window
-
     func testClicksAndTheKeyboardChooseAProjectOpenTasksAndReachTheFolderRows() throws {
         let runtimes = try runtimes()
         let draft = NewTaskDraft()
@@ -1010,27 +924,21 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                  onOpen: { opened.append($0.title) }),
             size: size, appearance: .light)
         defer { host.close() }
-        // Clicks reach a window the window server has: this one is transparent, far off every screen,
-        // and the test app is never activated, so nothing comes to the front or takes the keyboard.
         host.window.alphaValue = 0
         host.window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
         host.window.orderFrontRegardless()
         XCTAssertFalse(NSApplication.shared.isActive)
         host.settle(passes: 10)
 
-        // A click on a project's name starts the new task there.
         try click(header("example-web", in: host), in: host)
         XCTAssertEqual(draft.projectID, projects[1].id)
         XCTAssertTrue(Project.isSamePath(try XCTUnwrap(draft.workspaceURL), projects[1].primaryRoot))
         XCTAssertTrue(controls(in: host).contains { $0.label.hasPrefix("example-web,") && $0.value == L10n.string("New tasks start here") })
         XCTAssertEqual(headerNames(in: host).first, "yardlet", "The projects keep their places")
 
-        // A click on a line opens its task.
         try click(XCTUnwrap(controls(in: host).first { $0.label.contains("Summarize release notes") }), in: host)
         XCTAssertEqual(opened, ["Summarize release notes"])
 
-        // A project left alone for a while: a click starts the new task there, a double-click opens the
-        // task it was left at.
         try clickThroughApp(line("ledger-app", in: host), in: host)
         XCTAssertEqual(draft.projectID, projects[4].id)
         XCTAssertTrue(host.accessibilityElements().contains {
@@ -1039,7 +947,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         try doubleClick(line("field-notes", in: host), in: host)
         XCTAssertEqual(opened.last, "Handle offline sync conflicts")
 
-        // Tab from the composer to the first project's name; Return chooses it and gives the composer back.
         let field = try XCTUnwrap(views(ComposerMarkdownTextView.self, in: host.hosting).first)
         XCTAssertTrue(host.window.makeFirstResponder(field))
         host.settle(passes: 4)
@@ -1049,13 +956,11 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertEqual(draft.projectID, projects[0].id)
         XCTAssertTrue(host.window.firstResponder is NSTextView, "Back in the composer")
 
-        // Tab, ↓, Return: the first project's first line, the task waiting on the person.
         try press("\t", keyCode: 48, in: host)
         try press(down, keyCode: 125, in: host)
         try press("\r", keyCode: 36, in: host)
         XCTAssertEqual(opened.last, "Approve schema migration")
 
-        // ↓ past every project reaches the folder's rows over the composer; the last fills the draft.
         XCTAssertTrue(host.window.makeFirstResponder(field))
         host.settle(passes: 4)
         try press("\t", keyCode: 48, in: host)
@@ -1068,7 +973,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                                                "feature/home"))
         XCTAssertTrue(host.window.firstResponder is NSTextView, "Back in the composer to send it")
 
-        // Two columns at 1240 pt; one when the window narrows to 640 pt.
         XCTAssertEqual(Set(headerFrames(in: host).map { Int($0.minX) }).count, 2)
         host.window.setContentSize(NSSize(width: 640, height: 860))
         host.hosting.frame = NSRect(origin: .zero, size: NSSize(width: 640, height: 860))
@@ -1077,8 +981,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         try WindowlessRender.writePNG(try host.capture().bitmap, to: try WindowlessRender.directory("new-task-qa")
             .appending(path: "home-resized-narrow-light.png"))
     }
-
-    // MARK: - Answering in the composer's place
 
     func testATaskIsAnsweredInTheComposersPlace() throws {
         let directory = try WindowlessRender.directory("new-task-qa")
@@ -1114,14 +1016,12 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             (elements[scene] ?? []).contains { $0.label.contains(text) || $0.value.contains(text) }
         }
         for scene in scenes.map(\.name) {
-            // The task's own conversation and composer take the title's and the composer's place.
             XCTAssertTrue(shows(scene, L10n.string("Conversation preview")), report[scene]!)
             XCTAssertTrue(shows(scene, L10n.string("Open task")), scene)
             XCTAssertTrue(shows(scene, L10n.string("Close preview")), scene)
             XCTAssertFalse(shows(scene, L10n.format("What should we build in %@?", "yardlet")), scene)
             XCTAssertFalse(shows(scene, L10n.string("Another session is running here")), "\(scene): no folder rows")
         }
-        // The task's own request cards, as its conversation draws them.
         XCTAssertTrue(shows("home-reply-question-wide", "What should the flag that sets the retry count be called?"),
                       report["home-reply-question-wide"]!)
         XCTAssertTrue(shows("home-reply-question-wide", "--max-retries"))
@@ -1154,16 +1054,12 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             host.accessibilityElements().contains { $0.label.contains(text) || $0.value.contains(text) }
         }
 
-        // A click on an unread result answers it here: its conversation and composer, which takes the
-        // keyboard, under the line naming it. Nothing opens.
         try click(line("Summarize release notes", in: host), in: host)
         XCTAssertEqual(opened, [])
         XCTAssertTrue(shows(L10n.string("Conversation preview")))
         XCTAssertFalse(shows(L10n.format("What should we build in %@?", "yardlet")))
         XCTAssertTrue(host.window.firstResponder is NSTextView, "Its composer has the keyboard")
 
-        // Sent from there, with the task's own draft: the next task needing attention, as ⌥⌘A picks it
-        // (the approval), takes its place, and the result it left reads as read.
         let notes = try task("Summarize release notes"), approve = try task("Approve schema migration")
         replies.draft(notes.id).text = "Go ahead"
         host.settle(passes: 2)
@@ -1175,20 +1071,16 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertTrue(host.window.firstResponder is NSTextView, "Its composer has the keyboard")
         XCTAssertEqual(draft.text, "New task draft", "The new task's draft stays as it was")
 
-        // Answering its card goes on to the next as well: the question.
         try click(XCTUnwrap(controls(in: host).first { $0.label == L10n.string("Allow") }), in: host)
         XCTAssertEqual(replies.answered, ["migrate"])
         XCTAssertTrue(shows("What should the flag that sets the retry count be called?"), "The question's card in its place")
 
-        // Tab goes to the lines at the answered task's own; Return there opens it.
         try press("\t", keyCode: 48, in: host)
         XCTAssertFalse(host.window.firstResponder is NSTextView, "Tab moves to the lines")
         try press("\r", keyCode: 36, in: host)
         XCTAssertEqual(opened, ["Pick a CLI flag name"])
         XCTAssertTrue(shows(L10n.format("What should we build in %@?", "yardlet")), "The new task's composer is back")
 
-        // Tab, ↓, Return answers the first project's waiting task; Escape in its composer gives the new
-        // task its composer and draft back, the task's draft kept apart.
         let field = try XCTUnwrap(views(ComposerMarkdownTextView.self, in: host.hosting).first)
         XCTAssertTrue(host.window.makeFirstResponder(field))
         host.settle(passes: 4)
@@ -1204,13 +1096,11 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertEqual(replies.draft(approve.id).text, "A reply to finish later")
         XCTAssertEqual(replies.sent.count, 1, "Escape sends nothing")
 
-        // Choosing a project while answering is about the new task: its composer comes back there.
         try click(line("Pick a CLI flag name", in: host), in: host)
         try click(header("design-kit", in: host), in: host)
         XCTAssertTrue(shows(L10n.format("What should we work on in %@?", "design-kit")))
         XCTAssertFalse(shows(L10n.string("Conversation preview")))
 
-        // A double-click opens; a running task's line opens it.
         try doubleClick(line("Blog list first-load speed", in: host), in: host)
         XCTAssertEqual(opened.last, "Blog list first-load speed")
         try click(line("Refactor sidebar rows", in: host), in: host)
@@ -1218,10 +1108,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertFalse(NSApplication.shared.isActive, "Nothing took the person's screen")
     }
 
-    // MARK: - Helpers
-
-    /// A window the window server has, so clicks and keys reach it: transparent, far off every screen,
-    /// and the test app is never activated, so nothing comes to the front or takes the keyboard.
     private func placeOffscreen(_ host: WindowlessRender.Host<some View>) {
         host.window.alphaValue = 0
         host.window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
@@ -1230,7 +1116,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         host.settle(passes: 10)
     }
 
-    /// A project's line for the task with `title`.
     private func line(_ title: String, in host: WindowlessRender.Host<some View>) throws -> Control {
         try XCTUnwrap(controls(in: host).first { $0.label.contains(title) }, title)
     }
@@ -1254,12 +1139,9 @@ final class NewTaskHomeRenderingTests: XCTestCase {
     private struct Control {
         let label: String
         let value: String
-        /// In the window, top-left origin.
         let frame: NSRect
     }
 
-    /// The buttons in the window with their frames, as assistive technologies find them (with the
-    /// app's enhanced interface on, as a screen reader turns it on).
     private func controls(in host: WindowlessRender.Host<some View>,
                           role: NSAccessibility.Role = .button) -> [Control] {
         host.hosting.layoutSubtreeIfNeeded()
@@ -1317,14 +1199,10 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         host.settle(passes: 6)
     }
 
-    /// Two clicks through the app's event queue, as the window server delivers them, so the line reads
-    /// the second one's click count from the app's current event. The app is not activated.
     private func doubleClick(_ control: Control, in host: WindowlessRender.Host<some View>) throws {
         try clickThroughApp(control, in: host, counts: [1, 2])
     }
 
-    /// Clicks through the app's event queue, so the app's current event is the last of them (a click sent
-    /// to the window leaves an earlier double-click there).
     private func clickThroughApp(_ control: Control, in host: WindowlessRender.Host<some View>,
                                  counts: [Int] = [1]) throws {
         let point = NSPoint(x: control.frame.midX, y: host.window.frame.height - control.frame.midY)
@@ -1368,7 +1246,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             XCTAssertNotNil(draft.parentTask)
 
             if appearance == .light {
-                // Clicks reach SwiftUI only in an ordered offscreen window.
                 host.window.alphaValue = 0
                 host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
                 host.window.orderFrontRegardless()
@@ -1387,9 +1264,6 @@ final class NewTaskHomeRenderingTests: XCTestCase {
     }
 }
 
-/// The tasks' own conversations and composers as the window gives them to the home's reply
-/// (`MainWindow.homeReplyContent`): each task's transcript in its conversation, its own draft and
-/// keyboard focus, and what the person sent or answered there.
 @MainActor
 private final class ReplyFixture {
     private var drafts: [UUID: TaskComposerDraft] = [:]
@@ -1427,7 +1301,6 @@ private final class ReplyFixture {
     }
 }
 
-/// A task's conversation and composer as a side-panel tab draws them (conversation only).
 private struct ReplyTaskHost: View {
     let session: SessionRecord
     let entries: [TranscriptEntry]
@@ -1450,22 +1323,17 @@ private struct ReplyTaskHost: View {
 }
 
 extension NewTaskHomeView {
-    /// The view the home opens on, as if the person had chosen it last; nil forgets the choice, and the home
-    /// opens on the desk. The home remembers the view chosen, so a test that chose one would otherwise leave it
-    /// to the next.
     static func choose(_ view: NewTaskHomeView?) {
         if let view { UserDefaults.yardlet.set(view.rawValue, forKey: key) } else { UserDefaults.yardlet.removeObject(forKey: key) }
     }
 }
 
-/// The home's clock in `testTheTimeAxisAloneIsDrawnAgainAsTheMinuteChanges`.
 @MainActor @Observable
 private final class DeskClock {
     var now: Date
     init(now: Date) { self.now = now }
 }
 
-/// The home as of the clock's time.
 private struct DeskClockHome: View {
     let clock: DeskClock
     let make: (Date) -> AnyView

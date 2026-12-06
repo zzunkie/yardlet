@@ -1,9 +1,6 @@
 import Foundation
 import Network
 
-/// The Mac's loopback connections for the scrcpy session's adb tunnel, through Network.framework with Nagle's
-/// algorithm off: a drag sends a small control message for each move, which would otherwise wait for the last
-/// one's acknowledgement.
 struct LiveLoopbackSockets: LoopbackSocketOpening {
     func open(port: Int) async throws -> any LoopbackSocket {
         try await NetworkLoopbackSocket.connect(port: port)
@@ -31,7 +28,6 @@ final class NetworkLoopbackSocket: LoopbackSocket, @unchecked Sendable {
                 case .ready:
                     if resumed.take() { continuation.resume() }
                 case let .failed(error), let .waiting(error):
-                    // Waiting is a refused connection that Network.framework would try again: it fails here.
                     connection.cancel()
                     if resumed.take() { continuation.resume(throwing: error) }
                 case .cancelled:
@@ -53,7 +49,6 @@ final class NetworkLoopbackSocket: LoopbackSocket, @unchecked Sendable {
                 } else if let error {
                     continuation.resume(throwing: error)
                 } else {
-                    // The other end closed.
                     _ = isComplete
                     continuation.resume(returning: Data())
                 }
@@ -73,7 +68,6 @@ final class NetworkLoopbackSocket: LoopbackSocket, @unchecked Sendable {
         connection.cancel()
     }
 
-    /// Lets the connection's first final state resume the wait, and no later one.
     private final class Resumed: @unchecked Sendable {
         private let lock = NSLock()
         private var done = false

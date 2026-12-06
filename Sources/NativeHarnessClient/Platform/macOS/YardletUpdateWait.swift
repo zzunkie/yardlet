@@ -2,19 +2,11 @@ import AppKit
 import Foundation
 import Observation
 
-/// Install Update… › "Restart When Tasks Finish", the Claude app's wait for running work before it
-/// restarts for an update (it says it is waiting for Claude to finish and will restart on its own). Yardlet
-/// installs once no task has run for a few seconds and the staged build is still the one the person
-/// chose. The install goes through the ordinary quit, which still refuses while a task runs. Sparkle's
-/// Install and Relaunch waits the same way (`YardletSparkle`).
 enum YardletUpdateWaitPolicy {
-    /// How long no task must have run. A follow-up queued behind a finishing turn starts the next
-    /// one moments later, and installing in between would cut it off.
     static let quietPeriod: TimeInterval = 5
     static let checkInterval: Duration = .seconds(1)
 
     enum Step: Equatable {
-        /// Tasks run, or have not been quiet long enough; `quietSince` is when the last one stopped.
         case wait(quietSince: Date?)
         case install
     }
@@ -26,15 +18,11 @@ enum YardletUpdateWaitPolicy {
         return now.timeIntervalSince(since) >= quietPeriod ? .install : .wait(quietSince: since)
     }
 
-    /// Whether the build staged now is the one the person chose to wait for. Another build staged
-    /// meanwhile, or none, is not installed without asking again.
     static func isStillChosen(_ chosen: YardletUpdater.Candidate, staged: YardletUpdater.Candidate?) -> Bool {
         staged?.executableDigest == chosen.executableDigest
     }
 }
 
-/// What Install Update… offers for a staged build. With tasks running, waiting for them comes
-/// first: it stops nothing.
 enum YardletUpdateOffer: Equatable {
     case waitForTasks
     case installNow
@@ -52,9 +40,7 @@ enum YardletUpdateOffer: Equatable {
         }
     }
 
-    /// The alert asking to install `build`, made `date`, with a button for each choice in order.
     @MainActor
-    /// `makerIsUnknown`: the installed app has no developer's signature to hold the build to.
     static func alert(build: String, date: String, hasRunningTasks: Bool, makerIsUnknown: Bool = false) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = L10n.string("Install the staged Yardlet build?")
@@ -72,7 +58,6 @@ enum YardletUpdateOffer: Equatable {
         return alert
     }
 
-    /// The choice an alert made by `alert(…)` answered with.
     static func choice(for response: NSApplication.ModalResponse, hasRunningTasks: Bool) -> Self {
         let choices = choices(hasRunningTasks: hasRunningTasks)
         let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
@@ -80,9 +65,6 @@ enum YardletUpdateOffer: Equatable {
     }
 }
 
-/// The menu lines for updates: Install Update… for a staged build, or Check for Updates… in a build
-/// that updates with Sparkle; while Yardlet waits for tasks to finish, a dimmed "Waiting to Update"
-/// and Cancel Update instead. The app menu and the sidebar's account menu list the same ones.
 enum YardletUpdateMenu: Hashable {
     case install
     case checkForUpdates
@@ -102,7 +84,6 @@ enum YardletUpdateMenu: Hashable {
         }
     }
 
-    /// The waiting line says what is happening; it does nothing.
     var isEnabled: Bool { self != .waiting }
 
     var help: String? {
@@ -110,24 +91,17 @@ enum YardletUpdateMenu: Hashable {
     }
 }
 
-/// The wait itself: which update waits, and the check that installs it. One wait at a time.
 @MainActor
 @Observable
 final class YardletUpdateWait {
-    /// A build staged by `scripts/stage-update.sh`, or the update Sparkle has ready, which its
-    /// installer puts in place once Yardlet quits.
     enum Update: Equatable, Sendable {
         case staged(YardletUpdater.Candidate)
         case sparkle
     }
 
-    /// What the install step reports back.
     enum Outcome: Equatable {
-        /// Quitting to install has begun. The build still shows as waiting until the app quits.
         case quitting
-        /// A task runs again: go on waiting.
         case keepWaiting
-        /// The staged build is no longer the one chosen: stop waiting.
         case stop
     }
 
@@ -141,8 +115,6 @@ final class YardletUpdateWait {
     @ObservationIgnored private var interval: Duration = YardletUpdateWaitPolicy.checkInterval
     @ObservationIgnored private var quietPeriod: TimeInterval = YardletUpdateWaitPolicy.quietPeriod
 
-    /// Waits for `update` until `activeTasks` has been zero for the quiet period, then calls
-    /// `install`. A wait already running is replaced.
     func start(
         _ update: Update,
         activeTasks: @escaping @MainActor () -> Int,
@@ -161,14 +133,11 @@ final class YardletUpdateWait {
         watch()
     }
 
-    /// The quit to install was refused because a task started at the last moment: wait again.
     func keepWaiting() {
         guard update != nil, task == nil else { return }
         watch()
     }
 
-    /// Cancel Update: the staged build stays staged, for Install Update… later; Sparkle's update
-    /// installs when Yardlet quits.
     func cancel() {
         task?.cancel()
         task = nil

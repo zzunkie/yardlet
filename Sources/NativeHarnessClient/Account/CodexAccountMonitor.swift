@@ -1,11 +1,5 @@
 import Foundation
 
-/// Opt-in, account-center-scoped Codex account monitor.
-///
-/// The monitor owns one App Server process only while the Account Center is open. It
-/// performs the same read-only account/rate-limit/usage probes as the one-shot broker,
-/// then consumes the installed `account/updated`, `account/rateLimits/updated`, and
-/// `account/login/completed` notifications. It never starts a thread or a turn.
 actor CodexAccountMonitor {
     private let transport: any CodexTransport
 

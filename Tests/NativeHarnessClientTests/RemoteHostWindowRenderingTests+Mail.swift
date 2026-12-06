@@ -5,10 +5,6 @@ import XCTest
 @testable import YardletRemote
 
 extension RemoteHostWindowRenderingTests {
-    /// The host's mailbox in its window (§15.38), with the device's Mail and Calendar permission: the local mailbox's list
-    /// and thread over the host's accounts, a thread opened marked read on the host's service, and a draft saved there with
-    /// a file sent up from this Mac. Drawn as `remote-mail-list-*.png`, `remote-mail-thread-*.png` and
-    /// `local-mail-thread-*.png`.
     func testHostMailboxDrawsAsTheLocalOneAndWritesThroughTheHost() async throws {
         let fixture = MailFixture()
         let transports = fixture.transports()
@@ -48,7 +44,6 @@ extension RemoteHostWindowRenderingTests {
             XCTAssertFalse(elements.contains { $0.label == L10n.string("Personal agents") }, elements.description)
         }
 
-        // A thread opened here is marked read on the host's service, as opening it there does.
         let key = MailThreadKey(accountID: MailFixture.work.id, threadID: MailFixture.quoteThread)
         shell.mailWindow.select(key, in: model.mailbox)
         try await waitUntil { await gmail.changes.contains { $0.0 == MailFixture.quoteThread && $0.1 == .read(true) } }
@@ -65,7 +60,6 @@ extension RemoteHostWindowRenderingTests {
                 .background(ParityTheme.canvas)
         }
 
-        // A reply saved as a draft on the host's service, with a file sent up from this Mac, under its own name.
         let file = FileManager.default.temporaryDirectory.appending(path: "remote-mail-\(UUID().uuidString)/quote.txt")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

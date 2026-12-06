@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Opt-in review artifacts, not product changes or pixel-golden assertions. Run separately for each
-/// AppleLanguages setting with YARDLET_DESIGN_AUDIT=1. All windows stay unshown.
 @MainActor
 final class DesignAuditRenderingTests: XCTestCase {
     override func setUpWithError() throws {
@@ -63,7 +61,6 @@ final class DesignAuditRenderingTests: XCTestCase {
 
 }
 
-/// Optional synthetic copy supplied by the local reviewer. No customer conversations are loaded.
 private enum AuditCopy {
     static let translations: [String: String] = {
         guard let path = ProcessInfo.processInfo.environment["YARDLET_AUDIT_COPY"],

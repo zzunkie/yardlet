@@ -1,8 +1,3 @@
-# Starts the relay (relay/, wrangler dev, installed with npm ci beforehand) and, with -Fixture, the fixture host on
-# it (yardlet-remote-fixture, built beforehand): waits until the fixture prints its pairing link, and writes the
-# link to pairing-link.txt in -OutDirectory, beside the programs' logs. Without -Fixture only the relay starts, for
-# the Windows app to host on. The programs share this console rather than opening a window each, which would push
-# the app's window down and its footer off the runner's screen.
 param(
     [string] $Fixture,
     [Parameter(Mandatory)] [string] $OutDirectory,

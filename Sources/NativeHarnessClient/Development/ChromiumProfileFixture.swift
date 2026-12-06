@@ -4,36 +4,24 @@ import CryptoKit
 import CSQLite
 import Foundation
 
-/// A made-up Chromium data folder for the tests and QA of `BrowserLoginImport`: `Local State` naming its profiles and,
-/// in each, a `Cookies` database in Chromium 154's schema (version 24) whose values are encrypted as Chromium encrypts
-/// them on macOS, under a test password instead of a keychain item's, and, when it has visits, a `History` database in
-/// Chromium's schema (version 70).
 enum ChromiumProfileFixture {
     struct Cookie {
-        /// As Chromium stores it: a leading dot for a domain cookie.
         var host: String
         var name: String
         var value: String
         var path = "/"
         var secure = true
         var httpOnly = true
-        /// Chromium's: -1 unspecified, 0 none, 1 lax, 2 strict.
         var sameSite = 0
-        /// Nil for a session cookie.
         var expires: Date? = Date().addingTimeInterval(86_400)
-        /// The top-level site a partitioned (CHIPS) cookie is kept under.
         var partitionedUnder: String?
     }
 
-    /// A visit as Chromium's `History` keeps it.
     struct Visit {
         var url: String
         var title = ""
         var date: Date
-        /// `ui::PageTransition`: the core type in the low byte (0 link, 1 typed, 4 manual subframe, 5 generated, 8
-        /// reload), with CHAIN_START 0x10000000 and CHAIN_END 0x20000000 for a page that was not redirected.
         var transition: Int64 = 0x3000_0000
-        /// Chromium hides an address seen only in frames or redirects.
         var hidden = false
     }
 
@@ -41,12 +29,10 @@ enum ChromiumProfileFixture {
         var folder: String
         var name: String
         var cookies: [Cookie]
-        /// Chromium 96 and later keep the database in `Network`; Whale keeps it beside the profile.
         var inNetworkFolder = false
         var visits: [Visit] = []
     }
 
-    /// Writes the browser's folder at `root` (Application Support's `<browser folder>`).
     static func make(at root: URL, profiles: [Profile], lastUsed: String, password: Data) throws {
         var cache: [String: Any] = [:]
         for profile in profiles { cache[profile.folder] = ["name": profile.name] }
@@ -65,7 +51,6 @@ enum ChromiumProfileFixture {
         }
     }
 
-    /// `urls` with each address's counts as Chromium keeps them, and `visits`.
     private static func writeHistory(_ url: URL, visits: [Visit]) throws {
         try? FileManager.default.removeItem(at: url)
         var handle: OpaquePointer?
@@ -116,7 +101,6 @@ enum ChromiumProfileFixture {
         }
     }
 
-    /// Chromium's `v10` value of a database at version 24: the host's SHA-256, then the value, under AES-128-CBC.
     static func encrypt(_ value: String, key: Data, hostKey: String) -> Data {
         let plain = Data(SHA256.hash(data: Data(hostKey.utf8))) + Data(value.utf8)
         var output = Data(count: plain.count + kCCBlockSizeAES128)
@@ -179,7 +163,6 @@ enum ChromiumProfileFixture {
         }
     }
 
-    /// Chromium's microseconds since 1601.
     static func chromiumTime(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 + 11_644_473_600) * 1_000_000)
     }

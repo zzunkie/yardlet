@@ -1,9 +1,6 @@
 import Foundation
 
 enum ClaudeComposerCommands {
-    /// The CLI 2.1.284 probe's terminal-only built-ins. Before the first system/init arrives,
-    /// keep these out of a GUI menu; its own terminal_slash_commands becomes authoritative after
-    /// that. User/project commands without the builtin marker are not hidden by this fallback.
     private static let bootstrapTerminalCommands: Set<String> = ["doctor", "color", "focus", "reload-plugins"]
 
     static func decode(_ value: JSONValue?) -> [ProviderComposerCommand] {
@@ -19,8 +16,6 @@ enum ClaudeComposerCommands {
                 builtin: row["builtin"]?.boolValue
             )
             if let index = commands.firstIndex(where: { $0.name == name }) {
-                // The SDK documents that the built-in wins a same-name collision, independent
-                // of row order. An alias never overrides another command's actual name.
                 if command.builtin == true && commands[index].builtin != true { commands[index] = command }
             } else {
                 commands.append(command)
@@ -51,11 +46,6 @@ enum ClaudeComposerCommands {
         return result
     }
 
-    /// Claude Code manages plugins with `/plugin` (alias `/plugins`) in its terminal interface only. The
-    /// session Yardlet runs neither lists it nor runs it: 2.1.327 answers "/plugin isn't available in this
-    /// environment" without a model turn. While the CLI lists no command of that name, the task composer
-    /// offers it as the harness settings sheet's Plugins section, where the account's plugins are turned
-    /// on and off (docs/PROVIDER_CONNECTIONS.md, "Skill and plugin switches").
     static func pluginManager(given commands: [ProviderComposerCommand]) -> ProviderComposerCommand? {
         let names: Set<String> = ["plugin", "plugins"]
         guard !commands.contains(where: { names.contains($0.name) || ($0.aliases ?? []).contains(where: names.contains) })

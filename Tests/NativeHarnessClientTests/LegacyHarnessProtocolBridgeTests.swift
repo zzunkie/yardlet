@@ -739,7 +739,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
 
         XCTAssertTrue(manifest.supports(.structuredPermissions))
         XCTAssertTrue(manifest.supports(.structuredActivities))
-        // pi's RPC prompt carries `images`, so the manifest no longer withholds the capability.
         XCTAssertTrue(manifest.supports(.images))
         XCTAssertFalse(manifest.supports(.subagents))
 
@@ -1122,7 +1121,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
         XCTAssertTrue(manifest.supports(.structuredPermissions))
         XCTAssertTrue(manifest.supports(.structuredActivities))
         XCTAssertTrue(manifest.supports(.plans))
-        // stream-json carries a base64 image block beside the text block.
         XCTAssertTrue(manifest.supports(.images))
         XCTAssertFalse(manifest.supports(.subagents))
 
@@ -1632,7 +1630,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
             events.count
         )
 
-        // OpenCode tasks share a process only in different folders (`ACPProtocol.sharesMCPServersInFolder`).
         let resumedID = UUID()
         let otherFolder = HarnessProtocolSessionConfig(
             workspacePath: "/tmp/acp-yhp-other-workspace",
@@ -1673,8 +1670,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
         collector.cancel()
     }
 
-    /// The provider's end reaches the bridge on two streams. The last presentation is what ends a turn it left running,
-    /// so it crosses even when the events get there first, and only then does the protocol's stream end.
     func testTheLastPresentationCrossesAfterTheEventsEnd() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let bridge = LegacyHarnessProtocolBridge(adapter: adapter, manifest: HarnessProtocolCompatibilityManifest.codex())
@@ -1691,8 +1686,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
             for await event in await bridge.events(for: localSessionID) { await recorder.append(event) }
         }
         await adapter.finishEvents(for: localSessionID, keepingPresentation: true)
-        // Long enough for the event relay to reach its end, which shows nowhere a test could wait on. The
-        // test holds in either order; the pause makes it the order this test is about.
         try await Task.sleep(for: .milliseconds(200))
         var last = CodexTaskState.empty
         last.lastAppliedSequence = 7
@@ -1911,8 +1904,6 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
         )
     }
 
-    /// A Cursor Agent stand-in whose turns name another session than `create-chat` gave, so the bridge
-    /// reports the provider identity changing once.
     private func makeCursorFixture() throws -> (root: URL, executable: URL) {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-yhp-headless-\(UUID().uuidString)", directoryHint: .isDirectory)

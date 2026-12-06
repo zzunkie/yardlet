@@ -2,18 +2,10 @@ import Foundation
 import Observation
 import QRCodeGenerator
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// Settings › Remote in the Windows app, as the Mac's (`RemoteSettingsView`): the switch that lets a phone or
-/// Yardlet on another computer follow and drive this computer's tasks, the paths a device can take now, pairing
-/// a device (a QR code or its link, once, for five minutes) and the paired devices with how each is connected,
-/// its permissions and a way to remove each (docs/REMOTE_PROTOCOL.md §11–§14). The service is the engine's
-/// `RemoteControlService`; this pane follows it through Observation. Its settings share the grouped rows used by
-/// `SettingsPane`. The Mac's switches for the relay and for keeping the computer
-/// awake, and its account link requests, are not here.
 @MainActor
 final class RemoteSettingsPane {
     let view = StackPanel()
@@ -58,7 +50,6 @@ final class RemoteSettingsPane {
         follow()
     }
 
-    /// The pane as it opens: the devices read again, as the Mac's view reads them.
     func show() {
         Task { await service.reloadDevices() }
     }
@@ -83,8 +74,6 @@ final class RemoteSettingsPane {
                     pairedName: pairedName)
         showDevices(devices)
     }
-
-    // MARK: - Pairing
 
     private func showPairing(_ pairing: RemoteControlService.Pairing?, visible: Bool, canPair: Bool, pairedName: String?) {
         pairingCard.visibility = visible ? .visible : .collapsed
@@ -148,8 +137,6 @@ final class RemoteSettingsPane {
         }
     }
 
-    /// The pairing link on the clipboard, for Yardlet on another computer. It is the QR code's secret, so it is
-    /// kept out of the clipboard's history and off other devices, as the Mac marks it concealed.
     private func copy(_ url: URL) {
         let package = DataPackage()
         guard (try? package.setText(url.absoluteString)) != nil else { return }
@@ -170,8 +157,6 @@ final class RemoteSettingsPane {
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
-    /// The link as a QR code, black on white whatever the theme so a phone's camera reads it: each row's runs
-    /// of dark modules as cells of a grid, inside a quiet zone.
     private static func qrCode(_ text: String) -> UIElement {
         let box = Border()
         box.background = SolidColorBrush(UWP.Color(a: 0xFF, r: 0xFF, g: 0xFF, b: 0xFF))
@@ -211,9 +196,6 @@ final class RemoteSettingsPane {
         return box
     }
 
-    // MARK: - Devices
-
-    /// What the device list shows, read under observation.
     private func deviceRows() -> [DeviceRow] {
         service.devices.map { device in
             DeviceRow(device: device, detail: deviceDetail(device),
@@ -247,8 +229,6 @@ final class RemoteSettingsPane {
         }
     }
 
-    /// The list drawn again when its devices or what they say change; a permission's switch is set where it is,
-    /// so a switch the person just turned keeps its focus.
     private func showDevices(_ rows: [DeviceRow]) {
         let layout = rows.map { row in
             [row.device?.id ?? "", row.device?.name ?? "", row.detail, row.removing ? "removing" : ""]
@@ -323,7 +303,6 @@ final class RemoteSettingsPane {
         return row
     }
 
-    /// The Mac's confirmation: the device disconnects and has to pair again.
     private func confirmRemoval(of device: RemoteDevice) {
         let dialog = ContentDialog()
         dialog.title = L10n.format("Remove %@?", device.name)
@@ -373,7 +352,6 @@ final class RemoteSettingsPane {
         return parts.joined(separator: " · ")
     }
 
-    /// The paths, in one line, as the Mac says them.
     private static func reachText(_ reach: RemoteControlService.Reach) -> String {
         var parts: [String] = []
         if reach.direct {

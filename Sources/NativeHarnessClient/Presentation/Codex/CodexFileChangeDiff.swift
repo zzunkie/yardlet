@@ -1,14 +1,6 @@
 import Foundation
 
-/// Codex file changes as git-style unified diffs, the form the review panel's parser reads.
-///
-/// An App Server `FileUpdateChange` is `{path, kind, diff}`. For `update` the diff is the hunks
-/// alone (`@@ …`), with no file headers, and `kind.move_path` names a rename; for `add` and
-/// `delete` it is the file's whole text. Paths are absolute. Recorded Codex rollouts carry the
-/// same shapes (`unified_diff` for updates, `content` for additions), which is what these
-/// headers are built around.
 enum CodexFileChangeDiff {
-    /// One change as a unified diff with `diff --git` headers, or nil without a path.
     static func unifiedDiff(for change: JSONValue, workspaceURL: URL?) -> String? {
         guard let path = change["path"]?.stringValue, !path.isEmpty else { return nil }
         let kind = change["kind"]?["type"]?.stringValue ?? change["kind"]?.stringValue ?? "update"
@@ -31,14 +23,10 @@ enum CodexFileChangeDiff {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Every change of a file change item, in order.
     static func unifiedDiff(for changes: [JSONValue], workspaceURL: URL?) -> String {
         changes.compactMap { unifiedDiff(for: $0, workspaceURL: workspaceURL) }.joined()
     }
 
-    /// Added and removed line counts of one change, for a file row's `+n −m`. The same counts the
-    /// parser gives for `unifiedDiff(for:)`, read in one pass over the provider's text because a
-    /// streaming card asks again on every update.
     static func lineCounts(for change: JSONValue) -> (additions: Int, deletions: Int) {
         guard let path = change["path"]?.stringValue, !path.isEmpty else { return (0, 0) }
         let kind = change["kind"]?["type"]?.stringValue ?? change["kind"]?.stringValue ?? "update"
@@ -71,7 +59,6 @@ enum CodexFileChangeDiff {
         return (additions, deletions)
     }
 
-    /// Inside the task's folder a path is shown relative to it; elsewhere it stays absolute.
     static func displayPath(_ path: String, workspaceURL: URL?) -> String {
         guard let workspaceURL else { return path }
         let relative = PathRules.current.relativePath(of: URL(filePath: path).standardizedFileURL,
@@ -89,7 +76,6 @@ enum CodexFileChangeDiff {
         return lines
     }
 
-    /// A whole file's text as one hunk of added or removed lines.
     private static func wholeFile(_ text: String, marker: String) -> [String] {
         var lines = text.components(separatedBy: "\n")
         if lines.last == "" { lines.removeLast() }

@@ -30,7 +30,6 @@ final class ReasoningTranscriptTests: XCTestCase {
         ])
     }
 
-    /// Finished thinking folds with the turn's settled work, in the model and in the conversation.
     func testRestoredTranscriptStopsStreamingReasoningAndCollapsesItWithCompletedWork() throws {
         var builder = TranscriptBuilder()
         builder.appendUser("Explain")
@@ -52,7 +51,6 @@ final class ReasoningTranscriptTests: XCTestCase {
             return false
         })
 
-        // The conversation draws the thinking folded under "Work details".
         let drawing = try ConversationDrawing.draw(
             TaskConversationView(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/yardlet"),
                                  entries: builder.entries, sessionStatus: .ready, latestTurnIsComplete: true),
@@ -127,7 +125,6 @@ final class ReasoningTranscriptTests: XCTestCase {
         XCTAssertTrue(payloads.contains(.reasoningCompleted("half a thought, finished")))
         XCTAssertTrue(payloads.contains(.progressUpdateCompleted("A note before the next call.")))
 
-        // A note the model wrote between tool calls streams as thinking and completes as its words.
         var builder = TranscriptBuilder()
         payloads.forEach { builder.apply($0) }
         XCTAssertEqual(builder.entries.map(\.content), [

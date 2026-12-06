@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Pasted and dropped files and images reach the composer as the same typed inputs its pickers
-/// produce. These use private pasteboards and an unshown window; the user's clipboard, a real
-/// drag session and real key events are not involved.
 @MainActor
 final class ComposerPasteAndDropTests: XCTestCase {
     private func makeFolder() throws -> URL {
@@ -32,8 +29,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
 
-    // MARK: - Input projection
-
     func testFilesBecomeTheInputsThePickersWouldHaveMade() throws {
         let folder = try makeFolder()
         let image = folder.appending(path: "shot.png"), audio = folder.appending(path: "memo.m4a")
@@ -51,7 +46,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         ], "Each file is added once, even when it is pasted twice")
         XCTAssertNil(codex.notice)
 
-        // Claude has no audio envelope, so the recording is referenced by path like any file.
         let claude = ComposerAttachmentIntake.inputs(forFiles: files, policy: .init(harness: .claudeCode))
         XCTAssertEqual(claude.inputs, [
             .localImage(image.standardizedFileURL, detail: .auto),
@@ -60,12 +54,10 @@ final class ComposerPasteAndDropTests: XCTestCase {
             .mention(name: "Sources", path: directory.standardizedFileURL)
         ])
 
-        // An agent that declined images keeps `@`, so the image travels as a path line.
         let declined = ComposerAttachmentIntake.inputs(
             forFiles: [image], policy: .init(harness: .kimiCode, negotiatedImageInput: false))
         XCTAssertEqual(declined.inputs, [.mention(name: "shot.png", path: image.standardizedFileURL)])
 
-        // A harness with no attachment surface says so instead of dropping the file.
         let cursor = ComposerAttachmentIntake.inputs(forFiles: [image, source], policy: .init(harness: .cursorAgent))
         XCTAssertEqual(cursor.inputs, [])
         XCTAssertEqual(cursor.notice, L10n.string("Unsupported attachment type"))
@@ -82,7 +74,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
             atPath: stored.deletingLastPathComponent().path(percentEncoded: false))[.posixPermissions] as? Int
         XCTAssertEqual(fileMode, 0o600)
         XCTAssertEqual(folderMode, 0o700)
-        // Two pastes never share a file.
         XCTAssertNotEqual(try ComposerAttachmentIntake.storePastedImage(data, in: folder), stored)
 
         let image = try XCTUnwrap(CodexUserInput.localAttachment(for: stored))
@@ -94,14 +85,11 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertEqual(input.images.map(\.mimeType), ["image/png"])
         XCTAssertEqual(input.promptText, "What changed?\n@/repo/README.md")
         XCTAssertEqual(try input.encodedImages().map(\.base64Data), [data.base64EncodedString()])
-        // Codex keeps its own typed envelopes, so the draft is the wire input.
         XCTAssertEqual(draft.inputs.map(\.jsonValue)[1], .object([
             "type": .string("localImage"), "path": .string(stored.standardizedFileURL.path(percentEncoded: false)),
             "detail": .string("auto")
         ]))
     }
-
-    // MARK: - Paste handling
 
     func testPasteTakesFilesThenLeavesTextAloneThenTakesAnImage() throws {
         let png = try pngData()
@@ -113,13 +101,11 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertEqual(ComposerExternalInput.read(from: files, isPaste: true),
                        .files([URL(filePath: "/tmp/a.swift"), URL(filePath: "/tmp/b.png")]))
 
-        // A spreadsheet range or a styled snippet also offers a picture of itself; it stays text.
         let textWithPicture = makePasteboard()
         textWithPicture.declareTypes([.string, .png], owner: nil)
         textWithPicture.setString("A1\tB1", forType: .string)
         textWithPicture.setData(png, forType: .png)
         XCTAssertNil(ComposerExternalInput.read(from: textWithPicture, isPaste: true))
-        // Dragged, the same content is an image: there is no text reading to preserve.
         XCTAssertEqual(ComposerExternalInput.read(from: textWithPicture, isPaste: false), .image(png, type: .png))
 
         let text = makePasteboard()
@@ -157,14 +143,10 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertFalse(ComposerExternalInput.isPasteShortcut(try key("v", [.command, .option])))
         XCTAssertFalse(ComposerExternalInput.isPasteShortcut(try key("v", [])))
         XCTAssertFalse(ComposerExternalInput.isPasteShortcut(try key("c", .command, keyCode: 8)))
-        // The key is read as it types with ⌘, as the menu bar reads it (`NSEvent.commandShortcutKey`):
-        // 2-Set Korean and Russian type ㅍ and м on the V key without ⌘, and v with it.
         XCTAssertTrue(ComposerExternalInput.isPasteShortcut(try key("v", .command, ignoringModifiers: "ㅍ")))
         XCTAssertTrue(ComposerExternalInput.isPasteShortcut(try key("v", .command, ignoringModifiers: "м")))
         XCTAssertFalse(ComposerExternalInput.isPasteShortcut(try key("c", .command, keyCode: 8, ignoringModifiers: "ㅊ")))
     }
-
-    // MARK: - The composer's own text field
 
     private struct TwoComposers: View {
         @State var first = ""
@@ -215,14 +197,12 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertFalse(targets.contains { $0.registeredDraggedTypes.contains(.string) },
                        "A text drag still goes to the text field")
 
-        // A click on the text lands on the text field, not on the target above it.
         let firstField = fields[0]
         let center = firstField.convert(NSPoint(x: firstField.bounds.midX, y: firstField.bounds.midY), to: nil)
         let hit = try XCTUnwrap(window.contentView?.superview?.hitTest(center) ?? hosting.hitTest(center))
         XCTAssertFalse(hit is ComposerExternalInputView)
         XCTAssertTrue(hit === firstField || hit.isDescendant(of: firstField), "\(type(of: hit))")
 
-        // Editing the first field: ⌘V with an image belongs to the first composer only.
         XCTAssertTrue(window.makeFirstResponder(firstField))
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         XCTAssertTrue(targets[0].owns(editor))
@@ -242,13 +222,11 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertEqual(received.map(\.0), ["first"])
         XCTAssertEqual(received.first?.1, .image(png, type: .png))
 
-        // Text on the pasteboard is left to the editor's own paste.
         let text = makePasteboard()
         text.declareTypes([.string], owner: nil)
         text.setString("hello", forType: .string)
         XCTAssertFalse(targets[0].handlePaste(paste, pasteboard: text))
 
-        // An input method still composing keeps the key as well.
         editor.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         XCTAssertTrue(editor.hasMarkedText())
         XCTAssertFalse(targets[0].handlePaste(paste, pasteboard: image))
@@ -257,13 +235,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         window.contentView = nil
     }
 
-    // MARK: - ComposerMarkdownTextView paste
-
-    /// A `ComposerMarkdownTextView` on its own. The paste contract is exercised through
-    /// `preferredPasteboardType(from:restrictedToTypesFrom:)` and `readSelection(from:type:)` against
-    /// private pasteboards from `makePasteboard()`, so this file's header contract (lines 6-8)
-    /// holds: the user's clipboard is not involved, and these tests run under
-    /// `scripts/test-fast.sh`'s four parallel `xctest` processes without racing on OS state.
     private func makeStagedTextView() -> ComposerMarkdownTextView {
         _ = NSApplication.shared
         return ComposerMarkdownTextView()
@@ -273,20 +244,12 @@ final class ComposerPasteAndDropTests: XCTestCase {
         let view = makeStagedTextView()
         let legacy = ComposerMarkdownTextView.legacyStringPasteboardType
         XCTAssertEqual(legacy.rawValue, "NSStringPboardType")
-        // AppKit's `-[NSTextView pasteAsPlainText:]` and its menu-item validation restrict the
-        // preferred-type pick to `["NSStringPboardType"]`; leaving the legacy UTI out makes the
-        // intersection with `readablePasteboardTypes` empty, so every text paste is a silent no-op.
         XCTAssertTrue(view.readablePasteboardTypes.contains(.string))
         XCTAssertTrue(view.readablePasteboardTypes.contains(legacy))
-        // A text drag is sent to the text field (see `testTheTargetLetsClicksThroughAndPastesOnlyIntoItsOwnField`),
-        // so the drag types stay in step with the paste types.
         XCTAssertTrue(view.acceptableDragTypes.contains(.string))
         XCTAssertTrue(view.acceptableDragTypes.contains(legacy))
     }
 
-    /// The core proof of the fix: with the legacy type in `readablePasteboardTypes`, the
-    /// `pasteAsPlainText:`-style restriction picks a type rather than coming up empty. The `paste:`
-    /// path runs with no restriction and still finds a readable type on the same pasteboard.
     func testPreferredTypeFindsAReadableTypeForBothPasteAndPasteAsPlainText() throws {
         let view = makeStagedTextView()
         let legacy = ComposerMarkdownTextView.legacyStringPasteboardType
@@ -294,8 +257,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         pasteboard.declareTypes([.string], owner: nil)
         pasteboard.setString("hello 안녕", forType: .string)
         let available = pasteboard.types ?? []
-        // macOS bridges a string written under `.string` to the legacy type on any pasteboard,
-        // which is what makes the `pasteAsPlainText:` restriction land on a value at runtime.
         XCTAssertTrue(available.contains(legacy))
 
         let pasteAsPlainTextType = view.preferredPasteboardType(from: available, restrictedToTypesFrom: [legacy])
@@ -309,9 +270,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         XCTAssertEqual(view.string, "hello 안녕")
     }
 
-    /// RTF and plain text on a private pasteboard: the composer (because of `isRichText = false`
-    /// and `paste(_:)` forwarding to `pasteAsPlainText(_:)`) inserts only the plain text, with no
-    /// color or size carried over from the RTF.
     func testRichTextOnAPrivatePasteboardStillInsertsOnlyThePlainText() throws {
         let view = makeStagedTextView()
         let legacy = ComposerMarkdownTextView.legacyStringPasteboardType
@@ -339,9 +297,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
                           "The RTF's 24pt size would have survived the plain-text paste")
     }
 
-    /// AppKit splits a pasteboard that declares only `.string` into both the modern UTI and the
-    /// legacy `NSStringPboardType`. This confirms the bridge, which is what the fix relies on to
-    /// make `pasteAsPlainText:`'s intersection non-empty.
     func testMacOSBridgesStringUtiToNSStringPboardTypeOnAPrivatePasteboard() {
         let legacy = ComposerMarkdownTextView.legacyStringPasteboardType
         let pasteboard = makePasteboard()
@@ -353,10 +308,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
                       "macOS always exposes the legacy string pasteboard type alongside `.string`")
     }
 
-    /// `validateUserInterfaceItem(_:)` for `paste:` asks `preferredPasteboardType` with no
-    /// restriction; for `pasteAsPlainText:` it restricts to `["NSStringPboardType"]`. Observed
-    /// read-only, with no writes to `NSPasteboard.general`, through a local subclass that captures
-    /// each restriction before forwarding to `super`.
     func testValidationAsksPreferredTypeWithNilForPasteAndLegacyForPasteAsPlainText() {
         final class Recording: ComposerMarkdownTextView, @unchecked Sendable {
             var pasteRestriction: Recorded = .notCalled
@@ -388,8 +339,6 @@ final class ComposerPasteAndDropTests: XCTestCase {
         let legacy = ComposerMarkdownTextView.legacyStringPasteboardType
         XCTAssertEqual(view.matchRestriction, .called([legacy]),
                        "`pasteAsPlainText:` validation restricts to the legacy string type")
-        // And the intersection the fix widens is non-empty: with the legacy type in
-        // `readablePasteboardTypes`, the restricted pick succeeds for a pasteboard that offers it.
         XCTAssertEqual(view.preferredPasteboardType(from: [.string, legacy], restrictedToTypesFrom: [legacy]), legacy)
     }
 }

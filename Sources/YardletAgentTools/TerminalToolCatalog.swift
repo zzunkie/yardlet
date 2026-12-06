@@ -1,15 +1,8 @@
 import Foundation
 
-/// The tool that lets a task's agent read the task's own terminal tabs, the ones the person types in
-/// below the conversation: the Claude app's `read_terminal` ("Runs nothing") and the Codex app's
-/// `read_thread_terminal` do the same. It types nothing and starts nothing; running commands stays with
-/// the harness. Listed only while the person shares the terminal in Settings, so it is not one of the
-/// session tools every task has (docs/AGENT_BROWSER_TOOLS.md, "Terminal tool").
 package enum TerminalToolCatalog {
     package static let readTerminal = "read_terminal"
 
-    /// Lines a call returns unless it asks for another number, and the most it may ask for: the Claude
-    /// app's `read_terminal` returns up to 1,000.
     package static let defaultLines = 200
     package static let maximumLines = 1_000
 

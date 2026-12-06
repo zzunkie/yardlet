@@ -1,16 +1,10 @@
 import Foundation
 import Observation
 
-/// Something a dot produced, as its Outputs list it: a file it sent in its conversation, a file or
-/// picture a task of its left on the dot's computer, or a web page it sent or a task made. Each keeps
-/// where it came from, which is also how it opens.
 struct PersonalAgentOutput: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        /// A file of the dot's room, read as the conversation reads its attachments.
         case messageFile(PersonalAgentAttachment)
-        /// A file on the dot's computer, never a path on this Mac.
         case remoteFile(PersonalAgentRemoteFile, isImage: Bool)
-        /// A web page, opened in the browser when the person chooses it.
         case link(URL)
     }
 
@@ -19,18 +13,13 @@ struct PersonalAgentOutput: Identifiable, Equatable, Sendable {
         case task(threadID: String, turnID: String, itemID: String)
     }
 
-    /// What tells one output from another: a room file by room and file, a remote file by its
-    /// computer and path, a page by its provider identity or address.
     let id: String
     let title: String
     let kind: Kind
     let source: Source
-    /// When it was produced, if the provider says; an output without a time is not given one.
     let producedAt: Date?
 }
 
-/// A file a task presented on the dot's computer: its absolute path there, the thread whose work
-/// presented it, and the computer (`environmentID`) that thread's metadata named when it was read.
 struct PersonalAgentRemoteFile: Equatable, Sendable {
     let path: String
     let threadID: String
@@ -39,16 +28,11 @@ struct PersonalAgentRemoteFile: Equatable, Sendable {
     var name: String { path.split(separator: "/").last.map(String.init) ?? path }
 }
 
-/// Where a thread's files are, as its metadata names it (`environments`): a computer, none that can be
-/// told, or nothing said, in which case a verified parent's computer is the thread's.
 enum PersonalAgentOutputEnvironment: Equatable, Sendable {
     case computer(id: String, cwd: String?)
     case unavailable
     case parents
 
-    /// The provider's own choice: the first environment; a managed one only with exactly one
-    /// connected computer, whose working folder is then not known. An empty or unreadable list is
-    /// no computer, and is never inherited.
     init(thread raw: JSONValue) {
         guard let value = raw["environments"], value != .null else { self = .parents; return }
         guard case let .array(list) = value, let first = list.first else { self = .unavailable; return }
@@ -64,23 +48,16 @@ enum PersonalAgentOutputEnvironment: Equatable, Sendable {
         self = .computer(id: id, cwd: cwd)
     }
 
-    /// The parent a thread's metadata names: `parentThreadId` first, else the subagent spawn it came
-    /// from. A source written as a plain string names no parent.
     static func parent(of raw: JSONValue) -> String? {
         if let explicit = raw["parentThreadId"]?.stringValue, !explicit.isEmpty { return explicit }
         return raw["source"]?["subAgent"]?["thread_spawn"]?["parent_thread_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
-/// The rules by which a thread's items and the dot's messages become outputs, and the threads a
-/// thread's items say it spawned. Pure: the same pages always give the same outputs.
 enum PersonalAgentOutputScan {
-    /// Outputs of one turn's items. Agent messages count only once the turn completed; a picture and a
-    /// connector's resources count once their own item did.
     static func outputs(of turn: CodexTurnState, items: [CodexItemState], threadID: String,
                         environment: PersonalAgentOutputEnvironment) -> [PersonalAgentOutput] {
         let computer: (id: String, cwd: String?)? = if case let .computer(id, cwd) = environment { (id, cwd) } else { nil }
-        // When it was produced: its item's completion, else its turn's. A start is not a production time.
         let turnTime = turn.completedAt
         var outputs: [PersonalAgentOutput] = []
         func file(_ raw: String, title: String?, item: CodexItemState, isImage: Bool) {
@@ -92,8 +69,6 @@ enum PersonalAgentOutputScan {
                                  source: .task(threadID: threadID, turnID: turn.id, itemID: item.id),
                                  producedAt: item.completedAt ?? turnTime))
         }
-        // What the turn's answers present, read once: a file they cite as a source is context, and a
-        // link to the same file is not an output either.
         let answers: [(CodexItemState, [PersonalAgentPresentedReferences.PresentedReference])] = turn.status != .completed ? [] :
             items.compactMap { item in
                 guard item.raw["type"]?.stringValue == "agentMessage", item.raw["phase"]?.stringValue != "commentary",
@@ -112,8 +87,6 @@ enum PersonalAgentOutputScan {
                 for reference in next.1 {
                     switch reference {
                     case let .citation(citation, purpose, page):
-                        // A citation of a source is context. A web document is a link; a live document
-                        // and a page of the provider's Pages are neither a file nor a link here.
                         guard purpose == nil || purpose == "output" || purpose == "" else { continue }
                         switch citation.target {
                         case .file where page == nil:
@@ -145,9 +118,6 @@ enum PersonalAgentOutputScan {
         return outputs
     }
 
-    /// Where a picture was saved on the computer, as the provider reads it: `savedPath` first, then a
-    /// `result` that is a path. One known only by its file ID is a stored asset, not a file there, and
-    /// a result of picture data is no path: Base64 has no dot in its last part.
     private static func imagePath(_ raw: JSONValue) -> String? {
         if let saved = raw["savedPath"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty {
             return saved.hasPrefix("/") ? saved : nil
@@ -159,8 +129,6 @@ enum PersonalAgentOutputScan {
         return result
     }
 
-    /// The resources a connector's call says it created or updated (`openai/resourceActivities`).
-    /// Without that metadata, or with metadata that does not read, nothing is guessed from its text.
     private static func resources(of item: CodexItemState, turn: CodexTurnState, threadID: String,
                                   at time: Date?) -> [PersonalAgentOutput] {
         let raw = item.raw
@@ -188,8 +156,6 @@ enum PersonalAgentOutputScan {
         }
     }
 
-    /// Outputs of a message the dot sent: its ready files, the links it attached, and the web pages its
-    /// text links; the same page attached and linked is one output.
     static func outputs(of message: PersonalAgentMessage, roomID: String) -> [PersonalAgentOutput] {
         guard message.author == .agent, !message.isDeleted else { return [] }
         var outputs = message.attachments.compactMap { attachment -> PersonalAgentOutput? in
@@ -209,8 +175,6 @@ enum PersonalAgentOutputScan {
         return outputs
     }
 
-    /// The threads a thread's items say it started: a subagent's start, or the receivers of a spawn.
-    /// They are only candidates until their own metadata names this thread as their parent.
     static func spawnedThreads(in items: [CodexItemState]) -> [String] {
         var threads: [String] = []
         for item in items {
@@ -229,7 +193,6 @@ enum PersonalAgentOutputScan {
         return threads
     }
 
-    /// A web address an output may open: HTTP(S), with no user or password in it.
     static func webAddress(_ raw: String?) -> URL? {
         guard let raw, let components = URLComponents(string: raw.trimmingCharacters(in: .whitespaces)),
               ["http", "https"].contains(components.scheme?.lowercased() ?? ""), components.host?.isEmpty == false,
@@ -237,16 +200,12 @@ enum PersonalAgentOutputScan {
         return components.url
     }
 
-    /// An address that names the computer it is opened on (localhost, a loopback or unspecified
-    /// address). A dot's output names its own computer by it, never this Mac, so it does not open here.
     static func namesItsOwnComputer(_ url: URL) -> Bool {
         let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
         return host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host == "::"
             || host == "0.0.0.0" || host.hasPrefix("127.") || host.hasPrefix("::ffff:127.")
     }
 
-    /// A Markdown destination that names a file: a path, `sandbox:` or `file://`; any other scheme
-    /// is not a file.
     private static func filePath(_ destination: String) -> String? {
         var value = destination
         if value.hasPrefix("sandbox:") { value.removeFirst("sandbox:".count) }
@@ -260,7 +219,6 @@ enum PersonalAgentOutputScan {
         return path.removingPercentEncoding ?? path
     }
 
-    /// An absolute path, or a relative one under the thread's known working folder; nothing else.
     static func resolve(_ raw: String, cwd: String?) -> String? {
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return nil }
@@ -269,7 +227,6 @@ enum PersonalAgentOutputScan {
         return normalized(cwd + "/" + path)
     }
 
-    /// `.` and `..` removed and slashes collapsed, as written; nothing on this Mac is consulted.
     static func normalized(_ path: String) -> String? {
         var parts: [Substring] = []
         for part in path.split(separator: "/", omittingEmptySubsequences: true) {
@@ -294,10 +251,6 @@ enum PersonalAgentOutputScan {
     }
 }
 
-/// The selected dot's Outputs: what its conversation's messages and its tasks' work presented, read a
-/// part at a time and never claimed to be all of it. The conversation's own pages feed it as they are
-/// read; earlier messages and each task's earlier work are read only when the person asks, from
-/// their own cursors, without moving the conversation.
 @MainActor @Observable
 final class PersonalAgentOutputs {
     enum ScopePhase: Equatable {
@@ -305,29 +258,21 @@ final class PersonalAgentOutputs {
         case failed(PersonalAgentFailure)
     }
 
-    /// Newest first; outputs without a time after those with one, in the order they were found.
     private(set) var items: [PersonalAgentOutput] = []
     private(set) var scope: ScopePhase = .idle
     private(set) var isReading = false
-    /// Tasks whose work was checked at least in part.
     private(set) var checkedTasks = 0
-    /// More of the tasks' work, or earlier messages, remain to be checked.
     private(set) var hasEarlier = false
-    /// Every message of the conversation was checked.
     private(set) var checkedAllMessages = false
-    /// Parts that could not be read; their outputs are missing until Try again reads them.
     private(set) var failure: PersonalAgentFailure?
 
     private struct Unit: Equatable { let threadID: String; let cursor: String? }
-    /// What a look reads: the first page of each task, earlier pages and messages, or what failed.
     private enum Pass { case first, earlier, retry }
     private struct Child: Hashable { let threadID: String; let parentID: String }
     private struct Stamp { let deleted: Bool; let time: Date? }
 
     let roomID: String
     @ObservationIgnored private var roomEntries: [String: [PersonalAgentOutput]] = [:]
-    /// What was last seen of each message, kept after its outputs are gone, so an older read of a
-    /// deleted or changed message never brings its outputs back.
     @ObservationIgnored private var stamps: [String: Stamp] = [:]
     @ObservationIgnored private var taskEntries: [String: [PersonalAgentOutput]] = [:]
     @ObservationIgnored private var queue: [Unit] = []
@@ -336,31 +281,21 @@ final class PersonalAgentOutputs {
     @ObservationIgnored private var environments: [String: PersonalAgentOutputEnvironment] = [:]
     @ObservationIgnored private var parents: [String: String] = [:]
     @ObservationIgnored private var known: Set<String> = []
-    /// Threads whose metadata named another parent than the one that spawned them, by that pair.
     @ObservationIgnored private var notChildren: Set<Child> = []
     @ObservationIgnored private var cursors: [String: Set<String>] = [:]
     @ObservationIgnored private var checked: Set<String> = []
-    /// The conversation's earlier cursor when the person first looked further back, then this list's own.
     @ObservationIgnored private var roomCursor: String?
     @ObservationIgnored private var roomCursorTaken = false
     @ObservationIgnored private var roomCursors: Set<String> = []
-    /// The earlier page of messages last asked for could not be read; Try again reads it.
     @ObservationIgnored private var roomFailed = false
     @ObservationIgnored var task: Task<Void, Never>?
 
-    /// How many tasks' first pages the first look reads, how many further pages each look further back
-    /// reads, and how many item pages a turn may take.
     static let firstPages = 8
     static let unitsPerRead = 4
     nonisolated static let itemPagesPerTurn = 20
 
     init(roomID: String) { self.roomID = roomID }
 
-    // MARK: The conversation's messages
-
-    /// Messages a read of the room returned. Only these are looked at; a message a page leaves out
-    /// keeps its outputs, a deleted one loses them for good, and an older read of a message changes
-    /// nothing.
     func noteRoom(_ messages: [PersonalAgentMessage]) {
         var changed = false
         for message in messages {
@@ -379,29 +314,23 @@ final class PersonalAgentOutputs {
         if changed { publish() }
     }
 
-    /// The conversation reached its first message, or has an earlier page to read.
     func noteConversation(before: String?, loaded: Bool) {
         guard loaded, !roomCursorTaken else { return }
         if before == nil, !checkedAllMessages { checkedAllMessages = true; updateEarlier() }
     }
 
-    // MARK: Reading
-
-    /// Reads the dot's tasks and the first of their work, once; later calls change nothing.
     func start(reader: any PersonalAgentClient, agent: PersonalAgent, conversationBefore: String?,
                isCurrent: @escaping @MainActor () -> Bool, failed: @escaping @MainActor (Error) -> Void) {
         guard scope == .idle, task == nil else { return }
         run(reader: reader, agent: agent, conversationBefore: conversationBefore, pass: .first, isCurrent: isCurrent, failed: failed)
     }
 
-    /// Reads further back: an earlier page of messages and the next pages of the tasks' work.
     func readEarlier(reader: any PersonalAgentClient, agent: PersonalAgent, conversationBefore: String?,
                      isCurrent: @escaping @MainActor () -> Bool, failed: @escaping @MainActor (Error) -> Void) {
         guard task == nil else { return }
         run(reader: reader, agent: agent, conversationBefore: conversationBefore, pass: .earlier, isCurrent: isCurrent, failed: failed)
     }
 
-    /// Reads again what failed: the tasks' list, a task's page or a child that could not be checked.
     func retry(reader: any PersonalAgentClient, agent: PersonalAgent, conversationBefore: String?,
                isCurrent: @escaping @MainActor () -> Bool, failed: @escaping @MainActor (Error) -> Void) {
         guard task == nil else { return }
@@ -464,7 +393,6 @@ final class PersonalAgentOutputs {
             await admit(child, reader: reader, agent: agent, isCurrent: isCurrent, fail: fail)
             guard isCurrent() else { return }
         }
-        // The first look and Try again read only first pages and what failed; earlier pages wait.
         var budget = pass == .earlier ? Self.unitsPerRead : Self.firstPages + retrying.count
         while budget > 0, let index = queue.firstIndex(where: { pass == .earlier || $0.cursor == nil || retrying.contains($0) }) {
             let unit = queue.remove(at: index)
@@ -483,8 +411,6 @@ final class PersonalAgentOutputs {
         }
     }
 
-    /// One page of a task's turns, read and turned into outputs away from the main actor; only what it
-    /// found is applied here, once the whole page was read.
     private func read(_ unit: Unit, reader: any PersonalAgentClient, agent: PersonalAgent,
                       isCurrent: @escaping @MainActor () -> Bool, fail: (Error) -> PersonalAgentFailure) async throws {
         let thread = unit.threadID
@@ -503,9 +429,6 @@ final class PersonalAgentOutputs {
         }
     }
 
-    /// The computer a thread's files are on, from its metadata; when it names none, from the parent its
-    /// metadata names, once the transport verified that parent among the dot's threads. A listed child
-    /// inherits as a spawned one does.
     private func learnEnvironment(of thread: String, reader: any PersonalAgentClient, agent: PersonalAgent,
                                   isCurrent: @escaping @MainActor () -> Bool, visited: Set<String> = []) async throws {
         if environments[thread] == nil {
@@ -532,8 +455,6 @@ final class PersonalAgentOutputs {
         let nextCursor: String?
     }
 
-    /// One page of a thread's turns and each turn's items to their end. A repeated cursor, or more
-    /// promised with nothing given, is not the provider's history.
     private nonisolated static func read(_ thread: String, cursor: String?, seen: Set<String>,
                                          environment: PersonalAgentOutputEnvironment,
                                          reader: any PersonalAgentClient, agent: PersonalAgent) async throws -> PageRead {
@@ -570,14 +491,12 @@ final class PersonalAgentOutputs {
         return .init(outputs: outputs, spawned: spawned, nextCursor: page.nextCursor)
     }
 
-    /// A spawned thread joins only when its own metadata names the thread that spawned it.
     private func admit(_ child: Child, reader: any PersonalAgentClient, agent: PersonalAgent,
                        isCurrent: @escaping @MainActor () -> Bool, fail: (Error) -> PersonalAgentFailure) async {
         guard !known.contains(child.threadID), !notChildren.contains(child) else { return }
         do {
             let read = try await reader.outputChild(child.threadID, of: child.parentID, for: agent)
             guard isCurrent() else { return }
-            // Its metadata names another parent: it is not this thread's child, and nothing is missing.
             guard let metadata = read else { notChildren.insert(child); return }
             guard known.insert(child.threadID).inserted else { return }
             environments[child.threadID] = PersonalAgentOutputEnvironment(thread: metadata.raw)
@@ -590,7 +509,6 @@ final class PersonalAgentOutputs {
         }
     }
 
-    /// A thread's computer, or its verified parent's when its metadata names none, never in a cycle.
     private func resolvedEnvironment(of thread: String) -> PersonalAgentOutputEnvironment {
         var current = thread
         var visited: Set<String> = []
@@ -637,8 +555,6 @@ final class PersonalAgentOutputs {
         if hasEarlier != more { hasEarlier = more }
     }
 
-    /// The list again from what was found: each output once, a picture over the plain file at the same
-    /// place, newest first.
     private func publish() {
         var merged: [PersonalAgentOutput] = []
         var index: [String: Int] = [:]

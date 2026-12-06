@@ -1,32 +1,24 @@
 import Foundation
 
-/// A device Yardlet started, and the boot it started, which is the only boot Yardlet ever stops.
 struct SimulatorBootRecordEntry: Codable, Equatable, Sendable {
     var device: SimulatorDeviceIdentity
     var boot: SimulatorBootIdentity
     var bootedAt: Date
 }
 
-/// A device Yardlet made as a separate copy of another for a task while another task used the original, and deletes
-/// once no task attaches it.
 struct SimulatorCopyRecordEntry: Codable, Equatable, Sendable {
     var device: SimulatorDeviceIdentity
     var source: SimulatorDeviceIdentity
     var madeAt: Date
 }
 
-/// Where the devices Yardlet started, and the copies it made, are written down, so a Yardlet that ended without
-/// stopping them stops them, and deletes the copies, at its next start.
 protocol SimulatorBootRecordStore: Sendable {
     func load() -> [SimulatorBootRecordEntry]
-    /// Writes the entries; with none, and no copy, leaves nothing behind.
     func save(_ entries: [SimulatorBootRecordEntry])
     func loadCopies() -> [SimulatorCopyRecordEntry]
-    /// Writes the copies; with none, and no started device, leaves nothing behind.
     func saveCopies(_ copies: [SimulatorCopyRecordEntry])
 }
 
-/// The record as a small JSON file, removed when it holds no device.
 struct SimulatorBootRecordFile: SimulatorBootRecordStore {
     let url: URL
 
@@ -71,7 +63,6 @@ struct SimulatorBootRecordFile: SimulatorBootRecordStore {
     }
 }
 
-/// The record kept in memory: tests, and a model whose platform starts no device.
 final class InMemorySimulatorBootRecord: SimulatorBootRecordStore, @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [SimulatorBootRecordEntry]

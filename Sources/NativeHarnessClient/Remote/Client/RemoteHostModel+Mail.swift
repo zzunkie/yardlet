@@ -1,12 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// The host's mailbox in this window (docs/REMOTE_PROTOCOL.md §15.38): this Mac's own mail views over a mailbox whose
-/// accounts are the host's, each call made through the host's connection to the host's own transport. It tells of no new
-/// mail here: the host tells its own.
 extension RemoteHostModel {
-    /// The mailbox shows while the host's is on; it holds the host's accounts, and follows what arrives, while this device
-    /// may read them, and none otherwise.
     func followHostMail() async {
         guard offersHostMail, let state = mailCalendarState, state.mailbox else {
             mailbox.setEnabled(false)
@@ -33,7 +28,6 @@ extension RemoteHostModel {
         mailbox.startWatching()
     }
 
-    /// One call of the host's mailbox, a draft's files sent up first; a refusal in the mailbox's own words.
     func mailCall(_ action: String, _ data: Data?, files: [URL] = []) async throws -> Data {
         var uploads: [String] = []
         for file in files {
@@ -57,7 +51,6 @@ extension RemoteHostModel {
     }
 }
 
-/// One of the host's mail accounts, reached through the host (§15.38).
 struct RemoteMailTransport: MailAccountTransport {
     typealias Call = RemoteMailWire.Call
     let accountID: UUID

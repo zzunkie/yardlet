@@ -1,7 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The same Files panel, bootstrapped from host metadata. Callers need only the task ID.
 struct RemoteFilesPane: View {
     let model: RemoteHostModel
     let workspaceURL: URL?
@@ -32,7 +31,6 @@ struct RemoteFilesPane: View {
             }
         }
         .task {
-            // An opaque provider identity, never a path on this Mac or a guessed host folder.
             let context = URL(string: "yardlet-remote://files/" + taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!)!
             await state.loadIndex(in: workspaceURL ?? context)
             hasLoaded = true
@@ -41,8 +39,6 @@ struct RemoteFilesPane: View {
 }
 
 extension RemoteHostModel {
-    /// The task's Files panel as it was left, with the local panel's reader, editor and drafts, whose changes the window
-    /// keeps (`RemoteHostFiles.keep`).
     func filesPanel(for taskID: String) -> WorkspaceFilesState {
         let state = WorkspaceFilesState(preferences: files.panel(for: taskID),
                                         provider: RemoteWorkspaceFiles(model: self, taskID: taskID))

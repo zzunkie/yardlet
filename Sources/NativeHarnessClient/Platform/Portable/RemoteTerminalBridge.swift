@@ -1,7 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// This platform has no terminal host yet.
 @MainActor
 final class RemoteTerminalBridge {
     static let isAvailable = false

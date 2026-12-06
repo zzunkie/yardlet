@@ -1,43 +1,28 @@
 import Foundation
 
-/// A program Yardlet runs on this Mac as a connector's MCP server (stdio): a package from an MCP
-/// registry (`npx`, `uvx`, `docker run`) or a server another app's settings start (Claude app,
-/// Cursor, VS Code, Claude Code, Codex). It is someone else's code running with the person's
-/// access, so a connector of this kind exists only after the person has seen exactly what runs and
-/// said yes (docs/CONNECTORS.md, "Programs on this Mac"). The record keeps what to show; the
-/// arguments and environment values, which may hold keys, are in the keychain with the connector.
 struct ConnectorProgram: Codable, Equatable, Sendable {
     enum Runtime: String, Codable, Sendable {
         case npx
         case uvx
         case docker
-        /// A program another app's settings name, as they name it.
         case command
     }
 
     var runtime: Runtime
-    /// What runs, by the name or path the person saw (`npx`, `/usr/local/bin/server`).
     var program: String
-    /// The npm or PyPI package, or the image; nil for a plain program.
     var package: String?
     var version: String?
-    /// Where it came from: the registry's server name, or the app whose settings had it.
     var origin: String
-    /// The environment variables the person gave values for, by name.
     var environmentNames: [String] = []
 
-    /// The program and package, for noticing a harness that starts the same server itself; nil
-    /// without a package, where nothing tells two programs apart.
     var key: String? {
         package.map { ConnectorPrograms.key(program: program, package: $0) }
     }
 
-    /// "npx · @upstash/context7-mcp 4.4.4" for a settings row.
     var summary: String {
         [program, [package, version].compactMap { $0 }.joined(separator: " ")].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// What to install for the runtime, when it is missing.
     var missingRuntimeAdvice: String {
         switch runtime {
         case .npx: L10n.string("npx isn't on this Mac. Install Node.js (nodejs.org), then try again.")
@@ -48,15 +33,11 @@ struct ConnectorProgram: Codable, Equatable, Sendable {
     }
 }
 
-/// Everything a connector's program needs to start, as the person confirmed it. Kept in the
-/// keychain (`ConnectorCredential.program`).
 struct ConnectorProgramSpec: Codable, Equatable, Sendable {
     var arguments: [String]
     var environment: [String: String]
 }
 
-/// How a program starts: the executable found on this Mac, its arguments, a small environment,
-/// and the connector's own folder to work in.
 struct ConnectorProgramLaunch: Equatable, Sendable {
     var executable: URL
     var arguments: [String]
@@ -65,10 +46,6 @@ struct ConnectorProgramLaunch: Equatable, Sendable {
 }
 
 enum ConnectorPrograms {
-    /// A registry package as a program and what it starts with, with the person's values for its
-    /// inputs (`values[name]`). An argument whose input was left empty is left out; Docker's
-    /// `-e NAME=value` passes the value through the environment, so it is not in the arguments
-    /// other processes can see.
     static func plan(_ package: MCPRegistryEntry.Package, entry: MCPRegistryEntry,
                      values: [String: String]) -> (program: ConnectorProgram, spec: ConnectorProgramSpec) {
         var environment: [String: String] = [:]
@@ -109,7 +86,6 @@ enum ConnectorPrograms {
             program = .docker
             let tagged = package.identifier.contains("@sha256:") || package.identifier.split(separator: "/").last?.contains(":") == true
             let image = tagged ? package.identifier : package.identifier + (pinned.map { ":\($0)" } ?? "")
-            // Variables the registry lists as the server's own reach the container by name.
             let forwarded = package.environment.map(\.name).filter { environment[$0] != nil && !runtime.contains($0) }
                 .flatMap { ["-e", $0] }
             all = ["run", "-i", "--rm"] + runtime.filter { !["-i", "--interactive", "--rm"].contains($0) } + forwarded
@@ -121,8 +97,6 @@ enum ConnectorPrograms {
                 ConnectorProgramSpec(arguments: all, environment: environment))
     }
 
-    /// The program's file name and the package without its version (`npx|@upstash/context7-mcp`),
-    /// the same for a harness's `npx -y @upstash/context7-mcp@latest` and a registry's package.
     static func key(program: String, package: String) -> String {
         var name = package.lowercased()
         if let equals = name.range(of: "==") { name = String(name[..<equals.lowerBound]) }
@@ -130,7 +104,6 @@ enum ConnectorPrograms {
         return URL(filePath: program).lastPathComponent.lowercased() + "|" + name
     }
 
-    /// The command line as the person reads it, values of secret inputs shown as dots.
     static func commandLine(_ program: String, _ arguments: [String], hiding secrets: [String] = []) -> String {
         let hidden = secrets.filter { $0.count >= 4 }
         return ([program] + arguments).map { argument in
@@ -146,8 +119,6 @@ enum ConnectorPrograms {
         return plain ? argument : "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// The program's executable on this Mac: a path as given, or a name found in the search
-    /// directories (`RuntimeProcessEnvironment.searchDirectories`); nil when there is none.
     static func locate(_ program: String, home: URL, fileManager: FileManager = .default) -> URL? {
         if PathRules.current.isAbsolute(program) {
             return fileManager.isExecutableFile(atPath: program) ? URL(filePath: program) : nil
@@ -162,10 +133,6 @@ enum ConnectorPrograms {
             .first { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
     }
 
-    /// The environment a program starts with: the person's home, user, language and temporary
-    /// folder, a `PATH` that reaches its runtime, npm's and uv's caches in the connector's own
-    /// folder (so removing the connector removes what they downloaded), then the person's values.
-    /// Nothing else of Yardlet's environment is passed on.
     static func environment(executable: URL, folder: URL, values: [String: String],
                             base: [String: String] = ProcessInfo.processInfo.environment, home: URL) -> [String: String] {
         var environment: [String: String] = ["HOME": home.path(percentEncoded: false)]
@@ -184,21 +151,15 @@ enum ConnectorPrograms {
     }
 }
 
-/// A program the person is about to run through Yardlet, before they confirm it: from a registry
-/// entry's package, or from another app's or harness's settings. It says what will run and asks
-/// for the values it needs (`ConnectorProgramPage`).
 struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
     enum Source: Equatable, Sendable {
         case registry(MCPRegistryEntry, MCPRegistryEntry.Package)
-        /// Found in `place` (an app or harness), started as `launch` says now.
         case imported(place: String, launch: NativeMCPLaunch)
     }
 
     var name: String
     var source: Source
-    /// What the person fills in or checks: the registry's inputs, or the settings' environment.
     var inputs: [MCPRegistryEntry.Input]
-    /// What the fields start with: defaults, or the values the settings hold.
     var initialValues: [String: String]
 
     var id: String {
@@ -218,7 +179,6 @@ struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
     }
 
     static func imported(name: String, place: String, launch: NativeMCPLaunch) -> ConnectorProgramDraft {
-        // A value in someone's settings may be a key, so each is a secure field filled with it.
         let names = (Array(launch.environment.keys) + launch.unresolved).sorted()
         let inputs = names.map { MCPRegistryEntry.Input(name: $0, summary: "", isRequired: false, isSecret: true, defaultValue: nil) }
         return ConnectorProgramDraft(name: name, source: .imported(place: place, launch: launch), inputs: inputs,
@@ -238,7 +198,6 @@ struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Where it came from, in a line: the registry's server name, or the app it was found in.
     var origin: String {
         switch source {
         case .registry(let entry, _): entry.name
@@ -251,12 +210,10 @@ struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
         return nil
     }
 
-    /// The required fields are filled in.
     func isReady(_ values: [String: String]) -> Bool {
         inputs.filter(\.isRequired).allSatisfy { !(values[$0.name] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
-    /// The program and what it starts with, given the person's values.
     func plan(_ values: [String: String]) -> (program: ConnectorProgram, spec: ConnectorProgramSpec) {
         switch source {
         case .registry(let entry, let package):
@@ -275,7 +232,6 @@ struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// The command line as it will run, secret values hidden.
     func commandLine(_ values: [String: String]) -> String {
         let (program, spec) = plan(values)
         let secrets = inputs.filter(\.isSecret).compactMap { values[$0.name] }.filter { !$0.isEmpty }

@@ -3,8 +3,6 @@ import XCTest
 import YardletMobileCore
 import YardletRemote
 
-/// The projections both phone apps implement (mobile-contract/fixtures/projection), run through the iPhone app's own
-/// code in YardletMobileCore. The Android app runs the same files through its own.
 final class MobileContractProjectionTests: XCTestCase {
     private func cases(_ file: String, _ key: String = "cases") throws -> [[String: Any]] {
         try XCTUnwrap(MobileContract.json("fixtures/projection/\(file)")[key] as? [[String: Any]], "\(file) \(key)")

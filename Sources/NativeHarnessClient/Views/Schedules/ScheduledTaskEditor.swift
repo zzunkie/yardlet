@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// The sheet that makes or changes a schedule: its name and instructions, when it runs, and where
-/// each run goes — a new task with the new-task screen's choices (project, local or new worktree,
-/// harness, account, model and permission), or the next message of a task.
 struct ScheduledTaskEditor: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let existing: ScheduledTask?
     let projects: [Project]
-    /// The tasks "Continue this task" can choose, most recent first.
     let tasks: [SessionRecord]
     let runtimeSelections: RuntimeSelectionStore?
     let connections: ProviderConnectionStore?
@@ -105,8 +101,6 @@ struct ScheduledTaskEditor: View {
         }
     }
 
-    // MARK: - When
-
     private var scheduleSection: some View {
         field(L10n.string("Schedule")) {
             VStack(alignment: .leading, spacing: 10) {
@@ -147,7 +141,6 @@ struct ScheduledTaskEditor: View {
         }
     }
 
-    /// Each time of day, with Add time after them; the times wrap under one another when they do not fit.
     private var timeRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(L10n.string("Time"))
@@ -224,8 +217,6 @@ struct ScheduledTaskEditor: View {
                 .parityPointer()
         }
     }
-
-    // MARK: - Where
 
     private var destinationSection: some View {
         field(L10n.string("Each run")) {
@@ -392,8 +383,6 @@ struct ScheduledTaskEditor: View {
         await models.load(harness, runtime, selectedConnection, workspaceURL)
     }
 
-    // MARK: - Footer
-
     private var footer: some View {
         HStack(spacing: 10) {
             if let problem = errorMessage ?? problem {
@@ -403,7 +392,6 @@ struct ScheduledTaskEditor: View {
             }
             Spacer()
             Button(L10n.string("Cancel"), action: onCancel)
-            // Return is a new line in the instructions; Command-Return saves.
             Button(L10n.string(existing == nil ? "Create" : "Save"), action: save)
                 .modalConfirm(.commandReturn)
                 .parityProminentButton()

@@ -11,7 +11,6 @@ function appcast(version: string, suffix = ""): string {
   </item></channel></rss>`;
 }
 
-/** The site, answering each appcast; returns what it was asked. */
 function fakeSite(feeds: Record<string, string> = { "/appcast.xml": appcast("0.11.16"), "/appcast-x86_64.xml": appcast("0.11.16", "-x86_64") }) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
@@ -202,7 +201,6 @@ describe("site visits", () => {
     expect(home.headers.get("etag")).toBe('"home"');
     expect(await home.text()).toBe("<html>ok</html>");
 
-    // Bots, curl, HEAD, and 404s pass through without counting.
     await call({ METRICS: dataset }, "https://yardlet.app/", { headers: { "user-agent": "Googlebot/2.1" } });
     await call({ METRICS: dataset }, "https://yardlet.app/", { headers: { "user-agent": "curl/8.7.1" } });
     await call({ METRICS: dataset }, "https://yardlet.app/", { method: "HEAD", headers: { "user-agent": SAFARI } });

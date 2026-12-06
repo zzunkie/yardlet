@@ -1,8 +1,5 @@
 import Foundation
 
-/// The provider returns a thread summary plus an optional matching snippet. This small
-/// projection keeps the History sheet deterministic: matching is case-insensitive, preserves
-/// the provider's original text, and never treats an empty query as a match.
 struct CodexHistorySearchSegment: Equatable, Sendable {
     let text: String
     let isMatch: Bool
@@ -11,9 +8,6 @@ struct CodexHistorySearchSegment: Equatable, Sendable {
 struct CodexHistorySearchSelection: Codable, Equatable, Sendable, Identifiable {
     let query: String
     let snippet: String?
-    /// Provider identity is optional for backwards-compatible local fixture selections. When
-    /// present, these fields let a hydrated timeline highlight the exact provider occurrence
-    /// instead of guessing from local text.
     let threadID: String?
     let turnID: String?
     let itemID: String?
@@ -112,14 +106,10 @@ enum CodexHistorySearchProjection {
             .joined(separator: ", ")
     }
 
-    /// Finds hydrated provider items locally after an explicit History result is opened. The
-    /// provider's `thread/search` response does not expose a stable turn/item match ID, so the
-    /// projection searches only already-hydrated typed content and never invents a wire request.
     static func hits(in state: CodexTaskState, query: String) -> [CodexHistorySearchHit] {
         state.thread?.turns.flatMap { hits(in: $0, query: query) } ?? []
     }
 
-    /// One turn's part of `hits(in:query:)`.
     static func hits(in turn: CodexTurnState, query: String) -> [CodexHistorySearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -131,14 +121,12 @@ enum CodexHistorySearchProjection {
         }
     }
 
-    /// Sidebar filtering needs only one match from already-loaded history, not a full hit list.
     static func contains(in state: CodexTaskState, query: String) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let thread = state.thread else { return false }
         return thread.turns.contains { contains(in: $0, trimmedQuery: trimmed) }
     }
 
-    /// One turn's part of `contains(in:query:)`, for a query already trimmed and not empty.
     static func contains(in turn: CodexTurnState, trimmedQuery: String) -> Bool {
         turn.items.contains { searchableText(for: $0).localizedCaseInsensitiveContains(trimmedQuery) }
     }
@@ -169,7 +157,6 @@ enum CodexHistorySearchProjection {
     private static func searchableText(for item: CodexItemState) -> String {
         switch item.content {
         case let .userMessage(message):
-            // Current requests use typed input objects; older snapshots may contain strings.
             return ([message.displayText] + message.content.compactMap(\.stringValue))
                 .joined(separator: "\n")
         case let .agentMessage(message):
@@ -181,9 +168,6 @@ enum CodexHistorySearchProjection {
         case let .commandExecution(command):
             return [command.command, command.aggregatedOutput].compactMap { $0 }.joined(separator: " ")
         case let .fileChange(change):
-            // File-change entries are JSON objects rather than scalar strings. Keep the
-            // provider's path/kind/line metadata searchable for the local fallback instead of
-            // silently dropping every change from History search.
             return change.changes.map(searchableJSONValue).joined(separator: " ")
         case let .mcpToolCall(tool):
             return [tool.server, tool.tool, tool.error.map(searchableJSONValue), tool.result.map(searchableJSONValue)]

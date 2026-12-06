@@ -3,13 +3,6 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-// A conversation image opened over the window, as the Codex and Claude apps' image previews open
-// one: the window dims and the image fits in it, never larger than its own size, with its name, the
-// zoom, the other images it came with, copy and save, and markup for an attachment still in the
-// composer. Esc, a click beside the image or the close button puts it away.
-
-/// One image the viewer shows: a sent or attached image by its URL (a file or an inline `data:`
-/// image; a remote URL is never fetched), or a tool's image by its bytes.
 struct ImageViewerItem {
     enum Source: Sendable {
         case url(URL)
@@ -19,7 +12,6 @@ struct ImageViewerItem {
     let name: String
     let source: Source
 
-    /// The bytes as they were sent or returned, read off the main thread.
     func originalData() async -> Data? {
         switch source {
         case let .url(url): await TranscriptImageThumbnails.shared.originalData(for: url)
@@ -28,13 +20,10 @@ struct ImageViewerItem {
     }
 }
 
-/// A click on a conversation image: the images it came with (a message's, a tool result's), the one
-/// clicked, and the markup an attachment still in the composer offers.
 struct ImageViewerRequest: Identifiable {
     let id = UUID()
     let items: [ImageViewerItem]
     let index: Int
-    /// Opens the markup editor on the image; only a composer attachment has it.
     var markUp: (() -> Void)?
 }
 
@@ -43,7 +32,6 @@ private struct OpenImageViewerKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Opens images over the window that shows them (`imageViewerHost()`); without a host it beeps.
     var openImageViewer: @MainActor @Sendable (ImageViewerRequest) -> Void {
         get { self[OpenImageViewerKey.self] }
         set { self[OpenImageViewerKey.self] = newValue }
@@ -51,8 +39,6 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Shows the images `openImageViewer` opens over this view: once at a window's root, and in a
-    /// sheet that shows a conversation.
     func imageViewerHost() -> some View {
         modifier(ImageViewerHost())
     }
@@ -65,14 +51,11 @@ private struct ImageViewerHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // A sheet's Escape under the viewer, in this window, gives way to the viewer's own (`ModalKeyboardScope`).
             .environment(\.imageViewerWindow, request == nil ? nil : window)
             .background(WindowIdentityReader { window = $0 })
             .environment(\.openImageViewer, { request in
                 let window = NSApp.keyWindow
                 focusBookmark = WindowFocusBookmark(window: window)
-                // Nothing typed reaches the composer behind while the image loads; its canvas then
-                // takes the keyboard.
                 window?.makeFirstResponder(nil)
                 self.request = request
             })
@@ -88,13 +71,11 @@ private struct ImageViewerHost: ViewModifier {
 
     private func close() {
         request = nil
-        // The viewer's canvas held the keyboard; the composer or list behind it takes it back.
         focusBookmark?.restore()
         focusBookmark = nil
     }
 }
 
-/// What the viewer shows and the zoom its canvas reports.
 @MainActor
 @Observable
 final class ImageViewerModel {
@@ -107,9 +88,7 @@ final class ImageViewerModel {
     let items: [ImageViewerItem]
     private(set) var index: Int
     private(set) var content: Content = .loading
-    /// The canvas's zoom, 1 being the image's own size; nil until it has laid out.
     var zoom: CGFloat?
-    /// Whether the image follows the window's size, as it does until the person zooms.
     var fitsWindow = true
     @ObservationIgnored weak var canvas: ImageViewerCanvasView?
 
@@ -133,7 +112,6 @@ final class ImageViewerModel {
         fitsWindow = true
     }
 
-    /// Reads the current image; a newer `show` makes the result stale.
     func load() async {
         guard let item else {
             content = .unavailable
@@ -153,14 +131,12 @@ final class ImageViewerModel {
         canvas?.zoom(step)
     }
 
-    /// The image's original bytes and a TIFF copy, so it pastes into any app.
     @discardableResult
     func copy(to pasteboard: NSPasteboard = TranscriptClipboard.pasteboard) -> Bool {
         guard case let .image(image, data) = content else { return false }
         return Self.copy(data, image: image, to: pasteboard)
     }
 
-    /// An image's original bytes and a TIFF copy on `pasteboard`, so it pastes into any app.
     @discardableResult
     static func copy(_ data: Data, image: NSImage? = nil, to pasteboard: NSPasteboard = TranscriptClipboard.pasteboard) -> Bool {
         guard let image = image ?? NSImage(data: data) else { return false }
@@ -173,13 +149,11 @@ final class ImageViewerModel {
         return pasteboard.writeObjects([entry])
     }
 
-    /// Asks where to save the original bytes, over `window`.
     func save(over window: NSWindow?) {
         guard case let .image(_, data) = content, let item else { return }
         Self.save(data, name: item.name, over: window) { [weak self] in self?.canvas?.takeKeyboard() }
     }
 
-    /// Asks where to save an image's original bytes, named `name` with its type's extension, over `window`.
     static func save(_ data: Data, name: String, over window: NSWindow?, then: (@MainActor () -> Void)? = nil) {
         let type = type(of: data) ?? .png
         let panel = NSSavePanel()
@@ -204,7 +178,6 @@ final class ImageViewerModel {
         return UTType(identifier as String)
     }
 
-    /// The image's own name when it already ends in its type's extension, else the name with it.
     nonisolated static func fileName(for name: String, type: UTType) -> String {
         let fileExtension = type.preferredFilenameExtension ?? "png"
         let current = (name as NSString).pathExtension.lowercased()
@@ -213,8 +186,6 @@ final class ImageViewerModel {
     }
 }
 
-/// The images over the window: dimmed behind, the image fitted between its name and the zoom
-/// controls, the arrows to the images it came with at the sides.
 struct ImageViewer: View {
     let request: ImageViewerRequest
     let close: () -> Void
@@ -233,7 +204,6 @@ struct ImageViewer: View {
 
     var body: some View {
         ZStack {
-            // A click beside the image puts it away, as in both apps.
             Color.black.opacity(0.9)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -252,15 +222,12 @@ struct ImageViewer: View {
                     .frame(height: 60 * interfaceScale)
             }
         }
-        // The viewer is drawn over a dark backdrop in either appearance, as both apps draw theirs.
         .environment(\.colorScheme, .dark)
         .task(id: model.index) { await model.load() }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(L10n.string("Image preview"))
     }
-
-    // MARK: - Header: the name, then copy, save, markup and close
 
     private var header: some View {
         ZStack {
@@ -278,7 +245,6 @@ struct ImageViewer: View {
                             .accessibilityLabel(L10n.format("Image %lld of %lld", model.index + 1, model.items.count))
                     }
                 }
-                // Clear of the window's buttons on the left and the viewer's on the right.
                 .padding(.horizontal, 190 * interfaceScale)
             }
             HStack(spacing: 6) {
@@ -312,8 +278,6 @@ struct ImageViewer: View {
             .padding(.horizontal, 14)
         }
     }
-
-    // MARK: - The image
 
     @ViewBuilder
     private var canvas: some View {
@@ -349,8 +313,6 @@ struct ImageViewer: View {
             Color.clear.frame(width: 24 * interfaceScale).allowsHitTesting(false)
         }
     }
-
-    // MARK: - Footer: zoom out, the zoom (fit or actual size), zoom in
 
     private var footer: some View {
         HStack(spacing: 2) {
@@ -389,7 +351,6 @@ private extension ImageViewerModel {
     }
 }
 
-/// A round button on the viewer's dark backdrop.
 private struct ImageViewerButton: View {
     let systemName: String
     let title: String
@@ -420,8 +381,6 @@ private struct ImageViewerButton: View {
         .accessibilityLabel(title)
     }
 }
-
-// MARK: - Canvas
 
 private struct ImageViewerCanvas: NSViewRepresentable {
     let model: ImageViewerModel
@@ -466,15 +425,11 @@ private struct ImageViewerCanvas: NSViewRepresentable {
     }
 }
 
-/// The image in a magnifying scroll view: fitted to the view, and never larger than its own size,
-/// until the person zooms (a pinch, ⌘+ ⌘− ⌘0, a double click), and centered while smaller than the
-/// view. It holds the keyboard while the viewer shows, so typing does not reach the composer behind.
 final class ImageViewerCanvasView: NSScrollView {
     enum Zoom {
         case `in`, out, fit, actualSize
     }
 
-    /// The zooms ⌘+ and ⌘− step through, besides the fitted one.
     static let steps: [CGFloat] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]
 
     var onZoom: ((_ zoom: CGFloat, _ fitsWindow: Bool) -> Void)?
@@ -514,7 +469,6 @@ final class ImageViewerCanvasView: NSScrollView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func show(_ image: NSImage, name: String) {
-        // An image view is read through its cell.
         imageView.cell?.setAccessibilityLabel(name)
         guard imageView.image !== image else { return }
         imageView.image = image
@@ -523,7 +477,6 @@ final class ImageViewerCanvasView: NSScrollView {
         needsLayout = true
     }
 
-    /// The zoom that fits the whole image in the view, at most its own size.
     var fitMagnification: CGFloat {
         let size = imageView.frame.size
         let available = contentView.frame.size
@@ -531,7 +484,6 @@ final class ImageViewerCanvasView: NSScrollView {
         return min(1, available.width / size.width, available.height / size.height)
     }
 
-    // The scroll view tiles when its size changes, and lays out after `show`.
     override func tile() {
         super.tile()
         refit()
@@ -552,7 +504,6 @@ final class ImageViewerCanvasView: NSScrollView {
         zoom(step, at: NSPoint(x: contentView.bounds.midX, y: contentView.bounds.midY))
     }
 
-    /// Zooms with `point` (in the image's coordinates) held where it is.
     private func zoom(_ step: Zoom, at point: NSPoint) {
         let fit = fitMagnification
         let target: CGFloat = switch step {
@@ -577,7 +528,6 @@ final class ImageViewerCanvasView: NSScrollView {
     }
 
     @objc private func liveMagnifyEnded() {
-        // A pinch back to the fitted size or below follows the window again.
         if magnification <= fitMagnification + 0.001 {
             fitsWindow = true
             magnification = fitMagnification
@@ -587,7 +537,6 @@ final class ImageViewerCanvasView: NSScrollView {
 
     private var reported: (zoom: CGFloat, fitsWindow: Bool)?
 
-    /// Tells the viewer the zoom once it changed, after the layout that changed it.
     private func report() {
         let now = (zoom: magnification, fitsWindow: fitsWindow)
         guard reported.map({ abs($0.zoom - now.zoom) > 0.0001 || $0.fitsWindow != now.fitsWindow }) ?? true else { return }
@@ -595,12 +544,8 @@ final class ImageViewerCanvasView: NSScrollView {
         Task { @MainActor [weak self] in self?.onZoom?(now.zoom, now.fitsWindow) }
     }
 
-    // MARK: Keyboard
-
     override var acceptsFirstResponder: Bool { true }
 
-    // A scroll view hands the keyboard on to its document, which the image view declines; the
-    // canvas keeps it itself.
     override func becomeFirstResponder() -> Bool { true }
 
     override func viewDidMoveToWindow() {
@@ -608,7 +553,6 @@ final class ImageViewerCanvasView: NSScrollView {
         takeKeyboard()
     }
 
-    /// Takes the keyboard from the composer behind, once the view is in its window.
     func takeKeyboard() {
         Task { @MainActor [weak self] in
             guard let self, let window, window.firstResponder !== self else { return }
@@ -637,25 +581,17 @@ final class ImageViewerCanvasView: NSScrollView {
         onClose?()
     }
 
-    // MARK: Context menu
-
-    /// Passes the right-click menu through to the image view, so a click on the scroll view's margin
-    /// still opens the image's menu.
     override func menu(for event: NSEvent) -> NSMenu? {
         imageView.menu(for: event)
     }
 
-    /// The right-click menu the canvas would build now, for tests.
     var contextMenu: NSMenu? { imageView.makeContextMenu() }
 
-    /// Edit › Copy and ⌘C copy the image shown, as its menu's Copy Image does.
     @objc func copy(_ sender: Any?) {
         guard imageView.canShowMenu(), let copyImage = imageView.copyImage else { return NSSound.beep() }
         copyImage()
     }
 
-    /// The closures the image's right-click menu runs. `showInFinder` and `markUp` are nil when the
-    /// image is not a file on disk (the Finder entry) or when the request did not offer markup.
     func setContextActions(copyImage: @escaping () -> Void,
                            saveImage: @escaping () -> Void,
                            showInFinder: (() -> Void)?,
@@ -672,8 +608,6 @@ final class ImageViewerCanvasView: NSScrollView {
         imageView.canShowMenu = canShowMenu
     }
 
-    /// ⌘+ (or ⌘=) and ⌘− zoom in steps and ⌘0 fits again, as in the Codex app, wherever the keyboard is
-    /// in the window while the viewer shows.
     private func zoom(forKey event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let key = MacShortcutEvent(event)
@@ -687,8 +621,6 @@ final class ImageViewerCanvasView: NSScrollView {
     }
 }
 
-/// Keeps the image in the middle of the view while it is smaller than the view, and takes the
-/// clicks beside it.
 private final class ImageViewerClipView: NSClipView {
     var onClickBeside: (() -> Void)?
 
@@ -701,13 +633,10 @@ private final class ImageViewerClipView: NSClipView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        // Control-click opens the context menu through `menuForEvent:`, as in the Codex app; the click
-        // itself must not close the viewer.
         if event.modifierFlags.contains(.control) {
             super.mouseDown(with: event)
             return
         }
-        // The image takes its own clicks, so this one landed beside it.
         onClickBeside?()
     }
 }
@@ -715,8 +644,6 @@ private final class ImageViewerClipView: NSClipView {
 private final class ImageViewerImageView: NSImageView {
     var onDoubleClick: ((NSPoint) -> Void)?
 
-    // The right-click menu's actions. `showInFinder` and `markUpImage` are nil when the image is not
-    // a file on disk or when the request did not offer markup; those items are left out of the menu.
     var copyImage: (() -> Void)?
     var saveImage: (() -> Void)?
     var showInFinder: (() -> Void)?
@@ -728,8 +655,6 @@ private final class ImageViewerImageView: NSImageView {
     override var acceptsFirstResponder: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
-        // Control-click opens the context menu through `menuForEvent:` on the way up; the view's own
-        // double-click path must not swallow the event.
         if event.modifierFlags.contains(.control) {
             super.mouseDown(with: event)
             return
@@ -741,9 +666,6 @@ private final class ImageViewerImageView: NSImageView {
         makeContextMenu()
     }
 
-    /// The right-click menu for the image: Copy and Save; Show in Finder for a file on disk;
-    /// Actual Size and Zoom to Fit; and Mark Up when the request offered it. Returns nil before an
-    /// image has been loaded, so the menu does not open over the loading or unavailable placeholder.
     func makeContextMenu() -> NSMenu? {
         guard canShowMenu() else { return nil }
         let menu = NSMenu()

@@ -5,24 +5,10 @@ import Foundation
 import IOSurface
 import SwiftUI
 
-/// QA for a tab shown again after it was hidden (docs/BROWSER_HOST.md §3 "Drawing (power)" and "Memory saver"),
-/// against the real browser host and the real panel, run by `run-check.sh … --ui-fixture-browser-check-only=idle-return`.
-/// The task's panel shows a page striped edge to edge on a white page (`/idle`), and first goes back and forth to a second tab
-/// (the person's new tab, a tab the page opens, the same with the task's views also kept out of the window, an agent's tab)
-/// and closes it. Then the page is hidden and shown again the ways an idle panel is: its window covered (the view hidden), resized meanwhile, the panel closed and opened again with a
-/// new view (the side panel showed another tab, or the task's views were built anew), at another size, the window
-/// resized and the panel hidden or out of the window before the page drew at its new size, the tab
-/// discarded by the memory saver meanwhile, the task's views out of the window while another task shows (and back
-/// before the window is on screen), Chromium's GPU process ended and started again (as after the Mac sleeps), and last
-/// a new panel opened off screen on a tab the agent used a moment ago, which its engine still draws. Chromium is told
-/// memory is critical while the tab is hidden, which drops what it kept of a hidden page's drawing. Each time a frame
-/// must reach the panel and show the page's stripes, not white. Checks land in `result.json`, and each shown
-/// page as `<step>.png`.
 @MainActor
 final class BrowserHostIdleReturnQA {
     private let output: URL
     private let base: String
-    /// The task the QA window shows, whose browser panel the steps open and close.
     private let session: UUID
     private var record: [String: JSONValue] = [:]
     private var checks: [JSONValue] = []
@@ -39,7 +25,6 @@ final class BrowserHostIdleReturnQA {
     func run() async {
         try? FileManager.default.createDirectory(at: output.appending(path: "markers"), withIntermediateDirectories: true)
         try? await Task.sleep(for: .seconds(3))
-        // On, as in the app by default, with Chrome's hours: only the steps' own requests discard.
         client.isMemorySaverOn = true
         guard let controller = await openPanel(), let tab = controller.tab else { return await finish() }
         tab.addEventObserver { [weak self] event in
@@ -70,16 +55,10 @@ final class BrowserHostIdleReturnQA {
         await parkAndReturn(tab, coveredOnReturn: false)
         await parkAndReturn(tab, coveredOnReturn: true)
         await reopenAfterGPURestart(tab)
-        // Last: the agent's use keeps the tab drawn for the agent's window (`--ui-fixture-browser-agent-visible`).
         await agentTabOpenedOffScreen(tab)
         await finish()
     }
 
-    // MARK: Steps
-
-    /// A second tab opens in the same panel, the person's new tab and then a tab the page opens (`window.open`), and
-    /// the person goes back and forth between the two and closes the second: each time the panel must paint the tab it
-    /// shows (the second tab's page is green), not keep the other tab's page or go white.
     private func switchTabs(_ controller: BrowserHostPaneController, _ first: BrowserTab) async {
         let firstKey = controller.key
         controller.onNewTab?()
@@ -101,8 +80,6 @@ final class BrowserHostIdleReturnQA {
         } else {
             check("page's tab: the page's new tab shows in the panel", false, describe(controller))
         }
-        // The same task drawn twice: views the window keeps out of it (the task shown alone before its split view's
-        // pane showed it) follow the panel too, and must leave the shown panel the tabs' frames.
         let kept = BrowserHostPaneController(session: session, key: controller.key, workspace: controller.workspace,
                                              client: client)
         let keptView = BrowserHostView(frame: NSRect(x: 0, y: 0, width: 400, height: 600))
@@ -118,8 +95,6 @@ final class BrowserHostIdleReturnQA {
             check("kept views: a second tab opens in the panel", false, describe(controller))
         }
         kept.detach()
-        // The agent's tab: the agent sizes the second tab as a phone and takes a full-page picture, and its turn ends
-        // while the person shows the first tab.
         controller.onNewTab?()
         if await waitUntil(.seconds(5), { controller.key != firstKey && controller.tab != nil }) {
             controller.isEditingAddress = false
@@ -165,7 +140,6 @@ final class BrowserHostIdleReturnQA {
                 }
                 check("\(step) \(round): the panel paints the \(name) tab", shown, describe(controller, framesSince: before))
                 if !shown { save(view, as: "\(file)-\(round)-\(name)") }
-                // Long enough for the tab left behind to be hidden, as when the person reads a while.
                 try? await Task.sleep(for: .milliseconds(round == 2 ? 1_500 : 300))
             }
         }
@@ -177,8 +151,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: "\(file)-closed")
     }
 
-    /// The window is covered, miniaturized or on another space while the Mac idles: the tab hides and Chromium drops its
-    /// drawing; back on screen, the panel paints the page again.
     private func occludeAndReturn(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         guard let view = controller.view else { return }
         let hidden = events["hidden", default: 0]
@@ -193,10 +165,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: "occluded-and-back")
     }
 
-    /// The engine's frame for a show is lost (`--ui-fixture-browser-unpainted-shows`: the QA host holds back a shown
-    /// tab's frames until it has taken that many of its steps for one): the host asks for a frame again (1), or hides
-    /// and shows the tab again (2), and the panel paints the page without a reload, also while the agent asks for frames
-    /// meanwhile. host.log says the tab was shown without a frame and which step brought one.
     private func lostFrame(_ controller: BrowserHostPaneController, _ tab: BrowserTab, steps: Int) async {
         guard let view = controller.view else { return }
         let hidden = events["hidden", default: 0]
@@ -206,8 +174,6 @@ final class BrowserHostIdleReturnQA {
         let before = frames.count
         let started = ContinuousClock.now
         view.isHidden = false
-        // An agent's screenshot or scroll waiting on the tab meanwhile asks it for a frame every few seconds
-        // (`BrowserAgentTools.askingForFrames`); the host's steps must go on through those asks, not start again.
         let asking = Task { @MainActor in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -228,8 +194,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: "lost-frame-\(steps)")
     }
 
-    /// The window is resized while it is covered (the Mac's displays come back from sleep at another size): the tab
-    /// is resized while hidden, and back on screen the panel paints the page at its new size.
     private func resizeWhileHidden(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         guard let view = controller.view, let window = view.window else { return }
         let hidden = events["hidden", default: 0]
@@ -246,11 +210,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: "resized-while-occluded")
     }
 
-    /// The window is resized and the panel leaves the screen before the page drew at its new size (covered, or the window
-    /// shows another task): Chromium holds the tab's later resizes until it paints a frame of that size while shown, and
-    /// showing the tab again must make the page draw one at once, before the host's own retry 3 seconds later. Each way
-    /// runs twice, so the second round also starts from whatever the first left held. Other tasks' agents have their tabs
-    /// open and drawing meanwhile, as on a Mac that runs a few: without them the page drew in time on this Mac anyway.
     private func resizedThenHidden(_ controller: BrowserHostPaneController, _ tab: BrowserTab) async {
         let others = (0..<14).compactMap { index in
             try? client.openTab(forSession: UUID(), url: base + "idle?n=\(index + 10)", viewport: .offscreenDefault, byAgent: true)
@@ -270,7 +229,6 @@ final class BrowserHostIdleReturnQA {
             return check("\(name): the panel paints the page at once", false, "no task hosting view around the panel")
         }
         let hidden = events["hidden", default: 0]
-        // The resize and the hiding go in one turn of the main thread, so the page has not drawn at the new size yet.
         resize(window)
         let frame = hosting.frame
         if parking { hosting.removeFromSuperview() } else { view.isHidden = true }
@@ -290,8 +248,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: (parking ? "resized-then-parked-" : "resized-then-occluded-") + "\(round)")
     }
 
-    /// The agent used the tab a moment ago, so its engine still draws it, when the panel opens off screen (its window
-    /// covered) with a new view and then comes on screen.
     private func agentTabOpenedOffScreen(_ tab: BrowserTab) async {
         guard let hosting = BrowserHostPaneController.current?.view.flatMap(Self.taskHosting) else {
             return check("agent's tab opened off screen: the panel paints the page", false, "no task hosting view")
@@ -316,9 +272,6 @@ final class BrowserHostIdleReturnQA {
         await tab.endAgentEmulation()
     }
 
-    /// The panel is closed while the tab stays (the side panel shows another tab, or the task's views are let go), and
-    /// opens again later with a new view, white until a frame arrives; with `discarding`, the memory saver discarded the
-    /// tab meanwhile, and showing it loads the page again.
     private func reopen(_ tab: BrowserTab, step: String, discarding: Bool, resizing: Bool = false) async {
         let hidden = events["hidden", default: 0]
         let window = BrowserHostPaneController.current?.view?.window
@@ -337,10 +290,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: step)
     }
 
-    /// The window shows another task: this task's views leave the window and its panel lets the tab go, which the memory
-    /// saver discards in time. Back in the window, the panel takes the tab again and loads it.
-    /// With `coveredOnReturn`, the task's views are back in the window before the window is on screen (the person comes
-    /// back to Yardlet through the task's notification): the page loads again unseen, and is painted once on screen.
     private func parkAndReturn(_ tab: BrowserTab, coveredOnReturn: Bool) async {
         let name = coveredOnReturn ? "parked and back while covered" : "parked and back"
         guard let controller = BrowserHostPaneController.current, let view = controller.view,
@@ -369,7 +318,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: coveredOnReturn ? "parked-and-back-covered" : "parked-and-back")
     }
 
-    /// Chromium's GPU process ends while the tab is hidden (as when the Mac sleeps) and starts again for the next frame.
     private func reopenAfterGPURestart(_ tab: BrowserTab) async {
         let hidden = events["hidden", default: 0]
         await closePanel()
@@ -383,7 +331,6 @@ final class BrowserHostIdleReturnQA {
               "hidden \(hid), GPU process \(ended.map(String.init) ?? "not found"), " + describe(controller, framesSince: before))
         save(view, as: "gpu-restarted")
 
-        // Ended again while the panel shows the page: the page's next change reaches the panel.
         let again = endGPUProcess()
         try? await Task.sleep(for: .seconds(2))
         let changed = frames.count
@@ -396,10 +343,6 @@ final class BrowserHostIdleReturnQA {
         save(view, as: "gpu-restarted-shown")
     }
 
-    // MARK: Helpers
-
-    /// Chromium is told memory is critical: its frame eviction drops the saved drawing of every hidden page, as on a Mac
-    /// short of memory after a long idle.
     private func dropHiddenDrawing(_ tab: BrowserTab) async {
         let answer = try? await tab.devTools.send("Memory.simulatePressureNotification", ["level": .string("critical")],
                                                   timeout: .seconds(5))
@@ -407,14 +350,12 @@ final class BrowserHostIdleReturnQA {
         try? await Task.sleep(for: .seconds(1))
     }
 
-    /// The memory saver's discard, asked of the host directly: the page's renderer ends and the tab keeps its page.
     private func discard(_ tab: BrowserTab) async -> Bool {
         let discarded = events["discarded", default: 0]
         client.send(.discard(tab: tab.id, urgent: false))
         return await waitUntil(.seconds(20)) { self.events["discarded", default: 0] > discarded && tab.isDiscarded }
     }
 
-    /// Ends the QA host's GPU process (SIGTERM, as the earlier "GPU process exited unexpectedly: exit_code=15"); its pid.
     private func endGPUProcess() -> Int32? {
         guard let host = client.hostProcessID else { return nil }
         let ps = Process()
@@ -434,7 +375,6 @@ final class BrowserHostIdleReturnQA {
         return nil
     }
 
-    /// Grows or shrinks the QA window by turns, which stays off every screen.
     private func resize(_ window: NSWindow) {
         let size = window.contentLayoutRect.size
         let grow: CGFloat = size.width < 1500 ? 160 : -160
@@ -442,7 +382,6 @@ final class BrowserHostIdleReturnQA {
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    /// The frame on screen is the view's size, at the window's scale.
     private static func fits(_ view: BrowserHostView) -> Bool {
         guard let surface = view.viewSurface else { return false }
         let scale = view.window?.backingScaleFactor ?? 2
@@ -450,7 +389,6 @@ final class BrowserHostIdleReturnQA {
             && abs(IOSurfaceGetHeight(surface) - Int((view.bounds.height * scale).rounded())) <= 2
     }
 
-    /// The window's own hosting view of the task the panel is in (`TaskSurfaceHostings`).
     private static func taskHosting(of view: NSView) -> NSView? {
         var current = view.superview
         while let candidate = current {
@@ -460,8 +398,6 @@ final class BrowserHostIdleReturnQA {
         return nil
     }
 
-    /// The color at the middle of the lower half of what the panel shows, below the page's heading; nil when it shows no
-    /// frame, which leaves the panel's white.
     private static func color(_ view: BrowserHostView?) -> (red: Int, green: Int, blue: Int)? {
         guard let surface = view?.viewSurface else { return nil }
         IOSurfaceLock(surface, [.readOnly], nil)
@@ -478,13 +414,11 @@ final class BrowserHostIdleReturnQA {
         static let rgba: OSType = 0x5247_4241
     }
 
-    /// The panel shows the `/idle` page's blue, not white.
     private static func showsPage(_ view: BrowserHostView?) -> Bool {
         guard let color = color(view) else { return false }
         return color.blue > 140 && color.red < 110 && color.green < 170
     }
 
-    /// The panel shows the second tab's green, not white or the first tab's blue.
     private static func showsSecond(_ view: BrowserHostView?) -> Bool {
         guard let color = color(view) else { return false }
         return color.green > 130 && color.red < 90 && color.blue < 110
@@ -521,7 +455,6 @@ final class BrowserHostIdleReturnQA {
         try? await Task.sleep(for: .milliseconds(500))
     }
 
-    /// The panel's frame as PNG, for the record.
     private func save(_ view: BrowserHostView?, as step: String) {
         guard let surface = view?.viewSurface else {
             record["\(step)-png"] = .string("no frame: the panel showed its white background")
@@ -563,7 +496,6 @@ final class BrowserHostIdleReturnQA {
     }
 }
 
-/// Frames placed on the panel's screen, counted on the thread that placed them.
 private final class FrameCount: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0

@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The MCP tool call card has to show the result body a plugin returned. Codex passes
-/// `McpToolCallResult.content` through as MCP content blocks, so a computer-use screenshot
-/// arrives as an `image` block beside the tool's own `text`.
 final class CodexMCPResultProjectionTests: XCTestCase {
     private let onePixelPNG =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="

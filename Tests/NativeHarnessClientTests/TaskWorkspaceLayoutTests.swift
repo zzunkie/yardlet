@@ -12,8 +12,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(layout.terminalHeight, 240)
     }
 
-    /// In an area too narrow to keep the conversation in view, the panel floats as a sheet inset from the
-    /// area's edges, the conversation's leading edge showing behind it.
     func testCompactPanelFloatsAsASheetAndFitsTerminalWithinBounds() {
         let layout = TaskWorkspaceMetrics.resolve(size: CGSize(width: 519, height: 510), trailing: true, terminal: true, preferredWidth: 900, preferredHeight: 900)
         XCTAssertEqual(layout.panelPlacement, .sheet)
@@ -27,10 +25,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(layout.upperHeight, 180)
     }
 
-    /// Beside the panel the conversation keeps 560 and the panel the Codex app's 320. Where both do not
-    /// fit, the panel floats 8 in from the area's edge at 320 and the conversation runs up to it, keeping
-    /// 560 under its edge; below the Codex app's 320 + 352 the panel floats as a sheet over it, and only
-    /// the expand button puts the panel in the conversation's place.
     func testThePanelLeavesTheConversationItsMinimumOrFloatsOverItsEdge() {
         func layout(_ width: CGFloat, preferred: CGFloat = 420) -> TaskWorkspaceMetrics {
             TaskWorkspaceMetrics.resolve(size: CGSize(width: width, height: 700), trailing: true, terminal: false,
@@ -41,7 +35,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(wide.chatWidth, 560)
         XCTAssertEqual(wide.trailingWidth, 434)
         XCTAssertEqual(layout(1000, preferred: 100).trailingWidth, 320)
-        // 320, the divider and 560.
         XCTAssertEqual(layout(886).panelPlacement, .beside)
         let floating = layout(885)
         XCTAssertEqual(floating.panelPlacement, .over)
@@ -52,7 +45,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         let under = layout(760)
         XCTAssertEqual(under.chatWidth, 560, "and keeps its minimum under the panel's edge")
         XCTAssertEqual(under.conversationCover, 128)
-        // The Codex app's 320 + 352 and the divider.
         XCTAssertEqual(layout(678).panelPlacement, .over)
         XCTAssertEqual(layout(677).panelPlacement, .sheet)
         XCTAssertTrue(layout(677).showsChat)
@@ -116,15 +108,9 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         }
     }
 
-    /// The panel in the conversation's place (expanded) or as a sheet over a narrow area leaves the conversation the
-    /// width it showed at: no message is laid out at another width as it hides and shows, and a turn is measured again
-    /// only when it is drawn again (as it is disabled and enabled), however long the conversation.
-    /// `NHC_HIDDEN_CONVERSATION_TURNS` sets its length; the main thread's time for each step is printed.
     @MainActor
     func testTheHiddenConversationKeepsTheWidthItShowedAt() async throws {
         let turns = Int(ProcessInfo.processInfo.environment["NHC_HIDDEN_CONVERSATION_TURNS"] ?? "") ?? 40
-        // Scrollers over the content, as with a trackpad. A scroller that takes room (a mouse, or a Mac without
-        // a display, as on CI) leaves a disabled scroll view, and its messages are laid out at the width it gives up.
         let restoreScrollers = WindowlessRender.overlayScrollers()
         defer { restoreScrollers() }
         let area = HiddenConversationArea()
@@ -142,8 +128,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         func proseLayouts() -> Int {
             TranscriptProseRenderingTests.containers(in: host.hosting).reduce(0) { $0 + $1.newWidthLayouts }
         }
-        // Laid out once several passes in a row lay nothing out: on a slow Mac the conversation still draws turns
-        // into its window after it first fills the view.
         ViewBodyCensus.isEnabled = true
         func settled() async {
             var quiet = 0, last = (-1, -1)
@@ -170,7 +154,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
             step { area.preferences.isExpanded = true }
             step { area.preferences.isExpanded = false }
         }
-        // Narrower than the conversation and the panel side by side.
         step { host.window.setContentSize(NSSize(width: 600, height: 800)) }
         step { host.window.setContentSize(NSSize(width: 1200, height: 800)) }
         await settled()
@@ -182,10 +165,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(measured, drawn)
     }
 
-    /// The turns and what the conversation is worked from share one column: at most 768 pt wide and centered,
-    /// with the 32 pt gutter inside each side (docs/DESIGN_SYSTEM.md). Drawn, the turns' outer edges and the
-    /// composer's are the same at every width, and under a floating side panel, which the composer keeps clear
-    /// of, their leading edges are.
     @MainActor
     func testTheConversationAndItsComposerShareOneColumn() throws {
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 1_100), 704)
@@ -194,7 +173,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 600), 536)
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 50), 0)
 
-        // A sent message stands at the column's trailing edge and a code block spans the column.
         let entries = [
             TranscriptEntry(content: .user(text: "Make the parser accept trailing commas.")),
             TranscriptEntry(content: .assistant(text: "Done.\n\n```swift\nlet values = [1, 2, 3,]\n```", isStreaming: false)),
@@ -229,7 +207,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
                 return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
                     + abs(color.blueComponent - base.blueComponent) > 0.12
             }
-            /// The outermost drawn points across `rows` (in points from the top), right of the turn rail.
             func edges(_ rows: StrideThrough<CGFloat>) -> (CGFloat, CGFloat)? {
                 var left = Int.max, right = Int.min
                 for row in rows {

@@ -6,8 +6,6 @@ import XCTest
 @testable import YardletAgentTools
 @testable import YardletRemote
 
-/// Renders a Codex inline visualization in its real, isolated web view, with no window on screen,
-/// into `.build/chat-media-qa/`.
 @MainActor
 final class CodexVisualizationRenderingTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
@@ -27,7 +25,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         if let root = workspace?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: root) }
     }
 
-    /// What the page could do, which it saves as its widget state for the test to read.
     static let probe = #"""
     <div class="probe" style="height:180px;padding:16px;box-sizing:border-box;border-radius:8px;
       background:light-dark(#eef4ff,#1d2733);font:14px -apple-system">A visualization, 180 points tall</div>
@@ -87,14 +84,12 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(
                 path: "codex-visualization-probe-\(appearance.suffix).png"))
 
-            // The app's appearance reaches the page as it changes, without loading it again.
             controller.setDark(appearance != .dark)
             await host.settle(until: { CodexVisualizationStates.shared.state(key)?.contains("changedToDark") == true },
                               timeout: 10)
             XCTAssertTrue(CodexVisualizationStates.shared.state(key)?.contains("\"changedToDark\":\(appearance != .dark)") == true)
             controller.setDark(appearance == .dark)
 
-            // Expanded, the same web view moves into the sheet and back to its row after.
             let row = try XCTUnwrap(webView.superview)
             let shown = Shown()
             let sheet = WindowlessRender.Host(
@@ -117,7 +112,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             XCTAssertTrue(webView.superview === row, "Back in its row")
             XCTAssertEqual(controller.display.state, .live)
 
-            // Its row drawn again in the other appearance finds the page still live and gives it that appearance.
             let changedTo = { (dark: Bool) in CodexVisualizationStates.shared.state(key)?.contains("\"changedToDark\":\(dark)") == true }
             await host.settle(until: { changedTo(appearance == .dark) }, timeout: 10)
             host.close()
@@ -130,14 +124,10 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             await again.settle(until: { changedTo(other == .dark) }, timeout: 10)
             XCTAssertTrue(changedTo(other == .dark), "A row drawn again tells its live page the appearance it is drawn in")
 
-            // The pool keeps views live past their rows; another suite counts the live ones.
             await controller.park()
         }
     }
 
-    /// A `show_widget` call Claude Code made draws its view under the call, open, from the call's arguments, in the
-    /// same sandbox as a Codex visualization; the Claude app's own `show_widget`, whose answer is not Yardlet's, stays
-    /// a tool line.
     func testAShowWidgetCallDrawsItsViewUnderTheCall() async throws {
         let input = String(decoding: try JSONSerialization.data(withJSONObject: [
             "title": "Probe", "widget_code": Self.probe.replacingOccurrences(of: "A visualization", with: "A view")
@@ -168,7 +158,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
                 size: NSSize(width: 900, height: 700), appearance: appearance)
             defer { host.close() }
             func controller() -> (key: String, controller: MCPAppViewController)? {
-                // Kept by the row's item.
                 MCPAppViewPool.shared.controllers(withPrefix: "yardlet-widget:").first { !before.contains($0.key) }
                     .map { ($0.key, $0.value) }
             }
@@ -193,8 +182,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(
                 path: "show-widget-\(appearance.suffix).png"))
 
-            // Its right-click menu: the selection's edits, the row's Expand, Copy HTML and Reload, in place of
-            // WebKit's own items.
             let menu = NSMenu()
             menu.addItem(withTitle: "Back", action: nil, keyEquivalent: "")
             drawn.fill(menu, for: webView)
@@ -216,7 +203,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
             "title": "Architecture map", "widget_code": html
         ]), as: UTF8.self)
 
-        // ACP `rawOutput` is captured when `content` is absent (string or MCP content array).
         let projector = ACPEventProjector()
         let withRawString = projector.toolCall(from: .object([
             "toolCallId": .string("call-1"), "kind": .string("other"),
@@ -235,8 +221,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         ]))
         XCTAssertEqual(withRawMCP?.activity.output, WidgetToolCatalog.result)
 
-        // When an ACP harness omits output altogether (or in saved transcripts predating rawOutput capture),
-        // Yardlet's namespaced show_widget call still projects its view, while bare/failed/Claude-app calls do not.
         let antigravityCall = HarnessActivity(id: "call-3", kind: "other",
                                               title: "Run mcp_yardlet_9f2cf821_show_widget", input: input, output: nil)
         XCTAssertEqual(ConversationWidget.of(antigravityCall), ConversationWidget(title: "Architecture map", code: html))
@@ -246,8 +230,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         let bareCall = HarnessActivity(id: "call-5", kind: "show_widget", title: "show_widget", input: input, output: nil)
         XCTAssertNil(ConversationWidget.of(bareCall), "An unnamespaced show_widget without Yardlet's answer stays a tool line")
 
-        // Full-detail remote subscriptions carry the widget in `RemoteConversationBody.widget`, keep it out of
-        // folded work, and restore `tool.widget` on the remote Mac client; compact subscriptions omit the body.
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let entries = [
             TranscriptEntry(createdAt: start, content: .user(text: "Draw the map.")),
@@ -277,8 +259,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         XCTAssertEqual(remoteWidgetTool?.drawsView, true)
     }
 
-    /// For review, not for CI: the `show_widget` call whose MCP `tools/call` params are in the file
-    /// `YARDLET_WIDGET_QA_CALL` names, drawn under its call in both appearances. Skipped unless it is set.
     func testAShowWidgetCallForReview() async throws {
         guard let path = ProcessInfo.processInfo.environment["YARDLET_WIDGET_QA_CALL"] else {
             throw XCTSkip("Set YARDLET_WIDGET_QA_CALL to a tools/call params file")
@@ -320,8 +300,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         }
     }
 
-    /// A long conversation with many visualizations: only those on screen get a web view, never more than the pool
-    /// keeps, and an answer streaming in the latest turn neither reloads nor redraws them.
     func testALongConversationDrawsOnlyTheVisualizationsOnScreen() async throws {
         try #"<div style="height:140px">A quiet visualization</div>"#.write(
             to: workspace.appending(path: "quiet.html"), atomically: true, encoding: .utf8)
@@ -370,7 +348,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(started.count, MCPAppViewPool.limit, "Only visualizations on screen are drawn")
         let webViews = Set(started.compactMap { $0.webView.map(ObjectIdentifier.init) })
 
-        // The latest turn streams an answer: the drawn visualizations keep their web views.
         for word in 0..<20 {
             var streaming = turns
             streaming.append(turn(300, answer: String(repeating: "word ", count: word + 1), status: "inProgress"))
@@ -384,8 +361,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         for controller in after { await controller.park() }
     }
 
-    /// The skill's kit, from the newest `visualize` a Codex home holds, wraps the fragment: its stylesheet, its widgets
-    /// around the fragment and its bridge. A whole document keeps its own head.
     func testTheSkillsKitWrapsTheFragment() throws {
         for (version, marker) in [("1.0.9", "old"), ("1.0.10", "new")] {
             let assets = home.appending(path: ".codex/plugins/cache/openai-bundled/visualize/\(version)/skills/visualize/assets")
@@ -402,7 +377,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         let page = CodexVisualizationPage.page("<p>chart</p>", kit: kit, state: #"{"a":"</script>"}"#)
         XCTAssertTrue(page.contains("<div class=kit><p>chart</p></div>"))
         XCTAssertTrue(page.contains("/* bridge new <\\/script> */"), "The bridge cannot end its script early")
-        // The saved state cannot end its script either: `<` is written as its JSON escape.
         XCTAssertTrue(page.contains(#"{"widgetState":{"a":"\u003c/script>"},"statePersistence":"local"}"#))
         let document = CodexVisualizationPage.page("<!doctype html><html><head><title>t</title></head><body class=x><p>doc</p>",
                                                    kit: kit, state: nil)
@@ -410,11 +384,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         XCTAssertFalse(document.contains("--yardlet-test-kit"), "A whole document keeps its own styles")
     }
 
-    /// A `show_widget` fragment gets Yardlet's theme in place of the kit: the `--y-*` variables for both appearances,
-    /// defaults that any rule of the widget's own overrides, and nothing loaded from outside. A Codex visualization
-    /// keeps the plain fallback, a whole document its own styles, and the policy stays the one every view has.
-    /// A page's copy reaches the clipboard only after a press or key in it, once for each, within a few seconds and
-    /// while its window is in use; the page's own word that the person is clicking is not enough.
     func testAPageCopiesOnlyOnceForEachPressInIt() {
         var copied: [String] = []
         let bridge = CodexVisualizationBridge(openLink: { _ in }, followUp: nil, saveState: { _ in })
@@ -445,8 +414,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         XCTAssertTrue(page.contains("@media (prefers-color-scheme:dark)"))
         XCTAssertTrue(page.contains("font-variant-numeric:tabular-nums"))
         XCTAssertTrue(page.contains("<p>chart</p>"))
-        // Each element default has no specificity, so the widget's own rules win: its whole selector is one
-        // `:where(…)`, with nothing after the closing parenthesis (no `:hover`, no combinator).
         let rules = YardletWidgetTheme.stylesheet.split(separator: "}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         for rule in rules where !rule.isEmpty && !rule.hasPrefix(":root") && !rule.hasPrefix("@media") && !rule.hasPrefix("--")
             && !rule.hasPrefix("::-webkit-scrollbar") {
@@ -467,7 +434,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         XCTAssertTrue(CodexVisualizationPage.policy.contains("connect-src blob: data:"))
     }
 
-    /// Whether `selector` is a single `:where(…)` whose parenthesis closes at its very end.
     private static func isWholeWhere(_ selector: String) -> Bool {
         guard selector.hasPrefix(":where(") else { return false }
         var depth = 0
@@ -481,7 +447,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         return false
     }
 
-    /// Only an HTML file in the task's folder or in a Codex home's thread visualizations is read.
     func testOnlyAVisualizationInTheTasksFolderOrACodexHomeIsRead() throws {
         let codex = home.appending(path: ".codex")
         try FileManager.default.createDirectory(at: codex.appending(path: "sessions"), withIntermediateDirectories: true)
@@ -501,9 +466,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
         }
     }
 
-    /// For review, not for CI: every visualization under `~/.codex/visualizations` of the home the test runs in (set
-    /// `CFFIXED_USER_HOME` to a copy, with a kit under its `.codex/plugins/cache`) drawn in a message, with what each
-    /// came to in `visualizations.tsv`. Skipped unless the home holds `.codex/visualization-qa`.
     func testEveryVisualizationInAHomeForReview() async throws {
         let home = FileManager.default.homeDirectoryForCurrentUser
         try XCTSkipUnless(FileManager.default.fileExists(atPath: home.appending(path: ".codex/visualization-qa").path))
@@ -524,7 +486,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
                 let controller = MCPAppViewPool.shared.controller(key)
                 await host.settle(until: { controller.display.state == .live && controller.display.height > 24
                     || controller.display.state == .failed }, timeout: 20)
-                // Scripts and fonts from the CDNs settle.
                 for _ in 0..<15 { await host.settle(until: { true }); try? await Task.sleep(for: .milliseconds(100)) }
                 report += "\(file.lastPathComponent)\t\(appearance.suffix)\t\(controller.display.state)\t\(Int(controller.display.height))\n"
                 let name = "\(index)-\(file.deletingPathExtension().lastPathComponent)-\(appearance.suffix)"
@@ -533,7 +494,6 @@ final class CodexVisualizationRenderingTests: XCTestCase {
                     let capture = try host.capture()
                     MCPAppViewRenderingTests.draw(snapshot, of: webView, into: capture.bitmap, hosting: host.hosting)
                     try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "\(name).png"))
-                    // Expanded, in a sheet of its ideal size.
                     let size = NSSize(width: 1_064, height: 760)
                     let sheet = WindowlessRender.Host(
                         CodexVisualizationExpanded(title: file.lastPathComponent, controller: controller, close: {})

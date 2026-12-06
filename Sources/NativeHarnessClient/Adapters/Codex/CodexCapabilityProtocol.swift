@@ -20,7 +20,6 @@ extension CodexProtocol {
         )
     }
 
-    /// Turns one skill on or off by its file's path; Codex writes it to the home's `config.toml`.
     static func writeSkillConfig(id: Int64, path: String, enabled: Bool) -> CodexRPCRequest {
         CodexRPCRequest(
             id: id,
@@ -40,11 +39,6 @@ extension CodexProtocol {
         )
     }
 
-    /// A folder's latest threads. Like every `thread/list` Yardlet sends, and as the Codex app lists
-    /// threads, it is answered from the App Server's state database (`useStateDbOnly`): without it the
-    /// App Server reads each listed thread's rollout file again to repair what it keeps of the thread,
-    /// which took it about 35 seconds of CPU for the 900 open and archived threads Yardlet follows at
-    /// launch. A runtime that predates the field ignores it and reads the rollouts as before.
     static func recentThreads(
         id: Int64,
         workspaceURL: URL,
@@ -65,13 +59,8 @@ extension CodexProtocol {
         return CodexRPCRequest(id: id, method: "thread/list", params: .object(params))
     }
 
-    /// The source kinds of threads a person started: the CLI and TUI, the IDE extension and the
-    /// Codex desktop app (both `vscode`), and App Server clients. `exec` runs and subagent threads
-    /// are the other kinds.
     static let interactiveSourceKinds = ["cli", "vscode", "appServer"]
 
-    /// Every folder's threads a person started, not archived (or, with `archived`, only the
-    /// archived ones), the most recently updated first, from the state database (`recentThreads`).
     static func interactiveThreads(
         id: Int64,
         cursor: String? = nil,
@@ -155,21 +144,17 @@ extension CodexProtocol {
         )
     }
 
-    /// The commands a thread keeps running after its turns (experimental, App Server 0.163:
-    /// `thread/backgroundTerminals/list`), one page.
     static func listBackgroundTerminals(id: Int64, threadID: String, cursor: String? = nil) -> CodexRPCRequest {
         var params: [String: JSONValue] = ["threadId": .string(threadID)]
         if let cursor { params["cursor"] = .string(cursor) }
         return CodexRPCRequest(id: id, method: "thread/backgroundTerminals/list", params: .object(params))
     }
 
-    /// Ends one of them (`thread/backgroundTerminals/terminate`).
     static func terminateBackgroundTerminal(id: Int64, threadID: String, processID: String) -> CodexRPCRequest {
         CodexRPCRequest(id: id, method: "thread/backgroundTerminals/terminate",
                         params: .object(["threadId": .string(threadID), "processId": .string(processID)]))
     }
 
-    /// Ends all of them, as the Codex app's "Stop all background terminals" (`thread/backgroundTerminals/clean`).
     static func cleanBackgroundTerminals(id: Int64, threadID: String) -> CodexRPCRequest {
         CodexRPCRequest(id: id, method: "thread/backgroundTerminals/clean",
                         params: .object(["threadId": .string(threadID)]))
@@ -191,9 +176,6 @@ extension CodexProtocol {
         )
     }
 
-    /// A fork is a new task, so `config` carries that task's own Yardlet MCP server rather than
-    /// the source thread's. A side chat's fork is `ephemeral`: kept in memory only, as the Codex
-    /// app's side chat.
     static func forkThread(
         id: Int64,
         threadID: String,
@@ -235,8 +217,6 @@ extension CodexProtocol {
 }
 
 struct CodexCapabilityProjector: Sendable {
-    /// A preset without a mode is skipped, as the Codex app skips it. One without a model is kept:
-    /// the installed App Server lists both of its presets with `model: null`.
     func modes(from result: JSONValue?) -> [CodexCollaborationPreset] {
         (result?["data"]?.arrayValue ?? []).compactMap { item in
             guard let name = item["name"]?.stringValue,
@@ -319,9 +299,6 @@ struct CodexCapabilityProjector: Sendable {
         )
     }
 
-    /// A `thread/list` page of threads a person started. The request already asks for those source
-    /// kinds; a thread the answer still marks as an `exec` run, a subagent (a `subAgent` source or a
-    /// parent thread) or ephemeral is left out here as well.
     func interactiveThreadsPage(from result: JSONValue?) -> CodexRecentThreadsPage {
         let threads = (result?["data"]?.arrayValue ?? []).filter { thread in
             let source = thread["source"]
@@ -390,8 +367,6 @@ struct CodexCapabilityProjector: Sendable {
               let cwd = thread["cwd"]?.stringValue,
               let updatedAt = thread["updatedAt"]?.integerValue
         else { return nil }
-        // The preview is the first sent message as the Codex app wrote it; like the app, a title or
-        // a list shows the person's request, not the context written before it (`CodexUserPrompt`).
         let sent = thread["preview"]?.stringValue ?? ""
         let preview = CodexUserPrompt.parse(sent, harness: .codex)?.request
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? sent

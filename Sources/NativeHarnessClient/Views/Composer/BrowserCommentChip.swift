@@ -1,21 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// An element picked in the task's browser, waiting in the composer for the next message: its capture
-/// as an attached image shows (a click marks it up), then what the element is and the page's host. The
-/// pointer reads its page and selector. Without a capture it is a chip of its name.
 struct BrowserCommentChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let comment: BrowserComment
-    /// The marked-up capture that takes the comment's capture's place.
     var onMarkedUp: ((URL) -> Void)?
     let onRemove: () -> Void
 
-    /// The sent message's chip for the comments (`1 annotation`), which a queued message alone with
-    /// them is named by.
     static func title(count: Int) -> String { BrowserComment.countTitle(count) }
 
-    /// What the chip names: the element (its tag and words), on the page's host.
     static func label(_ comment: BrowserComment) -> String {
         guard let host = URL(string: comment.pageURL)?.host(), !host.isEmpty else { return comment.target }
         return "\(comment.target) · \(host)"

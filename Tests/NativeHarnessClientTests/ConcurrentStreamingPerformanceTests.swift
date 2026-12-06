@@ -5,13 +5,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Ten tasks streaming at once through the product adapters, the way the person runs six Claude
-/// Code tasks with subagents and four Codex tasks while reading one of them. The CLIs are fake
-/// transports speaking their stream shapes; no model is asked anything.
-///
-/// `testTenStreamingTasksLeaveTheShownTaskAndTheMainActorAlone` runs with every `swift test`
-/// for a few seconds and holds generous bounds. The full benchmark runs only with
-/// `NHC_PERF_BENCH=1` (`NHC_PERF_BENCH_SECONDS`, default 180) and prints `[perf]` lines.
 @MainActor
 final class ConcurrentStreamingPerformanceTests: XCTestCase {
     func testBenchmarkTenConcurrentStreamingTasks() async throws {
@@ -29,9 +22,6 @@ final class ConcurrentStreamingPerformanceTests: XCTestCase {
         XCTAssertTrue(report.lostText.isEmpty, "Lost streamed text: \(report.lostText)")
     }
 
-    /// The shown task sits idle while nine others stream. Its view must not be invalidated by
-    /// their output, nothing the stream causes may write the disk on the main thread for every
-    /// fragment, and the main actor must keep most of its time.
     func testTenStreamingTasksLeaveTheShownTaskAndTheMainActorAlone() async throws {
         let scenario = try await StreamingScenario.make(claude: 6, codex: 4, testCase: self)
         let report = try await scenario.run(
@@ -43,15 +33,11 @@ final class ConcurrentStreamingPerformanceTests: XCTestCase {
         report.print(label: "regression")
         XCTAssertTrue(report.lostText.isEmpty, "Lost streamed text: \(report.lostText)")
         XCTAssertGreaterThan(report.framesPerSecond, 100, "The fixture must actually stream")
-        // Generous bounds: an idle shown task re-renders only for the sidebar's status changes,
-        // and background fragments are not each a disk write on the main thread.
         XCTAssertLessThan(report.shownTaskViewEvaluationsPerSecond, 8)
         XCTAssertLessThan(report.mainThreadSnapshotWritesPerSecond, 20)
         XCTAssertLessThan(report.mainBusyFraction, 0.8)
     }
 }
-
-// MARK: - Scenario
 
 private struct StreamRates: Sendable {
     var textPerSecond: Double
@@ -196,7 +182,6 @@ private final class StreamingScenario {
         }
         let shown = try XCTUnwrap(claudeTasks.first?.task)
         model.store.selectedSessionID = shown.id
-        // Every task attached; Codex presentation streams are live.
         let deadline = ContinuousClock.now + .seconds(5)
         while ContinuousClock.now < deadline,
               codexTasks.contains(where: { model.codexPresentationBySessionID[$0.task.id]?.thread == nil }) {
@@ -207,8 +192,6 @@ private final class StreamingScenario {
             codexTransport: codexTransport, shownTask: shown, probes: probes, notifications: notifications
         )
     }
-
-    // MARK: Run
 
     func run(
         measuring duration: Duration,
@@ -261,7 +244,6 @@ private final class StreamingScenario {
         for producer in producers { producer.cancel() }
         for producer in producers { await producer.value }
 
-        // Every fragment that was sent must be in the model once the stream settles.
         let lost = try await settledTextMismatches()
         let delta = finish.minus(start)
         return StreamingReport(
@@ -282,7 +264,6 @@ private final class StreamingScenario {
         )
     }
 
-    /// What `MainWindow` reads for the shown task's surface (`taskContent(for:)`).
     static func readTaskContent(_ model: AppModel, _ id: UUID) {
         _ = model.transcriptBySessionID[id]
         _ = model.errorBySessionID[id]
@@ -297,7 +278,6 @@ private final class StreamingScenario {
         _ = model.isAttached(id)
     }
 
-    /// What `MainWindow` reads for the sidebar's rows.
     static func readSidebar(_ model: AppModel) {
         _ = model.store.sessions
         _ = model.splits.selection
@@ -305,7 +285,6 @@ private final class StreamingScenario {
     }
 
     private func settledTextMismatches() async throws -> [String] {
-        // Let the last turn's publications and any coalescing window pass.
         try await Task.sleep(for: .seconds(2))
         var mismatches: [String] = []
         for (task, _) in claudeTasks {
@@ -315,7 +294,6 @@ private final class StreamingScenario {
                 if case let .assistant(text, _) = entry.content { return text }
                 return nil
             }
-            // The transcript keeps its newest entries; compare the newest answers it holds.
             let tail = Array(expected.suffix(shown.count))
             if Array(shown.suffix(tail.count)) != tail {
                 mismatches.append("\(task.title): expected \(tail.suffix(2)) got \(shown.suffix(2))")
@@ -325,10 +303,6 @@ private final class StreamingScenario {
     }
 }
 
-// MARK: - Drivers
-
-/// Six-phase Claude turns: thinking, an answer, a Bash call, two subagents with progress and their
-/// own inner frames, a second answer, and the result.
 private struct ClaudeDriver: Sendable {
     let index: Int
     let task: SessionRecord
@@ -357,7 +331,6 @@ private struct ClaudeDriver: Sendable {
                 "type": "result", "subtype": "success", "is_error": false, "result": "Done.",
                 "session_id": "s", "usage": ["input_tokens": 1_000, "output_tokens": 500], "total_cost_usd": 0
             ]))
-            // The next turn starts once Claude reported this one finished.
             let settle = ContinuousClock.now + .seconds(3)
             while ContinuousClock.now < settle, !Task.isCancelled {
                 let running = await MainActor.run {
@@ -467,7 +440,6 @@ private struct ClaudeDriver: Sendable {
     }
 }
 
-/// Codex turns: reasoning summary, a streaming command, an answer, another command and answer.
 private struct CodexDriver: Sendable {
     let index: Int
     let task: SessionRecord
@@ -542,8 +514,6 @@ private struct CodexDriver: Sendable {
     }
 }
 
-/// Runs `body` at `rate` per second for `duration`, on an absolute schedule so a slow step does
-/// not lower the rate.
 private func pace(
     _ rate: Double,
     for duration: Duration,
@@ -575,10 +545,6 @@ private func json(_ value: Any) -> JSONValue {
     }
 }
 
-// MARK: - Measurement
-
-/// A SwiftUI view's body modelled with Observation: it re-registers what it reads after each
-/// change, at most once per 60 Hz frame, the way SwiftUI re-evaluates an invalidated body.
 @MainActor
 private final class ViewInvalidationModel {
     private(set) var evaluations = 0
@@ -615,7 +581,6 @@ private final class ViewInvalidationModel {
     }
 }
 
-/// How late the main actor runs a 10 ms timer: the delay a click or keystroke would see.
 @MainActor
 private final class MainActorLagProbe {
     private var samples: [Double] = []
@@ -654,7 +619,6 @@ private struct LagSummary {
     let over50ms: Int
 }
 
-/// CPU time the main thread used since this clock was made.
 @MainActor
 private struct MainThreadClock {
     private let port = pthread_mach_thread_np(pthread_self())
@@ -706,7 +670,6 @@ private final class FrameCounter: @unchecked Sendable {
     var value: Int { lock.withLock { count } }
 }
 
-/// The complete answers each Claude driver streamed, in order.
 private final class ExpectedText: @unchecked Sendable {
     private let lock = NSLock()
     private var texts: [UUID: [String]] = [:]
@@ -714,7 +677,6 @@ private final class ExpectedText: @unchecked Sendable {
     func texts(for id: UUID) -> [String] { lock.withLock { texts[id] ?? [] } }
 }
 
-/// Counts and main-thread time of every persistence call the model makes.
 private final class PersistenceProbes: @unchecked Sendable {
     struct Totals: Equatable {
         var calls: [String: Int] = [:]
@@ -927,15 +889,6 @@ private extension Duration {
     }
 }
 
-// MARK: - Long Codex thread
-
-/// One Codex task whose thread already holds hundreds of finished turns, streaming command output
-/// and an answer in a new turn. A presentation update should cost what changed in it, not the
-/// length of the conversation. Runs only with `NHC_PERF_BENCH=1` (`NHC_PERF_BENCH_SECONDS`,
-/// default 20; `NHC_PERF_BENCH_TURNS`, default 300; `NHC_PERF_BENCH_ITEMS_PER_TURN`, default 10;
-/// `NHC_PERF_BENCH_ROUTES`, default `direct,yhp,app,projection`; `window` and `window-all` on
-/// request) and prints `[perf] long-codex` lines for an empty and a long
-/// thread on each route.
 @MainActor
 final class LongCodexThreadPerformanceTests: XCTestCase {
     func testBenchmarkLongCodexThreadStreaming() async throws {
@@ -961,33 +914,20 @@ final class LongCodexThreadPerformanceTests: XCTestCase {
 }
 
 private enum LongCodexRoute: String, CaseIterable {
-    /// `CodexAdapter` alone: the reducer and its own publication policy.
     case direct
-    /// The product's YHP route without the app model: what the protocol boundary adds.
     case yhp
-    /// The app model over the YHP route, as the product runs it.
     case app
-    /// `CodexAdapter` alone, each published state projected through a `ConversationProjectionCache`
-    /// as the renderer projects it: what the conversation model adds per update.
     case projection
-    /// The `app` route with the task's conversation mounted in an unshown window and laid out at
-    /// 60 Hz, drawn by `ConversationTimeline` (its latest 40 turns, D11): what the renderer adds on the
-    /// main thread. The window is never drawn to the screen, so this counts view updates and layout,
-    /// not drawing.
     case window
-    /// `window` drawing every loaded turn: the renderer without its turn window.
     case windowAll = "window-all"
 
     var mountsConversation: Bool { self == .window || self == .windowAll }
 
-    /// The turns the renderer draws at first.
     var turnWindowCount: Int {
         self == .windowAll ? 100_000 : ConversationTurnWindow.initialTurnCount
     }
 }
 
-/// The shown task's conversation on the `window-*` routes, read from the app model as the window
-/// reads it.
 private struct LongCodexConversation: View {
     let model: AppModel
     let sessionID: UUID
@@ -1004,7 +944,6 @@ private struct LongCodexConversation: View {
     }
 }
 
-/// Projection time and turn counts on the `projection` route.
 private final class ProjectionMeter: @unchecked Sendable {
     struct Totals {
         var seconds = 0.0
@@ -1036,9 +975,7 @@ private struct LongCodexReport {
     let processCPUSeconds: Double
     let mainThreadCPUSeconds: Double?
     let setupSeconds: Double
-    /// The provider events the app model's main actor took over the measured window, on the routes with one.
     var mainActorEvents: Int? = nil
-    /// The `projection` route's projections over the measured window.
     var projection: (seconds: Double, updates: Int, projected: Int, reused: Int)? = nil
 
     func print(label: String) {
@@ -1069,7 +1006,6 @@ private struct LongCodexReport {
     }
 }
 
-/// Counts the presentation states a consumer received.
 private final class StateCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -1140,7 +1076,6 @@ private enum LongCodexScenario {
                     LongCodexConversation(model: built.model, sessionID: id, turnWindowCount: route.turnWindowCount),
                     size: NSSize(width: 900, height: 900)
                 )
-                // The display's refresh: an unshown window lays out only when asked.
                 let display = Task { @MainActor in
                     while !Task.isCancelled {
                         host.hosting.layoutSubtreeIfNeeded()
@@ -1169,10 +1104,6 @@ private enum LongCodexScenario {
             try await Task.sleep(for: .milliseconds(50))
         }
         try await Task.sleep(for: .seconds(1))
-        // The app takes every provider event but only the newest state, so a long history still has
-        // thousands of events queued once its turns show; measured then, they would count against
-        // the measured turn's updates. The newest turn's commands (from its third item on) come
-        // among its last events.
         if let model, historyTurns > 0, itemsPerTurn > 2 {
             let newestTurn = "history-\(historyTurns - 1)-"
             try await waitUntil(timeout: .seconds(600)) {
@@ -1273,8 +1204,6 @@ private enum LongCodexScenario {
     }
 }
 
-/// Finished turns the way the App Server reports them while the person works: a request,
-/// reasoning, commands with output, a file change, and answers.
 private enum LongCodexHistory {
     static func turn(_ index: Int, itemsPerTurn: Int, threadID: String) -> [(String, JSONValue)] {
         let turnID = "history-\(index)"
@@ -1325,7 +1254,6 @@ private enum LongCodexHistory {
     }
 }
 
-/// The measured turn: reasoning, a streaming command, an answer, another command and answer.
 private struct LongCodexDriver: Sendable {
     let threadID: String
     let transport: FakeCodexTransport

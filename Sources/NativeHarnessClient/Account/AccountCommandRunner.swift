@@ -23,7 +23,6 @@ enum AccountCommandRunner {
         environment: [String: String] = [:],
         timeout: Duration = .seconds(12)
     ) async throws -> AccountCommandResult {
-        // A CLI installed as a Node script finds `node` through the login shell's `PATH`.
         await LoginShellPath.ready()
         return try await Task.detached(priority: .utility) {
             let process = Process()
@@ -41,9 +40,6 @@ enum AccountCommandRunner {
             )
             let exit = try ProcessExit(running: process, asAgent: true)
 
-            // Foundation owns this child, so the timeout stops its tree and lets `Process`
-            // reap it. A wrapper can still exit zero once its stalled child is stopped, so a
-            // timed-out command reports the timeout instead of its partial output.
             let timeoutTask = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
                 guard process.isRunning else { return false }

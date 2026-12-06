@@ -3,22 +3,17 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the harness marks before task titles offscreen into `.build/harness-mark-qa`, light and
-/// dark.
 @MainActor
 final class HarnessMarkRenderingTests: XCTestCase {
     private static let markedHarnesses = HarnessCatalog.builtIns.map(\.id).filter {
         HarnessLogoAsset.name(for: $0) != nil
     }
 
-    /// Codex's mark is the ChatGPT app icon: a light plate holding a dark knot, unlike the
-    /// earlier dark plate. Its text name stays "Codex".
     func testCodexMarkIsTheChatGPTAppIcon() throws {
         let artwork = try XCTUnwrap(HarnessLogoCatalog.image(for: .codex))
         let bitmap = try XCTUnwrap(artwork.representations.first as? NSBitmapImageRep)
         XCTAssertEqual(bitmap.pixelsWide, 128)
         XCTAssertEqual(bitmap.pixelsHigh, 128)
-        // Inside the plate's corner, near white; on the knot's left loop, dark.
         let plate = try XCTUnwrap(bitmap.colorAt(x: 30, y: 30)?.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(plate.brightnessComponent, 0.9)
         XCTAssertEqual(plate.alphaComponent, 1, accuracy: 0.01)
@@ -28,8 +23,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         XCTAssertEqual(corner.alphaComponent, 0, accuracy: 0.01, "The icon keeps its own rounded shape")
         XCTAssertEqual(HarnessKind.codex.displayName, "Codex")
 
-        // In dark mode, the same icon's dark appearance: a dark plate holding a light knot, so no white tile
-        // stands on a dark sidebar.
         let darkArtwork = try XCTUnwrap(HarnessLogoCatalog.image(for: .codex, isDark: true))
         let dark = try XCTUnwrap(darkArtwork.representations.first as? NSBitmapImageRep)
         XCTAssertEqual(dark.pixelsWide, 128)
@@ -42,9 +35,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(dark.colorAt(x: 2, y: 2)).alphaComponent, 0, accuracy: 0.01)
     }
 
-    /// Every mark, at the sidebar's 16 points, differs clearly from the row behind it in both
-    /// appearances, selected or not: a noticeable share of its pixels stand apart from the
-    /// background. White artwork on a transparent ground would fail this on a light sidebar.
     func testEveryMarkStandsApartFromTheSidebarRowInBothAppearances() throws {
         var report: [String] = []
         for appearance in WindowlessRender.Appearance.allCases {
@@ -65,9 +55,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
             atomically: true, encoding: .utf8)
     }
 
-    /// The share of a mark's square that must stand apart from the row behind it. A glyph on a
-    /// plate that matches the sidebar (Grok's white plate in light, Antigravity's dark plate in
-    /// dark) scores 0.11 to 0.2; bare white artwork on the light sidebar scores 0.03.
     private static let minimumDistinctShare = 0.08
 
     func testSidebarRowsRenderForEveryMarkedHarness() throws {
@@ -95,8 +82,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         }
     }
 
-    /// Every marked harness's name label as the title bar draws it (14 pt mark, 11.5 pt secondary
-    /// text) and as the new-task harness menu draws it (16 pt mark, 13 pt text), in `labels-*`.
     func testHarnessLabelsRenderAtTheirSurfaceSizes() throws {
         let harnesses = Self.markedHarnesses
         let size = NSSize(width: 420, height: CGFloat(harnesses.count) * 24 + 16)
@@ -123,10 +108,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// A sidebar with one harness's tasks: one pinned, and a project holding the selected task and
-    /// another.
     private static func sidebar(for harness: HarnessKind) throws -> some View {
         let folder = URL(filePath: "/tmp/harness-mark-qa/\(harness.rawValue)", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -154,10 +135,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
             disclosure: disclosure)
     }
 
-    // MARK: - Pixels
-
-    /// `mark` drawn at the sidebar's mark size over a sidebar row (selected or not) in an unshown
-    /// window, and the share of its pixels that differ clearly from the bare row.
     private static func share<Mark: View>(of mark: Mark, in appearance: WindowlessRender.Appearance,
                                           isSelected: Bool) throws -> Double {
         let side = SidebarMetrics.nestedIconSize
@@ -175,8 +152,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         return share(of: drawn.bitmap, differingFrom: background, by: 0.2)
     }
 
-    /// The share of `bitmap`'s pixels whose colour differs from `background` by more than
-    /// `threshold` in some sRGB channel.
     private static func share(of bitmap: NSBitmapImageRep, differingFrom background: NSColor,
                               by threshold: CGFloat) -> Double {
         var differing = 0
@@ -192,7 +167,6 @@ final class HarnessMarkRenderingTests: XCTestCase {
         return Double(differing) / Double(bitmap.pixelsWide * bitmap.pixelsHigh)
     }
 
-    /// `bitmaps` (all the same size) laid out left to right in rows of `columns`.
     private static func sheet(_ bitmaps: [NSBitmapImageRep], columns: Int) -> NSBitmapImageRep? {
         guard let first = bitmaps.first else { return nil }
         let width = first.pixelsWide, height = first.pixelsHigh

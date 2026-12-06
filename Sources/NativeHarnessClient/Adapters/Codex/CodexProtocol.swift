@@ -1,10 +1,6 @@
 import Foundation
 
 enum CodexProtocol {
-    /// A folder as the App Server takes it in `cwd` and its folder lists. On Windows that is the path as Windows writes
-    /// it (`C:\Users\me\proj`), as `codex` run in a terminal there reads its working folder: a file URL's path
-    /// (`/C:/Users/me/proj/`) is no absolute path to Codex there. Elsewhere it is `posixPath`, the URL's path as each
-    /// request has always sent it.
     static func folderPath(_ folder: URL, rules: PathRules = .current, posixPath: @autoclosure () -> String) -> String {
         rules.isWindows ? rules.nativePath(of: folder.standardizedFileURL) : posixPath()
     }
@@ -27,9 +23,6 @@ enum CodexProtocol {
         CodexRPCRequest(id: id, method: "account/rateLimits/read", params: .null)
     }
 
-    /// Uses one banked reset of the account's plan limits. `idempotencyKey` names one attempt: a
-    /// retry after an answer that did not arrive sends the same key, so the reset is used once.
-    /// Without `creditID` the service picks the reset.
     static func consumeRateLimitResetCredit(id: Int64, idempotencyKey: String, creditID: String?) -> CodexRPCRequest {
         var params: [String: JSONValue] = ["idempotencyKey": .string(idempotencyKey)]
         if let creditID { params["creditId"] = .string(creditID) }
@@ -58,8 +51,6 @@ enum CodexProtocol {
         )
     }
 
-    /// The project's other roots ride along as `runtimeWorkspaceRoots`, with the cwd first.
-    /// A task with no extra roots sends exactly the request it always sent.
     private static func runtimeWorkspaceRoots(
         cwd: URL,
         additionalRoots: [URL]
@@ -69,12 +60,6 @@ enum CodexProtocol {
         return .array(roots.map { .string(folderPath($0, posixPath: $0.standardizedFileURL.path(percentEncoded: false))) })
     }
 
-    /// `config` is the thread's configuration override (the Yardlet MCP server's `mcp_servers`
-    /// entry). Codex merges it into the user's configuration for this thread only; nil sends the
-    /// request exactly as before. `ephemeral` threads are never written to disk (App Server
-    /// `Thread.ephemeral`: "should not be materialized on disk"), so they are in no thread list.
-    /// `developerInstructions` carries Yardlet instructions, with the configuration's own developer
-    /// instructions ahead of it; nil leaves the field out.
     static func startThread(
         id: Int64,
         workspaceURL: URL,
@@ -88,8 +73,6 @@ enum CodexProtocol {
             "cwd": .string(folderPath(workspaceURL, posixPath: workspaceURL.standardizedFileURL.path(percentEncoded: false))),
             "ephemeral": .bool(ephemeral)
         ]
-        // The thread's own permission, which every later turn keeps; a resume sends it again, so it
-        // does not fall back to the configuration's.
         params.merge(runLocation.permissionParams) { _, permission in permission }
         if let roots = runtimeWorkspaceRoots(cwd: workspaceURL, additionalRoots: additionalRoots) {
             params["runtimeWorkspaceRoots"] = roots
@@ -213,8 +196,6 @@ enum CodexProtocol {
             "input": .array(input.map(\.jsonValue))
         ]
         if let turnTrigger { params["turnTrigger"] = .string(turnTrigger) }
-        // The thread's roots for this turn and the next, the cwd first, as the Codex app sends them with a turn's
-        // visualization folder; nil leaves the thread's roots as they are.
         if let runtimeWorkspaceRoots {
             params["runtimeWorkspaceRoots"] = .array(runtimeWorkspaceRoots.map {
                 .string(folderPath($0, posixPath: $0.standardizedFileURL.path(percentEncoded: false)))
@@ -225,9 +206,6 @@ enum CodexProtocol {
             if let effort = modelSelection.reasoningEffort { params["effort"] = .string(effort) }
             if let tier = modelSelection.serviceTier { params["serviceTier"] = .string(tier) }
         }
-        // `settings.model` is required and the mode takes precedence over the turn's model and
-        // effort. The Codex app fills both from the chat's current model settings, not from the
-        // preset, so a Plan turn runs on the model the chat already uses.
         if let collaborationPreset, let model = modelSelection?.model ?? collaborationPreset.model {
             var settings: [String: JSONValue] = ["model": .string(model)]
             if let reasoningEffort = modelSelection?.reasoningEffort ?? collaborationPreset.reasoningEffort {
@@ -238,7 +216,6 @@ enum CodexProtocol {
                 "settings": .object(settings)
             ])
         }
-        // Each turn carries the task's permission, as the Codex app's turns carry the composer's.
         params.merge(runLocation.permissionParams) { _, permission in permission }
         return CodexRPCRequest(
             id: id,
@@ -298,8 +275,6 @@ struct CodexEventProjector: Sendable {
             payload = .turnCompleted
 
         case "error":
-            // A retrying error is the provider reconnecting inside the running turn. The turn
-            // shows that status; only the final error ends the task.
             guard message.params?["willRetry"]?.boolValue != true else { return nil }
             let error = CodexTurnErrorPresentation(
                 CodexTurnErrorPresentation.notificationError(message.params)

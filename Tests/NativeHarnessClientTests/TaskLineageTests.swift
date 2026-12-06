@@ -2,9 +2,6 @@ import CSQLite
 import XCTest
 @testable import NativeHarnessClient
 
-/// Tasks started from another task (`SessionRecord.parentTaskID`): one link for every harness, kept
-/// in the index, and the sidebar nesting each family under its first task, each task a level in from
-/// the task it was started from.
 @MainActor
 final class TaskLineageTests: XCTestCase {
     private let folder = URL(filePath: "/tmp/lineage-qa/project", directoryHint: .isDirectory)
@@ -24,17 +21,10 @@ final class TaskLineageTests: XCTestCase {
         sessions.map { SidebarRow(content: .session($0)) }
     }
 
-    /// Each title indented two spaces per level it is nested.
     private func titles(_ rows: [SidebarRow]) -> [String] {
         rows.flatMap(\.rowsWithChildren).map { String(repeating: "  ", count: $0.familyPlace?.depth ?? 0) + $0.title }
     }
 
-    // MARK: - Nesting
-
-    /// Every descendant sits under the family's first task, depth first along who started whom,
-    /// newest first, each a level in from the task it was started from down to `deepestNesting`,
-    /// where deeper tasks stay; the family sits where its newest member would. The guide's lines run
-    /// on past a row at each level a later row continues.
     func testAFamilyNestsEachTaskALevelInFromTheTaskItWasStartedFrom() {
         let root = task("Plan the release", minutesAgo: 50)
         let older = task("Write the notes", parent: root, minutesAgo: 40)
@@ -52,7 +42,6 @@ final class TaskLineageTests: XCTestCase {
                                                                 older.id])
         XCTAssertTrue(nested[0].children.allSatisfy(\.isNestedChild))
 
-        // An archived task between nests its child under the nearest task listed, a level in from it.
         let archived = task("Archived step", parent: newer, minutesAgo: 60)
         let afterArchived = task("Verify the mirror", parent: archived, minutesAgo: 45)
         let archivedRoot = task("Archived root", minutesAgo: 70)
@@ -63,7 +52,6 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(titles(throughArchive), ["Plan the release", "  Tag the build", "    Verify the mirror",
                                                 "  Write the notes", "Left on its own"])
 
-        // A collapsed family keeps a waiting grandchild a level in from the nearest task shown above it.
         let collapsed = SidebarProjection.nest(rows([root, older, newer, grandchild]),
                                                collapsedKeys: [SidebarProjection.familyKey(for: root.id)],
                                                keepingShown: [grandchild.id])
@@ -71,7 +59,6 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(collapsed[0].children.first?.familyPlace?.continuingLevels, [1],
                        "The line runs on to the count of hidden tasks")
 
-        // The layout puts the family where its newest member is: above an older top-level task.
         let groups = [WorkspaceGroup(workspaceURL: folder, sessions: [root, older, newer, grandchild, alone])]
         let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
         XCTAssertEqual(layout.sections[0].rows.map(\.title), ["Plan the release", "Tidy the README"])
@@ -79,9 +66,6 @@ final class TaskLineageTests: XCTestCase {
                        "Arrow keys and Previous/Next go through the nested tasks in order")
     }
 
-    /// A task whose parent is not a task row of the same list stays at top level: an archived or
-    /// deleted parent, one pinned apart, one in a split view, one moved to another project. A split
-    /// view is never nested. A task the person moved to top level in the Claude app has no link.
     func testATaskWhoseParentIsNotListedBesideItStaysAtTopLevel() {
         let archivedParent = task("Archived parent", minutesAgo: 90)
         let orphan = task("Child of an archived task", parent: archivedParent, minutesAgo: 10)
@@ -108,7 +92,6 @@ final class TaskLineageTests: XCTestCase {
         }), [orphan.id, unpinnedChild.id, childOfSplit.id, movedChild.id, detached.id])
         XCTAssertEqual(layout.pinned.map(\.title), ["Pinned parent"])
 
-        // A pinned child of a pinned task nests in Pinned.
         let pinnedChild = task("Pinned child", parent: pinnedParent, minutesAgo: 2, pinned: true)
         let withPinnedChild = SidebarProjection.layout(
             visibleGroups: [WorkspaceGroup(workspaceURL: folder, sessions: [pinnedParent, pinnedChild])],
@@ -116,13 +99,11 @@ final class TaskLineageTests: XCTestCase {
             splits: [], isFiltering: false)
         XCTAssertEqual(titles(withPinnedChild.pinned), ["Pinned parent", "  Pinned child"])
 
-        // Chats nest the same way.
         let chat = task("Chat", minutesAgo: 3), chatChild = task("Chat child", parent: chat, minutesAgo: 4)
         let chats = SidebarProjection.layout(visibleGroups: [], allGroups: [], chats: [chat, chatChild], splits: [],
                                              isFiltering: false)
         XCTAssertEqual(titles(chats.chats?.rows ?? []), ["Chat", "  Chat child"])
 
-        // A loop, which the index refuses to record, still lists both tasks.
         var first = task("Loop A", minutesAgo: 1)
         let second = task("Loop B", parent: first, minutesAgo: 2)
         first.parentTaskID = second.id
@@ -130,8 +111,6 @@ final class TaskLineageTests: XCTestCase {
                        ["Loop A", "Loop B"])
     }
 
-    /// Collapsing a family hides its nested tasks but those waiting on the person and the one the
-    /// window shows; the family row keeps the rest to count. A search shows every match expanded.
     func testACollapsedFamilyKeepsWaitingAndShownTasksAndCountsTheRest() {
         let root = task("Coordinate the migration", minutesAgo: 60)
         let waiting = task("Approve the schema", parent: root, minutesAgo: 10, status: .waitingForApproval)
@@ -158,24 +137,20 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(SidebarFamilySummary.accessibilityLabel(counts, more: true),
                        L10n.format("Show %@, %@", L10n.format("%lld more nested sessions", 2), L10n.format("%lld new", 1)))
 
-        // Expanded again, or searched: everything nested shows.
         let expanded = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
         XCTAssertEqual(expanded.sections[0].rows[0].children.count, 4)
         XCTAssertTrue(expanded.sections[0].rows[0].hiddenChildren.isEmpty)
         let searched = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: true,
                                                 disclosure: collapsed)
         XCTAssertEqual(searched.sections[0].rows[0].children.count, 4)
-        // A search that matches only a nested task lists it on its own.
         let onlyChild = [WorkspaceGroup(workspaceURL: folder, sessions: [working])]
         let matched = SidebarProjection.layout(visibleGroups: onlyChild, allGroups: groups, splits: [], isFiltering: true)
         XCTAssertEqual(titles(matched.sections[0].rows), ["Rebuild the index"])
 
-        // The menu item names the action in the Claude app's words.
         XCTAssertEqual(SidebarFamilyToggle(isCollapsed: false, action: {}).title, L10n.string("Hide nested sessions"))
         XCTAssertEqual(SidebarFamilyToggle(isCollapsed: true, action: {}).title, L10n.string("Show nested sessions"))
     }
 
-    /// "Show more" counts a family as one row, and keeps the shown task's family listed.
     func testTheRowLimitCountsAFamilyAsOneRow() {
         let parent = task("Parent", minutesAgo: 1)
         var sessions = [parent] + (0..<4).map { task("Child \($0)", parent: parent, minutesAgo: 2 + Double($0)) }
@@ -196,10 +171,6 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertTrue(selected.rows.contains { $0.id == .session(lateChild.id) })
     }
 
-    /// A task's menu offers to archive the tasks nested under it whose pull request merged, at any
-    /// depth and whether its family is shown or collapsed, in the order the list shows them. The task
-    /// itself, and a nested task whose pull request is open, a draft, closed, of a state GitHub did
-    /// not give, or none at all, stay out.
     func testATaskOffersToArchiveTheTasksNestedUnderItWhosePullRequestsMerged() {
         let root = task("Coordinate the release", minutesAgo: 60)
         let login = task("Fix the login", parent: root, minutesAgo: 10)
@@ -231,22 +202,17 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(merged(family)?.taskIDs, [login.id, docs.id])
         XCTAssertEqual(merged(family)?.title, L10n.format("Archive %lld tasks with merged pull requests…", 2))
 
-        // Collapsed, with a waiting task kept in view: the hidden ones count as the shown one does.
         let collapsed = SidebarProjection.nest(rows(sessions), collapsedKeys: [SidebarProjection.familyKey(for: root.id)],
                                                keepingShown: [docs.id])[0]
         XCTAssertEqual(collapsed.children.map(\.title), ["Update the docs"])
         XCTAssertEqual(merged(collapsed)?.taskIDs, [docs.id, login.id])
 
-        // One merged task is named in the singular; with none, or under a nested row, there is no item.
         let single = SidebarProjection.nest(rows([root, login, export]))[0]
         XCTAssertEqual(merged(single)?.title, L10n.string("Archive 1 task with a merged pull request…"))
         XCTAssertNil(merged(SidebarProjection.nest(rows([root, export, cache, icons, version, logs]))[0]))
         XCTAssertTrue(family.children.allSatisfy { merged($0) == nil })
     }
 
-    /// The confirmation lists the tasks it archives by title, the first eight and then "and N more",
-    /// so a family with many merged tasks keeps the alert readable. Nine are all listed, as a list
-    /// shows the one row "Show more" would leave behind.
     func testTheConfirmationListsTheFirstEightTasksAndCountsTheRest() {
         let titles = (1...12).map { "Task \($0)" }
         func lines(_ count: Int) -> [String] {
@@ -258,14 +224,11 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(lines(1), ["• Task 1"])
     }
 
-    // MARK: - The link in the index
-
     func testTheIndexKeepsTheLinkAndAnOlderIndexGainsItsColumn() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "lineage-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let database = directory.appending(path: "session-index.sqlite3")
-        // An index written before the column existed, with one task in it.
         var handle: OpaquePointer?
         XCTAssertEqual(sqlite3_open(database.path(percentEncoded: false), &handle), SQLITE_OK)
         let old = task("Written before links", minutesAgo: 5)
@@ -290,22 +253,18 @@ final class TaskLineageTests: XCTestCase {
         try await store.restore()
         XCTAssertEqual(store.sessions.first { $0.id == child.id }?.parentTaskID, old.id)
 
-        // Archiving and restoring keep the link, and a store read again knows an archived task's parent.
         try await repository.archive(id: child.id)
         try await store.restore()
         XCTAssertEqual(store.archivedParentIDs, [child.id: old.id])
         let restored = try await repository.unarchive(id: child.id)
         XCTAssertEqual(restored?.parentTaskID, old.id)
 
-        // A record decoded from JSON without the key reads as top level; with it, keeps it.
         let encoded = try JSONEncoder().encode(child)
         XCTAssertEqual(try JSONDecoder().decode(SessionRecord.self, from: encoded).parentTaskID, old.id)
         XCTAssertNil(SessionRecord(id: child.id, harness: .codex, workspaceURL: folder, runtimeExecutableURL: folder,
                                    title: "Self", parentTaskID: child.id).parentTaskID, "A task is not its own parent")
     }
 
-    /// Linking fills only a missing link, never replaces one, never makes a loop and is not
-    /// activity: the task keeps its place.
     func testLinkingFillsOnlyMissingLinksWithoutLoopsOrRecency() async throws {
         let parent = task("Parent", minutesAgo: 30)
         let child = task("Child", minutesAgo: 20)
@@ -320,9 +279,6 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(store.sessions.map(\.updatedAt), [parent, child, other].map(\.updatedAt))
     }
 
-    // MARK: - Every harness
-
-    /// The link resolves by harness and provider session ID, so every harness links the same way.
     func testLinksResolveByHarnessAndProviderSessionForEveryHarness() {
         for harness in HarnessCatalog.builtIns.map(\.id) {
             let parent = task("Parent", harness: harness, minutesAgo: 2)
@@ -342,8 +298,6 @@ final class TaskLineageTests: XCTestCase {
         XCTAssertEqual(ImportableConversation(codex: summary).parentProviderSessionID, "t-parent")
     }
 
-    /// A Codex task whose thread names the thread it was forked from, or the one whose subagent it is,
-    /// is linked to the task continuing that thread when its thread is read.
     func testACodexThreadReadLinksItsTaskToTheTaskOfItsParentThread() async throws {
         let parent = SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/codex"),
                                    title: "Parent", providerSessionID: "thread-parent")
@@ -378,8 +332,6 @@ final class TaskLineageTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The marks read the same task state for every harness: approvals and questions, a running turn,
-    /// a failure, a plan limit and an unread result come from the shared record and transcript.
     func testEveryHarnessMapsToTheSameMarks() {
         let limit = HarnessRateLimit(status: .rejected, window: .session)
         for harness in HarnessCatalog.builtIns.map(\.id) {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Whether a task's review offers Last turn, and the diff when the task has a turn.
 enum ReviewLastTurn: Equatable, Sendable {
     case notOffered
     case offered(CodexLastTurnDiff?)
@@ -11,8 +10,6 @@ enum ReviewLastTurn: Equatable, Sendable {
         if case let .offered(diff) = self { diff } else { nil }
     }
 
-    /// A shared transcript's Last turn: offered once a call in it reported the file change it made
-    /// (Claude Code's Edit and Write, an ACP or Pi edit), with the latest turn's applied changes (D8).
     static func transcript(
         _ entries: [TranscriptEntry], harness: HarnessKind, isRunning: Bool, workspaceURL: URL
     ) -> ReviewLastTurn {
@@ -23,10 +20,8 @@ enum ReviewLastTurn: Equatable, Sendable {
     }
 }
 
-/// The Review pane's reads and its Stage, Unstage and Discard, independent of where its repository lives.
 protocol GitDiffReading: Sendable {
     var isRemote: Bool { get }
-    /// Why Stage, Unstage and Discard cannot be offered here, in the person's words; nil when they are.
     var mutationUnavailableReason: String? { get }
     func lastTurn() async throws -> ReviewLastTurn?
     func repositories(containing roots: [URL]) async throws -> [URL]
@@ -36,7 +31,6 @@ protocol GitDiffReading: Sendable {
     func repositoryRoot(workspaceURL: URL) async throws -> URL
     func fileText(workspaceURL: URL, revision: String, path: String) async throws -> String?
     func workingText(_ url: URL) async throws -> String?
-    /// Applies `action` to the changes `expected` shows, refusing when they have changed since.
     func mutate(_ action: GitMutation, workspaceURL: URL, expected: DiffSnapshot) async throws
 }
 

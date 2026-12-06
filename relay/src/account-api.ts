@@ -22,7 +22,6 @@ const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const AUTH_ROUTE = /^\/v1\/auth\/([^/]+)\/(start|callback)$/;
 const MAC_ROUTE = /^\/v1\/account\/macs\/([^/]+)$/;
 
-/** Handles §14.4's routes; null for any other path. */
 export async function handleAccountRoute(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -155,7 +154,6 @@ async function redeem(request: Request, env: Env): Promise<Response> {
   return json(200, { token: `${account.id}.${toBase64Url(tokenSecret)}`, account });
 }
 
-/** A code the relay does not take: which provider it came from is not known. */
 function redeemFailed(env: Env): Response {
   count(env.METRICS, "account.signInFailed", ["unknown", "invalidCode"]);
   return error(401, "unauthorized");

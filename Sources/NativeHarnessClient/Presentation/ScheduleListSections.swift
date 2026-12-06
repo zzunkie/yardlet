@@ -1,9 +1,5 @@
 import Foundation
 
-/// Scheduled tasks in the order Scheduled tasks and `list_scheduled_tasks` give them, after the
-/// Claude app's routines list (sorted by next run, completed ones hidden until asked for): the ones
-/// that will run, soonest first; then the ones that are off, paused or stopped by themselves; then
-/// the one-offs that ran. The last two hold the latest change first.
 struct ScheduleListSections: Equatable {
     struct Entry: Equatable, Identifiable {
         var schedule: ScheduledTask
@@ -55,16 +51,12 @@ struct ScheduleListSections: Equatable {
         }
     }
 
-    /// Every schedule, in the list's order.
     var all: [Entry] { upcoming + off + finished }
 
-    /// The day a schedule that will run runs next, which the list groups them by, as a run history groups
-    /// its runs by the day they ran.
     enum Day: CaseIterable {
         case today
         case tomorrow
         case nextSevenDays
-        /// A week or more ahead, or with no next run.
         case later
 
         init(_ nextRun: Date?, now: Date, calendar: Calendar) {
@@ -79,7 +71,6 @@ struct ScheduleListSections: Equatable {
         }
     }
 
-    /// The schedules that will run, by the day they run next, soonest first; days with none are left out.
     func upcomingByDay(now: Date, calendar: Calendar) -> [(day: Day, entries: [Entry])] {
         var byDay: [Day: [Entry]] = [:]
         for entry in upcoming { byDay[Day(entry.nextRun, now: now, calendar: calendar), default: []].append(entry) }
@@ -94,7 +85,6 @@ struct ScheduleListSections: Equatable {
         }
     }
 
-    /// When it was last paused, run, failed or passed.
     private static func lastChange(_ schedule: ScheduledTask) -> Date {
         [schedule.updatedAt, schedule.state.lastRunAt, schedule.state.lastSlot].compactMap { $0 }.max() ?? schedule.updatedAt
     }

@@ -1,9 +1,4 @@
 #!/bin/zsh
-# Stage a release bundle for Yardlet > Install Update…, which replaces the installed app and restarts.
-#
-#   ./scripts/build-app.sh release && ./scripts/stage-update.sh [path/to/Yardlet.app]
-#
-# The installed app is not touched here; the person chooses when to install.
 set -euo pipefail
 
 PROJECT_ROOT=${0:A:h:h}
@@ -15,8 +10,6 @@ PLIST="$APP/Contents/Info.plist"
 identifier=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$PLIST")
 [[ "$identifier" == com.zzunkie.yardlet ]] || { print -u2 "error: $APP is $identifier, not the release Yardlet"; exit 1; }
 /usr/bin/codesign --verify --strict --deep "$APP" || { print -u2 "error: $APP failed strict signature verification"; exit 1; }
-# Install Update… replaces a team-signed (Developer ID) app only with a build that meets its
-# designated requirement; say so now rather than after the restart.
 INSTALLED="${YARDLET_INSTALLED_APP:-/Applications/Yardlet.app}"
 if [[ -d "$INSTALLED" ]]; then
     team=$(/usr/bin/codesign -dv "$INSTALLED" 2>&1 | /usr/bin/sed -n 's/^TeamIdentifier=//p')
@@ -27,7 +20,6 @@ if [[ -d "$INSTALLED" ]]; then
             exit 1
         }
     fi
-    # Install Update… goes forward or to another build of the same number, never back.
     installed_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$INSTALLED/Contents/Info.plist" 2>/dev/null || true)
     staged_build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || true)
     numbers='^[0-9]+(\.[0-9]+)*$'
@@ -65,7 +57,6 @@ incoming="$ROOT/.incoming-$$"
 /usr/bin/ditto "$APP" "$incoming/Yardlet.app"
 printf '{"commit":"%s","branch":"%s","dirty":%s,"builtAt":"%s","executableSHA256":"%s"}\n' \
     "$commit" "$branch" "$dirty" "$built" "$digest" > "$incoming/manifest.json"
-# Yardlet reads Pending only as a whole, so the copy is renamed into place after it is complete.
 /bin/rm -rf "$ROOT/Pending"
 /bin/mv "$incoming" "$ROOT/Pending"
 print "Staged $commit${branch:+ ($branch)}. In Yardlet, choose Yardlet > Install Update…"

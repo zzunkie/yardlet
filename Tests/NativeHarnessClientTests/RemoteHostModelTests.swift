@@ -9,14 +9,8 @@ import XCTest
 @testable import YardletRemote
 @testable import YardletRemoteFixtureSupport
 
-/// A host's window model (`RemoteHostModel`) following the fixture host on loopback: pairing by its link,
-/// the task list, a conversation read into the app's conversation model, an approval answered with the
-/// host card's own answer, a line's output read when it opens, a long conversation changed in proportion to
-/// the change, and what a window showed shown again when it reopens.
 @MainActor
 final class RemoteHostModelTests: XCTestCase {
-    /// The windows that show the host's usage follow its accounts once among them, and the last to close ends that,
-    /// also before its first read has run: the read is cancelled and the accounts' watch is not left counted.
     func testFollowingTheHostsSummaryEndsWhereItStarted() {
         let host = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
@@ -33,7 +27,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertNil(host.hostSummaryFollowTask)
         host.unfollowHostSummary()
         XCTAssertEqual(host.watchingHostAccountsCount, 0, "An unfollow without a follow changes nothing")
-        // The connection ending cancels the reads as well.
         host.followHostSummary()
         let read = host.hostSummaryFollowTask
         host.stop()
@@ -84,8 +77,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertGreaterThan(RemoteConversationWindow.estimatedBytes(projected), 160)
     }
 
-    /// A tool's file link and picture reach a client only from the task's folder, with their links resolved, and a task
-    /// in the home folder has none to give.
     func testAToolsFilesReachAClientOnlyFromTheTasksFolder() throws {
         let files = try TaskFiles()
         defer { files.remove() }
@@ -144,7 +135,6 @@ final class RemoteHostModelTests: XCTestCase {
         }
     }
 
-    /// A real host PTY belongs to its normal workspace, yet runs before either panel has a view.
     func testRemoteTerminalUsesTheHostsSessionAndEndsWhenPermissionIsRemoved() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-terminal-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -160,7 +150,6 @@ final class RemoteHostModelTests: XCTestCase {
         bridge.terminals.launch = .isolatedZsh(in: folder)
         let stack = try await LoopbackStack(bridge: bridge, port: 47876)
         defer { stack.stop() }
-        // The client reaches the host through a proxy that can drop the connection.
         let proxy = try CuttableProxy(to: try XCTUnwrap(NWEndpoint.Port(rawValue: stack.port)))
         defer { proxy.stop() }
         try await waitUntil { (proxy.port ?? 0) != 0 }
@@ -225,7 +214,6 @@ final class RemoteHostModelTests: XCTestCase {
             id: task.id, hostTaskID: task.id, harness: .claudeCode, workspaceURL: folder, roots: [folder],
             projectID: nil, title: "Read terminal", agentDepth: 0, permission: .standard, deadline: .now.advanced(by: .seconds(5))))
         XCTAssertTrue(terminalRead.text.contains("REMOTE_READY"))
-        // Creating a tab must mount/start its new renderer, not keep TerminalPane's old @State session.
         func shownSessions(in view: NSView) -> [NativeTerminalSession] {
             let own = (view as? NativeTerminalView)?.session.map { [$0] } ?? []
             return own + view.subviews.flatMap { shownSessions(in: $0) }
@@ -287,9 +275,6 @@ final class RemoteHostModelTests: XCTestCase {
             local.requestOpenLink(source: localView, link: "custom-run://command", params: [:])
             XCTAssertEqual(openedLinks.count, 2, "Remote-origin links cannot launch an unrelated app on either Mac")
             let marker = "QUERY_" + appearance.suffix.uppercased()
-            // The probe reads the first answer whenever it comes (the host's renderer answers in its own time, on a busy
-            // Mac later than a second, and an answer after the probe ended went to the shell as typed keys), then counts
-            // what else comes in a second's quiet: a second renderer answering too.
             let query = #"python3 -c 'import os,tty,termios,select; old=termios.tcgetattr(0); tty.setraw(0); os.write(1,b"\x1b[6n"); data=b""; r=b"R"; exec("while r not in data and select.select([0],[],[],15)[0]:\n data+=os.read(0,1024)\nwhile select.select([0],[],[],1)[0]:\n data+=os.read(0,1024)"); termios.tcsetattr(0,termios.TCSANOW,old); print("\#(marker)="+str(data.count(b"R")))'"#
             let queried = await remote.runWhenReady(query)
             XCTAssertTrue(queried)
@@ -306,8 +291,6 @@ final class RemoteHostModelTests: XCTestCase {
                 to: output.appending(path: "terminal-local-remote-\(appearance.suffix).png"))
             rendered.close()
         }
-        // One shell has one size (§15.29): the renderer typed in last sets it, and the other reads the output at that
-        // size from its top left rather than at its own, so neither screen loses a line when the two panels differ.
         func grid(_ session: NativeTerminalSession) -> TerminalGrid {
             let emulator = session.view { TerminalView(frame: .zero) }.getTerminal()
             return TerminalGrid(columns: emulator.cols, rows: emulator.rows)
@@ -354,7 +337,6 @@ final class RemoteHostModelTests: XCTestCase {
         try WindowlessRender.writePNG(TerminalCommandHandoffTests.asShown(sharedDark, appearance: .dark),
             to: output.appending(path: "terminal-shared-size-dark.png"))
         sharedDark.close()
-        // Below the conversation both use only the terminal-tab strip, without the side-panel header.
         let belowPane = RemoteTerminalPane(model: client, taskID: task.id.uuidString, onClose: {})
         for appearance in WindowlessRender.Appearance.allCases {
             let below = WindowlessRender.Host(HStack(spacing: 1) {
@@ -384,9 +366,6 @@ final class RemoteHostModelTests: XCTestCase {
             to: output.appending(path: "terminal-exit-local-remote-dark.png"))
         exitRender.close()
         try await waitUntil { local.hasEnded && remote.hasEnded }
-        // Repeated ordinary host-side closes must release server slots even without backpressure. A tab no panel shows
-        // ends after its shell exits, in a turn of its own, and until then the workspace still hands it out: each new
-        // remote waits for the last to have ended.
         for _ in 0..<5 {
             remote = newRemote(); remote.start()
             try await waitUntil { remote.isRunning || remote.hasEnded }
@@ -403,7 +382,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await stack.server.setPermission(.terminal, allowed: false, for: try XCTUnwrap(client.host.deviceID))
         try await waitUntil { remote.hasEnded && revokedLocal.hasEnded && bridge.terminals.sessions.isEmpty }
         XCTAssertTrue(host.taskWorkspaces.loadedState(for: task.id)?.terminals.isEmpty == true)
-        // Re-enabling requires an explicit new open.
         try await stack.server.setPermission(.terminal, allowed: true, for: try XCTUnwrap(client.host.deviceID))
         remote = newRemote(); remote.start()
         try await waitUntil(message: shells()) { remote.isRunning && bridge.terminals.sessions.count == 1 }
@@ -412,8 +390,6 @@ final class RemoteHostModelTests: XCTestCase {
         let sentBefore = await remote.runWhenReady("printf 'BEFORE_%s\\n' DROP")
         XCTAssertTrue(sentBefore)
         try await waitUntil { remote.bufferText.contains("BEFORE_DROP") }
-        // A dropped connection leaves the shell running on the host, and the tab attaches to it again: what the shell
-        // printed meanwhile reaches the tab only through the repaint, since output with no connection is not queued.
         proxy.cut()
         try await waitUntil { !client.isConnected }
         kept.send("printf 'WHILE_%s\\n' AWAY\r")
@@ -426,8 +402,6 @@ final class RemoteHostModelTests: XCTestCase {
         let sentAfter = await remote.runWhenReady("printf 'AFTER_%s\\n' DROP")
         XCTAssertTrue(sentAfter, "Input reaches the shell again after the attach")
         try await waitUntil { kept.bufferText.contains("AFTER_DROP") && remote.bufferText.contains("AFTER_DROP") }
-        // Closing the window keeps its shells for this device's next window, whose first terminal for the task takes them
-        // back, one tab each and no more.
         let clientTabs = try XCTUnwrap(client.terminals.workspaces[task.id.uuidString])
         let otherTabs = (0..<2).map { _ in clientTabs.openTerminalTab(in: folder, launch: .isolatedZsh(in: folder), taskID: nil) }
         for tab in otherTabs { tab.start() }
@@ -451,18 +425,12 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(bridge.terminals.sessions.count, 3, "Each kept shell came back once; none was opened anew")
         XCTAssertEqual(resumedPane.workspace.terminals.count, 3)
         XCTAssertTrue(resumedPane.workspace.shownTerminal === resumed)
-        // Closing their tabs ends the shells, as before.
         resumedPane.workspace.endTerminal()
         try await waitUntil { bridge.terminals.sessions.isEmpty && kept.hasEnded }
         directory.close(paired.id)
         await host.shutdown()
     }
 
-    /// The client uses the same Files panel over the encrypted loopback: it reads a real host workspace, and saves to it as
-    /// the local panel saves, over the bytes it read, only while the device has Write files. Nothing outside the folder
-    /// the panel lists, through a link or into what is not a regular file is written. Drawn into `.build/remote-files-qa`,
-    /// in the language the run draws in (`-AppleLanguages '(ko)'` for Korean), light and dark, local beside remote:
-    /// `list`, `source`, `edited` (Save offered on both) and `not-allowed` (the remote save refused without Write files).
     func testWorkspaceFilesReadRenderAndSaveTheHostsFiles() async throws {
         let manager = FileManager.default
         let base = manager.temporaryDirectory.appending(path: "remote-files-\(UUID())")
@@ -474,7 +442,6 @@ final class RemoteHostModelTests: XCTestCase {
         let file = root.appending(path: "Greeting.swift")
         try Data(text.utf8).write(to: file)
         try manager.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path(percentEncoded: false))
-        // Beside it, what no save reaches: a file outside, a link to it, a folder linked out and a FIFO.
         let secret = base.appending(path: "outside/secret.txt")
         try Data("secret".utf8).write(to: secret)
         try manager.createSymbolicLink(atPath: root.appending(path: "escape.swift").path(percentEncoded: false),
@@ -519,7 +486,6 @@ final class RemoteHostModelTests: XCTestCase {
             for appearance in WindowlessRender.Appearance.allCases {
                 let view = HStack(spacing: 1) {
                     FilesPane(workspaceURL: root, state: local, onClose: {}).frame(width: 520)
-                    // As `RemoteFilesPane` gives it: the host's folder once listed, never read on this Mac.
                     FilesPane(workspaceURL: remote.resolvedWorkspace ?? clientWorkspace, state: remote, onClose: {})
                         .frame(width: 520)
                 }.environment(\.colorScheme, appearance.colorScheme)
@@ -543,7 +509,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(remote.document?.sourceDigest, local.document?.sourceDigest, "The copy's digest is the host file's")
         try render("source")
 
-        // Without the device's Write files the host refuses, the edit stays and the file is as it was.
         let changed = text.replacingOccurrences(of: "Hello from the host", with: "Hello from the client")
         remote.edit(changed)
         local.edit(changed)
@@ -559,7 +524,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
         try render("not-allowed")
 
-        // With it, the file is saved whole in its own place and keeps its permissions.
         try await stack.server.setPermission(.fileWrites, allowed: true, for: deviceID)
         await remote.save(in: clientWorkspace)
         XCTAssertNil(remote.saveError)
@@ -570,7 +534,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.path(percentEncoded: false)).sorted(),
                        ["Greeting.swift", "away", "escape.swift", "pipe"], "No temporary file is left")
 
-        // A file changed on the host since it was read is not overwritten, and the edit stays.
         try Data("edited on the host\n".utf8).write(to: file)
         remote.edit(changed + "// and again\n")
         await remote.save(in: clientWorkspace)
@@ -578,9 +541,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertTrue(remote.isDirty)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "edited on the host\n")
 
-        // A link in the file's place or on the way to it, and what is not a regular file, are refused and nothing is
-        // written (the rest of the boundary: `RemoteBridgeTests`). Each save is a command, of which a device sends ten at
-        // once.
         let secretDigest = WorkspaceFileService.digest(Data("secret".utf8))
         for path in ["escape.swift", "away/secret.txt", "pipe"] {
             let answer = await client.response(to: .writeFile(taskID: session.id.uuidString, path: path,
@@ -594,7 +554,6 @@ final class RemoteHostModelTests: XCTestCase {
                                                                data: Data(), sha256: secretDigest))
         XCTAssertEqual(unknownTask.error?.code, .notFound)
 
-        // Turning Write files off again refuses the next save at once.
         try await stack.server.setPermission(.fileWrites, allowed: false, for: deviceID)
         remote.discard(in: clientWorkspace)
         try await waitUntil { !remote.isLoading }
@@ -617,7 +576,6 @@ final class RemoteHostModelTests: XCTestCase {
         let missing = await client.response(to: .workspaceFiles(taskID: UUID().uuidString))
         XCTAssertEqual(missing.error?.code, .notFound)
 
-        // A host without `workspaceFileWrites` (an older Yardlet) is asked nothing: Save says to update it.
         let older = RemoteHostModel(host: RemoteSavedHost(name: "Older", hostKey: Data(repeating: 7, count: 32), direct: []),
             clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
         XCTAssertFalse(older.offersWorkspaceFileWrites)
@@ -629,9 +587,6 @@ final class RemoteHostModelTests: XCTestCase {
             XCTAssertEqual(error.localizedDescription, L10n.string("Update Yardlet on the host to use this panel."))
         }
 
-        // The edit not saved outlasts the window, in the host's own folder on this Mac and readable only by the person.
-        // The window opened again shows it over the host's file, and says so once that file changed, as the local panel
-        // does; no other task's panel shows it.
         directory.close(paired.id)
         StateFileWriter.shared.flush()
         let hostFolder = try XCTUnwrap(RemoteHostCache.folder(in: caches, hostID: paired.id))
@@ -654,7 +609,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { !remote.isLoading }
         XCTAssertEqual(remote.document?.text, "after the permission went\n")
         XCTAssertEqual(remote.saveError, WorkspaceFileError.changedOnDisk.localizedDescription)
-        // Discarded, the edit is kept no more; removing the host removes its folder.
         remote.discard(in: clientWorkspace)
         reopened.files.savePanels()
         StateFileWriter.shared.flush()
@@ -692,7 +646,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(model.projects.map(\.kind), [.project, .project, .chats])
         XCTAssertEqual(model.task(RemoteFixtureBridge.ID.child)?.parentTaskId, RemoteFixtureBridge.ID.idle)
 
-        // The waiting task's conversation draws its request with the host card's answers, in its order.
         model.select(.task(RemoteFixtureBridge.ID.approval))
         let conversation = try XCTUnwrap(model.conversations[RemoteFixtureBridge.ID.approval])
         try await waitUntil { conversation.isLoaded }
@@ -705,7 +658,6 @@ final class RemoteHostModelTests: XCTestCase {
         guard case let .providerAction(standing)? = request.responses.dropFirst().first?.route else { return XCTFail() }
         XCTAssertEqual(standing.kind, RemoteTurnProjection.Route.standing)
 
-        // "Allow" is the host's own answer: the request moves into the work as allowed and the answer streams.
         model.respond(taskID: RemoteFixtureBridge.ID.approval, requestID: request.id, route: try XCTUnwrap(request.responses.last?.route))
         try await waitUntil {
             let turn = conversation.presentation.turns.last
@@ -718,7 +670,6 @@ final class RemoteHostModelTests: XCTestCase {
         }
         XCTAssertEqual(answered?.first?.state, .allowed)
 
-        // A command's line reads its output once opened, a file change's line its diff.
         let lines = conversation.presentation.turns.flatMap(\.work).filter { item in
             if case let .tool(tool) = item.kind { return tool.loadsDetailOnOpen }
             return false
@@ -733,7 +684,6 @@ final class RemoteHostModelTests: XCTestCase {
             return tools.contains { $0.output?.isEmpty == false } && tools.contains { !$0.diffs.isEmpty }
         }
 
-        // Removing the host asks it to forget this Mac, and leaves nothing here.
         let deviceID = try XCTUnwrap(model.host.deviceID)
         await directory.forget(host.id)
         let device = await stack.devices.device(deviceID)
@@ -742,10 +692,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertNil(keys.load(hostID: host.id))
     }
 
-    /// A host task's browser in the window's panel (§15.25): the handoff's card shows the handed tab, its pictures come
-    /// one after another as the window takes each, and a click, typing, Tab and the trackpad reach the page in the order
-    /// made, the trackpad's movements added up. The password field's focus reaches the panel, and the handoff's bar
-    /// answers the host. Closing the panel lets the tab go.
     func testAHostTasksBrowserShowsItsTabAndTakesInput() async throws {
         typealias ID = RemoteFixtureBridge.ID
         let stack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge(speed: 25))
@@ -755,7 +701,6 @@ final class RemoteHostModelTests: XCTestCase {
                                                         name: "Mac Studio", hosts: ["127.0.0.1:\(stack.port)"]).url)
         let directory = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(),
                                             hello: RemoteHandshakeHello(name: "MacBook Air", platform: "macos", appVersion: "test"))
-        // This Mac's clipboard, kept here.
         var clipboard: [String] = []
         directory.copyText = { clipboard.append($0) }
         let paired = try await directory.pair(link: link.absoluteString)
@@ -780,47 +725,38 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(browser.watchedTab?.requestId, request.id, "the tab carries the handoff the bar answers")
         let first = try XCTUnwrap(browser.frame)
 
-        // A frame changes the panel's picture only: the conversation and what shows the panel are not drawn again.
         let redrawn = SignalRecorder()
         withObservationTracking {
             _ = conversation.presentation
             _ = browser.taskID
         } onChange: { redrawn.record(.tasks) }
 
-        // Drawn 320 points wide, the picture's point (100, 72) is the page's (200, 144): the username field.
         let field = try XCTUnwrap(browser.pagePoint(x: 100, y: 72.5, drawnWidth: 320))
         XCTAssertEqual(field.x, 200)
         browser.input(.click(x: field.x, y: field.y))
         browser.input(.text("octo"))
         browser.input(.text("cat"))
-        // ⌘C copies the field's text onto this Mac's clipboard, through the host's page.
         browser.copy()
         try await waitUntil { clipboard == ["octocat"] }
         browser.input(.key("Tab"))
         try await waitUntil { browser.watchedTab?.passwordField == true }
-        // Each frame follows the one the window took.
         try await waitUntil { (browser.frame?.number ?? 0) > first.number }
         XCTAssertTrue(redrawn.changes.isEmpty, "frames and the list redraw only the browser panel")
-        // A movement under a whole pixel sends nothing: the host would refuse a scroll of nothing.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 0.3)
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertNil(browser.refusal)
         for _ in 0..<5 { browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 30) }
         browser.input(.text("hunter2"))
-        // The password field copies nothing.
         browser.copy()
         browser.input(.key("Enter"))
         try await waitUntil { browser.watchedTab?.title == "New release · acme/web" }
         XCTAssertNil(browser.refusal)
         XCTAssertEqual(clipboard, ["octocat"])
 
-        // The bar's I'm done answers the handoff on the host.
         model.send(.answerHandoff(taskID: ID.handoff, requestID: request.id, answer: .done))
         try await waitUntil { browser.watchedTab?.requestId == nil }
         try await waitUntil { conversation.presentation.turns.last?.requests.isEmpty == true }
 
-        // The other tab's site asks for the camera and microphone: the panel's bar names the host, and Allow answers
-        // there; the bar goes at once and stays down.
         XCTAssertTrue(browser.answersPermissions)
         browser.select(RemoteFixtureTabs.docsTab)
         try await waitUntil { browser.tabID == RemoteFixtureTabs.docsTab && browser.shownPermission != nil }
@@ -839,9 +775,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertNil(browser.frame)
     }
 
-    /// Two Yardlets on loopback: the host is the app's own model behind the remote server
-    /// (`AppModelRemoteBridge`, on a fake adapter so no provider runs), the client a host window's model.
-    /// A message goes through the host's composer, and the request card's answer through the host's card.
     func testTwoYardletsOnLoopbackSendAndAnswerThroughTheHostsOwnPaths() async throws {
         let adapter = FakeHarnessAdapter(kind: .claudeCode)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteHostModelTests")))
@@ -864,7 +797,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { client.task(taskID)?.title == "Migrate the index" }
         XCTAssertEqual(client.name, "Mac Studio")
 
-        // Typed in the client's composer: the host sends it as its own composer would.
         client.select(.task(taskID))
         let conversation = try XCTUnwrap(client.conversations[taskID])
         try await waitUntil { conversation.isLoaded }
@@ -872,7 +804,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertTrue(sent)
         try await waitUntil { await adapter.sentPrompts == ["Run the migration tests"] }
 
-        // The host's request reaches the client's card with the host card's answers; the client's answer is the card's.
         let permission = PermissionRequest(id: "bash-1", title: "Bash", detail: "Run the migration tests",
                                            command: "swift test --filter Migration")
         await adapter.emit(.permissionRequested(permission), for: session.id, sequence: 1)
@@ -896,8 +827,6 @@ final class RemoteHostModelTests: XCTestCase {
         await host.shutdown()
     }
 
-    /// The disk can be slower than the host: a window closed before its first read of the cache came back still keeps
-    /// what it showed.
     func testAWindowClosedBeforeItsCacheIsReadKeepsWhatItShowed() async throws {
         let stack = try await LoopbackStack(bridge: RemoteFixtureBridge(speed: 0.01))
         defer { stack.stop() }
@@ -914,18 +843,13 @@ final class RemoteHostModelTests: XCTestCase {
         RemoteHostCache.disk.async { disk.wait() }
         let window = try XCTUnwrap(directory.model(for: host.id))
         try await waitUntil { window.hasSnapshot }
-        // Nothing suspends between these: the read can't have reached this actor when the window closes.
         disk.signal()
         directory.close(host.id)
         let list = root.appending(path: host.id, directoryHint: .isDirectory).appending(path: "list.json")
         try await waitUntil { FileManager.default.fileExists(atPath: list.path) }
     }
 
-    /// What a window last showed stays for its next opening (docs/REMOTE_PROTOCOL.md §18): the list and an open
-    /// conversation show before the host is reached, the host's own replace them once it is, here found on a
-    /// new port by a stand-in for Bonjour, and removing the host removes them.
     func testAReopenedWindowShowsWhatItLastShowedUntilTheHostAnswers() async throws {
-        // The fixture's release task stays in its first turn, so the badge counts the same tasks at every step.
         let stack = try await LoopbackStack(bridge: RemoteFixtureBridge(speed: 0.01))
         defer { stack.stop() }
         let root = FileManager.default.temporaryDirectory.appending(path: "remote-cache-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -958,7 +882,6 @@ final class RemoteHostModelTests: XCTestCase {
         let read = try XCTUnwrap(first.conversations[idle])
         try await waitUntil { read.isLoaded }
         XCTAssertEqual(prompt(read), "Find the footer links that 404")
-        // Written as the window closes, in a folder only this user can read.
         directory.close(host.id)
         XCTAssertFalse(finder.isWatching)
         let folder = root.appending(path: host.id, directoryHint: .isDirectory)
@@ -970,7 +893,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(try mode(listFile), 0o600)
         XCTAssertEqual(try mode(pageFile), 0o600)
 
-        // Marked here, so the test tells what the cache shows from what the host sends.
         var list = try JSONDecoder().decode(RemoteHostCache.List.self, from: Data(contentsOf: listFile))
         XCTAssertEqual(Set(list.conversations), [idle, approval])
         let index = try XCTUnwrap(list.tasks.firstIndex { $0.id == idle })
@@ -981,8 +903,6 @@ final class RemoteHostModelTests: XCTestCase {
         page.items[user].text = "Find the footer links (cached)"
         try JSONEncoder().encode(page).write(to: pageFile)
 
-        // The host can't be reached where it was: the window shows what it last showed, at once, without
-        // counting cached tasks toward the Dock badge before connecting.
         stack.listener.stop()
         let second = try XCTUnwrap(directory.model(for: host.id))
         try await waitUntil { second.task(idle)?.title == "Fix the footer links (cached)" }
@@ -994,7 +914,6 @@ final class RemoteHostModelTests: XCTestCase {
         let shown = try XCTUnwrap(second.conversations[idle])
         XCTAssertTrue(shown.isLoaded)
         XCTAssertEqual(prompt(shown), "Find the footer links (cached)")
-        // A line opened while the host is away reads nothing, and asks again once it is back.
         second.select(.task(approval))
         let cached = try XCTUnwrap(second.conversations[approval])
         let line = try XCTUnwrap(cached.presentation.turns.flatMap(\.work).first { item in
@@ -1006,8 +925,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertNil(cached.details[line.id], "Nothing kept for a read the host never answered")
         second.select(.task(idle))
 
-        // Found on the network on another port: the host's own list and page replace them, the badge counts
-        // the live tasks, and the found address is not saved as one the host named.
         let moved = RemoteSecureListener(server: stack.server, staticKey: stack.identity.noise, port: 0, advertisement: nil,
                                          loopbackOnly: true)
         moved.start()
@@ -1027,8 +944,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { live.details[line.id]?.output != nil || live.details[line.id]?.diffs.isEmpty == false }
         XCTAssertFalse(directory.host(host.id)?.direct.contains(address) ?? true)
 
-        // When the host disconnects (unreachable), its tasks stop counting and its notifications are withdrawn;
-        // reconnecting and resyncing counts them again.
         withdrawnTaskIDs.removeAll()
         moved.stop()
         try await waitUntil {
@@ -1048,7 +963,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { second.isConnected && second.attentionBadgeCount == connectedBadgeCount }
         XCTAssertEqual(directory.attentionBadgeCount, connectedBadgeCount)
 
-        // When the host removes this Mac, its tasks are cleared and its notifications are withdrawn.
         withdrawnTaskIDs.removeAll()
         let deviceID = try XCTUnwrap(directory.host(host.id)?.deviceID)
         try await stack.server.revoke(deviceID)
@@ -1057,15 +971,10 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(directory.attentionBadgeCount, 0)
         XCTAssertTrue(withdrawnTaskIDs.contains(approval))
 
-        // Removing the host removes what it showed, and the folder of all hosts with its last one.
         await directory.forget(host.id)
         try await waitUntil { !FileManager.default.fileExists(atPath: root.path) }
     }
 
-    /// What phase one left to the host, now done in the window through the host's own paths: an MCP form
-    /// filled in on the card and sent with the host's Submit, a suggested task started there, "Allow once"
-    /// from a notification, the host's scheduled tasks run and resumed, and a task's outputs and the files its
-    /// conversation names read into a private copy here, which goes with the window.
     func testAWindowFillsAFormStartsASuggestionAllowsOnceAndReadsTheHostsSchedulesAndFiles() async throws {
         typealias ID = RemoteFixtureBridge.ID
         let stack = try await LoopbackStack()
@@ -1081,7 +990,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertTrue(model.offersSchedules)
         XCTAssertTrue(model.offersTaskFiles)
 
-        // The form draws as the card's own, checks its fields as the card does, and Submit sends the values.
         model.select(.task(ID.form))
         let form = try XCTUnwrap(model.conversations[ID.form])
         try await waitUntil { form.isLoaded }
@@ -1101,8 +1009,6 @@ final class RemoteHostModelTests: XCTestCase {
             } == true
         }
 
-        // The suggested task's chip reads what became of it from the host, and its Options starts it there with what
-        // they show (§15.9): the host's choices for the chip, read again after each pick.
         model.select(.task(ID.idle))
         let idle = try XCTUnwrap(model.conversations[ID.idle])
         try await waitUntil { idle.isLoaded }
@@ -1127,7 +1033,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { model.task(started.uuidString)?.parentTaskId == ID.idle }
         XCTAssertEqual(model.task(started.uuidString)?.harness, HarnessKind.codex.rawValue, "Started with the choices shown")
 
-        // An approval's notification offers "Allow once", the host card's narrowest allow, and says which request.
         model.select(.task(ID.approval))
         let approval = try XCTUnwrap(model.conversations[ID.approval])
         try await waitUntil { approval.isLoaded }
@@ -1144,7 +1049,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(SystemNotificationTarget(userInfo: notice.target.userInfo), notice.target)
         XCTAssertEqual(notice.target.requestID, "toolu_fixture_1")
         XCTAssertTrue(notice.showsWhileActive, "A wait shows while Yardlet is in front, as a local task's does")
-        // A finish the host keeps quiet about posts nothing and takes the wait's notification back, as the host's do.
         var finished = waiting
         finished.previousState = .waiting
         finished.state = .unread
@@ -1164,7 +1068,6 @@ final class RemoteHostModelTests: XCTestCase {
         let again = await directory.allowOnce(hostID: host.id, taskID: ID.approval, requestID: "toolu_fixture_1")
         XCTAssertFalse(again, "An answered request is not answered twice")
 
-        // The host's schedules in its list's groups; Resume and Run now act there, and the list follows.
         model.schedules.load()
         try await waitUntil { model.schedules.list?.count == 4 }
         XCTAssertEqual(model.schedules.list?.map(\.id), [ID.morningSchedule, ID.footerSchedule, ID.screenshotsSchedule,
@@ -1176,7 +1079,6 @@ final class RemoteHostModelTests: XCTestCase {
         model.schedules.runNow(ID.morningSchedule)
         try await waitUntil { model.schedules.schedule(ID.morningSchedule)?.lastRun?.at != lastRun }
 
-        // Editing uses the host's schedules and leaves its full history available to the shared detail.
         XCTAssertTrue(model.schedules.canEdit)
         XCTAssertFalse(model.schedules.actions.canImport)
         let original = try XCTUnwrap(model.schedules.schedule(ID.morningSchedule)?.localDefinition)
@@ -1202,7 +1104,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertTrue(changed.ok)
         model.schedules.load()
         try await waitUntil { model.schedules.schedule(createdID)?.name == edited.name }
-        // An account change refreshes the host's choices and is persisted only by the host.
         let accountOptions = await model.response(to: .scheduledTaskOptions(
             projectID: edited.destination.projectID?.uuidString, harness: edited.destination.harness.rawValue,
             settings: [:], scheduleID: createdID))
@@ -1228,7 +1129,6 @@ final class RemoteHostModelTests: XCTestCase {
         model.schedules.delete([try XCTUnwrap(UUID(uuidString: createdID))], completedOnly: false)
         try await waitUntil { model.schedules.schedule(createdID) == nil }
 
-        // A task's outputs, read as the host's card lists them, and its files copied here, privately.
         model.files.loadOutputs(ID.history)
         try await waitUntil { model.files.outputs[ID.history]?.count == 2 }
         let summary = try XCTUnwrap(model.files.outputs[ID.history]?.first)
@@ -1238,12 +1138,10 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: URL(filePath: summary.path)))
         let permissions = try FileManager.default.attributesOfItem(atPath: copy.path(percentEncoded: false))[.posixPermissions] as? Int
         XCTAssertEqual(permissions, 0o600)
-        // A path as the conversation writes it, with a line, relative to the task's folder.
         let notes = try await model.files.copy(taskID: ID.history, path: "reports/crash-notes.txt:12").get()
         XCTAssertEqual(notes.lastPathComponent, "crash-notes.txt")
         let outside = await model.files.copy(taskID: ID.history, path: "../Desktop/private-notes.txt")
         XCTAssertEqual(outside, .failure(.notServed))
-        // A file beside the task's folder that its answer links.
         let timeline = try await model.files.copy(taskID: ID.history, path: RemoteFixtureBridge.crashTimeline).get()
         XCTAssertEqual(timeline.lastPathComponent, "crash-timeline.md")
         directory.close(host.id)
@@ -1251,7 +1149,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: notes.path(percentEncoded: false)))
     }
 
-    /// A host task's "Allow once" goes to its host; where the host does not take it, the task opens instead.
     func testAHostTasksAllowOnceAnswersThereOrOpensTheTask() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteHostModelTests.allowOnce")))
         let app = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
@@ -1311,7 +1208,6 @@ final class RemoteHostModelTests: XCTestCase {
         func observe() {
             withObservationTracking { _ = conversation.presentation } onChange: { publications.value += 1 }
         }
-        // The last answer streams: each event projects the one turn it changed and publishes once.
         for index in 0..<200 {
             observe()
             var streaming = RemoteItem(id: "a299", turnId: "t299", kind: .assistant)
@@ -1326,21 +1222,17 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(after.turns.count, 300)
         for index in 0..<299 { XCTAssertTrue(after.turns[index].isUnchanged(from: before.turns[index])) }
 
-        // A new turn after the last: one more turn projected.
         var user = RemoteItem(id: "u300", turnId: "t300", kind: .user)
         user.text = "Next"
         XCTAssertTrue(conversation.apply([.upsert(user, after: "a299")]))
         XCTAssertEqual(conversation.projectedTurnCount, 501)
         XCTAssertEqual(conversation.presentation.turns.map(\.id).suffix(2), ["t299", "t300"])
 
-        // A change after an item not held: out of step, nothing guessed.
         var stray = RemoteItem(id: "x", turnId: "t300", kind: .notice)
         stray.text = "?"
         XCTAssertFalse(conversation.apply([.upsert(stray, after: "missing")]))
     }
 
-    /// The host's lists read by this Mac's own sidebar: each task under its project or in Chats, nested as the host
-    /// nests it, and drawn with the mark the host's row shows.
     func testTheHostsListsDrawWithTheHostsMarksInTheLocalSidebar() throws {
         let project = UUID().uuidString
         func task(_ number: Int, _ attention: RemoteAttention, _ indicator: RemoteIndicator?, projectID: String? = nil,
@@ -1360,7 +1252,6 @@ final class RemoteHostModelTests: XCTestCase {
             task(6, .active, .running, running: true, parent: 1),
             task(7, .unread, .unread, projectID: RemoteTaskProjection.chatsProjectID, unread: true),
             task(8, .idle, nil),
-            // The host's attention leaves a result its parent read idle; its mark stays.
             task(9, .idle, .unread, unread: true),
         ]
         tasks[7].completed = true
@@ -1397,12 +1288,10 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(mirror.latestTurns[finishedID]?.startedAt, Date(timeIntervalSince1970: 900))
         let roundTrip = try JSONDecoder().decode(RemoteTask.self, from: JSONEncoder().encode(tasks[7]))
         XCTAssertEqual(roundTrip, tasks[7])
-        // The folder stands only for the group: no Mac has it.
         let folder = try XCTUnwrap(mirror.groups.first?.workspaceURL)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
     }
 
-    /// A window's unsent words outlast it, in the host's own folder and readable only by the person.
     func testDraftsOutlastTheWindowInTheHostsFolder() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-drafts-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
@@ -1421,7 +1310,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(reopened.draft(for: "4C1F").text, RemoteComposerMentionIndex.message("Then update the changelog", mentions: [hostFile]))
         XCTAssertTrue(reopened.draft(for: "4C1F").attachments.isEmpty)
         XCTAssertEqual(reopened.newTask.text, "Add a dark mode toggle")
-        // A draft sent and emptied is no longer kept.
         reopened.draft(for: "4C1F").text = ""
         reopened.save()
         let again = RemoteComposerDrafts()
@@ -1458,7 +1346,6 @@ final class RemoteHostModelTests: XCTestCase {
         late.tabId = "new"
         opened?(late)
         XCTAssertEqual(browser.tabID, "chosen", "a later selection wins over an earlier open request")
-        // An older watch reply must not replace a newer selection either.
         browser.select("second")
         let earlierWatch = pending.last!.1
         browser.select("third")
@@ -1469,8 +1356,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(browser.tabID, "third")
     }
 
-    /// The first scroll is sent on the leading edge without waiting; further scrolls within the cooldown add up and flush
-    /// once; the loop runs until a full idle cooldown with nothing to send; hide drops accumulated scrolls.
     func testScrollSendsOnTheLeadingEdgeThenFlushesCooldown() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []
@@ -1485,7 +1370,6 @@ final class RemoteHostModelTests: XCTestCase {
             if case let .tabInput(_, _, input) = request { sent.append(input) }
             callback?(RemoteResponse(re: "ok"))
         }
-        // Give the browser a frame so scroll has somewhere to go.
         var frame = RemoteEvent(.tabFrame)
         frame.taskId = "task"
         frame.tabId = "tab"
@@ -1505,8 +1389,6 @@ final class RemoteHostModelTests: XCTestCase {
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 25)
         XCTAssertEqual(sent.count, 1, "within cooldown nothing else goes yet")
 
-        // Inject a callback that fires a scroll at the instant of the cooldown flush and checks the count
-        // synchronously: if the leading edge double-fired, the count would already be higher.
         var countAtInjection = -1
         let previousSend = browser.send
         browser.send = { request, callback in
@@ -1517,27 +1399,23 @@ final class RemoteHostModelTests: XCTestCase {
             }
         }
 
-        // Wait for the cooldown flush and the subsequent tick that sends 999.
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertGreaterThanOrEqual(countAtInjection, 0, "the flush callback ran")
         XCTAssertEqual(countAtInjection, 2, "at the moment of injection, only the leading edge and the flush had sent")
         XCTAssertEqual(sent[1].deltaY, 75, "50 + 25 added up")
         XCTAssertTrue(sent.contains { $0.deltaY == 999 }, "the scroll from flush time went on the next tick")
 
-        // After the loop ended, the next scroll gets the leading edge again. Restore the simple send.
         browser.send = previousSend
         try await Task.sleep(for: .milliseconds(300))
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
         XCTAssertTrue(sent.contains { $0.deltaY == 200 }, "leading edge after the loop's idle exit")
 
-        // Hide drops the pending scroll and cancels the loop.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 300)
         browser.hide()
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertFalse(sent.contains { $0.deltaY == 300 }, "hide dropped the pending scroll")
     }
 
-    /// Selecting a different tab drops accumulated scroll from the previous tab.
     func testSelectDropsScrollForPreviousTab() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []
@@ -1561,8 +1439,6 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "select dropped the pending scroll")
     }
 
-    /// A sub-pixel first scroll (which rounds to zero) does not start the cooldown loop: it fires nothing and the next
-    /// scroll with enough delta fires on the leading edge.
     func testSubPixelFirstScrollDoesNotStartCooldown() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []
@@ -1578,17 +1454,14 @@ final class RemoteHostModelTests: XCTestCase {
             callback?(RemoteResponse(re: "ok"))
         }
 
-        // Sub-pixel scroll: rounds to zero, should not start cooldown or send anything.
         browser.scroll(x: 10, y: 10, deltaX: 0.3, deltaY: 0.4)
         XCTAssertEqual(sent.count, 0, "sub-pixel scroll rounds to zero and fires nothing")
 
-        // A second scroll with enough delta fires on the leading edge, not after a cooldown.
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 100)
         XCTAssertEqual(sent.count, 1, "next scroll fires on the leading edge")
         XCTAssertEqual(sent[0].deltaY, 100)
     }
 
-    /// Showing the same task with a different tab drops the pending scroll from the previous tab.
     func testShowSameTaskOtherTabDropsScroll() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []
@@ -1608,13 +1481,11 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 1, "leading edge")
         browser.scroll(x: 10, y: 10, deltaX: 0, deltaY: 200)
 
-        // Show the same task but a different tab: the pending scroll from tab1 is dropped.
         browser.show(taskID: "task", tabID: "tab2")
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(sent.filter { $0.kind == .scroll }.count, 1, "show(sameTask, otherTab) dropped the pending scroll")
     }
 
-    /// The tab lays out at the panel's size, a desktop page at any width, and takes a new size once the panel rests.
     func testTheBrowserPanelAsksForItsOwnSize() async throws {
         let browser = RemoteBrowserModel()
         var viewports: [RemoteTabViewport?] = []
@@ -1646,13 +1517,11 @@ final class RemoteHostModelTests: XCTestCase {
         var items = RemoteConversationItems([item("a1", "A"), item("a2", "A"), item("b1", "B")])
         XCTAssertTrue(items.apply([.upsert(item("a3", "A"), after: "a2"), .remove("b1"), .upsert(item("b2", "B"), after: "a3")]))
         XCTAssertEqual(items.items.map(\.id), ["a1", "a2", "a3", "b2"])
-        // An item of another turn placed inside a run splits it, and a removal joins it again.
         XCTAssertTrue(items.apply([.upsert(item("c1", "C"), after: "a1")]))
         XCTAssertEqual(items.runs.map(\.turnID), ["A", "C", "A", "B"])
         XCTAssertTrue(items.apply([.remove("c1")]))
         XCTAssertEqual(items.runs.map(\.turnID), ["A", "B"])
         XCTAssertEqual(items.items.map(\.id), ["a1", "a2", "a3", "b2"])
-        // An existing item replaced in place under another turn stays where it was.
         XCTAssertTrue(items.apply([.upsert(item("a3", "B"), after: nil)]))
         XCTAssertEqual(items.items.map(\.id), ["a1", "a2", "a3", "b2"])
         XCTAssertEqual(items.runs.map(\.turnID), ["A", "B"])
@@ -1687,20 +1556,17 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil(message: client.waitingForList) { client.hasSnapshot }
         XCTAssertTrue(client.offersHostSettings)
 
-        // Opening the sheet reads host settings read-only until the host grants the settings permission.
         client.openSettings(section: SettingsSection.instructions.rawValue)
         XCTAssertTrue(client.showsSettings)
         try await waitUntil { client.hostSettings != nil }
         XCTAssertEqual(client.hostSettings?.writable, false)
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Initial host instructions")
 
-        // Granting the settings permission on the host updates the open sheet live.
         let devices = await stack.server.devicesForSettings()
         let deviceID = try XCTUnwrap(devices.first?.id)
         try await stack.server.setPermission(.settings, allowed: true, for: deviceID)
         try await waitUntil { client.hostSettings?.writable == true }
 
-        // Changing a setting and saving instructions from the client updates the host.
         await client.setHostSetting("follow_up_behavior", value: "queue")
         try await waitUntil { client.hostSettings?.values["follow_up_behavior"] == "queue" }
         XCTAssertEqual(defaults.string(forKey: FollowUpMode.preferenceKey), "queue")
@@ -1709,7 +1575,6 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { instructions.text == "Updated from client" }
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Updated from client")
 
-        // A host-side change while the sheet is open pushes hostSettingsChanged to the client.
         defaults.set("steer", forKey: FollowUpMode.preferenceKey)
         try await waitUntil { client.hostSettings?.values["follow_up_behavior"] == "steer" }
 
@@ -1854,7 +1719,6 @@ final class RemoteHostModelTests: XCTestCase {
     }
 }
 
-/// A stand-in for Bonjour: the test says when the host is found and where.
 @MainActor
 private final class FakeDiscovery {
     private(set) var watched: [String] = []
@@ -1876,8 +1740,6 @@ private final class FakeDiscovery {
 }
 
 extension RemoteHostModel {
-    /// What a wait for the host's list saw instead: the connection and why its last attempt failed, how often the list
-    /// was asked for on it, and the host's last refusal of it.
     var waitingForList: String {
         let refusal = snapshotRefusal.map { "\($0.code.rawValue) (\($0.message))" } ?? "none"
         return "connection \(connection) (last failure: \(connectionFailure ?? "none")), list asked \(snapshotRequests) time(s), "

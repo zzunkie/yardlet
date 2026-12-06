@@ -3,13 +3,6 @@ import AppKit
 import Foundation
 import YardletAgentTools
 
-/// QA for a new browser tab's start page and the launcher's pages (docs/BROWSER_HOST.md, section 3, "Start page") in the
-/// real panel, run by `run-check.sh … --ui-fixture-browser-check-only=start-page`. A blank tab shows the start page with
-/// the address field ready; the task's tabs show and close QA pages, and the address field's history gets a few other
-/// sites; a new tab then offers the task's pages (the closed tab first) and the sites visited most, which the agent's
-/// snapshot of the tab does not read; a page chosen there opens in that tab; an address entered takes the start page
-/// away; a page chosen in the launcher opens in a new tab; turned off, nothing is offered. Captures
-/// `start-page-{empty,history}-{light,dark}.png` and `launcher-{empty,history}-{light,dark}.png`.
 @MainActor
 final class BrowserHostStartPageQA {
     private typealias Navigation = TaskSurfaceNavigationProjection
@@ -37,7 +30,6 @@ final class BrowserHostStartPageQA {
         window.setFrame(frame, display: true)
         try? await Task.sleep(for: .seconds(1))
 
-        // A blank tab: the start page, with the address field ready, and nothing to offer yet.
         check("blank tab: the start page shows over it with the address field ready",
               controller.showsStartPage && controller.isEditingAddress && controller.tab != nil,
               "start page \(controller.showsStartPage), editing \(controller.isEditingAddress), page \(controller.tab?.currentURL ?? "nil")")
@@ -49,7 +41,6 @@ final class BrowserHostStartPageQA {
         guard let shown = await showBrowserTab(controller.key, in: workspace) else { return await finish() }
         controller = shown
 
-        // The person's other sites, as the address field's history holds them.
         if let history = client.addressHistory {
             for (address, title, visits) in [("https://github.com/example/project", "example/project", 7),
                                              ("https://linear.app/example/inbox", "Inbox", 5),
@@ -61,7 +52,6 @@ final class BrowserHostStartPageQA {
             }
         }
 
-        // The task's pages: the tab moves through three, and a second tab shows another and closes.
         for path in ["second", "a11y", "spa"] {
             await enter(base + path, in: controller, window)
         }
@@ -71,7 +61,6 @@ final class BrowserHostStartPageQA {
         workspace.closeSidePanelTabs([Navigation.browserTabID(other)])
         _ = await waitUntil(.seconds(5)) { self.client.tab(key: other, forSession: self.session) == nil }
 
-        // A new tab offers the closed tab first, then the pages the open tab moved on from, and the sites visited most.
         guard let blank = workspace.openBrowserTab(), let next = await showBrowserTab(blank, in: workspace) else { return await finish() }
         controller = next
         _ = await waitUntil(.seconds(10)) { controller.tab != nil && controller.showsStartPage }
@@ -91,7 +80,6 @@ final class BrowserHostStartPageQA {
         check("agent: the snapshot of the new tab reads nothing of its start page",
               !snapshot.isEmpty && !shownWords.contains { snapshot.contains($0) }, String(snapshot.prefix(400)))
 
-        // A page chosen on the start page opens in this tab.
         let tabs = Navigation.browserKeys(in: workspace.panels).count
         let pressed = pressButton(in: window.contentView, label: "Second")
         _ = await waitUntil(.seconds(10)) { controller.tab?.currentURL == self.base + "second" && !controller.isLoading }
@@ -100,7 +88,6 @@ final class BrowserHostStartPageQA {
                 && Navigation.browserKeys(in: workspace.panels).count == tabs,
               "pressed \(pressed), page \(controller.tab?.currentURL ?? "nil"), tabs \(Navigation.browserKeys(in: workspace.panels).count) of \(tabs)")
 
-        // An address entered on a new tab takes the start page away at once.
         guard let typed = workspace.openBrowserTab(), let typing = await showBrowserTab(typed, in: workspace) else { return await finish() }
         controller = typing
         _ = await waitUntil(.seconds(10)) { controller.tab != nil && controller.showsStartPage }
@@ -113,8 +100,6 @@ final class BrowserHostStartPageQA {
               before && atOnce && controller.tab?.currentURL == base + "tall" && !controller.showsStartPage,
               "before \(before), right after Return \(!atOnce), page \(controller.tab?.currentURL ?? "nil")")
 
-        // The launcher offers the task's pages: two closed tabs, then the page a tab moved on from; one chosen opens in
-        // a new tab.
         for key in [blank, typed] {
             workspace.closeSidePanelTabs([Navigation.browserTabID(key)])
             _ = await waitUntil(.seconds(5)) { self.client.tab(key: key, forSession: self.session) == nil }
@@ -138,7 +123,6 @@ final class BrowserHostStartPageQA {
               launched && Navigation.browserKeys(in: workspace.panels).count == open + 1 && shownAddress == base + "a11y",
               "pressed \(launched), tabs \(Navigation.browserKeys(in: workspace.panels).count) of \(open), shown \(shownAddress ?? "nil")")
 
-        // Turned off, nothing is offered or kept.
         UserDefaults.yardlet.set(false, forKey: BrowserPageSuggestionPreference.key)
         let kept = workspace.browserTabs.visited.count
         if let current = BrowserHostPaneController.current { await enter(base + "tall", in: current, window) }
@@ -149,8 +133,6 @@ final class BrowserHostStartPageQA {
         UserDefaults.yardlet.removeObject(forKey: BrowserPageSuggestionPreference.key)
         await finish()
     }
-
-    // MARK: Panel
 
     private func openPanel() async -> BrowserHostPaneController? {
         let previous = BrowserHostPaneController.current
@@ -170,7 +152,6 @@ final class BrowserHostStartPageQA {
         try? await Task.sleep(for: .seconds(1))
     }
 
-    /// The panel shows browser tab `key`, in the pane made for it once the launcher was shown.
     private func showBrowserTab(_ key: UUID, in workspace: TaskWorkspaceState) async -> BrowserHostPaneController? {
         workspace.setPanels(Navigation.showing(Navigation.browserTabID(key), in: workspace.panels))
         guard await waitUntil(.seconds(10), { BrowserHostPaneController.current?.key == key
@@ -182,7 +163,6 @@ final class BrowserHostStartPageQA {
         return BrowserHostPaneController.current
     }
 
-    /// The person enters `address` in the address field and the page opens.
     private func enter(_ address: String, in controller: BrowserHostPaneController, _ window: NSWindow) async {
         await type(address, in: controller, window)
         press(window, "\r", keyCode: 0x24)
@@ -218,8 +198,6 @@ final class BrowserHostStartPageQA {
             .first { $0.placeholderString == L10n.string("Search Google or type a URL") }
     }
 
-    /// Presses the button whose accessibility label is `label`, with the app's accessibility on, as VoiceOver would: the
-    /// QA app never becomes active, so its window takes no click.
     private func pressButton(in root: NSView?, label: String) -> Bool {
         let attribute = "AXEnhancedUserInterface" as NSString
         let app = NSApplication.shared
@@ -236,15 +214,11 @@ final class BrowserHostStartPageQA {
         return root.flatMap(visit)?.accessibilityPerformPress?() ?? false
     }
 
-    /// What the agent's browser tool answers for the task's tab in front.
     private func agentText(_ tool: String) async -> String {
         let result = await agentTools.run(tool: tool, arguments: .object([:]), sessionID: session)
         return result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: " ")
     }
 
-    // MARK: Record
-
-    /// The window in light and dark, as AppKit draws it.
     private func capture(_ window: NSWindow, _ name: String) async {
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             NSApp.appearance = NSAppearance(named: appearance)

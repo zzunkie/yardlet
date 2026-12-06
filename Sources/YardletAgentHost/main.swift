@@ -2,25 +2,6 @@ import Darwin
 import Foundation
 import Security
 
-// Yardlet Agents: how Yardlet starts the agents it runs (harnesses, and the MCP servers it starts for them), so that
-// macOS's privacy system (TCC) asks for their permissions in a name of their own instead of giving them Yardlet's.
-// macOS holds the app that started a process responsible for it, so without this every agent would use what the
-// person allowed Yardlet itself (README "Permissions"). Every agent runs this way, so what the person allows is kept
-// for "Yardlet Agents" by its bundle identifier and signature, and an agent's update, which may move its executable,
-// asks nothing again.
-//
-//   Yardlet Agents --host
-//       A copy of this helper, responsible for itself, takes over this process, asks Yardlet what to run, and runs it as
-//       its child. macOS holds the copy responsible for the program and what it runs, so they ask as "Yardlet Agents",
-//       with the entitlements and usage descriptions this bundle carries. Signals go on to the program, and its exit
-//       becomes this process's.
-//
-// The copy lives outside Yardlet's bundle, in the user's cache folder, where macOS lists it as an app of its own. It
-// runs nothing it was not given by Yardlet itself, over a socket Yardlet listens on (AgentHostLaunches): Yardlet
-// answers only for a helper process it started, and a copy signed by a team answers only to Yardlet signed by the same
-// team. So no other program can run a command with what the person allowed "Yardlet Agents".
-
-/// The exit status of a command that could not be started, as a shell reports it.
 let cannotRun: Int32 = 126
 
 func fail(_ message: String) -> Never {
@@ -28,17 +9,12 @@ func fail(_ message: String) -> Never {
     exit(cannotRun)
 }
 
-// `responsibility_spawnattrs_setdisclaim` and `responsibility_get_pid_responsible_for_pid` are libSystem's, unexported
-// in its headers; macOS has had both since 10.14.
 let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2)
 typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
 typealias Responsible = @convention(c) (pid_t) -> pid_t
 let disclaim = dlsym(defaultHandle, "responsibility_spawnattrs_setdisclaim").map { unsafeBitCast($0, to: Disclaim.self) }
 let responsible = dlsym(defaultHandle, "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: Responsible.self) }
 
-/// Starts `path`, or, with `replacing`, becomes it in this same process. `disclaimed` makes it responsible for itself.
-/// Only the three standard descriptors go on, with default signal handling and none blocked; `environment` (this
-/// process's when nil) and `directory` are the program's.
 func spawn(_ path: String, _ arguments: [String], environment: [String: String]? = nil, directory: String? = nil,
            replacing: Bool, disclaimed: Bool) -> pid_t {
     var attributes: posix_spawnattr_t?
@@ -71,7 +47,6 @@ func spawn(_ path: String, _ arguments: [String], environment: [String: String]?
     } else {
         posix_spawn(&child, path, &actions, &attributes, argv, environ)
     }
-    // Reached only when the process was not replaced.
     argv.forEach { free($0) }
     envp?.forEach { free($0) }
     posix_spawnattr_destroy(&attributes)
@@ -88,7 +63,6 @@ func ownStaticCode() -> SecStaticCode {
     return staticCode
 }
 
-/// This helper's signing: its identifier and team; no team for a build no team signed.
 func ownSigning() -> (identifier: String, team: String?) {
     var information: CFDictionary?
     guard SecCodeCopySigningInformation(ownStaticCode(), SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess,
@@ -97,14 +71,12 @@ func ownSigning() -> (identifier: String, team: String?) {
     return (identifier, information[kSecCodeInfoTeamIdentifier as String] as? String)
 }
 
-/// The helper's identifier is the app's with this suffix (scripts/build-app.sh).
 let identifierSuffix = ".agents"
 
 func path(of buffer: [CChar]) -> String {
     String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
 }
 
-/// A folder of this user's that macOS names with `confstr`, ending in a slash.
 func userFolder(_ name: Int32) -> String {
     var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
     guard confstr(name, &buffer, buffer.count) > 0 else { fail("cannot find the user's folders") }
@@ -117,13 +89,11 @@ func ownExecutable() -> URL {
     return URL(filePath: path(of: buffer))
 }
 
-/// The bundle an executable is in (`<bundle>/Contents/MacOS/<executable>`), and how many app bundles hold it.
 func bundle(of executable: URL) -> (url: URL, depth: Int) {
     let url = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     return (url, executable.pathComponents.filter { $0.hasSuffix(".app") }.count)
 }
 
-/// The kind of the file at `url` itself, not of one a link there leads to, which a path ending in a slash would follow.
 func kind(of url: URL) -> mode_t? {
     var path = url.path(percentEncoded: false)
     while path.count > 1, path.hasSuffix("/") { path.removeLast() }
@@ -137,10 +107,6 @@ func hash(_ text: String) -> String {
     return String(value, radix: 16)
 }
 
-/// A copy of this helper's bundle, or of its executable when it is in none (a test's), in the user's cache folder,
-/// outside Yardlet's bundle and the folders macOS protects, checked against this helper's own signature. It is made
-/// once for each build of the helper at each place, under a lock, so agents starting together share it; a new build
-/// replaces the copy the same place made before.
 func copyOutsideTheApp() -> URL {
     let executable = ownExecutable()
     let inBundle = bundle(of: executable).depth > 0
@@ -160,7 +126,6 @@ func copyOutsideTheApp() -> URL {
         fail("cannot read its own signature")
     }
     func isValid() -> Bool {
-        // The copy itself, not a link to elsewhere.
         guard kind(of: folder) == S_IFDIR, kind(of: copy) == (inBundle ? S_IFDIR : S_IFREG) else { return false }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(copy as CFURL, [], &code) == errSecSuccess, let code else { return false }
@@ -188,7 +153,6 @@ func copyOutsideTheApp() -> URL {
         fail("cannot copy itself to \(folder.path(percentEncoded: false)): \(error.localizedDescription)")
     }
     guard isValid() else { fail("its copy in \(folder.path(percentEncoded: false)) does not match its signature") }
-    // Earlier builds' copies from the same place.
     for name in (try? files.contentsOfDirectory(atPath: copies.path(percentEncoded: false))) ?? []
     where name.hasPrefix("\(place)-") && name != folder.lastPathComponent {
         try? files.removeItem(at: copies.appending(path: name))
@@ -196,7 +160,6 @@ func copyOutsideTheApp() -> URL {
     return copiedExecutable
 }
 
-/// What Yardlet gives the copy to run (AgentHostLaunches).
 struct Launch: Decodable {
     var executable: String
     var arguments: [String]
@@ -204,7 +167,6 @@ struct Launch: Decodable {
     var directory: String
 }
 
-/// Asks the Yardlet that started this process what to run, over the socket it listens on, named for its process.
 func launchFromYardlet() -> Launch {
     let socketPath = "\(userFolder(_CS_DARWIN_USER_TEMP_DIR))Yardlet Agents \(getppid()).socket"
     let connection = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -217,11 +179,8 @@ func launchFromYardlet() -> Launch {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(connection, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
     }
     guard connected == 0 else { fail("only Yardlet starts agents this way") }
-    // A Yardlet that does not answer closes the connection: an error to report, not a signal that ends this process.
     var on: Int32 = 1
     setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-    // Signed by a team, the copy takes its program only from Yardlet signed by the same team. A build no team signed
-    // holds its permissions under its identifier alone, which any program can be signed with, so it checks nothing.
     let signing = ownSigning()
     if let team = signing.team {
         guard signing.identifier.hasSuffix(identifierSuffix) else { fail("unexpected identifier \(signing.identifier)") }
@@ -237,7 +196,6 @@ func launchFromYardlet() -> Launch {
               SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement,
               SecCodeCheckValidity(code, [], requirement) == errSecSuccess else { fail("only Yardlet starts agents this way") }
     }
-    // Yardlet answers once asked, which keeps the connection open while the copy checks who listens.
     var ask: UInt8 = 1
     guard write(connection, &ask, 1) == 1 else { fail("only Yardlet starts agents this way") }
     var answer = Data()
@@ -256,13 +214,10 @@ func launchFromYardlet() -> Launch {
     return launch
 }
 
-/// The program's process, for the signal handlers.
 nonisolated(unsafe) var program: pid_t = 0
 let forwarded = [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2]
 
-/// Runs the program as this process's child until it ends, then ends the same way.
 func host(_ launch: Launch) -> Never {
-    // Held until the handlers are in place, so a signal that comes before the program starts still reaches it.
     var blocked = sigset_t()
     sigemptyset(&blocked)
     forwarded.forEach { sigaddset(&blocked, $0) }
@@ -273,7 +228,6 @@ func host(_ launch: Launch) -> Never {
         signal(signalNumber) { _ = kill(program, $0) }
     }
     sigprocmask(SIG_UNBLOCK, &blocked, nil)
-    // The program has the pipes; Yardlet sees them end with it, not with this process.
     let null = open("/dev/null", O_RDWR)
     if null >= 0 {
         dup2(null, STDIN_FILENO)
@@ -284,12 +238,9 @@ func host(_ launch: Launch) -> Never {
     while waitpid(program, &status, 0) == -1 {
         guard errno == EINTR else { fail("lost the program: \(String(cString: strerror(errno)))") }
     }
-    // Its process ID may name another process now.
     sigprocmask(SIG_BLOCK, &blocked, nil)
     let ended = status & 0x7f
     guard ended != 0 else { exit((status >> 8) & 0xff) }
-    // Ended by a signal: end by the same one, so Yardlet reads the program's end. A crash's signal becomes a status
-    // instead, which leaves the crash report to the program that crashed.
     guard [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGKILL, SIGPIPE, SIGUSR1, SIGUSR2, SIGALRM].contains(ended) else {
         exit(128 + ended)
     }
@@ -305,11 +256,8 @@ func host(_ launch: Launch) -> Never {
 let arguments = CommandLine.arguments
 switch arguments.count > 1 ? arguments[1] : "" {
 case "--host":
-    // The copy, responsible for itself, takes over this process.
     _ = spawn(copyOutsideTheApp().path(percentEncoded: false), ["--hosting"], replacing: true, disclaimed: true)
 case "--hosting":
-    // Anything can start this step, and start it responsible for itself: it runs only as the copy, and only what
-    // Yardlet gives it.
     guard responsible.map({ $0(getpid()) == getpid() }) == true else { fail("not responsible for itself") }
     guard bundle(of: ownExecutable()).depth <= 1 else { fail("runs only as its copy") }
     host(launchFromYardlet())

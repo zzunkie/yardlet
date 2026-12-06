@@ -1,24 +1,15 @@
 import SwiftUI
 
-/// The card a turn shows when a plan limit stopped it: which limit, when it resets, the windows the
-/// report measured as limit window rows, and, on the latest card of an idle task, using a reset the
-/// task's account holds, continuing under another account, and continuing once the limit resets:
-/// on its own if armed before the reset, or on Resume after it.
 struct UsageLimitCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let entryID: UUID
     let limit: HarnessRateLimit
-    /// Only the card the task continues from offers to continue (`UsageLimitContinuation.card`); a
-    /// later turn has moved past it.
     let isLatest: Bool
-    /// The task's notices and limit actions; without them the card only reports the limit.
     var notices: TaskProviderNotices? = nil
     @State private var showsAccounts = false
-    /// When the card last looked at the clock: as it appeared, and again at the reset.
     @State private var now = Date()
 
     var body: some View {
-        // Read while drawing, so a saved or removed account shows or hides the button.
         let accounts = offersActions ? notices?.accounts() : nil
         let usageReset = offersActions ? notices?.usageReset() : nil
         VStack(alignment: .leading, spacing: 10) {
@@ -37,8 +28,6 @@ struct UsageLimitCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !windows.isEmpty {
-                        // The windows the report measured, in the rows and words of the account list:
-                        // as wide as they need, or wrapping their values in a narrow pane.
                         let list = AccountLimitWindowList(windows: windows, reset: .time, fontSize: 12)
                         ViewThatFits(in: .horizontal) {
                             list.fixedSize()
@@ -79,8 +68,6 @@ struct UsageLimitCard: View {
                     } else if let hostAccounts = notices.hostAccounts {
                         UsageLimitHostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount)
                     }
-                    // Before the reset the task can wait for it; once it has passed, as when the
-                    // person comes back after it, the task continues where it stopped on a press.
                     if let resetsAt = limit.resetsAt, resetsAt > now {
                         Toggle(L10n.string("Auto-continue when limits reset"), isOn: Binding(
                             get: { isArmed },
@@ -115,9 +102,6 @@ struct UsageLimitCard: View {
             await notices.refreshAccounts()
         }
         .task(id: limit.resetsAt) {
-            // The words turn to the past and the switch to Resume at the reset. The continuous
-            // clock keeps counting while the Mac sleeps, so a reset that passed during sleep shows
-            // at wake.
             guard let resetsAt = limit.resetsAt, resetsAt > now else { return }
             try? await Task.sleep(for: .seconds(max(0, resetsAt.timeIntervalSinceNow)))
             if !Task.isCancelled { now = Date() }
@@ -131,8 +115,6 @@ struct UsageLimitCard: View {
         isLatest && UsageLimitAutoContinue.isSameReset(notices?.autoContinueResetsAt, limit.resetsAt)
     }
 
-    /// The reset, or once armed when the task continues; the CLI's own words when it named no
-    /// reset.
     private var detail: String? {
         if isArmed, let resetsAt = limit.resetsAt, resetsAt > now {
             return L10n.format("Auto-resuming at %@", ProviderNoticeText.resetTime(resetsAt, now: now))
@@ -141,8 +123,6 @@ struct UsageLimitCard: View {
     }
 }
 
-/// "Continue with another account" for a task on another Mac: the accounts that Mac lists, read as the menu
-/// first shows, each by its name and plan.
 private struct UsageLimitHostAccountMenu: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let load: @MainActor () async -> [UsageLimitHostAccount]
@@ -173,8 +153,6 @@ private struct UsageLimitHostAccountMenu: View {
     }
 }
 
-/// Settings › Harness Accounts' switch for continuing a Claude Code task once the limit that stopped it
-/// resets (`UsageLimitAutoContinuePreference`), named as Claude Code names its own.
 struct UsageLimitAutoContinueSettingRow: View {
     var isOn: Binding<Bool>? = nil
     var isEnabled: Bool = true
@@ -200,7 +178,6 @@ struct UsageLimitAutoContinueSettingRow: View {
     }
 }
 
-/// Where the provider summarized earlier conversation, as a divider in the timeline.
 struct CompactionMarker: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let compaction: HarnessContextCompaction
@@ -246,9 +223,6 @@ struct CompactionMarker: View {
     }
 }
 
-/// The lines just above the composer: that Yardlet continued the task after a restart, and a plan
-/// limit the provider warned is close. A request the provider is retrying shows on the running
-/// turn's status line instead (D6).
 struct ProviderNoticeLines: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let notices: TaskProviderNotices

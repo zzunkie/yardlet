@@ -3,20 +3,12 @@ import Darwin
 import Foundation
 import ObjectiveC
 
-// SimulatorKit and CoreSimulator are Xcode's private frameworks; nothing links against them. The helper opens them
-// at run time from the Xcode Yardlet names, so a Mac without Xcode runs Yardlet as before, and checks on start that
-// every class, method and function it uses is there. Xcode 27 moved SimulatorKit from Contents/Developer/Library/
-// PrivateFrameworks to Contents/SharedFrameworks, so both are looked at, the new place first.
-
 typealias MouseMessageFunction = @convention(c) (UnsafePointer<CGPoint>?, UnsafePointer<CGPoint>?, UInt32, UInt, CGSize, UInt32)
     -> UnsafeMutableRawPointer?
 typealias ButtonMessageFunction = @convention(c) (UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
 typealias ArbitraryMessageFunction = @convention(c) (UInt32, UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
 typealias KeyboardMessageFunction = @convention(c) (UInt32, UInt32) -> UnsafeMutableRawPointer?
 typealias DigitizerMessageFunction = @convention(c) (OpaquePointer, UInt32) -> UnsafeMutableRawPointer?
-// IOKit's IOHIDEventCreateDigitizerEvent(allocator, timeStamp, transducerType, index, identity, eventMask, buttonMask,
-// x, y, z, tipPressure, barrelPressure, range, touch, options) and IOHIDEventCreateDigitizerFingerEvent(allocator,
-// timeStamp, index, identity, eventMask, x, y, z, tipPressure, twist, range, touch, options).
 typealias CreateDigitizerEventFunction = @convention(c) (
     UnsafeRawPointer?, UInt64, UInt32, UInt32, UInt32, UInt32, UInt32,
     Double, Double, Double, Double, Double, UInt8, UInt8, UInt32
@@ -27,8 +19,6 @@ typealias CreateFingerEventFunction = @convention(c) (
 ) -> OpaquePointer?
 typealias AppendEventFunction = @convention(c) (OpaquePointer, OpaquePointer, UInt32) -> Void
 
-/// IOKit digitizer events wrapped in an Indigo message: the touch path that system layers (Notification Center,
-/// Control Center, a folder's backdrop) also take.
 struct DigitizerFunctions {
     let createDigitizerEvent: CreateDigitizerEventFunction
     let createFingerEvent: CreateFingerEventFunction
@@ -55,9 +45,6 @@ final class SimulatorKit: @unchecked Sendable {
     static let coreSimulatorPath = "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator"
     static let hidClientClassName = "_TtC12SimulatorKit24SimDeviceLegacyHIDClient"
 
-    /// The selectors called on objects the helper gets from CoreSimulator, by the protocol or class that declares
-    /// them. Several of the objects are remote proxies, which answer `responds(to:)` with false, so these are checked
-    /// on the protocols' declarations.
     static let protocolMethods: [(protocol: String, selectors: [String])] = [
         ("SimScreen", ["registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:",
                        "unregisterScreenCallbacksWithUUID:", "screenProperties"]),
@@ -143,7 +130,6 @@ final class SimulatorKit: @unchecked Sendable {
         let button = function(simulatorKit, "IndigoHIDMessageForButton", as: ButtonMessageFunction.self)
         let arbitrary = function(simulatorKit, "IndigoHIDMessageForHIDArbitrary", as: ArbitraryMessageFunction.self)
         let keyboard = function(simulatorKit, "IndigoHIDMessageForKeyboardArbitrary", as: KeyboardMessageFunction.self)
-        // Optional: without them touches go the mouse way, which ordinary views take and system layers do not.
         var digitizer: DigitizerFunctions?
         if let message = function(simulatorKit, "IndigoHIDMessageForTrackpadEventFromHIDEventRef", as: DigitizerMessageFunction.self, required: false),
            let create = function(ioKit, "IOHIDEventCreateDigitizerEvent", as: CreateDigitizerEventFunction.self, required: false),
@@ -163,7 +149,6 @@ final class SimulatorKit: @unchecked Sendable {
                                     digitizer: digitizer))
     }
 
-    /// `27.2 (27B52)`, from the Xcode bundle's version.plist.
     private static func xcodeVersion(developerDirectory: URL) -> String {
         let plist = developerDirectory.deletingLastPathComponent().appending(path: "version.plist")
         guard let data = try? Data(contentsOf: plist),
@@ -178,9 +163,6 @@ final class SimulatorKit: @unchecked Sendable {
     }
 }
 
-/// Calls to Objective-C methods through their implementations, for the remote proxies CoreSimulator returns: they
-/// answer messages they do not implement themselves by forwarding them, so `class_getMethodImplementation` gives the
-/// forwarding entry, which the cast's signature then feeds.
 enum ObjC {
     static func implementation<T>(_ object: AnyObject, _ selector: String, as type: T.Type) -> (T, Selector) {
         let selector = NSSelectorFromString(selector)

@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// What linking a Claude account's folder with the default folder changes, before anything changes:
-/// the links to add, the empty folders that give way to them, and what stays because it has content
-/// or links elsewhere. Adding a found folder can also keep it as it is. Only links are made.
 struct AccountHomeShareSheet: View {
     struct Request: Identifiable {
         let connection: ProviderConnection
-        /// The found folder this adds, or nil for a saved account.
         let found: DiscoveredAccountHome?
         let plan: ClaudeAccountHome.Plan
         var id: String { connection.id }

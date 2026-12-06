@@ -1,75 +1,42 @@
 import Foundation
 import YardletAgentTools
 
-/// The agents working for a task, the rail's Agents card: the Codex app's thread summary sections
-/// "Subagents" (`background-subagents`, every child thread of the conversation, the done ones muted)
-/// and "Created chats" (`created-tasks`) in one list. It holds:
-/// - a provider's own subagent the shared transcript reports — Claude Code's Agent or Task call and
-///   the agents it keeps running in the background (`HarnessSubtaskReference.isAgent`); a subagent's
-///   own agent is listed under it;
-/// - a Codex child thread its `spawnAgent` call or `subAgentActivity` names, with the state the
-///   thread's calls last reported (`agentsStates`), which is all Yardlet's Codex timeline has;
-/// - a subagent Yardlet's `run_agent` ran (`AgentRun`), its requests to the person with it;
-/// - a child task `create_task` made, nested under the task in the sidebar, with what it waits on the
-///   person for: its requests, and the questions a Codex child asked (`request_user_input_async`),
-///   which wait even after its turn ended.
-/// Running ones come first in the order they started, then the rest newest first. A task with
-/// none has no card. Background shells stay with the Background tasks card
-/// (`BackgroundTasksProjection`).
 struct SessionRailAgents: Equatable {
     struct Agent: Identifiable, Equatable {
         enum Kind: Equatable {
-            /// A provider subagent in the shared transcript, read in the subtask panel.
             case harnessSubtask(HarnessActivity)
-            /// A Codex child thread, read in the side panel from the thread itself.
             case codexThread(String)
-            /// An Antigravity CLI subagent (`invoke_subagent`), read in the side panel from its own log.
             case antigravitySubagent(String)
-            /// A `run_agent` subagent: by its ID once the call named it, else by its prompt.
             case yardletAgent(agentID: UUID?, prompt: String)
-            /// A child task; opening it goes to the task, as the Codex app opens a created chat.
             case childTask(UUID)
         }
 
         enum Status: Equatable {
-            /// A `run_agent` subagent or a child task that waits for room to start.
             case pending
             case running
-            /// It waits on the person (a `run_agent` request, a child task's approval or question).
             case waiting
             case completed
             case failed
             case stopped
-            /// Nothing says how it is now: a child task between turns, or a Codex child thread its
-            /// task's thread last reported running before its own turn ended.
             case idle
 
             var isActive: Bool { self == .running || self == .waiting }
-            /// Not ended: working, waiting on the person, or waiting for room.
             var isUnderWay: Bool { isActive || self == .pending }
         }
 
         let id: String
         var kind: Kind
         var title: String
-        /// The harness and model, named in full where the agent runs on another harness than its task
-        /// ("Codex · gpt-5.5"); nil where the row names the task's harness with `model`.
         var harnessLabel: String?
         var model: String?
         var status: Status
         var startedAt: Date?
-        /// 1 for a subagent's own agent listed under it.
         var depth = 0
-        /// The provider or Yardlet can stop it from the row.
         var canStop = false
-        /// The requests it waits on the person for, answered from the row as from the conversation.
         var requests: [ConversationRequest] = []
-        /// A Codex child task's questions, answered from the row as under its turn.
         var questions: [CodexAsyncQuestion] = []
-        /// What it waits on the person for while it waits: an answer only to questions, or an approval.
         var waitingFor: TaskPendingRequest = .approval
 
-        /// Whether the row opens a conversation beside the task (all but a child task, which is a task).
         var opensPanel: Bool {
             switch kind {
             case let .harnessSubtask(activity): activity.subtask?.hasConversation == true
@@ -80,7 +47,6 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    /// A `run_agent` subagent as the app holds it while it runs (`AgentRun`), read once per draw.
     struct Run: Equatable {
         var id: UUID
         var harness: HarnessKind
@@ -88,7 +54,6 @@ struct SessionRailAgents: Equatable {
         var prompt: String
         var state: AgentRun.State
         var startedAt: Date
-        /// The task itself called it, rather than one of its subagents.
         var isTasksOwn = true
         var requests: [ConversationRequest] = []
 
@@ -101,7 +66,6 @@ struct SessionRailAgents: Equatable {
             state = run.state
             startedAt = run.startedAt
             isTasksOwn = run.callerID == run.hostTaskID
-            // Its conversation is read for requests only while it waits on the person.
             requests = run.state == .waitingForApproval ? run.pendingRequests : []
         }
 
@@ -118,14 +82,12 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    /// A child task `create_task` made for the task.
     struct Child: Equatable {
         var id: UUID
         var title: String
         var harness: HarnessKind
         var status: Agent.Status
         var createdAt: Date
-        /// What it waits on the person for (`Wait`), answered from its row as in its own conversation.
         var requests: [ConversationRequest] = []
         var questions: [CodexAsyncQuestion] = []
         var waitingFor: TaskPendingRequest = .approval
@@ -138,7 +100,6 @@ struct SessionRailAgents: Equatable {
             self.createdAt = createdAt
         }
 
-        /// A task's state as its row reads it: working, waiting on the person, or how its last turn ended.
         init(_ session: SessionRecord, waitsForPerson: Bool = false) {
             let status: Agent.Status = switch session.status {
             case .running: waitsForPerson ? .waiting : .running
@@ -151,9 +112,6 @@ struct SessionRailAgents: Equatable {
                       createdAt: session.createdAt)
         }
 
-        /// A task's state with what it waits on the person for. A wait the task's status does not
-        /// show (a question a Codex turn ended on) still makes the row wait. One that waits for room
-        /// to start is pending.
         init(_ session: SessionRecord, wait: Wait?, isQueued: Bool = false) {
             self.init(session, waitsForPerson: wait != nil)
             if isQueued { status = .pending }
@@ -165,15 +123,9 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    /// What a child task waits on the person for, as its own conversation draws it at the end of its
-    /// latest turn: its requests (the harness's and its session tools'), and the questions a Codex
-    /// turn asked that no reply answered. Either may be empty where the conversation is not read yet
-    /// while the task's state says it waits.
     struct Wait: Equatable {
         var requests: [ConversationRequest] = []
         var questions: [CodexAsyncQuestion] = []
-        /// An answer to questions only, or an approval (`TaskAttentionDetail`'s kind where neither
-        /// says).
         var kind: TaskPendingRequest = .approval
 
         init(requests: [ConversationRequest] = [], questions: [CodexAsyncQuestion] = [],
@@ -192,14 +144,6 @@ struct SessionRailAgents: Equatable {
 
     var activeCount: Int { agents.filter(\.status.isActive).count }
 
-    /// - Parameters:
-    ///   - harness: the task's harness, against which a `run_agent` subagent or a child task on
-    ///     another harness is named in full.
-    ///   - codexState: a Codex task's thread.
-    ///   - runs: the `run_agent` subagents the app holds for the task.
-    ///   - calls: the `run_agent` calls read before, which a rail keeps between its draws.
-    ///   - children: the child tasks `create_task` made for it.
-    /// - Returns: nil when the task has no agents.
     static func make(harness: HarnessKind, entries: [TranscriptEntry], codexState: CodexTaskState?,
                      antigravitySubagents: [AntigravityConversationStore.Subagent] = [],
                      runs: [Run] = [], calls: Calls = Calls(), children: [Child] = []) -> SessionRailAgents? {
@@ -234,8 +178,6 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    /// Running ones first in the order they started, the rest newest first; a nested agent follows
-    /// the one it belongs to.
     private static func ordered(_ agents: [Agent]) -> [Agent] {
         let top = agents.filter { $0.depth == 0 }
         let nested = agents.filter { $0.depth > 0 }
@@ -253,7 +195,6 @@ struct SessionRailAgents: Equatable {
                 placed.insert(child.id)
             }
         }
-        // A nested agent whose parent is not listed keeps its own place, at the top level.
         for var child in nested where !placed.contains(child.id) {
             child.depth = 0
             result.append(child)
@@ -268,20 +209,13 @@ struct SessionRailAgents: Equatable {
         return "subtask:\(parent)"
     }
 
-    // MARK: - Provider subagents (shared transcript)
-
-    /// Claude Code's subagent calls, which carry their subtask once the CLI names the agent.
     static let claudeAgentTools: Set<String> = ["Agent", "Task"]
 
-    /// One row per agent: the provider's task when it names one, else the call. A call that continues
-    /// an agent (Claude Code's SendMessage to a finished subagent) carries the same task as the call
-    /// that started it, and its state is the agent's latest.
     private static func subtasks(in entries: [TranscriptEntry], harness: HarnessKind) -> [Agent] {
         var order: [String] = []
         var latest: [String: (activity: HarnessActivity, state: TranscriptActivityState, startedAt: Date?)] = [:]
         for entry in entries {
             guard case let .activity(activity, state) = entry.content else { continue }
-            // A Claude Code Agent call before the CLI named its agent is an agent all the same.
             let isAgent = activity.subtask.map(\.isAgent)
                 ?? (harness == .claudeCode && claudeAgentTools.contains(activity.kind))
             guard isAgent else { continue }
@@ -314,9 +248,6 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    // MARK: - Codex child threads
-
-    /// Codex's agent states (`CollabAgentStatus`) as a row's.
     static func codexStatus(_ value: String?) -> Agent.Status? {
         switch value {
         case "pendingInit", "running": .running
@@ -364,8 +295,6 @@ struct SessionRailAgents: Equatable {
                 }
             }
         }
-        // Yardlet hears a child thread only through its task's thread: once that thread's turn has
-        // ended, a child it last reported running may have ended too, unreported.
         let parentIsWorking = state?.activeTurnID != nil
         return order.compactMap { id in
             guard var agent = agents[id] else { return nil }
@@ -374,22 +303,13 @@ struct SessionRailAgents: Equatable {
         }
     }
 
-    /// Codex's call that starts a child thread, in the App Server's spelling and the older one.
     static let spawnTools: Set<String> = ["spawnAgent", "spawn_agent"]
 
-    /// An agent path's last part, as the Codex app names a subagent by it (`/root/explorer` → explorer).
     static func agentName(_ path: String) -> String? {
         path.split(separator: "/").last.map(String.init).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    // MARK: - run_agent
-
-    /// The `run_agent` calls a task's rail has read, by transcript entry. The rail is drawn on each
-    /// publication of the task's transcript, and a task that hands its work out holds hundreds of these
-    /// calls, each with a long prompt: a call's input is read once, and again only when its entry
-    /// changes. The calls the latest read no longer found are let go.
     final class Calls {
-        /// What a call asked for and the subagent its answer names.
         struct Call: Equatable {
             var agentID: UUID?
             var prompt: String
@@ -398,12 +318,10 @@ struct SessionRailAgents: Equatable {
         }
 
         private var kept: [UUID: (input: String?, output: String?, call: Call?)] = [:]
-        /// Inputs read since it was made, for tests that count them.
         private(set) var inputsRead = 0
 
         init() {}
 
-        /// Each `run_agent` call among `entries` that asked something, in order, with its entry.
         func calls(in entries: [TranscriptEntry]) -> [(entry: TranscriptEntry, activity: HarnessActivity,
                                                          state: TranscriptActivityState, call: Call)] {
             var found: [(entry: TranscriptEntry, activity: HarnessActivity, state: TranscriptActivityState, call: Call)] = []
@@ -422,7 +340,6 @@ struct SessionRailAgents: Equatable {
         }
 
         private func call(_ activity: HarnessActivity, in entryID: UUID) -> Call? {
-            // An entry the transcript kept holds the very strings it held before, which compare at once.
             if let known = kept[entryID], known.input == activity.input, known.output == activity.output {
                 return known.call
             }
@@ -461,7 +378,6 @@ struct SessionRailAgents: Equatable {
             }
             let call = Call(id: activity.id, agentID: asked.agentID, prompt: asked.prompt, harness: asked.harness,
                             model: asked.model, phase: status, startedAt: entry.recordedAt)
-            // The same call reported again (its result) replaces what it said while it ran.
             if let index = calls.lastIndex(where: { $0.id == call.id }),
                calls[index].phase == .running {
                 calls[index].agentID = call.agentID ?? calls[index].agentID
@@ -487,9 +403,6 @@ struct SessionRailAgents: Equatable {
             }
         }
 
-        // A call that names its agent is that agent. One that names none yet (it runs, or ran in the background) takes
-        // a run with its prompt that no call names, a failed one last: a call the tool turned down started nothing,
-        // and its retry with the same prompt did.
         var unmatched = runs
         var matched = calls.map { call in
             call.agentID.flatMap { id in unmatched.firstIndex { $0.id == id }.map { unmatched.remove(at: $0) } }
@@ -502,7 +415,6 @@ struct SessionRailAgents: Equatable {
             agent(harness: harness, run: run, call: (call.id, call.agentID, call.prompt, call.harness, call.model,
                                                      call.phase, call.startedAt))
         }
-        // Subagents its own subagents ran, which its transcript does not show.
         for run in unmatched {
             agents.append(agent(harness: harness, run: run, call: nil))
         }
@@ -542,9 +454,6 @@ struct SessionRailAgents: Equatable {
 }
 
 extension HarnessSubtaskReference {
-    /// The task is an agent rather than a shell or a watcher: Claude Code's local, remote and
-    /// teammate agents, and any task with a conversation of its own. Commands, monitors, workflows
-    /// and the CLI's own housekeeping are background tasks (`BackgroundTasksProjection`).
     var isAgent: Bool {
         hasConversation || ["remote_agent", "in_process_teammate"].contains(taskType ?? "")
     }

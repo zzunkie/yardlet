@@ -22,10 +22,6 @@ final class AccountCommandRunnerTests: XCTestCase {
         XCTAssertEqual(result.output, "fixture account status\n")
     }
 
-    /// A CLI read for its limits may be renewing the login. It is never stopped first: the end of its
-    /// input ends it, and what it was saving gets saved, after the answer and after a timeout alike.
-    /// Waiting for it costs nothing, also once it has closed its output and goes on (2026-11-09: a
-    /// reader left on the ended pipe kept a core busy).
     func testTheUsageProbeLetsTheCLIFinishInsteadOfStoppingIt() async throws {
         let script = """
         #!/bin/sh
@@ -118,9 +114,6 @@ final class AccountCommandRunnerTests: XCTestCase {
         try await waitUntilGone(pid)
     }
 
-    /// A stalled probe is stopped with its children and reaped by Foundation. Neither a
-    /// wrapper that exits zero once its child is stopped nor a stolen exit status may read
-    /// as the command's answer.
     func testTimedOutAccountCommandStopsItsTreeAndReportsTheTimeout() async throws {
         let shapes = [
             """
@@ -141,8 +134,6 @@ final class AccountCommandRunnerTests: XCTestCase {
             let fixture = try makeExecutable(script)
             defer { try? FileManager.default.removeItem(at: fixture.root) }
 
-            // The script has to start and write its process IDs before the timeout stops it, which on
-            // a busy machine can take more than half a second.
             let timeout: Duration = .seconds(2)
             let started = ContinuousClock.now
             do {
@@ -182,8 +173,6 @@ final class AccountCommandRunnerTests: XCTestCase {
         return try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
-    /// `kill(pid, 0)` still succeeds for an unreaped zombie, so `ESRCH` also proves the
-    /// process was reaped.
     private func waitUntilGone(_ pid: pid_t) async throws {
         try await waitUntil { Darwin.kill(pid, 0) != 0 }
         errno = 0

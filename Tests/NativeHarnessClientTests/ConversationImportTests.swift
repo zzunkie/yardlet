@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Importing a conversation another app started: Claude's are read from the account's own
-/// history folder and continue as a Yardlet task with the same session ID.
 @MainActor final class ConversationImportTests: XCTestCase {
     private var root: URL!
 
@@ -21,7 +19,6 @@ import XCTest
         XCTAssertEqual(ClaudeConversationCatalog.projectFolderName(for: URL(filePath: "/Users/me/w/app/.claude/worktrees/x")),
             "-Users-me-w-app--claude-worktrees-x")
         XCTAssertEqual(ClaudeConversationCatalog.projectFolderName(for: URL(filePath: "/tmp/한글 폴더")), "-tmp------")
-        // On Windows Claude Code runs in `C:\Users\me\proj`, which a file URL's path writes `/C:/Users/me/proj/`.
         XCTAssertEqual(ClaudeConversationCatalog.projectFolderName(for: URL(string: "file:///C:/Users/me/my.proj/")!,
                                                                    rules: .windows), "C--Users-me-my-proj")
         XCTAssertEqual(ClaudeConversationCatalog.projectFolderName(for: URL(string: "file:///D:/")!, rules: .windows), "D--")
@@ -66,7 +63,6 @@ import XCTest
             user("Run test_calc.py and fix calc.py"),
             ["type": .string("custom-title"), "customTitle": .string("Calculator")], aiTitle
         ], modified: Date(timeIntervalSinceNow: -3_600))
-        // A long last turn can push the generated title out of the tail that is read.
         let long = "88888888-2222-4333-8444-555555555555"
         try transcript(config, workspace, long, lines: [
             ["type": .string("ai-title"), "aiTitle": .string("Profile the importer")], user("Profile it")
@@ -77,8 +73,6 @@ import XCTest
         XCTAssertEqual(found.map(\.title), ["Fix the calculator tests", "Calculator", "Profile the importer"])
     }
 
-    /// Importing adds a detached task: no runtime starts until the person sends. One still open in
-    /// another app comes in the same way.
     func testImportAddsTheSameSessionDetachedOnceAndTakesOneOpenElsewhere() async throws {
         let workspace = root.appending(path: "project")
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -133,8 +127,6 @@ import XCTest
         XCTAssertEqual(stillResumed, [])
     }
 
-    /// Opt-in: `NHC_CONVERSATION_IMPORT_LIVE=<folder>` lists that folder's real Claude conversations
-    /// from `~/.claude` without writing anything.
     func testLiveListingReadsRealConversations() throws {
         guard let folder = ProcessInfo.processInfo.environment["NHC_CONVERSATION_IMPORT_LIVE"] else {
             throw XCTSkip("Set NHC_CONVERSATION_IMPORT_LIVE to a project folder")
@@ -147,10 +139,6 @@ import XCTest
         }
     }
 
-    // MARK: - Codex in the same sheet (B18)
-
-    /// Codex's list and search come from the account's App Server, filtered to the folder, without
-    /// a thread, a turn or a task.
     func testCodexListAndSearchReadTheFoldersHistoryWithoutATurn() async throws {
         let fixture = try codexImport()
         let other = root.appending(path: "elsewhere")
@@ -187,9 +175,6 @@ import XCTest
         await fixture.model.shutdown()
     }
 
-    /// A search result opens as a task that continues the same thread under the chosen account, in
-    /// the native scope, at the match the provider names. Opening it again selects that task; opened
-    /// without a search, it forgets the match. The account's folder is left as it was.
     func testOpeningASearchResultContinuesTheSameThreadAtTheMatch() async throws {
         let fixture = try codexImport()
         await fixture.transport.enqueue(method: "thread/searchOccurrences", result: .object([
@@ -235,9 +220,6 @@ import XCTest
         await fixture.model.shutdown()
     }
 
-    /// The sheet's one import path refuses what it cannot continue without creating a task: a
-    /// Codex conversation with no Codex runtime. A Claude conversation still open elsewhere (even
-    /// opened from a list that had a search) is imported, not refused.
     func testTheImportPathRefusesWhatItCannotContinue() async throws {
         let workspace = root.appending(path: "project")
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -279,9 +261,6 @@ import XCTest
         XCTAssertTrue(model.codexHistorySelectionBySessionID.isEmpty)
     }
 
-    /// An ACP agent's conversations (Kimi Code's here, in a saved account's own folder) are listed with
-    /// its `session/list`, come in detached under that account, and are replayed with `session/load`
-    /// when the task opens, once: no prompt, no attach.
     func testACPAgentsConversationsComeInUnderTheirAccountAndReplayWhenOpened() async throws {
         let workspace = Project.canonical(root.appending(path: "project"))
         let home = root.appending(path: "kimi-work")
@@ -317,7 +296,6 @@ import XCTest
         let shown = model.transcriptBySessionID[task.id] ?? []
         XCTAssertEqual(shown.first?.content, .user(text: "Read the importer", images: nil))
         XCTAssertEqual(shown.last?.content, .assistant(text: "You're welcome.", isStreaming: false))
-        // Opened again, it shows what it has and starts no agent.
         await model.refreshConversationStatus(for: task)
         let connections = agent.connections
         var methods: [String] = []
@@ -331,10 +309,6 @@ import XCTest
         XCTAssertEqual(resumed, [])
     }
 
-    /// The import sheet drawn without a window into `.build/import-qa/`, light and dark: Codex's
-    /// search with its matches marked and the already-imported row's "Open", Claude's list with a
-    /// conversation still running elsewhere, and Kimi Code's, an installed ACP agent's, from its
-    /// `session/list` under a saved account.
     func testWindowlessImportSheetRenders() async throws {
         let directory = try WindowlessRender.directory("import-qa")
         let fixture = try codexImport()
@@ -359,7 +333,6 @@ import XCTest
         XCTAssertEqual(model.store.sessions.count, 1)
         let project = Project(name: "project", primaryRoot: fixture.workspace)
 
-        // Claude's list under a saved account whose history has a conversation running elsewhere.
         let config = root.appending(path: "claude-config")
         try transcript(config, fixture.workspace, "aaaaaaaa-2222-4333-8444-555555555555", lines: [user("Polish the sidebar")],
                        modified: now.addingTimeInterval(-600))
@@ -373,7 +346,6 @@ import XCTest
         try model.connections.save(claude)
         model.connections.selection[.claudeCode] = claude.id
 
-        // Kimi Code installed, with a saved account whose folder its list is read from.
         let kimiCLI = root.appending(path: "kimi")
         try Data("#!/bin/sh\n".utf8).write(to: kimiCLI)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: kimiCLI.path)
@@ -406,7 +378,6 @@ import XCTest
                     .environment(\.colorScheme, appearance.colorScheme),
                     size: NSSize(width: 660, height: 540), appearance: appearance)
                 defer { host.close() }
-                // The list loads in the sheet's own tasks, which run between the window's layout passes.
                 let deadline = ContinuousClock.now + .seconds(20)
                 var listed = false
                 while !listed, ContinuousClock.now < deadline {
@@ -432,7 +403,6 @@ import XCTest
         }
         XCTAssertEqual(model.store.sessions.count, 1, "Drawing the sheet imported nothing")
 
-        // Choosing a conversation opens its task in the window, whichever sidebar section it showed.
         let imported = try XCTUnwrap(model.store.sessions.first)
         model.splits.showNewTask()
         let reveals = model.taskSurfaceRevealRequest
@@ -451,10 +421,6 @@ import XCTest
         await model.shutdown()
     }
 
-    // MARK: - Fixtures
-
-    /// An AppModel whose Codex runtime is a fake App Server, with a saved Codex account whose
-    /// folder exists.
     private struct CodexImport {
         let transport: FakeCodexTransport
         let model: AppModel
@@ -464,7 +430,6 @@ import XCTest
     }
 
     private func codexImport() throws -> CodexImport {
-        // The folder as a project root names it, which the App Server's `cwd` is compared with.
         let workspace = Project.canonical(root.appending(path: "project"))
         let home = root.appending(path: "codex-work")
         for folder in [workspace, home] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
@@ -499,7 +464,6 @@ import XCTest
         return CodexImport(transport: transport, model: model, account: account, workspace: workspace, home: home)
     }
 
-    /// A thread as the App Server lists it.
     private func thread(_ id: String, _ name: String, preview: String? = nil, in workspace: URL,
                         updatedAt: Date = Date(timeIntervalSince1970: 1_791_000_000)) -> JSONValue {
         .object(["id": .string(id), "name": name.isEmpty ? .null : .string(name), "preview": .string(preview ?? name),
@@ -530,7 +494,6 @@ import XCTest
         func close(_ session: HarnessSessionHandle) async {}
     }
 
-    /// `XCTUnwrap` for a value an `await` produced (its autoclosure cannot await).
     private func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
         try XCTUnwrap(value, file: file, line: line)
     }

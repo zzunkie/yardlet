@@ -6,31 +6,9 @@ import CRT
 import YardletRemote
 import YardletRemoteFixtureSupport
 
-// yardlet-remote-fixture: the phone remote's protocol on loopback, with fixture tasks instead of the
-// Mac's real ones (docs/REMOTE_PROTOCOL.md §9). It binds 127.0.0.1 only; the Android emulator reaches
-// it as 10.0.2.2. Its paired devices are kept in memory; its audit log, the files phones send and its tasks'
-// folders and files (§15.22) in a temporary folder of its own.
-//
-//   swift run --build-system native yardlet-remote-fixture [--single-use-pairing] [--secure-port 47616]
-//       [--host 10.0.2.2:47616]… [--relay ws://127.0.0.1:8787] [--relay-public ws://10.0.2.2:8787]
-//       [--approve-links] [--signed-out HARNESS]…
-//   swift run --build-system native yardlet-remote-fixture --pair LINK (--task TITLE | --new-chat HARNESS) --send TEXT
-//
-// It serves the protocol (§11–§17) with a fixed fixture Mac key and prints the pairing URL (its secret is
-// fixed and reusable unless --single-use-pairing). --relay opens the fixture's room on a local relay
-// (`relay/`, `wrangler dev`); --relay-public is the address phones are told for it. --approve-links
-// approves a link request (§12.1) three seconds after it arrives. --signed-out (`claude-code`, `codex`, `opencode`)
-// refuses new tasks on that harness as a Mac whose login for it is signed out (§15.16). `--v2`, from when protocol 1 was served
-// too, is accepted and changes nothing. Where Network.framework is missing (Windows, Linux) it has no listener of
-// its own and is reached only through --relay, which it then needs. With --pair it is a phone instead
-// (`FixturePhone`).
-
-// Each line shows at once, also when the output goes to a pipe or a file; Windows buffers a "line buffered"
-// stream as a full one, so there it is not buffered.
 #if os(Windows)
 setvbuf(stdout, nil, _IONBF, 0)
 #elseif os(Linux)
-// Glibc's `stdout` is a mutable C global, which Swift 6 does not let code read; its value is read through its address.
 if let standardOutput = dlsym(nil, "stdout")?.assumingMemoryBound(to: UnsafeMutablePointer<FILE>?.self).pointee {
     setvbuf(standardOutput, nil, _IOLBF, 0)
 }
@@ -62,7 +40,6 @@ let folder = FileManager.default.temporaryDirectory
     .appending(path: "yardlet-remote-fixture-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-// The fixture Mac's keys, the same on every run so a phone paired once stays paired.
 func fixtureKey(_ label: String) -> Data { Data(SHA256.hash(data: Data(label.utf8))) }
 let identity = try RemoteIdentity(noisePrivateKey: fixtureKey("yardlet-fixture-noise"),
                                   relayPrivateKey: fixtureKey("yardlet-fixture-relay"))
@@ -77,7 +54,6 @@ let bridge = RemoteFixtureBridge(filesFolder: folder.appending(path: "files", di
                                  signedOut: Set(values(after: "--signed-out")))
 var configuration = RemoteServer.Configuration(server: RemoteServerInfo(name: "Yardlet fixture", appVersion: "fixture"),
                                                macKey: identity.noise.publicKey)
-// Files a phone sends stay in this run's own folder, apart from the app's (§15.20).
 configuration.uploadDirectory = folder.appending(path: "uploads", directoryHint: .isDirectory)
 let server = RemoteServer(
     configuration: configuration,

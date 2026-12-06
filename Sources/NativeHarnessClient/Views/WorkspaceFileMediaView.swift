@@ -4,7 +4,6 @@ import ImageIO
 import PDFKit
 import SwiftUI
 
-/// Local media beside the conversation, fitted to the panel without enlarging images or movies.
 struct WorkspaceFileMediaView: View {
     let media: WorkspaceFileMedia
 
@@ -17,8 +16,6 @@ struct WorkspaceFileMediaView: View {
     }
 }
 
-/// An image file, fitted to the panel. A click opens it over the window, ⌘C copies it, and its right-click menu is
-/// every image's (`ImageContextMenu`).
 private struct FileImageView: View {
     let url: URL
     @State private var image: DecodedImage?
@@ -74,8 +71,6 @@ private struct FileImageView: View {
     }
 }
 
-/// An image decoded off the main thread, at most `longSidePixels` on its longer side, with the size
-/// in points its own resolution gives it.
 struct DecodedImage: @unchecked Sendable {
     static let longSidePixels = 4_096
     let cgImage: CGImage
@@ -89,7 +84,6 @@ struct DecodedImage: @unchecked Sendable {
               var width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
               var height = properties[kCGImagePropertyPixelHeight] as? CGFloat,
               width > 0, height > 0 else { return nil }
-        // EXIF orientations 5 to 8 turn the picture a quarter.
         if let orientation = properties[kCGImagePropertyOrientation] as? Int, orientation >= 5 { swap(&width, &height) }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -99,7 +93,6 @@ struct DecodedImage: @unchecked Sendable {
             kCGImageSourceThumbnailMaxPixelSize: min(Int(max(width, height)), Self.longSidePixels)
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { return nil }
-        // A screenshot saved at 144 dpi is drawn at half its pixels, as Preview draws it.
         let dpi = (properties[kCGImagePropertyDPIWidth] as? CGFloat).flatMap { $0 > 0 ? $0 : nil } ?? 72
         let animation = [kCGImagePropertyGIFDictionary, kCGImagePropertyPNGDictionary, kCGImagePropertyHEICSDictionary]
             .compactMap { properties[$0] as? [CFString: Any] }.first
@@ -115,9 +108,6 @@ struct DecodedImage: @unchecked Sendable {
     }
 }
 
-/// A PDF in the panel. In a window on screen it is PDFKit's own `PDFView`, where text selects and copies, links
-/// open and the pages zoom, as in Preview; in a window never shown, where `PDFView` draws nothing, its pages are
-/// drawn as pictures (`FilePDFPages`), so the panel can still be checked unshown.
 private struct FilePDFView: View {
     let url: URL
     @State private var isInShownWindow: Bool?
@@ -141,7 +131,6 @@ private struct FilePDFView: View {
     }
 }
 
-/// The PDF's own items in its right-click menu.
 private struct FilePDFMenu: View {
     let url: URL
 
@@ -152,7 +141,6 @@ private struct FilePDFMenu: View {
     }
 }
 
-/// Tells whether the view is in a window that is shown, once it is in one.
 private struct ShownWindowReader: NSViewRepresentable {
     let report: @MainActor (Bool) -> Void
 
@@ -160,7 +148,6 @@ private struct ShownWindowReader: NSViewRepresentable {
         var report: (@MainActor (Bool) -> Void)?
         private var observer: NSObjectProtocol?
 
-        /// A window still to be shown, as one restored at launch, is told again once it shows.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stopObserving()
@@ -198,7 +185,6 @@ private struct ShownWindowReader: NSViewRepresentable {
     }
 }
 
-/// PDFKit's view of the file, read off the main thread.
 private struct FilePDFKitView: NSViewRepresentable {
     let url: URL
     let onUnavailable: @MainActor () -> Void
@@ -230,12 +216,10 @@ private struct FilePDFKitView: NSViewRepresentable {
     }
 }
 
-/// A document read off the main thread, handed to the view that shows it.
 private struct ReadPDF: @unchecked Sendable {
     let document: PDFDocument?
 }
 
-/// PDFKit's view, its right-click menu ending with the file's own items.
 final class FilePDFKitPDFView: PDFView {
     var fileURL: URL?
 
@@ -250,9 +234,6 @@ final class FilePDFKitPDFView: PDFView {
     }
 }
 
-/// A PDF's pages one under another at the panel's width, each drawn by PDFKit as it scrolls into view, for a
-/// window never shown. The document lives on `PDFPageRenderer`, off the main thread: a long PDF takes a while to
-/// read, each page to draw, and its objects a large part of a second to free.
 private struct FilePDFPages: View {
     let url: URL
     @State private var pages: PDFPages?
@@ -295,7 +276,6 @@ private struct FilePDFPages: View {
         .onDisappear { close() }
     }
 
-    /// Lets the document go on its renderer rather than wherever the view's state is released.
     private func close() {
         guard let renderer = pages?.renderer else { return }
         pages = nil
@@ -305,11 +285,9 @@ private struct FilePDFPages: View {
 
 private struct PDFPages {
     let renderer: PDFPageRenderer
-    /// Each page's size in points as it is shown; nil for a page PDFKit cannot read.
     let sizes: [CGSize?]
 }
 
-/// One page, drawn by the renderer at the size it is shown and let go once it scrolls out of view.
 private struct PDFPageImage: View {
     let renderer: PDFPageRenderer
     let index: Int
@@ -330,7 +308,6 @@ private struct PDFPageImage: View {
         }
         .frame(width: width, height: height)
         .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-        // The page drawn before stays, stretched, while one at the new width is drawn.
         .task(id: pixels) {
             if let drawn = await renderer.image(of: index, pixels: pixels), !Task.isCancelled { image = drawn }
         }
@@ -338,13 +315,11 @@ private struct PDFPageImage: View {
     }
 }
 
-/// Reads, draws and frees a PDF off the main thread; PDFKit's objects never leave it.
 actor PDFPageRenderer {
     private let url: URL
     private var document: PDFDocument?
     init(url: URL) { self.url = url }
 
-    /// Opens the file and gives each page's size in points as it is shown; none when it cannot be read.
     func open() -> [CGSize?] {
         autoreleasepool {
             guard let document = PDFDocument(url: url) else { return [] }
@@ -352,16 +327,12 @@ actor PDFPageRenderer {
             return (0..<document.pageCount).map { index in
                 document.page(at: index).map { page in
                     let bounds = page.bounds(for: .cropBox)
-                    // A page turned a quarter is as wide as it is tall unturned.
                     return page.rotation % 180 == 0 ? bounds.size : CGSize(width: bounds.height, height: bounds.width)
                 }
             }
         }
     }
 
-    /// The page drawn `pixels` in size; nil once closed, or when the view no longer wants it.
-    /// PDFKit's thumbnail rather than a bitmap context of the renderer's own: the panel kept two
-    /// copies of every page drawn into such a context until it closed, and none of the thumbnail's.
     func image(of index: Int, pixels: CGSize) -> CGImage? {
         guard !Task.isCancelled, let page = document?.page(at: index) else { return nil }
         return autoreleasepool {
@@ -370,13 +341,11 @@ actor PDFPageRenderer {
         }
     }
 
-    /// Frees the document here: a long PDF's objects take a large part of a second to free.
     func close() {
         autoreleasepool { document = nil }
     }
 }
 
-/// ImageIO reads frames off the main thread; the view retains only its current thumbnail.
 actor ImageFrameDecoder {
     private let url: URL
     private var source: CGImageSource?
@@ -450,7 +419,6 @@ private struct FilePlayerView: View {
 struct NativeFilePlayer: NSViewRepresentable {
     let player: AVPlayer
     let audioOnly: Bool
-    /// Full screen and picture in picture, which a video in the conversation offers as the Codex app's does.
     var allowsFullScreen = false
     var onFailure: () -> Void = {}
     final class Coordinator {

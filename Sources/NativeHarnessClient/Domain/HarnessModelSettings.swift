@@ -1,37 +1,23 @@
 import Foundation
 
-/// A model a harness runtime advertised, with the reasoning-effort levels it takes. Yardlet keeps
-/// the last list per account so a composer can name and offer models before its task connects;
-/// the runtime still decides what is valid when the task starts.
 struct HarnessModelOption: Codable, Equatable, Sendable, Identifiable {
     let value: String
     let name: String
     var description: String?
-    /// The levels the model takes, as the runtime spells them. Empty: the model takes none.
     var effortLevels: [String] = []
-    /// The full model ID the runtime resolves `value` to, when it says (Claude Code's
-    /// `resolvedModel`: `opus` → `claude-opus-5-5`), so a full ID a task keeps names its alias row.
     var resolvedModel: String? = nil
 
     var id: String { value }
 }
 
-/// What a harness uses when a task chooses nothing itself, read from the account's own settings
-/// files. A nil field is left to the runtime's built-in default.
 struct HarnessModelDefaults: Equatable, Sendable {
     var model: String?
     var effort: String?
     var serviceTier: String?
-    /// What Codex's `config.toml` changes in its permission menu.
     var codexPermissions = CodexPermissionConfig()
 }
 
-/// Reads the model settings a harness keeps in its own files. Only those files are read: no CLI
-/// starts, nothing is written, and no credential is touched.
 enum HarnessModelDefaultsReader {
-    /// Claude Code's `model` and `effortLevel`, layered the way the CLI layers its settings: the
-    /// account's user settings, then the project's shared and local settings. `ANTHROPIC_MODEL`
-    /// takes precedence over every settings file, as it does for the CLI.
     static func claude(
         configDirectory: URL,
         workspaceURL: URL?,
@@ -52,9 +38,6 @@ enum HarnessModelDefaultsReader {
         return defaults
     }
 
-    /// Codex's `model`, `model_reasoning_effort` and `service_tier` from `config.toml`'s top
-    /// level, with the profile it selects laid over them, and what the file changes in the
-    /// permission menu.
     static func codex(home: URL) -> HarnessModelDefaults {
         let file = home.appending(path: "config.toml")
         guard let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size < 1_048_576,
@@ -84,10 +67,6 @@ enum HarnessModelDefaultsReader {
     }
 }
 
-/// The values of a TOML file, by table, as text. Only what the model and permission defaults need is
-/// understood: `[table]` headers (dotted, with quoted parts), `key = "string"` or `key = 'string'`
-/// lines, and any other value as written up to a comment (`true`, `{ granular = … }`). Anything else
-/// is skipped rather than guessed.
 enum TOMLStringTables {
     static func parse(_ text: String) -> [String: [String: String]] {
         var tables: [String: [String: String]] = [:]
@@ -96,7 +75,6 @@ enum TOMLStringTables {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasPrefix("#") else { continue }
             if line.hasPrefix("[") {
-                // `[[array]]` tables hold no model defaults; their keys must not land on the last table.
                 guard !line.hasPrefix("[["), let end = line.lastIndex(of: "]") else { current = "\u{0}"; continue }
                 current = String(line[line.index(after: line.startIndex)..<end])
                     .split(separator: ".").map { $0.trimmingCharacters(in: .whitespaces)
@@ -121,9 +99,6 @@ enum TOMLStringTables {
     }
 }
 
-/// The model and effort a Claude task shows before Claude Code reports its own: the task's own
-/// choice, else the account's settings, else Claude Code's default. Names and effort levels come
-/// from the list Claude Code last advertised, so a model shows as Claude Code names it.
 enum ClaudeComposerModelProjection {
     static let defaultModel = "default"
 
@@ -155,15 +130,12 @@ enum ClaudeComposerModelProjection {
             }
             selectors.append(effortSelector(current: current, choices: levels))
         } else if let effort, effort != "default" {
-            // Nothing says which levels this model takes, so only the known value is shown.
             selectors.append(effortSelector(current: effort,
                 choices: [.init(value: effort, name: CodexReasoningLabel.name(effort), description: nil)]))
         }
         return selectors
     }
 
-    /// Whether a value can be chosen for a task before it connects: one the advertised list has,
-    /// and for effort, a level that model takes or its default.
     static func accepts(id: String, value: String, model: String, catalog: [HarnessModelOption]) -> Bool {
         switch id {
         case "model": return catalog.contains { $0.value == value }
@@ -174,9 +146,6 @@ enum ClaudeComposerModelProjection {
         }
     }
 
-    /// The model and effort after choosing `value` for `id` from the advertised list, or nil when
-    /// the list does not offer it. An effort kept so far that the new model does not take goes
-    /// back to that model's default.
     static func choosing(_ id: String, value: String, model: String, effort: String?,
                          catalog: [HarnessModelOption]) -> (model: String, effort: String?)? {
         guard accepts(id: id, value: value, model: model, catalog: catalog) else { return nil }
@@ -186,13 +155,6 @@ enum ClaudeComposerModelProjection {
         return (value, "default")
     }
 
-    /// The listed model a value names. Claude Code lists the model an account is configured with
-    /// under the name it was launched with: the alias (`fable`) in a new session, the full ID
-    /// (`claude-fable-5-1`) once a session resumes. A full ID the list carries under its alias
-    /// (`claude-opus-5-5` under `opus`) is that alias's row, as the row's `resolvedModel` says. The
-    /// Default row is never one: it follows the account's default, which a full ID does not. An
-    /// alias the list does not carry is the first model of that family the list names, the one the
-    /// CLI resolves the alias to.
     static func option(for model: String, in catalog: [HarnessModelOption]) -> HarnessModelOption? {
         if let exact = catalog.first(where: { $0.value == model }) { return exact }
         if let aliasRow = catalog.first(where: { $0.value != defaultModel && $0.resolvedModel == model }) {
@@ -202,9 +164,6 @@ enum ClaudeComposerModelProjection {
         return catalog.first { $0.value.hasPrefix("claude-\(model)-") }
     }
 
-    /// A readable name for a model Claude Code has not listed: its alias capitalized, or a full
-    /// ID such as `claude-opus-5-5` as "Opus 5.5". A model with the `[1m]` suffix reads as Claude Code
-    /// labels it, "Opus (1M context)".
     static func displayName(_ model: String) -> String {
         if model == defaultModel { return L10n.string("Default") }
         let longWindow = "[1m]"
@@ -225,9 +184,6 @@ enum ClaudeComposerModelProjection {
     }
 }
 
-/// The Codex model catalog a composer shows: the live one, with what Yardlet already knows filled
-/// in before the App Server reports — the models it last listed for this account, and the task's
-/// own choice, else `config.toml`'s, else the catalog's default model.
 enum CodexComposerModelProjection {
     static func catalog(
         live: CodexModelCatalog,

@@ -1,6 +1,3 @@
-/// The row ↑ or ↓ moves a list's selection to, over the rows as listed (a row a provider repeated
-/// across pages counts once). A stale selection starts before the first row for Down and after the
-/// last row for Up, and the selection wraps.
 enum ListKeyboardNavigation {
     static func target<ID: Hashable>(in listedIDs: [ID], from selectedID: ID?, by offset: Int) -> ID? {
         var seen = Set<ID>()

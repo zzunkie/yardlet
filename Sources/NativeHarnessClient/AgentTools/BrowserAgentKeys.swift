@@ -1,7 +1,5 @@
 import Foundation
 
-/// Key names an agent writes ("Enter", "Shift+Tab", "Meta+a") as CDP `Input.dispatchKeyEvent`
-/// parameters for a US keyboard layout.
 struct BrowserAgentKeyPress: Equatable {
     struct Key: Equatable {
         var key: String
@@ -14,7 +12,6 @@ struct BrowserAgentKeyPress: Equatable {
     enum Modifier: String, CaseIterable {
         case alt = "Alt", control = "Control", meta = "Meta", shift = "Shift"
 
-        /// CDP modifier bits.
         var bit: Int {
             switch self {
             case .alt: 1
@@ -39,7 +36,6 @@ struct BrowserAgentKeyPress: Equatable {
 
     var modifierBits: Int { modifiers.reduce(0) { $0 | $1.bit } }
 
-    /// The key puts text into a field: a character (Enter's line break aside), or a paste.
     var insertsText: Bool {
         key.text.map { $0 != "\r" } ?? false || macEditingCommands.contains { $0.hasPrefix("paste") }
     }
@@ -75,7 +71,6 @@ struct BrowserAgentKeyPress: Equatable {
         }
         return keys
     }()
-    /// US-layout punctuation: character → (code, key code, shifted).
     private static let punctuation: [Character: (String, Int, Bool)] = [
         "-": ("Minus", 189, false), "_": ("Minus", 189, true), "=": ("Equal", 187, false), "+": ("Equal", 187, true),
         "[": ("BracketLeft", 219, false), "{": ("BracketLeft", 219, true), "]": ("BracketRight", 221, false),
@@ -89,7 +84,6 @@ struct BrowserAgentKeyPress: Equatable {
         ")": ("Digit0", 48, true)
     ]
 
-    /// Parses "Shift+Tab", "Meta+a", "Enter", or one character.
     static func parse(_ text: String) -> BrowserAgentKeyPress? {
         guard !text.isEmpty else { return nil }
         var parts = text.count > 1 && text.hasSuffix("++")
@@ -109,7 +103,6 @@ struct BrowserAgentKeyPress: Equatable {
             key.key = key.key.uppercased()
             key.text = key.key
         }
-        // A shortcut produces no text.
         if modifiers.contains(where: { $0 != .shift }) { key.text = nil }
         return BrowserAgentKeyPress(key: key, modifiers: modifiers.sorted { $0.bit < $1.bit })
     }
@@ -132,8 +125,6 @@ struct BrowserAgentKeyPress: Equatable {
         return Key(key: String(character), code: "", keyCode: 0, text: String(character))
     }
 
-    /// The `Input.dispatchKeyEvent` parameters that press the key: each modifier down, the key down and up, then the
-    /// modifiers up. With `macEditingCommands` the key down carries the editing commands Chromium on macOS needs.
     func keyEvents(macEditingCommands: Bool) -> [[String: JSONValue]] {
         var events: [[String: JSONValue]] = []
         var held = 0
@@ -167,8 +158,6 @@ struct BrowserAgentKeyPress: Equatable {
         return event
     }
 
-    /// Chromium on macOS performs editing keys only through these commands, which a native key
-    /// event gets from the text input system and a CDP key event has to carry itself.
     var macEditingCommands: [String] {
         let shortcut = (modifiers.sorted { Self.order($0) < Self.order($1) }.map(\.rawValue) + [key.code])
             .joined(separator: "+")

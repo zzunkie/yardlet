@@ -2,11 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A harness that takes one message per turn and nothing while it runs (Antigravity's `agy`, which
-/// Yardlet runs a process per turn): a message sent meanwhile waits in Yardlet's follow-up queue,
-/// said as "Send when this turn ends", and starts the next turn when this one ends. Nothing reaches
-/// the runtime while its turn runs, so nothing can stop or cut it short. The runtime is a fake;
-/// no model is asked anything.
 @MainActor final class TurnByTurnFollowUpTests: XCTestCase {
     private func makeFixture(
         _ name: String,
@@ -40,7 +35,6 @@ import XCTest
         await adapter.emit(.sessionStatusChanged(.running))
         try await waitUntil { model.store.sessions.first?.status == .running }
 
-        // Return while the turn runs, whatever the follow-up setting says: held for the next turn.
         defaults.set(FollowUpMode.steer.rawValue, forKey: FollowUpMode.preferenceKey)
         await model.send(HarnessUserInput(text: "Then deploy it"), to: task)
         await model.submitFollowUp(HarnessUserInput(text: "And post the link"), action: .steer, to: task)
@@ -53,7 +47,6 @@ import XCTest
         XCTAssertEqual(interrupts, 0, "Nothing stops the turn")
         XCTAssertFalse(userLines(model, task).contains("Then deploy it"), "No sent bubble before it goes")
 
-        // The chip's send cannot cut in either; the message goes when the turn ends.
         await model.sendQueuedNow(held[0].id, for: task)
         let sentAfterChip = await adapter.sent
         XCTAssertEqual(sentAfterChip.count, 1)
@@ -88,15 +81,12 @@ import XCTest
         let held = model.followUps.queue(for: task.id)
         XCTAssertEqual(held.map(\.draft.text), ["Then deploy it", "Fix the broken test first"])
 
-        // Stop and send on the second item interrupts the running turn, moves it first, and leaves the queue running.
         await model.stopAndSendQueued(held[1].id, for: task)
         let interruptCount = await adapter.interrupts
         XCTAssertEqual(interruptCount, 1)
         XCTAssertFalse(model.followUps.isPaused(task.id))
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text),
                        ["Fix the broken test first", "Then deploy it"])
-        // Even if the other queued item is moved up while waiting for the cancelled turn to settle,
-        // the item chosen for Stop and send still starts next.
         model.moveQueued(held[0].id, in: task, to: 0)
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text),
                        ["Then deploy it", "Fix the broken test first"])
@@ -148,10 +138,7 @@ import XCTest
 
         let firstCall = Task { await model.stopAndSendQueued(held[0].id, for: task) }
         try await waitUntil { await adapter.interrupts == 1 }
-        // A second Stop and send while the first interrupt is in flight is ignored instead of firing a second interrupt.
         await model.stopAndSendQueued(held[1].id, for: task)
-        // Even if ready arrives before the first interrupt call returns, a second Stop and send cannot
-        // bypass the in-flight guard and start the other item ahead of the first.
         await adapter.emit(.turnCompleted)
         await adapter.emit(.sessionStatusChanged(.ready))
         try await waitUntil { model.store.sessions.first?.status == .ready }
@@ -177,7 +164,6 @@ import XCTest
     }
 }
 
-/// An Antigravity runtime that records what it is sent and reports what the test tells it to.
 private actor TurnRecordingAdapter: HarnessAdapter {
     nonisolated let kind = HarnessKind.antigravityCLI
     private let emitReadyOnInterrupt: Bool

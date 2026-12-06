@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// A stand-in for an ACP harness installed with npm, for Windows/scripts/check-harness.ps1,
-// check-local.ps1 and check-import.ps1, and for the Linux host's checks (scripts/linux/). It answers --version; under `acp` it starts a detached process of its own, which would
-// outlive it, writes both process IDs beside itself and serves ACP: initialize, a new session, listing a folder's
-// saved sessions, loading a saved one (whose turns it replays only for the conversation it lists), and a prompt that
-// reads a file, asks to edit it, and once allowed reports the edit with its diff and streams its answer (or a short
-// one once denied). A turn the client cancels ends as
-// cancelled, and each cancel is written beside it (cancels.log). Its tool call and its request are worded as Kimi
-// Code's ACP bridge words them. It keeps running once its input ends, so it ends only when whoever started it ends it.
 'use strict'
 const { spawn } = require('child_process')
 const fs = require('fs')
@@ -18,8 +10,6 @@ if (args[0] === '--version') {
   console.log('kimi 1.0.0 (Yardlet stand-in)')
   process.exit(0)
 }
-// A sign-in as Claude Code's reads one: an address to open elsewhere and the code pasted back, which it keeps beside
-// itself (login.txt) for the Linux host's check of `yardlet host login`.
 if (args[0] === 'login') {
   console.log('Open https://example.test/device on any device, then paste the code here:')
   let pasted = ''
@@ -41,7 +31,6 @@ if (args[0] !== 'acp') {
   process.exit(2)
 }
 
-// Detached, libuv leaves it out of node's own job object, so ending this process alone leaves it running.
 const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)'],
   { detached: true, stdio: 'ignore', windowsHide: true })
 child.unref()
@@ -66,19 +55,13 @@ setInterval(() => {}, 60000)
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 const update = (sessionId, value) => send({ method: 'session/update', params: { sessionId, update: value } })
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-// What the stand-in asked and is waiting for, by its request ID.
 const waiting = new Map()
 let nextRequest = 1
 let sessions = 0
 let turns = 0
-// Each session's folder, and the sessions whose turn the client cancelled.
 const folders = new Map()
 const cancelled = new Set()
 
-// A conversation a terminal saved before Yardlet saw it, for Import conversation: listed for the folder `session/list`
-// asks about when that folder is written as this platform writes a folder (`C:\Users\me\proj` on Windows), as an agent
-// saves the folder it ran in and compares the two character for character, and replayed when it loads. Each folder
-// asked about is written beside it (lists.log).
 const saved = {
   sessionId: 'stand-in-saved-1',
   title: 'Summarize the open issues',
@@ -146,7 +129,6 @@ function handle(message) {
 async function prompt(message) {
   const sessionId = message.params.sessionId
   const text = (message.params.prompt || []).map((part) => part.text || '').join(' ')
-  // Each turn's calls are its own, as an agent's are.
   turns += 1
   cancelled.delete(sessionId)
   const stopped = () => {

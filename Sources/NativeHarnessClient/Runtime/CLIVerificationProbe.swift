@@ -5,24 +5,11 @@ enum CLIVerification: Equatable, Sendable {
     case failed(String)
 }
 
-/// Whether Yardlet can still drive a harness CLI. A check never starts a model turn, opens a
-/// conversation, or signs in; tests pass a fake.
 protocol CLIVerifying: Sendable {
     func canVerify(_ harness: HarnessKind) -> Bool
     func verify(_ harness: HarnessKind, executable: URL) async -> CLIVerification
 }
 
-/// The checks Yardlet runs before and after a CLI update (product document 13.22):
-///
-/// - Codex: App Server `initialize` and `thread/list` with `limit` 1, Yardlet's own requests.
-/// - Claude Code: `--version`, then the stream-json `initialize` control request Yardlet sends
-///   before every session (the same exchange the usage check makes).
-/// - Antigravity CLI: `agy models`, which must list a model, and from the version Yardlet runs over
-///   ACP (`AntigravityTransport`), ACP `initialize` on `agy acp` as well; both with agy's own
-///   updater off.
-/// - ACP harnesses: `--version`, then ACP `initialize` (no session).
-///
-/// Other harnesses have no check, so Yardlet does not update them on its own.
 struct CLIVerificationProbe: CLIVerifying {
     var codexEnvironment: CodexEnvironmentManager?
     var timeout: Duration = .seconds(45)
@@ -42,7 +29,6 @@ struct CLIVerificationProbe: CLIVerifying {
             let version = await CLIProcess.run(CLICommand(executable: executable, arguments: ["--version"],
                                                           timeout: CLIUpdatePlan.versionTimeout, asAgent: true))
             let reported = version.succeeded ? CLIVersion.parse(version.stdout + "\n" + version.stderr) : nil
-            // Its tasks run only over `agy acp`, so a version before it cannot run them.
             if let reported, AntigravityTransport.isTooOld(reported) {
                 return .failed(AntigravityTransport.updateMessage(version: reported))
             }
@@ -120,8 +106,6 @@ struct CLIVerificationProbe: CLIVerifying {
             : .passed
     }
 
-    /// `agy` starts its own updater whenever it runs, which would replace the version under check,
-    /// and the copy Yardlet keeps of it next, with one nobody checked.
     private static let antigravityCheckEnvironment = ["AGY_CLI_DISABLE_AUTO_UPDATE": "true"]
 
     private func acp(_ executable: URL, arguments: [String], environment overrides: [String: String] = [:]) async -> CLIVerification {
@@ -141,7 +125,6 @@ struct CLIVerificationProbe: CLIVerifying {
             timeout: timeout)
     }
 
-    /// The JSON-RPC answer to `id`: passed when its result looks as expected, failed on an error.
     private static func answer(_ value: JSONValue, id: Int64, expected: (JSONValue) -> Bool) -> CLIVerification? {
         guard value["id"]?.integerValue == id else { return nil }
         if let error = value["error"] {

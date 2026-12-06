@@ -26,9 +26,6 @@ DEFAULT_RESOURCES_DIR = REPO_ROOT / "Sources" / "NativeHarnessClient" / "Resourc
 STRINGS_FILENAME = "Localizable.strings"
 SOURCE_LOCALE = "en"
 
-# Matches either exact literal `%%` or an Apple NSString / printf format specifier.
-# Excludes the space flag so English/localized prose like "50% done" or "10% off" never
-# false-positives as `% d` / `% o` / `% f` / `% s`.
 FORMAT_SPECIFIER_RE = re.compile(
     r"%%|%(?:([1-9][0-9]*)\$)?"
     r"([-+#0]*)"
@@ -62,7 +59,7 @@ class StringsEntry:
 class ParsedCatalog:
     entries: List[StringsEntry]
     mapping: Dict[str, str]
-    duplicates: List[Tuple[str, int, int]]  # (key, first_line, duplicate_line)
+    duplicates: List[Tuple[str, int, int]]
 
 
 def unescape_strings_literal(raw: str) -> str:
@@ -295,7 +292,6 @@ def extract_format_specifiers(text: str) -> Tuple[Dict[int, str], bool]:
     if saw_positional and saw_implicit:
         raise ValueError("mixes positional and non-positional format specifiers")
 
-    # Remove matched specifiers and `%%` to detect stray unescaped `%`.
     pieces: List[str] = []
     cursor = 0
     for start, end in spans:
@@ -527,8 +523,6 @@ def cmd_merge(args: argparse.Namespace) -> int:
             updated += 1
         existing_map[key] = value
 
-    # Write in deterministic `en.lproj` key order, keeping any existing orphans at the end
-    # (so `merge` never silently drops keys; `prune` handles orphan removal explicitly).
     ordered_items: List[Tuple[str, str]] = [
         (key, existing_map[key]) for key in en_keys_ordered if key in existing_map
     ]

@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// Which account each task an agent started, or a schedule's run moved, runs on, and why
-/// (`AccountAssignment`), for the task's hover card and `read_task` after a restart. The account
-/// itself is the task's own connection; this
-/// keeps only the reason line's facts, for the latest `capacity` tasks, in one small file
-/// (`~/.yardlet/account-assignments.json`; per-task records stay out of the preferences). A deleted
-/// task takes its line along. The file is encoded and written on `StateFileWriter`'s queue: a line is
-/// recorded as an agent starts a task, and the main thread must not wait for the disk.
 @MainActor @Observable
 final class AccountAssignmentLog {
     static let capacity = 500
@@ -16,7 +9,6 @@ final class AccountAssignmentLog {
     private(set) var assignments: [UUID: AccountAssignment] = [:]
     @ObservationIgnored private let fileURL: URL?
 
-    /// Nil keeps the lines in memory only.
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL
         guard let fileURL else { return }

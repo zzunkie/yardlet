@@ -52,7 +52,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         try runGit(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "initial"], in: root)
         try Data("indexed 👩🏽‍💻\n".utf8).write(to: file)
         try runGit(["add", "."], in: root)
-        // The working tree equals HEAD, but both review scopes still contain real changes.
         try Data("base 👩🏽‍💻\n".utf8).write(to: file)
         try Data("new\n".utf8).write(to: root.appending(path: "untracked.txt"))
         let index = try Data(contentsOf: root.appending(path: ".git/index"))
@@ -154,7 +153,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
             _ = try await loadTask.value
             XCTFail("A cancelled diff load should not complete")
         } catch is CancellationError {
-            // Expected: the task cancellation path must reap the child process.
         }
     }
 
@@ -247,16 +245,9 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         XCTAssertEqual(errno, ESRCH)
     }
 
-    /// A process tree ends whole, whether its root started directly or as an agent through Yardlet Agents
-    /// (`AgentLaunch`), which macOS then holds responsible for the program and what it starts in place of Yardlet. Through
-    /// the helper the program runs with the arguments, environment and folder Yardlet gave it, its exit status and an
-    /// interrupt reach Yardlet as the program's own. Every program goes through the helper, whatever its signature. A
-    /// helper Yardlet did not start runs nothing, and the helper starts nothing from its own command line.
     func testNativeProcessTreeStopsWrapperDescendants() async throws {
         let helper = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appending(path: "YardletAgentHost")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper.path), "the test target builds the helper")
-        // A program responsible for itself would ask macOS before it reads a protected folder such as Desktop, which
-        // may hold this checkout: these run in the temporary folder, and the shell finds no such folder in PWD.
         let temporary = FileManager.default.temporaryDirectory
         func agent(_ executable: String, _ arguments: [String], helper: URL?) throws -> Process {
             let process = Process()
@@ -331,7 +322,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         try await waitUntil { !own.isRunning }
         XCTAssertEqual(own.terminationStatus, 126, "the helper runs no program named on its command line")
 
-        // A process Yardlet started for a launch gets it only when it runs the code the launch was recorded for.
         func ask(asCodeOf program: URL) throws -> String {
             var code: SecStaticCode?
             var requirement: SecRequirement?
@@ -359,9 +349,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         XCTAssertEqual(try ask(asCodeOf: helper), "", "a process running other code than the helper's gets nothing")
     }
 
-    /// Waiting for a child holds no thread. More waits than the concurrency pool has threads all
-    /// start while every child still runs, each returns once its child has ended, with the exit
-    /// status readable, and nothing keeps a core busy afterwards.
     func testWaitingForChildProcessesHoldsNoThreadAndEndsWithThem() async throws {
         let count = ProcessInfo.processInfo.activeProcessorCount * 2 + 2
         var processes: [Process] = []
@@ -369,7 +356,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         var exits: [ProcessExit] = []
         defer { for process in processes where process.isRunning { NativeProcessTree.terminate(process: process) } }
         for _ in 0..<count {
-            // `cat` runs until its input closes, so the test decides when each child ends.
             let process = Process()
             let input = Pipe()
             process.executableURL = URL(filePath: "/bin/cat")
@@ -429,8 +415,6 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
         }
     }
 
-    /// A terminal whose zsh reads an empty `ZDOTDIR`: the commands these tests type must not go
-    /// into the person's own shell history, and their rc files must not slow or change the shell.
     @MainActor
     private func isolatedTerminalSession() throws -> NativeTerminalSession {
         let home = FileManager.default.temporaryDirectory.appending(path: "nhc-terminal-\(UUID().uuidString)")

@@ -1,10 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The rail's Changes card: the folder's uncommitted work, which opens the review panel, and the
-/// task's pull request with what GitHub says of it through the person's `gh` — whether it can
-/// merge, each check (failing first, a failed one's log on request), reviews, re-running failed
-/// jobs, merging and auto-merge, "Fix CI" and the task's auto-fix.
 struct SessionRailChangesCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let changes: SessionRailContent.Changes
@@ -92,8 +88,6 @@ struct SessionRailPullRequestView: View {
         }
     }
 
-    // MARK: Header
-
     private var header: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             HStack(spacing: ParitySpace.s8) {
@@ -170,8 +164,6 @@ struct SessionRailPullRequestView: View {
         }
     }
 
-    // MARK: Checks
-
     private func checks(_ detail: PullRequestDetail) -> some View {
         let shown = detail.checks.filter { showsPassingChecks || $0.bucket == .failing || $0.bucket == .pending }
         let hiddenCount = detail.checks.count - shown.count
@@ -196,8 +188,6 @@ struct SessionRailPullRequestView: View {
         }
     }
 
-    // MARK: Reviews
-
     @ViewBuilder private func reviews(_ detail: PullRequestDetail) -> some View {
         let decided = detail.reviews.filter { $0.decision == .approved || $0.decision == .changesRequested }
         if !decided.isEmpty {
@@ -220,8 +210,6 @@ struct SessionRailPullRequestView: View {
                 .foregroundStyle(.secondary)
         }
     }
-
-    // MARK: Actions
 
     @ViewBuilder private func actionRow(_ detail: PullRequestDetail) -> some View {
         if let prActions {
@@ -292,8 +280,6 @@ struct SessionRailPullRequestView: View {
         }
     }
 
-    // MARK: Auto-fix
-
     @ViewBuilder private func autoFixSection(_ detail: PullRequestDetail) -> some View {
         if let prActions {
             if asksAboutAutoFix {
@@ -329,8 +315,6 @@ struct SessionRailPullRequestView: View {
     }
 }
 
-/// One check: its state, name and workflow, how long it took; a failed one opens its failed steps'
-/// log in place, and every one opens on GitHub.
 struct SessionRailCheckRow: View {
     let check: PullRequestDetail.Check
     let log: PullRequestDetailCenter.TaskState.Log?
@@ -340,7 +324,6 @@ struct SessionRailCheckRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
-            // The state and the menu on the check's name, not between its name and its workflow.
             HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
                 Image(systemName: symbol)
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))

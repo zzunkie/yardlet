@@ -2,10 +2,6 @@ import Foundation
 
 actor GitDiffService {
     private let outputLimit = 2 * 1024 * 1024
-    /// A workspace can be outside the app's current file-access grant (for example, a Desktop
-    /// folder opened by a fixture). Apple Git may then block while resolving the cwd instead of
-    /// returning an error. Keep the task-owned diff process bounded so a Changes surface cannot
-    /// spin forever or leave an orphan after the window closes.
     private let processTimeout: Duration
     private let executableURL: URL
     private let arguments: [String]?
@@ -29,17 +25,13 @@ actor GitDiffService {
             return parser.parse(result.text, isTruncated: result.isTruncated)
         }
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
-        // Revisions follow --end-of-options so a remembered value can never be read as an option.
         let comparison: [String]
         switch target {
         case .unstaged:
-            // Compare working tree to index, or index to HEAD. --cached also handles an unborn HEAD.
             comparison = []
         case .staged:
             comparison = ["--cached"]
         case let .commit(hash):
-            // The first parent keeps a merge to what it brought into its branch. A root commit has
-            // no parent and compares with the empty tree.
             let parents = try await read(
                 workspaceURL: root,
                 arguments: ["rev-list", "--parents", "-n", "1", "--end-of-options", hash, "--"],
@@ -60,7 +52,6 @@ actor GitDiffService {
             }
             comparison = ["--end-of-options", base, hash, "--"]
         case let .branch(base):
-            // Three dots compare HEAD with its merge base, so later commits on the base stay out.
             comparison = ["--end-of-options", "\(base)...HEAD", "--"]
         }
         let diff = try await read(
@@ -103,30 +94,20 @@ actor GitDiffService {
         return parser.parse(text, isTruncated: truncated)
     }
 
-    /// How many files in the folder's checkout are changed, staged or untracked (`git status
-    /// --porcelain`, one line per file). `--no-optional-locks` keeps Git from refreshing the index,
-    /// so reading this writes nothing.
     func uncommittedFileCount(workspaceURL: URL) async throws -> Int {
         try await statusLineCount(workspaceURL, deadline: ContinuousClock.now + processTimeout)
     }
 
-    /// What the folder's checkout left unfinished: files not committed, commits its branch has not
-    /// pushed to its upstream, and linked worktrees whose commits the default branch does not hold yet
-    /// or with files not committed (at most `worktreeLimit` of them are read). Every command only
-    /// reads, and `--no-optional-locks` keeps `status` from refreshing the index.
     func leftWork(workspaceURL: URL, worktreeLimit: Int = 24) async throws -> GitLeftWork {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         var work = GitLeftWork()
         work.uncommittedFiles = try await statusLineCount(root, deadline: deadline)
 
-        // No upstream (a local branch, a detached HEAD) ends with 128: nothing to push to.
         let ahead = try await read(workspaceURL: root, arguments: ["rev-list", "--count", "@{upstream}..HEAD"],
                                    deadline: deadline)
         if ahead.status == 0 { work.unpushedCommits = Int(firstLine(ahead.text)) ?? 0 }
 
-        // The default branch the worktrees' commits are looked for in: the remote's, where merged work
-        // lands, else local main or master.
         let remoteHead = try await read(workspaceURL: root, arguments: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
                                         deadline: deadline)
         var candidates = ["refs/heads/main", "refs/heads/master"]
@@ -140,8 +121,6 @@ actor GitDiffService {
 
         let worktrees = try await read(workspaceURL: root, arguments: ["worktree", "list", "--porcelain"], deadline: deadline)
         try check(worktrees, allowed: [0])
-        // Blocks of `worktree <path>`, `HEAD <sha>`, `branch …`/`detached`, `prunable …`; the first is
-        // the main checkout.
         let linked = worktrees.text.components(separatedBy: "\n\n").dropFirst().compactMap { block -> (URL, String)? in
             var path: String?, head: String?
             for line in block.split(separator: "\n") {
@@ -174,7 +153,6 @@ actor GitDiffService {
         return result.text.split(separator: "\n", omittingEmptySubsequences: true).count
     }
 
-    /// The distinct repositories that hold `roots`, in root order. A folder outside Git is skipped.
     func repositories(containing roots: [URL]) async throws -> [URL] {
         var repositories: [URL] = []
         for root in roots {
@@ -190,7 +168,6 @@ actor GitDiffService {
         return repositories
     }
 
-    /// The latest commits reachable from HEAD, newest first. An unborn HEAD has none.
     func recentCommits(workspaceURL: URL, limit: Int = 50) async throws -> [GitCommitSummary] {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
@@ -220,13 +197,10 @@ actor GitDiffService {
         }
     }
 
-    /// The branch the Branch scope compares with: the one origin/HEAD names, then local main, then
-    /// local master.
     func baseBranch(workspaceURL: URL) async throws -> GitBaseBranch {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         var candidates = ["refs/heads/main", "refs/heads/master"]
-        // A clone without origin/HEAD, or a repository without origin, simply has no remote choice.
         let remoteHead = try await read(
             workspaceURL: root,
             arguments: ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
@@ -248,7 +222,6 @@ actor GitDiffService {
             deadline: deadline
         )
         try check(head, allowed: [0, 1])
-        // A detached HEAD is compared like any branch. Local main tracking origin/main is the base.
         if head.status == 0, branchName(firstLine(head.text)) == branchName(base) { return .current }
         return .found(base)
     }
@@ -265,8 +238,6 @@ actor GitDiffService {
         try await mutate(action, workspaceURL: workspaceURL, expected: expected, authorizing: {})
     }
 
-    /// `authorize` runs immediately before each step that writes, after every read, so a permission withdrawn
-    /// meanwhile stops the change before Git or the file system is touched.
     func mutate(_ action: GitMutation, workspaceURL: URL, expected: DiffSnapshot,
                 authorizing authorize: @Sendable () throws -> Void) async throws {
         guard !expected.isTruncated, !expected.isEmpty else { throw GitDiffServiceError.changedSinceReview }
@@ -302,7 +273,6 @@ actor GitDiffService {
             try check(indexed, allowed: [0])
             let tracked = Set(indexed.text.split(separator: "\0").map(String.init))
             let trackedPaths = paths.filter(tracked.contains)
-            // No reset --hard or git clean: only the reviewed snapshot's exact paths change.
             if !trackedPaths.isEmpty {
                 try authorize()
                 try check(try await read(workspaceURL: root, arguments: ["restore", "--worktree", "--"] + trackedPaths, deadline: deadline), allowed: [0])
@@ -324,9 +294,6 @@ actor GitDiffService {
         return ref
     }
 
-    /// What the session rail's Changes card says about the folder's uncommitted work: the tracked
-    /// files that differ from HEAD with their added and removed lines, and the new files Git does not
-    /// track yet. A repository without a first commit compares the index and the working tree.
     func changeSummary(workspaceURL: URL) async throws -> GitChangeSummary {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
@@ -349,28 +316,22 @@ actor GitDiffService {
         return summary
     }
 
-    /// A file's text as `revision` holds it (`HEAD`, a commit's hash, or "" for the index), for the
-    /// review's rendered view of a Markdown change. Nil when the revision has no such file, or it is
-    /// longer than a diff's own limit. `path` is relative to the repository's top folder.
     func fileText(workspaceURL: URL, revision: String, path: String) async throws -> String? {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         let result = try await read(workspaceURL: root, arguments: ["cat-file", "blob", "\(revision):\(path)"],
                                     deadline: deadline)
-        // Git ends with 128 when the revision holds no such file.
         if result.status == 128 { return nil }
         try check(result, allowed: [0])
         return result.isTruncated ? nil : result.text
     }
 
-    /// The repository's top folder, which the paths in its diff are relative to.
     func repositoryRoot(workspaceURL: URL) async throws -> URL {
         try await repositoryRoot(of: workspaceURL, deadline: ContinuousClock.now + processTimeout)
     }
 
     private func repositoryRoot(of workspaceURL: URL, deadline: ContinuousClock.Instant) async throws -> URL {
         let result = try await read(workspaceURL: workspaceURL, arguments: ["rev-parse", "--show-toplevel"], deadline: deadline)
-        // Git ends with 128 when no repository holds the folder, or the folder cannot be reached.
         if result.status == 128 { throw GitDiffServiceError.notARepository }
         try check(result, allowed: [0])
         return URL(filePath: result.text.hasSuffix("\n") ? String(result.text.dropLast()) : result.text)
@@ -402,7 +363,6 @@ actor GitDiffService {
             .appending(path: "nhc-diff-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
-        // Warnings stay out of the output that is parsed; they only explain a failure.
         let errorURL = temporaryURL.deletingPathExtension().appendingPathExtension("err")
         FileManager.default.createFile(atPath: errorURL.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: errorURL) }
@@ -457,31 +417,23 @@ actor GitDiffService {
     }
 
     private func terminate(_ process: Process) {
-        // Foundation owns this child; do not separately waitpid and steal its exit status.
         if process.isRunning { NativeProcessTree.terminate(process: process) }
     }
 
 }
 
-/// What a project's checkout left unfinished (`GitDiffService.leftWork`), as the home names it for a
-/// project left alone for a while.
 struct GitLeftWork: Equatable, Sendable {
     var uncommittedFiles = 0
-    /// Commits the branch has that its upstream does not.
     var unpushedCommits = 0
-    /// Linked worktrees whose commits the default branch does not hold, or with files not committed.
     var openWorktrees = 0
 
     var isEmpty: Bool { uncommittedFiles == 0 && unpushedCommits == 0 && openWorktrees == 0 }
 }
 
-/// A folder's uncommitted work in numbers (`GitDiffService.changeSummary`).
 struct GitChangeSummary: Equatable, Sendable {
-    /// Tracked files that differ from HEAD.
     var changedFiles = 0
     var additions = 0
     var deletions = 0
-    /// New files Git does not track yet.
     var untrackedFiles = 0
 
     var fileCount: Int { changedFiles + untrackedFiles }
@@ -494,8 +446,6 @@ struct GitChangeSummary: Equatable, Sendable {
         self.untrackedFiles = untrackedFiles
     }
 
-    /// `git diff --numstat` lines: `added<TAB>removed<TAB>path`, `-` for a binary file. A path listed
-    /// twice (staged and unstaged) counts once.
     init(numstat: String) {
         var paths = Set<String>()
         for line in numstat.split(whereSeparator: \.isNewline) {
@@ -509,18 +459,13 @@ struct GitChangeSummary: Equatable, Sendable {
     }
 }
 
-/// What one diff load compares.
 enum GitDiffTarget: Equatable, Sendable {
     case unstaged, staged
-    /// One commit, by full hash, against its first parent.
     case commit(String)
-    /// The commits HEAD made since it left `base`, a full ref name. Uncommitted work stays with
-    /// the Unstaged and Staged targets.
     case branch(base: String)
 }
 
 struct GitCommitSummary: Equatable, Identifiable, Sendable {
-    /// The full hash.
     let id: String
     let shortID: String
     let subject: String
@@ -528,17 +473,14 @@ struct GitCommitSummary: Equatable, Identifiable, Sendable {
 }
 
 enum GitBaseBranch: Equatable, Sendable {
-    /// The full ref name to compare with.
     case found(String)
     case missing
-    /// HEAD is on the base branch itself.
     case current
 }
 
 enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
     case timedOut
     case changedSinceReview
-    /// No repository holds the folder, or the folder cannot be reached.
     case notARepository
     case commandFailed(code: Int32, message: String)
 

@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Imports the schedules the Claude app and the Codex app keep, styled as the other-app conversation
-/// import (`OtherAppImportSheet`). It lists what it found per app, checks the ones on and still ahead,
-/// and copies the chosen ones into Yardlet. The originals stay in their apps, untouched; after the
-/// import the sheet says how to keep them from running twice.
 struct ScheduleImportSheet: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let listing: ScheduleImportListing?
@@ -13,7 +9,6 @@ struct ScheduleImportSheet: View {
 
     @State private var selection: Set<String>
     @State private var importedCount: Int?
-    /// The row ↑ and ↓ moved to, whose checkbox Space turns.
     @State private var highlighted: String?
     @FocusState private var isListFocused: Bool
 
@@ -72,7 +67,6 @@ struct ScheduleImportSheet: View {
         .focusEffectDisabled()
         .focused($isListFocused)
         .accessibilityLabel(L10n.string("Import Schedules from Other Apps"))
-        // ↑ ↓ move between schedules and Space checks one; Return stays Import's.
         .modalListNavigation(listing.map { $0.claude + $0.codex }?.map(\.id) ?? [], selection: $highlighted, proxy: proxy,
                              toggle: toggle)
         }
@@ -138,7 +132,6 @@ struct ScheduleImportSheet: View {
         .help(item.name)
     }
 
-    /// On or off in its app, and whether a one-off's moment has passed.
     private func stateText(_ item: ImportableSchedule) -> String {
         if case let .once(moment)? = item.trigger, moment <= now { return L10n.string("Past") }
         return item.isEnabled ? L10n.string("On") : L10n.string("Off")

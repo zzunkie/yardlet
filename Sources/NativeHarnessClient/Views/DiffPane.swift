@@ -7,7 +7,6 @@ struct DiffPane: View {
     @Binding var review: DiffReviewPreferences
     var codexChanges: [CodexChangeHandoff] = []
     var lastTurn: ReviewLastTurn = .notOffered
-    /// The task's diff comments waiting for its next message; nil leaves the diff without comments.
     var comments: Binding<[DiffComment]>? = nil
     var reading: any GitDiffReading = GitDiffService()
     @State private var providerLastTurn: ReviewLastTurn?
@@ -15,31 +14,22 @@ struct DiffPane: View {
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
 
-    /// Same bound as the git scopes' output.
     nonisolated static let lastTurnByteLimit = 2 * 1024 * 1024
 
     @State private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     @State private var emptyTitle: String?
-    /// Repositories among the task's folders; the menu appears only when there are two or more.
     @State private var repositories: [URL] = []
     @State private var commits: [GitCommitSummary] = []
     @State private var errorMessage: String?
-    /// Why Stage, Unstage or Discard did not happen, shown above the diff it was asked for.
     @State private var mutationError: String?
-    /// No repository holds the task's folder: the Codex app and the Claude app say so quietly, as
-    /// they say there are no changes, rather than as a failure.
     @State private var isNotRepository = false
     @State private var isLoading = false
     @State private var reloadTask: Task<Void, Never>?
     @State private var requestID = UUID()
-    /// The scope the snapshot shows, so a Last turn update keeps the old diff until the new one parses.
     @State private var shownScope: GitDiffScope?
     @State private var loadedRepository: URL?
-    /// The top folder of the loaded repository, which the diff's paths are relative to.
     @State private var loadedRoot: URL?
-    /// What the shown git scope compared, which a Markdown file's rendered view reads its file from.
     @State private var shownTarget: GitDiffTarget?
-    /// The tasks that edited or read the selected file.
     @State private var fileTasks = FileTasks()
     @State private var isMutating = false
     @State private var discardRequest: GitDiscardRequest?
@@ -123,14 +113,12 @@ struct DiffPane: View {
             await reload()
         }
         .onAppear {
-            // A task that no longer offers Last turn opens on the default scope.
             if !reading.isRemote, review.scope == .lastTurn, !effectiveLastTurn.isOffered { review.scope = .unstaged }
         }
         .onDisappear { reloadTask?.cancel() }
         .taskFocus(.diff, isFocused: $isRefreshFocused, enabled: !isLoading)
     }
 
-    /// The repository, scope and commit menus, and what the scope's changes can have done to them.
     private var scopeBar: some View {
         HStack {
             if repositories.count > 1, review.scope != .lastTurn {
@@ -196,7 +184,6 @@ struct DiffPane: View {
         let lastTurnRevision: String?
     }
 
-    /// The repository shown in the menu, when the task's folders hold more than one.
     private var selectedRepository: URL? {
         guard repositories.count > 1 else { return nil }
         var preferences = review
@@ -264,26 +251,21 @@ struct DiffPane: View {
                 }
             }
         }
-        // Read again with each load, so a refresh also brings the tasks that touched the file since.
         .loadsFileTasks(for: isLoading || reading.isRemote ? nil : selectedFileURL, refresh: requestID.uuidString, into: $fileTasks)
     }
 
-    /// The selected file where it is: in the repository's top folder for the git scopes, in the task's
-    /// folder for Last turn (or where the call named it).
     private var selectedFileURL: URL? {
         guard let file = selectedFile else { return nil }
         if file.path.hasPrefix("/") { return URL(filePath: file.path) }
         return (review.scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL).appending(path: file.path)
     }
 
-    /// A changed file on this Mac, for Open in Files and Show in Finder; nil when it was deleted or is remote.
     private func localURL(of file: DiffFile) -> URL? {
         guard !reading.isRemote, file.newPath != nil else { return nil }
         if file.path.hasPrefix("/") { return URL(filePath: file.path) }
         return (review.scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL).appending(path: file.path)
     }
 
-    /// A changed file's right-click menu in the list.
     @ViewBuilder
     private func fileMenu(_ file: DiffFile) -> some View {
         Button(L10n.string("Copy path")) { TranscriptClipboard.copy(file.path) }
@@ -328,17 +310,12 @@ struct DiffPane: View {
         }
     }
 
-    /// The folder the shown diff's paths are relative to, which its comments name (`Workspace:`):
-    /// the repository's top folder for its scopes, the task's folder for Last turn.
     private var commentRoot: String {
         let root = review.scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL
         let path = root.standardizedFileURL.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
-    /// A Markdown file's rendered view (`MarkdownReviewDiff`): its change read against the file the
-    /// shown diff left, which the working tree holds for Unstaged and Last turn and the repository
-    /// for the other scopes. Nil for any other file.
     private func markdownPreview(for file: DiffFile) -> DiffMarkdownPreview? {
         guard MarkdownReviewDiff.isMarkdown(file.path), !file.isBinary, let scope = shownScope,
               scope == .lastTurn || shownTarget != nil else { return nil }
@@ -365,7 +342,6 @@ struct DiffPane: View {
                         new = try? await reading.fileText(workspaceURL: repository, revision: "HEAD", path: path)
                     }
                 } else {
-                    // The change took the whole file out.
                     new = ""
                 }
                 return await Task.detached(priority: .userInitiated) {
@@ -442,13 +418,11 @@ struct DiffPane: View {
         errorMessage = nil
         do {
             let service = reading
-            // A task with one folder never looks further, so its review reads that folder as before.
             let found = additionalRootURLs.isEmpty
                 ? []
                 : try await service.repositories(containing: [workspaceURL] + additionalRootURLs)
             try Task.checkCancellation()
             guard requestID == ticket else { return }
-            // The menus stay usable even when the chosen repository then fails to load.
             repositories = found
             var resolved = review
             let repository = resolved.resolveRepository(among: found, workspaceURL: workspaceURL)
@@ -487,7 +461,7 @@ struct DiffPane: View {
                     title = L10n.string("On the base branch")
                 }
             case .lastTurn:
-                return  // Read from the provider in showLastTurn, never from git.
+                return
             }
             let root = result.isEmpty ? nil : try? await service.repositoryRoot(workspaceURL: repository)
             try Task.checkCancellation()
@@ -499,7 +473,6 @@ struct DiffPane: View {
             shownTarget = target
             emptyTitle = title
             isNotRepository = false
-            // A remembered repository or commit that no longer exists is cleared without notice.
             if review.repositoryPath != resolved.repositoryPath { review.repositoryPath = resolved.repositoryPath }
             if scope == .commit, review.commit != resolved.commit { review.commit = resolved.commit }
             if !result.files.contains(where: { $0.path == review.selectedPath }) {
@@ -522,7 +495,6 @@ struct DiffPane: View {
         isLoading = false
     }
 
-    /// Last turn reads the provider's diff, not git, so it needs no repository and shows at once.
     private func showLastTurn(ticket: UUID) async {
         let diff = effectiveLastTurn.diff
         let text = diff?.text ?? ""

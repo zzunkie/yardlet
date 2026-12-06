@@ -1,14 +1,7 @@
 import Foundation
 import YardletAgentTools
 
-/// A Codex approval or server request as the one request card draws it (plan B4, M12a): its
-/// answers by kind, with the buttons and the `CodexServerRequestResponse` values the Codex cards
-/// sent, its free-text questions, and its state.
-///
-/// A kind Yardlet does not answer offers nothing and says so in the card's own words; it fails
-/// closed, as the Codex card did.
 enum CodexRequestResponseProjection {
-    /// A server request as a conversation request.
     static func request(_ request: CodexServerRequestState) -> ConversationRequest {
         let state = state(request.resolution)
         let questions = request.kind == .toolUserInput ? questions(request.params) : []
@@ -34,8 +27,6 @@ enum CodexRequestResponseProjection {
         )
     }
 
-    /// An approval the thread holds without a server request: allow or deny through the
-    /// permission control.
     static func request(_ approval: CodexApprovalState) -> ConversationRequest {
         let state: ConversationRequestState = switch approval.resolution {
         case .pending: .pending
@@ -56,9 +47,6 @@ enum CodexRequestResponseProjection {
         )
     }
 
-    /// The answers a server request's kind takes, in the order the card draws them: the denial
-    /// first and the plain allow last and prominent. Each value is what the Codex request card
-    /// sent for the same button.
     static func responses(for request: CodexServerRequestState) -> [ConversationRequestResponse] {
         let allow = LocalizedText("Allow")
         let allowForSession = LocalizedText("Allow for session")
@@ -109,15 +97,12 @@ enum CodexRequestResponseProjection {
         }
     }
 
-    /// An MCP elicitation's form to fill in, for a form with fields (`CodexMCPElicitation`).
     static func mcpForm(_ request: CodexServerRequestState) -> ConversationRequestForm? {
         guard request.kind == .mcpElicitation, CodexMCPToolApproval(params: request.params) == nil,
               case let .form(form) = CodexMCPElicitation(params: request.params), !form.fields.isEmpty else { return nil }
         return .mcpForm(form.answered(request.resolution))
     }
 
-    /// The account a Yardlet connector's tool acts in, on its approval: Codex's words name the tool, and
-    /// a tool its service's accounts share names the account only in the call's input.
     static func connectorAccount(_ request: CodexServerRequestState) -> String? {
         guard request.kind == .mcpElicitation, CodexMCPToolApproval(params: request.params) != nil,
               request.params?["serverName"]?.stringValue == AgentToolEnvironment.serverName,
@@ -128,18 +113,12 @@ enum CodexRequestResponseProjection {
         return L10n.format("Account: %@", account)
     }
 
-    /// Why an MCP elicitation can only be declined or cancelled, for one Yardlet does not fill in.
     static func mcpUnsupportedReason(_ request: CodexServerRequestState) -> String? {
         guard request.kind == .mcpElicitation, CodexMCPToolApproval(params: request.params) == nil,
               case let .unsupported(reason) = CodexMCPElicitation(params: request.params) else { return nil }
         return reason
     }
 
-    /// The questions of `item/tool/requestUserInput`, each answered under its ID: its options
-    /// (`options`, the first preselected), the person's own words where it takes them (`isOther`, or
-    /// no options), its label (`header`) and whether the answer is a secret (`isSecret`). A question
-    /// without text reads as Codex asking for an answer; a request without questions is one unnamed
-    /// answer.
     static func questions(_ params: JSONValue?) -> [ConversationRequestQuestion] {
         let questions = (params?["questions"]?.arrayValue ?? []).enumerated().map { index, question in
             let options = (question["options"]?.arrayValue ?? []).compactMap { option -> PermissionQuestionOption? in
@@ -161,9 +140,6 @@ enum CodexRequestResponseProjection {
         return questions.isEmpty ? [ConversationRequestQuestion(id: "answer", text: nil)] : questions
     }
 
-    /// What a `requestUserInput` response answered (`answers`, each question's `answers` under its
-    /// ID): a value that names one of the question's options is that option, any other the person's
-    /// own words.
     static func answers(_ response: JSONValue?, to questions: [ConversationRequestQuestion])
         -> [String: ConversationQuestionAnswer]? {
         guard let recorded = response?["answers"]?.objectValue else { return nil }
@@ -191,8 +167,6 @@ enum CodexRequestResponseProjection {
         }
     }
 
-    /// What an answered request's response says: allowed or denied where its decision, granted
-    /// permissions or tool result tell, answered otherwise.
     static func resolvedState(_ response: JSONValue?) -> ConversationRequestState {
         if let decision = response?["decision"] {
             if let value = decision.stringValue {
@@ -216,14 +190,12 @@ enum CodexRequestResponseProjection {
         if case let .bool(success)? = response?["success"] {
             return success ? .allowed : .denied
         }
-        // An MCP elicitation declined or cancelled was not answered.
         if let action = response?["action"]?.stringValue, action == "decline" || action == "cancel" {
             return .denied
         }
         return .answered
     }
 
-    /// The command a request would run: Codex's string, or the argument list of an older review.
     static func command(_ params: JSONValue?) -> String? {
         guard let value = params?["command"] else { return nil }
         if let text = value.stringValue {
@@ -234,12 +206,6 @@ enum CodexRequestResponseProjection {
     }
 }
 
-/// An MCP tool approval (`_meta.codex_approval_kind` `mcp_tool_call`) answered with the Codex app's
-/// options (26.1016 `mcp-request-card`, `computer-use-app-approval-request-card`): Deny; Always
-/// allow where `persist` offers `always`; Allow this conversation where it offers `session`; and
-/// Allow once. Computer Use's main answer is Allow this conversation, as there. An accept carries
-/// `content: {}` and the chosen `_meta.persist`, which Computer Use keeps for the conversation or
-/// for good, so the same app is not asked about again.
 struct CodexMCPToolApproval: Equatable {
     private(set) var persistModes: [String]
     let isComputerUse: Bool
@@ -247,8 +213,6 @@ struct CodexMCPToolApproval: Equatable {
     init?(params: JSONValue?) {
         let meta = params?["_meta"]
         guard meta?["codex_approval_kind"]?.stringValue == "mcp_tool_call" else { return nil }
-        // A Yardlet write, scheduled-task change, sign-in fill or wrapper is allowed once at a time, as Claude
-        // Code's card asks about it (`AgentToolHarnessApproval`).
         let yardletTool = params?["serverName"]?.stringValue == AgentToolEnvironment.serverName
             ? meta?["tool_name"]?.stringValue : nil
         let asksEachTime = yardletTool.map { AgentToolHarnessApproval.asksEachTime(tool: $0) } == true
@@ -258,7 +222,6 @@ struct CodexMCPToolApproval: Equatable {
         case let .array(modes)?: persistModes = modes.compactMap(\.stringValue)
         default: persistModes = []
         }
-        // A browser tool that acts in a page may be allowed for the conversation, never for good.
         if yardletTool.map(AgentToolHarnessApproval.allowsOnlyForSession(tool:)) == true {
             persistModes.removeAll { $0 == "always" }
         }
@@ -271,7 +234,6 @@ struct CodexMCPToolApproval: Equatable {
         var responses: [ConversationRequestResponse] = [
             .init(LocalizedText("Deny"), role: .destructive, route: .codex(.mcpElicitation(action: .decline)))
         ]
-        // The wider allows narrowest first, as the other requests list theirs: the card shows the first.
         let always = ConversationRequestResponse(LocalizedText("Always allow"), role: .secondary,
                                                  route: .codex(Self.accept("always")))
         let session = persistModes.contains("session") ? "session" : nil
@@ -296,13 +258,6 @@ struct CodexMCPToolApproval: Equatable {
     }
 }
 
-/// The decisions a command approval offers (`availableDecisions`, Codex 0.163), in the card's
-/// order: the denials first, then the allows, the narrowest last and prominent. Each one is sent
-/// back as the provider listed it, so a command rule (`acceptWithExecpolicyAmendment`) or a host
-/// rule (`applyNetworkPolicyAmendment`) keeps the exact prefix or host it was offered with. A
-/// decision Yardlet does not know is left out; a list that cannot be read offers nothing. Nil only
-/// when the request sends no list (absent or null), and the card keeps the decisions every command
-/// approval takes.
 struct CodexCommandApprovalOptions: Equatable {
     let decisions: [CodexCommandApprovalDecision]
 
@@ -353,8 +308,6 @@ struct CodexCommandApprovalOptions: Equatable {
             + allows.prefix(1).map { response($0, .primary) }
     }
 
-    /// How far an allow reaches, narrowest first: this command, this session, a command rule, a
-    /// host rule; nil for a denial.
     private static func breadth(_ decision: CodexCommandApprovalDecision) -> Int? {
         switch decision {
         case .accept: 0

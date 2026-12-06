@@ -5,14 +5,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// What a streaming task costs the rest of the window. A task's output is read by its own surface
-/// (`TaskObservationScope`); the window's own body — the sidebar, the commands it publishes to the
-/// menu bar — and the scene's keep-awake reading must not observe it. Before this, every published
-/// fragment of the shown task, and of any task while no search was typed, re-evaluated
-/// `MainWindow.body`, which rebuilt the Task and Split View menus and the window's root host.
-///
-/// The window's body is evaluated outside a hosting view, under Observation, as SwiftUI tracks it;
-/// the fake CLIs speak Claude Code's stream shapes and no model is asked anything.
 @MainActor
 final class WindowObservationTests: XCTestCase {
     func testAStreamingTaskLeavesTheWindowAndTheSceneAlone() async throws {
@@ -48,13 +40,10 @@ final class WindowObservationTests: XCTestCase {
         print("[window] shown surface \(shownSurface.count), window \(window.count), scene \(scene.count)")
 
         XCTAssertGreaterThan(shownSurface.count, 20, "The fixture must publish the shown task many times")
-        // Before: one window evaluation per publication of either task (about 70 here).
         XCTAssertLessThanOrEqual(window.count, 2, "Streaming re-evaluated the window's own body")
         XCTAssertEqual(scene.count, 0, "Streaming re-evaluated the scene's keep-awake reading")
     }
 
-    /// The keep-awake reading still follows work, now from outside the views: a running turn holds
-    /// the sleep assertion and its end lets it go.
     func testKeepingTheMacAwakeFollowsWorkFromOutsideTheViews() async throws {
         let fixture = try await makeWindowFixture(tasks: 1)
         let model = fixture.model, task = fixture.tasks[0]
@@ -71,15 +60,12 @@ final class WindowObservationTests: XCTestCase {
         XCTAssertEqual(model.store.sessions.first?.status, .ready)
     }
 
-    /// A running turn's rows ask for their wording each time the turn redraws; the forms kept for a
-    /// description are the ones the rules work out. `WindowObservationPerformanceTests` times both.
     func testKeptDescriptionFormsAreTheRulesAnswer() {
         for description in descriptionSamples {
             XCTAssertEqual(ClaudeDescriptionVerbs.forms(of: description), ClaudeDescriptionVerbs.conjugated(description))
         }
     }
 
-    /// Quitting writes every reading snapshot still waiting before it goes on.
     func testQuittingSavesWaitingSnapshots() async throws {
         let repository = SlowTranscriptRepository(delay: 0)
         let task = try await quitWithAWaitingSnapshot(in: repository).task
@@ -90,7 +76,6 @@ final class WindowObservationTests: XCTestCase {
         })
     }
 
-    /// When quitting, a Codex thread's newest text, which no checkpoint has written yet, is what is saved.
     func testQuittingSavesACodexThreadsNewestText() async throws {
         let repository = SlowTranscriptRepository(delay: 0)
         let session = try await quitWithACodexThread(in: repository).session
@@ -101,11 +86,8 @@ final class WindowObservationTests: XCTestCase {
     }
 }
 
-/// What the same work costs the main thread. These bounds are times, so they run with the other
-/// performance tests rather than with the quick ones.
 @MainActor
 final class WindowObservationPerformanceTests: XCTestCase {
-    /// The forms of a description are worked out once: the same answer, without running the rules again.
     func testDescriptionFormsAreWorkedOutOnce() {
         let clock = ContinuousClock()
         let rounds = 20
@@ -119,9 +101,6 @@ final class WindowObservationPerformanceTests: XCTestCase {
         XCTAssertLessThan(kept, worked / 5, "Kept forms should cost a lookup, not the rules")
     }
 
-    /// Quitting writes the waiting snapshots off the main thread: a long conversation takes a while
-    /// to encode and write, and holding the main thread that long showed Yardlet as not responding
-    /// while an update installed.
     func testQuittingSavesWaitingSnapshotsWithoutHoldingTheMainThread() async throws {
         let repository = SlowTranscriptRepository(delay: 0.4)
         let longestGap = try await quitWithAWaitingSnapshot(in: repository).gap
@@ -130,7 +109,6 @@ final class WindowObservationPerformanceTests: XCTestCase {
         XCTAssertLessThan(longestGap, .milliseconds(250), "Quitting held the main thread while it wrote")
     }
 
-    /// A Codex thread's reading snapshot is flattened and written off the main thread when quitting.
     func testQuittingSavesACodexThreadsSnapshotWithoutHoldingTheMainThread() async throws {
         let repository = SlowTranscriptRepository(delay: 0.4)
         let (session, longestGap) = try await quitWithACodexThread(in: repository)
@@ -139,8 +117,6 @@ final class WindowObservationPerformanceTests: XCTestCase {
         XCTAssertLessThan(longestGap, .milliseconds(250), "Quitting held the main thread while it wrote")
     }
 
-    /// Launch reads the saved conversations off the main thread: decoding every one there held it
-    /// for most of a second with a long history, and longer the more tasks were kept.
     func testLaunchReadsSavedConversationsWithoutHoldingTheMainThread() async throws {
         let repository = SlowTranscriptRepository(delay: 0, loadDelay: 0.1)
         let sessions = (0..<4).map { index in
@@ -164,8 +140,6 @@ final class WindowObservationPerformanceTests: XCTestCase {
         await model.shutdown()
     }
 }
-
-// MARK: - Fixture
 
 private let descriptionSamples = (0..<200).map { index in
     ["Run the tests and check the build \(index)", "Search the sources for thing \(index)",
@@ -232,8 +206,6 @@ private extension XCTestCase {
         return WindowFixture(model: model, tasks: tasks, book: book)
     }
 
-    /// Streams text into a Claude task and quits before its reading snapshot is written; returns the
-    /// task and the main thread's longest gap while quitting.
     func quitWithAWaitingSnapshot(in repository: SlowTranscriptRepository) async throws -> (task: SessionRecord, gap: Duration) {
         let fixture = try await makeWindowFixture(tasks: 1, transcripts: repository)
         let model = fixture.model, task = fixture.tasks[0]
@@ -252,8 +224,6 @@ private extension XCTestCase {
         return (task, await lag.stop())
     }
 
-    /// A Codex thread whose newest text no checkpoint has written yet, then quitting; returns the
-    /// thread's task and the main thread's longest gap while quitting.
     func quitWithACodexThread(in repository: SlowTranscriptRepository) async throws -> (session: SessionRecord, gap: Duration) {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let suite = testDefaultsSuite("WindowObservation.Codex")
@@ -295,7 +265,6 @@ private extension XCTestCase {
     }
 }
 
-/// A transcript store whose writes take `delay` seconds and reads `loadDelay`, as a long conversation's do.
 private final class SlowTranscriptRepository: TranscriptRepository, @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [UUID: [TranscriptEntry]] = [:]

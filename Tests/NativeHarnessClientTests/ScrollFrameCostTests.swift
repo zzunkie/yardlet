@@ -3,18 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// What a scroll costs each frame beyond moving what is already laid out: the conversation's turns
-/// telling the reading tracker where they are, and the sidebar's rows taking the pointer as they pass
-/// under it. Each step of a trackpad gesture lays out and draws the unshown window and turns the run
-/// loop for 16 ms, as a display cycle would. The benchmarks run with `NHC_PERF_BENCH=1`, print their
-/// numbers and check nothing else; the rule the sidebar's rows take the pointer by is checked always.
 @MainActor
 final class ScrollFrameCostTests: XCTestCase {
     private typealias TaskSpec = ConversationBlankFrameTests.TaskSpec
 
-    /// Rows passing under a pointer at rest while their list scrolls take no hover: the row the
-    /// pointer was on loses it at once, and the row it is on when the scroll rests takes it then
-    /// (`ScrollHoverRest`). A list at rest hands hover on as it comes.
     func testARowTakesThePointerOnceItsListRests() async throws {
         final class Row {}
         let rest = ScrollHoverRest()
@@ -58,10 +50,6 @@ final class ScrollFrameCostTests: XCTestCase {
         XCTAssertEqual(hovers.count, 7, "a row that was left or removed receives no deferred hover")
     }
 
-    /// A reader's scroll through a conversation of 200 short turns with 60 of them drawn, 16 points a
-    /// step, 150 steps up and 150 back, three times. A step counts the turns that told the reading
-    /// tracker their place, the turns drawn again and the rows laid out anew, beside the main
-    /// thread's time.
     func testBenchmarkScrollingALongConversation() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the conversation scroll benchmark")
@@ -75,7 +63,6 @@ final class ScrollFrameCostTests: XCTestCase {
         defer { host.close() }
         host.settle(passes: 12)
         let scroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).max { $0.frame.height < $1.frame.height })
-        // The reader's scroll reaches the top five times: 10 more turns arrive each time.
         for _ in 0..<5 {
             let height = scroll.documentView?.frame.height ?? 0
             gesture(scroll, in: host, steps: 8, delta: Int32(scroll.contentView.bounds.minY / 8) + 40)
@@ -86,7 +73,6 @@ final class ScrollFrameCostTests: XCTestCase {
         let room = CGFloat(steps / 2) * CGFloat(delta)
         let height = scroll.documentView?.frame.height ?? 0
         try XCTSkipIf(height < room + 1_600, "The conversation drew too few turns to scroll through: \(height) pt")
-        // Read from well below the top, where the scroll up brings nothing in.
         scroll.contentView.scroll(to: NSPoint(x: 0, y: room + 600))
         scroll.reflectScrolledClipView(scroll.contentView)
         host.settle(passes: 8)
@@ -111,15 +97,6 @@ final class ScrollFrameCostTests: XCTestCase {
         }
     }
 
-    /// The sidebar of 400 tasks in 40 projects under a reader's scroll, 14 points a step, 120 steps down
-    /// and 120 back, three times with no pointer over the window and three times with the pointer resting
-    /// over the list. A step counts the rows drawn again and the rows that reported their place, beside
-    /// the main thread's time.
-    ///
-    /// The window is never shown, so the pointer is a stand-in: SwiftUI works out hover again after each
-    /// layout of a window on screen, and here it is handed a pointer event at the same place after each
-    /// step instead. SwiftUI takes no hover while the system hides the pointer, as it does while someone
-    /// types, and the benchmark then skips: move the pointer and run it again.
     func testBenchmarkScrollingTheSidebarUnderARestingPointer() throws {
         guard ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1" else {
             throw XCTSkip("Set NHC_PERF_BENCH=1 to run the sidebar scroll benchmark")
@@ -144,7 +121,6 @@ final class ScrollFrameCostTests: XCTestCase {
             host.settle(passes: 4)
         }
 
-        // The pointer comes to rest on a task's row, which draws its hover.
         let list = scroll.convert(scroll.bounds, to: nil)
         var pointer: NSPoint?
         ViewBodyCensus.isEnabled = true
@@ -165,7 +141,6 @@ final class ScrollFrameCostTests: XCTestCase {
             rounds.append(("the pointer resting on the list", measure(scroll, in: host, steps: steps, delta: delta) {
                 self.point(at: pointer, entering: false, in: host)
             }))
-            // Once the list rests, the row under the pointer has it.
             ViewBodyCensus.isEnabled = true
             ViewBodyCensus.reset()
             point(at: pointer, entering: false, in: host)
@@ -194,12 +169,9 @@ final class ScrollFrameCostTests: XCTestCase {
         }
     }
 
-    // MARK: - A gesture, measured
-
     private struct Round {
         let counts: [ViewBodyCensus.Body: Int]
         let steps: [Double]
-        /// How far the view was from where it started at the gesture's turn.
         let moved: CGFloat
 
         var total: Double { steps.reduce(0, +) }
@@ -213,8 +185,6 @@ final class ScrollFrameCostTests: XCTestCase {
         func perStep(_ body: ViewBodyCensus.Body) -> Double { Double(counts[body] ?? 0) / Double(steps.count) }
     }
 
-    /// One trackpad gesture of `steps` steps, `delta` points each, the first half one way and the second
-    /// half back. `afterStep` runs once the step's scroll is laid out and drawn.
     private func measure(_ scroll: NSScrollView, in host: WindowlessRender.Host<some View>, steps: Int, delta: Int32,
                          afterStep: () -> Void = {}) -> Round {
         func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000 }
@@ -241,7 +211,6 @@ final class ScrollFrameCostTests: XCTestCase {
         return Round(counts: counts, steps: times, moved: moved)
     }
 
-    /// A trackpad gesture with its phases, which is how SwiftUI tells a reader's scroll from layout.
     private func gesture(_ scroll: NSScrollView, in host: WindowlessRender.Host<some View>, steps: Int, delta: Int32) {
         wheel(scroll, phase: 1, delta: 0)
         for _ in 0..<steps {
@@ -260,8 +229,6 @@ final class ScrollFrameCostTests: XCTestCase {
         if let wheel = NSEvent(cgEvent: event) { scroll.scrollWheel(with: wheel) }
     }
 
-    /// Hands the window's hosting view a pointer event at `place`, in the window's coordinates. The real
-    /// pointer stays where it is.
     private func point(at place: NSPoint, entering: Bool, in host: WindowlessRender.Host<some View>) {
         let hosting = host.hosting, number = host.window.windowNumber, now = ProcessInfo.processInfo.systemUptime
         if entering, let area = hosting.trackingAreas.first(where: { $0.options.contains(.mouseEnteredAndExited) }),
@@ -280,12 +247,8 @@ final class ScrollFrameCostTests: XCTestCase {
         ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
-    // MARK: - Fixture
-
     private static let namespace = UUID(uuidString: "3C7A2E10-5B64-4F0D-9A1E-7D2C4B6A8F03")!
 
-    /// `turns` short turns: a request and an answer of a few lines with a link and code in it, every
-    /// fourth with a code block.
     private static func transcript(turns: Int) -> [TranscriptEntry] {
         (1...turns).flatMap { index in
             var answer = "Answer \(index). See [the notes](https://example.com/notes/\(index)) and `Sources/File\(index).swift`: "

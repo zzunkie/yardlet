@@ -3,20 +3,11 @@ import Observation
 import UWP
 import WinUI
 
-/// A task that needs the person, answered in New task's composer's place, as the Mac's home answers it
-/// (`NewTaskHomeReplyHeader`, `NewTaskHomeReplyServices`): a line naming the task (the reply arrow, its harness's
-/// mark, its title, where it is listed and how it is, Open task and Close preview), then its own conversation
-/// (`ConversationTimeline`) and composer (`TaskComposer`), read and answered as the window's own are. Its saved
-/// conversation is read as the Mac reads it for the reply, without resuming anything
-/// (`AppModel.prefetchSavedConversation`). A message sent from its composer, or an answer to the last request the
-/// task waits on, tells the home (`onReplied`), which goes on to the next task that needs the person; Escape in its
-/// composer and Close preview give the new task its composer back, and nothing in the task stops.
 @MainActor
 final class NewTaskHomeReplyPane {
     let view = Grid()
     var onOpen: (SessionRecord.ID) -> Void = { _ in }
     var onClose: () -> Void = {}
-    /// The person sent a message, or answered the last request the task waited on.
     var onReplied: () -> Void = {}
     private(set) var sessionID: SessionRecord.ID?
 
@@ -30,7 +21,6 @@ final class NewTaskHomeReplyPane {
     private let answer: (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void
     private var generation = 0
     private var shownHeader: Header?
-    /// Where the task is listed, read when it is shown.
     private var place = ""
 
     private struct Header: Equatable {
@@ -51,7 +41,6 @@ final class NewTaskHomeReplyPane {
         make()
     }
 
-    /// The window "+"'s dialogs belong to.
     var windowHandle: () -> UInt64 {
         get { composer.windowHandle }
         set { composer.windowHandle = newValue }
@@ -90,7 +79,6 @@ final class NewTaskHomeReplyPane {
         composer.onEscape = { [weak self] in self?.onClose() }
     }
 
-    /// How tall the conversation and the composer stand (`NewTaskHomeLayout.replyHeight`).
     func setHeight(_ height: Double) {
         if body.height != height { body.height = height }
     }
@@ -99,7 +87,6 @@ final class NewTaskHomeReplyPane {
         composer.focus()
     }
 
-    /// Answers `id` here, or with nil, no task: the following ends.
     func show(_ id: SessionRecord.ID?) {
         guard id != sessionID else { return }
         sessionID = id
@@ -116,7 +103,6 @@ final class NewTaskHomeReplyPane {
         follow()
     }
 
-    /// The task's line and conversation, followed through Observation while it is answered here.
     private func follow() {
         guard let id = sessionID else { return }
         let current = generation
@@ -143,8 +129,6 @@ final class NewTaskHomeReplyPane {
         timeline.show(conversation, conversationID: session.id.uuidString)
     }
 
-    /// An answer from a request's card, carried out as the window's own card does; it tells the home unless the task
-    /// still waits on another of its requests.
     private func respond(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let id = sessionID, let session = model.store.sessions.first(where: { $0.id == id }) else { return }
         let waitsOn = (model.railChildWait(session)?.requests ?? []).contains { $0.id != request.id }
@@ -161,7 +145,6 @@ final class NewTaskHomeReplyPane {
         onReplied()
     }
 
-    /// Which task it is, where it is and how it is, with Open task and Close preview at its end.
     private func drawHeader(_ line: Header) {
         header.children.clear()
         header.columnDefinitions.clear()

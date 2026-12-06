@@ -3,16 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Links to other tasks in a conversation (`TaskLink`), in the forms agents write them: a Yardlet task
-/// ID as an anchor, as the session tools give it (`SessionToolText.link`), the Claude app's `#local_…`
-/// session anchor, and the Codex app's `codex://threads/<id>`. Each names a task Yardlet opens; the
-/// prose text of a Claude Code or Codex reply shows the pointing hand over it and hands the click to the
-/// window as written. No harness runs; the Claude app's folder is a temporary copy of its layout.
 @MainActor
 final class TaskLinkTests: XCTestCase {
     private static let taskID = UUID(uuidString: "13242C33-725C-4AC5-A49B-BA5FA470EE9E")!
     private static let desktopID = "local_0ec681f3-5b06-444b-a704-cb7d1556b843"
-    /// A title with the characters that would end a link, format its text or split a table cell.
     private static let title = "Release [v2] *notes* `cut` a|b_c\\d (draft)"
     private static let message = "Started \(SessionToolText.link(title: title, taskID: taskID)), and see "
         + "[PRO-972 session](#local_0ec681f3-5b06-444b-a704-cb7d1556b843) and [the parser](Sources/Parser.swift)."
@@ -24,7 +18,6 @@ final class TaskLinkTests: XCTestCase {
         XCTAssertEqual(TaskLink(try XCTUnwrap(URL(string: "codex://threads/019a2b3c-4d5e-7f80-9a1b-2c3d4e5f6a7b"))),
                        .codexThread("019a2b3c-4d5e-7f80-9a1b-2c3d4e5f6a7b"))
         XCTAssertEqual(TaskLink(try XCTUnwrap(URL(string: "codex://threads/019a2b3c?view=review")))?.opensElsewhere, true)
-        // Antigravity links a conversation by its ID, in either case; no app opens one, so it stays in Yardlet.
         for written in ["conversation://13242c33-725c-4ac5-a49b-ba5fa470ee9e",
                         "conversation://13242C33-725C-4AC5-A49B-BA5FA470EE9E/", "CONVERSATION://13242c33-725c-4ac5-a49b-ba5fa470ee9e"] {
             let link = TaskLink(try XCTUnwrap(URL(string: written)))
@@ -47,7 +40,6 @@ final class TaskLinkTests: XCTestCase {
             "#13242C33-725C-4AC5-A49B-BA5FA470EE9E", "#" + Self.desktopID, "file:///work/uploader/Sources/Parser.swift"
         ])
 
-        // A session tool's link reads as its title alone, in a sentence or a table cell, in either harness's reply.
         let link = SessionToolText.link(title: Self.title, taskID: Self.taskID)
         for dialect in [TranscriptMarkdownDialect.standard, .codex] {
             let blocks = TranscriptMarkdownDocument("| Task | State |\n|---|---|\n| \(link) | idle |\n\nSee \(link).",
@@ -85,7 +77,6 @@ final class TaskLinkTests: XCTestCase {
         let missing = await model.task(linkedBy: .task(UUID()))
         XCTAssertNil(missing)
 
-        // The Claude app's `local_…` names the Claude Code session in its own file.
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-sessions-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let account = root.appending(path: "org/account", directoryHint: .isDirectory)
@@ -100,8 +91,6 @@ final class TaskLinkTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The prose text of a Claude Code or a Codex reply shows the pointing hand over each link and
-    /// hands the window the link as the agent wrote it, not a file in the task's folder.
     func testTheProseShowsTheHandAndHandsTheWindowTheTaskLink() throws {
         for harness in [HarnessKind.claudeCode, .codex] {
             try assertTheProseHandsTheWindowTheTaskLink(harness: harness)

@@ -1,17 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own Google Analytics 4 server: read-only tools for each Google account that turns it
-/// on, named and shaped as Google's own Analytics MCP server names them
-/// (github.com/googleanalytics/google-analytics-mcp: `get_account_summaries`,
-/// `get_property_details`, `list_google_ads_links`, `get_custom_dimensions_and_metrics`,
-/// `run_report`, `run_realtime_report`), over the public Analytics Admin and Data APIs (v1beta).
-/// That server runs locally with Python and Application Default Credentials; Yardlet calls the same
-/// APIs with the account's one Google sign-in instead. Each reaches a harness under the account's
-/// slug (`analytics_run_report`).
-///
-/// One scope reads everything here, `analytics.readonly`, with the account's address to name an
-/// account that has none of Gmail, Calendar, and Drive. Nothing writes, so nothing asks.
 enum GoogleAnalyticsToolCatalog {
     static let getAccountSummaries = "get_account_summaries"
     static let getPropertyDetails = "get_property_details"

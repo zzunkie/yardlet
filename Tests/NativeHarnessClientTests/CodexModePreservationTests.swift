@@ -1,9 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// The collaboration mode a person chose stays the task's mode: a model, effort or Fast change
-/// keeps it, the task keeps it across a restart and a fork, and only an explicit Plan toggle or
-/// "implement this plan" returns it to Default.
 @MainActor
 final class CodexModePreservationTests: XCTestCase {
     func testChangingEffortOrFastKeepsPlanModeAndTheNextTurnCarriesAllThree() async throws {
@@ -50,7 +47,6 @@ final class CodexModePreservationTests: XCTestCase {
             let fixture = try CommandFixture(routed: routed, providerOptions: saved)
             defer { fixture.cleanup() }
             let model = fixture.model, session = fixture.session
-            // Before the runtime lists its presets, the composer already shows the task's mode.
             XCTAssertEqual(composerMode(model, session), "plan", "routed: \(routed)")
             await model.prepareCodexComposerCommands(for: session)
             XCTAssertEqual(selectedMode(model, session), "plan", "routed: \(routed)")
@@ -65,9 +61,6 @@ final class CodexModePreservationTests: XCTestCase {
         }
     }
 
-    /// Right after a restart the composer shows the saved Plan before the runtime lists its
-    /// presets; clicking that Plan chip leaves Plan without a prior listing, and the record, the
-    /// composer and the next turn all say Default. The draft stays as it was.
     func testLeavingARestoredPlanBeforeTheModesAreListedReturnsToDefault() async throws {
         let plan = CodexCollaborationPreset(name: "Plan", mode: "plan", model: "gpt-test", reasoningEffort: "high")
         for routed in [false, true] {
@@ -177,17 +170,12 @@ final class CodexModePreservationTests: XCTestCase {
 
         let before = Set(model.store.sessions.map(\.id))
         await model.runCodexComposerCommand(.newChat, in: try current(model, session))
-        // A new chat copies the source's options whole, as it did before modes were kept; its
-        // composer shows the same mode its launch options hand the adapter.
         let fresh = try XCTUnwrap(model.store.sessions.first { !before.contains($0.id) })
         XCTAssertEqual(fresh.providerOptions, try current(model, session).providerOptions)
         XCTAssertEqual(composerMode(model, fresh), "plan")
         await model.shutdown()
     }
 
-    /// A runtime that renames its presets: the choice the app held is no longer listed, so the
-    /// task's saved mode picks the new preset with the same mode, the turn still runs in Plan,
-    /// and leaving Plan resolves against the new list on both routes.
     func testARenamedPresetStillShowsAndSendsTheSavedMode() async throws {
         func listing(_ planName: String) -> JSONValue {
             .object(["data": .array([
@@ -196,7 +184,6 @@ final class CodexModePreservationTests: XCTestCase {
         }
         let old = listing("Planning"), renamed = listing("Plan")
         for routed in [false, true] {
-            // The YHP route lists again to resolve each selection, so its old list lasts one read longer.
             let fixture = try CommandFixture(routed: routed, collaborationModeListings: routed
                 ? [old, old, renamed, renamed, renamed] : [old, renamed, renamed])
             defer { fixture.cleanup() }
@@ -225,9 +212,6 @@ final class CodexModePreservationTests: XCTestCase {
         }
     }
 
-    /// A save that fails after the runtime renamed its presets: the provider is put back in the
-    /// task's recorded Plan through the runtime's current list (YHP rejects the old preset's ID),
-    /// so the saved mode, the composer and the next turn still agree.
     func testAFailedSaveAfterARenameKeepsTheRecordedModeInTheProvider() async throws {
         func listing(_ planName: String) -> JSONValue {
             .object(["data": .array([
@@ -247,7 +231,6 @@ final class CodexModePreservationTests: XCTestCase {
             let saved = try current(model, session).providerOptions
             XCTAssertEqual(CodexCollaborationPreset.restored(from: saved)?.name, "Planning", "routed: \(routed)")
 
-            // The runtime now lists "Plan"; the composer still holds the "Planning" it listed before.
             await saves.setFailing(true)
             await model.runCodexComposerCommand(.planMode, in: try current(model, session))
             XCTAssertEqual(try current(model, session).providerOptions, saved, "routed: \(routed)")
@@ -268,8 +251,6 @@ final class CodexModePreservationTests: XCTestCase {
         }
     }
 
-    /// The adapter alone: a saved mode handed over before resume reaches the first turn, and a
-    /// model change after it leaves it in place.
     func testTheAdapterSendsARestoredModeAndKeepsItAcrossAModelChange() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],
@@ -344,8 +325,6 @@ private struct ModeSaveFailure: LocalizedError {
     var errorDescription: String? { "The task could not be saved." }
 }
 
-/// Saves like the in-memory index, except a save that changes a task's Codex mode while the gate is
-/// closed fails, as a full disk or a locked index would.
 private actor ModeSaveFailingRepository: SessionRepository {
     private let storage: InMemorySessionRepository
     private let gate: ModeSaveGate

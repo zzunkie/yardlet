@@ -28,7 +28,6 @@ class StringsParserTests(unittest.TestCase):
         cat = l10n.parse_strings(raw, "test.strings")
         self.assertEqual(cat.duplicates, [])
         self.assertEqual(cat.mapping['Hello "world"'], "Line 1\nLine 2\t\\end")
-        # Apple .strings decodes uppercase \UXXXX (including UTF-16 surrogate pairs), not lowercase \u.
         self.assertEqual(cat.mapping["Unicode"], "Snowman ☃ Emoji 😀 Lower u2603")
 
         serialized = l10n.format_strings([(e.key, e.value) for e in cat.entries])
@@ -64,7 +63,6 @@ class FormatSpecifierParityTests(unittest.TestCase):
         self.assertIsNone(l10n.check_format_parity("%.1f%% of input", "入力の %.1f%%"))
         self.assertIsNone(l10n.check_format_parity("CPU %", "CPU %"))
         self.assertIsNone(l10n.check_format_parity("Battery under 20%", "バッテリー残量 20% 未満"))
-        # Prose percentages must not false-positive as space-flagged printf specifiers.
         self.assertIsNone(l10n.check_format_parity("50% done", "50% 完了"))
         self.assertIsNone(l10n.check_format_parity("10% off", "10% オフ"))
         self.assertIsNone(l10n.check_format_parity("20% faster", "20% 高速"))
@@ -81,7 +79,6 @@ class FormatSpecifierParityTests(unittest.TestCase):
         self.assertIsNotNone(l10n.check_format_parity("Plain text", "Plain %@"))
         self.assertIsNotNone(l10n.check_format_parity("%1$@ %1$@", "%1$@ %1$lld"))
 
-        # "%lld% left" fails specifically due to stray unescaped '%'.
         specs, has_stray = l10n.extract_format_specifiers("%lld% left")
         self.assertEqual(specs, {1: "lld"})
         self.assertTrue(has_stray)
@@ -89,18 +86,15 @@ class FormatSpecifierParityTests(unittest.TestCase):
         self.assertIsNotNone(err)
         self.assertIn("unescaped '%'", err or "")
 
-        # English format string with unescaped '%' is also flagged.
         en_err = l10n.check_format_parity("%lld% left", "%lld%% left")
         self.assertIsNotNone(en_err)
         self.assertIn("unescaped '%'", en_err or "")
 
-        # Malformed percent sequences like %50%, %1$%, %ll% are not accepted as %%.
         for bad in ("%lld %50%", "%lld %1$%", "%lld %ll%"):
             _, bad_stray = l10n.extract_format_specifiers(bad)
             self.assertTrue(bad_stray, f"expected stray percent for {bad!r}")
             self.assertIsNotNone(l10n.check_format_parity("%lld%% done", bad))
 
-        # Dynamic '*' width/precision specifiers are rejected.
         self.assertIsNotNone(l10n.check_format_parity("Count %d", "Count %*d"))
         self.assertIsNotNone(l10n.check_format_parity("Value %f", "Value %.*f"))
 
@@ -127,7 +121,6 @@ class CLICommandTests(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_extract_merge_status_prune_and_check(self) -> None:
-        # Extracting for a new locale yields all English keys in English order.
         code, stdout, _ = self.run_cli("extract", "--lang", "ja")
         self.assertEqual(code, 0)
         extracted = json.loads(stdout)
@@ -140,7 +133,6 @@ class CLICommandTests(unittest.TestCase):
             ],
         )
 
-        # Partial merge creates ja.lproj with reordered positional specifiers.
         partial_json = Path(self.tmp.name) / "ja-partial.json"
         partial_json.write_text(
             json.dumps(
@@ -161,20 +153,17 @@ class CLICommandTests(unittest.TestCase):
             '"Archive count" = "%2$@ の %1$lld 件をアーカイブします。";\n',
         )
 
-        # Extract now returns only the single missing key.
         delta_out = Path(self.tmp.name) / "ja-delta.json"
         code, _, _ = self.run_cli("extract", "--lang", "ja", "--out", str(delta_out))
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(delta_out.read_text(encoding="utf-8")), {"Third": "Third"})
 
-        # Non-strict check passes for partial locale; strict check fails on missing key.
         code, _, _ = self.run_cli("check")
         self.assertEqual(code, 0)
         code, _, stderr = self.run_cli("check", "--strict")
         self.assertEqual(code, 1)
         self.assertIn("missing 1 key", stderr)
 
-        # Status JSON reports exact coverage.
         code, stdout, _ = self.run_cli("status", "--json")
         self.assertEqual(code, 0)
         status = json.loads(stdout)
@@ -184,7 +173,6 @@ class CLICommandTests(unittest.TestCase):
         self.assertEqual(status["locales"][0]["orphan"], 0)
         self.assertEqual(status["locales"][0]["format_errors"], 0)
 
-        # Merge refuses broken format specifiers and leaves ja.lproj untouched.
         broken_json = Path(self.tmp.name) / "ja-broken.json"
         broken_json.write_text(
             json.dumps({"Archive count": "%2$@ の %1$@ 件をアーカイブします。"}, ensure_ascii=False),
@@ -196,7 +184,6 @@ class CLICommandTests(unittest.TestCase):
         self.assertIn("format specifier mismatch", stderr)
         self.assertEqual(ja_path.read_text(encoding="utf-8"), before)
 
-        # Finish translating Third -> strict check passes.
         rest_json = Path(self.tmp.name) / "ja-rest.json"
         rest_json.write_text(json.dumps({"Third": "3番目"}, ensure_ascii=False), encoding="utf-8")
         code, _, _ = self.run_cli("merge", "--lang", "ja", str(rest_json))
@@ -204,7 +191,6 @@ class CLICommandTests(unittest.TestCase):
         code, _, _ = self.run_cli("check", "--strict")
         self.assertEqual(code, 0)
 
-        # Introduce an orphan key in ja.lproj -> non-strict passes, strict fails, prune fixes it.
         ja_path.write_text(ja_path.read_text(encoding="utf-8") + '"Old key" = "古いキー";\n', encoding="utf-8")
         code, _, _ = self.run_cli("check")
         self.assertEqual(code, 0)
@@ -218,7 +204,6 @@ class CLICommandTests(unittest.TestCase):
         code, _, _ = self.run_cli("check", "--strict")
         self.assertEqual(code, 0)
 
-        # Stray unescaped '%' in an English format string fails `check`.
         en_path = self.resources / "en.lproj" / "Localizable.strings"
         en_path.write_text(
             en_path.read_text(encoding="utf-8") + '"BadEn" = "%lld% left";\n',

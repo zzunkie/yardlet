@@ -2,31 +2,20 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// What a host's New task chooses and starts with (docs/REMOTE_PROTOCOL.md §15.5, §15.16), as the Mac's
-/// `RemoteNewTaskView` and the Windows host window draw it: the project the task starts in, and the harness, account,
-/// settings and new worktree the host's new-task composer offers there, read from the host again whenever one of them
-/// changes (`optionsKey`), then the start itself with the draft's words and attachments. The choices apply to this task
-/// only; the host's own new-task composer keeps its own. A screen keeps one form while it shows.
 @MainActor
 @Observable
 final class RemoteNewTaskForm {
     let model: RemoteHostModel
     let draft: TaskComposerDraft
-    /// The project the task starts in, Chats, or nil before one is chosen (a chat).
     var projectID: String?
-    /// The host's answer for the choices now: its harnesses, settings, accounts and whether a worktree can be made.
     private(set) var options: RemoteResponse?
     private(set) var harness: String?
     private(set) var picks: [String: String] = [:]
-    /// New worktree, while the host can make one for the project.
     var worktree: Bool?
     private(set) var isStarting = false
     private(set) var accountID: String?
-    /// The choices that ask first, as the person confirmed them.
     private(set) var confirmedChoices: [String: String] = [:]
-    /// A choice that asks first and stands chosen, asked about before the task starts.
     var startConfirmation: RemoteSetting?
-    /// The host's slash commands for the first message, read when the person asks for them.
     private(set) var commands: [RemoteComposerCommand] = []
     private(set) var loadingCommands = false
     @ObservationIgnored private var commandContext: String?
@@ -37,7 +26,6 @@ final class RemoteNewTaskForm {
         self.draft = draft
     }
 
-    /// What the host's choices are read for; a change reads them again.
     struct OptionsKey: Equatable {
         var projectID: String?
         var harness: String?
@@ -50,8 +38,6 @@ final class RemoteNewTaskForm {
         OptionsKey(projectID: projectID, harness: harness, picks: picks, accountID: accountID, connected: model.isConnected)
     }
 
-    /// The host's projects that take tasks, and Chats, which the host's own new-task menu always offers and which it
-    /// takes before it lists any chat (§15.5).
     var projects: [RemoteProject] {
         var projects = model.projects.filter { $0.canCreateTask == true }
         if !projects.contains(where: { $0.kind == .chats }) {
@@ -61,12 +47,8 @@ final class RemoteNewTaskForm {
         return projects
     }
 
-    /// The new task starts as a chat: Chats chosen, or no project to start in, as on the local home
-    /// (`NewTaskDraft.startsChat`).
     var isChat: Bool { projectID == nil || projects.first { $0.id == projectID }?.kind == .chats }
 
-    /// The title over the composer, as the local home's: what to work on in the chosen project, its name the menu of
-    /// the host's projects and Chats.
     var heroKind: NewTaskHeroTitleKind {
         guard let project = projects.first(where: { $0.id == projectID }), project.kind != .chats else { return .noProject }
         return .workOn(project: NewTaskHeroTitleKind.shortened(project.name))
@@ -76,10 +58,8 @@ final class RemoteNewTaskForm {
         options?.harnesses?.first { $0.harness == (harness ?? options?.harness) }
     }
 
-    /// The harness the task starts on: the one chosen, the host's answer, or what the host's list said it starts on.
     var harnessID: String? { harness ?? options?.harness ?? model.newTask?.harness }
 
-    /// The harness's name, as the composer's placeholder names it.
     var harnessName: String? { chosenHarness?.harnessName ?? model.newTask?.harnessName }
 
     var acceptsAttachments: Bool { chosenHarness?.acceptsImages == true || chosenHarness?.acceptsFiles == true }
@@ -89,30 +69,24 @@ final class RemoteNewTaskForm {
             && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.hostMentions.isEmpty)
     }
 
-    /// The host's settings as the composer's controls read them, where the host names their roles.
     var sessionOptions: ComposerSessionOptions {
         RemoteTaskSettingsProjection.options(options?.settings ?? [], task: RemoteTask(
             id: "", title: "", harness: harness ?? options?.harness ?? "claude-code",
             harnessName: chosenHarness?.harnessName ?? "", projectId: projectID, attention: .idle, lastActivityAt: 0))
     }
 
-    // MARK: Choosing
-
-    /// The screen came up: it starts in the host's first project, as the host's own new-task screen does.
     func appear() {
         if projectID == nil {
             projectID = projects.first(where: { $0.kind != .chats })?.id
         }
     }
 
-    /// Starts in the project New task in a project chose, once; false when the host does not list it.
     func take(chosenProjectID chosen: String) -> Bool {
         guard projects.contains(where: { $0.id == chosen }) else { return false }
         projectID = chosen
         return true
     }
 
-    /// Another harness: its own settings and accounts are read again from the host's defaults.
     func chooseHarness(_ id: String) {
         harness = id
         picks = [:]
@@ -126,7 +100,6 @@ final class RemoteNewTaskForm {
         confirmedChoices = [:]
     }
 
-    /// A choice made in the composer's controls; one that asks first was asked about there.
     func choose(_ choice: ComposerSessionChoice) {
         guard case let .providerOption(id, value) = choice else { return }
         if options?.settings?.first(where: { $0.id == id })?.choices.first(where: { $0.value == value })?.confirm != nil {
@@ -138,7 +111,6 @@ final class RemoteNewTaskForm {
         picks[id] = value
     }
 
-    /// A choice from a setting's own menu, where the host names no roles.
     func pick(_ settingID: String, _ value: String) {
         clearModelDependentPicksIfNeeded(for: settingID)
         picks[settingID] = value
@@ -157,7 +129,6 @@ final class RemoteNewTaskForm {
         }
     }
 
-    /// The choice the host's default stands on, confirmed: the task starts.
     func confirmStart() {
         guard let setting = startConfirmation else { return }
         confirmedChoices[setting.id] = setting.value
@@ -165,9 +136,6 @@ final class RemoteNewTaskForm {
         start()
     }
 
-    // MARK: Reading the host
-
-    /// Reads the host's choices for the project, harness, account and picks now; an answer to an older read is dropped.
     func readOptions() async {
         guard model.isConnected else { return }
         let requestID = UUID()
@@ -201,7 +169,6 @@ final class RemoteNewTaskForm {
         [projectID ?? "", harness ?? options?.harness ?? "", accountID ?? ""].joined(separator: "\n")
     }
 
-    /// Reads the host's slash commands for the project, harness and account now, once for each.
     func loadCommands() async {
         let key = commandKey
         guard !loadingCommands, commandContext != key else { return }
@@ -214,11 +181,6 @@ final class RemoteNewTaskForm {
         commandContext = key
     }
 
-    // MARK: Starting
-
-    /// Starts the task on the host with the draft's words and attachments, a choice that asks first asked about
-    /// before (`startConfirmation`). Once the host started it, what was sent leaves the draft and the window shows the
-    /// task; what the host refused stays, with why (`RemoteHostModel.commandError`).
     func start() {
         guard canStart else { return }
         let projectID = projectID ?? RemoteTaskProjection.chatsProjectID
@@ -243,7 +205,6 @@ final class RemoteNewTaskForm {
         let selectedWorktree = worktree
         let acceptsImages = chosenHarness?.acceptsImages == true
         let acceptsFiles = chosenHarness?.acceptsFiles == true
-        // Confirmed only when a choice that asks was actually shown and accepted; the host checks again.
         let asking = (options?.settings ?? []).filter { setting in
             setting.choices.first { $0.value == settings[setting.id] }?.confirm != nil
         }
@@ -270,8 +231,6 @@ final class RemoteNewTaskForm {
 }
 
 extension RemoteHostModel {
-    /// The host's tasks as the local home reads this computer's (`NewTaskHomeActivity`), from the lists the sidebar
-    /// reads; marking one read goes to the host.
     func newTaskHomeActivity() -> NewTaskHomeActivity {
         let mirror = sidebar
         let names = Dictionary(mirror.groups.flatMap { group in group.sessions.map { ($0.id, group.displayName) } },
@@ -286,8 +245,6 @@ extension RemoteHostModel {
         activity.pullRequest = { mirror.pullRequests[$0] }
         activity.placeName = { names[$0.id] ?? L10n.string("Chats") }
         activity.onMarkRead = { [weak self] ids in for id in ids { self?.send(.markRead(taskID: id.uuidString)) } }
-        // The host's accounts nearly out of their limits and its usage, as the local home reads this Mac's
-        // (`RemoteHostModel.followHostSummary` keeps them current while the window is open).
         activity.notices = { [weak self] in
             NewTaskHomeListsProjection.usageNotices(
                 choices: self?.remoteConnections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)) ?? [])

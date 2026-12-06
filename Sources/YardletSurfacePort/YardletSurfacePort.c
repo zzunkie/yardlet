@@ -6,7 +6,7 @@
 #include <servers/bootstrap.h>
 #include <string.h>
 
-enum { kYardletSurfaceMessageID = 0x59534632 };  // 'YSF2'
+enum { kYardletSurfaceMessageID = 0x59534632 };
 
 typedef struct {
     mach_msg_header_t header;
@@ -25,7 +25,6 @@ kern_return_t yardlet_surface_port_check_in(const char *name, mach_port_t *recei
     *receivePort = MACH_PORT_NULL;
     kern_return_t result = bootstrap_check_in(bootstrap_port, name, receivePort);
     if (result != KERN_SUCCESS) return result;
-    // Room for every surface of several tabs' rings (and resizes) before Yardlet receives them.
     mach_port_limits_t limits = {.mpl_qlimit = MACH_PORT_QLIMIT_LARGE};
     mach_port_set_attributes(mach_task_self(), *receivePort, MACH_PORT_LIMITS_INFO,
                              (mach_port_info_t)&limits, MACH_PORT_LIMITS_INFO_COUNT);
@@ -56,12 +55,9 @@ kern_return_t yardlet_surface_port_send(mach_port_t remotePort, IOSurfaceRef sur
     message.surfaceID = IOSurfaceGetID(surface);
     memcpy(message.token, token, YardletSurfaceTokenLength);
 
-    // Never wait: this runs on CEF's UI thread, which also carries the page's DevTools traffic. A
-    // full queue drops this frame; the surface is offered again with the next one.
     kern_return_t result = mach_msg(&message.header, MACH_SEND_MSG | MACH_SEND_TIMEOUT,
                                     sizeof(message), 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
     if (result != KERN_SUCCESS) {
-        // The right was not moved; release it here.
         mach_port_deallocate(mach_task_self(), surfacePort);
     }
     return result;
@@ -109,4 +105,4 @@ void yardlet_surface_port_destroy(mach_port_t receivePort) {
     mach_port_mod_refs(mach_task_self(), receivePort, MACH_PORT_RIGHT_RECEIVE, -1);
 }
 
-#endif  // __APPLE__
+#endif

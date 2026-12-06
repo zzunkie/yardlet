@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// What the Outputs list asks of the window: opening an output, and reading more of them.
 struct PersonalAgentOutputActions {
     let open: (PersonalAgentOutput) -> Void
     let start: () -> Void
@@ -8,21 +7,16 @@ struct PersonalAgentOutputActions {
     let retry: () -> Void
 }
 
-/// An output that did not open, and why.
 struct PersonalAgentOutputFailure: Equatable {
     let output: PersonalAgentOutput
     let failure: PersonalAgentFailure
 }
 
-/// The dot's Outputs beside its conversation, as the provider's app lists them: the newest three,
-/// three more at a time, each with its kind, name and when it was made. A failure stays with its file;
-/// earlier pages and failed reads can be requested below the list.
 struct PersonalAgentOutputsList: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let outputs: PersonalAgentOutputs
     let isOpening: Bool
     let actions: PersonalAgentOutputActions
-    /// Shown here even while an Activity task covers the conversation.
     var openFailure: PersonalAgentOutputFailure? = nil
     @State private var shown = Self.step
 
@@ -66,7 +60,6 @@ struct PersonalAgentOutputsList: View {
             }
             status.padding(.top, outputs.items.isEmpty ? 0 : 4)
         }
-        // A new reading of the Outputs, after a refresh, begins as the first did.
         .task(id: ObjectIdentifier(outputs)) { actions.start() }
     }
 
@@ -103,7 +96,6 @@ struct PersonalAgentOutputsList: View {
         }
     }
 
-    /// New outputs can move the failed file past Show more. Keep its row and retry visible together.
     private var displayedCount: Int {
         guard let openFailure, let index = outputs.items.firstIndex(where: { $0.id == openFailure.output.id }) else { return shown }
         return max(shown, index + 1)
@@ -117,7 +109,6 @@ struct PersonalAgentOutputsList: View {
         }
     }
 
-    /// Where the output came from and where it opens.
     static func origin(_ output: PersonalAgentOutput) -> String {
         switch output.kind {
         case .messageFile: L10n.string("Sent in the conversation")

@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// The same tab, split, close and restart controls, supplied with a remote shell factory.
 struct RemoteTerminalPane: View {
     let workspace: TaskWorkspaceState
     let workspaceURL: URL
     let onClose: () -> Void
     let isInSidePanel: Bool
     let onAttachSelection: ((String, String) -> Void)?
-    /// The host keeps these shells when the window closes or the connection ends.
     let keepsTerminals: Bool
 
     init(model: RemoteHostModel, taskID: String, workspaceURL: URL? = nil,
@@ -16,7 +14,6 @@ struct RemoteTerminalPane: View {
         let owner = model.terminals
         let state = owner.workspaces[taskID] ?? TaskWorkspaceState()
         state.terminalFactory = { [weak owner, weak state] folder, launch, _ in
-            // The owner outlives its window's panels. A missing owner supplies a closed stream.
             let stream = owner?.makeStream(taskID: taskID) ?? RemoteTerminalStream(owner: nil, taskID: taskID)
             let session = NativeTerminalSession(workspaceURL: folder, launch: launch, hosting: RemoteTerminalHosting(stream: stream))
             session.markRemoteOrigin()

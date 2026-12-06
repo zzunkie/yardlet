@@ -1,29 +1,19 @@
 import Foundation
 
-/// A local record of how a Claude login read, so a report like "Terminal is signed in and Yardlet
-/// says it isn't" can be settled from the Mac it happened on: `~/.yardlet/logs/account-checks.log`,
-/// one JSON object a line, the newest half kept once it passes 512 KiB. It names the program, the
-/// config folder and what they answered, and how long each took. It holds no credential, no address
-/// and no CLI output, and leaves the machine only if the person sends it. Tests never write it: it
-/// is on only when the live app sets `fileURL`.
 enum AccountCheckLog {
     struct Entry: Encodable, Equatable, Sendable {
         var event = "status"
         var harness: String
-        /// "default", or the saved connection's id.
         var account: String
         var runtime: String?
-        /// The config folder, or "default" for `~/.claude`.
         var configHome: String
         var state: String?
         var exitCode: Int32?
         var milliseconds: Int?
         var authMethod: String?
         var apiProvider: String?
-        /// Whether the login's Keychain item exists, read as metadata: "found", "missing" or "unreadable".
         var credentialItem: String?
         var credentialItemMilliseconds: Int?
-        /// Names only: the variables a login shell sets that decide how Claude Code signs in.
         var shellVariables: [String]?
         var loginExpiresAt: Date?
         var usageProbeFailed: Bool?

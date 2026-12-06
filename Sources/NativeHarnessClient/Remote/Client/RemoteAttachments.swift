@@ -1,9 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// Pictures and files on their way to a host: a picture the harness takes as one goes as an image (§15.14),
-/// anything else up in parts as a file (§15.20). A pasted picture waits in a private temporary folder until
-/// it is sent or removed.
 @MainActor
 enum RemoteAttachments {
     static let imageTypes: Set<String> = ["png", "jpg", "jpeg"]
@@ -25,8 +22,6 @@ enum RemoteAttachments {
         return url
     }
 
-    /// Pasted pictures of a sent message are let go: the Mac's, here, and Windows', where the composer's paste keeps
-    /// them (`ComposerAttachmentIntake.storePastedImage`).
     static func discard(_ attachments: [CodexUserInput]) {
         for case let .localImage(url, _) in attachments
             where url.path.hasPrefix(folder.path) || ComposerAttachmentIntake.isPastedImage(url) {
@@ -34,8 +29,6 @@ enum RemoteAttachments {
         }
     }
 
-    /// The images and the uploaded files' IDs a message carries; nil when one could not go (the model
-    /// says why).
     static func prepare(_ attachments: [CodexUserInput], for model: RemoteHostModel, acceptsImages: Bool,
                         acceptsFiles: Bool) async -> (images: [RemoteImage], files: [String])? {
         var images: [RemoteImage] = []

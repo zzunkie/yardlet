@@ -1,24 +1,14 @@
 import SwiftUI
 
-/// Yardlet's connectors and the way to their settings, which the window gives every composer.
 @MainActor
 struct ComposerConnectorEnvironment: @MainActor Equatable {
     var records: [ConnectorRecord] = []
-    /// Whether each connector reaches this task: on, off here, or left to the harness's own server.
     var taskState: (ConnectorRecord) -> ConnectorTaskState = { _ in .on }
-    /// The harness's own servers that Yardlet's connectors stand in for in this task, by name.
     var standInServerNames: Set<String> = []
-    /// Turns a connector on or off for this task. Nil where the composer belongs to no task.
     var setOn: ((UUID, Bool) -> Void)?
-    /// Signs a connector in again.
     var reconnect: ((UUID) -> Void)?
-    /// Opens Settings → Connectors. Nil where there is no settings window to open.
     var openSettings: (() -> Void)?
-    /// Opens the connector directory over the window, without Settings ("Add connectors").
     var addConnector: (() -> Void)? = nil
-    /// What the closures act on. The window makes this afresh each time the task's conversation
-    /// changes; acting on the same connectors, task and scope it is the same, so the composer that
-    /// reads it is not drawn again for it.
     var target: Target? = nil
 
     struct Target: Equatable {
@@ -46,15 +36,9 @@ extension EnvironmentValues {
     }
 }
 
-/// A connector's mark: its directory symbol, or the first letter of its name, on a rounded tile.
-/// A connector's picture: the service's own icon, from its MCP server or its own site
-/// (`ConnectorIconSources`), in a tile as the Claude app frames one (a 16 pt picture in a 24 pt box).
-/// Until it loads, or when none does, the directory's symbol stands in, or the name's first letter.
-/// Below 20 pt (a tool line) a loaded picture stands alone.
 struct ConnectorIcon: View {
     let name: String
     var presetID: String?
-    /// Where its picture comes from; the directory entry's by default.
     var sources: ConnectorIconSources? = nil
     var size: CGFloat = 20
 
@@ -104,12 +88,9 @@ struct ConnectorIcon: View {
 
     private var isTiled: Bool { size >= 20 }
 
-    /// Two thirds of the tile, as the Claude app's 16 in 24; nearly all of an untiled icon.
     private var pictureSize: CGFloat { isTiled ? (size * 2 / 3).rounded() : size * 0.9 }
 }
 
-/// One connector or server with its state, in the session rail's Connectors card. The composer's
-/// "+" menu lists them with `ComposerConnectorsMenu`.
 struct ComposerConnectorRow: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let row: ComposerConnectorList.Row
@@ -134,7 +115,6 @@ struct ComposerConnectorRow: View {
                     .controlSize(.small)
                     .parityPointer()
             }
-            // One control, as the composer's list has: "Reconnect" stands in for the switch.
             if row.isSwitchable, !(row.canReconnect && onReconnect != nil), let id = row.connectorID, let onSwitch {
                 Toggle(L10n.format("Use %@ in this task", row.name), isOn: Binding(
                     get: { row.isOn },

@@ -23,7 +23,6 @@ final class NativeSessionStorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.runtimeHomeURL.path()))
         await model.shutdown()
 
-        // An external client changes the provider's persisted record between Yardlet launches.
         var external = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: providerFile))
             .objectValue ?? [:]
         external["name"] = .string("Changed outside Yardlet")
@@ -47,7 +46,6 @@ final class NativeSessionStorageTests: XCTestCase {
         XCTAssertNotEqual(child.providerSessionID, providerID)
         let events = try fixture.events()
         XCTAssertTrue(events.contains { $0["method"] == .string("thread/resume") && $0["threadId"] == .string(providerID) })
-        // A side chat's thread is ephemeral, as the Codex app's: nothing of it is written to the home.
         XCTAssertTrue(events.contains { $0["method"] == .string("thread/fork") && $0["ephemeral"] == .bool(true) })
         let sideThread = try XCTUnwrap(child.providerSessionID)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.paths.nativeHomeURL
@@ -94,8 +92,6 @@ final class NativeSessionStorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:
             fixture.paths.nativeHomeURL.appending(path: "fixture-sessions").path()))
 
-        // Identical provider IDs in different homes are different stored sessions. Importing
-        // native history must not accidentally select an old isolated task with that ID.
         let relativePath = "fixture-sessions/\(handle.providerSessionID).json"
         let nativeFile = fixture.paths.nativeHomeURL.appending(path: relativePath)
         try FileManager.default.createDirectory(at: nativeFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -109,7 +105,6 @@ final class NativeSessionStorageTests: XCTestCase {
         XCTAssertNotEqual(imported.id, restored.id)
         XCTAssertEqual(imported.environmentScope, .native)
         XCTAssertEqual(imported.providerSessionID, restored.providerSessionID)
-        // The import is detached; continuing it resumes the thread in the native home.
         XCTAssertFalse(model.isAttached(imported.id))
         await model.resume(imported)
         XCTAssertTrue(model.isAttached(imported.id))
@@ -189,7 +184,6 @@ final class NativeSessionStorageTests: XCTestCase {
             defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Yardlet.NativeSessionStorageTests")))
             let source = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent().appending(path: "scripts/fixtures/codex-session-home.py")
-            // Pin the interpreter so fixtures do not depend on GUI or shell PATH discovery.
             let script = try String(contentsOf: source, encoding: .utf8)
                 .replacingOccurrences(of: "#!/usr/bin/env python3", with: "#!/usr/bin/python3")
             try Data(script.utf8).write(to: executable)

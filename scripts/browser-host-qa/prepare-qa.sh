@@ -1,11 +1,4 @@
 #!/bin/zsh
-# Copies a built Yardlet bundle to a QA location under a separate bundle identifier, the nested
-# browser host and helper apps included. With YARDLET_PROVISIONING_PROFILE set, only the host keeps
-# its original identifier, since the profile grants that App ID. The outer app and helpers still
-# use QA identifiers; qa-launch.sh isolates browser storage and uses the mock cookie keychain.
-# Passkey QA intentionally uses the profile's real keychain groups. With YARDLET_SIGNING_IDENTITY
-# set (not "-") the copy is signed through sign-app.sh; otherwise ad-hoc.
-# usage: prepare-qa.sh <source.app> <destination.app> <bundle identifier>
 set -euo pipefail
 source_app=$1
 destination=$2
@@ -28,7 +21,6 @@ rename_and_sign() {
     /usr/bin/codesign --force --sign - --requirements "=designated => identifier \"$renamed\"" "$bundle" >/dev/null 2>&1
 }
 
-# Innermost first: helpers, then the browser host, then the app.
 host="$destination/Contents/Frameworks/Yardlet Browser Host.app"
 if [[ -d "$host" ]]; then
     for helper in "$host"/Contents/Frameworks/*.app(N); do rename_and_sign "$helper"; done
@@ -37,7 +29,6 @@ fi
 for helper in "$destination"/Contents/Helpers/*.app(N); do rename_and_sign "$helper"; done
 /usr/libexec/PlistBuddy -c "Set :CFBundleName ${destination:t:r}" "$destination/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName ${destination:t:r}" "$destination/Contents/Info.plist"
-# A QA copy never updates itself: without a feed and key Sparkle stays off (YardletSparkle).
 for key in SUFeedURL SUPublicEDKey; do
     /usr/libexec/PlistBuddy -c "Delete :$key" "$destination/Contents/Info.plist" 2>/dev/null || true
 done

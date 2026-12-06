@@ -7,18 +7,6 @@ import XCTest
 import YardletSimulatorHostProtocol
 @testable import NativeHarnessClient
 
-/// The simulator host against a real, booted simulator: the first frame, a tap that opens Settings, the home button,
-/// a drag, keys, the agent tools' select-all and paste (`MacIOSSimulatorDriver`), and that the helper holds no screen
-/// recording or accessibility permission of its own. Run by
-/// scripts/simulator-qa/run-check.sh, which makes a throwaway device, boots it without a window and deletes it after;
-/// without `YARDLET_SIMULATOR_QA_DEVICE` the test is skipped.
-///
-///   YARDLET_SIMULATOR_QA_DEVICE         the booted device's UDID
-///   YARDLET_SIMULATOR_QA_HELPER         the helper's executable (the build's YardletSimulatorHost by default)
-///   YARDLET_SIMULATOR_QA_DEVELOPER_DIR  the Xcode's Contents/Developer
-///   YARDLET_SIMULATOR_QA_OUTPUT         where the screenshots are written
-///   YARDLET_SIMULATOR_QA_SETTINGS       the Settings icon on the first home screen page, "x,y" as fractions of the
-///                                       screen (an iPhone 17's on iOS 27 by default)
 @MainActor
 final class SimulatorHostQATests: XCTestCase {
     private struct Setup {
@@ -58,8 +46,6 @@ final class SimulatorHostQATests: XCTestCase {
         XCTAssertNil(client.unsupported)
         print("Simulator QA: Xcode \(client.xcodeVersion ?? "?"), \(client.capabilities), screen \(screen)")
 
-        // Started responsible for itself, the helper holds none of the permissions Yardlet (or this test's terminal)
-        // holds: screen recording, accessibility, automation. Its sandbox keeps it out of the home folder and the network.
         let diagnosis = try await client.diagnose()
         XCTAssertEqual(diagnosis.processID, client.helperProcessID)
         XCTAssertEqual(diagnosis.responsibleProcessID, diagnosis.processID, "the helper is not responsible for itself")
@@ -68,7 +54,6 @@ final class SimulatorHostQATests: XCTestCase {
         XCTAssertFalse(diagnosis.homeReadable, "the helper reads the home folder")
         XCTAssertFalse(diagnosis.networkReachable, "the helper reaches the network")
 
-        // The first frame: the screen as it is, fit within the size asked for.
         let layer = CALayer()
         let display = SimulatorFrameDisplay(layer: layer)
         let frames = FrameCount()
@@ -90,14 +75,12 @@ final class SimulatorHostQATests: XCTestCase {
         XCTAssertEqual(home.width, screen.pointWidth)
         XCTAssertEqual(home.height, screen.pointHeight)
 
-        // A tap on Settings: new frames, in another surface or with another seed, and other pixels.
         let beforeTap = try XCTUnwrap(display.current)
         let seedBeforeTap = IOSurfaceGetSeed(beforeTap.surface)
         let pixelsBeforeTap = Pixels(surface: beforeTap.surface)
         let framesBeforeTap = frames.count
         try await tap(client, setup.settings, on: setup.device)
         try await waitUntil(message: "no frame after the tap") { frames.count > framesBeforeTap }
-        // A new device's first Settings launch shows a blank page for a few seconds; its list has colored icons.
         let settings = try await screenshot(client, setup, "2-settings", "Settings did not open") {
             $0.colored > 0.005 && $0.difference(from: home) > 0.3
         }
@@ -106,17 +89,14 @@ final class SimulatorHostQATests: XCTestCase {
         XCTAssertGreaterThan(Pixels(surface: afterTap.surface).difference(from: pixelsBeforeTap), 0.3,
                              "the frames did not follow the screen")
 
-        // A drag scrolls the Settings list.
         try await drag(client, from: SimulatorPoint(x: 0.5, y: 0.75)!, to: SimulatorPoint(x: 0.5, y: 0.35)!, on: setup.device)
         _ = try await screenshot(client, setup, "3-scrolled", "the drag did not scroll") { $0.difference(from: settings) > 0.05 }
 
-        // The home button goes back to the home screen.
         client.press(.home, .press, on: setup.device)
         let homeAgain = try await screenshot(client, setup, "4-home-again", "the home button did not return to the home screen") {
             $0.difference(from: home) < 0.05
         }
 
-        // A swipe down on the home screen opens Search with its field focused; keys type into it.
         try await drag(client, from: SimulatorPoint(x: 0.5, y: 0.3)!, to: SimulatorPoint(x: 0.5, y: 0.6)!, on: setup.device)
         let search = try await screenshot(client, setup, "5-search", "the swipe did not open Search") {
             $0.difference(from: homeAgain) > 0.3
@@ -125,8 +105,6 @@ final class SimulatorHostQATests: XCTestCase {
         client.type(try XCTUnwrap(SimulatorKeyboardText("yardlet")), on: setup.device)
         let typed = try await screenshot(client, setup, "6-typed", "the keys typed nothing") { $0.difference(from: search) > 0.01 }
 
-        // The agent tools' driver: select-all and delete empty the field, and a paste enters text in any language from
-        // the device's clipboard, which then holds what it held before.
         let driver = MacIOSSimulatorDriver(screens: AttachedHost(client: client))
         let device = SimulatorDevice(identity: .iOSSimulator(udid: setup.device.uuidString), name: "QA device", state: .on,
                                      osName: "", osVersion: "")
@@ -149,7 +127,6 @@ final class SimulatorHostQATests: XCTestCase {
         client.press(.home, .press, on: setup.device)
         try await Task.sleep(for: .seconds(1))
 
-        // No subscription, no copies: the frames stop while the screen still changes.
         client.stopShowingFrames(of: setup.device, in: display)
         try await Task.sleep(for: .milliseconds(300))
         let framesAfterStop = frames.count
@@ -159,14 +136,10 @@ final class SimulatorHostQATests: XCTestCase {
         client.press(.home, .press, on: setup.device)
         print("Simulator QA: \(frames.count) frames shown")
 
-        // Let go of the device, and the helper ends on its own.
         client.detach(setup.device)
         try await waitUntil(message: "the helper did not end after its last device") { client.helperProcessID == nil }
     }
 
-    // MARK: Helpers
-
-    /// The device's clipboard through `simctl`, as the driver reads and writes it.
     private func pasteboard(_ arguments: [String], _ setup: Setup, input: String? = nil) async -> CLICommandResult {
         await CLIProcess.run(CLICommand(
             executable: URL(filePath: "/usr/bin/xcrun"), arguments: ["simctl"] + arguments,
@@ -174,7 +147,6 @@ final class SimulatorHostQATests: XCTestCase {
             standardInput: input.map { Data($0.utf8) }))
     }
 
-    /// The test's own client, attached already, as the driver's host.
     private final class AttachedHost: SimulatorToolScreens {
         let client: SimulatorHostClient
 
@@ -195,14 +167,12 @@ final class SimulatorHostQATests: XCTestCase {
             -> (client: AndroidScreenClient, target: AndroidScreenTarget)? { nil }
     }
 
-    /// A finger down and up again, as a person taps.
     private func tap(_ client: SimulatorHostClient, _ point: SimulatorPoint, on device: UUID) async throws {
         client.touch(.down, at: point, on: device)
         try await Task.sleep(for: .milliseconds(60))
         client.touch(.up, at: point, on: device)
     }
 
-    /// A finger moved over a quarter of a second, a step for each frame of a 60 Hz screen.
     private func drag(_ client: SimulatorHostClient, from start: SimulatorPoint, to end: SimulatorPoint,
                       on device: UUID) async throws {
         client.touch(.down, at: start, on: device)
@@ -215,7 +185,6 @@ final class SimulatorHostQATests: XCTestCase {
         client.touch(.up, at: end, on: device)
     }
 
-    /// Screenshots until one shows what `condition` looks for (the device draws in its own time), and returns it.
     private func screenshot(_ client: SimulatorHostClient, _ setup: Setup, _ name: String, _ failure: String,
                             until condition: (Pixels) -> Bool) async throws -> Pixels {
         var last: Pixels?
@@ -240,7 +209,6 @@ final class SimulatorHostQATests: XCTestCase {
         func note(_ frame: SimulatorFrame) { lock.withLock { frames += 1 } }
     }
 
-    /// RGBA pixels at a fixed small size, for comparing screens.
     private struct Pixels {
         static let width = 100, height = 200
         let bytes: [UInt8]
@@ -277,7 +245,6 @@ final class SimulatorHostQATests: XCTestCase {
             self.bytes = bytes
         }
 
-        /// The share of pixels whose color moved by more than a little.
         func difference(from other: Pixels) -> Double {
             var changed = 0
             for index in stride(from: 0, to: bytes.count, by: 4) {
@@ -287,7 +254,6 @@ final class SimulatorHostQATests: XCTestCase {
             return Double(changed) / Double(Self.width * Self.height)
         }
 
-        /// The share of pixels with a color rather than a shade of gray.
         var colored: Double {
             let count = stride(from: 0, to: bytes.count, by: 4).filter {
                 let channels = [bytes[$0], bytes[$0 + 1], bytes[$0 + 2]].map(Int.init)

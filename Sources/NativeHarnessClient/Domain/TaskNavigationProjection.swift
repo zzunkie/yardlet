@@ -1,12 +1,7 @@
 import Foundation
 import Observation
 
-/// Pure task-index projection shared by the store and the SwiftUI sidebar. Keeping search and
-/// grouping deterministic makes selection/restart fixtures independent of provider processes.
 enum TaskNavigationProjection {
-    /// Flattens the sidebar in its rendered order: globally pinned tasks first, followed by the
-    /// remaining project-grouped tasks. A task appears exactly once in this sequence; projects with
-    /// no unpinned tasks remain as empty sidebar groups but add no keyboard-navigation target.
     static func flattenedSessionIDs(in groups: [WorkspaceGroup]) -> [SessionRecord.ID] {
         pinnedSessions(in: groups).map(\.id)
             + unpinnedWorkspaceGroups(in: groups).flatMap { group in group.sessions.map(\.id) }
@@ -31,9 +26,6 @@ enum TaskNavigationProjection {
         }
     }
 
-    /// Returns the next visible task for keyboard navigation. A stale selection intentionally
-    /// starts before the first item for Down and after the last item for Up, matching the command
-    /// palette's deterministic wrap rule without inventing a task identity.
     static func targetSessionID(
         in groups: [WorkspaceGroup],
         selectedID: SessionRecord.ID?,
@@ -80,7 +72,6 @@ enum TaskNavigationProjection {
         )
     }
 
-    /// Search the visible registry as well as tasks, retaining matching empty projects.
     static func filteredGroups(
         in groups: [WorkspaceGroup],
         query: String,
@@ -92,8 +83,6 @@ enum TaskNavigationProjection {
                        conversationMatches: conversationMatches(transcripts: transcripts, codexPresentation: codexPresentation))
     }
 
-    /// The groups with the tasks that match `query`; `conversationMatches` says whether a task's
-    /// conversation holds the trimmed query.
     static func filteredGroups(
         in groups: [WorkspaceGroup],
         query: String,
@@ -113,9 +102,6 @@ enum TaskNavigationProjection {
         }
     }
 
-    /// The tasks whose title, a name the person replaced, harness or conversation contains the
-    /// query, as the groups' tasks are searched. The Chats section is searched this way; a chat's
-    /// folder name is not.
     static func filteredSessions(
         _ sessions: [SessionRecord],
         query: String,
@@ -126,8 +112,6 @@ enum TaskNavigationProjection {
                          conversationMatches: conversationMatches(transcripts: transcripts, codexPresentation: codexPresentation))
     }
 
-    /// The tasks that match `query`; `conversationMatches` says whether a task's conversation holds
-    /// the trimmed query, and is asked only of a task whose names do not.
     static func filteredSessions(
         _ sessions: [SessionRecord],
         query: String,
@@ -153,7 +137,6 @@ enum TaskNavigationProjection {
         }
     }
 
-    /// Whether `entry`'s text holds `query`, trimmed and not empty.
     fileprivate static func transcriptEntry(_ entry: TranscriptEntry, contains query: String) -> Bool {
         transcriptSearchText(for: entry).localizedCaseInsensitiveContains(query)
     }
@@ -187,18 +170,8 @@ enum TaskNavigationProjection {
     }
 }
 
-/// Whether each task's conversation holds the sidebar search, for one window. The window reads these
-/// answers and not the conversations: reading every task's conversation would make it observe them all
-/// and draw again whenever any task streams. The model tells the memo whose conversation was set
-/// (`AppModel.conversationSearch()`), and the memo searches that task again from what changed; the
-/// window is told only when that changes whether the task matches.
-///
-/// A transcript is searched again from the first entry its change did not keep (`TranscriptChange`), and
-/// a Codex thread from its first turn that is not the one searched. A task that matched still matches
-/// while the entry or turn that matched stays as it was.
 @MainActor
 final class ConversationSearchMemo: Observable {
-    /// A task's conversation as the model holds it, read without observing it.
     struct Conversation: Sendable {
         var transcript: [TranscriptEntry]?
         var codex: CodexTaskState?
@@ -209,8 +182,6 @@ final class ConversationSearchMemo: Observable {
         }
     }
 
-    /// What was searched of a task, and where it matched: the entries or turns before a match, or all
-    /// of them when none matched, do not hold the search.
     private struct Result: Sendable {
         var entries: [TranscriptEntry] = []
         var entryMatch: Int?
@@ -231,15 +202,12 @@ final class ConversationSearchMemo: Observable {
     private var pending: [SessionRecord.ID: Change] = [:]
     private var worker: Task<Void, Never>?
     private var matchingIDs: Set<SessionRecord.ID> = []
-    /// Changes when a task searched comes to match or stops matching.
     private var answers = 0
 
     init(read: @escaping (SessionRecord.ID) -> Conversation) {
         self.read = read
     }
 
-    /// Whether `id`'s conversation holds `query`, trimmed and not empty. The caller observes the answers,
-    /// not the conversation.
     func matches(_ id: SessionRecord.ID, query: String) -> Bool {
         registrar.access(self, keyPath: \.answers)
         if query != self.query {
@@ -283,8 +251,6 @@ final class ConversationSearchMemo: Observable {
         var change: Change
     }
 
-    /// Collect one render's requests together. Changes received during a scan are relative to
-    /// its snapshot, so keep its result as their starting point and publish only current answers.
     private func schedule() {
         guard worker == nil else { return }
         worker = Task { [weak self] in
@@ -333,7 +299,6 @@ final class ConversationSearchMemo: Observable {
         return scanned
     }
 
-    /// Searches from the first entry the change did not keep, reusing a match in its unchanged prefix.
     private nonisolated static func search(
         _ entries: [TranscriptEntry], after earlier: ([TranscriptEntry], Int?), change: TranscriptChange, query: String
     ) -> ([TranscriptEntry], Int?) {
@@ -348,7 +313,6 @@ final class ConversationSearchMemo: Observable {
         return (entries, index)
     }
 
-    /// Searches from the first turn that differs from its last searched value.
     private nonisolated static func search(
         _ turns: [CodexTurnState], after earlier: ([CodexTurnState], Int?), query: String
     ) -> ([CodexTurnState], Int?) {

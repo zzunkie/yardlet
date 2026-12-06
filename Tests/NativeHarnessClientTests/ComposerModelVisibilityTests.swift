@@ -2,13 +2,8 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The model and effort a task will use are shown before it connects, for Claude Code and Codex
-/// alike, from the account's own settings files and the list the runtime last gave Yardlet. A
-/// choice made then, or on the new-task screen, runs the first turn. Fake transports stand in for
-/// both CLIs; no model is asked anything and no real settings file is read.
 @MainActor
 final class ComposerModelVisibilityTests: XCTestCase {
-    // MARK: Settings files
 
     func testClaudeDefaultsLayerTheAccountsSettingsUnderTheProjects() throws {
         let root = try temporaryFolder()
@@ -52,7 +47,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
                        HarnessModelDefaults(model: "gpt-6-astra", effort: "max", serviceTier: "default"))
         XCTAssertEqual(HarnessModelDefaultsReader.codex(home: home.appending(path: "missing")), HarnessModelDefaults())
 
-        // What the file changes in the permission menu, as the Codex app reads it.
         func permissions(_ text: String) throws -> CodexPermissionConfig {
             try write(text, to: home.appending(path: "config.toml"))
             return HarnessModelDefaultsReader.codex(home: home).codexPermissions
@@ -82,7 +76,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         let account = ProviderConnection(id: "work", name: "work@example.test", harness: .claudeCode,
                                          providerID: nil, homePath: root.path, credentialSelector: nil)
         let store = HarnessModelCatalogStore(fileURL: file, locations: locations(root))
-        // A write that holds the writer stands for a disk that takes a second to sync a file.
         let disk = DispatchSemaphore(value: 0)
         StateFileWriter.shared.write(root.appending(path: "busy")) { _ = disk.wait(timeout: .now() + 10) }
         store.recordClaude(ModelVisibilityFixtures.claudeModels, for: nil)
@@ -96,8 +89,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(reopened.claudeModels(for: account), ModelVisibilityFixtures.claudeModels, "Another account's list stands in")
         XCTAssertEqual(reopened.codexModels(for: nil).map(\.model), ["gpt-test"])
 
-        // A list that stands in for the menu says nothing of what the account offers: automatic assignment
-        // goes by each account's own list, and leaves alone a model no list names.
         XCTAssertNil(reopened.offers("opus", harness: .claudeCode, connection: account), "No list of its own yet")
         XCTAssertEqual(reopened.offers("opus", harness: .claudeCode, connection: nil), true)
         XCTAssertTrue(reopened.isStale(for: .claudeCode, connection: nil))
@@ -119,8 +110,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(reopened.offers("claude-opus-5-5", harness: .claudeCode, connection: team), true, "The ID its alias resolves to")
         XCTAssertNil(reopened.offers("claude-opus-4-1", harness: .claudeCode, connection: nil), "No list names it")
     }
-
-    // MARK: Claude Code before it connects
 
     func testAnAccountWithFallbackChoicesReadsItsOwnCatalogWithoutAttaching() async throws {
         let fixture = try await ClaudeFixture.make(settings: "{}", in: self)
@@ -152,13 +141,11 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(menu.model?.choices.map(\.value), ModelVisibilityFixtures.claudeModels.map(\.value))
         XCTAssertEqual(menu.effort?.choices.map(\.value), ["default", "low", "medium", "high", "xhigh", "max"])
 
-        // The task's own choice comes before the account's settings.
         try await model.store.updateProviderOption(id: session.id, optionID: "model", value: "haiku")
         menu = try claudeMenu(model, try current(model, session))
         XCTAssertEqual(menu.title, "Haiku", "Haiku takes no effort, so none is named")
         XCTAssertNil(menu.effort)
 
-        // Without a list, the settings still name the model; opening the menu loads the list.
         let bare = try await ClaudeFixture.make(settings: #"{"model":"claude-opus-5-5"}"#, in: self)
         await bare.model.refreshConversationStatus(for: bare.session)
         let unlisted = try claudeMenu(bare.model, bare.session)
@@ -198,7 +185,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
                        "The launch flag already chose the model")
         let sent = await transport.sentValues
         XCTAssertEqual(sent.last?["message"]?["content"]?.stringValue, "Run the tests")
-        // Once connected, the composer reads the runtime's own selectors: the model it was launched on.
         await model.loadProviderCapabilities(for: try current(model, session))
         let live = model.providerCapabilitiesBySessionID[session.id]?.selectors
         XCTAssertEqual(live?.first { $0.id == "model" }?.currentValue, "sonnet")
@@ -207,8 +193,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
 
     func testTheModelATaskAskedForReadsBackOverTheAccountsConfiguredModel() async throws {
         let transport = FakeClaudeTransport(initializeResponse: ModelVisibilityFixtures.claudeInitialize)
-        // As Claude Code 2.1.291 answers `get_settings` after `--model sonnet`: the settings' model
-        // stays effective while the session runs the one it was given.
         await transport.setSettings(effective: ["model": .string("fable"), "effortLevel": .string("xhigh")],
                                     applied: ["model": .string("claude-sonnet-5-5")])
         let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
@@ -224,7 +208,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         let advertised = await adapter.advertisedModels(for: id)
         XCTAssertEqual(advertised, ModelVisibilityFixtures.claudeModels)
 
-        // Restoring the model it launched on asks nothing; another model reads back as chosen.
         _ = try await adapter.setProviderOption(id: "model", value: "sonnet", in: handle)
         var requests = await transport.requestedValues
         XCTAssertFalse(requests.contains { $0["request"]?["subtype"] == .string("set_model") })
@@ -233,7 +216,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         requests = await transport.requestedValues
         XCTAssertEqual(requests.filter { $0["request"]?["subtype"] == .string("set_model") }.count, 1)
 
-        // A model that takes no effort has its default already: restoring "default" asks nothing.
         state = try await adapter.setProviderOption(id: "model", value: "haiku", in: handle)
         XCTAssertNil(state.selectors.first { $0.id == "effort" })
         _ = try await adapter.setProviderOption(id: "effort", value: "default", in: handle)
@@ -265,8 +247,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
                                                             catalog: catalog))
     }
 
-    /// A list kept from a resumed session names the configured model by its full ID, while the
-    /// account's settings still name the alias.
     func testAnAliasTheListNamesByItsFullIDShowsThatModelsEfforts() {
         let levels = ["low", "medium", "high", "xhigh", "max"]
         let catalog: [HarnessModelOption] = [
@@ -291,13 +271,10 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertNil(ClaudeComposerModelProjection.option(for: "sonnet", in: catalog))
     }
 
-    // MARK: Codex before it connects
-
     func testACodexTaskShowsItsModelBeforeItConnectsAndItsChoiceRunsTheFirstTurn() async throws {
         let fixture = try CodexFixture(config: "model = \"gpt-test\"\nmodel_reasoning_effort = \"high\"\n", in: self)
         let model = fixture.model, session = fixture.session
 
-        // Nothing listed yet: the configured model shows by its ID.
         await model.refreshConversationStatus(for: session)
         var menu = ComposerModelMenu.codex(model.composerCodexCapabilities(for: session).modelCatalog)
         XCTAssertEqual(menu.title, "gpt-test · " + L10n.string("High"))
@@ -308,14 +285,10 @@ final class ComposerModelVisibilityTests: XCTestCase {
         menu = ComposerModelMenu.codex(model.composerCodexCapabilities(for: session).modelCatalog)
         XCTAssertEqual(menu.title, "Gpt-Test · " + L10n.string("High"))
         XCTAssertTrue(menu.canChoose)
-        // A thread that last reported another effort resumes on it: Codex keeps a thread's settings.
         model.modelCatalogs.recordCodex(CodexModelCatalog(models: [], selection: .init(model: "gpt-test", reasoningEffort: "low")),
                                         for: session)
         menu = ComposerModelMenu.codex(model.composerCodexCapabilities(for: session).modelCatalog)
         XCTAssertEqual(menu.title, "Gpt-Test · " + L10n.string("Low"))
-        // Opening the task reads its saved thread and newest turns for display
-        // (CodexDetachedThreadReadTests); the model is shown from what Yardlet keeps, and nothing
-        // resumes the thread or lists models.
         let readOnly = ["initialize", "thread/read", "thread/turns/list"]
         let requestsBefore = await fixture.transport.requestMethods
         XCTAssertEqual(requestsBefore, readOnly, "Showing the model connects nothing")
@@ -420,8 +393,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(gates.count, 2)
     }
 
-    // MARK: New task
-
     func testANewClaudeTaskStartsOnTheModelChosenForItsHarness() async throws {
         let fixture = try await ClaudeFixture.make(settings: #"{"model":"fable"}"#, createsSession: false, in: self)
         let draft = NewTaskDraft()
@@ -431,7 +402,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         fixture.model.modelCatalogs.recordClaude(ModelVisibilityFixtures.claudeModels, for: fixture.connection)
         await fixture.model.modelCatalogs.refreshDefaults(for: .claudeCode, connection: fixture.connection, workspaceURL: fixture.root)
 
-        // Choosing on the new-task screen is remembered for the harness.
         let catalogs = fixture.model.modelCatalogs
         draft.modelChoices[.claudeCode] = NewTaskModelProjection.choosing("effort", value: "high", harness: .claudeCode,
             choice: nil, catalogs: catalogs, connection: fixture.connection, workspaceURL: fixture.root)
@@ -488,8 +458,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(turns.first?.params["effort"]?.stringValue, "low")
     }
 
-    // MARK: Account
-
     func testTheNewTaskAccountControlNamesTheAccountItWillUse() throws {
         let root = try temporaryFolder()
         let file = root.appending(path: "provider-connections.json")
@@ -500,14 +468,12 @@ final class ComposerModelVisibilityTests: XCTestCase {
         store.publishDefaults([snapshot(.codex, label: "person@example.test")])
         XCTAssertEqual(store.choices(for: [.codex]).first?.composerTitle, "person@example.test")
 
-        // The next launch names the account before checking it again, from the remembered reading.
         let reopened = ProviderConnectionStore(fileURL: file, snapshotCacheURL: readings)
         XCTAssertEqual(reopened.readingStatus[AccountChoice.nativeID(for: .codex)], .remembered)
         XCTAssertEqual(reopened.choices(for: [.codex]).first?.composerTitle, "person@example.test")
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "account-labels.json").path),
                        "The name comes from the remembered readings, not a second file")
 
-        // A saved account is named by its saved name until it reports, then by the account.
         let home = root.appending(path: "claude-work")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let work = try reopened.add(name: "Work", harness: .claudeCode, home: home)
@@ -516,8 +482,6 @@ final class ComposerModelVisibilityTests: XCTestCase {
         reopened.publish(snapshot(.claudeCode, label: "work@example.test"), for: work)
         XCTAssertEqual(title(), "work@example.test")
     }
-
-    // MARK: Helpers
 
     private func claudeMenu(_ model: AppModel, _ session: SessionRecord) throws -> ComposerModelMenu {
         let state = try XCTUnwrap(model.composerProviderCapabilities(for: session))

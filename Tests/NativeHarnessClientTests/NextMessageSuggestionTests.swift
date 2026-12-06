@@ -3,15 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The suggested next message after a turn: Claude Code's `prompt_suggestion` asked for per process
-/// and carried to the composer (Codex's prediction is in `CodexMessagePredictionTests`), the draft's
-/// rules (shown while nothing is typed, typing lets it go, Tab or → takes it, never sent or kept) and
-/// the setting.
-/// Fixtures are the frames CLI 2.1.299 writes (`qF` in its SDK schema); no CLI or model runs.
 final class NextMessageSuggestionTests: XCTestCase {
-    // MARK: - Claude Code stream-json
 
-    /// `{type:"prompt_suggestion", suggestion, uuid, session_id}` as the 2.1.299 SDK schema has it.
     private static let suggestionFrame: JSONValue = .object([
         "type": .string("prompt_suggestion"),
         "suggestion": .string("run the tests"),
@@ -132,10 +125,6 @@ final class NextMessageSuggestionTests: XCTestCase {
             name: LegacyProviderStatusExtension.nextMessageSuggestion, value: .object([:])))
     }
 
-    // MARK: - Codex App Server
-
-    /// A Codex turn's end is the turn's end and nothing more: the prediction the Codex app makes
-    /// comes from a turn of its own on an ephemeral fork, a moment later (`CodexMessagePredictionTests`).
     func testACodexTurnEndCarriesNoSuggestion() throws {
         let fixture = Data(#"{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed","items":[]}}}"#.utf8)
         let message = try CodexRPCCodec().decodeLine(fixture)
@@ -143,8 +132,6 @@ final class NextMessageSuggestionTests: XCTestCase {
                                                                    localSessionID: UUID(), sequence: 0))
         XCTAssertEqual(envelope.payload, .turnCompleted)
     }
-
-    // MARK: - The draft
 
     @MainActor func testTheDraftShowsTheSuggestionOnlyWhileNothingIsTypedAndNoTurnRuns() {
         let draft = TaskComposerDraft()
@@ -199,8 +186,6 @@ final class NextMessageSuggestionTests: XCTestCase {
         XCTAssertFalse(encoded.contains("run the tests"))
     }
 
-    // MARK: - Tab
-
     func testTabTakesTheSuggestionOnlyAsAPlainKeyWithNoComposition() {
         var taken = 0
         let take = { taken += 1; return true }
@@ -219,8 +204,6 @@ final class NextMessageSuggestionTests: XCTestCase {
                        "With nothing to take, Tab moves focus as before")
         XCTAssertFalse(ComposerTypedLists.takesSuggestion(modifiers: [], isRepeat: false, hasMarkedText: false, take: nil))
     }
-
-    // MARK: - The setting
 
     func testTheSettingIsOnUntilTurnedOff() throws {
         let suite = testDefaultsSuite("NextMessageSuggestion")
@@ -244,9 +227,6 @@ private actor PayloadRecorder {
     func append(_ payload: HarnessEventPayload) { payloads.append(payload) }
 }
 
-/// The suggestion through the app model on the product route to a fake Claude Code: it waits in
-/// the task's draft after the turn ends, the next send or turn lets it go, and one that arrives
-/// once the next turn is running is dropped.
 @MainActor final class NextMessageSuggestionAppModelTests: XCTestCase {
     func testTheSuggestionWaitsInTheDraftUntilTheNextTurn() async throws {
         let fixture = try await makeFixture()
@@ -273,7 +253,6 @@ private actor PayloadRecorder {
         let sent = await transport.sentValues.dropFirst(sentBefore).compactMap { $0["message"]?["content"]?.stringValue }
         XCTAssertEqual(sent, ["Explain the fix first"], "The suggestion itself was never sent")
 
-        // A suggestion written just before the CLI read the new message arrives late: it is dropped.
         try await waitUntil { model.store.sessions.first?.status == .running }
         await transport.emit(try json(#"{"type":"prompt_suggestion","suggestion":"commit this","uuid":"u2","session_id":"s"}"#))
         try await Task.sleep(for: .milliseconds(150))
@@ -283,12 +262,9 @@ private actor PayloadRecorder {
         try await waitUntil { model.store.sessions.first?.status == .ready }
         await transport.emit(try json(#"{"type":"prompt_suggestion","suggestion":"commit this","uuid":"u3","session_id":"s"}"#))
         try await waitUntil { draft.nextMessageSuggestion == "commit this" }
-        // A turn the CLI starts by itself (a background command finished) lets it go too.
         await transport.emit(try json(#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The build finished."}]},"session_id":"s"}"#))
         try await waitUntil { draft.nextMessageSuggestion == nil }
     }
-
-    // MARK: - Fixture
 
     private struct Fixture {
         let model: AppModel
@@ -307,7 +283,6 @@ private actor PayloadRecorder {
         var all: [FakeClaudeTransport] { lock.withLock { transports } }
     }
 
-    /// A Claude task on the product route whose first turn is running.
     private func makeFixture() async throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "next-message-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

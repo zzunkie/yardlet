@@ -1,7 +1,5 @@
 import Foundation
 
-/// Immutable image bytes already owned by a saved conversation. No download, local-file
-/// replacement, transcoding or provider-home migration is involved in restoring this input.
 enum InlineImageInput {
     static let maximumBytes = 8 * 1_048_576
     private static let mediaTypes: Set<String> = ["image/png", "image/jpeg", "image/gif", "image/webp"]

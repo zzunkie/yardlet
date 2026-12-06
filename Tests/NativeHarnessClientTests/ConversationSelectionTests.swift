@@ -3,12 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The conversation's one selection, as a page's in the Claude and Codex apps: a drag that starts in
-/// one message runs on through the turns below it, a double or triple click takes a word or a
-/// paragraph, a shift-click extends, a press anywhere else drops it, and a copy gives the questions,
-/// answers, answered questions and folded lines' titles in reading order as plain text. The presses
-/// and drags are the window's own events, sent through the application as the person's pointer
-/// sends them.
 @MainActor
 final class ConversationSelectionTests: XCTestCase {
     static let questions = [
@@ -27,8 +21,6 @@ final class ConversationSelectionTests: XCTestCase {
             TranscriptEntry(content: .user(text: "Question one")),
             TranscriptEntry(content: .assistant(text: "Answer one.\n\nA second paragraph.", isStreaming: false)),
             TranscriptEntry(content: .user(text: "Question two")),
-            // While the turn runs, the call after what Claude finished saying stays in view, folded on
-            // its line, under the answer being written.
             TranscriptEntry(content: .assistant(text: "Checking.", isStreaming: false)),
             TranscriptEntry(content: .activity(HarnessActivity(
                 id: "bash-1", kind: "Bash", title: "Bash",
@@ -37,8 +29,6 @@ final class ConversationSelectionTests: XCTestCase {
         ]
     }
 
-    /// A question the agent asked in the middle of its turn, answered, between the request and the
-    /// answer.
     static func answeredQuestionEntries() -> [TranscriptEntry] {
         let answers = HarnessAnsweredQuestions(questions: questions, answers: [
             PermissionQuestionAnswer(question: questions[0].question, selectedLabels: ["Composer", "Question card"]),
@@ -53,7 +43,6 @@ final class ConversationSelectionTests: XCTestCase {
         ]
     }
 
-    /// Nothing an earlier press left in the queue reaches this test's.
     override func setUp() async throws {
         try await super.setUp()
         let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp]
@@ -73,8 +62,6 @@ final class ConversationSelectionTests: XCTestCase {
         return host
     }
 
-    /// Puts the window on the screen, far from where anyone looks, so the application hands it the
-    /// presses it is sent, and settles it.
     private func show(_ host: WindowlessRender.Host<some View>) {
         host.window.setFrameOrigin(NSPoint(x: 20_000, y: 20_000))
         host.window.orderFrontRegardless()
@@ -87,7 +74,6 @@ final class ConversationSelectionTests: XCTestCase {
                       "No text \(string)")
     }
 
-    /// The window point at the start (or end) of `word` in `text`.
     private func point(_ word: String, in text: TranscriptProseTextView, atEnd: Bool = false) throws -> NSPoint {
         let container = try XCTUnwrap(text.superview as? TranscriptProseContainerView)
         let range = (text.string as NSString).range(of: word)
@@ -96,7 +82,6 @@ final class ConversationSelectionTests: XCTestCase {
         return container.convert(local, to: nil)
     }
 
-    /// A point on the conversation's background beside `text`, where no text is.
     private func background(beside text: TranscriptProseTextView) -> NSPoint {
         NSPoint(x: 8, y: text.convert(text.bounds, to: nil).midY)
     }
@@ -109,10 +94,6 @@ final class ConversationSelectionTests: XCTestCase {
                            pressure: type == .leftMouseUp ? 0 : 1)!
     }
 
-    /// Presses at `start`, moves to `end` when there is one, and lets go, as the person's button
-    /// would: the press goes through the application, which hands it to the view under it. A view that
-    /// follows the press (a text, or the conversation beside its words) reads the moves and the release
-    /// from the queue; for any other, they go through the application after it.
     private func press(at start: NSPoint, dragTo end: NSPoint? = nil, in window: NSWindow, clickCount: Int = 1,
                        modifiers: NSEvent.ModifierFlags = []) {
         if let end {
@@ -141,7 +122,6 @@ final class ConversationSelectionTests: XCTestCase {
         return try XCTUnwrap(pasteboard.string(forType: .string))
     }
 
-    /// The part of `text` the selection paints.
     static func painted(_ text: TranscriptProseTextView) -> NSRange? {
         (text.superview as? TranscriptProseContainerView)?.conversationSelection
     }
@@ -149,8 +129,6 @@ final class ConversationSelectionTests: XCTestCase {
     private func marks(in root: NSView) -> [ConversationSelectionMarkView] {
         ((root as? ConversationSelectionMarkView).map { [$0] } ?? []) + root.subviews.flatMap(marks)
     }
-
-    // MARK: - Drags
 
     func testADragRunsOnThroughTheTurnsBelowAndCopiesThemInOrder() throws {
         let host = makeHost()
@@ -167,10 +145,8 @@ final class ConversationSelectionTests: XCTestCase {
         let copy = try copied(from: firstAnswer)
         XCTAssertTrue(copy.hasPrefix("Answer one.\n\nA second paragraph.\n\nQuestion two\n\n"), copy)
         XCTAssertTrue(copy.hasSuffix("\n\nAnswer two,"), copy)
-        // The folded command between them reads as its line's words.
         XCTAssertTrue(copy.contains("\n\nRan the tests\n\n"), copy)
 
-        // A press on the conversation's background drops all of it.
         press(at: background(beside: firstAnswer), in: host.window)
         XCTAssertFalse(ConversationSelection.spans(firstAnswer))
         XCTAssertNil(Self.painted(firstAnswer))
@@ -178,9 +154,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertTrue(marks(in: host.hosting).allSatisfy { !$0.isSelected })
     }
 
-    /// 2026-10-23 (a user reported that dragging to select text behaved oddly): a drag that stayed in one text drew the
-    /// text's own selection, whole lines out to the text's edge, and turned into the painted marks of a
-    /// selection across texts the moment it crossed into the next one. Now it paints from the start.
     func testADragWithinOneTextPaintsAsADragAcrossTextsDoes() throws {
         let host = makeHost()
         defer { host.close() }
@@ -191,20 +164,14 @@ final class ConversationSelectionTests: XCTestCase {
         let painted = try XCTUnwrap(Self.painted(answer))
         XCTAssertEqual((answer.string as NSString).substring(with: painted), "one.\nA second")
         XCTAssertEqual(try copied(from: answer), "one.\n\nA second")
-        // ⌘F starts from the selection across texts, which leaves the text's own empty.
         XCTAssertEqual(ConversationFindSelection.text(in: answer), "one.\n\nA second")
 
-        // Select All then takes the text whole, and Copy copies that rather than the drag before it.
         answer.selectAll(nil)
         XCTAssertFalse(ConversationSelection.spans(answer))
         XCTAssertEqual(answer.selectedRange().length, (answer.string as NSString).length)
         XCTAssertTrue(try copied(from: answer).hasPrefix("Answer one."))
     }
 
-    /// 2026-10-25 (a user reported that dragging still did not copy the conversation): a drag selected, and a render of the view showed it,
-    /// but the window showed none of it: TextKit 2 draws a text's lines in views of its own, which
-    /// painting the selection left as they were drawn. The window's next display draws them again as a
-    /// drag selects and as a press drops it.
     func testTheWindowDrawsTheSelectionAsItChanges() throws {
         let host = makeHost()
         defer { host.close() }
@@ -235,10 +202,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertTrue(copy.hasSuffix("Answer two, "), copy)
     }
 
-    /// 2026-10-24 (a user reported that an ordinary trackpad drag selected nothing): a drag that started beside the
-    /// words, left of an answer's line, in a request's bubble or between two turns, selected nothing, as
-    /// nothing there followed the press. A page in both apps selects from the place nearest the
-    /// pointer. A click there still selects nothing, and a click on a control in a turn is the control's.
     func testADragFromBesideTheWordsSelectsFromTheNearestPlace() throws {
         let host = makeHost()
         defer { host.close() }
@@ -262,7 +225,6 @@ final class ConversationSelectionTests: XCTestCase {
         press(at: margin, in: host.window)
         XCTAssertTrue(ConversationSelection.parts.isEmpty, "A click beside the words selects nothing")
 
-        // The folded command's line is a control: a click opens it, and selects nothing.
         let foldedLine = try XCTUnwrap(marks(in: host.hosting).first { $0.text == "Ran the tests" })
         let line = foldedLine.convert(foldedLine.bounds, to: nil)
         func lineState() -> String? {
@@ -276,9 +238,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertNotEqual(lineState(), folded, "The click opened the folded line")
     }
 
-    /// 2026-10-23 (a user reported that dragging past an answered question felt wrong): a drag past a question the agent
-    /// asked left the card out — nothing in it tinted, nothing of it copied — as if the card were not
-    /// there. The Claude app's answered card lets a page's selection take its answers.
     func testADragPastAnAnsweredQuestionTakesItsQuestionsAndAnswers() throws {
         let host = makeHost(Self.answeredQuestionEntries(), status: .completed)
         defer { host.close() }
@@ -296,11 +255,6 @@ final class ConversationSelectionTests: XCTestCase {
         }
     }
 
-    // MARK: - Presses
-
-    /// 2026-10-23 (a user reported that clicking elsewhere after a drag left part of the selection): a selection that stayed in one
-    /// text was the text's own and went only when another view took the keyboard, so a press on what
-    /// takes none (the space inside a turn, a folded line, a button) left it there.
     func testAPressAnywhereButATextDropsTheSelection() throws {
         let host = makeHost()
         defer { host.close() }
@@ -322,14 +276,12 @@ final class ConversationSelectionTests: XCTestCase {
             host.settle(passes: 2)
         }
 
-        // A press in another text starts a new selection there and drops this one.
         press(at: try point("Answer", in: answer), dragTo: try point("second", in: answer, atEnd: true), in: host.window)
         press(at: try point("two", in: question), in: host.window)
         XCTAssertFalse(Self.isSelected(answer))
         XCTAssertFalse(Self.isSelected(question), "A click that does not move selects nothing")
     }
 
-    /// Whether any of `text` shows as selected, painted or its own.
     static func isSelected(_ text: TranscriptProseTextView) -> Bool {
         painted(text) != nil || text.selectedRange().length > 0
     }
@@ -372,18 +324,12 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertTrue(copy.hasPrefix("Answer one.\n\nA second paragraph.\n\nQuestion two"), copy)
         XCTAssertTrue(copy.hasSuffix("Answer two,"), copy)
 
-        // Back up into the first answer: the selection shrinks to there, from the same start.
         press(at: try point("second", in: firstAnswer, atEnd: true), in: host.window, modifiers: .shift)
         copy = try copied(from: firstAnswer)
         XCTAssertEqual(copy, "Answer one.\n\nA second")
         XCTAssertNil(Self.painted(secondAnswer))
     }
 
-    /// A click on a link opens it and selects nothing, also while the answer it is in goes on being
-    /// written under the button; a drag from a link selects from there, as a drag from any other word
-    /// does. 2026-11-04: the text system's own tracking of such a click, which sets the text's selection
-    /// again for every event of the press, held the main thread until the app was quit, and a fragment
-    /// arriving during a click opened nothing.
     func testAClickOnALinkOpensItAndADragFromItSelects() throws {
         var opened: [URL] = []
         let words = "It is [the forum thread](https://forums.swift.org/t/1) for now."
@@ -408,7 +354,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertEqual(opened.map(\.absoluteString), ["https://forums.swift.org/t/1"])
         XCTAssertFalse(Self.isSelected(answer))
 
-        // The button comes up once a fragment arrived while it was down.
         let up = event(.leftMouseUp, at: link, in: host.window)
         let deadline = Date().addingTimeInterval(testWaitLimitSeconds)
         func releaseOnceWritten() {
@@ -434,10 +379,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertEqual((answer.string as NSString).substring(with: painted), "forum thread for now")
     }
 
-    // MARK: - While it is there
-
-    /// The selection stays through scrolling and through the answer it covers growing, as a page's
-    /// does; the words it covers keep their tint.
     func testASelectionStaysThroughScrollingAndAStreamingAnswer() throws {
         let box = StreamingBox(entries: [
             TranscriptEntry(content: .user(text: "Question one")),
@@ -458,7 +399,6 @@ final class ConversationSelectionTests: XCTestCase {
         host.settle(passes: 6)
         XCTAssertTrue(ConversationSelection.spans(answer))
         XCTAssertEqual(Self.painted(answer), NSRange(location: 0, length: 13))
-        // A trailing streaming assistant message omits the "Commentary" label so a final answer does not flicker.
         XCTAssertEqual(try copied(from: answer), "Question one\n\nAnswer one is")
 
         let scroll = try XCTUnwrap(answer.enclosingScrollView)
@@ -469,13 +409,10 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertNotNil(Self.painted(question))
     }
 
-    /// A selection keeps the turns it holds in the window when the conversation scrolls far from them,
-    /// so it is there to copy and to extend; the row list otherwise keeps only the turns near its view.
     func testASelectionKeepsItsTurnsInTheWindowWhenTheConversationScrollsAway() throws {
         let host = makeHost(LongConversationFixture.claude(turns: 9), status: .ready)
         defer { host.close() }
         let scroll = try XCTUnwrap(BlankFrameProbe.conversationScrollView(in: host.hosting))
-        // To the conversation's top or its end, whichever way its document counts.
         func go(toTop top: Bool) {
             guard let document = scroll.documentView else { return }
             let end = max(0, document.frame.height - scroll.contentView.bounds.height)
@@ -484,7 +421,6 @@ final class ConversationSelectionTests: XCTestCase {
             host.settle(passes: 3)
         }
         go(toTop: true)
-        // The turn at the top is laid out over the next passes, slower on CI.
         var found: TranscriptProseTextView?
         host.settle {
             found = TranscriptProseRenderingTests.proseTextViews(in: host.hosting)
@@ -500,8 +436,6 @@ final class ConversationSelectionTests: XCTestCase {
         XCTAssertTrue(ConversationSelection.spans(request))
         XCTAssertEqual(try copied(from: request), "look at the parser module")
     }
-
-    // MARK: - Renders
 
     func testASelectionDrawsInBothAppearances() throws {
         let directory = try WindowlessRender.directory("conversation-text")
@@ -521,7 +455,6 @@ final class ConversationSelectionTests: XCTestCase {
                 host.settle(passes: 2)
                 try WindowlessRender.writePNG(host.capture().bitmap,
                                               to: directory.appending(path: "selection-within-\(appearance.suffix).png"))
-                // From the margin left of the answer's first line.
                 let answer = firstAnswer.convert(firstAnswer.bounds, to: nil)
                 press(at: NSPoint(x: answer.minX - 6, y: answer.maxY - 8),
                       dragTo: try point("second", in: firstAnswer, atEnd: true), in: host.window)
@@ -546,8 +479,6 @@ final class ConversationSelectionTests: XCTestCase {
     }
 }
 
-/// How many times a text's lines are drawn (`NSTextLayoutFragment.draw(at:in:)`) while `body` runs:
-/// what the window draws again, which a render of the view (`cacheDisplay`) would draw afresh anyway.
 @MainActor
 private enum LineDraws {
     static func counting(_ lines: NSTextLayoutManager, during body: () throws -> Void) rethrows -> Int {
@@ -568,7 +499,6 @@ private enum LineDraws {
     }
 }
 
-/// A conversation whose entries a test changes while it shows, as a streaming turn's do.
 @MainActor @Observable
 private final class StreamingBox {
     var entries: [TranscriptEntry]

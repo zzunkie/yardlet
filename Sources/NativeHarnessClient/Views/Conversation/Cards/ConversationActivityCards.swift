@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-// The subagent card that opens and stops a subagent by the provider's own route (B8), and the parts
-// a conversation's work draws with: a call's titled text, the "Allowed" mark, "Copy item details",
-// "Run in terminal" and the status words. Calls themselves are status lines (`ConversationWorkLine`).
-
-/// A subagent: what it was asked and what it reported, and the provider's own way to open it — a
-/// Codex child thread as its own task, a Claude subtask in the panel beside the task, which can
-/// also be stopped while it runs (B8). The controls stay in view while the details are folded.
 struct ConversationSubagentCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let subagent: ConversationSubagent
@@ -102,9 +95,6 @@ struct ConversationSubagentCard: View {
     }
 }
 
-// MARK: - Parts
-
-/// The words an item's phase reads in.
 enum ConversationActivityStatus {
     static func label(_ phase: ConversationItemPhase) -> String {
         switch phase {
@@ -116,8 +106,6 @@ enum ConversationActivityStatus {
     }
 }
 
-/// The shared transcript's card for a call: a status tile, the title and the kind, the status,
-/// and the details folded below. A failed call opens itself.
 private struct ConversationActivityDisclosure<Details: View, Controls: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -127,10 +115,7 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
     let copyDetails: String?
     let isHistoryMatch: Bool
     let hasDetails: Bool
-    /// The harness · model label after the title: present for a subagent, its model nil until
-    /// the provider reports one (`HarnessModelLabel`).
     let harnessModel: String??
-    /// The harness and model named in full, in place of the task's harness with `harnessModel`.
     var harnessLabel: String? = nil
     @ViewBuilder let details: Details
     @ViewBuilder let controls: Controls
@@ -174,8 +159,6 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
             }
             controls
         }
-        // Opening a card, by hand or for a failure, leaves following as it was: at the bottom the
-        // conversation stays pinned as the card grows, and only scrolling away pauses it.
         .onChange(of: phase) { _, newPhase in
             if newPhase == .failed { isExpanded = true }
         }
@@ -250,7 +233,6 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
     }
 }
 
-/// A titled block of a call's text.
 struct ConversationActivitySection: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let title: String
@@ -270,7 +252,6 @@ struct ConversationActivitySection: View {
     }
 }
 
-/// A call's text: as it is while short, in a scrolling reader once it is long.
 struct ConversationActivityText: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletCodeFont) private var codeFont
@@ -292,7 +273,6 @@ struct ConversationActivityText: View {
     }
 }
 
-/// The person allowed this call; the answered request is read here rather than as its own card.
 struct ConversationAllowedMark: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     var body: some View {
@@ -307,7 +287,6 @@ struct ConversationAllowedMark: View {
     }
 }
 
-/// "Copy item details": what the item ran and returned, on the clipboard.
 struct ConversationCopyDetailsButton: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let details: String?
@@ -333,14 +312,10 @@ struct ConversationCopyDetailsButton: View {
     }
 }
 
-/// "Run in terminal" on a command, the same control for every harness's command (plan B10): a Codex
-/// command, a Claude Bash call, a Claude bash-mode command. The task's terminal opens and runs it,
-/// as the terminal's own "Run in terminal" has always run Codex's last command.
 struct ConversationRunInTerminalButton: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let action: () -> Void
 
-    /// The button's action for `command`, when the task has a terminal and there is a command.
     static func offer(_ command: String, _ runInTerminal: ((String) -> Void)?) -> (() -> Void)? {
         guard let runInTerminal, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return { runInTerminal(command) }

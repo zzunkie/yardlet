@@ -2,12 +2,10 @@ import type { ApiResult } from "./account";
 import { isPushProvider, type PushProvider } from "./fcm";
 import type { Room } from "./room";
 
-/** A push target: 32 random bytes, base64url. */
 export const PUSH_TARGET = /^[A-Za-z0-9_-]{43}$/;
 const MAX_TOKEN = 4096;
 const MAX_BODY = 8192;
 
-/** §14.5: a phone binds its push token to the room `name` (POST) or ends a target it was given (DELETE). */
 export async function handlePushTargets(request: Request, name: string, room: DurableObjectStub<Room>): Promise<Response> {
   const text = await readText(request);
   if (text === null) return json({ status: 413, body: { error: "tooLarge" } });
@@ -27,13 +25,11 @@ export async function handlePushTargets(request: Request, name: string, room: Du
 
 const badRequest: ApiResult = { status: 400, body: { error: "badRequest" } };
 
-/** A token as its service writes it: an FCM registration token, or APNs' device token in hex. */
 function isPushToken(provider: PushProvider, token: unknown): token is string {
   if (typeof token !== "string" || token.length > MAX_TOKEN) return false;
   return provider === "fcm" ? /^[\x21-\x7e]+$/.test(token) : /^[0-9a-f]+$/i.test(token);
 }
 
-/** The body as text, read no further than `MAX_BODY` bytes; null past that. */
 async function readText(request: Request): Promise<string | null> {
   const reader = request.body?.getReader();
   if (!reader) return "";

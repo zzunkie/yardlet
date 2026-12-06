@@ -86,9 +86,6 @@ final class ProviderUsageTests: XCTestCase {
         ])))
     }
 
-    /// `SubscriptionUsage` member names from the MSP v1 schema in Muse Code 1.4.0-R4161.1
-    /// (`window`, `weekly`, `tier`, `observedAtMs`; `usedPercent`, `windowDurationMins`,
-    /// `resetsAtMs`). Assembled from that schema, not recorded from a host.
     static let museUsageRead = #"{"usage":{"window":{"usedPercent":42,"windowDurationMins":300,"resetsAtMs":1790440000000},"weekly":{"usedPercent":107,"resetsAtMs":1790900000000},"tier":"muse_pro","observedAtMs":1790430000000}}"#
 
     func testMuseSubscriptionUsageFollowsTheSchemaAndFailsClosed() throws {
@@ -99,7 +96,6 @@ final class ProviderUsageTests: XCTestCase {
             durationMinutes: 300,
             resetsAt: Date(timeIntervalSince1970: 1_790_440_000)
         ))
-        // The weekly block has no length on the wire, and a percentage above 100 is kept.
         XCTAssertEqual(usage.weekly, MuseSubscriptionUsage.Window(
             usedPercent: 107,
             durationMinutes: nil,
@@ -108,7 +104,6 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(usage.tier, "muse_pro")
         XCTAssertEqual(usage.observedAt, Date(timeIntervalSince1970: 1_790_430_000))
 
-        // `usage/read` omits `usage` while the host has observed nothing.
         XCTAssertNil(MuseSubscriptionUsage(JSONValue.object([:])["usage"]))
         var object = result["usage"]?.objectValue ?? [:]
         object.removeValue(forKey: "observedAtMs")
@@ -154,8 +149,6 @@ final class ProviderUsageTests: XCTestCase {
         let store = MuseSubscriptionUsageStore()
         let broker = HarnessAccountBroker(museUsageStore: store)
 
-        // Before a session has read anything there is no usage row and no guessed quota; a runtime
-        // that cannot answer `muse usage` leaves the login unknown.
         let before = await broker.snapshot(for: descriptor, executableURL: executable)
         XCTAssertEqual(before.state, .unknown)
         XCTAssertEqual(before.usage, [])
@@ -165,16 +158,12 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(after.state, .unknown)
         XCTAssertEqual(after.usage, HarnessAccountBroker.museSubscriptionUsage(from: usage))
         XCTAssertEqual(after.checkedAt, usage.observedAt)
-        // The account tab's usage block reads the same quota rows.
         let blocks = AccountGroupProjection.usageBlocks(for: [
             AccountChoice(harness: .museCode, connection: nil, snapshot: after)
         ])
         XCTAssertEqual(blocks.map(\.metrics), [after.usage])
         XCTAssertEqual(blocks.first?.checkedAt, usage.observedAt)
 
-        // `muse usage --json` is the login's evidence: "not logged in" (as Muse 1.4.14 prints it)
-        // is signed out, and an answer is signed in with the allowance it read, newer than the
-        // session's.
         func answer(_ script: String) throws {
             try ("#!/bin/sh\n[ \"$MUSE_NO_AUTO_UPDATE\" = 1 ] || exit 8\n[ \"$1 $2\" = \"usage --json\" ] || exit 9\n" + script).write(to: executable, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
@@ -195,13 +184,6 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(signedIn.checkedAt, Date(timeIntervalSince1970: 1_790_435_000))
     }
 
-    /// Antigravity CLI 1.4.12's `agy --print /usage --output-format json`: a row per bucket, named by
-    /// its model group and its window's length, from what is left; an answer that failed, or none, is
-    /// no rows. The five-hour bucket is as an account check recorded it, which kept its ID and not its
-    /// `window`: the length comes from the ID, not from the bucket's English name. The disabled
-    /// five-hour bucket is 1.5.22's, sent while the group's weekly limit is spent: it is no limit and
-    /// gets no row. 1.5.22 and later answer `agy usage --json`; an earlier or unread version is asked
-    /// the print form, so a failed lookup runs once.
     func testAntigravityUsageNamesEachBucketByItsGroupAndFailsClosed() throws {
         let answer = #"{"conversation_id":"","status":"SUCCESS","response":"","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.75,"reset_time":"2026-11-02T14:06:40Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","remaining_fraction":0.5,"reset_time":"2026-11-02T14:37:17Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"2026-11-08T18:59:05Z"},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","disabled":true,"remaining_fraction":1}]}]}}}"#
         let week = L10n.format("%.0f day limit", 7.0), fiveHours = L10n.format("%.0f hour limit", 5.0)

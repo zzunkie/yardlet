@@ -2,7 +2,6 @@ import Foundation
 import Markdown
 import YardletAgentTools
 
-/// The outer request ID and the property name inside its schema can differ.
 struct GoogleWorkspaceForm {
     let field: String
     let card: GoogleWorkspaceMCPClient.Card

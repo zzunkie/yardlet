@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude's edit and file restore: the banner and the provider's file preview, and the actions the
-/// conversation draws under the latest request (images in `.build/rewind-qa`).
 @MainActor
 final class ConversationRewindRenderingTests: XCTestCase {
     func testActualEditBannerAndProviderFilePreviewRenderInBothAppearances() throws {
@@ -30,9 +28,6 @@ final class ConversationRewindRenderingTests: XCTestCase {
         }
     }
 
-    /// The restore of a message's files sits under the latest message, beside its copy and before the
-    /// answer, after any bash command, and only where the task can rewind (shown here as on hover).
-    /// Its edit does not: the bash command opened the latest turn, and only that turn's request edits.
     func testTheMessageActionsSitUnderTheLatestMessageOnly() throws {
         let directory = try WindowlessRender.directory("rewind-qa")
         let rewind = ConversationRewindActions(

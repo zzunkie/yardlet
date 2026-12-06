@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Codex MCP tool approval card with the Codex app's answers (26.1016): Computer Use's
-/// "Allow Computer Use to use "Whale"?" with Deny, Always allow and Allow this conversation, and
-/// another connector's approval with Allow once last. Light and dark.
 @MainActor
 final class CodexToolApprovalRenderingTests: XCTestCase {
     static func request(connector: String, persist: [String]) -> ConversationRequest {
@@ -47,7 +44,6 @@ final class CodexToolApprovalRenderingTests: XCTestCase {
         XCTAssertEqual(other.responses.map(\.title), [L10n.string("Deny"), L10n.string("Allow this conversation"),
                                                       L10n.string("Always allow"), L10n.string("Allow once")],
                        "The wider allows narrowest first, as the card's split button shows the first")
-        // A Yardlet connector's tool its service's accounts share: the card names the account the call acts in.
         ConnectorToolLabels.shared.update([ConnectorRecord(
             name: "Gmail", slug: "gmail", serverURL: URL(string: "https://gmail.googleapis.com/gmail/v1/")!,
             status: .connected, tools: [.object(["name": .string("send_message")])], presetID: "gmail", localService: .gmail, account: "person@example.test")])

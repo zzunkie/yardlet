@@ -1,10 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs one Google Ads tool call against the Google Ads API and answers with compact JSON text.
-/// Only `customers:listAccessibleCustomers`, `googleAds:search`, and `googleAdsFields:search` are
-/// called, with a GAQL `SELECT` checked before the request, so nothing here can change an account.
-/// Google's errors and a sign-in that ended are thrown to the connector center.
 struct GoogleAdsToolRunner {
     let base: URL
     let session: OAuthAPISession
@@ -37,7 +33,6 @@ struct GoogleAdsToolRunner {
         }
     }
 
-    /// A customer ID's digits: 123-456-7890 is 1234567890.
     static func customerID(_ text: String, name: String) throws -> String {
         let digits = text.filter { $0 != "-" && $0 != " " }
         guard !digits.isEmpty, digits.count <= 12, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
@@ -46,8 +41,6 @@ struct GoogleAdsToolRunner {
         return digits
     }
 
-    /// A GAQL query that only reads: it starts with SELECT. GAQL has no other statement, but a
-    /// request that is not one goes nowhere.
     static func readingQuery(_ text: String) throws -> String {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.range(of: #"^select\s"#, options: [.regularExpression, .caseInsensitive]) != nil else {

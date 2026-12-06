@@ -1,41 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Help › Report a Problem…: the repository's bug report form on GitHub, with the facts about this Mac
-/// and this copy of Yardlet filled in. Nothing is sent: the form opens in the browser, and the person
-/// reads it, adds what happened and submits it there. What goes in is the versions the app already
-/// knows (no agent is started to ask) and, from an error card, that error's message, with this Mac's
-/// home folder, user names, email addresses and token-like strings taken out.
 enum ProblemReport {
     static let formURL = URL(string: "https://github.com/zzunkie/yardlet/issues/new")!
     static let template = "bug_report.yml"
-    /// GitHub refuses a longer address with 414 URI Too Long; an error's message is shortened to fit.
     static let maximumURLLength = 6000
-    /// The agents the form names when no error points at one.
     static let reportedHarnesses: [HarnessKind] = [.claudeCode, .codex, .antigravityCLI]
 
     struct Facts: Equatable {
-        /// "0.11.10 (32), commit 1c1a2901".
         var yardlet: String
-        /// "macOS 26.1 (25B78)".
         var macOS: String
         var isAppleSilicon: Bool
         var agents: [Agent]
     }
 
-    /// An agent's name and the version Yardlet last read from its CLI, nil when it has none.
     struct Agent: Equatable {
         var name: String
         var version: String?
     }
 
-    /// An error a card showed, and the agent it came from.
     struct Problem: Equatable {
         var harness: String
         var message: String
     }
 
-    /// What is taken out of every value before it goes into the address.
     struct Redaction {
         var homePath: String
         var userNames: [String]
@@ -50,7 +38,6 @@ enum ProblemReport {
             let patterns: [(String, String)] = [
                 (#"/(Users|home)/[^/\s"'`]+"#, "/$1/<user>"),
                 (#"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"#, "<email>"),
-                // Keys, tokens and session IDs: a long run of letters and digits with both in it.
                 (#"(?=[A-Za-z0-9_\-]*[0-9])(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}"#, "<redacted>"),
             ]
             for (pattern, template) in patterns {
@@ -66,7 +53,6 @@ enum ProblemReport {
 
     static func url(facts: Facts, problem: Problem? = nil, redaction: Redaction = .current) -> URL {
         guard let problem else { return address(fields(facts: facts, problem: nil, redaction: redaction)) }
-        // Taken out before it is shortened, so a cut never splits a path or a name it would have caught.
         let message = redaction.apply(problem.message.trimmingCharacters(in: .whitespacesAndNewlines))
         func url(keeping count: Int) -> URL {
             let kept = count < message.count ? String(message.prefix(count)) + "\n…" : message
@@ -75,7 +61,6 @@ enum ProblemReport {
         }
         let whole = url(keeping: message.count)
         guard whole.absoluteString.count > maximumURLLength else { return whole }
-        // The longest beginning of the message that fits.
         var low = 0, high = message.count - 1
         while low < high {
             let middle = (low + high + 1) / 2
@@ -84,8 +69,6 @@ enum ProblemReport {
         return url(keeping: low)
     }
 
-    /// The form's fields by their `id`, in the template's order. GitHub fills text fields from the address
-    /// but not dropdowns, so the chip goes beside the macOS version and the install method is left to the person.
     private static func fields(facts: Facts, problem: Problem?, redaction: Redaction) -> [(String, String)] {
         let agents = problem.map { problem in
             [facts.agents.first { $0.name == problem.harness } ?? Agent(name: problem.harness)]
@@ -96,7 +79,6 @@ enum ProblemReport {
         ]
         let agentLine = agents.map { [$0.name, $0.version].compactMap { $0 }.joined(separator: " ") }.joined(separator: ", ")
         if !agentLine.isEmpty { fields.append(("agent", redaction.apply(agentLine))) }
-        // The message comes already redacted (`url(facts:problem:redaction:)`).
         if let problem {
             let fence = String(repeating: "`", count: max(3, longestBacktickRun(in: problem.message) + 1))
             fields.append(("what-happened", "\(problem.harness) showed this error in Yardlet:\n\n\(fence)text\n\(problem.message)\n\(fence)\n"))
@@ -105,7 +87,6 @@ enum ProblemReport {
     }
 
     private static func address(_ fields: [(String, String)]) -> URL {
-        // Only unreserved characters stay as they are: GitHub reads `+` in a query as a space.
         let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         let query = ([("template", template)] + fields)
             .map { "\($0.0)=\($0.1.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "")" }
@@ -123,11 +104,7 @@ enum ProblemReport {
     }
 }
 
-// MARK: - This Mac
-
 extension ProblemReport.Facts {
-    /// This copy of Yardlet and this Mac, from the bundle, the system and the versions Yardlet already
-    /// read from each agent's CLI (`RuntimeSelectionStore.cachedVersion(of:)`). Nothing is started.
     @MainActor
     static func current(runtimeSelections: RuntimeSelectionStore, harnesses: [HarnessKind]) -> Self {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -163,10 +140,6 @@ extension ProblemReport.Facts {
     }
 }
 
-// MARK: - Actions
-
-/// Opens the bug report form, from the Help menu or from an error card. Equal to every other, as
-/// `YardletInstallUpdateAction` is, so the window is not evaluated again for a new closure.
 struct YardletReportProblemAction: Equatable {
     let report: @MainActor (_ harness: HarnessKind?, _ message: String?) -> Void
 
@@ -192,18 +165,12 @@ private struct YardletReportProblemKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Report a Problem… for an error card. Nil where there is no app to report from, as in a test's
-    /// window or another Mac's.
     var yardletReportProblem: YardletReportProblemAction? {
         get { self[YardletReportProblemKey.self] }
         set { self[YardletReportProblemKey.self] = newValue }
     }
 }
 
-/// Help › Show Diagnostic Logs: Yardlet's log folders in the Finder, for the person to choose what to
-/// attach. `~/.yardlet/logs` holds the sign-in checks (`account-checks.log`, docs/PROVIDER_CONNECTIONS.md)
-/// and `~/Library/Logs/Yardlet` the hang log (README, "Privacy"). Each is made only when something is
-/// written to it, so only those that exist open.
 @MainActor
 enum DiagnosticLogFolders {
     private static var folders: [URL] {
@@ -226,10 +193,6 @@ enum DiagnosticLogFolders {
     }
 }
 
-/// The Help menu: Yardlet Help opens the repository's README, which says how to use the app (the app has
-/// no help book, so the system's own item only said help isn't available), then Send Feedback…, the
-/// private note the sidebar's Feedback opens, Report a Problem…, the public issue form, and Show
-/// Diagnostic Logs.
 struct YardletHelpCommands: Commands {
     static let helpURL = URL(string: "https://github.com/zzunkie/yardlet#readme")!
     let report: YardletReportProblemAction

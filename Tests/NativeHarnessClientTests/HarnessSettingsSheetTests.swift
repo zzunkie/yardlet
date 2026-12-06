@@ -3,11 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The one per-task harness settings sheet (plan B6): which sections and rows each harness gets,
-/// and that each row's command reaches the app model call the former Codex and provider sheets made.
 @MainActor
 final class HarnessSettingsSheetTests: XCTestCase {
-    // MARK: - Sections per harness
 
     func testCodexSheetHasControlsSkillsAndPlugins() throws {
         var state = HarnessSettingsFixtures.codexState
@@ -102,7 +99,6 @@ final class HarnessSettingsSheetTests: XCTestCase {
         XCTAssertEqual(content.notes, ["Skills, agents, plugins, hooks, and MCP remain owned by Claude Code settings."])
         XCTAssertNil(content.switchNote)
 
-        // Once the sheet has read the account's plugins, each has a switch, off ones included.
         let switches = HarnessSwitchState(accountPlugins: HarnessSettingsFixtures.claudePlugins, reach: .sharedSettings,
                                           errors: ["Couldn't turn on demo: refused"])
         let listed = HarnessSettingsSheetProjection.content(
@@ -175,8 +171,6 @@ final class HarnessSettingsSheetTests: XCTestCase {
         XCTAssertEqual(claude.section(named: "skills"), .controls, "A section the provider does not report is not opened")
     }
 
-    // MARK: - Routing
-
     func testEachCommandReachesTheCallTheFormerSheetsMade() async {
         let recorder = HarnessSettingsCallRecorder()
         let actions = recorder.actions()
@@ -218,8 +212,6 @@ final class HarnessSettingsSheetTests: XCTestCase {
             XCTAssertEqual(recorder.dismissals, 0, "\(command) keeps the sheet open")
         }
     }
-
-    // MARK: - Through the app model
 
     func testCodexSheetActionsReachTheAppModel() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
@@ -266,7 +258,6 @@ final class HarnessSettingsSheetTests: XCTestCase {
         await actions.run(.reviewCodexWorkingTree)
         XCTAssertEqual(model.harnessSettings(for: session).actionMessage, L10n.string("Working tree review started"))
 
-        // An App Server that cannot write the skill's setting leaves the list as it was and says why.
         let skillsBefore = model.harnessSettings(for: session).skills
         await actions.run(.setSwitch(.codexSkill(path: "/fixture/SKILL.md"), enabled: false))
         content = model.harnessSettings(for: session)
@@ -323,9 +314,6 @@ final class HarnessSettingsSheetTests: XCTestCase {
 
 @MainActor
 final class HarnessSettingsSwitchTests: XCTestCase {
-    /// A Claude Code task's plugin switches: listed from the account's adapter without starting the
-    /// task, changed through it, and a refused change leaves the row as the harness last listed it.
-    /// The note says the change reaches every account reading the same settings file.
     func testClaudeCodePluginSwitchesGoThroughTheHarnessAndFailClosed() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "harness-switches-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -334,7 +322,6 @@ final class HarnessSettingsSwitchTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try Data("{}".utf8).write(to: defaultFolder.appending(path: "settings.json"))
-        // An account folder Yardlet made reads the default folder's settings through a link.
         try FileManager.default.createSymbolicLink(at: accountFolder.appending(path: "settings.json"),
                                                    withDestinationURL: defaultFolder.appending(path: "settings.json"))
         let connections = ProviderConnectionStore()
@@ -380,7 +367,6 @@ final class HarnessSettingsSwitchTests: XCTestCase {
         let asked = await adapter.accountPluginSwitches
         XCTAssertEqual(asked, ["playwright@claude-plugins-official=true", "frontend-design@claude-plugins-official=false"])
 
-        // A folder with its own settings file reaches only its own tasks.
         try FileManager.default.removeItem(at: accountFolder.appending(path: "settings.json"))
         try Data("{}".utf8).write(to: accountFolder.appending(path: "settings.json"))
         await actions.open(.provider, sourceIsLoaded: true)
@@ -390,9 +376,6 @@ final class HarnessSettingsSwitchTests: XCTestCase {
     }
 }
 
-/// Window-less renders of the sheet for Codex, Claude Code and an ACP harness (OpenCode), light
-/// and dark, under `.build/harness-settings-qa/`, and what each exposes to accessibility. Names
-/// start with the language the run draws in (`-AppleLanguages '(ko)'` for Korean).
 @MainActor
 final class HarnessSettingsSheetRenderingTests: XCTestCase {
     private let size = NSSize(width: 680, height: 520)
@@ -418,7 +401,6 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
         let openCode = HarnessSettingsSheetProjection.providerContent(
             HarnessSettingsFixtures.openCodeState, canBranch: false
         )
-        // The account's plugins, one off, after a switch the harness refused.
         let claudePlugins = HarnessSettingsSheetProjection.providerContent(
             try XCTUnwrap(fixture.providerCapabilities[claudeSession.id]),
             switches: HarnessSwitchState(
@@ -453,12 +435,9 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
             host.close()
             axLists.append("# \(render.name)\n" + elements.map(\.description).joined(separator: "\n"))
 
-            // The same header for every harness: its name, the task, refresh and Done.
             XCTAssertTrue(elements.contains { $0.value == render.session.harness.displayName }, render.name)
             XCTAssertTrue(elements.contains { $0.label == L10n.string("Refresh capabilities") }, render.name)
             XCTAssertTrue(elements.contains { $0.role == "AXButton" && $0.label == L10n.string("Done") }, render.name)
-            // Every control row has its control at the trailing edge: a menu showing the current
-            // choice for a selector, a button named after the row for an action.
             if render.section == nil {
                 for control in render.content.controls {
                     let found = switch control.kind {
@@ -470,7 +449,6 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
                     XCTAssertTrue(found, "\(render.name): \(control.title)")
                 }
             }
-            // A row with a switch offers it under the row's name, with the note saying whose tasks it reaches.
             let rows = render.section == "skills" ? render.content.skills : render.section == "plugins" ? render.content.plugins : nil
             for row in rows ?? [] where row.switchState != nil {
                 XCTAssertTrue(elements.contains { $0.role == "AXCheckBox" && $0.label == row.title },
@@ -479,7 +457,6 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
             if let note = render.content.switchNote, rows?.contains(where: { $0.switchState != nil }) == true {
                 XCTAssertTrue(elements.contains { $0.label.contains(note) || $0.value.contains(note) }, render.name)
             }
-            // The section picker appears only when there is more than one section.
             let hasPicker = elements.contains { $0.label == L10n.string("Harness settings sections") }
             XCTAssertEqual(hasPicker, render.content.sections.count > 1, render.name)
         }
@@ -487,8 +464,6 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
                                                      atomically: true, encoding: .utf8)
     }
 
-    /// Two of the ways to the sheet: its row in ⌘K among the task's commands, and "Manage skills…"
-    /// under a divider at the bottom of the composer's Skills popover.
     func testTheWaysToTheSheetDraw() throws {
         let directory = try WindowlessRender.directory("harness-settings-qa")
         let fixture = VisualFixtureScenario.makeConversation(
@@ -552,8 +527,6 @@ final class HarnessSettingsSheetRenderingTests: XCTestCase {
                              onDismiss: {}, initialSection: section)
     }
 }
-
-// MARK: - Fixtures
 
 @MainActor
 private final class HarnessSettingsCallRecorder {
@@ -649,7 +622,6 @@ private enum HarnessSettingsFixtures {
                              marketplace: "claude-plugins-official", description: nil, isEnabled: false)
     ]
 
-    /// What OpenCode's ACP session reports, through the adapter's own projector.
     static var openCodeState: ProviderCapabilityState {
         func option(_ id: String, _ name: String, category: String, current: String,
                     _ values: [(String, String)]) -> JSONValue {

@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Every conversation is drawn by the one conversation renderer, `ConversationTimeline`: a Codex
-/// task's before and after its first turn and while detached (plan M6, M7), every other harness's
-/// (M9, M10), and the transcripts shown only to read (a subtask's panel, the reading fixtures, M8).
 @MainActor
 final class ConversationRoutingTests: XCTestCase {
     func testEveryConversationIsTheConversationTimeline() {
@@ -33,8 +30,6 @@ final class ConversationRoutingTests: XCTestCase {
         }
     }
 
-    /// The view a `ViewBuilder` branch chose: the type inside its conditional content, through a
-    /// `TranscriptConversationView`'s own body.
     static func drawnView(_ body: some View) -> String {
         var value: Any = body
         while true {

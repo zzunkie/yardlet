@@ -6,30 +6,12 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-// Inline Markdown images for iOS (docs/CONVERSATION_MEDIA.md, "Pictures"):
-// - Local workspace / file: / ~/ / relative image paths load via `readFile` (§15.22) into memory only (never persisted
-//   to disk), auto-loading only up to 5 MB and showing a tap-to-load chip beyond that to protect mobile bandwidth.
-// - Inline `data:image/...` (excluding SVG) decodes off the main thread with a bounded size limit.
-// - Web `https://` images are NEVER auto-fetched; they render a chip with alt text, host, and "Load image". Only on tap
-//   does `WebImageLoader` fetch via an ephemeral session (no cookies/cache/credentials, https-only including redirects,
-//   blocking private/loopback/link-local IPs via `getaddrinfo` and connection metrics, non-SVG `image/*`, <= 10 MB).
-// - Plain `http://` stays a link chip.
-
-// MARK: - Target resolution
-
-/// Where a Markdown picture's source leads on iOS.
 enum MarkdownPictureTarget: Equatable, Sendable {
-    /// A supported raster image path on the paired Mac (`readFile` §15.22).
     case localImage(path: String)
-    /// Any other file on the paired Mac (opened via QuickLook / file link).
     case localFile(path: String)
-    /// Inline `data:image/...` (non-SVG).
     case dataImage(String)
-    /// Explicit-opt-in `https://` web image (never auto-fetched).
     case webHTTPS(URL)
-    /// Plain `http://` link (never fetched).
     case webHTTP(URL)
-    /// Unrecognized or disallowed source (e.g. `javascript:`, `data:image/svg+xml`).
     case unsupported
 
     static let allowedImageExtensions: Set<String> = [
@@ -82,7 +64,6 @@ enum MarkdownPictureTarget: Equatable, Sendable {
             }
         }
 
-        // Plain path (relative, `./`, `~/`, or `/...`).
         let decoded = trimmed.removingPercentEncoding ?? trimmed
         self = Self.classifyLocalPath(decoded)
     }
@@ -95,9 +76,7 @@ enum MarkdownPictureTarget: Equatable, Sendable {
               !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0.value == 0 })
         else { return .unsupported }
 
-        // Strip trailing line/column suffixes if present.
         path = path.replacing(/(:\d+(:\d+)?|#L\d+(C\d+)?(-L?\d+(C\d+)?)?)$/, with: "")
-        // Strip query/fragment on relative asset paths if present.
         if let queryIndex = path.firstIndex(where: { $0 == "?" || $0 == "#" }) {
             path = String(path[..<queryIndex])
         }
@@ -111,10 +90,6 @@ enum MarkdownPictureTarget: Equatable, Sendable {
     }
 }
 
-// MARK: - Memory-only cache and off-main-thread decoding
-
-/// Memory-only decoded image cache shared across conversations; never writes to disk and automatically evicts under
-/// memory pressure.
 final class MarkdownImageCache: @unchecked Sendable {
     static let shared = MarkdownImageCache()
 
@@ -136,7 +111,6 @@ final class MarkdownImageCache: @unchecked Sendable {
     }
 }
 
-/// Decodes and downsamples raster image bytes off the main thread using ImageIO, rejecting SVG payloads.
 enum MarkdownImageDecoder {
     static let maxPixelDimension: CGFloat = 1_600
     static let maxDataURIBytes = 10 * 1_048_576
@@ -149,7 +123,6 @@ enum MarkdownImageDecoder {
     }
 
     static func decodeDataURI(_ source: String) async -> UIImage? {
-        // Quick encoded length cap (~1.37x base64 overhead plus header).
         guard source.utf8.count <= maxDataURIBytes * 2 else { return nil }
         return await Task.detached(priority: .userInitiated) {
             guard let data = extractDataURIBytes(source, maxBytes: maxDataURIBytes) else { return nil }
@@ -195,11 +168,6 @@ enum MarkdownImageDecoder {
     }
 }
 
-// MARK: - Ephemeral HTTPS web image loader (matching Mac TranscriptWebImageLoader)
-
-/// Fetches a web image only when the person taps "Load image": `https` only (redirects included), blocking private,
-/// loopback, link-local, shared, reserved, and multicast addresses both on DNS resolution and on the remote address
-/// reached; ephemeral session with no cookies, cache, credentials, or referrer; non-SVG `image/*` only, <= 10 MB.
 enum WebImageLoader {
     static let maximumBytes = 10 * 1_048_576
 
@@ -272,8 +240,6 @@ enum WebImageLoader {
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    /// Whether a numeric IPv4/IPv6 address is publicly routable (not private, loopback, link-local, shared, reserved,
-    /// multicast, or scoped).
     static func isPublic(address text: String) -> Bool {
         var v4 = in_addr()
         if inet_pton(AF_INET, text, &v4) == 1 {
@@ -283,21 +249,15 @@ enum WebImageLoader {
         guard inet_pton(AF_INET6, text, &v6) == 1 else { return false }
         let bytes = [UInt8](withUnsafeBytes(of: &v6) { Array($0) })
         let embeddedV4 = Array(bytes[12...])
-        // IPv4-mapped ::ffff:0:0/96
         if bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff {
             return isPublic(v4: embeddedV4)
         }
-        // Unspecified ::, loopback ::1, IPv4-compatible
         if bytes[0..<12].allSatisfy({ $0 == 0 }) { return false }
-        // NAT64 64:ff9b::/96
         if bytes[0..<12] == [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] {
             return isPublic(v4: embeddedV4)
         }
-        // Multicast ff00::/8
         if bytes[0] == 0xff { return false }
-        // Unique local fc00::/7
         if bytes[0] & 0xfe == 0xfc { return false }
-        // Link-local fe80::/10 and site-local fec0::/10
         if bytes[0] == 0xfe, bytes[1] & 0xc0 == 0x80 || bytes[1] & 0xc0 == 0xc0 { return false }
         return true
     }
@@ -395,17 +355,12 @@ enum WebImageLoader {
     }
 }
 
-// MARK: - Conversation-scoped image loader
-
-/// Loads and tracks local Mac task images (via `readFile` §15.22, memory-only) and explicitly requested `https` web
-/// images for one open conversation. Cancels in-flight tasks when released.
 @MainActor
 @Observable
 final class MarkdownImageLoader {
     enum Phase: Equatable {
         case loading
         case loaded(UIImage)
-        /// Exceeded the 5 MB automatic download cap (or host file limit when size is nil); shows a tap-to-load/open chip.
         case tooLarge(size: Int?)
         case failed
 
@@ -419,9 +374,7 @@ final class MarkdownImageLoader {
         }
     }
 
-    /// Auto-load ceiling for mobile/relay bandwidth protection.
     static let autoLoadMaxBytes = 5 * 1_048_576
-    /// Ceiling when the person explicitly taps "Load image" on a large local image.
     static let manualLoadMaxBytes = 20 * 1_048_576
     private static let maxConcurrentAutoLoads = 2
 
@@ -466,8 +419,6 @@ final class MarkdownImageLoader {
         return phases[key]
     }
 
-    /// Loads a local task image via `readFile` (§15.22) into memory only. When `manual` is false, stops immediately if
-    /// the file exceeds `autoLoadMaxBytes` (5 MB) without downloading the remainder.
     func loadLocal(path: String, manual: Bool = false) {
         guard let session, let taskID, session.taskFiles else { return }
         let key = localCacheKey(for: path)
@@ -532,7 +483,6 @@ final class MarkdownImageLoader {
         }
     }
 
-    /// Explicitly fetches an `https://` web image on user tap via ephemeral session; never called automatically.
     func loadWeb(_ url: URL) {
         let key = webCacheKey(for: url)
         if let cached = MarkdownImageCache.shared.image(forKey: key) {
@@ -562,7 +512,6 @@ final class MarkdownImageLoader {
         }
     }
 
-    /// Cancels all queued and in-flight loads when leaving the conversation screen.
     func cancelAll() {
         let running = tasks
         tasks = [:]
@@ -582,7 +531,6 @@ final class MarkdownImageLoader {
         }
     }
 
-    /// Waits for an auto-load concurrency slot. Returns `true` only when `activeAutoLoads` was actually incremented.
     private func acquireAutoLoadSlot() async -> Bool {
         while activeAutoLoads >= Self.maxConcurrentAutoLoads {
             if Task.isCancelled { return false }
@@ -633,9 +581,6 @@ extension EnvironmentValues {
     @Entry var markdownImageLoader: MarkdownImageLoader?
 }
 
-// MARK: - Views
-
-/// One block of inline Markdown pictures, either a single image or several in a responsive layout.
 struct MarkdownPicturesView: View {
     let pictures: [MarkdownView.Picture]
     let opensFiles: Bool
@@ -699,8 +644,6 @@ private struct MarkdownPictureItemView: View {
         }
         .sheet(item: $localFallbackSheet) { PreviewViewer(source: $0.source) }
     }
-
-    // MARK: Local workspace image
 
     @ViewBuilder
     private func localImageView(path: String) -> some View {
@@ -780,8 +723,6 @@ private struct MarkdownPictureItemView: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(YardletPalette.outlineVariant, lineWidth: 0.75))
     }
 
-    // MARK: Inline data:image/...
-
     @ViewBuilder
     private func dataImageView(raw: String) -> some View {
         let cacheKey = "data:\(raw.hashValue):\(raw.count)"
@@ -811,8 +752,6 @@ private struct MarkdownPictureItemView: View {
                 }
         }
     }
-
-    // MARK: Web https:// (never auto-fetched)
 
     @ViewBuilder
     private func webHTTPSView(url: URL) -> some View {
@@ -888,8 +827,6 @@ private struct MarkdownPictureItemView: View {
             web.loadWeb(url)
         }
     }
-
-    // MARK: Shared rendering and chips
 
     private func renderedImage(_ image: UIImage, link: URL?) -> some View {
         let maxHeight: CGFloat = isOneOfSeveral ? 200 : 360

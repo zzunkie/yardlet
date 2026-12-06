@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Unsent input belongs to a task, not to the lifetime of its mounted composer.
-/// The app's draft coordinator owns persistence; navigation never submits input.
 @MainActor
 @Observable
 final class TaskComposerDraft {
@@ -10,34 +8,19 @@ final class TaskComposerDraft {
         didSet {
             if !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
-            // Typing lets the suggested next message go, as does taking it into the text.
             if !text.isEmpty { nextMessageSuggestion = nil }
             onChange?()
         }
     }
-    /// Host references for a remote composer, never client files to upload.
     var hostMentions: [WorkspaceFileMatch] = []
     var attachments: [CodexUserInput] = [] { didSet { if attachments != oldValue { onChange?() } } }
     var notice: String?
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
-    /// A Claude composer whose text runs as a shell command (bash mode). Typing `!` into the empty
-    /// composer turns it on; Backspace in the empty composer, Escape, or running the command
-    /// turns it off, as in the Claude app.
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
-    /// Comments made on the task's diff, waiting for the next message as the Codex app's do
-    /// (`diff_comments`). They go with that message and leave the draft with it.
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
-    /// Elements picked in the task's browser, waiting for the next message as the Codex app's browser
-    /// comments do (`BrowserCommentPrompt`). They go with that message, after the diff comments, and
-    /// leave the draft with it.
     var browserComments: [BrowserComment] = [] { didSet { if browserComments != oldValue { onChange?() } } }
-    /// What the harness predicted the person sends next when its last turn ended (Claude Code's
-    /// `prompt_suggestion`). Shown above the composer while the text is empty; typing, sending, the
-    /// next turn or taking it into the text lets it go. It lives only here: never in the persisted
-    /// draft, and never sent unless the person takes it into the text and sends that.
     var nextMessageSuggestion: String?
     @ObservationIgnored var onChange: (() -> Void)?
-    // Selection survives a mounted composer, but is not part of the persisted draft or submission.
     @ObservationIgnored private var savedSelection: NSRange?
 
     var selection: Range<String.Index>? {
@@ -66,8 +49,6 @@ final class TaskComposerDraft {
         notice = nil
     }
 
-    /// The Claude app's composer takes a `!` typed into it while empty as the switch to bash mode
-    /// and keeps the `!` out of the text. Not while a message is being edited.
     @discardableResult
     func enterBashModeIfTyped(after previousText: String) -> Bool {
         guard !isBashMode, previousText.isEmpty, text == "!", editState == nil else { return false }
@@ -76,7 +57,6 @@ final class TaskComposerDraft {
         return true
     }
 
-    /// Backspace in the empty composer, or Escape, returns it to chat.
     @discardableResult
     func leaveBashMode() -> Bool {
         guard isBashMode else { return false }
@@ -84,22 +64,16 @@ final class TaskComposerDraft {
         return true
     }
 
-    /// Whether the next message carries the diff and browser comments. An edit, a slash command and a
-    /// shell command go alone, and the comments wait for the message after them.
     var sendsComments: Bool {
         guard !diffComments.isEmpty || !browserComments.isEmpty, editState == nil, !isBashMode else { return false }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
     }
 
-    /// The suggested next message the composer shows now: with "Next message suggestions" on, no
-    /// turn running, nothing typed, and neither bash mode nor an edit of an earlier message.
     func shownNextMessageSuggestion(isEnabled: Bool, isRunning: Bool) -> String? {
         guard isEnabled, !isRunning, text.isEmpty, !isBashMode, editState == nil else { return nil }
         return nextMessageSuggestion
     }
 
-    /// Tab or a click on the suggestion: its words become the text, where the person edits or sends
-    /// them. Nothing is sent. Nil when no suggestion shows.
     @discardableResult
     func takeNextMessageSuggestion(isEnabled: Bool, isRunning: Bool) -> String? {
         guard let suggestion = shownNextMessageSuggestion(isEnabled: isEnabled, isRunning: isRunning) else { return nil }
@@ -107,13 +81,10 @@ final class TaskComposerDraft {
         return suggestion
     }
 
-    /// Nothing typed or attached; diff comments may still wait.
     var isMessageEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty
     }
 
-    /// The message as it is sent: the text, after the diff and browser comments it carries
-    /// (`DiffCommentPrompt`), then the attachments, then the browser comments' captures.
     var submission: CodexComposerDraft {
         var inputs = attachments
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,7 +92,6 @@ final class TaskComposerDraft {
             if !trimmed.isEmpty { inputs.insert(.text(trimmed), at: 0) }
             return CodexComposerDraft(inputs: inputs)
         }
-        // Every harness sends a message's images in order after its text, so a capture is named by its place.
         var numbers: [Int?] = []
         var next = CodexComposerDraft(inputs: attachments).imageURLs.count + 1
         for comment in browserComments {
@@ -138,8 +108,6 @@ final class TaskComposerDraft {
         return CodexComposerDraft(inputs: inputs)
     }
 
-    /// Empties the draft once its message is on its way. Comments the message carried leave with it;
-    /// ones it did not carry (an edit, a command) stay for the next message.
     func clear() {
         if sendsComments {
             diffComments = []
@@ -165,8 +133,6 @@ final class TaskComposerDraft {
         notice = nil
     }
 
-    /// A message that was not sent comes back to the composer: its request as the text, and the
-    /// comments it carried waiting again, each browser comment with its capture.
     func restoreUnsent(_ draft: CodexComposerDraft) {
         guard let index = draft.inputs.firstIndex(where: { if case .text = $0 { true } else { false } }),
               case let .text(value, _) = draft.inputs[index],
@@ -182,14 +148,11 @@ final class TaskComposerDraft {
         keepComments(sent.comments, sent.browserComments)
     }
 
-    /// The comments a message that was not sent carried wait again, after any already waiting and
-    /// without repeating one; `images` are the message's, which hold the browser comments' captures.
     func keepDiffComments(sentIn text: String, images: [URL] = []) {
         guard let sent = DiffCommentPrompt.parse(text, images: images) else { return }
         keepComments(sent.comments, sent.browserComments)
     }
 
-    /// A browser comment's marked-up capture takes the capture's place.
     func replaceCapture(of comment: BrowserComment.ID, with copy: URL) {
         guard let index = browserComments.firstIndex(where: { $0.id == comment }) else { return }
         browserComments[index].image = copy
@@ -212,7 +175,6 @@ final class TaskComposerDraftStore {
         drafts.mapValues(\.snapshot).filter { !$0.value.isEmpty }
     }
 
-    /// The task's draft if it has one; never makes one.
     func existingDraft(for sessionID: UUID) -> TaskComposerDraft? {
         drafts[sessionID]
     }

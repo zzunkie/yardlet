@@ -1,8 +1,5 @@
 import Foundation
 
-/// Repairs the transcript shape produced by Grok Build versions that omitted assistant message
-/// IDs from ACP chunks. Grok's provider-owned history is read-only evidence; this projection only
-/// rewrites Yardlet's detached snapshot, and only when every user and assistant byte matches.
 enum GrokTranscriptSnapshotProjection {
     private struct AssistantSegment {
         let text: String
@@ -124,7 +121,6 @@ enum GrokTranscriptSnapshotProjection {
                     )
                 } else {
                     entry = TranscriptEntry(
-                        // An answer at no time stays at none rather than a moment past it.
                         createdAt: combinedAssistant.recordedAt.map {
                             $0.addingTimeInterval(Double(assistantOffset) / 1_000_000)
                         } ?? TranscriptEntry.unrecordedTime,
@@ -143,8 +139,6 @@ enum GrokTranscriptSnapshotProjection {
             }
         }
 
-        // Provider and ACP versions can omit a card that exists in the other source. Preserve any
-        // Yardlet-owned plan/error/permission card rather than guessing a new provider association.
         projected.append(contentsOf: auxiliaryEntries.filter { entry in
             consumedEntryIDs.insert(entry.id).inserted
         })

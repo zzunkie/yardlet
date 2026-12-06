@@ -4,8 +4,6 @@ import YardletLidSleep
 import YardletRemote
 
 extension RemoteHostPlatform {
-    /// The Mac's: the v2 listener advertised with Bonjour, the interfaces and the MagicDNS name, network
-    /// changes from `NWPathMonitor`, and a process activity that keeps the Mac awake.
     static var current: RemoteHostPlatform {
         RemoteHostPlatform(
             makeListener: { server, identity in
@@ -34,8 +32,6 @@ extension RemoteHostPlatform {
 }
 
 extension RemoteControlService {
-    /// The remote for the app: its bridge to the model, its files under `~/.yardlet/remote`, and its
-    /// keys in the Keychain.
     static func live(model: AppModel) -> RemoteControlService {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)

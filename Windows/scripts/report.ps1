@@ -1,6 +1,3 @@
-# Writes a window build's results to the run's annotations, which can be read without signing in
-# (the check run's annotations in the API): the build time, the binaries, the window check's summary,
-# and the build's errors when it failed.
 param(
     [Parameter(Mandatory)] [string] $Name,
     [string] $BuildLog,

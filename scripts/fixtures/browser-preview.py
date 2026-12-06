@@ -42,7 +42,7 @@ section{{height:170px;border-top:1px solid #ccc}}</style>
         try:
             self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
-            pass  # The native Stop control intentionally cancels a slow request.
+            pass
 
     def log_message(self, *args):
         pass

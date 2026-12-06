@@ -1,26 +1,13 @@
 import Foundation
 
-/// What an MCP elicitation (`mcpServer/elicitation/request`) asks of the person, besides a tool
-/// approval (`CodexMCPToolApproval`): a form to fill in, or a request Yardlet does not answer.
-///
-/// A form (`mode` `form`, `openai/form` or `openaiForm`) is read from its `requestedSchema`, the
-/// flat object schema of MCP 2025-11-25 `ElicitRequestFormParams` as Codex 0.163 types it
-/// (`McpElicitationSchema`): string, number, integer and boolean fields, single and multiple
-/// choices, with their formats, ranges, lengths and counts. A schema with anything else in it, a
-/// URL (`url`) or device verification (`openai/userVerification`) request, or a mode Yardlet does
-/// not know is unsupported: it can be declined or cancelled, never accepted, so nothing the server
-/// asked for is answered with an empty `content`.
 enum CodexMCPElicitation: Equatable, Sendable {
-    /// A form whose fields Yardlet collects and checks before Submit sends them as `content`.
     case form(CodexMCPElicitationForm)
-    /// A request Yardlet cannot fill in, with the card's words for why.
     case unsupported(reason: String)
 
     init(params: JSONValue?) {
         let mode = params?["mode"]?.stringValue
         switch mode {
         case "form", "openai/form", "openaiForm", nil:
-            // MCP's default mode is a form; an older server sends a schema without one.
             guard let schema = params?["requestedSchema"] else {
                 self = .unsupported(reason: Self.unsupportedForm)
                 return
@@ -42,9 +29,6 @@ enum CodexMCPElicitation: Equatable, Sendable {
         L10n.string("Yardlet can't fill in this MCP form. Decline or cancel it.")
     }
 
-    /// The answers the card offers: a form is declined, cancelled or submitted with what was
-    /// filled in (a form without fields submits `{}` at once); an unsupported request is only
-    /// declined or cancelled.
     var responses: [ConversationRequestResponse] {
         var responses: [ConversationRequestResponse] = [
             .init(LocalizedText("Decline"), role: .destructive,
@@ -62,18 +46,12 @@ enum CodexMCPElicitation: Equatable, Sendable {
     }
 }
 
-/// What the person entered in one field of an MCP form.
 enum CodexMCPElicitationFieldValue: Equatable, Sendable {
-    /// The text typed in a text or number field, as typed.
     case text(String)
     case flag(Bool)
-    /// The values picked in a choice field.
     case picked(Set<String>)
 }
 
-/// An MCP elicitation's form, its fields in the order they are asked: required fields in the
-/// order `required` lists them, then the others by name (the request's JSON object does not keep
-/// the server's order of `properties`).
 struct CodexMCPElicitationForm: Equatable, Sendable {
     struct Option: Equatable, Sendable {
         let value: String
@@ -96,7 +74,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
     }
 
     struct Field: Identifiable, Equatable, Sendable {
-        /// The property's name, which `content` answers under.
         let id: String
         let title: String?
         let description: String?
@@ -107,7 +84,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         var label: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? id }
     }
 
-    /// Why a field's value cannot be sent.
     enum Issue: Error, Equatable, Sendable {
         case missing
         case tooShort(Int)
@@ -142,27 +118,18 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
     }
 
     let fields: [Field]
-    /// What an answered form sent, read back from the request's recorded response; empty when it
-    /// was declined, cancelled, rejected or sent without content. Nil while the request waits.
     var recorded: [String: CodexMCPElicitationFieldValue]? = nil
 
-    // MARK: - Answer
-
-    /// What a field holds: for an answered form, what was sent and nothing else; while it waits,
-    /// what the person entered, else the schema's default.
     func value(of field: Field, in input: [String: CodexMCPElicitationFieldValue]) -> CodexMCPElicitationFieldValue? {
         if let recorded { return recorded[field.id] }
         return input[field.id] ?? field.defaultValue
     }
 
-    /// The values a choice field holds.
     func picked(_ field: Field, in input: [String: CodexMCPElicitationFieldValue]) -> Set<String> {
         if case let .picked(picked)? = value(of: field, in: input) { return picked }
         return []
     }
 
-    /// A choice field's value once `choice` is pressed: a multiple choice adds or drops it, a single
-    /// choice takes it, and pressing an optional single choice's pick again leaves it empty.
     func toggling(_ choice: String, in field: Field,
                   input: [String: CodexMCPElicitationFieldValue]) -> CodexMCPElicitationFieldValue {
         var picked = picked(field, in: input)
@@ -174,7 +141,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         return .picked(picked)
     }
 
-    /// The form as its request stands: an answered one reads as the `content` Codex was sent.
     func answered(_ resolution: CodexServerRequestResolution) -> CodexMCPElicitationForm {
         var form = self
         switch resolution {
@@ -194,7 +160,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         return form
     }
 
-    /// A sent value as the field holds it, or nil when it does not fit the field.
     private static func recordedValue(_ value: JSONValue, _ kind: Kind) -> CodexMCPElicitationFieldValue? {
         switch (kind, value) {
         case let (.text, .string(text)): .text(text)
@@ -207,8 +172,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// Why `field` cannot be sent as it is, or nil when it can (an optional field left empty is
-    /// left out of `content`).
     func issue(of field: Field, in input: [String: CodexMCPElicitationFieldValue]) -> Issue? {
         switch Self.answer(field, value(of: field, in: input)) {
         case .success: nil
@@ -216,8 +179,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// The form's `content`: each answered field under its name, with the type its schema names;
-    /// nil while a required field is empty or any field is invalid.
     func content(_ input: [String: CodexMCPElicitationFieldValue]) -> JSONValue? {
         var content: [String: JSONValue] = [:]
         for field in fields {
@@ -230,11 +191,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         return .object(content)
     }
 
-    /// A field holds no answer: required fields keep Submit off, optional ones are left out.
-    ///
-    /// `required` asks for a value to be present, so an empty string or an empty list counts as
-    /// an answer where the schema says it is one: its `default` is `""` or `[]`, or its `minItems`
-    /// is 0. Otherwise a blank text or nothing picked is no answer yet.
     private static func answer(_ field: Field, _ value: CodexMCPElicitationFieldValue?) -> Result<JSONValue?, Issue> {
         let unanswered: Result<JSONValue?, Issue> = field.isRequired ? .failure(.missing) : .success(nil)
         switch field.kind {
@@ -243,7 +199,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, field.defaultValue != .text("") {
                 return unanswered
             }
-            // JSON Schema counts a string's length in code points.
             let length = text.unicodeScalars.count
             if let minLength, length < minLength { return .failure(.tooShort(minLength)) }
             if let maxLength, length > maxLength { return .failure(.tooLong(maxLength)) }
@@ -265,7 +220,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
                 number = .integer(integer)
                 amount = Double(integer)
             } else {
-                // Plain decimals only: no hexadecimal, `inf` or `nan`, which `Double(_:)` reads.
                 guard text.wholeMatch(of: decimal) != nil, let double = Double(text), double.isFinite else {
                     return .failure(.notANumber)
                 }
@@ -276,7 +230,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
             if let maximum, amount > maximum { return .failure(.aboveMaximum(maximum)) }
             return .success(number)
         case .boolean:
-            // A switch always shows a value, and the value it shows is the one sent.
             guard case let .flag(flag)? = value else { return .success(.bool(false)) }
             return .success(.bool(flag))
         case let .choice(options):
@@ -313,13 +266,9 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withFullDate]
             formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            // The formatter rolls an impossible day over; the date must read back as typed.
             guard let date = formatter.date(from: text) else { return false }
             return formatter.string(from: date) == text
         case .dateTime:
-            // RFC 3339: a real date, `T`, a time of day with optional fractions, and a zone. The
-            // formatter rolls an impossible day or hour over, so each part is checked first; a leap
-            // second (`:60`) is not taken.
             guard text.wholeMatch(
                 of: /[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])/
             ) != nil, matches(String(text.prefix(10)), .date) else { return false }
@@ -330,9 +279,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    // MARK: - Words
-
-    /// What an answered form's field reads as: the value sent, or nil when none was.
     func sentText(of field: Field) -> String? {
         switch value(of: field, in: [:]) {
         case let .text(text)?: return text
@@ -348,7 +294,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// The placeholder of a field the person types in.
     static func placeholder(_ kind: Kind) -> String {
         switch kind {
         case .text(.email?, _, _): "name@example.com"
@@ -361,7 +306,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// What a field takes besides its type, under its control: a length, a range or a count of choices.
     static func hint(_ kind: Kind) -> String? {
         switch kind {
         case let .text(_, minLength?, maxLength?):
@@ -381,22 +325,17 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// The field's issue once it holds something: an empty required field only keeps Submit off.
     func shownIssue(of field: Field, in input: [String: CodexMCPElicitationFieldValue]) -> Issue? {
         guard let issue = issue(of: field, in: input), issue != .missing else { return nil }
         return issue
     }
 
-    /// A limit as the card writes it: without a fraction when it has none.
     static func text(_ number: Double) -> String {
         if number.rounded() == number, abs(number) < 1e15 { return String(Int64(number)) }
         return String(number)
     }
 
-    // MARK: - Schema
-
     struct Problem: Error, Equatable {
-        /// The field the schema cannot be read at, or nil for the schema itself.
         let field: String?
 
         var reason: String {
@@ -405,7 +344,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    /// The form `schema` describes, or where it asks for something Yardlet does not collect.
     static func parse(_ schema: JSONValue) -> Result<CodexMCPElicitationForm, Problem> {
         let schemaProblem = Problem(field: nil)
         guard let object = schema.objectValue, object["type"]?.stringValue == "object",
@@ -441,8 +379,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         return .success(CodexMCPElicitationForm(fields: fields))
     }
 
-    /// One property as a field, or nil when it carries a type, keyword or value Yardlet does not
-    /// check: a field the server limits in a way the card does not enforce is not sent unchecked.
     private static func field(_ name: String, _ property: [String: JSONValue], isRequired: Bool) -> Field? {
         let title = optionalString(property["title"])
         let description = optionalString(property["description"])
@@ -543,7 +479,6 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         return make(.choice(options), initial)
     }
 
-    /// A present-or-absent value: `.some(nil)` when absent or null, nil when it has the wrong type.
     private struct Present<Value> { let value: Value? }
 
     private static func optionalString(_ value: JSONValue?) -> Present<String>? {

@@ -3,12 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The new-task screen's terminal, browser, files and side panel, drawn in the whole main window,
-/// light and dark, into `.build/draft-tools-qa/<phase>/` (`DRAFT_TOOLS_QA_PHASE`, "after" by
-/// default), with what its title bar offers (`report.md`).
-///
-/// No provider is contacted and no task attaches; the buttons are pressed through accessibility, as
-/// VoiceOver presses them.
 @MainActor
 final class DraftToolsQATests: XCTestCase {
     private static let size = NSSize(width: 1280, height: 760)
@@ -19,7 +13,6 @@ final class DraftToolsQATests: XCTestCase {
     private struct Fixture {
         let model: AppModel
         let folder: URL
-        /// Another project's folder, for a folder chosen after the terminal opened.
         let otherFolder: URL
         let other: SessionRecord
         let cli: URL
@@ -77,12 +70,9 @@ final class DraftToolsQATests: XCTestCase {
             .environment(\.colorScheme, appearance.colorScheme)
     }
 
-    // MARK: - Accessibility with frames
-
     private struct Control {
         let role: String
         let label: String
-        /// In the window, top-left origin.
         let frame: NSRect
         let object: AnyObject
     }
@@ -127,7 +117,6 @@ final class DraftToolsQATests: XCTestCase {
         return pressed
     }
 
-    /// Clicks and keys reach SwiftUI only in an ordered window: transparent and off screen.
     private func orderIn<Content: View>(_ host: WindowlessRender.Host<Content>) {
         host.window.alphaValue = 0
         host.window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
@@ -135,7 +124,6 @@ final class DraftToolsQATests: XCTestCase {
         host.settle(passes: 10, interval: 0.03)
     }
 
-    /// A ⌘-key as the keyboard sends it: the window's key equivalents first.
     private func commandKey<Content: View>(_ character: String, in host: WindowlessRender.Host<Content>) -> Bool {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                            timestamp: ProcessInfo.processInfo.systemUptime,
@@ -171,7 +159,6 @@ final class DraftToolsQATests: XCTestCase {
         return false
     }
 
-    /// Waits for the shell's prompt, then runs `command`.
     private func run<Content: View>(_ command: String, in host: WindowlessRender.Host<Content>) {
         let deadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < deadline, terminalView(in: host.hosting)?.process.running != true {
@@ -185,9 +172,6 @@ final class DraftToolsQATests: XCTestCase {
 
     private static func isAlive(_ pid: Int32) -> Bool { pid > 0 && kill(pid, 0) == 0 }
 
-    /// Runs async work while the window's run loop turns. The test itself stays synchronous: run loop
-    /// turns inside a main-actor job would hold back the main queue (the shell's output, a panel's
-    /// deferred check) until the job ended.
     private func perform<T, Content: View>(in host: WindowlessRender.Host<Content>,
                                            _ work: @escaping @MainActor () async throws -> T) throws -> T {
         var result: Result<T, Error>?
@@ -199,8 +183,6 @@ final class DraftToolsQATests: XCTestCase {
         return try XCTUnwrap(result).get()
     }
 
-    /// The buttons in the title bar's band, left to right. With two tabs or more the window's tabs have a bar of
-    /// their own, and the shown screen's buttons are in the header row under it.
     private func titleBarControls<Content: View>(in host: WindowlessRender.Host<Content>, model: AppModel) -> [Control] {
         let band = model.splits.tabs.count > 1 ? ParityTheme.windowTabBarHeight + ParityTheme.areaHeaderHeight
             : ParityTheme.titleBarHeight
@@ -209,10 +191,7 @@ final class DraftToolsQATests: XCTestCase {
             .sorted { $0.frame.minX < $1.frame.minX }
     }
 
-    // MARK: - Report
-
     private var report: [String] = []
-    /// The light pass writes the report; the dark pass draws the same states.
     private var recordsReport = true
 
     private func describe(_ state: String, _ controls: [Control], notes: [String] = []) {
@@ -238,8 +217,6 @@ final class DraftToolsQATests: XCTestCase {
             .write(to: directory.appending(path: "report.md"), atomically: true, encoding: .utf8)
     }
 
-    // MARK: - States
-
     func testNewTaskScreenOffersTheTaskScreensPanels() throws {
         for appearance in [WindowlessRender.Appearance.light, .dark] {
             recordsReport = appearance == .light
@@ -248,8 +225,6 @@ final class DraftToolsQATests: XCTestCase {
         try writeReport()
     }
 
-    /// The new-task screen's buttons, launcher, files, terminal, keys and folder notice, then the task
-    /// it starts taking them over, then leaving and coming back.
     private func newTaskScreen(_ appearance: WindowlessRender.Appearance) throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -269,7 +244,6 @@ final class DraftToolsQATests: XCTestCase {
             XCTAssertFalse(titleBar.contains { $0.label == L10n.string("Show session rail") }, "no task for a rail")
             orderIn(host)
 
-            // The side panel opens to the launcher: what the screen can open, and other tasks.
             XCTAssertTrue(press(showSidePanel, in: host, titleBarOf: model))
             XCTAssertEqual(draftWorkspace.panels.trailingSurfaceID, TaskSurfaceNavigationProjection.launcherID)
             let launcher = controls(in: host).map(\.label)
@@ -281,14 +255,11 @@ final class DraftToolsQATests: XCTestCase {
             describe("Right panel (launcher)", [], notes: ["Launcher row: " + TaskSidePanelTabs.draftChoices.map(\.title).joined(separator: "·")
                 + ", '\(fixture.other.title)' in the task list, no Review or side chat"])
 
-            // Files in the draft's folder, from the launcher.
             XCTAssertTrue(press(L10n.string("Files"), in: host))
             XCTAssertEqual(draftWorkspace.panels.trailingSurfaceID, "files")
             host.settle(passes: 20, interval: 0.03)
             try draw(host, "home-files", appearance)
 
-            // The terminal, from the title bar. ⌘1 returns to the composer (the terminal hides and its
-            // shell goes on, as on a task); ⌘3 and ⌘4 open the terminal and the browser, as on a task.
             XCTAssertTrue(press(showTerminal, in: host, titleBarOf: model))
             XCTAssertTrue(draftWorkspace.panels.isTerminalPresented)
             let one = commandKey("1", in: host)
@@ -308,7 +279,6 @@ final class DraftToolsQATests: XCTestCase {
                 "⌘4 handled \(four) → right panel \(afterFour.trailingSurfaceID ?? "closed")"
             ])
 
-            // A shell in the draft's folder.
             run("export DRAFT_MARK=draft-$$; printf 'DRAFT-%s\\n' \"$DRAFT_MARK\" \"$PWD\"", in: host)
             XCTAssertTrue(waitFor("DRAFT-draft-", in: host), terminalText(in: host))
             let shellPID = try XCTUnwrap(terminalView(in: host.hosting)?.process.shellPid)
@@ -316,7 +286,6 @@ final class DraftToolsQATests: XCTestCase {
             XCTAssertTrue(terminalText(in: host).contains(fixture.folder.lastPathComponent), "the draft's folder")
             try draw(host, "home-terminal-browser", appearance)
 
-            // A folder chosen after the terminal opened: the shell stays, and says so (Codex app).
             model.composerDrafts.home.workspaceURL = fixture.otherFolder
             model.composerDrafts.home.projectID = model.projects.project(containingRoot: fixture.otherFolder)?.id
             host.settle(passes: 20, interval: 0.03)
@@ -338,7 +307,6 @@ final class DraftToolsQATests: XCTestCase {
             model.composerDrafts.home.projectID = model.projects.project(containingRoot: fixture.folder)?.id
             host.settle(passes: 12, interval: 0.03)
 
-            // Starting the task: the task takes over the panels, the shell and the page's model.
             let browserModel = draftWorkspace.browserTabs
             let files = draftWorkspace.files
             let panelsBefore = draftWorkspace.panels
@@ -369,8 +337,6 @@ final class DraftToolsQATests: XCTestCase {
                 "Browser model and file state are the same objects, the new-task screen's panels are empty"
             ])
 
-            // Back on the new-task screen: empty, and its next shell is a new one. The task left the
-            // screen for the new tab and its shell goes on, as a thread's terminal does in the Codex app.
             model.splits.newTab()
             host.settle(passes: 20, interval: 0.03)
             XCTAssertFalse(terminalText(in: host).contains("DRAFT-draft-"), "a new draft has no terminal")
@@ -382,7 +348,6 @@ final class DraftToolsQATests: XCTestCase {
             let taskShellLives = Self.isAlive(shellPID)
             XCTAssertTrue(taskShellLives, "a task's shell goes on while the task is off screen")
 
-            // The task again: the same shell, with its output and variables.
             let nextShell = draftWorkspace.terminal(in: fixture.folder, launch: fixture.launch, taskID: nil)
             defer { nextShell.end() }
             model.splits.selectTab(.session(created.id))
@@ -395,14 +360,12 @@ final class DraftToolsQATests: XCTestCase {
             let draftShellLives = !nextShell.hasEnded && nextShell.isRunning && Self.isAlive(nextPID)
             XCTAssertTrue(draftShellLives, "the new-task screen's shell goes on too")
 
-            // Back on the new-task screen: its shell, as it was.
             model.splits.selectTab(.home)
             host.settle(passes: 20, interval: 0.03)
             XCTAssertEqual(terminalView(in: host.hosting)?.process.shellPid, nextPID)
             let draftOutput = terminalText(in: host).contains("NEXT-none")
             XCTAssertTrue(draftOutput, "its output: \(terminalText(in: host))")
 
-            // Archiving the task ends its shell, as archiving a thread closes its terminals in the Codex app.
             let record = try XCTUnwrap(model.store.sessions.first { $0.id == created.id })
             try perform(in: host) { await model.archive(record) }
             let deadline = ContinuousClock.now + .seconds(5)
@@ -421,7 +384,6 @@ final class DraftToolsQATests: XCTestCase {
         }
     }
 
-    /// A Claude adapter that starts sessions and sends nothing.
     private actor Recorder: HarnessAdapter {
         nonisolated let kind = HarnessKind.claudeCode
         func probeRuntime() async throws -> HarnessRuntimeDescriptor {
@@ -441,7 +403,6 @@ final class DraftToolsQATests: XCTestCase {
         func interrupt(_ session: HarnessSessionHandle) async throws {}
         func respond(to permissionRequestID: String, decision: PermissionDecision, in session: HarnessSessionHandle)
             async throws {}
-        /// Open until the task closes, as a live harness's are: a finished stream reads as a lost connection.
         private var streams: [AsyncStream<HarnessEventEnvelope>.Continuation] = []
         func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
             let (stream, continuation) = AsyncStream<HarnessEventEnvelope>.makeStream()

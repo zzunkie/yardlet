@@ -1,13 +1,8 @@
 import SwiftUI
 import YardletRemote
 
-/// Which screen of a Mac's navigation stack shows its scheduled tasks.
 struct SchedulesRoute: Hashable {}
 
-/// The Mac's scheduled tasks (docs/REMOTE_PROTOCOL.md §15.21), in its order and its own words: when each runs, its
-/// status and its latest run, a mark while the task of that run works, and Pause or Resume as a switch. Run now is a
-/// swipe or the row's menu away, and a row opens the task its latest run started. Creating, editing and deleting stay
-/// on the Mac.
 struct SchedulesView: View {
     let session: HostSession
     @State private var list: ScheduleList
@@ -50,7 +45,6 @@ struct SchedulesView: View {
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(YardletPalette.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        // Read when the screen opens and on every connection; the Mac tells of changes only to a connection that asked.
         .onChange(of: session.isConnected, initial: true) { _, connected in
             if connected { list.read() }
         }
@@ -75,7 +69,6 @@ struct SchedulesView: View {
             Toggle(schedule.name, isOn: Binding(get: { schedule.enabled },
                                                 set: { list.setEnabled(schedule.id, $0) }))
                 .labelsHidden()
-                // A one-off that ran or whose time passed is edited on the Mac, not resumed (§15.21).
                 .disabled(!session.isConnected || (!schedule.enabled && schedule.canResume != true))
         }
         .padding(.horizontal, 14)
@@ -129,9 +122,6 @@ struct SchedulesView: View {
     }
 }
 
-/// One schedule as the Mac's list words it: its name (quieter while off), when it runs and its status, and its latest
-/// run with a mark while that run's task works, or, for a run that did not start, the failure mark. Under them the
-/// harness and project, as the task list says them.
 private struct ScheduleRow: View {
     let schedule: RemoteSchedule
     let isStarting: Bool
@@ -151,7 +141,6 @@ private struct ScheduleRow: View {
                     .lineLimit(2)
                 if let run = schedule.lastRun, !run.line.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        // Only a run that did not start is marked, in red as the task list marks a failure.
                         if run.outcome == .failed {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.caption2)

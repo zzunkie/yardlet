@@ -7,8 +7,6 @@ import XCTest
 @MainActor
 final class CodexTurnRecoveryTests: XCTestCase {
     func testNativeCapacityRetryUsesEmptyInputThroughBothRoutesAndCannotRepeatAfterAcceptance() async throws {
-        // The App Server reports `systemError` from the failure until the next turn, and `idle` once
-        // the thread was loaded again; it takes the empty turn from either.
         for routed in [false, true] { for status in ["systemError", "idle"] {
             var fixture = responses()
             fixture["thread/read"] = [threadResult(status: status)]
@@ -75,8 +73,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
-    /// Retry keeps the draft for every failure: a busy server continues with the native empty turn, any
-    /// other failure the Codex app has no native retry for with the retry message.
     func testAppModelRetryPreservesDraftHistoryIdentityAndQueueThroughBothRoutes() async throws {
         for (routed, errorInfo) in [(false, "serverOverloaded"), (true, "serverOverloaded"), (false, "other")] {
             let native = errorInfo == "serverOverloaded"
@@ -118,7 +114,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
             let state = try XCTUnwrap(model.codexPresentationBySessionID[session.id])
             XCTAssertTrue(CodexTurnRecoveryProjection.canRetry(failed.id, in: state))
             XCTAssertEqual(CodexTurnRecoveryProjection.canRetryNatively(failed.id, in: state), native)
-            // A second click, or a remote retry, while the first is on its way sends nothing more.
             async let first: Void = model.retryTurn(failed.id, in: session)
             async let second: Void = model.retryTurn(failed.id, in: session)
             _ = await (first, second)
@@ -145,9 +140,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
-    /// The retry on 2026-10-31: a turn the busy server ended, its runtime ended to save memory hours later,
-    /// then Retry. Retry attaches the task again, and the new runtime must not replay the old one's
-    /// events: its error came back as the task's error and showed above the composer beside the retry.
     func testRetryAfterTheRuntimeEndedToSaveMemoryHearsOnlyTheNewRuntime() async throws {
         for routed in [false, true] {
             let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.Retry.\(UUID().uuidString)")
@@ -165,7 +157,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
             fixture["thread/backgroundTerminals/list"] = [.object(["data": .array([]), "nextCursor": .null])]
             let transport = FakeCodexTransport(responses: fixture)
             let adapter = makeAdapter(transport: transport, routed: routed, executable: executable)
-            // Another task keeps the App Server running, as Yardlet's tasks share one.
             let other = try await adapter.createSession(.init(localSessionID: UUID(), workspaceURL: root, initialPrompt: nil))
             let session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
                 title: "Keep this chat", providerSessionID: "original", environmentScope: .yardlet)
@@ -196,7 +187,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
             await model.retryTurn("failed", in: session)
             let starts = await transport.requests.filter { $0.method == "turn/start" }
             XCTAssertEqual(starts.count, 1)
-            // What the new runtime says on attaching and retrying arrives after anything it would replay.
             try await waitUntil {
                 heard(model, session) { if case .sessionStarted = $0 { true } else { false } } == 2
                     && model.store.sessions.first?.status == .running
@@ -209,9 +199,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
-    /// Retry is offered on the latest failed turn of an idle thread, for every error card but a plan
-    /// limit, a missing sign-in and a full context window; only a busy server or a lost connection
-    /// continues natively.
     func testRetryProjectionAdmitsLatestIdleFailureButSignInLimitAndContextWindow() throws {
         var state = CodexTaskState(thread: try XCTUnwrap(CodexTaskDecoder().thread(from: threadResult()["thread"]!)))
         XCTAssertTrue(CodexTurnRecoveryProjection.canRetry("failed", in: state))
@@ -306,7 +293,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
             let content = VStack(alignment: .leading, spacing: 16) {
                 TranscriptErrorCard(harness: .codex, message: "The service is currently overloaded. Try again later.", recoverable: true, onRetry: {})
                 Divider()
-                // The turn's actions as its messages draw them, shown as on hover.
                 HStack(spacing: 12) {
                     ConversationMessageActionButtons(actions: [ConversationTurnAction.fork, .editTurn].map {
                         $0.messageAction(turn: ConversationTurn(id: "turn-qa", status: .failed, timing: ConversationTurnTiming()),
@@ -316,7 +302,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
                 .environment(\.revealsSentMessageActions, true)
                 OriginalConversationMenuItem(canOpen: true, onOpen: {}).buttonStyle(.plain)
             }.padding(12).frame(width: 500).background(ParityTheme.input).environment(\.colorScheme, appearance)
-            // The turn's actions are AppKit buttons, which only a window draws.
             let capture = try WindowlessRender.hosted(content, size: NSSize(width: 500, height: 280),
                                                       appearance: WindowlessRender.Appearance(appearance))
             XCTAssertEqual(capture.bitmap.pixelsWide, Int(500 * capture.backingScaleFactor))
@@ -325,7 +310,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
-    /// How many of the events the task heard are of one kind.
     private func heard(_ model: AppModel, _ session: SessionRecord, _ kind: (HarnessEventPayload) -> Bool) -> Int {
         (model.eventsBySessionID[session.id] ?? []).filter { kind($0.payload) }.count
     }
@@ -344,7 +328,6 @@ final class CodexTurnRecoveryTests: XCTestCase {
          "turn/start": [.object(["turn": .object(["id": .string("continued")])])]]
     }
 
-    /// The thread as the App Server reports it after a turn failed (Codex 0.163).
     private func threadResult(status: String = "systemError", turns: [JSONValue]? = nil) -> JSONValue {
         .object(["thread": .object(["id": .string("original"), "status": .object(["type": .string(status)]),
             "historyMode": .string("paginated"), "turns": .array(turns ?? [turn()])])])

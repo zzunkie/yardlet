@@ -1,7 +1,5 @@
 import Foundation
 
-/// Session-local correlations for Claude's stream-json. Task identity, background state and
-/// terminal outcome come from the CLI, including task_updated when no notification follows.
 struct ClaudeSessionProjection: Sendable {
     private struct TaskState: Sendable {
         var activity: HarnessActivity
@@ -14,32 +12,19 @@ struct ClaudeSessionProjection: Sendable {
     private var tasks: [String: TaskState] = [:]
     private var taskOrder: [String] = []
     private var hiddenTaskIDs: Set<String> = []
-    /// A subagent's own tasks the session has shown: only while they run in the background, in the
-    /// line above the composer (`HarnessSubtaskReference.isSubagentWork`).
     private var shownSubagentTaskIDs: Set<String> = []
-    /// The model each Agent call asked for or its result reported, by the call's ID.
     private var agentModels: [String: String] = [:]
     private var taskList = ClaudeTaskListProjection()
     private let projector = ClaudeEventProjector()
-    /// The CLI repeats its compacting status while it works; only the first one starts a marker.
     private var isCompacting = false
-    /// The latest plan-limit report, which the CLI sends only when something in it changes.
     private var latestRateLimit: HarnessRateLimit?
-    /// A rejection reported since the last turn ended, with no paid usage covering it.
     private var rejectedThisTurn = false
-    /// The card the current turn shows for the limit that stopped it.
     private var turnLimit: HarnessRateLimit?
-    /// The words of the CLI's notice of a request it could not make (`errorNotice`), until what follows it.
     private var heldErrorNotice: String?
-    /// A billing refusal can arrive in the CLI's synthetic notice before a generic error result.
     private var reportedBillingRefusal = false
     var hasLiveTasks: Bool { tasks.values.contains { !$0.terminal } }
-    /// The plan-limit status the CLI last reported, nil before any report.
     var rateLimitStatus: HarnessRateLimit.Status? { latestRateLimit?.status }
 
-    /// The words of Claude Code's notice of a request it could not make: an assistant message of its own
-    /// (`<synthetic>`) marked with the error's category, which the stream follows with an error `result`
-    /// in the same words and a saved conversation keeps alone. A plan limit's shows as its limit card.
     static func errorNotice(in frame: JSONValue) -> String? {
         guard frame["type"]?.stringValue == "assistant", let category = frame["error"]?.stringValue,
               category != "rate_limit" else { return nil }
@@ -49,8 +34,6 @@ struct ClaudeSessionProjection: Sendable {
 
     mutating func payloads(from frame: JSONValue) -> [HarnessEventPayload] {
         guard frame["parent_tool_use_id"]?.stringValue?.isEmpty != false else { return [] }
-        // An error notice is no answer when the turn's `result` repeats it, as that result is the error
-        // card; before anything else that follows it in the conversation, it shows where it stood.
         var shown: [HarnessEventPayload] = []
         let type = frame["type"]?.stringValue
         if let held = heldErrorNotice, ["assistant", "user", "stream_event", "result"].contains(type) {
@@ -97,8 +80,6 @@ struct ClaudeSessionProjection: Sendable {
                 return taskPayloads(from: frame)
             }
         }
-        // The CLI words a refused request as an assistant message marked with the error's
-        // category. A plan limit is shown as its own card, not as the model's answer.
         if frame["type"]?.stringValue == "assistant", frame["error"]?.stringValue == "rate_limit" {
             return [.usageLimitReached(stoppedTurn(message: Self.assistantText(frame), in: frame))]
         }
@@ -121,8 +102,6 @@ struct ClaudeSessionProjection: Sendable {
         }
         correlateAgentResult(frame)
 
-        // A foreground agent's task can end before its tool result arrives. The result still
-        // completes the card the call opened, not a new generic one.
         let started = taskOrder.reduce(into: activities) { known, id in
             if let activity = tasks[id]?.activity, known[activity.id] == nil { known[activity.id] = activity }
         }
@@ -152,20 +131,15 @@ struct ClaudeSessionProjection: Sendable {
                 if let report = agentReport(in: frame, for: completed) { completed.output = report }
                 if let applied = appliedFileChange(in: frame, for: completed) { completed.diff = applied }
                 if let returned = typedOutput(in: frame, for: completed) { completed.output = returned }
-                // A question call keeps what it asked and the answers its result recorded, which its
-                // answered card reads, live and when the conversation is read back.
                 if let tool = toolInputs[completed.id], tool.name == ClaudeAnswerableTool.askUserQuestion,
                    var answered = ClaudeProtocol.answeredQuestions(
                        input: tool.input, result: typedResult(in: frame, for: completed.id)) {
-                    // When the result was written: the saved record's time, or now for the live stream's.
                     answered.answeredAt = frame["timestamp"]?.stringValue.flatMap(ClaudeSubagentTranscriptReader.timestamp)
                         ?? Date()
                     completed.answeredQuestions = answered
                 }
                 if let taskID, var task = tasks[taskID] {
                     if task.terminal {
-                        // A background tool's launch acknowledgement can arrive after its actual
-                        // terminal event. It must not replace failure or the final task report.
                         completed.outcome = task.activity.outcome ?? completed.outcome
                         completed.output = task.activity.output ?? completed.output
                     }
@@ -202,8 +176,6 @@ struct ClaudeSessionProjection: Sendable {
                     result.append(payload)
                     continue
                 }
-                // The limit card already stands for this failure. A rejection the CLI reported
-                // without its own limit message becomes that card instead of a generic error.
                 if turnLimit != nil { continue }
                 if rejectedThisTurn {
                     result.append(.usageLimitReached(stoppedTurn(message: frame["result"]?.stringValue, in: frame)))
@@ -221,8 +193,6 @@ struct ClaudeSessionProjection: Sendable {
             rejectedThisTurn = false
             reportedBillingRefusal = false
             turnLimit = nil
-            // Foreground completion does not end provider-declared background work. Keep its
-            // correlation so a late progress/completion still updates the same card.
             for id in taskOrder {
                 guard var task = tasks[id], !task.terminal,
                       task.activity.isBackground != true else { continue }
@@ -237,10 +207,7 @@ struct ClaudeSessionProjection: Sendable {
         return result
     }
 
-    /// The CLI's process ended, and the background work it ran (a shell, an agent) with it, which the
-    /// CLI can no longer report. Each such task the session shows ends as stopped.
     mutating func processEnded() -> [HarnessEventPayload] {
-        // An error notice no `result` followed shows as the CLI wrote it.
         var result: [HarnessEventPayload] = heldErrorNotice.map { [.assistantMessageCompleted($0)] } ?? []
         heldErrorNotice = nil
         for id in taskOrder {
@@ -262,17 +229,12 @@ struct ClaudeSessionProjection: Sendable {
         var payloads: [HarnessEventPayload] = [.rateLimitUpdated(limit)]
         guard limit.status == .rejected, !limit.isUsingOverage else { return payloads }
         rejectedThisTurn = true
-        // A report that follows the CLI's limit message names the window and reset the card
-        // the turn already shows is missing.
         if let shown = turnLimit {
             payloads.append(.usageLimitReached(stoppedTurn(message: shown.message)))
         }
         return payloads
     }
 
-    /// The limit that stopped this turn: the latest rejection the CLI reported, or the one its own
-    /// words name when it reported none, as in a saved conversation, which keeps the words but not
-    /// the report. The words' reset is read as of when the record was written.
     private mutating func stoppedTurn(message: String?, in frame: JSONValue? = nil) -> HarnessRateLimit {
         var limit = latestRateLimit.flatMap { $0.status == .rejected ? $0 : nil }
             ?? HarnessRateLimit(status: .rejected)
@@ -294,9 +256,6 @@ struct ClaudeSessionProjection: Sendable {
         }.joined()
     }
 
-    /// `system/status` reports `compacting` when a compaction starts and every half minute while
-    /// it runs, and `compact_result` when it ends. The same frame may also carry the permission
-    /// mode, which the adapter reads on its own.
     private mutating func compactionStatusPayloads(from frame: JSONValue) -> [HarnessEventPayload] {
         if let outcome = frame["compact_result"]?.stringValue {
             isCompacting = false
@@ -324,12 +283,6 @@ struct ClaudeSessionProjection: Sendable {
             return []
         }
         let payloads = sessionTaskPayloads(subtype: subtype, id: id, frame: frame)
-        // A subagent's own task — its background command, or an agent it started — is the
-        // subagent's work, not the session's (CLI 2.1.291 `owned_by_subagent`, 2.1.295
-        // `parent_task_id` naming the subagent's task). Its foreground calls are the subagent's
-        // conversation, read in the subtask panel; while it runs in the background it is a row of
-        // the line above the composer under its subagent, never a card in the session, where it
-        // would pile up and cut the answer streaming beside it.
         guard let task = tasks[id], task.activity.subtask?.isSubagentWork == true else { return payloads }
         if shownSubagentTaskIDs.contains(id) {
             if task.terminal { shownSubagentTaskIDs.remove(id) }
@@ -340,7 +293,6 @@ struct ClaudeSessionProjection: Sendable {
         return [.activityStarted(task.activity)]
     }
 
-    /// The payloads of a task the session shows, or holds for a subagent.
     private mutating func sessionTaskPayloads(subtype: String, id: String, frame: JSONValue) -> [HarnessEventPayload] {
         var task = tasks[id]
         if subtype == "task_started" {
@@ -368,7 +320,6 @@ struct ClaudeSessionProjection: Sendable {
                         },
                     ownedBySubagent: isSubagentWork ? true : nil,
                     parentTaskID: parentTaskID,
-                    // The model the call asked for, until its result reports the one it resolved.
                     model: previous?.subtask?.model ?? toolID.flatMap { agentModels[$0] }
                 )
             )
@@ -388,8 +339,6 @@ struct ClaudeSessionProjection: Sendable {
         if let background = frame["patch"]?["is_backgrounded"]?.boolValue {
             task.activity.isBackground = background
         }
-        // A main-turn result is not an authoritative task terminal event. A later explicit
-        // background patch can keep the task alive; late ordinary progress cannot reopen it.
         guard !task.foregroundTurnEnded || task.activity.isBackground == true || isTerminal else {
             return []
         }
@@ -440,8 +389,6 @@ struct ClaudeSessionProjection: Sendable {
         )
     }
 
-    /// A typed tool_use_result belongs to the single tool-result block in its frame. With
-    /// multiple blocks the association is ambiguous; never guess.
     private func typedResult(in frame: JSONValue, for toolUseID: String) -> JSONValue? {
         let results = (frame["message"]?["content"]?.arrayValue ?? []).filter {
             $0["type"]?.stringValue == "tool_result"
@@ -450,8 +397,6 @@ struct ClaudeSessionProjection: Sendable {
         return frame["tool_use_result"]
     }
 
-    /// An Agent/Task result's text wraps the child's report in the CLI's hand-back framing for
-    /// the model. The typed result carries the report itself and the child's own totals.
     private func agentReport(in frame: JSONValue, for activity: HarnessActivity) -> String? {
         guard ["Agent", "Task"].contains(activity.kind), activity.outcome == nil,
               let typed = typedResult(in: frame, for: activity.id),
@@ -462,10 +407,6 @@ struct ClaudeSessionProjection: Sendable {
         return String(([report] + (totals.map { [$0] } ?? [])).joined(separator: "\n").prefix(16_384))
     }
 
-    /// An `Edit` or `Write` result's typed form names the hunks it applied and their lines in the
-    /// file (`structuredPatch`). They replace the text the call sent, so the file change card and
-    /// the review panel's Last turn show where the change landed. A new file's result has no hunks;
-    /// its contents stay as the call sent them.
     private func appliedFileChange(in frame: JSONValue, for activity: HarnessActivity) -> HarnessActivityDiff? {
         guard let diff = activity.diff, activity.outcome == nil,
               let typed = typedResult(in: frame, for: activity.id),
@@ -481,10 +422,6 @@ struct ClaudeSessionProjection: Sendable {
         return HarnessActivityDiff(path: diff.path, unified: lines.joined(separator: "\n") + "\n")
     }
 
-    /// What a call returned, from its typed result, when its own result holds no text: in Code Mode
-    /// a script's calls are recorded each with an empty result, the model having read the script's
-    /// output instead, and what each returned stays in the typed form (CLI 2.1.327): a command's
-    /// `stdout` and `stderr`, a read file's `file.content`.
     private func typedOutput(in frame: JSONValue, for activity: HarnessActivity) -> String? {
         guard activity.outcome == nil, activity.output?.isEmpty != false,
               let typed = typedResult(in: frame, for: activity.id) else { return nil }
@@ -501,7 +438,6 @@ struct ClaudeSessionProjection: Sendable {
         )
     }
 
-    /// Only a live, nonterminal correlation can authorize a task-specific control request.
     func activeTaskID(for activityID: String) -> String? {
         taskOrder.first { id in
             guard let task = tasks[id] else { return false }
@@ -510,8 +446,6 @@ struct ClaudeSessionProjection: Sendable {
         }
     }
 
-    /// An Agent call's result names the subagent (`agentId`) and the model it runs on
-    /// (`resolvedModel`, CLI 2.1.291), whether it was launched in the background or ran to its end.
     private mutating func correlateAgentResult(_ frame: JSONValue) {
         guard frame["type"]?.stringValue == "user",
               let block = frame["message"]?["content"]?.arrayValue?.first(where: {
@@ -535,7 +469,6 @@ struct ClaudeSessionProjection: Sendable {
     }
 
     private mutating func trimTerminalTasks() {
-        // Active tasks retain their identity; only old terminal correlations are bounded.
         let terminalIDs = taskOrder.filter {
             guard let task = tasks[$0] else { return true }
             return task.terminal || (task.foregroundTurnEnded && task.activity.isBackground != true)

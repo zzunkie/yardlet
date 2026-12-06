@@ -1,8 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// Remote Mac Settings (§15.36) and Harness Accounts (§15.37) overview on iOS.
-/// Strictly read-only when the paired device lacks `Change settings` permission on the host Mac.
 struct HostSettingsView: View {
     let session: HostSession
     @Environment(\.dismiss) private var dismiss
@@ -198,8 +196,6 @@ struct HostSettingsView: View {
         }
     }
 
-    // MARK: - Header & Status Cards
-
     private var headerCard: some View {
         MonochromeCard(fill: YardletPalette.surfaceContainerLow, padding: 14) {
             HStack(spacing: 12) {
@@ -291,8 +287,6 @@ struct HostSettingsView: View {
             }
         }
     }
-
-    // MARK: - Usage & Plan Limits
 
     private func usageSection(_ usage: RemoteHostSettings.Usage) -> some View {
         let summary = thirtyDaySummary(usage.days)
@@ -401,8 +395,6 @@ struct HostSettingsView: View {
         }
     }
 
-    // MARK: - Connectors Entry
-
     private var connectorsEntrySection: some View {
         let connectors = accounts?.connectors ?? []
         let connectedCount = connectors.filter { $0.status == "connected" }.count
@@ -445,8 +437,6 @@ struct HostSettingsView: View {
             .buttonStyle(.plain)
         }
     }
-
-    // MARK: - Harness Accounts
 
     private func harnessAccountsSection(_ accounts: RemoteAccountsState) -> some View {
         let hasSavedClaudeAccounts = accounts.accounts.contains {
@@ -592,8 +582,6 @@ struct HostSettingsView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    // MARK: - General Remote Settings
-
     private func generalSettingsSection(_ settings: RemoteHostSettings) -> some View {
         let values = settings.values
         let keys = [
@@ -736,8 +724,6 @@ struct HostSettingsView: View {
         }
     }
 
-    // MARK: - Yardlet Instructions
-
     private func instructionsSection(_ instructions: RemoteHostSettings.Instructions) -> some View {
         let enabledValue = settings?.values["yardlet_instructions"]
         let trimmed = instructions.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -799,8 +785,6 @@ struct HostSettingsView: View {
             )
         }
     }
-
-    // MARK: - CLI Updates
 
     private func cliUpdatesSection(_ updates: RemoteHostSettings.CLIUpdates) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -952,8 +936,6 @@ struct HostSettingsView: View {
         ))
     }
 
-    // MARK: - Helpers
-
     private func refreshAll() async {
         guard session.isConnected else { return }
         isRefreshing = true
@@ -1028,9 +1010,6 @@ struct HostSettingsView: View {
     }
 }
 
-// MARK: - Monochrome Progress Bar
-
-/// Monochrome usage/limit bar matching YardletTheme; shifts to status color only near or at limit.
 struct MonochromeProgressBar: View {
     let fraction: Double
 
@@ -1055,8 +1034,6 @@ struct MonochromeProgressBar: View {
         .frame(height: 6)
     }
 }
-
-// MARK: - Yardlet Instructions Editor Sheet
 
 private struct InstructionsEditorSheet: View {
     let hostName: String

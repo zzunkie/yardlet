@@ -1,19 +1,13 @@
 import Foundation
 import UWP
-// WinRT's async operations are not marked Sendable; a dialog's answer comes back on the window's thread.
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
-/// The Macs this computer paired with, under Connect to a Mac in Settings. Each row shows when it last connected,
-/// Remove… and Open. Removing asks first, then closes the host's window, forgets the host and its
-/// key, and asks the host to forget this computer when it can be reached (`RemoteHostDirectory.forget`).
 @MainActor
 final class PairedMacsList {
     let view = StackPanel()
-    /// Opens the host's window.
     var onOpen: ((String) -> Void)?
-    /// Closes the host's window before it is forgotten.
     var onRemove: ((String) -> Void)?
 
     private let directory: RemoteHostDirectory
@@ -48,7 +42,6 @@ final class PairedMacsList {
         view.children.append(group.view)
     }
 
-    /// The Mac's question, said of this computer rather than of a Mac.
     private func confirmRemoval(of host: RemoteSavedHost) {
         let dialog = ContentDialog()
         dialog.title = L10n.format("Remove %@?", host.name)

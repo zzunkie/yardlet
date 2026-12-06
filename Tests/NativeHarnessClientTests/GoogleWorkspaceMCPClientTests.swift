@@ -43,7 +43,6 @@ final class GoogleWorkspaceMCPClientTests: XCTestCase {
                 XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
             }
             let bodies = try requests.map { try XCTUnwrap($0.httpBody) }
-            // Inspect the wire bytes of the fixture's attachment array, including object field order.
             func toolBytes(_ data: Data) throws -> [Substring] {
                 let wire = String(decoding: data, as: UTF8.self)
                 let start = try XCTUnwrap(wire.range(of: #""arguments":{"#)).lowerBound

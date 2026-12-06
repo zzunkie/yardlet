@@ -4,14 +4,8 @@ import WinSDK
 #endif
 
 enum L10n {
-    /// Sentinel value passed to `Bundle.localizedString` so a missing key in a non-English
-    /// `.lproj` catalog can be distinguished from a key whose translation matches the key itself.
     private static let missingSentinel = "\u{0000}__YARDLET_L10N_MISSING__"
 
-    /// Any packaged app owns these resources, including separately identified QA builds.
-    /// SwiftPM tests and previews keep using Bundle.module when they have no app resources.
-    /// Decided once: every string a view shows asks for it, and looking the resource up searched
-    /// the bundle each time (measured in scroll hitches while new rows came into view).
     private static let activeBundle: Bundle = {
         if Bundle.main.url(
             forResource: "Localizable", withExtension: "strings", subdirectory: nil, localization: "en"
@@ -21,13 +15,8 @@ enum L10n {
         return .module
     }()
 
-    /// The English catalog (`en.lproj/Localizable.strings`), loaded once as the single source of
-    /// truth and runtime fallback whenever another localization omits a key.
     private static let englishTable: [String: String] = stringsTable(for: "en", in: activeBundle)
 
-    /// Reads `<languageCode>.lproj/Localizable.strings` from `bundle`, checking both standard
-    /// bundle resource lookup and flat `.lproj` directories (as SwiftPM packages resources on
-    /// Windows).
     static func stringsTable(for languageCode: String, in bundle: Bundle) -> [String: String] {
         var candidates: [URL] = []
         if let url = bundle.url(
@@ -47,10 +36,6 @@ enum L10n {
         return [:]
     }
 
-    /// The `.lproj` localization codes bundled in `bundle`, excluding `Base`.
-    /// Unions `bundle.localizations` with a directory scan of `resourceURL` and `bundleURL` so
-    /// flat `.lproj` bundles (such as Windows resource bundles where `bundle.localizations` can
-    /// report only `["en"]`) still discover every sibling localization.
     static func bundledLocalizations(in bundle: Bundle) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
@@ -70,7 +55,6 @@ enum L10n {
         return result
     }
 
-    /// The `.lproj` localization codes bundled in the active app/module bundle, computed once.
     static let bundledLocalizations: [String] = bundledLocalizations(in: activeBundle)
 
     private final class LanguageTableCache: @unchecked Sendable {
@@ -98,23 +82,14 @@ enum L10n {
         }
     }
 
-    /// Lazily cached `.strings` tables for `activeBundle`, keyed by lowercased language code, so
-    /// repeated `L10n.string(_:languageCode:)` lookups never re-read or re-parse `.strings` files.
     private static let activeTableCache = LanguageTableCache()
 
     #if os(Windows)
-    /// Windows' display languages and the localization they prefer, with its words read from its strings file.
-    /// Foundation outside Apple's platforms looks for the preferred languages only in `AppleLanguages`, which nothing
-    /// writes on Windows, so the bundle answers in its development language whatever Windows shows, beside WinUI's
-    /// own controls in Windows' language; a bundle made from a `.lproj` folder searches that same list. No words while
-    /// Yardlet's own defaults name a language, or when Windows prefers the development language.
     private static let windowsLocalization: (languages: [String], chosen: String?, words: [String: String]) = {
         let languages = windowsDisplayLanguages()
         guard (UserDefaults.standard.array(forKey: AppLanguagePreference.key) ?? []).isEmpty else {
             return (languages, nil, [:])
         }
-        // The resource bundle keeps its `.lproj` folders at its root on Windows; the resources folder, where a bundle
-        // has one, is asked first.
         let lists = [activeBundle.resourceURL, activeBundle.bundleURL].compactMap { $0 }.map { folder in
             (folder, ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
                 .filter { $0.hasSuffix(".lproj") }
@@ -122,7 +97,6 @@ enum L10n {
         }
         guard let found = lists.first(where: { !$0.1.isEmpty }) else { return (languages, nil, [:]) }
         let (folder, available) = found
-        // Match Windows BCP-47 tags (e.g. "ko-KR", "ja-JP", "zh-Hans-CN", "zh-CN") against `.lproj` codes.
         let chosen = preferredLocalization(from: available, forWindowsLanguages: languages)
         guard let chosen, chosen != activeBundle.developmentLocalization,
               let data = FileManager.default.contents(
@@ -132,13 +106,11 @@ enum L10n {
         return (languages, chosen, words)
     }()
 
-    /// For the QA event log: the localization the words come from and the display languages it was chosen from.
     static var windowsLanguageNote: String {
         let localization = windowsLocalization
         return "\(localization.chosen ?? "none") (\(localization.words.count) words) from \(localization.languages.joined(separator: ", "))"
     }
 
-    /// This user's Windows display languages, most preferred first, as BCP 47 names ("ko-KR", "en-US").
     private static func windowsDisplayLanguages() -> [String] {
         var count: ULONG = 0
         var length: ULONG = 0
@@ -149,8 +121,6 @@ enum L10n {
     }
     #endif
 
-    /// Resolves `key` in `bundle`, falling back to `englishFallback[key]` when the bundle's active
-    /// localization omits the key, and finally to `defaultValue`.
     static func resolve(
         _ key: String,
         in bundle: Bundle,
@@ -169,8 +139,6 @@ enum L10n {
         return resolve(key, in: activeBundle, englishFallback: englishTable, defaultValue: key)
     }
 
-    /// The key's words, falling back to English when the active localization omits the key,
-    /// or `fallback` when no catalog has the key.
     static func string(_ key: String, fallback: String) -> String {
         #if os(Windows)
         if let words = windowsLocalization.words[key] { return words }
@@ -178,15 +146,10 @@ enum L10n {
         return resolve(key, in: activeBundle, englishFallback: englishTable, defaultValue: fallback)
     }
 
-    /// The English keys of words the app shows in its language (more than one where keys share a translation), or the
-    /// words themselves where they are English or not in the catalog, so Settings search finds a setting by its
-    /// English name in any language.
     static func englishKeys(for words: String) -> [String] {
         keysByWords[words] ?? [words]
     }
 
-    /// The key's words in each localization the app has, English first, without repeats: what Settings search finds
-    /// a name or a synonym by, whatever language the app shows.
     static func translations(of key: String) -> [String] {
         var words = [englishTable[key] ?? key]
         if !words.contains(key) { words.append(key) }
@@ -220,11 +183,8 @@ enum L10n {
         return keys
     }()
 
-    /// The localization the words come from. The bundle chose it as Yardlet opened and keeps it while
-    /// Yardlet runs, whatever the language preference says since.
     static var shownLocalization: String? { activeBundle.preferredLocalizations.first }
 
-    /// The localization the bundle would choose for a launch that prefers `languages`.
     static func localization(preferring languages: [String]) -> String? {
         Bundle.preferredLocalizations(from: activeBundle.localizations, forPreferences: languages).first
     }
@@ -239,8 +199,6 @@ enum L10n {
         return table[key] ?? englishTable[key] ?? key
     }
 
-    /// Looks up `key` in `<languageCode>.lproj` inside `bundle`, falling back to `en.lproj`
-    /// (not merely the raw key) when the target catalog omits the key or does not exist.
     static func string(
         _ key: String,
         languageCode: String,
@@ -257,8 +215,6 @@ enum L10n {
         return english[key] ?? key
     }
 
-    /// Maps BCP-47 preferred language tags (such as Windows `GetUserPreferredUILanguages` values
-    /// `"zh-Hans-CN"`, `"zh-CN"`, `"ja-JP"`, `"ko-KR"`) to the best matching bundled `.lproj` code.
     static func preferredLocalization(from available: [String], forWindowsLanguages languages: [String]) -> String? {
         func find(_ code: String) -> String? {
             available.first { $0.caseInsensitiveCompare(code) == .orderedSame }
@@ -287,8 +243,6 @@ enum L10n {
         return nil
     }
 
-    /// Maps Yardlet's active localization (or preferred languages when unknown) to Chromium/CEF's
-    /// `--locale` and `--accept-languages` arguments.
     static func cefBrowserLocale(
         shownLocalization: String? = L10n.shownLocalization,
         preferredLanguages: [String] = Locale.preferredLanguages,
@@ -321,11 +275,6 @@ enum L10n {
     }
 }
 
-/// Yardlet's language, kept where macOS keeps each app's own: `AppleLanguages` in the app's
-/// defaults, the value System Settings › General › Language & Region › Applications writes, so the
-/// two never disagree. System removes the key and leaves nothing behind. AppKit and the bundle read
-/// it as Yardlet opens, so a choice applies from the next launch, which Settings › General offers as
-/// Relaunch; switching while running would mix languages in menus, system strings and views already drawn.
 enum AppLanguagePreference: String, CaseIterable, Identifiable {
     case system
     case english = "en"
@@ -337,7 +286,6 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    /// Each language in its own words; only System follows the language Yardlet shows.
     var title: String {
         switch self {
         case .system: L10n.string("System")
@@ -348,8 +296,6 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Languages whose `.lproj` catalog is bundled in this build, with System first.
-    /// Adding a new shipped language only requires dropping its `.lproj` catalog and adding a case above.
     static var availableCases: [Self] {
         availableCases(bundledLocalizations: L10n.bundledLocalizations)
     }
@@ -359,8 +305,6 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
         return allCases.filter { $0 == .system || bundled.contains($0.rawValue.lowercased()) }
     }
 
-    /// The language this app's own defaults ask for, or System when they ask for none. The list
-    /// every app inherits from macOS is not a choice made for Yardlet.
     static func stored(in defaults: UserDefaults = .standard,
                        domain: String = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName) -> Self {
         guard let languages = defaults.persistentDomain(forName: domain)?[key] as? [String], !languages.isEmpty
@@ -370,9 +314,6 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
             .flatMap(Self.init(rawValue:)) ?? .system
     }
 
-    /// Whether opening Yardlet with this choice would show it in another language than it shows now,
-    /// so Settings offers to relaunch. System is the Mac's own languages, from the global domain: while
-    /// Yardlet runs with a language of its own, the languages it inherits start with that one.
     func changesShownLanguage(in defaults: UserDefaults = .standard) -> Bool {
         let languages = self == .system
             ? defaults.persistentDomain(forName: UserDefaults.globalDomain)?[Self.key] as? [String] ?? Locale.preferredLanguages

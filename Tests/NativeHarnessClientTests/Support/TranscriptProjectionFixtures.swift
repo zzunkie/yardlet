@@ -2,18 +2,12 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Shared transcripts for the conversation projection's tests, built the way their own tests build
-/// them (plan M5): the transcript builder's sequences, Claude's session frames and its Send now run,
-/// the subagent reader's records, the visual fixtures, and the edge cases those do not reach.
 enum TranscriptProjectionFixtures {
     static let request = TranscriptEntry(
         id: UUID(uuidString: "5A5A5A5A-0000-4000-8000-000000000001")!,
         content: .user(text: "Prepended request")
     )
 
-    // MARK: Folding
-
-    /// A turn whose work folds under its answer, a turn still going, and a turn a request holds open.
     static func folding() -> [(String, [TranscriptEntry])] {
         let user = TranscriptEntry(content: .user(text: "Check it"))
         let commentary = TranscriptEntry(content: .assistant(text: "I will inspect it.", isStreaming: false))
@@ -33,9 +27,6 @@ enum TranscriptProjectionFixtures {
         ]
     }
 
-    // MARK: TranscriptBuilderTests
-
-    /// The transcript after each step of each `TranscriptBuilderTests` sequence.
     static func builderSequences() -> [(String, [TranscriptEntry])] {
         var snapshots: [(String, [TranscriptEntry])] = []
         func replay(_ name: String, from builder: TranscriptBuilder = TranscriptBuilder(),
@@ -103,8 +94,6 @@ enum TranscriptProjectionFixtures {
         return snapshots
     }
 
-    // MARK: ClaudeSessionProjectionTests
-
     private static let agentStart = #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"agent","name":"Agent","input":{"description":"Review","prompt":"Review the code"}}]}}"#
     private static let backgroundStart = #"{"type":"system","subtype":"task_started","task_id":"bg","tool_use_id":"agent","description":"Review","task_type":"local_agent","is_backgrounded":true}"#
     private static let agentAcknowledgement = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"agent","content":"Agent launched in the background"}]}}"#
@@ -149,7 +138,6 @@ enum TranscriptProjectionFixtures {
         }
     }
 
-    /// The frames of each `ClaudeSessionProjectionTests` case, replayed into the builder.
     static func claudeSessionFrames() throws -> [(String, [TranscriptEntry])] {
         var replays: [Replay] = []
 
@@ -193,7 +181,6 @@ enum TranscriptProjectionFixtures {
         ])
         replays.append(killed)
 
-        // A turn that ends on an error leaves the background work running, as any turn end does.
         var errorTurn = Replay("error with background work")
         errorTurn.apply(.activityStarted(HarnessActivity(id: "bg", kind: "Agent", title: "Review", isBackground: true)))
         errorTurn.apply(.error(message: "API Error: 500", recoverable: true))
@@ -261,10 +248,6 @@ enum TranscriptProjectionFixtures {
         return replays.flatMap(\.snapshots)
     }
 
-    // MARK: ClaudeSendNowFrames
-
-    /// The recorded Send now run, as `AppModel` builds it: the request, the command, the read
-    /// follow-up's bubble when Claude starts it, the answer, and the turn Claude starts itself.
     static func sendNowFrames() throws -> [(String, [TranscriptEntry])] {
         var replay = Replay("send now")
         replay.user("Run the tests")
@@ -277,12 +260,8 @@ enum TranscriptProjectionFixtures {
         return replay.snapshots
     }
 
-    // MARK: ClaudeSubagentTranscriptReaderTests
-
     private static let parent = "11111111-2222-4333-8444-555555555555"
 
-    /// The records `ClaudeSubagentTranscriptReaderTests` reads: a child conversation, a partial
-    /// child log, and three saved main conversations (parallel tool results, an Agent call, images).
     static func subagentReaderRecords() throws -> [(String, [TranscriptEntry])] {
         var result: [(String, [TranscriptEntry])] = []
         let reader = ClaudeSubagentTranscriptReader(configDirectory: URL(filePath: "/unused"))
@@ -349,8 +328,6 @@ enum TranscriptProjectionFixtures {
         }
     }
 
-    // MARK: Visual fixtures
-
     #if DEBUG
     struct VisualFixture {
         let name: String
@@ -360,8 +337,6 @@ enum TranscriptProjectionFixtures {
         let latestTurnIsComplete: Bool
     }
 
-    /// The conversation and harness-transcript fixtures' transcripts, and the detached Codex
-    /// reading cache the Codex fixture timeline writes.
     static func visualFixtures() throws -> [VisualFixture] {
         var fixtures: [VisualFixture] = []
         for scenario in [ConversationFixtures.conversation(), ConversationFixtures.harnessTranscripts()] {
@@ -381,10 +356,6 @@ enum TranscriptProjectionFixtures {
     }
     #endif
 
-    // MARK: Edge cases
-
-    /// Cases the fixtures above do not reach: folding and its exceptions, several errors in one
-    /// turn, requests answered before their call, bash and image-only requests, the head turn.
     static func edgeCases() -> [(String, [TranscriptEntry])] {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         var offset = 0.0

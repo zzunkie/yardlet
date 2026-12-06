@@ -69,7 +69,6 @@ for line in sys.stdin:
     if method is None:
         if request.get('id') == 'fixture-approval':
             note('approval.response')
-            # Flush several final frames immediately before exit to exercise stdout draining.
             for number in range(1, 6):
                 chunk = f'\n\nFinal buffered fragment {number}.'
                 active['items'][-1]['text'] += chunk
@@ -92,8 +91,6 @@ for line in sys.stdin:
             {'id': 'live-user', 'type': 'userMessage', 'content': request.get('params', {}).get('input', [])},
             {'id': 'live-answer', 'type': 'agentMessage', 'phase': 'final_answer', 'text': '## Connection recovery review'}]}
         state['turns'].append(active)
-        # A turn begins before its items. Historical snapshot items are interpreted as
-        # completed, so do not include the pending answer in the initial snapshot.
         started = {**active, 'items': []}
         response(request, {'turn': started})
         notify('turn/started', turn=started)

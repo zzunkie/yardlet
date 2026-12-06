@@ -2,16 +2,12 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// A host's suggested task in this Mac's Options popover (docs/REMOTE_PROTOCOL.md §15.9): the host's choices for what
-/// the chip's Start starts with, read again after each pick as the host's menus take it, and Start with what it shows.
-/// The picks stay here until Start; the host keeps the chip's own choices until a Start with these.
 @MainActor
 @Observable
 final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
     private let host: RemoteHostModel
     private let taskID: String
     private let suggestionID: String
-    /// The agent asked for a worktree (`useWorktree`): a folder outside Git says it starts locally.
     private let asksForWorktree: Bool
     private var answer: RemoteResponse?
     private var harness: String?
@@ -19,7 +15,6 @@ final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
     private var accountID: String?
     private var picks: [String: String] = [:]
     private var worktree: Bool?
-    /// Choices the host asks to confirm that the person confirmed here, by setting.
     private var confirmed: [String: String] = [:]
     private var readID: UUID?
 
@@ -30,7 +25,6 @@ final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
         self.asksForWorktree = suggestion.startsInNewWorktree
     }
 
-    /// Reads the host's choices after the picks so far. A pick its menus no longer take is let go.
     func read() async {
         guard host.isConnected else { return }
         let id = UUID()
@@ -68,7 +62,6 @@ final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
 
     private var settings: [RemoteSetting] { answer?.settings ?? [] }
 
-    /// A setting whose value now is one the host asks to confirm, not yet confirmed here.
     private var unconfirmed: RemoteSetting? {
         settings.first { setting in
             setting.choices.first { $0.value == setting.value }?.confirm != nil && confirmed[setting.id] != setting.value
@@ -153,8 +146,6 @@ final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
             })
     }
 
-    /// Start with what the popover shows: every setting's value, and the place, worktree and account the person chose.
-    /// Confirmed only when each choice shown that asks was confirmed here; the host checks again.
     private func start(harness: String) {
         var values = picks
         for setting in settings where values[setting.id] == nil { values[setting.id] = setting.value }

@@ -1,9 +1,5 @@
 import Foundation
 
-/// Carries an answerable permission request and its answer across the Yardlet Harness Protocol
-/// boundary. YHP v1 has no field for a provider question or a submitted plan, so both travel as
-/// declared `yardlet.compat` values rather than being flattened into the request's `input`. The
-/// tool call a request belongs to and the change it would make travel the same way.
 enum PermissionStructureCoding {
     static let questionsKey = "yardlet.compat.permissionQuestions"
     static let planKey = "yardlet.compat.permissionPlan"
@@ -12,7 +8,6 @@ enum PermissionStructureCoding {
     static let previewKey = "yardlet.compat.permissionPreview"
     static let requiresInAppAnswerKey = "yardlet.compat.permissionRequiresInAppAnswer"
 
-    /// Every `yardlet.compat` value a request carries across the boundary.
     static func extensionValues(for request: PermissionRequest) -> [String: JSONValue] {
         var values = extensionValues(for: request.structured)
         if let toolCallID = request.toolCallID { values[toolCallIDKey] = .string(toolCallID) }
@@ -72,8 +67,6 @@ enum PermissionStructureCoding {
         return nil
     }
 
-    /// The answers a host submitted, carried on the response's `updatedInput` so the wrapped
-    /// adapter receives the same domain value the card produced.
     static func updatedInput(for answers: [PermissionQuestionAnswer]) -> JSONValue {
         .object([answersKey: .array(answers.map(encode))])
     }
@@ -83,8 +76,6 @@ enum PermissionStructureCoding {
         return entries.compactMap(decodeAnswer)
     }
 
-    /// A tool call's asked questions and recorded answers (`HarnessActivity.answeredQuestions`), as a
-    /// tool call carries them across the boundary.
     static func encode(_ answered: HarnessAnsweredQuestions) -> JSONValue {
         var value: [String: JSONValue] = [
             "questions": .array(answered.questions.map(encode)),

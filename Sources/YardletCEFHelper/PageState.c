@@ -1,10 +1,3 @@
-// The renderer's side of the memory saver (docs/BROWSER_HOST.md §3 "Memory saver"). Before the browser host ends a
-// hidden tab's renderer, as Chrome's Memory Saver discards a tab, it asks each of the tab's frames what Chrome
-// would not discard: media playing out loud, form fields the page did not load with. The main frame's renderer
-// also says whether it holds frames of another tab (Chromium puts same-site pages of one profile, and their
-// iframes, in one process), since ending that process would end the other tab's page as well. CEF tells a
-// renderer of every browser that has a frame in it (OnBrowserCreated), and of its end.
-
 #include "PageState.h"
 
 #include <dlfcn.h>
@@ -13,7 +6,6 @@
 #include "include/capi/cef_v8_capi.h"
 #include "include/capi/cef_values_capi.h"
 
-// The browser host (YardletCEFBridge.c) names the same two messages and flags.
 static const char kPageStateQuery[] = "YardletPageStateQuery";
 static const char kPageStateAnswer[] = "YardletPageState";
 enum {
@@ -25,9 +17,6 @@ enum {
     kPageStateUnknown = 32
 };
 
-// Audible media playback, whether the frame has media at all, and fields whose
-// value differs from the one the page loaded with (Chrome's "partially filled forms"): typed or picked text,
-// a changed choice or check box, a chosen file. Read only; the page is not changed.
 static const char kPageStateScript[] =
     "(function(){var r=0;"
     "var m=document.querySelectorAll('audio,video');if(m.length)r|=4;"
@@ -50,14 +39,9 @@ static __typeof__(&cef_string_userfree_utf16_free) p_cef_string_userfree_utf16_f
         if (object) (object)->base.release(&(object)->base);      \
     } while (0)
 
-// The browsers with a frame in this renderer, by CEF identifier, once for each browser object CEF made here: CEF makes
-// one per page (blink::WebView), and may make a browser's next one before its last goes ("When browsing cross-origin a
-// new browser will be created before the old browser with the same identifier is destroyed"). Only the renderer's main
-// thread uses it.
 enum { kMaximumBrowsers = 512 };
 static int g_browsers[kMaximumBrowsers];
 static int g_browser_count;
-/// Browser objects made past the table, which leave the renderer answering as shared until they go.
 static int g_overflow;
 
 int yardlet_page_state_init(void *framework) {
@@ -87,7 +71,6 @@ void yardlet_page_state_browser_destroyed(cef_browser_t *browser) {
     if (g_overflow > 0) g_overflow--;
 }
 
-/// Whether this renderer holds a frame of a browser other than `identifier`.
 static int holds_another_browser(int identifier) {
     if (g_overflow > 0) return 1;
     for (int index = 0; index < g_browser_count; index++) {
@@ -107,7 +90,6 @@ static int name_is(cef_process_message_t *message, const char *expected) {
     return same;
 }
 
-/// Runs kPageStateScript in the frame's page; kPageStateUnknown when it could not run.
 static int read_page(cef_frame_t *frame) {
     cef_v8_context_t *context = frame->get_v8_context(frame);
     if (context == NULL) return kPageStateUnknown;
@@ -149,7 +131,6 @@ int yardlet_page_state_message(cef_browser_t *browser, cef_frame_t *frame, cef_p
         values->set_int(values, 1, flags);
     }
     RELEASE(values);
-    // Passing the message gives the frame our reference.
     frame->send_process_message(frame, PID_BROWSER, answer);
     return 1;
 }

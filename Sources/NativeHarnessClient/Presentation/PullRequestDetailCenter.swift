@@ -1,15 +1,6 @@
 import Foundation
 import Observation
 
-/// The full status of the pull requests the session rails show, and auto-fix.
-///
-/// A task's Changes card asks for its pull request while it is on screen (`show`/`hide`): once when it
-/// comes into view, then every 30 s while checks run and every 180 s otherwise; a merged or closed
-/// pull request is not asked again. A task whose auto-fix the person turned on is looked at every
-/// `autoFixInterval` while Yardlet runs, on screen or not, and gets one message per new failure
-/// (`PullRequestAutoFixPolicy`). Everything goes through the person's own `gh`; writes — re-running
-/// failed jobs, merging, auto-merge — run only from the person's press, and a merge only once they
-/// confirmed it. Answers are kept in memory only; auto-fix's records are `PullRequestAutoFixStore`'s.
 @MainActor
 @Observable
 final class PullRequestDetailCenter {
@@ -28,30 +19,22 @@ final class PullRequestDetailCenter {
         var isLoading = false
         var lastAsked: Date?
         var mergeMethods: PullRequestMergeMethods?
-        /// Failed logs the person opened, by check.
         var logs: [String: Log] = [:]
-        /// A merge waiting for the person's confirmation.
         var pendingMerge: PullRequestMergeRequest.Kind?
-        /// A write running now: a re-run's run ID, or "merge".
         var runningAction: String?
         var actionError: String?
     }
 
     @ObservationIgnored let states = TaskStateTable<TaskState>()
     @ObservationIgnored let autoFix: PullRequestAutoFixStore
-    /// Nil until the app starts it: tests and fixtures without a client never start `gh`.
     @ObservationIgnored private(set) var client: GitHubPullRequestDetailClient?
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
     @ObservationIgnored var shownInterval: TimeInterval = 180
     @ObservationIgnored var runningChecksInterval: TimeInterval = 30
     @ObservationIgnored var autoFixInterval: TimeInterval = 120
     @ObservationIgnored var tickInterval: Duration = .seconds(15)
-    /// Whether the task can take auto-fix's message now: no turn running, nobody waited for, no
-    /// message being edited. The app sets it.
     @ObservationIgnored var isTaskIdle: @MainActor (UUID) -> Bool = { _ in false }
-    /// Sends auto-fix's message to the task as its next turn; true when it went.
     @ObservationIgnored var deliver: (@MainActor (UUID, String) async -> Bool)?
-    /// The last `gh` commands started, for tests to read.
     @ObservationIgnored private(set) var commands: [[String]] = []
 
     @ObservationIgnored private var shown: Set<UUID> = []
@@ -66,11 +49,8 @@ final class PullRequestDetailCenter {
 
     func state(for taskID: UUID) -> TaskState? { states[taskID] }
 
-    /// Puts a state in place without asking anything, for visual fixtures and rendering tests.
     func setState(_ state: TaskState?, for taskID: UUID) { states[taskID] = state }
 
-    /// Starts asking: what is on screen now, and auto-fix's tasks. Without `looking`, only what is
-    /// asked for directly runs (tests drive every look).
     func start(_ client: GitHubPullRequestDetailClient, looking: Bool = true) {
         self.client = client
         isLooking = looking
@@ -80,16 +60,12 @@ final class PullRequestDetailCenter {
 
     @ObservationIgnored private var isLooking = true
 
-    /// Yardlet is quitting: nothing more is asked.
     func stop() {
         loop?.cancel()
         loop = nil
         client = nil
     }
 
-    // MARK: - On screen
-
-    /// The task's Changes card came into view with this pull request, or it changed.
     func show(taskID: UUID, pullRequest: TaskPullRequest, folder: URL) {
         let previous = states[taskID]
         shown.insert(taskID)
@@ -104,7 +80,6 @@ final class PullRequestDetailCenter {
         }
     }
 
-    /// Remote rails have their own visibility lease; closing one does not hide a local rail.
     func showRemote(taskID: UUID, pullRequest: TaskPullRequest, folder: URL) {
         let localWasShown = shown.contains(taskID)
         remoteShown.insert(taskID)
@@ -117,20 +92,17 @@ final class PullRequestDetailCenter {
         updateLoop()
     }
 
-    /// The card left the screen, or the task has no pull request any more.
     func hide(taskID: UUID) {
         shown.remove(taskID)
         updateLoop()
     }
 
-    /// The task has no pull request: what was shown goes.
     func clear(taskID: UUID) {
         shown.remove(taskID)
         if states[taskID] != nil { states[taskID] = nil }
         updateLoop()
     }
 
-    /// Asks GitHub about the task's pull request now.
     func refresh(_ taskID: UUID) async {
         guard let client, var state = states[taskID] ?? autoFixState(taskID), asking.insert(taskID).inserted else {
             return
@@ -160,9 +132,6 @@ final class PullRequestDetailCenter {
         await evaluateAutoFix(taskID)
     }
 
-    // MARK: - Checks
-
-    /// "Show failure details" on a failed check: the failed steps' log, its last lines.
     func loadLog(taskID: UUID, check: PullRequestDetail.Check) async {
         guard let client, let runID = check.runID, var state = states[taskID] else { return }
         state.logs[check.id] = .loading
@@ -183,7 +152,6 @@ final class PullRequestDetailCenter {
         states[taskID] = state
     }
 
-    /// "Re-run failed jobs": the person pressed it. Each failed check's run once.
     func rerunFailed(taskID: UUID, checks: [PullRequestDetail.Check]) async {
         guard let client, var state = states[taskID], state.runningAction == nil else { return }
         let runs = Array(Set(checks.compactMap(\.runID))).sorted()
@@ -206,9 +174,6 @@ final class PullRequestDetailCenter {
         await refresh(taskID)
     }
 
-    // MARK: - Merging
-
-    /// "Merge" or "Auto-merge" in the card's menu: nothing runs until `confirmMerge`.
     func requestMerge(taskID: UUID, _ kind: PullRequestMergeRequest.Kind) {
         guard var state = states[taskID], state.detail?.isOpen == true else { return }
         state.pendingMerge = kind
@@ -222,7 +187,6 @@ final class PullRequestDetailCenter {
         states[taskID] = state
     }
 
-    /// The person confirmed the merge they asked for; it names the head commit they saw.
     func confirmMerge(taskID: UUID) async {
         guard let client, var state = states[taskID], let kind = state.pendingMerge, let detail = state.detail,
               state.runningAction == nil else { return }
@@ -241,9 +205,6 @@ final class PullRequestDetailCenter {
         await refresh(taskID)
     }
 
-    // MARK: - Auto-fix
-
-    /// The task's switch, or its answer to the question.
     func setAutoFix(_ on: Bool, taskID: UUID) {
         let state = states[taskID]
         autoFix.setChoice(on ? .on : .off, for: taskID, pullRequestURL: state?.url, folder: state?.folder)
@@ -251,7 +212,6 @@ final class PullRequestDetailCenter {
         if on { Task { await evaluateAutoFix(taskID) } }
     }
 
-    /// A turn ended or the task stopped waiting: a failure that waited for it may go now.
     func taskBecameIdle(_ taskID: UUID) {
         guard autoFix.record(for: taskID)?.isOn == true else { return }
         Task { await evaluateAutoFix(taskID) }
@@ -264,14 +224,11 @@ final class PullRequestDetailCenter {
         updateLoop()
     }
 
-    /// What auto-fix decides for the task now (`PullRequestAutoFixPolicy.decide`).
     func autoFixDecision(for taskID: UUID) -> PullRequestAutoFixDecision {
         PullRequestAutoFixPolicy.decide(record: autoFix.record(for: taskID), detail: states[taskID]?.detail,
                                         taskIsIdle: isTaskIdle(taskID))
     }
 
-    /// Sends a new failure's message when auto-fix is on for the task and the task can take it.
-    /// Never sends for a task the person did not turn auto-fix on for.
     func evaluateAutoFix(_ taskID: UUID) async {
         guard case let .send(key, message) = autoFixDecision(for: taskID), let deliver,
               delivering.insert(taskID).inserted else { return }
@@ -281,7 +238,6 @@ final class PullRequestDetailCenter {
         }
     }
 
-    /// A state for an auto-fix task not on screen, from its record.
     private func autoFixState(_ taskID: UUID) -> TaskState? {
         guard let record = autoFix.record(for: taskID), record.isOn, let url = record.pullRequestURL,
               let path = record.folderPath else { return nil }
@@ -291,9 +247,6 @@ final class PullRequestDetailCenter {
         return state
     }
 
-    // MARK: - Asking again
-
-    /// Whether the task is due to be asked again, and why it is watched.
     func isDue(_ taskID: UUID) -> Bool {
         let state = states[taskID]
         if let detail = state?.detail, !detail.isOpen { return false }

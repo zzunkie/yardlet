@@ -14,7 +14,6 @@ extension AppModelRemoteBridge {
             let snapshot = try await model.readClaudeSubtask(activityID: activityID, from: session)
             let presentation = TranscriptConversationProjection.presentation(from: snapshot.entries, harness: .claudeCode,
                 status: .ready, latestTurnIsComplete: false)
-            // Read on opening or Refresh, never on each parent event. Keep whole recent turns and bound the reply.
             var turns: [RemoteTurn] = []
             let hasEarlier = snapshot.isTruncated || presentation.turns.count > 10
             for turn in presentation.turns.suffix(10).reversed() {

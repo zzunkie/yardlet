@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Signing for Developer ID (README "Signing and notarization", docs/BROWSER_HOST.md §7): the ad-hoc
-/// path stays as it was, each part's entitlements follow Chrome's, and the Touch ID keychain group
-/// patch rewrites only CEF's two constants.
 final class DeveloperIDSigningTests: XCTestCase {
     private let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     private var work: URL!
@@ -26,7 +23,6 @@ final class DeveloperIDSigningTests: XCTestCase {
         let expected = [
             "": "com.zzunkie.yardlet",
             "Contents/Helpers/yardlet-mcp": "com.zzunkie.yardlet.mcp",
-            // The helper reads which app may start it from this identifier.
             "Contents/Helpers/Yardlet Agents.app": "com.zzunkie.yardlet.agents",
             host: "com.zzunkie.yardlet.browser-host",
             "\(host)/Contents/Frameworks/Yardlet Helper.app": "com.zzunkie.yardlet.helper",
@@ -38,7 +34,6 @@ final class DeveloperIDSigningTests: XCTestCase {
         for (path, identifier) in expected {
             let part = path.isEmpty ? app : app.appending(path: path)
             let requirement = try run("/usr/bin/codesign", ["-d", "-r-", part.path])
-            // codesign quotes an identifier only when it has more than letters and digits.
             XCTAssertTrue(requirement.output.contains("designated => identifier \"\(identifier)\"")
                           || requirement.output.contains("designated => identifier \(identifier)\n"), "\(path): \(requirement.output)")
             let details = try run("/usr/bin/codesign", ["-dv", part.path]).output
@@ -59,11 +54,6 @@ final class DeveloperIDSigningTests: XCTestCase {
         XCTAssertTrue(signed.output.contains("needs YARDLET_SIGNING_IDENTITY"), signed.output)
     }
 
-    /// Chrome 155 and chrome/installer/mac/signing/parts.py: only the renderer and GPU helpers run
-    /// JIT code; the browser process uses Bluetooth and USB for passkeys, and the camera and microphone
-    /// for a site the person allowed (Chromium captures video there on macOS). Yardlet adds the privacy
-    /// entitlements of the commands it runs. Keychain groups and the application identifier come
-    /// from the profile at signing time, never from these files.
     func testEachPartsEntitlementsFollowChrome() throws {
         func keys(_ name: String) throws -> Set<String> {
             let data = try Data(contentsOf: root.appending(path: "Packaging/Entitlements/\(name).entitlements"))
@@ -75,21 +65,15 @@ final class DeveloperIDSigningTests: XCTestCase {
         XCTAssertEqual(try keys("BrowserHost"), ["com.apple.security.device.bluetooth", "com.apple.security.device.usb",
                                                  "com.apple.security.device.camera", "com.apple.security.device.audio-input"])
         XCTAssertEqual(try keys("Yardlet"), Set(["com.apple.security.device.bluetooth"]).union(Self.commandPermissions.keys))
-        // The agents it starts ask as Yardlet Agents for what commands asked Yardlet for, which covers the privacy
-        // entitlements Claude Code's own signature carries (Apple Events, microphone).
         XCTAssertEqual(try keys("AgentHost"), Set(Self.commandPermissions.keys))
         let script = try String(contentsOf: root.appending(path: "scripts/sign-app.sh"), encoding: .utf8)
         XCTAssertTrue(script.contains(#"*"(Renderer).app"|*"(GPU).app") sign_runtime --entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements""#))
     }
 
-    /// The hardened runtime's privacy entitlements on Yardlet itself, for the commands it runs
-    /// (harnesses, their tools, the terminal), which macOS attributes to Yardlet; each usage string
-    /// the system shows in the prompt.
     private static let commandPermissions = [
         "com.apple.security.automation.apple-events": ["NSAppleEventsUsageDescription"],
         "com.apple.security.device.audio-input": ["NSMicrophoneUsageDescription"],
         "com.apple.security.device.camera": ["NSCameraUsageDescription"],
-        // The Apple connectors' own EventKit and Contacts use; reminders come under calendars.
         "com.apple.security.personal-information.calendars": ["NSCalendarsFullAccessUsageDescription",
                                                               "NSRemindersFullAccessUsageDescription"],
         "com.apple.security.personal-information.addressbook": ["NSContactsUsageDescription"],
@@ -111,7 +95,6 @@ final class DeveloperIDSigningTests: XCTestCase {
         }
     }
 
-    /// notarize.sh stops before anything leaves the Mac when the notary service would refuse a part.
     func testNotarizationNamesWhatTheNotaryServiceWouldRefuse() throws {
         let app = try assembledBundle()
         XCTAssertEqual(try run("/bin/zsh", [root.appending(path: "scripts/sign-app.sh").path, app.path],
@@ -169,9 +152,6 @@ final class DeveloperIDSigningTests: XCTestCase {
         XCTAssertTrue(YardletUpdater.installerScript.contains(#"codesign --verify --strict -R "=$requirement" "$pending""#))
     }
 
-    // MARK: - Fixtures
-
-    /// The bundle layout build-app.sh assembles, with /usr/bin/true standing in for each Mach-O.
     private func assembledBundle(at app: URL? = nil, withBrowser: Bool = true) throws -> URL {
         let app = app ?? work.appending(path: "Yardlet.app")
         let contents = app.appending(path: "Contents")

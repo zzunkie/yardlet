@@ -14,7 +14,6 @@ final class TaskArchiveTests: XCTestCase {
         status: SessionStatus = .completed,
         runtime: URL? = nil
     ) -> SessionRecord {
-        // A task that reaches its runtime has its account folder there, as a real account has one.
         let connection = runtime.map {
             ProviderConnection(id: "codex-work", name: "Work", harness: .codex, providerID: nil,
                                homePath: $0.deletingLastPathComponent().path, credentialSelector: nil)
@@ -26,7 +25,6 @@ final class TaskArchiveTests: XCTestCase {
             title: title,
             titleOrigin: .provider,
             status: status,
-            // Whole seconds survive the index's REAL columns exactly.
             createdAt: Date(timeIntervalSince1970: 1_700_000_000),
             updatedAt: Date(timeIntervalSince1970: 1_800_000_000),
             providerSessionID: threadID,
@@ -39,8 +37,6 @@ final class TaskArchiveTests: XCTestCase {
         )
     }
 
-    /// A stand-in `codex` that only answers `--version`, so the runtime check passes without a
-    /// real runtime, account, or model.
     private func fakeCodexExecutable() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-archive-codex-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -51,8 +47,6 @@ final class TaskArchiveTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         return executable
     }
-
-    // MARK: - Index
 
     func testSQLiteListsArchivedTasksAndRestoresThemUnchangedWhileDeletedTasksStayHidden() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -138,8 +132,6 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertFalse(store.sessions.contains { $0.id == older.id })
     }
 
-    // MARK: - Provider boundary
-
     func testRestoringATaskYardletArchivedInCodexUnarchivesTheThreadWithoutResumingIt() async throws {
         let executable = try fakeCodexExecutable()
         let transport = FakeCodexTransport(responses: [
@@ -200,10 +192,6 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertEqual(model.store.sessions, [session])
     }
 
-    /// A Codex task that cannot reach its thread stays where it was and says why, attached or not:
-    /// archiving with its CLI missing keeps it listed, and a failed `thread/unarchive` keeps it
-    /// archived, to be tried again. Codex answering that the thread is already out of the list the
-    /// action moves it from (archived or unarchived in the Codex app, or gone) lets the action go on.
     func testCodexThreadFailuresKeepTheTaskWhereItWasUnlessCodexAlreadyMovedTheThread() async throws {
         let executable = try fakeCodexExecutable()
         let missing = executable.deletingLastPathComponent().appending(path: "missing-codex")
@@ -257,12 +245,6 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertEqual(requests.map(\.method), ["initialize", "thread/archive", "thread/unarchive", "thread/unarchive"])
     }
 
-    /// Archiving a Codex task archives its thread in Codex whether a runtime holds the task or not,
-    /// with the same `thread/archive` through the App Server of its account and scope (Codex
-    /// archives a thread no App Server has loaded, 0.172.0), and leaves the same archived row.
-    /// Restoring it sends the same `thread/unarchive` and lists the task again, detached. Neither
-    /// resumes the thread or starts a turn. An existing row archived only in Yardlet stays as it is
-    /// (`testRestoringATaskYardletOnlyArchivedLocallyLeavesTheProviderAlone`).
     func testAttachedAndDetachedCodexTasksArchiveAndUnarchiveTheirThreadTheSameWay() async throws {
         for attached in [true, false] {
             let executable = try fakeCodexExecutable()
@@ -345,10 +327,6 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertEqual(persisted.map(\.id), [archived.id])
     }
 
-    /// "Archive N tasks with merged pull requests…" leaves out a nested task that something holds back,
-    /// by the rule `archive_task` refuses another task by (`archiveRefusal(for:)`): one that runs, waits
-    /// for the person, has messages waiting or holds an unsent draft. The confirmation checks again when
-    /// the person confirms, so a task that gained a draft while it was open stays.
     func testArchivingMergedNestedTasksLeavesOutWhatWorksWaitsOrHoldsADraft() async throws {
         func task(_ title: String, status: SessionStatus = .completed) -> SessionRecord {
             SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/merged-family"),
@@ -378,21 +356,12 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertNil(SidebarMergedNestedTasks(nested: [running.id, drafted.id], pullRequest: { _ in merged },
                                               isHeld: { model.isArchiveHeld($0) }), "No item when all are held")
 
-        // While the confirmation is open, one of them gains a draft: it stays, and the other goes.
         model.composerDrafts.tasks.draft(for: later.id).text = "One more thing"
         await model.archiveUnlessHeld([done, later])
         XCTAssertEqual(Set(model.store.sessions.map(\.id)), Set([running, waiting, drafted, queued, later].map(\.id)))
         XCTAssertEqual(model.composerDrafts.tasks.existingDraft(for: later.id)?.text, "One more thing")
     }
 
-    // MARK: - Reading an archived task
-
-    /// An archived Codex task's thread opens from the archived list as a detached task's does, through
-    /// the App Server of its account and scope: `thread/read` and the newest page of turns, then the
-    /// page before as the person scrolls up (codex-cli 0.166.0 answers both for a thread in
-    /// `archived_sessions`). The thread is not unarchived or resumed, no turn starts, the task stays
-    /// archived and the model keeps no Codex state for it. A harness whose saved conversations
-    /// Yardlet does not read says so and reads nothing.
     func testAnArchivedTaskShowsItsConversationWithoutUnarchivingOrResumingIt() async throws {
         let executable = try fakeCodexExecutable()
         func turn(_ index: Int) -> JSONValue {
@@ -467,12 +436,6 @@ final class TaskArchiveTests: XCTestCase {
         XCTAssertEqual(request.params["threadId"]?.stringValue, "thread-1")
     }
 
-    // MARK: - Lifecycle capability
-
-    /// The provider side follows the adapter's `HarnessSessionLifecycleProviding`, not the
-    /// harness name: the same harness reaches the provider with it and stays local without it. A
-    /// running session that only takes the person's name (`HarnessRunningSessionRenaming`, Claude
-    /// Code's) gets the rename after Yardlet's own, and refusing it changes nothing in Yardlet.
     func testAttachedTaskReachesTheProviderLifecycleOnlyWhenItsAdapterProvidesOne() async throws {
         for (providesLifecycle, renamesRunningSession) in [(true, false), (false, false), (false, true)] {
             let adapter: any HarnessAdapter = if providesLifecycle { LifecycleStubAdapter(kind: .openCode) }
@@ -524,7 +487,6 @@ final class TaskArchiveTests: XCTestCase {
     }
 }
 
-/// The same session, whose running provider is sent the person's rename and refuses it.
 private actor RefusingRenameStubAdapter: HarnessAdapter, HarnessRunningSessionRenaming {
     nonisolated let kind: HarnessKind
     private let session: SessionStubAdapter
@@ -559,7 +521,6 @@ private actor RefusingRenameStubAdapter: HarnessAdapter, HarnessRunningSessionRe
     }
 }
 
-/// An attached session that answers nothing, so the task stays attached until it is closed.
 private actor SessionStubAdapter: HarnessAdapter {
     nonisolated let kind: HarnessKind
     private var continuations: [UUID: AsyncStream<HarnessEventEnvelope>.Continuation] = [:]
@@ -598,7 +559,6 @@ private actor SessionStubAdapter: HarnessAdapter {
     }
 }
 
-/// The same session, with a provider that keeps its own sessions and records what reached it.
 private actor LifecycleStubAdapter: HarnessAdapter, HarnessSessionLifecycleProviding {
     nonisolated let kind: HarnessKind
     private let session: SessionStubAdapter

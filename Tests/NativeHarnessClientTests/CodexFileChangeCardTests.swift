@@ -2,9 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// The file change card's rows as the Codex app lists a patch. Change shapes follow the App Server
-/// `FileUpdateChange` (absolute paths, hunks alone for an update, whole text for an added or
-/// deleted file) and its statuses `inProgress`, `completed`, `failed` and `declined`.
 final class CodexFileChangeCardTests: XCTestCase {
     private typealias Projection = CodexFileChangeCardProjection
     private let workspace = URL(filePath: "/Users/me/project", directoryHint: .isDirectory)
@@ -72,7 +69,6 @@ final class CodexFileChangeCardTests: XCTestCase {
         ])
         XCTAssertEqual(rows.map { $0.fileURL?.path(percentEncoded: false) }, [
             "/Users/me/project/Sources/App.swift", "/Users/me/project/notes.md", "/Users/me/project/old.txt",
-            // A file outside the task's folder opens too, read-only in the files panel.
             "/Users/me/project/Sources/b.swift", "/tmp/scratch.txt", "/Users/me/project/empty.txt"
         ])
         XCTAssertEqual(rows[0].accessibilityValue, "\(L10n.string("Edited")), +1 −1")
@@ -80,9 +76,6 @@ final class CodexFileChangeCardTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy(\.canExpand))
     }
 
-    /// `item/fileChange/patchUpdated` replaces the whole list while the model writes. Rows keep the
-    /// path as identity, so an opened row stays open; a later change to the same path replaces the
-    /// earlier one where it stood, as the Codex app keys a patch by path.
     func testAPatchUpdateKeepsEachFileRowAndALaterChangeReplacesItInPlace() {
         let first = change("/Users/me/project/a.swift", "update", "@@ -1 +1 @@\n-a\n+b\n")
         let grown = change("/Users/me/project/a.swift", "update", "@@ -1 +1,2 @@\n-a\n+b\n+c\n")
@@ -100,7 +93,6 @@ final class CodexFileChangeCardTests: XCTestCase {
     }
 
     func testALargeDiffFoldsIntoANoticeAndTheCardCapsItsTotal() {
-        // Lines of a hundred bytes, near what source diffs carry.
         let line = "+" + String(repeating: "x", count: 98) + "\n"
         let oversized = String(repeating: line, count: Projection.fileByteLimit / 100 + 1)
         let large = rows([

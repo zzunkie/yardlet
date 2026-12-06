@@ -20,7 +20,6 @@ final class CodexTurnErrorPresentationTests: XCTestCase {
         )
         XCTAssertEqual(final?.payload, .error(message: "Upstream refused the request", recoverable: false))
 
-        // An older runtime sent the message at the top level.
         let flat = projector.project(
             CodexRPCIncomingMessage(id: nil, method: "error", params: .object([
                 "message": .string("Flat runtime error")
@@ -114,7 +113,6 @@ final class CodexTurnErrorPresentationTests: XCTestCase {
         XCTAssertNil(state.thread?.turns.last?.error)
         XCTAssertEqual(state.thread?.turns.last?.status, .inProgress)
 
-        // An error for a turn the thread does not hold makes no phantom turn.
         var unknown = errorParams(willRetry: true, message: "Reconnecting... 1/5")
         if case var .object(fields) = unknown { fields["turnId"] = .string("other"); unknown = .object(fields) }
         XCTAssertFalse(reducer.applyNotification(method: "error", params: unknown, sequence: 3, to: &state))

@@ -1,30 +1,17 @@
 import Foundation
 
-// A Codex inline visualization as Yardlet draws it: the HTML fragment the model wrote, wrapped the way the
-// `visualize` skill's own `scripts/render.py` wraps it into a page (its stylesheet, its widget kit and its host
-// bridge), under the Content Security Policy the Codex app gives it. The kit is read from the skill the Codex CLI
-// installed on this Mac; Yardlet does not ship it. Without it the fragment is drawn with no kit, its text and charts
-// in the system's plain styles.
-
-/// The page of one visualization, ready for the sandboxed web view (`MCPAppViewController.startVisualization`).
 struct CodexVisualizationPage: Equatable, Sendable {
-    /// As much as the Codex app reads of a visualization file (the skill asks the model for under 1 MB).
     static let maximumLength = 5 * 1024 * 1024
-    /// A widget's saved state, as the skill's bridge allows it.
     static let maximumStateLength = 16 * 1024
 
     let html: String
     let policy: String
 
     enum Problem: Error, Equatable {
-        /// The path is not an HTML file in the task's folder or in a Codex home's visualizations.
         case notAllowed
-        /// No such file, a link, a folder, too large or not text.
         case unreadable
     }
 
-    /// The scripts, styles, fonts, pictures and sounds a visualization may load, as the Codex app allows them: a
-    /// few public CDNs and the skill's own components. Nothing may be fetched (`connect-src`), no frame opened.
     static let policy: String = {
         let sources = ["blob:", "data:", "https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://esm.sh",
                        "https://fonts.bunny.net", "https://fonts.googleapis.com", "https://fonts.gstatic.com",
@@ -40,8 +27,6 @@ struct CodexVisualizationPage: Equatable, Sendable {
         ].joined(separator: "; ")
     }()
 
-    /// Reads the visualization `file` names (absolute, `~/…` or relative to `workspace`) off the main thread and
-    /// makes its page, with `state` as the widget's saved state.
     static func load(file: String, workspace: URL?, state: String?, home: URL = FileManager.default.homeDirectoryForCurrentUser)
         async throws -> CodexVisualizationPage {
         try await Task.detached(priority: .userInitiated) {
@@ -52,9 +37,6 @@ struct CodexVisualizationPage: Equatable, Sendable {
         }.value
     }
 
-    /// The file `file` names when Yardlet may draw it: an HTML file in the task's folder, or in a Codex home's
-    /// `visualizations` (`~/.codex`, or another home the Codex CLI writes, which holds its `config.toml` or
-    /// `sessions`), as the Codex app reads only its thread's writable folders.
     static func allowedFile(_ file: String, workspace: URL?, home: URL) throws -> URL {
         let path = file.trimmingCharacters(in: .whitespacesAndNewlines)
         let url: URL
@@ -70,7 +52,6 @@ struct CodexVisualizationPage: Equatable, Sendable {
         let standardized = url.standardizedFileURL
         guard standardized.pathExtension.lowercased() == "html" else { throw Problem.notAllowed }
         if let workspace, isInside(standardized, workspace.standardizedFileURL) { return standardized }
-        // Under `<home>/visualizations/YYYY/MM/DD/<thread>/`, the folder the Codex app gives a thread.
         let components = standardized.pathComponents
         let manager = FileManager.default
         for index in components.indices where components[index] == "visualizations" && index + 5 < components.count {
@@ -93,7 +74,6 @@ struct CodexVisualizationPage: Equatable, Sendable {
         return url.path(percentEncoded: false).hasPrefix(prefix)
     }
 
-    /// The file's text: a regular file, not a link, no larger than `maximumLength`.
     private static func read(_ url: URL) throws -> String {
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isSymbolicLink != true, values.isRegularFile == true, let size = values.fileSize, size <= maximumLength,
@@ -103,16 +83,11 @@ struct CodexVisualizationPage: Equatable, Sendable {
         return text
     }
 
-    /// Whether `html` is a whole document rather than the fragment the skill asks for.
     static func isDocument(_ html: String) -> Bool {
         let start = html.drop { $0.isWhitespace }.prefix(15).lowercased()
         return start.hasPrefix("<!doctype") || start.hasPrefix("<html")
     }
 
-    /// The page: the kit's stylesheet, the widget's saved state, the host bridge, then the kit with the fragment in
-    /// it, as `render.py` builds the frame. A whole document keeps its own head and styles and gets the state and
-    /// the bridge at the top of its body. Without a kit the fragment gets `stylesheet`: the plain fallback for a
-    /// Codex visualization, Yardlet's theme (`YardletWidgetTheme`) for a `show_widget` view.
     static func page(_ fragment: String, kit: CodexVisualizationKit?, state: String?,
                      stylesheet: String = CodexVisualizationKit.fallbackStylesheet) -> String {
         let globals = "{\"widgetState\":\(state ?? "null"),\"statePersistence\":\"local\"}"
@@ -150,10 +125,6 @@ struct CodexVisualizationPage: Equatable, Sendable {
 }
 
 extension CodexVisualizationPage {
-    /// `navigator.clipboard.writeText` for the page, which a sandboxed frame of Yardlet's scheme does not have: the
-    /// text goes to Yardlet on the port the outer page hands the page, while the person is clicking, and Yardlet
-    /// copies it only if the person pressed or typed in the page just before (`MCPAppWebView.isInteracting`). It
-    /// takes the port before the bridge does, without keeping it from the bridge.
     static let clipboardBridge = """
     (() => {
       let port = null;
@@ -179,21 +150,16 @@ extension CodexVisualizationPage {
     """
 }
 
-/// The `visualize` skill's page kit, read from the newest copy the Codex CLI installed in a Codex home on this Mac.
 struct CodexVisualizationKit: Equatable, Sendable {
     static let placeholder = "<!--__INLINE_VISUALIZATION_FRAGMENT__-->"
 
     let stylesheet: String
-    /// `visualize.html`: tooltips and icons around `placeholder`.
     let widgets: String
-    /// `standalone-host-bridge.js`: `window.openai` and the messages to the host.
     let bridge: String
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: (folder: URL, kit: CodexVisualizationKit)?
 
-    /// The kit of the newest `visualize` the Codex CLI installed: in `~/.codex`, or in the Codex homes Yardlet keeps
-    /// for other accounts, under `plugins/cache/<marketplace>/visualize/<version>/skills/visualize/assets`.
     static func installed(home: URL) -> CodexVisualizationKit? {
         guard let folder = newestAssets(home: home) else { return nil }
         if let cached = lock.withLock({ cached }), cached.folder == folder { return cached.kit }
@@ -230,13 +196,10 @@ struct CodexVisualizationKit: Equatable, Sendable {
         return found.max { $0.version.lexicographicallyPrecedes($1.version) }?.folder
     }
 
-    /// Without the kit, the page still tells its height and follows the appearance.
     static let fallbackStylesheet = """
     :root{color-scheme:light dark;font:13px -apple-system,system-ui,sans-serif}body{margin:0;padding:0}
     """
 
-    /// What a page without the kit has of `window.openai`, on the port Yardlet hands it, as the skill's bridge does: its
-    /// height as it changes, its saved state, and a link or a follow-up only while the person is clicking.
     static let fallbackBridge = """
     (() => {
       let port = null;
@@ -283,10 +246,6 @@ struct CodexVisualizationKit: Equatable, Sendable {
     """
 }
 
-/// What a visualization's page says to Yardlet, on the port the outer page hands it (the skill's
-/// `standalone-host-bridge.js`): its height, a link the person clicked, a follow-up to ask, a state to keep. A
-/// follow-up only goes into the composer, and the state is kept in memory for the app's run and never reaches the
-/// model.
 @MainActor
 final class CodexVisualizationBridge {
     enum Phase: Equatable {
@@ -296,9 +255,7 @@ final class CodexVisualizationBridge {
 
     private(set) var phase: Phase = .loading
     var onHeight: (@MainActor (Double) -> Void)?
-    /// Posts a message to the page, as JSON text.
     var post: (@MainActor (String) -> Void)?
-    /// Copies text the page wrote with `navigator.clipboard.writeText` (`CodexVisualizationPage.clipboardBridge`).
     var copy: (@MainActor (String) -> Void)?
     private let openLink: @MainActor (URL) -> Void
     private let followUp: (@MainActor (String) -> Void)?
@@ -344,7 +301,6 @@ final class CodexVisualizationBridge {
         }
     }
 
-    /// A link the person clicked in the page, at most one a second.
     func open(_ url: URL) {
         let now = Date()
         guard now.timeIntervalSince(lastLink) >= 1 else { return }
@@ -352,9 +308,6 @@ final class CodexVisualizationBridge {
         openLink(url)
     }
 
-    /// Runs in the outer page's isolated world from its start: each time the visualization's frame loads, hands it a
-    /// new port, passes on what the page posts on it, and keeps the port for Yardlet's answers
-    /// (`window.yardletVisualizationPort`).
     static func outerScript(handler: String) -> String {
         """
         (() => {
@@ -384,7 +337,6 @@ final class CodexVisualizationBridge {
     }
 }
 
-/// The state each visualization's page saved, by its row, for the app's run.
 @MainActor
 final class CodexVisualizationStates {
     static let shared = CodexVisualizationStates()

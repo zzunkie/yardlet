@@ -1,73 +1,34 @@
 import Foundation
 import YardletAgentTools
 
-/// A task's tab as the tab tools report it.
 struct BrowserAgentTabInfo: Equatable, Sendable {
-    /// The id the other browser tools take as `tabId`.
     var id: String
-    /// Where the page is from: scheme, host and port only, since titles and paths are the page's own
-    /// words (the Claude app's `tabs_context` lists origins for the same reason).
     var origin: String
-    /// The agent's active tab: the one the tools use when they name none (`BrowserHostClient.agentTab(forSession:)`),
-    /// which is the one the panel shows unless the person kept the panel on theirs.
     var isActive: Bool
-    /// The task's panel shows it on screen.
     var isShown = false
-    /// The person is using it in the panel (`BrowserHostClient.personUse(of:)`).
     var personUse: BrowserPersonUse?
-    /// False while the tab's page does not respond (`BrowserTab.unresponsive`), its renderer ended, or the
-    /// host could not open it.
     var isResponding = true
-    /// The error code of the tab's renderer that ended (`BrowserTabCrash.errorCode`).
     var crash: String?
-    /// Why the host could not open the tab (`BrowserTab.openFailure`).
     var openFailure: String?
 }
 
-/// The task's tabs, for the tab tools and for a tool that names a tab.
 @MainActor
 protocol BrowserAgentTabDirectory: AnyObject {
-    /// The page of the task's tab `tabID`, or of the agent's active tab when `tabID` is nil (opening one when
-    /// the task has none). Reports agent use of the tab.
     func page(for sessionID: UUID, tabID: String?) throws -> BrowserAgentPage
-    /// The id of the task's tab that `tabID` names now: that tab while it is open, or the tab opened again in its place
-    /// as the same side-panel tab (its page stopped responding or could not open, or the browser host ended), with a
-    /// sentence saying so. Any other id throws, saying what became of that tab and listing the task's tabs.
     func resolve(_ tabID: String, for sessionID: UUID) throws -> (id: String, note: String?)
     func tabs(for sessionID: UUID) throws -> (tabs: [BrowserAgentTabInfo], panelOpen: Bool)
-    /// A blank tab after the task's others; `foreground` makes it the agent's active tab, which the panel shows unless
-    /// the person is using another tab there.
     func newTab(for sessionID: UUID, foreground: Bool) throws -> BrowserAgentTabInfo
-    /// Makes the tab the agent's active tab, which the panel shows unless the person is using another tab there, and
-    /// returns it.
     func select(_ tabID: String, for sessionID: UUID) throws -> BrowserAgentTabInfo
-    /// The task's tab the person is using in its panel, if any.
     func personTab(for sessionID: UUID) -> BrowserAgentTabInfo?
-    /// Closes the tab and returns it as it was, and the agent's active tab now, if any.
     func close(_ tabID: String, for sessionID: UUID) throws -> (closed: BrowserAgentTabInfo, active: BrowserAgentTabInfo?)
-    /// The task was archived or deleted: its tabs close.
     func closeAll(for sessionID: UUID)
-    /// A tab whose page does not respond, opened again in its place under the same side-panel tab
-    /// (`BrowserHostClient.replace`); returns the new tab's page.
     func replace(_ tabID: String, for sessionID: UUID) throws -> BrowserAgentPage
-    /// Chromium's own windows over the task's tabs (the passkey dialog, a site's sign-in window), and those whose tab
-    /// is not known (the print dialog), which may be any task's; another task's windows are in neither.
     func browserDialogs(for sessionID: UUID) -> (own: [BrowserChromiumWindow], unknownTab: [BrowserChromiumWindow])
-    /// Closes the task's own as Escape would: a passkey request ends with NotAllowedError, a sign-in is cancelled.
     func closeBrowserDialogs(for sessionID: UUID) -> Bool
-    /// The task's turn ended: the agent holds none of its tabs, and its handoffs end, except, when `keepsHandoffs`, those
-    /// still waiting on the person (`BrowserHandoff.outlivedTurn`), whose ids it returns. Done at once, before another
-    /// turn can start.
     func endAgentTurn(for sessionID: UUID, keepsHandoffs: Bool) -> Set<UUID>
-    /// After `endAgentTurn`: the screen sizes and color schemes the agent set on the task's tabs go.
     func endAgentEmulation(for sessionID: UUID) async
 }
 
-/// The agent's side of each task's browser tabs. The host keeps the task's tabs, which the task's
-/// panel shows and these tools drive: the first tool call opens the task's tab in the background (no
-/// panel opens), and every call reports agent activity so the host shows the tab it uses to its
-/// engine while the agent works. The tools follow each tab's events through an observer, since the
-/// panel owns the fronted tab's event handler.
 @MainActor
 final class BrowserAgentTabs: BrowserAgentTabDirectory {
     private struct Entry {
@@ -79,12 +40,8 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     private let client: @MainActor () -> BrowserHostClient?
     private let unavailableReason: String
     private var entries: [BrowserTabID: Entry] = [:]
-    /// Called before a tool reaches the task's tabs: the app loads the task's side panel, which hands
-    /// the tabs it saved before Yardlet restarted to the engine to open again, so the agent and the
-    /// panel have the same tabs.
     var prepareSession: (@MainActor (UUID) -> Void)?
 
-    /// `client` is nil when this build carries no browser engine.
     init(
         unavailableReason: String = "This Yardlet build has no browser engine, so the browser tools are unavailable.",
         client: @escaping @MainActor () -> BrowserHostClient?
@@ -123,7 +80,6 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
 
     func newTab(for sessionID: UUID, foreground: Bool) throws -> BrowserAgentTabInfo {
         let client = try requireClient(for: sessionID)
-        // A task whose tabs were lost with the host gets them back first, so the new tab goes after them.
         try restoreLostTabs(for: sessionID, in: client)
         let tab = try start {
             try client.newTab(forSession: sessionID, url: "about:blank", viewport: .offscreenDefault, select: false, byAgent: true)
@@ -195,15 +151,12 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         for tab in client()?.tabs(forSession: sessionID) ?? [] { await tab.endAgentEmulation() }
     }
 
-    // MARK: Internals
-
     private func requireClient(for sessionID: UUID) throws -> BrowserHostClient {
         guard let client = client() else { throw BrowserAgentToolError(unavailableReason) }
         prepareSession?(sessionID)
         return client
     }
 
-    /// The agent's active tab; when the task has none, the tabs it lost with the host, else a blank tab.
     private func frontedTab(for sessionID: UUID, in client: BrowserHostClient) throws -> BrowserTab {
         if let tab = client.agentTab(forSession: sessionID) { return tab }
         return try start {
@@ -219,14 +172,11 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         return tab
     }
 
-    /// The panel's tabs saved before a restart or lost with the host are the task's tabs: they open again, so their
-    /// ids are ones the other tools take, and a tool that names one of their old ids reaches it (`resolve`).
     private func restoreLostTabs(for sessionID: UUID, in client: BrowserHostClient) throws {
         guard client.tabs(forSession: sessionID).isEmpty, client.rememberedTabs(forSession: sessionID) != nil else { return }
         _ = try start { try client.restoreTabs(forSession: sessionID, viewport: .offscreenDefault) }
     }
 
-    /// Why the task has no tab `tabID` (`BrowserHostClient.departure(of:)`), and the tabs it has.
     private func missing(_ tabID: String, for sessionID: UUID, in client: BrowserHostClient) -> BrowserAgentToolError {
         let went = BrowserTabID(tabID).flatMap(client.departure(of:)).flatMap { $0.session == sessionID ? $0.departure : nil }
         let why: String = switch went {
@@ -252,7 +202,6 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
             ]))
     }
 
-    /// How a tab that another took the place of went, as a clause.
     private static func describe(_ cause: BrowserTabDeparture.Cause) -> String {
         switch cause {
         case .notResponding: "its page was not responding"

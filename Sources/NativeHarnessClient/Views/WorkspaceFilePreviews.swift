@@ -25,19 +25,14 @@ struct RemoteMarkdownImages: Equatable {
     }
 }
 
-/// A Markdown file read as a document: its front matter as a list of fields, then its blocks in a column of
-/// reading width, with more room around headings than a message gives them. Only the entries on screen are laid
-/// out (`WorkspaceMarkdownFile.entries`).
 struct WorkspaceMarkdownPreview: View {
     @Environment(\.yardletInterfaceScale) private var scale
     let markdown: WorkspaceMarkdownFile
     let source: String
-    /// The file's revision, which a long table's view reloads by.
     let revision: UUID
     let documentFolder: URL?
     var remoteImages: RemoteMarkdownImages?
 
-    /// The text column's width at most, before the interface scale.
     static let readingWidth: CGFloat = 760
 
     var body: some View {
@@ -93,8 +88,6 @@ struct WorkspaceMarkdownPreview: View {
         }
     }
 
-    /// The room above the entry at `index`: most above a heading, by its level; between the parts of one long
-    /// list, the list's own room between items.
     private func spacing(before index: Int) -> CGFloat {
         let entries = markdown.entries
         switch entries[index] {
@@ -120,7 +113,6 @@ struct WorkspaceMarkdownPreview: View {
     }
 }
 
-/// A file's front matter: its keys in a quiet column beside their values, between hairlines.
 struct WorkspaceFrontMatterView: View {
     @Environment(\.yardletInterfaceScale) private var scale
     let fields: [WorkspaceFrontMatter.Field]
@@ -159,7 +151,6 @@ struct WorkspaceFrontMatterView: View {
         Rectangle().fill(ParityTheme.separator).frame(height: 1)
     }
 
-    /// The keys' column: as wide as the longest key, at most 150 pt, past which a key wraps.
     private var keyWidth: CGFloat {
         let font = NSFont.systemFont(ofSize: 12 * scale, weight: .medium)
         let widest = fields.map { ($0.key as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
@@ -174,11 +165,9 @@ struct WorkspaceFrontMatterView: View {
     }
 }
 
-/// AppKit reuses the cells, keeps the header pinned and scrolls it horizontally with the columns.
 struct WorkspaceTablePreview: NSViewRepresentable {
     let preview: DelimitedFilePreview
     let revision: UUID
-    /// In a document that scrolls: the wheel scrolls the document where the table can go no further.
     var isEmbedded = false
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -249,7 +238,6 @@ struct WorkspaceTablePreview: NSViewRepresentable {
                     let identifier = NSUserInterfaceItemIdentifier(String(index))
                     let column = NSTableColumn(identifier: identifier)
                     let title = preview.headers.indices.contains(index) ? preview.headers[index] : ""
-                    // A blank header still has a name by which it can be sorted and read out.
                     column.title = title.isEmpty ? L10n.format("Column %d", index + 1) : String(title.prefix(160))
                     column.headerCell.lineBreakMode = .byTruncatingTail
                     column.minWidth = 72 * scale
@@ -300,13 +288,10 @@ struct WorkspaceTablePreview: NSViewRepresentable {
     }
 }
 
-/// A scroll view within a scrolling document: a vertical turn of the wheel that it cannot follow, at its top or
-/// bottom or with nothing to scroll, goes on to the document around it.
 final class WorkspaceEmbeddedScrollView: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         let deltaY = event.scrollingDeltaY
         if abs(deltaY) > abs(event.scrollingDeltaX), let document = documentView {
-            // The pinned header's inset lets the first rows scroll out from under it before the top is reached.
             let visible = contentView.bounds
             let insets = contentView.contentInsets
             let atTop = visible.minY <= document.bounds.minY - insets.top + 0.5
@@ -320,7 +305,6 @@ final class WorkspaceEmbeddedScrollView: NSScrollView {
     }
 }
 
-/// The native header stays pinned as rows scroll behind its clip view.
 private final class WorkspaceTableHeaderView: NSTableHeaderView {
     override var isOpaque: Bool { true }
 

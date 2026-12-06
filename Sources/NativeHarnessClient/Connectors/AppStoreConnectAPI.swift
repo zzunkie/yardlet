@@ -4,24 +4,16 @@ import FoundationNetworking
 #endif
 import YardletAgentTools
 
-/// ES256 with a P-256 private key in PEM, as App Store Connect wants its tokens signed. The
-/// platform layer provides it (`MacES256Signer`, CryptoKit on macOS).
 protocol ES256Signing: Sendable {
-    /// Whether the text is a P-256 private key in PEM (PKCS #8, as a `.p8` file holds it).
     func isPrivateKey(_ pem: String) -> Bool
-    /// The signature of `message`: R and S, 32 bytes each.
     func sign(_ message: Data, withPrivateKey pem: String) throws -> Data
 }
 
-/// An App Store Connect API key (developer.apple.com, "Creating API Keys for App Store Connect
-/// API"): a team key, with its issuer ID, or an individual key, which has none. Its private key
-/// signs every token; it lives in the secure store and in this value only while one is made.
 struct AppStoreConnectKey: Sendable {
     enum Problem: Error, Equatable, LocalizedError {
         case unreadablePrivateKey
         case invalidKeyID
         case invalidIssuerID
-        /// This build cannot sign tokens.
         case noSigner
 
         var errorDescription: String? {
@@ -39,12 +31,10 @@ struct AppStoreConnectKey: Sendable {
     }
 
     let id: String
-    /// A team key's issuer ID; nil for an individual key.
     let issuer: String?
     private let pem: String
     private let signer: any ES256Signing
 
-    /// - Parameter pem: the `.p8` file's text (PKCS #8, `-----BEGIN PRIVATE KEY-----`).
     init(id: String, issuer: String?, pem: String, signer: (any ES256Signing)?) throws {
         let keyID = id.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard Self.isKeyID(keyID) else { throw Problem.invalidKeyID }
@@ -71,12 +61,10 @@ struct AppStoreConnectKey: Sendable {
 
     var isTeamKey: Bool { issuer != nil }
 
-    /// Ten letters and digits (`2X9R4HXF34`).
     static func isKeyID(_ text: String) -> Bool {
         text.count == 10 && text.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber) }
     }
 
-    /// The key ID in the name App Store Connect gives the file (`AuthKey_2X9R4HXF34.p8`).
     static func keyID(fromFileName name: String) -> String? {
         let base = (name as NSString).deletingPathExtension
         guard base.hasPrefix("AuthKey_") else { return nil }
@@ -84,8 +72,6 @@ struct AppStoreConnectKey: Sendable {
         return isKeyID(id) ? id : nil
     }
 
-    /// A token for `lifetime` from `now` (at most 20 minutes; "Generating Tokens for API
-    /// Requests"): ES256 over the header and payload, the signature as R and S.
     func token(now: Date, lifetime: TimeInterval = AppStoreConnectSession.tokenLifetime) throws -> String {
         let issued = Int64(now.timeIntervalSince1970)
         let header: ToolJSON = .object(["alg": .string("ES256"), "kid": .string(id), "typ": .string("JWT")])
@@ -109,15 +95,11 @@ struct AppStoreConnectKey: Sendable {
     }
 }
 
-/// One App Store Connect key's access to the API: a token signed with the key from the secure
-/// store, made again a minute before it ends and once more if Apple refuses it. Apple refusing a
-/// fresh token too (the key revoked, or its IDs wrong) ends in `keyRefused`.
 actor AppStoreConnectSession {
     enum Failure: Error, Equatable {
         case keyRefused
     }
 
-    /// Fifteen minutes, within Apple's twenty, and a token is made again a minute before it ends.
     static let tokenLifetime: TimeInterval = 15 * 60
 
     private let id: UUID
@@ -137,7 +119,6 @@ actor AppStoreConnectSession {
         self.now = now
     }
 
-    /// Sends a request with a token. `make` builds it afresh for a retry.
     func send(_ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
         let first = try await http.send(authorized(make(), fresh: false))
         guard first.1.statusCode == 401 else { return first }
@@ -162,8 +143,6 @@ actor AppStoreConnectSession {
     }
 }
 
-/// The App Store Connect API (JSON:API) for one key: JSON in and out. A failure carries Apple's own
-/// error detail and the HTTP status, never a request or response body.
 struct AppStoreConnectAPI: Sendable {
     static let liveBase = URL(string: "https://api.appstoreconnect.apple.com/")!
 
@@ -171,7 +150,6 @@ struct AppStoreConnectAPI: Sendable {
     let session: AppStoreConnectSession
 
     enum Failure: Error, Equatable, LocalizedError {
-        /// Apple answered with an error: its HTTP status and its errors' detail.
         case http(status: Int, message: String)
         case unreadableAnswer
 
@@ -229,13 +207,11 @@ struct AppStoreConnectAPI: Sendable {
         return json
     }
 
-    /// Apple's `errors[].detail` (or `title`), joined.
     static func message(_ data: Data) -> String {
         let errors = (try? JSONDecoder().decode(ToolJSON.self, from: data))?["errors"]?.arrayValue ?? []
         return errors.compactMap { $0["detail"]?.stringValue ?? $0["title"]?.stringValue }.joined(separator: " ")
     }
 
-    /// One path segment: an ID Apple gave, refused before the request when it could not be one.
     static func segment(_ id: String) throws -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         guard !id.isEmpty, id.count <= 200, id.unicodeScalars.allSatisfy(allowed.contains) else {

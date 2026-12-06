@@ -110,7 +110,6 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(persisted.first?.title, "After")
         XCTAssertEqual(persisted.first?.previousTitles, [], "A provider's next title replaces its last")
 
-        // The person's renames keep the names they replace, which the sidebar search still finds.
         try await store.renameSession(id: session.id, title: "Mine", titleOrigin: .manual)
         try await store.renameSession(id: session.id, title: "Mine again", titleOrigin: .manual)
         try await store.renameSession(id: session.id, title: "After", titleOrigin: .manual)
@@ -236,7 +235,6 @@ final class SessionStoreTests: XCTestCase {
         let worktree = URL(filePath: "/tmp/trees/green")
         let plainFolder = URL(filePath: "/tmp/plain-repository")
         let updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
-        // Rows written before worktree origin existed: no origin, no name, no branch.
         let existing = SessionRecord(
             harness: .codex,
             workspaceURL: worktree,
@@ -274,20 +272,16 @@ final class SessionStoreTests: XCTestCase {
         let persisted = try await repository.loadSessions()
         XCTAssertEqual(persisted.first { $0.id == existing.id }?.worktreeName, "green")
 
-        // Opening it again neither rereads the folder nor rewrites the row.
         let lookupsAfterFirstOpen = lookups.count
         let secondOpen = try await store.recordWorkspaceOriginIfMissing(id: existing.id)
         XCTAssertNil(secondOpen)
         XCTAssertEqual(lookups.count, lookupsAfterFirstOpen)
 
-        // An ordinary checkout is left exactly as it was found.
         let plainOpen = try await store.recordWorkspaceOriginIfMissing(id: plain.id)
         XCTAssertNil(plainOpen)
         XCTAssertNil(store.sessions.first { $0.id == plain.id }?.branch)
     }
 
-    /// Archiving one task while another task's status write was waiting on the index used to
-    /// write that status into a row position that no longer existed.
     func testAWriteThatOutlivesAnArchiveFindsItsRowAgain() async throws {
         let runtime = URL(filePath: "/tmp/claude")
         let first = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/a"),
@@ -308,8 +302,6 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.sessions.first?.status, .failed)
     }
 
-    /// A title save and a status save that overlap each keep the other's change, in the store
-    /// and in the index, instead of the later one writing back the copy it started from.
     func testSavesThatOverlapKeepEachOthersChanges() async throws {
         let task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/a"),
                                  runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Fallback",
@@ -332,8 +324,6 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(saved, current, "The index ends with both changes too")
     }
 
-    /// A save that lands after its task was archived or deleted leaves it archived or deleted;
-    /// before, the index's save put the task back on the next launch.
     func testALateSaveLeavesAnArchivedOrDeletedTaskThere() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "nhc-late-save-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -366,7 +356,6 @@ final class SessionStoreTests: XCTestCase {
     }
 }
 
-/// An index whose next write waits until the test lets it finish.
 private actor GatedSessionRepository: SessionRepository {
     private var stored: [UUID: SessionRecord] = [:]
     private var gate: CheckedContinuation<Void, Never>?

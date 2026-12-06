@@ -1,27 +1,14 @@
 import Foundation
 
-/// One tool as MCP `tools/list` describes it.
 package struct AgentToolDefinition: Equatable, Sendable {
     package var name: String
     package var title: String
     package var description: String
-    /// JSON Schema for the arguments object.
     package var inputSchema: ToolJSON
     package var readOnly: Bool
-    /// The tool may remove something that is not easily brought back (`destructiveHint`): a schedule, a
-    /// task from the sidebar, a tab.
     package var destructive = false
-    /// The tool reaches beyond Yardlet: a web page for the browser tools. The task suggestion
-    /// tools stay inside Yardlet.
     package var openWorld = true
-    /// Yardlet weighs every call of the tool itself, where it runs (docs/AGENT_BROWSER_TOOLS.md, "Approvals"), so it is
-    /// listed read-only (`readOnlyHint`) and no harness asks before it: scrolling, resizing and opening a blank tab ask
-    /// nothing, and `browser_navigate` asks on Yardlet's card by where it goes. `readOnly` still says whether it changes
-    /// anything, which a read-only task's refusal reads.
     package var weighedByYardlet = false
-    /// Claude Code and Antigravity keep the tool in the prompt instead of behind their tool search
-    /// (`_meta` `anthropic/alwaysLoad` and `antigravity/alwaysLoad`), as the Claude app loads its own
-    /// `spawn_task`.
     package var alwaysLoad = false
 
     package var json: ToolJSON {
@@ -44,10 +31,6 @@ package struct AgentToolDefinition: Equatable, Sendable {
     }
 }
 
-/// The browser tools Yardlet offers every harness. Each acts on one of the calling task's own browser
-/// tabs over the Chrome DevTools Protocol, so the same catalog serves CEF and WebView2: the tab named
-/// by `tabId`, or the agent's active tab (the one its panel shows, unless the person kept the panel on
-/// another), as the Claude app's Browser pane tools do. The tab tools list, open, front and close the task's tabs.
 package enum AgentToolCatalog {
     package static let navigate = "browser_navigate"
     package static let snapshot = "browser_snapshot"
@@ -69,16 +52,11 @@ package enum AgentToolCatalog {
     package static let tabNew = "browser_tab_new"
     package static let tabSelect = "browser_tab_select"
     package static let tabClose = "browser_tab_close"
-    /// The tools that read the task's own tabs, and the ones that change only what the agent sees there (where the page is
-    /// scrolled, the screen size, a blank tab): neither a harness nor Yardlet asks before them, since where a tab goes
-    /// (`browser_navigate`) and what is done in a page are asked about (docs/AGENT_BROWSER_TOOLS.md, "Approvals").
     package static let unaskedTools: [String] = [
         tabList, snapshot, screenshot, consoleMessages, waitFor, scroll, resize, tabNew
     ]
-    /// The tools that manage the task's tabs rather than act on a page.
     package static let tabToolNames: Set<String> = [tabList, tabNew, tabSelect, tabClose]
 
-    /// Tools a batch may contain: every tool except the batch itself and the handoff, which waits for the person.
     package static var batchableNames: [String] {
         browserTools.map(\.name).filter { $0 != batch && $0 != handoff }
     }
@@ -87,14 +65,8 @@ package enum AgentToolCatalog {
         browserTools.first { $0.name == name }
     }
 
-    /// Every browser tool's name starts with this; connector tools never do.
     package static let browserToolPrefix = "browser_"
 
-    /// What the server tells its client at `initialize`, which Claude Code and Codex show the model whole
-    /// (Claude Code keeps 4,096 characters of it, and Codex's code mode repeats it with every tool), so it
-    /// stays short: what the tools are for, the sign-in rule the agent reads before it loads any tool
-    /// (docs/BROWSER_VAULT_DESIGN.md, "Agents sign in by themselves"), and the kinds of services the task
-    /// has connected, without accounts. What each tool does is in its own description.
     package static func serverInstructions(services: [String], codeMode: Bool = false,
                                               scriptIsSupported: Bool = CodeModeToolCatalog.scriptIsSupported) -> String {
         var text = "Browser tools act on this task's own tabs in Yardlet's browser, which the user can watch in the "
@@ -122,18 +94,13 @@ package enum AgentToolCatalog {
         return text
     }
 
-    /// The instructions of a server that does not know the task's services (not started by Yardlet).
     package static var serverInstructions: String { serverInstructions(services: []) }
 
-    /// The tools Yardlet itself offers, when the app cannot say which a task has: the browser tools,
-    /// the task suggestion tools, the session tools, the settings tools, then the scheduled-task tools.
     package static var builtInTools: [AgentToolDefinition] {
         browserTools + TaskSuggestionToolCatalog.tools + SessionToolCatalog.tools + SettingsToolCatalog.tools
             + ScheduleToolCatalog.tools
     }
 
-    /// What every tool that takes or returns a tab id says about it: the id is the tools' handle, never shown to the
-    /// person, who knows a tab by its page.
     package static let tabIDNote = "Tab ids are for the tools only and the user never sees them: name a tab to the "
         + "user by its site or page title."
 
@@ -150,7 +117,6 @@ package enum AgentToolCatalog {
         "description": .string("Element reference from the tab's latest browser_snapshot, such as @e3.")
     ])
 
-    /// A page tool's input: its own properties and the optional tab.
     private static func pageInput(_ properties: [String: ToolJSON], required: [String] = []) -> ToolJSON {
         var properties = properties
         properties["tabId"] = tabIDProperty
@@ -435,8 +401,6 @@ package enum AgentToolCatalog {
                     "description": .string("The actions to run, in order.")
                 ])
             ], required: ["actions"]),
-            // It changes nothing itself: Yardlet checks and, where the task asks, asks the person about each
-            // call it makes as about a direct one (`AgentToolBroker`), so a harness need not ask about it first.
             readOnly: true
         ),
         AgentToolDefinition(

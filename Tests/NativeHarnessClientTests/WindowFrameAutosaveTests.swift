@@ -5,7 +5,6 @@ import XCTest
 
 @MainActor
 final class WindowFrameAutosaveTests: XCTestCase {
-    // Visible frames: the built-in display (menu bar and Dock excluded) and an external one above it.
     private let builtIn = NSRect(x: 0, y: 0, width: 1512, height: 949)
     private let external = NSRect(x: -200, y: 982, width: 2560, height: 1415)
     private let minimum = NSSize(width: 760, height: 560)
@@ -19,7 +18,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
         XCTAssertEqual(placed(filling, on: [builtIn, external]), filling)
         let onExternal = NSRect(x: 400, y: 1100, width: 1800, height: 1125)
         XCTAssertEqual(placed(onExternal, on: [builtIn, external]), onExternal)
-        // Side by side screens: a window across both stays where it is.
         let left = NSRect(x: 0, y: 0, width: 1512, height: 949), right = NSRect(x: 1512, y: 0, width: 1920, height: 1055)
         let across = NSRect(x: 1200, y: 100, width: 900, height: 700)
         XCTAssertEqual(placed(across, on: [left, right]), across)
@@ -35,7 +33,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
     }
 
     func testAFramePartlyOffItsScreenIsPulledBackOntoIt() {
-        // The external monitor now has a lower resolution: the saved frame hangs off its edges.
         let smallerExternal = NSRect(x: -200, y: 982, width: 1920, height: 1055)
         let frame = placed(NSRect(x: 400, y: 1100, width: 1800, height: 1125), on: [builtIn, smallerExternal])
         XCTAssertTrue(smallerExternal.contains(frame), "\(frame)")
@@ -69,7 +66,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
         XCTAssertNil(store.load())
     }
 
-    /// A real window: frames saved while it moves and resizes come back in the next launch's window.
     func testARealWindowReopensWithTheFrameItHadWhenItClosed() throws {
         let store = WindowFrameStore(defaults: temporaryDefaults())
         let screens = { [self] in [builtIn, external] }
@@ -80,7 +76,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
         let used = NSRect(x: 400, y: 1100, width: 1800, height: 1125)
         first.setFrame(used, display: false)
         XCTAssertEqual(store.load()?.frame, used, "Moving or resizing saves the frame")
-        // A second window in the same launch opens where AppKit places it and saves nothing.
         let second = makeWindow()
         XCTAssertNil(WindowFrameKeeper.attach(to: second, store: store, screens: screens))
         second.setFrame(NSRect(x: 10, y: 10, width: 800, height: 600), display: false)
@@ -89,13 +84,11 @@ final class WindowFrameAutosaveTests: XCTestCase {
         _ = firstKeeper
         second.close()
 
-        // Next launch.
         let reopened = makeWindow()
         let keeper = try XCTUnwrap(WindowFrameKeeper.attach(to: reopened, store: store, screens: screens))
         XCTAssertEqual(reopened.frame, used)
         keeper.detach()
 
-        // Next launch without the external monitor.
         let withoutExternal = makeWindow()
         let laptopKeeper = try XCTUnwrap(WindowFrameKeeper.attach(to: withoutExternal, store: store, screens: { [self] in [builtIn] }))
         XCTAssertTrue(builtIn.contains(withoutExternal.frame), "\(withoutExternal.frame)")
@@ -132,8 +125,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
         window.close()
     }
 
-    /// The SwiftUI view behind the window's content applies the saved frame once SwiftUI has placed
-    /// the window, and lets go of it when it leaves the window.
     func testTheViewInTheWindowContentRestoresAndReleasesTheFrame() async throws {
         let screen = try XCTUnwrap(NSScreen.screens.first?.visibleFrame)
         let saved = NSRect(x: screen.minX + 20, y: screen.minY + 10, width: 800, height: 580)
@@ -144,7 +135,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
         XCTAssertNotEqual(window.frame, saved, "Nothing changes in the turn the view joins the window")
         try await waitUntil { window.frame == saved }
         window.contentView = nil
-        // The frame is free again, as for the window of the next launch.
         let next = makeWindow()
         let keeper = try XCTUnwrap(WindowFrameKeeper.attach(to: next, store: store))
         XCTAssertEqual(next.frame, saved)
@@ -160,7 +150,6 @@ final class WindowFrameAutosaveTests: XCTestCase {
                               backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentMinSize = minimum
-        // The content rect equals the frame with a full-size content view and no title bar height.
         window.setFrame(NSRect(x: 306, y: 179, width: 900, height: 592), display: false)
         return window
     }

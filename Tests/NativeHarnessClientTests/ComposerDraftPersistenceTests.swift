@@ -152,7 +152,6 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         XCTAssertEqual(drafts.home.attachments, [])
         XCTAssertEqual(ComposerDrafts(repository: repository).home.attachments, [])
 
-        // A home draft saved before attachments existed still loads.
         let older = try JSONDecoder().decode(HomeDraftSnapshot.self, from: Data(#"{"text":"Old","hasPreparedWorkspace":false}"#.utf8))
         XCTAssertEqual(older.text, "Old")
         XCTAssertNil(older.attachments)
@@ -175,7 +174,6 @@ final class ComposerDraftPersistenceTests: XCTestCase {
     func testASaveNeverWaitsForTheDiskAndQuittingWaitsForTheSave() throws {
         let repository = try fileRepository()
         let drafts = ComposerDrafts(repository: repository, saveDelay: .seconds(60))
-        // A write that holds the writer stands for a disk that takes a second to sync a file.
         let disk = DispatchSemaphore(value: 0)
         StateFileWriter.shared.write(repository.directoryURL.appending(path: "busy")) { _ = disk.wait(timeout: .now() + 10) }
         drafts.home.text = "Typed just before quitting"
@@ -183,7 +181,6 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: repository.fileURL.path),
                        "the draft is written on the writer's queue, not while the main thread waits")
         disk.signal()
-        // What quitting does after the stores hand over their last state.
         StateFileWriter.shared.flush()
         XCTAssertEqual(try FileComposerDraftRepository(directoryURL: repository.directoryURL).load().home.text,
                        "Typed just before quitting")

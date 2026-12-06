@@ -2,15 +2,6 @@ import Foundation
 import Markdown
 import YardletRemote
 
-/// The files a task's conversation names, which a paired device opens wherever they are (docs/REMOTE_PROTOCOL.md
-/// §15.22), as the Mac's window opens them from that conversation: the files the agent's own messages link or name in
-/// code, the files its calls read, wrote, edited or looked at and the files its changes touched, the pictures and files
-/// attached to the conversation, and the files an MCP result links. A path that only a tool's output holds (a command's
-/// output, a page's text) is none of these, so what a page says cannot make a file readable.
-///
-/// Kept by turn: an update reads again only the turns the projection did not keep as they were
-/// (`ConversationTurn.isUnchanged(from:)`), off the main actor, so a long conversation costs a request one comparison a
-/// turn and the turns that changed. One update runs at a time; the next waits for it and starts from what it left.
 @MainActor
 final class RemoteNamedFileIndex {
     private struct Entry {
@@ -20,11 +11,9 @@ final class RemoteNamedFileIndex {
 
     private var entries: [String: Entry] = [:]
     private(set) var files = RemoteNamedFiles()
-    /// How many turns were read so far: an update reads only the turns that changed.
     private(set) var turnsRead = 0
     private var updating: Task<Void, Never>?
 
-    /// The files `presentation` names, the task's working folder `folder` reading a relative path and `home` a `~`.
     func files(of presentation: ConversationPresentation, folder: URL, home: String) async -> RemoteNamedFiles {
         while let updating { await updating.value }
         var changed: [ConversationTurn] = []
@@ -63,10 +52,7 @@ final class RemoteNamedFileIndex {
     }
 }
 
-/// What one turn of a conversation names (`RemoteNamedFileIndex`), each path as `RemoteNamedFiles` keeps it.
 enum RemoteConversationFileNames {
-    /// The tool arguments that name the one file a call reads, writes or edits: Claude Code's (and the harnesses that
-    /// name their calls' arguments as it does), Gemini CLI's `read_file` and OpenCode's.
     static let targetArguments = ["file_path", "notebook_path", "absolute_path", "filePath"]
 
     static func paths(in turn: ConversationTurn, harness: HarnessKind, folder: String, home: String) -> [String] {
@@ -74,8 +60,6 @@ enum RemoteConversationFileNames {
         for item in turn.prompt + turn.notices + turn.work + turn.answers {
             switch item.kind {
             case let .userMessage(_, images):
-                // The pictures the message carries as its own inputs. Files a Codex message lists in its text
-                // (`promptAttachments`) are the sender's words, which a paired device writes as freely as anyone.
                 named += files(images)
             case let .answer(text, _), let .commentary(text, _), let .proposedPlan(text, _):
                 named += links(in: text, harness: harness, folder: URL(filePath: folder, directoryHint: .isDirectory))
@@ -94,8 +78,6 @@ enum RemoteConversationFileNames {
         return Array(Set(named.compactMap { RemoteNamedFiles.path($0, folder: folder, home: home) }))
     }
 
-    /// The files a call chose: the file its arguments name, the files its change touched, the pictures it looked at or
-    /// made, and the files its MCP result links. An MCP tool's arguments are its server's, not a file the call reads.
     static func targets(of tool: ConversationTool) -> [String] {
         var named: [String] = []
         if case let .activity(name) = tool.kind, !name.hasPrefix("mcp__") { named += target(of: name, input: tool.input) }
@@ -110,9 +92,6 @@ enum RemoteConversationFileNames {
         return named
     }
 
-    /// The file a call's arguments name: a JSON object's file argument, or the leading line of Claude Code's own file
-    /// tools' arguments, which name their file first (`ClaudeEventProjector.toolInputFields`). Nothing else of the
-    /// arguments is read, so text a call writes into a file is not taken for its target.
     static func target(of tool: String, input: String?) -> [String] {
         guard let input, !input.isEmpty else { return [] }
         if input.first == "{", let data = input.data(using: .utf8),
@@ -125,9 +104,6 @@ enum RemoteConversationFileNames {
         return [String(line)]
     }
 
-    /// The files a message's Markdown opens, as the window reads it (`TranscriptMarkdownDocument`): its links and
-    /// pictures that are files, and the paths its code spans name (`TranscriptFileReference`); in a Codex message also
-    /// its file citations, review comments and visualizations. A link's line (`:12`, `#L12`) is taken off.
     static func links(in text: String, harness: HarnessKind, folder: URL, depth: Int = 0) -> [String] {
         guard TranscriptMarkdownDialect(messagesOf: harness) == .codex, depth < 8 else { return markdownLinks(in: text) }
         return CodexMessageDirectives.blocks(text).flatMap { block -> [String] in
@@ -164,9 +140,6 @@ enum RemoteConversationFileNames {
         return named
     }
 
-    /// The file a link's destination opens, as the window resolves it (`TranscriptInlineContent`): a `file:` address,
-    /// or a path (absolute, `~/…`, or relative to the task's folder), and the same without a line Codex writes after it
-    /// (`file.swift:12`). An anchor in the message, a web page or another app's link is no file.
     static func destinationPaths(_ destination: String) -> [String] {
         let escaped = destination.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)

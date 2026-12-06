@@ -2,28 +2,17 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// The readings of Personal agents kept between launches, in private files under the user's Caches:
-/// one folder per account and user, named by a digest, holding the list, each listed room's newest
-/// page and the pictures' bytes. No credential, signed location, draft or answer claim is written.
-/// Deleting any of it loses only what a window shows before its first read.
-///
-///     <root>/<account digest>/list.json             the dots, the sources read as this account, pet versions
-///     <root>/<account digest>/rooms/<digest>.json   a room's newest messages
-///     <root>/<account digest>/pictures/<digest>     a profile picture's or a sheet's bytes
 actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
     static let live = PersonalAgentCacheFiles(directory: FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Caches/Yardlet/personal-agents", directoryHint: .isDirectory))
 
-    /// The transport's own bounds on a picture and on a sheet.
     static let avatarLimit = 4 * 1024 * 1024
     static let sheetLimit = 20 * 1024 * 1024
 
     private struct List: Codable {
         var version = 1
-        /// Digests of the sources last read as this account.
         var sources: [String]
         var agents: [PersonalAgent]
-        /// Each pet's sheet version kept, by pet.
         var sheets: [String: String] = [:]
     }
 
@@ -63,7 +52,6 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
     func saveList(_ agents: [PersonalAgent], accountID: String, userID: String, source: String) {
         let digest = Self.digest(source)
         let target = directory.appending(path: Self.digest(account: accountID, user: userID), directoryHint: .isDirectory)
-        // The source is now this account's alone; an account no source names any more is deleted.
         for (folder, var list) in lists() where folder.lastPathComponent != target.lastPathComponent && list.sources.contains(digest) {
             list.sources.removeAll { $0 == digest }
             if list.sources.isEmpty { remove(folder) } else { write(list, in: folder) }
@@ -117,13 +105,10 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
         removeEmptyRoot()
     }
 
-    /// The root and the `Yardlet` folder above it go once nothing is kept in them.
     private func removeEmptyRoot() {
         rmdir(directory.path)
         rmdir(directory.deletingLastPathComponent().path)
     }
-
-    // MARK: - Files
 
     static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -149,12 +134,10 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
     private func savePicture(_ data: Data, named name: String, in folder: URL) {
         let pictures = folder.appending(path: "pictures", directoryHint: .isDirectory)
         let file = pictures.appending(path: name)
-        // A picture is named by its version: one already there is the same bytes.
         guard !FileManager.default.fileExists(atPath: file.path), prepare(pictures) else { return }
         writeFile(data, to: file)
     }
 
-    /// Deletes the rooms and pictures the list no longer names.
     private func prune(_ folder: URL, list: List) {
         let rooms = Set(list.agents.map { roomFile($0.id.roomID, in: folder).lastPathComponent })
         var pictures = Set(list.agents.compactMap { agent in agent.avatar.map { avatarName(agent.id.agentID, $0.version) } })
@@ -190,7 +173,6 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Makes `folder` and the folders above it up to the root, each private to the user.
     private func prepare(_ folder: URL) -> Bool {
         let manager = FileManager.default
         do {
@@ -208,8 +190,6 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
         }
     }
 
-    /// Writes through a private temporary file renamed into place, so a reader sees the old file or
-    /// the new one, never half of one.
     private func writeFile(_ data: Data, to file: URL) {
         let temporary = file.deletingLastPathComponent().appending(path: "." + UUID().uuidString + ".tmp")
         let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)

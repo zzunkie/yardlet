@@ -1,17 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// A request the person sent, as the Codex timeline and the shared transcript both draw it: its
-/// images above the bubble and its actions beneath: its copy, and what its turn offers to do with it
-/// (`ConversationTurnAction`: its edit and the restore of its files). As in both harness apps, the
-/// actions show while the pointer is over the message or one has keyboard focus
-/// (`HoverRevealedAction`), so a long conversation does not repeat them under every request; their
-/// row keeps its place so revealing it moves nothing.
 struct SentUserMessage<Bubble: View, Accessory: View>: View {
     let copyText: String
     let images: [TranscriptImageAttachment]
     let minimumLeadingSpace: CGFloat
-    /// When it was sent, shown with its actions; nil when no record says.
     var recordedAt: Date? = nil
     @ViewBuilder let bubble: () -> Bubble
     @ViewBuilder let accessory: () -> Accessory
@@ -44,7 +37,6 @@ struct SentUserMessage<Bubble: View, Accessory: View>: View {
             accessory()
         }
         .modifier(RevealsActionsOnHover())
-        // The actions out of sight, for an assistive app wherever its focus is in the message.
         .accessibilityActions {
             if !copyText.isEmpty {
                 Button(L10n.string("Copy message")) { TranscriptClipboard.copy(copyText) }
@@ -73,7 +65,6 @@ private struct RevealsSentMessageActionsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Shows sent messages' copy action without hover, for window-less renders.
     var revealsSentMessageActions: Bool {
         get { self[RevealsSentMessageActionsKey.self] }
         set { self[RevealsSentMessageActionsKey.self] = newValue }
@@ -81,7 +72,6 @@ extension EnvironmentValues {
 }
 
 private extension VerticalAlignment {
-    /// Keeps a message's side menu level with its bubble rather than with its images.
     enum SentBubbleCenter: AlignmentID {
         static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
     }
@@ -89,8 +79,6 @@ private extension VerticalAlignment {
     static let sentBubbleCenter = VerticalAlignment(SentBubbleCenter.self)
 }
 
-/// A sent message's images: a thumbnail for each one that can be read, and its name otherwise. A
-/// click opens it over the window with the message's other images beside it (`openImageViewer`).
 struct SentImageAttachments: View {
     let images: [TranscriptImageAttachment]
 
@@ -105,8 +93,6 @@ struct SentImageAttachments: View {
         }
     }
 
-    /// Opens the image at `offset` among the message's images that can be shown: an image whose file
-    /// went away since the message was sent shows as its name and is left out.
     private func open(at offset: Int) {
         let shown = images.enumerated().compactMap { offset, image -> (offset: Int, item: ImageViewerItem)? in
             guard let url = image.url, TranscriptImageThumbnails.canPreview(url) else { return nil }
@@ -171,7 +157,6 @@ private struct SentImageThumbnail: View {
         }
     }
 
-    /// The loaded preview, or one an earlier row already cached, so scrolling back does not flash.
     private var preview: TranscriptImageThumbnails.Preview? {
         guard let url = attachment.url else { return .unavailable }
         if let loaded, loaded.url == url { return loaded.preview }
@@ -181,8 +166,6 @@ private struct SentImageThumbnail: View {
     private var name: String { attachment.name ?? L10n.string("Image") }
 }
 
-/// An attached image that cannot be previewed, by name, as sent messages showed it before.
-/// An image that cannot be shown, by its name.
 struct SentImageNameChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let name: String
@@ -205,8 +188,6 @@ struct SentImageNameChip: View {
     }
 }
 
-/// Rows that wrap and sit against the trailing edge, as a sent message's attachments do, or against
-/// the leading edge. Items of a row are centered on it, or set against its top.
 struct SentAttachmentFlow: Layout {
     var spacing: CGFloat
     var alignsTrailing = true

@@ -11,8 +11,6 @@ enum CodexTurnProgressProjection {
         max(0, Int64(now.timeIntervalSince(startedAt).rounded(.down)))
     }
 
-    /// The line above a finished turn's work. A turn the person stopped reads as stopped, as the
-    /// Codex app shows it, rather than as work that finished.
     static func finishedTitle(status: CodexTurnStatus, duration: CompletedDuration?) -> String {
         let stopped = status == .interrupted
         switch duration {

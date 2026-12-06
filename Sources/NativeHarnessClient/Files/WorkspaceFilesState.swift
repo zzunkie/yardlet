@@ -27,7 +27,6 @@ final class WorkspaceFilesState {
     private(set) var resolvedWorkspace: URL?
     private(set) var index = WorkspaceFileIndex(paths: [], isLimited: false)
     private(set) var document: WorkspaceFileDocument?
-    /// An image or a PDF the panel shows in place of text.
     private(set) var media: WorkspaceFileMedia?
     private(set) var isIndexing = false
     private(set) var isLoading = false
@@ -78,8 +77,6 @@ final class WorkspaceFilesState {
         highlightLater()
     }
 
-    /// Works out the colors of the text once the person has stopped typing, off the main thread,
-    /// and keeps them only for that text.
     private func highlightLater() {
         highlightTask?.cancel()
         guard let document else { return }
@@ -147,7 +144,6 @@ final class WorkspaceFilesState {
         if indexID == id { isIndexing = false }
     }
 
-    /// A file link the person clicked: a file outside the task's folder opens read-only.
     func open(_ url: URL, in workspace: URL) {
         do {
             guard isLocal else {
@@ -173,7 +169,6 @@ final class WorkspaceFilesState {
         requestedLocation = location
         navigationID = UUID()
         fileError = nil
-        // A link to a source line opens that line without changing the preferred view of other files.
         if location.line != nil || location.column != nil { fileView = .source }
         else if document?.path != location.relativePath {
             fileView = WorkspaceFilePreviewKind(path: location.relativePath)?.preferredView(in: viewDefaults) ?? .source

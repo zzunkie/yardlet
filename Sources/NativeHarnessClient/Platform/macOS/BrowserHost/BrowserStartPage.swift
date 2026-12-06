@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// A new browser tab's start page, as Safari's and Chrome's, and the Codex app's New tab page over its blank browser
-/// tab (docs/BROWSER_HOST.md, section 3, "Start page"): Yardlet draws it over the tab's blank page, so the agent's
-/// browser tools read nothing of it, and the address field keeps the keyboard. It offers the pages this task's tabs
-/// showed (`TaskBrowserTabs.suggestedPages`) and the sites visited most (`BrowserAddressHistory.topSites`); one chosen
-/// opens in this tab. With neither, it says to enter an address.
 struct BrowserStartPage: View {
     struct Site: Identifiable, Equatable {
         let address: String
@@ -13,7 +8,6 @@ struct BrowserStartPage: View {
         var id: String { address }
     }
 
-    /// The task's pages, each by its address (`TaskSidePanelTabs.visitedPageTabs`).
     let pages: [WorkSurfaceTab]
     let sites: [Site]
     let onOpen: (String) -> Void
@@ -21,7 +15,6 @@ struct BrowserStartPage: View {
     let onRemoveSite: (String) -> Void
 
     static let pageCount = 6
-    /// Chrome's new tab shows eight sites, four to a row.
     static let siteCount = 8
 
     var body: some View {
@@ -39,7 +32,6 @@ struct BrowserStartPage: View {
                     .frame(maxWidth: 520)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 28)
-                    // Centred while it fits, as the side panel's launcher is; it scrolls when it does not.
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                 }
             }
@@ -64,7 +56,6 @@ struct BrowserStartPage: View {
         }
     }
 
-    /// A tab with no page and nothing to offer, as the Codex app's "Start browsing".
     static var empty: some View {
         VStack(spacing: 10) {
             Image(systemName: "globe")
@@ -79,8 +70,6 @@ struct BrowserStartPage: View {
     }
 }
 
-/// One of the sites visited most: its icon, or its first letter before a tab shows the site, over its page's title,
-/// as Chrome's and the Codex app's tiles.
 private struct BrowserStartPageSiteTile: View {
     let site: BrowserStartPage.Site
     let action: () -> Void
@@ -121,7 +110,6 @@ private struct BrowserStartPageSiteTile: View {
         .accessibilityValue(site.address)
     }
 
-    /// The site's first letter, `www.` aside.
     static func initial(of address: String) -> String {
         let site = BrowserAddressHistory.site(of: address) ?? address
         return site.first.map { String($0).uppercased() } ?? "?"

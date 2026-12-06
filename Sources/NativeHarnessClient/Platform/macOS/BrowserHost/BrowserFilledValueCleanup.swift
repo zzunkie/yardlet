@@ -2,28 +2,12 @@ import CSQLite
 import Darwin
 import Foundation
 
-/// Removes, once, what Yardlet and its browser kept of addresses that carried a vault password before the browser
-/// refused such addresses (docs/BROWSER_VAULT_DESIGN.md, "Filled values and addresses"): a sign-in form sent by GET
-/// put the password the vault filled into the address it went to. Only entries whose address carries a vault
-/// item's password go, the whole of a query or fragment value or of a path segment (`Matcher`):
-/// - Chromium's history in the default and each task profile (`History`: the address, its visits and what hangs on
-///   them, and the visited links of the page; `Favicons`: the page's icon) and in the root's
-///   `segmentation_platform/ukm_db`;
-/// - each task's saved browser tabs (`Yardlet.taskWorkspace.*`): such a page keeps its site and path, without its
-///   query and fragment (only its site when its path carries the value), and loses its title;
-/// - the address field's history (`AddressHistory.json` in the root): such a page, and a search for the value.
-/// Nothing is backed up, since a copy would keep the password. It runs as Yardlet starts, before the task
-/// workspaces and the browser host read these, and only in a team-signed build, whose vault items it can read
-/// without asking. Once every store was read and changed it records that in Yardlet's preferences, with how many
-/// entries went from each store and no address, and does not run again; a store a running host holds is tried again
-/// at the next start.
 @MainActor
 enum BrowserFilledValueCleanup {
     static let recordKey = "Yardlet.browser.filledValueCleanup"
 
     struct Record: Codable, Equatable {
         var ranAt: Date
-        /// Entries removed from each store that had any: `<profile>/History`, `Task workspaces` …
         var removed: [String: Int]
     }
 
@@ -33,8 +17,6 @@ enum BrowserFilledValueCleanup {
         case done(Record)
     }
 
-    /// As Yardlet starts: the person's vault passwords from the keychain, never in a test or QA run (whose vault is
-    /// in memory) or a build the keychain does not trust with them.
     static func runAtLaunch() async {
         guard NSClassFromString("XCTestCase") == nil, ProcessInfo.processInfo.environment["YARDLET_VAULT_QA"] != "1",
               UserDefaults.yardlet.data(forKey: recordKey) == nil, await MacVault.signingCheck.value else { return }
@@ -50,7 +32,6 @@ enum BrowserFilledValueCleanup {
             do {
                 secret = try secrets.load(item.id)
             } catch {
-                // An item the keychain will not give now is tried again at the next start.
                 return nil
             }
             if let password = secret?.password { passwords.append(password) }
@@ -87,11 +68,6 @@ enum BrowserFilledValueCleanup {
         return .done(record)
     }
 
-    /// Whether an address carries a password: a query or fragment parameter's value, or a path segment, that is the
-    /// password as written, in base64 or in hex (`VaultScrubList.spellings`), percent-encoded once or twice and in a
-    /// query also with `+` for a space. An address inside a parameter (a sign-in page's return address) is looked
-    /// into as well. A password only somewhere inside a longer value does not count: a short one would take
-    /// unrelated pages with it.
     struct Matcher {
         private let spellings: Set<String>
 
@@ -101,7 +77,6 @@ enum BrowserFilledValueCleanup {
 
         var isEmpty: Bool { spellings.isEmpty }
 
-        /// Whether text is a password as a whole: a search's terms.
         func isValue(_ text: String) -> Bool { Self.decodings(of: text).contains(where: spellings.contains) }
 
         func carries(_ address: String) -> Bool { carries(address, depth: 0) }
@@ -130,8 +105,6 @@ enum BrowserFilledValueCleanup {
             return (String(text[..<index]), String(text[text.index(after: index)...]))
         }
 
-        /// The text, and the text with one and two rounds of percent-encoding undone, each with or without `+`
-        /// read as a space.
         static func decodings(of text: String) -> Set<String> {
             var found: Set<String> = [text]
             var round: Set<String> = [text]
@@ -144,8 +117,6 @@ enum BrowserFilledValueCleanup {
             return found
         }
 
-        /// The address without what carries a password: its query and fragment, or all but its site when its
-        /// path does.
         func cleaned(_ address: String) -> String {
             let located = Self.split(Self.split(address, at: "#").0, at: "?").0
             guard carries(located), let scheme = located.range(of: "://") else { return located }
@@ -154,10 +125,6 @@ enum BrowserFilledValueCleanup {
         }
     }
 
-    // MARK: Chromium's databases
-
-    /// The databases that keep addresses, under the names the record uses: each profile's `History` and `Favicons`
-    /// and the root's `ukm_db`.
     private static func databases(root: URL) -> [(String, URL)] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? []
         let profiles = names.filter { name in
@@ -172,8 +139,6 @@ enum BrowserFilledValueCleanup {
         return found.filter { FileManager.default.fileExists(atPath: $0.1.path(percentEncoded: false)) }
     }
 
-    /// Chromium's lock on the root cache names the host that holds it (`<host name>-<pid>`), and stays behind a host
-    /// that crashed.
     private static func hostHoldsProfiles(root: URL) -> Bool {
         let lock = root.appending(path: "SingletonLock").path(percentEncoded: false)
         guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: lock),
@@ -181,8 +146,6 @@ enum BrowserFilledValueCleanup {
         return kill(pid, 0) == 0 || errno == EPERM
     }
 
-    /// Removes the rows that carry a password in one transaction: how many went, nil when the database could not be
-    /// read or changed.
     private static func clean(_ database: URL, _ matcher: Matcher) -> Int? {
         var handle: OpaquePointer?
         defer { sqlite3_close(handle) }
@@ -223,8 +186,6 @@ enum BrowserFilledValueCleanup {
         return changed
     }
 
-    /// The history's addresses that carry a password, their visits and what Chromium keeps of either; the visited
-    /// links the page was, or had a frame of.
     private static func historyDeletes(_ handle: OpaquePointer?, _ tables: Set<String>, _ matcher: Matcher) -> [String] {
         var deletes: [String] = []
         func delete(_ table: String, _ condition: String) {
@@ -253,8 +214,6 @@ enum BrowserFilledValueCleanup {
         return deletes
     }
 
-    /// The keys, joined for `IN (…)`, of a table's rows whose address columns carry a password; nil when none do or
-    /// the table is not there.
     private static func rows(_ handle: OpaquePointer?, _ tables: Set<String>, _ table: String, key: String,
                              columns: [String], _ matcher: Matcher) -> String? {
         guard tables.contains(table) else { return nil }
@@ -268,7 +227,6 @@ enum BrowserFilledValueCleanup {
         return keys.isEmpty ? nil : keys.map(String.init).joined(separator: ",")
     }
 
-    /// Runs `sql`, calling `each` for every row: the number of rows, nil on an error.
     private static func query(_ handle: OpaquePointer?, _ sql: String, each: (OpaquePointer?) -> Void) -> Int? {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
@@ -287,10 +245,6 @@ enum BrowserFilledValueCleanup {
         }
     }
 
-    // MARK: Yardlet's own records
-
-    /// The address field's history (`BrowserAddressHistory`), edited in place: how many pages and searches went, nil
-    /// when the file is there but could not be read or written.
     private static func cleanAddressHistory(_ file: URL, _ matcher: Matcher) -> Int? {
         guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return 0 }
         guard let data = try? Data(contentsOf: file),
@@ -308,10 +262,6 @@ enum BrowserFilledValueCleanup {
         return removed
     }
 
-    // MARK: Task workspaces
-
-    /// Each task's saved browser tabs (`UserDefaultsTaskWorkspaceRepository`), edited in place so fields of a later
-    /// build stay: how many pages changed.
     private static func cleanTaskWorkspaces(_ defaults: UserDefaults, _ matcher: Matcher) -> Int {
         let prefix = "Yardlet.taskWorkspace."
         var changed = 0

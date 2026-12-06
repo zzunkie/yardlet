@@ -1,21 +1,4 @@
 #!/bin/zsh
-# Checks the Simulator tab in the running app against a throwaway simulator: builds a debug bundle without the
-# browser engine, copies it as a QA bundle (prepare-qa.sh), makes a device named "Yardlet Sim QA <random>" and boots
-# it without a window (no Simulator.app), then launches the bundle in the background with a temporary home
-# (qa-launch.sh: never active, its windows past every screen) and the DEBUG fixture SimulatorPanelQA
-# (`--ui-fixture-simulator-check`). The fixture follows the Simulator switch as the app does at launch, opens the
-# tab, attaches the device, checks its live screen and a click through the bundle's simulator host, opens a copy of
-# the device that another task uses and checks both screens stream and the copy is deleted, hands this script
-# the task's yardlet-mcp launch for drive-tools.py to call the agent's simulator tools with (the fixture allows the
-# approval card they raise), turns the switch off and checks the tab closes, capturing each step in both appearances. However the run ends, the script
-# ends the app by its PID, shuts the device down and deletes it, and removes the QA bundle and home; devices it did
-# not make are left alone. It exits 1 when a check failed or the fixture did not finish. The captures, result.json
-# and the app's log go to .build/simulator-qa/panel-<time>/.
-#
-#   YARDLET_SIMULATOR_QA_DEVICE_TYPE   the device type to make (com.apple.CoreSimulator.SimDeviceType.iPhone-17)
-#   YARDLET_SIMULATOR_QA_RUNTIME       the runtime (the newest available iOS runtime)
-#
-# usage: scripts/simulator-qa/run-panel-check.sh
 set -euo pipefail
 ROOT=${0:A:h:h:h}
 cd "$ROOT"
@@ -45,7 +28,6 @@ cleanup() {
         kill "$app_pid" 2>/dev/null || true
         for _ in {1..50}; do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.1; done
     fi
-    # The simulator host ends when the app does; anything still running from the QA bundle is ended by its PID.
     local pid command
     /bin/ps -axo pid=,command= | while read -r pid command; do
         [[ "$command" == "$qa_app/"* || "$command" == "/private$qa_app/"* ]] && kill "$pid" 2>/dev/null || true
@@ -53,7 +35,6 @@ cleanup() {
     /usr/bin/xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
     /usr/bin/xcrun simctl delete "$udid" >/dev/null 2>&1 || true
     print "Deleted $name ($udid)"
-    # A copy the fixture made and did not delete, as when the app ended early, is named after the device.
     local copy
     for copy in $(/usr/bin/xcrun simctl list devices -j | /usr/bin/python3 -I -c '
 import json, sys
@@ -72,7 +53,6 @@ trap cleanup EXIT INT TERM
 print "Made $name ($udid) on $runtime"
 /usr/bin/xcrun simctl boot "$udid"
 /usr/bin/xcrun simctl bootstatus "$udid" >/dev/null
-# A first boot keeps setting up the home screen for a while after it reports booted.
 sleep 15
 
 app_pid=$("$ROOT/scripts/browser-host-qa/qa-launch.sh" "$qa_app" "$qa_home" "$output/app.log" \
@@ -88,7 +68,6 @@ while [[ ! -e "$output/finished" ]] && kill -0 "$app_pid" 2>/dev/null && (( SECO
             | tee "$output/tools.log"
         tools=${pipestatus[1]}
         set -e
-        # The launch holds the task's tool token.
         rm -f "$output/tools-launch.json"
         print done > "$output/tools-done"
     fi

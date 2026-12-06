@@ -1,34 +1,18 @@
 import SwiftUI
 
-/// Today on a time axis, the third of the desk's three zones: the hours, the calendar's timed events in their
-/// calendars' colors, Yardlet's scheduled runs dashed with a clock (those that already ran folded by the hour until
-/// chosen), an invitation not answered outlined dashed in its calendar's color, and a line at the time now. It opens
-/// an hour before the time now, as a calendar's day opens on its hours: the hours before stand above, to scroll up
-/// to, and the rest of the day fills the column. It keeps that hour, and where the person scrolled, while it shows.
-/// Equal when it would draw the same to the minute, so a home redraw that changed none of it leaves it alone, and
-/// the time line moving draws the axis alone.
 struct DeskTimeAxis: View, @MainActor Equatable {
-    /// Today's runs and timed events, as `Desk.axisItems` folds them.
     let items: [DeskAxisItem]
     let colors: [CalendarKey: Color]
-    /// The time now, to the minute.
     let minute: Date
     let day: DateInterval
-    /// The line the keyboard is on.
     var highlighted: String?
     let onOpenEvent: (CalendarEvent) -> Void
     let onOpenSchedule: (UUID) -> Void
-    /// A folded block of runs that ran was chosen.
     var onShowRan: () -> Void = {}
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.colorScheme) private var colorScheme
-    /// The hour the axis opened on, which it keeps while it shows.
     @State private var openedOn: Int?
-    /// The hour at the axis's top: the one it opened on, then where the person scrolled. A column that grows or
-    /// shrinks, whose hours change height with it, keeps it at the top.
     @State private var topHour: Int?
-    /// The scrolls the axis asked for that have not run yet: what the scroll view scrolls meanwhile is not the person.
-    /// A count, not a flag: a scroll that runs while the column changes again asks for another one before it ends.
     @State private var pendingScrolls = 0
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -36,15 +20,10 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             && lhs.highlighted == rhs.highlighted
     }
 
-    /// The hours shown at least, a working day's; an earlier or later item widens them.
     static let hours = 9...23
-    /// The fewest points an hour is given: a run's 25 minutes at its block's least height, 18 points, so a run does
-    /// not run into the next one's block. A shorter column scrolls.
     static let minimumHourHeight: CGFloat = 44
-    /// The fewest hours the rest of the day is spread over, so a day's last hours do not grow to fill the column.
     static let fewestHours = 6
     static let labelWidth: CGFloat = 38
-    /// Room over the first hour's line for its label.
     private static let inset: CGFloat = 8
 
     var body: some View {
@@ -53,7 +32,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
 #endif
         let calendar = Calendar.current
         let hours = shownHours(calendar: calendar)
-        // An hour before the time now, among the hours shown.
         let opening = openedOn ?? min(max(hours.lowerBound, Int(hour(of: minute, calendar: calendar)) - 1), hours.upperBound - 1)
         let rest = hours.upperBound - opening
         GeometryReader { geometry in
@@ -61,11 +39,9 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
-                        // One place to scroll to for each hour, with the hours drawn over them.
                         ForEach(hours.lowerBound..<hours.upperBound, id: \.self) { hour in
                             Color.clear.frame(height: hourHeight).id(hour)
                         }
-                        // Room under the day's end, so the hour it opens on can stand at the top.
                         Color.clear.frame(height: max(Self.inset, geometry.size.height - CGFloat(rest) * hourHeight))
                     }
                     .overlay(alignment: .topLeading) {
@@ -75,7 +51,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                 .scrollIndicators(.never)
                 .onScrollGeometryChange(for: DeskAxisScroll.self, of: { DeskAxisScroll(column: $0.containerSize.height, offset: $0.contentOffset.y) }) { old, new in
                     if old.column != new.column {
-                        // A taller or shorter column, whose hours change height: the same hour at the top.
                         scroll(proxy, to: topHour ?? opening)
                     } else if pendingScrolls == 0 {
                         let hourHeight = Self.hourHeight(column: new.column, rest: rest)
@@ -92,8 +67,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         }
     }
 
-    /// Scrolls once this update is over and the column has its size, so the scroll view does not cut the offset
-    /// short to the height it had.
     private func scroll(_ proxy: ScrollViewProxy, to hour: Int) {
         pendingScrolls += 1
         DispatchQueue.main.async {
@@ -104,8 +77,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         }
     }
 
-    /// The points an hour is given: the rest of the day over the column, spread over `fewestHours` at least, and
-    /// never fewer than `minimumHourHeight`.
     static func hourHeight(column: CGFloat, rest: Int) -> CGFloat {
         max(minimumHourHeight, ((column - inset) / CGFloat(max(rest, fewestHours))).rounded(.down))
     }
@@ -197,7 +168,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                     }
                 }
                 .overlay {
-                    // Not answered yet: the calendar's color as a dashed outline, as the week draws it.
                     if event.awaitsAnswer {
                         shape.strokeBorder(color, style: StrokeStyle(lineWidth: 1.25, dash: [4, 2]))
                     }
@@ -230,7 +200,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         }
     }
 
-    /// A run's block, or a folded hour's: a clock and a name with a subtle diagonal hatch.
     private func runLabel(_ name: String, item: DeskAxisItem, style: AnyShapeStyle) -> some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.control, style: .continuous)
         return HStack(spacing: 4) {
@@ -262,7 +231,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         }
     }
 
-    /// The hours shown: the working day's, widened to the earliest start and the latest end of today's items.
     private func shownHours(calendar: Calendar) -> ClosedRange<Int> {
         var first = Self.hours.lowerBound, last = Self.hours.upperBound
         for item in items {
@@ -272,7 +240,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         return min(first, 23)...min(max(last, first + 1), 24)
     }
 
-    /// The hours since the day began, by the day's clock; the day's end is 24.
     private func hour(of date: Date, calendar: Calendar) -> Double {
         if date >= day.end { return 24 }
         if date <= day.start { return 0 }
@@ -281,7 +248,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
     }
 }
 
-/// What the time axis reads of its scroll view: how tall its column stands, and how far down it is scrolled.
 private struct DeskAxisScroll: Equatable {
     let column: CGFloat
     let offset: CGFloat

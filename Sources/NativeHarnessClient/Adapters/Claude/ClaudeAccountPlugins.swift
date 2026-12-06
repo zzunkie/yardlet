@@ -1,14 +1,5 @@
 import Foundation
 
-/// Claude Code's own plugin commands, run for one account (docs/PROVIDER_CONNECTIONS.md, "Skill and
-/// plugin switches"). `claude plugin list --json` lists what the account installed, on or off, and
-/// `claude plugin enable|disable --scope user` turns one on or off in the account's user settings
-/// (`enabledPlugins` in its config folder's `settings.json`), the scope the Claude app's Manage
-/// plugins changes. A plugin installed for a project (`project`, `local`) belongs to that
-/// repository's `.claude/` files and is not listed.
-///
-/// A running session keeps the plugins it loaded until it reloads them, so a change reaches the
-/// tasks that start after it.
 enum ClaudeAccountPlugins {
     static let listArguments = ["plugin", "list", "--json"]
 
@@ -23,8 +14,6 @@ enum ClaudeAccountPlugins {
         let installPath: String?
     }
 
-    /// The account's own installs in `plugin list --json`'s answer, one per plugin, by name. The
-    /// CLI's warnings share the output, so the array is read from its own lines.
     static func plugins(
         fromListOutput output: String,
         description: (_ installPath: String) -> String? = manifestDescription
@@ -58,9 +47,6 @@ enum ClaudeAccountPlugins {
         let alreadyInGoalState: Bool?
     }
 
-    /// Whether `plugin enable|disable --json` left the plugin as asked: its result line says `ok`,
-    /// or that it already was. Otherwise the CLI's own message is the error. A CLI that prints no
-    /// result line is read by its exit status.
     static func checkSwitch(_ result: AccountCommandResult) throws {
         let line = result.output.split(whereSeparator: \.isNewline)
             .compactMap { line -> SwitchResult? in
@@ -78,7 +64,6 @@ enum ClaudeAccountPlugins {
         }
     }
 
-    /// The `description` in the plugin's manifest (`.claude-plugin/plugin.json`), when it has one.
     static func manifestDescription(installPath: String) -> String? {
         let manifest = URL(filePath: installPath).appending(path: ".claude-plugin/plugin.json")
         guard let data = try? Data(contentsOf: manifest),

@@ -1,8 +1,5 @@
 import Foundation
 
-/// A JSON value for the Yardlet MCP server and its connection to the app. The app has its own
-/// `JSONValue`; this module is shared with the `yardlet-mcp` executable, so it carries its own
-/// small copy with the same wire form.
 package enum ToolJSON: Codable, Equatable, Sendable {
     case object([String: ToolJSON])
     case array([ToolJSON])

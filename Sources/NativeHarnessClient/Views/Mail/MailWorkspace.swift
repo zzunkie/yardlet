@@ -1,20 +1,13 @@
 import SwiftUI
 
-/// The mailbox's thread with its own browser panel beside it, where a link chosen in a message and Open in Gmail or
-/// Outlook open (`AppModel.openMailLink`), as a task's side panel sits beside its conversation: the same tab strip,
-/// browser pane and widths. The panel holds browser tabs only, its + opens another, and closing it closes its pages.
-/// It belongs to no task (`TaskWorkspaceStore.mailID`; docs/MAILBOX.md, "Links").
 struct MailWorkspace: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
     let actions: MailActions
-    /// The panel's tabs; nil once the mailbox is turned off, while the window leaves it.
     let panel: TaskWorkspaceState?
     var showsList = true
     var onNewMessage: (() -> Void)? = nil
     var onRefresh: (() -> Void)? = nil
-    /// This Mac's Google accounts whose Gmail agent tools are connected but which the mailbox does not list,
-    /// with what opens their settings; a remote host's window passes none.
     var googleAccountsMissingFromMail: [String] = []
     var onAddGoogleAccountsToMail: (() -> Void)? = nil
     @Environment(\.taskAreaHeader) private var areaHeader
@@ -74,7 +67,6 @@ private struct MailBrowserLayout<Thread: View>: View {
 
     private typealias Navigation = TaskSurfaceNavigationProjection
 
-    /// Pages are not files: the pane's folder is the home folder, as the new-task screen's before it has one.
     private var folder: URL { FileManager.default.homeDirectoryForCurrentUser }
 
     var body: some View {
@@ -140,7 +132,6 @@ private struct MailBrowserLayout<Thread: View>: View {
         panel.closeSidePanelTabs(ids)
     }
 
-    /// Closing the panel closes its pages: it has no button that shows it again, so nothing stays open unseen.
     private func closePanel() {
         panel.closeSidePanelTabs(panel.panels.trailingTabs)
     }

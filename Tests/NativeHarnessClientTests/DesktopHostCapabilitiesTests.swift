@@ -3,8 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletRemote
 
-/// What a desktop window may do on this computer and on another (`DesktopHostCapabilities`), and where each surface
-/// stands on the four windows (`DesktopSurfaceRegistry`).
 @MainActor
 final class DesktopHostCapabilitiesTests: XCTestCase {
     private static let hostLocalOnly: [KeyPath<DesktopHostCapabilities, Bool>] = [
@@ -21,8 +19,6 @@ final class DesktopHostCapabilitiesTests: XCTestCase {
         }
     }
 
-    /// A host offers what its snapshot answer names, never this computer's own folders, sign-ins or accounts, and a
-    /// host too old to name a feature offers none of it.
     func testAnotherComputerOffersWhatItsSnapshotNames() {
         let older = DesktopHostCapabilities.remote(snapshot: RemoteResponse(re: "1"))
         XCTAssertEqual(older, DesktopHostCapabilities())
@@ -58,7 +54,6 @@ final class DesktopHostCapabilitiesTests: XCTestCase {
         XCTAssertTrue(restricted.canStartTasks)
     }
 
-    /// A host's window before its first answer offers nothing but what it reads.
     func testAHostsWindowBeforeItsSnapshotOffersNothing() {
         let host = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

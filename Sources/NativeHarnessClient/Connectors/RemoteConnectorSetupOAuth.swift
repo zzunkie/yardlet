@@ -1,7 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// Browser requests are held only for the connection that started a setup, never in a shared account snapshot.
 @MainActor
 final class RemoteConnectorSetupExchange {
     private(set) var step: RemoteConnectorSetupStep?
@@ -28,7 +27,6 @@ final class RemoteConnectorSetupExchange {
         }
     }
 
-    /// A malformed or late answer leaves the pending step alone, so it cannot advance another sign-in.
     func answer(_ reply: RemoteConnectorSetupReply) -> Bool {
         guard let step, reply.stepID == step.id, let pending else { return false }
         if reply.accepted == false {
@@ -84,8 +82,6 @@ final class RemoteConnectorSetupExchange {
     }
 }
 
-/// The existing OAuth client still discovers the provider and exchanges/stores tokens on the host.
-/// Only the listener, default browser and consent dialog belong to the initiating remote device.
 struct RemoteConnectorSetupUserAgent: OAuthUserAgent {
     let exchange: RemoteConnectorSetupExchange
     let deviceCode: @MainActor @Sendable () -> String?
@@ -132,6 +128,5 @@ private struct RemoteConnectorSetupLoopback: OAuthLoopbackReceiving {
         return callback
     }
 
-    // The client owns its listener and closes it when the operation completes or the connection closes.
     func stop() {}
 }

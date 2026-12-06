@@ -154,8 +154,6 @@ struct HarnessProtocolSessionOptionCatalog: Codable, Equatable, Sendable {
     let options: [HarnessProtocolSessionOption]
     let notes: [String]
     let message: String?
-    /// Optional metadata in yardlet.provider.options.read/set, a compatibility extension.
-    /// Missing on older clients and every provider that does not advertise composer commands.
     let composerCommands: [ProviderComposerCommand]?
 
     init(
@@ -283,8 +281,6 @@ struct HarnessProtocolPermissionAction: Codable, Equatable, Sendable {
     let behavior: HarnessProtocolPermissionBehavior
     let role: HarnessProtocolPermissionActionRole
     let intent: String?
-    /// The catalog key Yardlet worded `label` from (`PermissionRequestAction.labelText`); absent for a
-    /// provider's own label.
     var labelText: LocalizedText? = nil
 }
 
@@ -321,12 +317,7 @@ struct HarnessProtocolUsage: Codable, Equatable, Sendable {
     let contextWindowTokens: UInt64?
     let contextUsedTokens: UInt64?
     let extensionValues: [String: JSONValue]
-    /// What fills the window, where the harness breaks it down (Claude Code). Absent otherwise,
-    /// and absent from a payload that predates it.
     var contextBreakdown: HarnessContextBreakdown? = nil
-    /// The model the window is that size for, as the harness names it (Claude Code's
-    /// `get_context_usage` `model`, `[1m]` suffix included), so a saved conversation read later
-    /// can be given the window its model has. Absent where the harness does not say.
     var contextWindowModel: String? = nil
 }
 
@@ -350,9 +341,6 @@ enum HarnessProtocolExtensionValidator {
 }
 
 struct HarnessProtocolPayloadCodec: Sendable {
-    /// The JSON written here is read straight back, into a `JSONValue` whose objects keep no key
-    /// order or into a typed value, so keys are not sorted; a Codex timeline snapshot crosses
-    /// this codec twice per state.
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 

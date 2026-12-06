@@ -1,9 +1,5 @@
 import Foundation
 
-/// A mail account reached over IMAP and SMTP with an app password, behind the mailbox's contract
-/// (docs/MAILBOX.md, "Mail accounts over IMAP"). IMAP has no threads, so each message is a thread of
-/// one, named by where it is: `<UIDVALIDITY>:<UID>:<folder as the server names it>`. The account's one
-/// connection (`IMAPMailSession`) serves the mailbox and the account's agent tools alike.
 struct IMAPMailTransport: MailAccountTransport {
     let session: IMAPMailSession
     let account: MailAccount
@@ -14,14 +10,12 @@ struct IMAPMailTransport: MailAccountTransport {
         try await session.list(folder.id, pageToken: pageToken)
     }
     func search(_ query: String, pageToken: String?) async throws -> MailPage { try await session.search(query) }
-    /// A search of one folder, for an agent's tools; the mailbox searches the account.
     func search(_ query: String, in folder: MailFolder) async throws -> MailPage { try await session.search(query, in: folder.id) }
     func thread(_ threadID: String) async throws -> MailThread { try await session.thread(threadID) }
     func change(_ threadID: String, _ change: MailThreadChange) async throws { try await session.change(threadID, change) }
     func saveDraft(_ composition: MailComposition) async throws -> String { try await session.saveDraft(composition) }
     func sendDraft(_ draftID: String) async throws { try await session.sendDraft(draftID) }
     func discardDraft(_ draftID: String) async throws { try await session.discardDraft(draftID) }
-    /// A draft is a message of the Drafts folder, so its ID is the message's.
     func draftID(forMessage messageID: String) async throws -> String {
         _ = try IMAPMessageRef.parse(messageID)
         return messageID
@@ -30,12 +24,9 @@ struct IMAPMailTransport: MailAccountTransport {
     func changes(since cursor: String) async throws -> MailChanges { try await session.changes(since: cursor) }
 }
 
-/// A message of an IMAP account: the folder it is in, and its UID there while the folder's UIDVALIDITY
-/// stays. A message moved to another folder gets another UID there.
 struct IMAPMessageRef: Hashable, Sendable {
     var validity: UInt32
     var uid: UInt32
-    /// The folder's name as the server sends it (modified UTF-7).
     var folder: String
 
     var id: String { "\(validity):\(uid):\(folder)" }
@@ -50,17 +41,12 @@ struct IMAPMessageRef: Hashable, Sendable {
     }
 }
 
-/// One IMAP mail account's connection: signed in on first use with the app password from the secure
-/// store, kept open between uses and opened again when the server closed it. Its commands run one
-/// sequence at a time, since IMAP reads a folder only after selecting it. Sending signs in to the
-/// account's SMTP server for each message.
 actor IMAPMailSession {
     nonisolated let id: UUID
     nonisolated let address: String
     nonisolated let settings: MailServerSettings
     private let credentials: any ConnectorCredentialStoring
     private let sockets: any MailSocketOpening
-    /// Called when a server refuses the stored password, so the connector shows it needs the account again.
     private let refused: @Sendable () async -> Void
     private let now: @Sendable () -> Date
 
@@ -71,13 +57,9 @@ actor IMAPMailSession {
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    /// Messages in a page of a list, as the other services' lists.
     static let pageSize = 50
-    /// A message up to this size is read whole when opened; a larger one only its text, its files listed.
     static let wholeMessageLimit = 4 * 1024 * 1024
-    /// A connection unused this long is checked with NOOP before it is used: servers close idle ones.
     static let idleCheck: TimeInterval = 120
-    /// The newest messages of a folder looked through for one just added there.
     static let recentCount = 20
 
     private static let listItems = "UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[TEXT]<0.2048>"
@@ -94,7 +76,6 @@ actor IMAPMailSession {
         self.now = now
     }
 
-    /// The connector's address for an account at these servers.
     nonisolated static func address(_ settings: MailServerSettings) -> URL {
         var components = URLComponents()
         components.scheme = "imaps"
@@ -103,8 +84,6 @@ actor IMAPMailSession {
         return components.url ?? LocalConnectorService.imapMail.address
     }
 
-    /// Signs in to the IMAP and the SMTP server once with `password` and out again; nothing is read or
-    /// sent. A refused sign-in throws a `signInRequired` failure with the server's words.
     static func verify(_ settings: MailServerSettings, password: String, sockets: any MailSocketOpening) async throws {
         let imap = IMAPClient(opener: sockets, host: settings.imapHost, port: settings.imapPort, security: settings.imapSecurity,
                               username: settings.imapUsername, password: password)
@@ -113,7 +92,6 @@ actor IMAPMailSession {
         do { try await smtp(settings, password: password, sockets: sockets).check() } catch { throw checkFailure(error) }
     }
 
-    /// Whether the account answers: signs in when it is not signed in.
     func check() async throws {
         try await run { _ in }
     }
@@ -125,11 +103,6 @@ actor IMAPMailSession {
         await client?.logout()
     }
 
-    // MARK: Folders
-
-    /// Every folder the account can open: the inbox, the folders for sent mail, drafts, an archive,
-    /// spam and the trash, then the person's own folders by name. Unread counts for the inbox and spam,
-    /// and how many drafts there are.
     func folders() async throws -> [MailFolder] {
         try await run { client in
             let boxes = try await self.mailboxList(client, fresh: true)
@@ -153,8 +126,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// What each folder is for: the inbox by its name, then the server's special-use attributes, then
-    /// the names services give them in English and Korean. Each role goes to one folder.
     static func roles(_ boxes: [IMAPMailbox]) -> [String: MailFolderRole] {
         var roles: [String: MailFolderRole] = [:]
         var taken: Set<MailFolderRole> = []
@@ -194,7 +165,6 @@ actor IMAPMailSession {
         return roles
     }()
 
-    /// A folder's levels as people read them, without the `INBOX.` some servers put every folder under.
     static func path(_ box: IMAPMailbox) -> [String] {
         guard let delimiter = box.delimiter, !delimiter.isEmpty else { return [box.name] }
         var levels = box.name.components(separatedBy: delimiter)
@@ -213,14 +183,10 @@ actor IMAPMailSession {
         Self.roles(try await mailboxList(client)).first { $0.value == role }?.key
     }
 
-    // MARK: Lists
-
     func inbox(pageToken: String?) async throws -> MailPage {
         try await list(nil, pageToken: pageToken)
     }
 
-    /// A folder's newest messages, a page at a time by their place in the folder: the token is the
-    /// folder's UIDVALIDITY and the last place left to read.
     func list(_ folderID: String?, pageToken: String?) async throws -> MailPage {
         try await run { client in
             let raw = try await self.resolved(client, folderID)
@@ -239,11 +205,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// The server's own search (`TEXT`, headers and body) in the folder named, else in the inbox, the
-    /// archive and sent mail; the newest results of them all. A folder where TEXT finds nothing is
-    /// searched again by subject and sender, as some servers leave the message out of TEXT. When nothing
-    /// is found anywhere, the server is asked to find a message by its number; one that cannot answer
-    /// that has no search to offer, which is said rather than shown as no results.
     func search(_ query: String, in folderID: String? = nil) async throws -> MailPage {
         try await run { client in
             let searched: [String]
@@ -267,7 +228,6 @@ actor IMAPMailSession {
                     guard try await client.search("\(last)") == [last] else { throw Self.noSearch }
                     answers = true
                 }
-                // Sequence numbers, read by the FETCH that follows at once, as the folder's list reads them.
                 threads += try await client.fetch(sequence: Array(found.sorted().suffix(Self.pageSize)), items: Self.listItems)
                     .compactMap { self.summary($0, folder: raw, validity: validity) }
             }
@@ -304,10 +264,6 @@ actor IMAPMailSession {
         MailAddress(name: address.name.map(MIMEWords.decode), address: address.address)
     }
 
-    // MARK: Reading
-
-    /// One message with its text, HTML and the names of its files. Reading it does not mark it read;
-    /// the mailbox does that as a change of its own.
     func thread(_ threadID: String) async throws -> MailThread {
         let ref = try IMAPMessageRef.parse(threadID)
         return try await run { client in
@@ -385,8 +341,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// A message too large to read whole: its header, its first text and HTML parts, and its files as
-    /// BODYSTRUCTURE lists them.
     private func largeMessage(_ client: IMAPClient, _ ref: IMAPMessageRef, head: IMAPFetch, flags: Set<String>,
                               date: Date) async throws -> MailMessage {
         let structure = head.bodyStructure
@@ -449,11 +403,6 @@ actor IMAPMailSession {
         String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(MIMESnippet.limit))
     }
 
-    // MARK: Changes
-
-    /// Read state and the star are flags on the message; Archive moves it to the account's archive,
-    /// made the first time when the account has none, as Mail and Thunderbird do; Not spam and Move out
-    /// of the Trash move it to the inbox.
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
         let ref = try IMAPMessageRef.parse(threadID)
         let flagChange: Bool = switch change {
@@ -479,7 +428,6 @@ actor IMAPMailSession {
         do {
             try await client.create("Archive")
         } catch IMAPFailure.refused {
-            // A server that keeps every folder under the inbox (`INBOX.Archive`).
             guard let delimiter = inbox?.delimiter else { throw IMAPFailure.refused("CREATE Archive") }
             try await client.create("INBOX\(delimiter)Archive")
         }
@@ -491,11 +439,6 @@ actor IMAPMailSession {
         return archive
     }
 
-    // MARK: Drafts and sending
-
-    /// Saves what is being written into the account's Drafts as a new message, then deletes the draft it
-    /// was saved as before, so a failed save leaves that one. The draft carries its Bcc, which sending
-    /// leaves out of what goes to the recipients.
     func saveDraft(_ composition: MailComposition) async throws -> String {
         var message = GmailOutgoingMessage()
         message.from = address
@@ -524,7 +467,6 @@ actor IMAPMailSession {
             let appended = try await client.append(drafts, message: Data(outgoing.mime.utf8), flags: ["\\Draft", "\\Seen"], date: date)
             let selection = try await self.select(client, drafts, fresh: true)
             guard let validity = selection.uidValidity else { throw IMAPFailure.unexpected("The folder has no UIDVALIDITY.") }
-            // Without UIDPLUS the server does not say the new UID, so the draft is found by its Message-ID.
             var uid = appended
             if uid == nil { uid = try await self.recent(client, selection, messageID: messageID) }
             guard let uid else { throw Self.gone }
@@ -536,9 +478,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// Sends a draft as it was saved through the account's SMTP server, to its To, Cc and Bcc, with the
-    /// Bcc line left out of the message itself; keeps a copy in Sent unless the server put one there,
-    /// then deletes the draft. Once the server took the message, what follows does not fail the send.
     func sendDraft(_ draftID: String) async throws {
         let ref = try IMAPMessageRef.parse(draftID)
         try await run(retrying: false) { client in
@@ -567,9 +506,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// The UID of the message with this Message-ID among the newest few of the open folder, where a
-    /// message just added or filed is. Read from their envelopes, as the folder's list reads them: some
-    /// servers' search does not find a message by its header.
     private func recent(_ client: IMAPClient, _ selection: IMAPSelection, messageID: String) async throws -> UInt32? {
         guard selection.exists > 0 else { return nil }
         let first = max(1, selection.exists - Self.recentCount + 1)
@@ -577,7 +513,6 @@ actor IMAPMailSession {
             .last { $0.envelope?.messageID?.trimmingCharacters(in: .whitespaces) == messageID }?.uid
     }
 
-    /// A message's files with their content, for a forward or a draft edited again.
     private func files(_ client: IMAPClient, of messageID: String) async throws -> [GmailOutgoingMessage.Attachment] {
         let ref = try IMAPMessageRef.parse(messageID)
         try await open(client, ref)
@@ -588,7 +523,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// The message without its Bcc field, which only the envelope carries; the rest byte for byte.
     static func withoutBcc(_ raw: Data) -> Data {
         var kept: [Data] = []
         var inHeader = true
@@ -623,16 +557,10 @@ actor IMAPMailSession {
                    username: settings.smtpUsername, password: password)
     }
 
-    // MARK: New mail
-
-    /// The inbox's STATUS: UIDVALIDITY, the next UID, and how many messages and unread ones there are.
     func changeCursor() async throws -> String {
         try await run { client in try await self.cursor(client) }
     }
 
-    /// What changed since `cursor`: nothing while the inbox's counts and next UID stay; unread messages
-    /// given UIDs from the cursor's next UID up to the new one, not drafts, as arrived. A new UIDVALIDITY
-    /// reads the inbox again and tells nothing.
     func changes(since cursor: String) async throws -> MailChanges {
         try await run { client in
             let current = try await self.cursor(client)
@@ -645,8 +573,6 @@ actor IMAPMailSession {
             var arrived: [String] = []
             if new[1] > old[1], let inbox = try await self.folder(client, .inbox) {
                 let selection = try await self.select(client, inbox, fresh: true)
-                // New messages are the folder's last, no more of them than UIDs given out since; read with
-                // their flags as the list reads messages, since some servers' search does not find them.
                 let given = Int(max(selection.uidNext ?? new[1], new[1]) - old[1])
                 let count = min(given, Self.pageSize, selection.exists)
                 if count > 0 {
@@ -669,15 +595,10 @@ actor IMAPMailSession {
         return "\(status.uidValidity ?? 0):\(status.uidNext ?? 0):\(status.messages):\(status.unseen)"
     }
 
-    // MARK: Connection
-
     private static let gone = MailFailure(kind: .unavailable, message: L10n.string("This message is no longer in the account."))
     private static let noSearch = MailFailure(kind: .unavailable,
                                               message: L10n.string("This mail server does not answer searches, so its mail cannot be searched here."))
 
-    /// Runs `work` alone on the connection, signing in first when there is none. A connection the
-    /// server closed is opened again, and `work` runs once more when `retrying` says it may: a read, or
-    /// a change that is the same however often it is made.
     private func run<T: Sendable>(retrying: Bool = true, _ work: (IMAPClient) async throws -> T) async throws -> T {
         while busy { await withCheckedContinuation { waiting.append($0) } }
         busy = true
@@ -739,7 +660,6 @@ actor IMAPMailSession {
         return inbox
     }
 
-    /// Opens a folder, again when `fresh` so its count is current; the open one otherwise.
     private func select(_ client: IMAPClient, _ raw: String, fresh: Bool = false) async throws -> IMAPSelection {
         if !fresh, selected == raw, let selection = await client.selection { return selection }
         selected = nil
@@ -748,12 +668,10 @@ actor IMAPMailSession {
         return selection
     }
 
-    /// Opens the folder a message is in, checking that its UIDs still mean what they meant.
     private func open(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws {
         guard try await select(client, ref.folder).uidValidity == ref.validity else { throw Self.gone }
     }
 
-    /// A failure in words the mailbox shows; a refused password also tells the connector.
     private func mailFailure(_ error: Error) async -> Error {
         switch error {
         case IMAPFailure.signInRefused, SMTPFailure.signInRefused:
@@ -767,8 +685,6 @@ actor IMAPMailSession {
         }
     }
 
-    /// A failure of the setup's check: a refused sign-in in the server's own words, which the setup page
-    /// puts in its own sentence.
     private static func checkFailure(_ error: Error) -> MailFailure {
         switch error {
         case let IMAPFailure.signInRefused(text):

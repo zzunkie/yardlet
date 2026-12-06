@@ -2,15 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Claude Code's auto memory is the CLI's own: the memory section of its system prompt, the agent's
-/// own writes, and the post-turn pass gated by its remote flags. The Claude app (3.1623.3) starts a
-/// local Code session with no memory variable, no memory setting and no memory text of its own
-/// (2026-10-23 bundle and CLI 2.1.291/2.1.299/2.1.304 reads), so Yardlet starts Claude Code the same
-/// way: it neither turns any of it off nor adds any of its own, and a switch the person set reaches
-/// the CLI unchanged.
 final class ClaudeAutoMemoryLaunchTests: XCTestCase {
-    /// The variables the CLI reads for memory: its off switches, the hosted post-turn pass, a
-    /// redirected memory folder, and the Cowork memory the Claude app gives only its VM sessions.
     static let memoryVariables = [
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_SIMPLE",
         "CLAUDE_CODE_POST_TURN_MEMORY", "CLAUDE_CODE_POST_TURN_MEMORY_CONFIG", "CLAUDE_CODE_POST_TURN_MEMORY_SYNC",
@@ -32,8 +24,6 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
         }
     }
 
-    /// `CLAUDE_CODE_DISABLE_AUTO_MEMORY` is the person's own documented off switch, from the
-    /// environment Yardlet started with or from an account's variables.
     func testThePersonsOwnMemorySwitchReachesTheCLIUnchanged() {
         let fromShell = ClaudeProcessTransport.environment(
             base: ["CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"], overrides: [:]
@@ -45,8 +35,6 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
         XCTAssertEqual(fromAccount["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "0")
     }
 
-    /// A task started through the adapter's own process path, with Yardlet's connectors standing
-    /// in for a server and Yardlet instructions set, runs a stand-in CLI that records what it was given.
     func testAStartedTaskGivesTheCLINothingAboutMemory() async throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-claude-launch-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -84,7 +72,6 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
             environment[String(fields[1])] = fields.count > 2 ? String(fields[2]) : ""
         }
 
-        // Headless like the Claude app's own Code sessions, in the CLI's full mode.
         XCTAssertTrue(arguments.contains("--print"))
         XCTAssertEqual(arguments.firstIndex(of: "--input-format").map { arguments[$0 + 1] }, "stream-json")
         XCTAssertFalse(arguments.contains("--bare"))
@@ -93,7 +80,6 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
             arguments.contains { $0.lowercased().contains("memory") },
             "No launch argument concerns memory"
         )
-        // The process's settings document carries only the stood-in servers.
         let settingsText = try XCTUnwrap(arguments.firstIndex(of: "--settings").map { arguments[$0 + 1] })
         let settings = try JSONSerialization.jsonObject(with: Data(settingsText.utf8)) as? [String: Any]
         XCTAssertEqual(settings.map { Set($0.keys) }, ["deniedMcpServers"])
@@ -142,9 +128,6 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
         }
     }
 
-    /// A stand-in CLI that writes its arguments and the variables it was given that concern memory
-    /// (never the whole environment, which carries credentials), then answers each control request
-    /// with an empty success until its input closes.
     private static func standIn(recordingTo record: URL, in folder: URL) throws -> URL {
         let names = (["CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CONFIG_DIR"] + memoryVariables).joined(separator: " ")
         let path = record.path(percentEncoded: false)

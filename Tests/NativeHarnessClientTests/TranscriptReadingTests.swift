@@ -185,9 +185,6 @@ final class TranscriptReadingTests: XCTestCase {
             let turn = TranscriptConversationProjection.presentation(
                 from: [user, work, final], harness: .claudeCode, status: .ready, latestTurnIsComplete: true
             ).turns[0]
-            // Work still going keeps the turn open; an error is the turn's outcome card, drawn above the
-            // fold, or one the turn went past stays in view when the work folds (2026-10-23, the one rule
-            // for every harness).
             XCTAssertTrue(!turn.foldsWork || turn.outcome != nil || turn.workKeptWhenFolded.map(\.id) == [work.id.uuidString],
                           "\(content)")
             XCTAssertEqual(turn.answers.map(\.id), [final.id.uuidString], "\(content)")

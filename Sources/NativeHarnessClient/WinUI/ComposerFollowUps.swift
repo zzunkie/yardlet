@@ -2,14 +2,8 @@ import Foundation
 import UWP
 import WinUI
 
-/// What a composer shows of the messages that wait while a turn runs, as the Mac draws it for a task of this computer
-/// and of another alike: each queued message's row (`ComposerQueueRow`) above the text, the row saying the queue
-/// paused, the queue-or-steer button beside Stop with its menu, and above the card the banner of a sent message being
-/// edited (`ConversationEditBanner`). The task's composer and another computer's task's composer carry out the actions
-/// their own way.
 @MainActor
 enum ComposerFollowUps {
-    /// What a queued message's row offers; a nil action is not offered.
     struct RowActions {
         var moveUp: (@MainActor () -> Void)?
         var moveDown: (@MainActor () -> Void)?
@@ -20,9 +14,6 @@ enum ComposerFollowUps {
         var remove: (@MainActor () -> Void)?
     }
 
-    /// One queued message (`ComposerQueueRow`): what it says, shortened to the row, then where it goes and its
-    /// actions, which keep their size so a long message never pushes them out of view; its menu holds them too, with
-    /// the one that stops the turn for it.
     static func queueRow(title: String, failed: Bool, fromTask: Bool, chip: ComposerQueueChip,
                          actions: RowActions) -> UIElement {
         let tint = failed ? ComposerParts.red : WindowsTheme.secondaryText
@@ -74,14 +65,12 @@ enum ComposerFollowUps {
             button(ComposerParts.Glyph.retry, L10n.string("Retry"), retry)
             menuItem(L10n.string("Retry"), retry)
         } else if let send = chip.send, let sendNow = actions.sendNow {
-            // In words, as the Codex app's queued message offers its Steer: the message goes now and the turn goes on.
             let control = ComposerParts.control(title: send.label, glyph: ComposerParts.Glyph.steer, tint: WindowsTheme.text)
             try? ToolTipService.setToolTip(control, send.help)
             control.click.addHandler { _, _ in sendNow() }
             buttons.children.append(control)
             menuItem(send.label, sendNow)
         } else if chip.showsStopAndSendInline, let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
-            // Turn-by-turn harnesses have no non-stopping "Send now"; offer "Stop and send" directly on the row.
             let control = ComposerParts.control(title: stop, glyph: ComposerParts.Glyph.stop, tint: WindowsTheme.text)
             try? ToolTipService.setToolTip(control, stop)
             control.click.addHandler { _, _ in stopAndSend() }
@@ -114,7 +103,6 @@ enum ComposerFollowUps {
         }
     }
 
-    /// The row above the queue once the person stopped the turn: the queue waits until Resume.
     static func pausedRow(resume: @escaping @MainActor () -> Void) -> UIElement {
         let row = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -137,8 +125,6 @@ enum ComposerFollowUps {
         return row
     }
 
-    /// The queue-or-steer menu: Pause or Resume the queue where it is offered, then each way a message goes with its
-    /// keys, the send key for `returnMode` and Ctrl+Enter for the other; steering waits until the turn can take it.
     static func menu(policy: FollowUpPolicy, returnMode: FollowUpMode, canSteer: Bool,
                      pause: (title: String, action: @MainActor () -> Void)? = nil,
                      send: @escaping @MainActor (FollowUpMode) -> Void) -> MenuFlyout {
@@ -164,7 +150,6 @@ enum ComposerFollowUps {
     }
 }
 
-/// The queue-or-steer button beside Stop: the queue's mark, and how many messages wait.
 @MainActor
 final class ComposerFollowUpButton {
     let button: Button
@@ -191,15 +176,12 @@ final class ComposerFollowUpButton {
         button.visibility = .collapsed
     }
 
-    /// How many of the person's messages wait; none shows no number.
     func show(count waiting: Int) {
         count.text = waiting == 0 ? "" : "\(waiting)"
         count.visibility = waiting == 0 ? .collapsed : .visible
     }
 }
 
-/// Above the card while a sent message is being edited (the Mac's `ConversationEditBanner`): "Editing message" and
-/// Cancel edit, or once the provider has taken the edit, that sending it continues the conversation.
 @MainActor
 final class ComposerEditBanner {
     let view = Grid()
@@ -236,7 +218,6 @@ final class ComposerEditBanner {
         }
     }
 
-    /// Shown while a message is being edited, with Cancel edit while it `canCancel`; nil hides it.
     func show(canCancel: Bool?) {
         view.visibility = canCancel == nil ? .collapsed : .visible
         cancel.visibility = canCancel == true ? .visible : .collapsed

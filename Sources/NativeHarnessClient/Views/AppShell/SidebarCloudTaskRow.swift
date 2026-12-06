@@ -1,21 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A row of the sidebar's Cloud section (`SidebarCloudItem`), drawn as a task row is: Codex's mark in
-/// the gutter, the title where task titles start, and a running or failed task's state at the end.
-/// Clicking a Codex Cloud task opens its page in the default browser, where the Codex CLI sends a
-/// cloud task; clicking a dot's task shows the dot and opens the task in its reader. Neither is a task
-/// Yardlet shows in the window, so the row is never the selected row and the arrow keys pass it by.
 struct SidebarCloudTaskRow: View, @MainActor Equatable {
     let item: SidebarCloudItem
     let onOpen: () -> Void
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    /// The list draws a row again only when its item changed, as it does a task's row.
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.item == rhs.item }
 
-    /// The row's help and its accessibility value: where the task comes from, its state and its place.
     private var details: String {
         ([item.source, item.stateName, item.detail] as [String?]).compactMap(\.self).joined(separator: " · ")
     }

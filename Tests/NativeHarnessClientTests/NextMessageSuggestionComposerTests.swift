@@ -3,16 +3,9 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The task composer, whose empty field shows the suggestion as its faint text (the Claude app's
-/// composer), mounted in an unshown window with the real field editor: Tab and → put the suggestion
-/// into the composer without sending it, Tab while
-/// a Korean syllable is being composed stays the input method's, typing lets the suggestion go, and
-/// nothing shows while a turn runs or with the setting off. Images go to `.build/next-prompt-qa/`.
-/// No provider, CLI, app window or screen capture.
 @MainActor final class NextMessageSuggestionComposerTests: XCTestCase {
     private static let suggestion = "run the tests"
 
-    /// A Claude task's composer, counting sends.
     @MainActor private final class Probe {
         let draft = TaskComposerDraft()
         let focus = TaskKeyboardFocus()
@@ -35,7 +28,6 @@ import XCTest
         var window: NSWindow { host.window }
         var elements: [WindowlessRender.AccessibilityElement] { host.accessibilityElements() }
         func shows(_ label: String) -> Bool { elements.contains { $0.label == label } }
-        /// The empty composer's faint text, where the suggestion shows.
         var placeholder: String? {
             func fields(_ view: NSView) -> [ComposerMarkdownTextView] {
                 (view as? ComposerMarkdownTextView).map { [$0] } ?? view.subviews.flatMap(fields)
@@ -77,8 +69,6 @@ import XCTest
         ([root] + root.subviews.flatMap { views(NSView.self, in: $0) }).compactMap { $0 as? T }
     }
 
-    // MARK: - Tab, click, typing
-
     func testTabPutsTheSuggestionInTheComposerWithoutSendingIt() throws {
         let probe = Probe()
         probe.draft.nextMessageSuggestion = Self.suggestion
@@ -95,14 +85,12 @@ import XCTest
         XCTAssertEqual(editor.selectedRange(), NSRange(location: (Self.suggestion as NSString).length, length: 0),
                        "The caret waits after the words")
 
-        // The person edits it and sends that: the words go as any typed message does.
         editor.insertText(" again", replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
         mounted.host.settle()
         try press("\r", keyCode: 36, in: mounted)
         XCTAssertEqual(probe.sent.map(\.text), ["run the tests again"])
     }
 
-    /// A Codex task's composer takes the Codex app's prediction the same way.
     func testTabPutsACodexPredictionInTheComposerWithoutSendingIt() throws {
         let probe = Probe()
         let prediction = "Rerun only the failing tests"
@@ -127,10 +115,6 @@ import XCTest
                        NSRange(location: (Self.suggestion as NSString).length, length: 0))
     }
 
-    /// While an input method composes, SwiftUI keeps the marked letter out of the composer's text, so
-    /// the draft still reads empty and the suggestion still shows. Tab then belongs to the input method
-    /// (`takesSuggestion` sees the marked text): the suggestion is not put in, and the syllable the
-    /// field commits is typing, which lets the suggestion go.
     func testTabWhileAKoreanSyllableIsComposedStaysWithTheInputMethod() throws {
         let probe = Probe()
         probe.draft.nextMessageSuggestion = Self.suggestion
@@ -228,8 +212,6 @@ import XCTest
         XCTAssertEqual(probe.draft.text, "/review ", "Tab still chooses the typed list's row")
     }
 
-    // MARK: - Renders
-
     func testTheSuggestionDrawsInBothAppearances() throws {
         let directory = try WindowlessRender.directory("next-prompt-qa")
         let long = "Run the full test suite again with the verbose flag and report which of the snapshot tests still fail on CI"
@@ -255,7 +237,6 @@ import XCTest
             }
         }
 
-        // The General settings with the new row, as Settings opens it.
         for appearance in WindowlessRender.Appearance.allCases {
             let host = WindowlessRender.Host(AnyView(SettingsCenterView(initialSection: SettingsSection.general.rawValue,
                 notificationCenter: LocalSystemNotificationCenter())

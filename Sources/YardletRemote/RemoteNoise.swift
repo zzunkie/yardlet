@@ -1,33 +1,22 @@
 import Crypto
 import Foundation
 
-// Noise_IK_25519_ChaChaPoly_SHA256 (the Noise Protocol Framework, revision 34) for protocol v2
-// (docs/REMOTE_PROTOCOL.md §13): the phone initiates knowing the Mac's static key, the Mac responds.
-// Only what IK needs is here: X25519, ChaCha20-Poly1305 with Noise's nonce layout, SHA-256 and its
-// HMAC-based HKDF.
-
 public enum RemoteNoise {
     public static let protocolName = "Noise_IK_25519_ChaChaPoly_SHA256"
-    /// Mixed into every handshake, so a v2 handshake never completes with anything else.
     public static let prologue = Data("yardlet-remote/2".utf8)
-    /// The largest Noise message (§3 of the Noise spec).
     public static let maxMessageLength = 65_535
     public static let tagLength = 16
     public static let keyLength = 32
-    /// The most application bytes one transport message carries: the message limit less the tag and
-    /// the chunk flag (§13.2).
     public static let maxChunkLength = maxMessageLength - tagLength - 1
 
     public struct Failure: Error, Equatable, Sendable {
         public var reason: String
         public init(_ reason: String) { self.reason = reason }
 
-        /// A frame that does not decrypt, which leaves the cipher as it was.
         public static let undecryptable = Failure("Decryption failed")
     }
 }
 
-/// An X25519 key pair as raw bytes.
 public struct RemoteKeyPair: Equatable, Sendable {
     public let privateKey: Data
     public let publicKey: Data
@@ -40,7 +29,6 @@ public struct RemoteKeyPair: Equatable, Sendable {
 
     public static func generate() -> RemoteKeyPair {
         let key = Curve25519.KeyAgreement.PrivateKey()
-        // A freshly made key always reads back.
         return try! RemoteKeyPair(privateKey: key.rawRepresentation)
     }
 
@@ -52,8 +40,6 @@ public struct RemoteKeyPair: Equatable, Sendable {
     }
 }
 
-/// One direction's key and counter. A `SymmetricKey` never changes once made, but swift-crypto outside
-/// Apple's platforms does not mark it `Sendable`.
 public struct RemoteNoiseCipher: @unchecked Sendable {
     var key: SymmetricKey?
     private(set) var nonce: UInt64 = 0
@@ -64,7 +50,6 @@ public struct RemoteNoiseCipher: @unchecked Sendable {
 
     var hasKey: Bool { key != nil }
 
-    /// ChaCha20-Poly1305 nonce: 32 zero bits, then the counter little-endian.
     private func nonceBytes() -> ChaChaPoly.Nonce {
         var bytes = Data(count: 4)
         withUnsafeBytes(of: nonce.littleEndian) { bytes.append(contentsOf: $0) }
@@ -96,7 +81,6 @@ public struct RemoteNoiseCipher: @unchecked Sendable {
     }
 }
 
-/// The chaining key, the handshake hash and the cipher between them.
 struct RemoteNoiseSymmetric {
     private(set) var chainingKey: Data
     private(set) var hash: Data
@@ -139,7 +123,6 @@ struct RemoteNoiseSymmetric {
         Data(HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: key)))
     }
 
-    /// Noise's HKDF with two outputs.
     static func hkdf2(_ chainingKey: Data, _ input: Data) -> (Data, Data) {
         let temp = hmac(chainingKey, input)
         let first = hmac(temp, Data([1]))
@@ -148,8 +131,6 @@ struct RemoteNoiseSymmetric {
     }
 }
 
-/// One side of an IK handshake. The initiator writes message 1 and reads message 2; the responder
-/// the other way round. Then `split()` gives the transport ciphers.
 public struct RemoteNoiseHandshake {
     public enum Role: Sendable {
         case initiator
@@ -160,14 +141,10 @@ public struct RemoteNoiseHandshake {
     private var symmetric = RemoteNoiseSymmetric(protocolName: RemoteNoise.protocolName)
     private let localStatic: RemoteKeyPair
     private var localEphemeral: RemoteKeyPair?
-    /// The responder's static key for the initiator; the initiator's, read from message 1, for the responder.
     public private(set) var remoteStatic: Data?
     private var remoteEphemeral: Data?
-    /// Tests fix the ephemeral key; real handshakes make a new one.
     private let presetEphemeral: RemoteKeyPair?
 
-    /// - Parameters:
-    ///   - remoteStatic: the responder's static public key, which the initiator must know (IK).
     public init(role: Role, localStatic: RemoteKeyPair, remoteStatic: Data? = nil,
                 prologue: Data = RemoteNoise.prologue, ephemeral: RemoteKeyPair? = nil) throws {
         self.role = role
@@ -184,10 +161,8 @@ public struct RemoteNoiseHandshake {
         }
     }
 
-    /// The handshake hash, the same on both sides once message 2 is through.
     public var handshakeHash: Data { symmetric.hash }
 
-    /// `-> e, es, s, ss` and the payload.
     public mutating func writeMessage1(payload: Data) throws -> Data {
         guard role == .initiator, localEphemeral == nil, let remoteStatic else { throw RemoteNoise.Failure("Out of order") }
         let ephemeral = presetEphemeral ?? .generate()
@@ -202,7 +177,6 @@ public struct RemoteNoiseHandshake {
         return message
     }
 
-    /// Reads message 1 and returns its payload; `remoteStatic` is then the initiator's key.
     public mutating func readMessage1(_ message: Data) throws -> Data {
         guard role == .responder, remoteEphemeral == nil else { throw RemoteNoise.Failure("Out of order") }
         try Self.checkLength(message)
@@ -219,7 +193,6 @@ public struct RemoteNoiseHandshake {
         return try symmetric.decryptAndHash(Data(bytes.dropFirst(32 + 32 + RemoteNoise.tagLength)))
     }
 
-    /// `<- e, ee, se` and the payload.
     public mutating func writeMessage2(payload: Data) throws -> Data {
         guard role == .responder, localEphemeral == nil, let remoteEphemeral, let remoteStatic else {
             throw RemoteNoise.Failure("Out of order")
@@ -235,7 +208,6 @@ public struct RemoteNoiseHandshake {
         return message
     }
 
-    /// Reads message 2 and returns its payload.
     public mutating func readMessage2(_ message: Data) throws -> Data {
         guard role == .initiator, let localEphemeral, remoteEphemeral == nil else { throw RemoteNoise.Failure("Out of order") }
         try Self.checkLength(message)
@@ -249,7 +221,6 @@ public struct RemoteNoiseHandshake {
         return try symmetric.decryptAndHash(Data(bytes.dropFirst(32)))
     }
 
-    /// The transport ciphers: what this side sends with, and what it receives with.
     public func split() -> (send: RemoteNoiseCipher, receive: RemoteNoiseCipher) {
         let (first, second) = symmetric.split()
         return role == .initiator ? (first, second) : (second, first)
@@ -260,8 +231,6 @@ public struct RemoteNoiseHandshake {
     }
 }
 
-/// One application message as Noise transport messages, and back (§13.2): chunks of at most
-/// `maxChunkLength` bytes, each led by a flag byte, `0x01` on the last.
 public enum RemoteNoiseFraming {
     public static func seal(_ message: Data, with cipher: inout RemoteNoiseCipher) throws -> [Data] {
         var frames: [Data] = []
@@ -276,7 +245,6 @@ public enum RemoteNoiseFraming {
         return frames
     }
 
-    /// Joins chunks as they arrive.
     public struct Joiner: Sendable {
         private var pending = Data()
         public var limit: Int
@@ -285,7 +253,6 @@ public enum RemoteNoiseFraming {
             self.limit = limit
         }
 
-        /// The whole message once its last chunk is in; nil while more are to come.
         public mutating func add(_ frame: Data, with cipher: inout RemoteNoiseCipher) throws -> Data? {
             guard frame.count <= RemoteNoise.maxMessageLength else { throw RemoteNoise.Failure("Frame too long") }
             let plaintext = try cipher.decrypt(frame)

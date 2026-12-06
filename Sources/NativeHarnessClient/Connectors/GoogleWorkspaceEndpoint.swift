@@ -1,8 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Only these endpoints may receive a Workspace account's bearer token. Persist the endpoint
-/// identifier beside the discovered tool so a cached Drive tool still reaches its own API.
 enum GoogleWorkspaceEndpoint: String, Codable, Sendable {
     case gmail, calendar, drive, docs, sheets, slides
 

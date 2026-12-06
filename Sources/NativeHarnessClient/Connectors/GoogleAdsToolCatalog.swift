@@ -1,16 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own Google Ads server: read-only tools for each Google account that turns it on,
-/// named as Google's own Google Ads MCP server names them (`list_accessible_customers`, `search`,
-/// `get_resource_metadata`; developers.google.com/google-ads/api/docs/developer-toolkit/mcp-server),
-/// over the public Google Ads API (v26). Each reaches a harness under the account's slug
-/// (`google_ads_search`).
-///
-/// Google Ads has one scope, `adwords`, which can also change campaigns and budgets, and Google
-/// lists it as restricted. Reading only is the code's to keep: the API is reached only through
-/// listing customers and Google Ads Query Language searches, and a query that is not a `SELECT` is
-/// refused before any request. Developer tokens ended on 2026-09-09, so none is sent.
 enum GoogleAdsToolCatalog {
     static let listAccessibleCustomers = "list_accessible_customers"
     static let search = "search"

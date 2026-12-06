@@ -41,6 +41,8 @@ message resumes the original provider session in that folder. Recovering the dir
 
 The banner also offers the recorded repository when it exists, a folder picker, and a button to archive this task.
 When Codex confirms it can resume the same thread in the chosen folder, the task keeps its ID, storage scope and account.
+Saving the new folder preserves concurrent edits to the task. If attachment fails after that save, the next send
+retries the same thread.
 Other continuations open a linked task on the source account. Its first message carries the available conversation
 as context. The original task keeps its history and draft.
 

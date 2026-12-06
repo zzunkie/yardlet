@@ -4,24 +4,11 @@ import SwiftUI
 import YardletAgentTools
 import YardletRemote
 
-/// One drawn MCP App view (docs/CONNECTORS.md, "MCP Apps"): its web view, the documents it is served from and its
-/// bridge. The view is someone else's page, so it gets nothing of Yardlet's:
-/// - its own non-persistent data store, so no cookies or storage are shared with the browser, other views or tasks;
-/// - two documents from Yardlet's own scheme at two random hosts, so two origins: an outer page that holds only an
-///   `<iframe sandbox="allow-scripts allow-same-origin">`, and the view's HTML, served with the Content Security
-///   Policy its server declared (`MCPAppCSP`) as a response header;
-/// - a bridge script in an isolated content world of the outer page, the only place its message handler exists, that
-///   passes on what the view's frame posts and posts Yardlet's answers into that frame;
-/// - no navigation after the two documents, no new windows, downloads, dialogs, camera or microphone.
-/// What the row draws of a view: its state and height, observed by the card.
 @MainActor @Observable
 final class MCPAppViewDisplay {
     var state: MCPAppViewController.State = .idle
-    /// The height the view reported, kept while it is parked so the conversation does not jump.
     var height: CGFloat = 120
-    /// The server's choice of border (`prefersBorder`); nil leaves it to Yardlet.
     var prefersBorder: Bool? = nil
-    /// The view's `ui://` resource, once the row asked for it.
     var uri: String? = nil
 }
 
@@ -31,15 +18,12 @@ final class MCPAppViewController: NSObject {
         case idle
         case loading
         case live
-        /// The view could not be drawn; the row shows its text.
         case failed
-        /// Torn down off screen to keep the number of live views small; drawn again when seen.
         case parked
     }
 
     static let scheme = "yardlet-mcp-view"
     private static let handlerName = "yardletMCPApp"
-    /// How long a view has to send `ui/initialize` before its row shows text.
     static let initializeLimit: Duration = .seconds(10)
 
     let display = MCPAppViewDisplay()
@@ -51,39 +35,29 @@ final class MCPAppViewController: NSObject {
         get { display.height }
         set { if display.height != newValue { display.height = newValue } }
     }
-    /// Where the web view is shown; nil while the row is not drawn.
     weak var container: NSView? {
         didSet { attach() }
     }
-    /// Where the web view is shown instead of its row while the person has it expanded: the same web view, so the
-    /// page keeps what it shows. The pool does not park it meanwhile.
     weak var expandedContainer: NSView? {
         didSet {
             attach()
             updateScrolling()
         }
     }
-    /// The height the page last reported, before the row's limit.
     private var reportedHeight: CGFloat = 0
     private(set) var webView: MCPAppWebView?
     private var bridge: MCPAppBridge?
-    /// A Codex visualization's bridge, in place of an MCP App's (`startVisualization`).
     private var visualization: CodexVisualizationBridge?
     private var schemeHandler: MCPAppSchemeHandler?
     private var world: WKContentWorld?
     private var loading: Task<Void, Never>?
     private var isDark = false
     private var maximumHeight: CGFloat = 600
-    /// Draws the page again from the start, for the right-click menu's Reload.
     private var restart: (@MainActor () -> Void)?
-    /// The HTML the page was made from, for the right-click menu's Copy HTML.
     private var sourceHTML: String?
-    /// The row's own actions, for the page's right-click menu: expanding it, and opening the file it was read from
-    /// in the Files panel, as its card's Open file does.
     var expand: (@MainActor () -> Void)?
     var openFile: (@MainActor () -> Void)?
 
-    /// Reads the view and draws it; does nothing while it is loading or live.
     func start(_ view: ConversationConnectorView, host: ConnectorViewHost, isDark: Bool,
                openLink: @escaping @MainActor (URL) -> Void) {
         guard state == .idle || state == .parked else { return }
@@ -106,9 +80,6 @@ final class MCPAppViewController: NSObject {
         }
     }
 
-    /// Reads a Codex inline visualization (`CodexVisualizationPage`) and draws it in the same sandbox as an MCP App
-    /// view, with the visualization's own bridge: its height, links the person clicks, follow-ups for the composer
-    /// and its saved state for the app's run. Does nothing while it is loading or live.
     func startVisualization(_ visualization: CodexVisualization, key: String, workspace: URL?, isDark: Bool,
                             maximumHeight: CGFloat, openLink: @escaping @MainActor (URL) -> Void,
                             followUp: (@MainActor (String) -> Void)?) {
@@ -118,8 +89,6 @@ final class MCPAppViewController: NSObject {
         }
     }
 
-    /// Draws a `show_widget` call's HTML as a visualization without the Codex skill's kit: the same sandbox, policy
-    /// and bridge, with Yardlet's theme (`YardletWidgetTheme`) under the widget's own styles.
     func startWidget(_ widget: ConversationWidget, key: String, isDark: Bool, maximumHeight: CGFloat,
                      openLink: @escaping @MainActor (URL) -> Void, followUp: (@MainActor (String) -> Void)?) {
         sourceHTML = widget.code
@@ -161,7 +130,6 @@ final class MCPAppViewController: NSObject {
         }
     }
 
-    /// Draws a live page again from the start, as a browser's Reload does.
     func reload() {
         Task { [weak self] in
             guard let self else { return }
@@ -170,7 +138,6 @@ final class MCPAppViewController: NSObject {
         }
     }
 
-    /// The person asked to see a view that failed again.
     func retry() {
         guard state == .failed else { return }
         state = .idle
@@ -183,7 +150,6 @@ final class MCPAppViewController: NSObject {
         bridge?.setDark(isDark)
     }
 
-    /// Tears the view down (telling it first), keeping its height for when it is drawn again.
     func park() async {
         guard state == .live || state == .loading else { return }
         loading?.cancel()
@@ -257,7 +223,6 @@ final class MCPAppViewController: NSObject {
         let onHeight: @MainActor (Double) -> Void = { [weak self] reported in
             guard let self else { return }
             self.reportedHeight = CGFloat(reported)
-            // Expanded, the page is laid out for another width; the row keeps the height it had.
             guard self.expandedContainer == nil else { return }
             self.height = min(max(CGFloat(reported).rounded(.up), 24), self.maximumHeight)
             self.updateScrolling()
@@ -275,7 +240,6 @@ final class MCPAppViewController: NSObject {
             bridge.onHeight = onHeight
             bridge.post = { [weak self] text in self?.postToVisualization(text) }
             bridge.copy = { [weak self] text in
-                // Only right after the person pressed or typed in the page, as a browser asks of the page's copy.
                 guard let webView = self?.webView, webView.consumeInteraction() else { return }
                 TranscriptClipboard.copy(text)
             }
@@ -293,7 +257,6 @@ final class MCPAppViewController: NSObject {
         }
     }
 
-    /// Puts the web view in the place it is shown, filling it.
     private func attach() {
         guard let webView, let place = expandedContainer ?? container else { return }
         guard webView.superview !== place else { return }
@@ -303,7 +266,6 @@ final class MCPAppViewController: NSObject {
         place.addSubview(webView)
     }
 
-    /// A page that fits its row passes scrolling to the conversation; a taller one, or one expanded, scrolls itself.
     private func updateScrolling() {
         webView?.passesScrollToConversation = expandedContainer == nil && reportedHeight <= maximumHeight
     }
@@ -328,8 +290,6 @@ final class MCPAppViewController: NSObject {
             arguments: ["message": text], in: nil, in: world, completionHandler: nil)
     }
 
-    /// The page's right-click menu: the selection's edits, the row's own actions and Reload, in place of WebKit's,
-    /// whose Back, Forward, Reload and downloads have nothing to do in a sandboxed page.
     func fill(_ menu: NSMenu, for webView: MCPAppWebView) {
         menu.removeAllItems()
         for (title, action) in [("Copy", "copy:"), ("Paste", "paste:"), ("Select All", "selectAll:")] {
@@ -350,7 +310,6 @@ final class MCPAppViewController: NSObject {
         menu.addItem(ActionMenuItem(L10n.string("Reload")) { [weak self] in self?.reload() })
     }
 
-    /// Runs in the outer page's isolated world: what the view's frame posts goes to Yardlet as JSON text.
     private static let bridgeScript = """
     (() => {
       const frame = document.getElementById('view');
@@ -372,13 +331,11 @@ extension MCPAppViewController: WKNavigationDelegate, WKUIDelegate {
         if action.shouldPerformDownload { return .cancel }
         if let url = action.request.url, url.scheme == Self.scheme, let host = url.host,
            view.allowedHosts.contains(host), action.navigationType == .other {
-            // Each of the two documents loads once, the outer page in the main frame and the view in its frame.
             view.allowedHosts.remove(host)
             return .allow
         }
         if action.navigationType == .linkActivated, let url = action.request.url,
            ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            // A link the person clicked in the view opens as the view's `ui/open-link` would.
             bridgeOpen(url)
         }
         return .cancel
@@ -423,7 +380,6 @@ extension MCPAppViewController: WKNavigationDelegate, WKUIDelegate {
     }
 }
 
-/// Holds the controller weakly, so the content controller does not keep it alive.
 private final class MCPAppMessageHandler: NSObject, WKScriptMessageHandler {
     private weak var controller: MCPAppViewController?
 
@@ -435,7 +391,6 @@ private final class MCPAppMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Serves the two documents of one view and nothing else.
 final class MCPAppSchemeHandler: NSObject, WKURLSchemeHandler {
     let outerHost: String
     let viewHost: String
@@ -449,7 +404,6 @@ final class MCPAppSchemeHandler: NSObject, WKURLSchemeHandler {
         self.policy = policy
     }
 
-    /// The outer page: one sandboxed frame for the view, nothing of its own to run.
     var outerDocument: String {
         """
         <!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:light dark}\
@@ -491,18 +445,12 @@ final class MCPAppSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
-/// A view's web view. While the view fits, scrolling over it scrolls the conversation, as over any other line.
 final class MCPAppWebView: WKWebView {
     var passesScrollToConversation = true
-    /// The two documents still to load, by host (`MCPAppViewController.decidePolicyFor`).
     var allowedHosts: Set<String> = []
-    /// Its controller, which makes its right-click menu.
     weak var controller: MCPAppViewController?
-    /// The person's presses and keys in the page, which a copy from the page needs.
     private var interaction = PageInteractionGate()
 
-    /// Whether the page may copy now: the person pressed or typed in it in the last few seconds, and its window is
-    /// the one in use. Each press or key allows one copy.
     func consumeInteraction() -> Bool {
         interaction.consume(isFrontmost: window?.isKeyWindow == true && NSApp.isActive)
     }
@@ -527,8 +475,6 @@ final class MCPAppWebView: WKWebView {
     }
 }
 
-/// One press or key in a page allows one thing that needs the person, such as a copy, within `window`, while the
-/// page's window is the one in use.
 struct PageInteractionGate {
     static let window: TimeInterval = 5
     private var last = Date.distantPast
@@ -541,17 +487,13 @@ struct PageInteractionGate {
     }
 }
 
-/// The views drawn at once across the app: at most `limit` live, the least recently seen one off screen parked when
-/// another is drawn.
 @MainActor
 final class MCPAppViewPool {
     static let shared = MCPAppViewPool()
     static let limit = 4
-    /// Controllers kept (live, parked or failed), so a view keeps its height and state while the conversation redraws.
     static let kept = 200
 
     private var controllers: [String: MCPAppViewController] = [:]
-    /// Keys by when they were last on screen, the latest last.
     private var seen: [String] = []
     private var onScreen: Set<String> = []
 
@@ -576,17 +518,14 @@ final class MCPAppViewPool {
         }
     }
 
-    /// The controllers of one task's rows and their web views, by key (tests).
     func controllers(forTask taskID: UUID) -> [String: MCPAppViewController] {
         controllers(withPrefix: taskID.uuidString)
     }
 
-    /// The controllers whose keys start with `prefix` (tests).
     func controllers(withPrefix prefix: String) -> [String: MCPAppViewController] {
         controllers.filter { $0.key.hasPrefix(prefix) }
     }
 
-    /// Live views now (tests).
     var liveCount: Int {
         controllers.values.filter { $0.display.state == .live || $0.display.state == .loading }.count
     }
@@ -609,16 +548,11 @@ final class MCPAppViewPool {
     }
 }
 
-/// The row's place for a view's web view (`ConversationOnScreenView`).
 final class MCPAppContainerView: ConversationOnScreenView {}
 
-/// A place in the conversation that tells when it comes on screen and leaves it, from the conversation's scroll
-/// view: each turn is drawn in a hosting view of its own (`ConversationTurnHost`), which a SwiftUI scroll position does
-/// not reach. Only a change of being on screen is told.
 class ConversationOnScreenView: NSView {
     var onScreenChanged: (@MainActor (Bool) -> Void)?
     private(set) var isOnScreen = false
-    /// Removed when the view leaves its window, which it does before it goes.
     private var observers: [NSObjectProtocol] = []
 
     override func viewDidMoveToWindow() {
@@ -648,8 +582,6 @@ class ConversationOnScreenView: NSView {
     }
 
     func checkOnScreen() {
-        // A view that does not clip to its bounds (the default since macOS 14) reports as visible whatever of its
-        // clipping ancestors is, inside its bounds or not.
         let now = window != nil && !isHiddenOrHasHiddenAncestor && !visibleRect.intersection(bounds).isEmpty
         guard now != isOnScreen else { return }
         isOnScreen = now

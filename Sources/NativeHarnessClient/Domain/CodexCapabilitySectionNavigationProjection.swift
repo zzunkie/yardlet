@@ -1,8 +1,5 @@
 import Foundation
 
-/// Deterministic keyboard navigation for the harness settings sheet's segmented sections
-/// (`HarnessSettingsSheet`, which replaced the Codex capability sheet). The section IDs stay
-/// string-based so whichever sections a provider reports can be navigated.
 enum CodexCapabilitySectionNavigationProjection {
     static func focusedIndex(sectionIDs: [String], focusedID: String?) -> Int? {
         guard !sectionIDs.isEmpty else { return nil }

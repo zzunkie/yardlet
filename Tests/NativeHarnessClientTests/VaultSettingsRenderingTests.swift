@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Settings → Passwords and the vault's sheets and bars offscreen into `.build/vault-qa`,
-/// light and dark, from an in-memory vault without keychain or Touch ID.
 @MainActor
 final class VaultSettingsRenderingTests: XCTestCase {
     private static let github = VaultItem(
@@ -59,7 +57,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         }
         for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
 
-        // With the browser host, which a test build has not, "Import from Another Browser…" comes first.
         let page = VaultSettingsView(vault: vault, importsFromBrowsers: true).padding(20)
             .frame(width: 600, height: 620, alignment: .top)
         try WindowlessRender.hostedInBothAppearances("settings-vault-browser-import-\(Self.language)", in: directory,
@@ -81,15 +78,8 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertFalse(spoken.contains { $0.contains("not-a-real-password") }, "A secret reached the page: \(spoken)")
     }
 
-    /// The language this run draws in, for the file names.
     private static var language: String { L10n.string("Cancel") == "Cancel" ? "en" : "ko" }
 
-    /// The import sheet (docs/BROWSER_SESSION_ISOLATION.md 10) over made-up Whale and Firefox folders, never a real
-    /// browser's: from a task's panel the page's site is chosen first; from Settings none is, and the sheet says the
-    /// sign-ins reach new tasks. Both offer the profile's whole visit history, checked as in Chrome's import dialog.
-    /// It opens on the default browser: Firefox with its sites, or Chrome, whose folder macOS keeps from Yardlet, with
-    /// where to allow Yardlet. Then the browsers it lists and the panel's ⋯ menu, drawn as the system lays out their
-    /// items, since a SwiftUI picker or menu builds them only once open.
     func testTheBrowserImportSheetAndMenuDraw() async throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let support = FileManager.default.temporaryDirectory.appending(path: "VaultBrowserImport-\(UUID().uuidString)")
@@ -106,7 +96,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
                   cookies: [.init(host: ".example.net", name: "session", value: "made-up")],
                   visits: [.init(url: "https://example.net/", date: now.addingTimeInterval(-3600))])
         ], installed: "Profiles/qa.default-release")
-        // Chrome's list of profiles exists but cannot be read, as macOS 27 keeps it from apps without Full Disk Access.
         let chrome = support.appending(path: "Google/Chrome")
         try FileManager.default.createDirectory(at: chrome, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: chrome.appending(path: "Local State"))
@@ -120,7 +109,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
                     .environment(\.colorScheme, appearance.colorScheme)
                 let host = WindowlessRender.Host(sheet, size: NSSize(width: 520, height: 700), appearance: appearance)
                 defer { host.close() }
-                // The history's choice shows once the profiles are read; the sites follow, in place of a spinner.
                 await host.settle(until: {
                     let elements = host.accessibilityElements()
                     return elements.contains { $0.label.contains(L10n.string("Import visit history")) }
@@ -151,7 +139,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(sheet, size: NSSize(width: 520, height: 700), appearance: appearance)
                 defer { host.close() }
                 let allow = L10n.string("Open Full Disk Access…")
-                // Chrome's lines show once the browsers are read; Firefox's sites follow its profile, in place of a spinner.
                 await host.settle(until: {
                     let elements = host.accessibilityElements()
                     return elements.contains { $0.label.contains(browser == "com.google.Chrome" ? allow : L10n.string("Import visit history")) }
@@ -174,7 +161,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
             }
         }
 
-        // The browsers the sheet lists with Chrome the default, each with its app's icon or a globe.
         let choices = BrowserLoginImport.find(in: support, defaultBrowser: "com.google.Chrome").choices
         XCTAssertEqual(choices.map(\.title), ["Chrome", "Whale · Personal", "Firefox · default-release"])
         let items = choices.map { choice in
@@ -209,9 +195,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         }
     }
 
-    /// Codes an authenticator app brought over with no site (design §14.3): each row holds the site the vault
-    /// suggests, from a saved sign-in its name names or its log, for the person to check and link; a code nothing
-    /// points to waits for a site to be typed, and linking saves the row's site.
     func testCodesWithNoSiteListTheSitesSuggestedForThem() throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let codes = [VaultItem(name: "GitHub", sites: [], username: "ada-codes", hasOneTimeCode: true),
@@ -242,8 +225,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(vault.suggestedSites(for: codes), [codes[0].id: "github.com", codes[1].id: "amazon.com"])
     }
 
-    /// Finding an item (design §16): Settings → Passwords narrows its codes and items to a search, and the key
-    /// button's list shows the page's own items, a search over the rest, and the codes alone from the code bar.
     func testSearchesAndTheKeyButtonsListDraw() async throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let fabrikam = VaultItem(name: "Fabrikam", sites: [], username: "ada", hasOneTimeCode: true)
@@ -309,10 +290,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         }
     }
 
-    /// The key button's list on a cloud console's sign-in (design §16, §17): one registrable domain holding a root user,
-    /// one IAM user name in two accounts, their two-factor codes, an item saved without a username and a shopping
-    /// account. A password field lists only the sign-ins and a code field only the codes, each row naming its account
-    /// first, what it fills, and what tells it apart (the account ID, the name it was saved under).
     func testTheKeyButtonsListKeepsToTheFieldsKind() throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let account = { (value: String) in
@@ -364,7 +341,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
             for text in list.shown { XCTAssertTrue(spoken.contains { $0.contains(text) }, "\(list.name): no \(text) in \(spoken)") }
             for text in list.hidden { XCTAssertFalse(spoken.contains { $0.contains(text) }, "\(list.name): \(text) in \(spoken)") }
         }
-        // The account used last comes first among the sign-ins.
         XCTAssertEqual(vault.pickerItems(for: "https://signin.aws.amazon.com", matching: "", kind: .signIn).here.first?.id,
                        items[2].id)
     }
@@ -419,9 +395,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
             draft.environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
         }
 
-        // Remove beside the saved code takes it out on Save, as Apple's Passwords app deletes a verification code: the
-        // item keeps its password and passkey, and neither it nor its keychain secret holds a code. An item that holds
-        // only its code points to Delete and saves nothing.
         let codeOnly = VaultItem(name: "Fabrikam", sites: [], username: "ada", hasOneTimeCode: true)
         try await vault.save(codeOnly, secret: VaultSecret(oneTimeCode: OneTimeCodeSecret(key: Data("12345678901234567890".utf8))))
         for (name, item, note) in [("vault-item-code-removed", Self.github, "Removed when you save"),
@@ -464,8 +437,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertNotNil(remaining?.oneTimeCode)
     }
 
-    /// Two AWS accounts with one IAM username (design §17): the list shows each one's username and account beside its
-    /// name, and the item sheet shows the account field under the page's own label.
     func testAccountsOfOneUsernameDraw() async throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let account = { (value: String) in
@@ -495,8 +466,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
             sheet.environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
         }
 
-        // A sign-in that asks for an organization's ID and password in masked fields before the person's own: each is a
-        // masked row under the page's label, like the password's, and one left blank keeps its value on Save.
         let business = VaultItem(name: "erp.example.test", sites: ["example.test"], username: "ada", hasPassword: true)
         try await vault.save(business, secret: VaultSecret(password: "not-a-real-password", fields: [
             VaultFormField(id: "orgId", name: "orgId", label: "Organization ID", value: "org-id-not-real"),
@@ -535,9 +504,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(savedSecret?.password, "not-a-real-password")
     }
 
-    /// The browser panel's save bar (design §15, §17): saving a sign-in, updating one of two accounts of one username (the
-    /// bar names it), adding a username to an item saved without one, which says Save, and a password sent with no
-    /// username, which names the item it updates and whose arrow offers the site's other items; each closes with its X.
     func testTheSaveBarDraws() throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let account = [VaultFormField(id: "account", name: "account", label: "Account ID", value: "444455556666")]
@@ -579,9 +545,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertFalse(labels.contains { $0.contains("not-a-real-password") }, "\(labels)")
     }
 
-    /// The browser panel's setup bar (design §14, §20): a setup the page showed, and the setups an agent's code fill found,
-    /// which say that the agent set them up: into a new item, into the account's item, replacing its code, and with the
-    /// site's other items on the arrow. Each answers with Not Now and Save, and no bar shows the setup's key.
     func testTheSetupBarSaysWhenTheAgentAsks() throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let setup = OneTimeCodeSetup(secret: OneTimeCodeSecret(key: Data("setup-render-key-01".utf8)), issuer: "GitHub",
@@ -625,9 +588,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertFalse(spoken.contains { $0.contains(Base32.encode(setup.secret.key)) }, "\(spoken)")
     }
 
-    /// Addresses and cards (design §18): the section in Settings → Passwords with its switch, an address, and cards by
-    /// their network or nickname and last four digits, never the number; the card and address sheets; and the browser
-    /// panel's bars to save a card or an address and to fill one, or choose among several.
     func testAddressesAndCardsDraw() async throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let card = VaultCard(name: "Ada Lovelace", number: "4242424242424242", expiryMonth: 7, expiryYear: 2034)
@@ -684,10 +644,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         }
     }
 
-    /// Chrome's and Bitwarden's exports: columns found by name in any order, a quoted name with a
-    /// comma, a doubled quote and a line break in a note, Bitwarden's two-factor codes; rows without a
-    /// site or without a password or code left out. Importing again updates the saved item rather than
-    /// adding a second one. Then Yardlet's own export (design §8.1), which its import reads back.
     func testCSVExportsFromBrowsersAndPasswordManagersImportAndYardletsOwnExportRoundTrips() async throws {
         let chrome = """
         name,url,username,password,note\r
@@ -730,12 +686,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(vercel.oneTimeCode?.key, Data("12345678901234567890".utf8))
         XCTAssertEqual(vercel.passkey, Self.passkey, "The saved passkey stays")
 
-        // Yardlet's export: Apple Passwords' columns, which Chrome, Bitwarden and 1Password import too; a row for each
-        // site of a sign-in, its other fields in the notes; a code with no site in a row with no address; a passkey
-        // alone left out, and an item the keychain did not give counted; a comma and a quote with a combining mark
-        // still quoted. One confirmation reads every item, the one an agent may use only after Touch ID too; without
-        // it no file is chosen, and without a file nothing is written. The file replaces one already there, only its
-        // owner may read it, its folder keeps its own mode, and nothing else is left beside it.
         let bank = VaultItem(name: "Example, \"Bank\"", sites: ["examplebank.test", "http://localhost:3000"],
                              username: "+82 10-0000-0000", hasPassword: true, policy: .everyTime,
                              fields: [VaultFormField(id: "account", name: "", label: "Account ID", value: "123456789012")])
@@ -800,8 +750,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         let marked = VaultCSVExport.Row(title: "a,\u{301}b", url: "", username: "", password: "c\"\u{301}d", notes: "", otpAuth: "")
         XCTAssertEqual(VaultCSVImport.records(VaultCSVExport.text([marked])).last, marked.fields)
 
-        // Import CSV brings each item back whole, once: importing the file again adds nothing. Rows of the same
-        // sign-in apart from each other stay two items.
         let returned = self.vault(items: [])
         let entries = VaultCSVImport.entries(text)
         let importedCount = await returned.importSignIns(entries)
@@ -821,12 +769,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(VaultCSVImport.entries(apart).map(\.sites), [["a.example"], ["c.example"], ["b.example"]])
     }
 
-    /// Yardlet's encrypted backup (design §8.1): nothing is chosen or read before the person confirms; the file is the
-    /// owner's alone and holds nothing in the clear; only its own key opens it, typed in any case with spaces, and a
-    /// changed file opens with none. A restore replaces nothing: a saved item keeps its password and agent use, takes
-    /// the code it lacked and keeps the backup's other password among its previous ones; the rest come back with
-    /// their agent use and previous passwords; each item whose passkey stayed behind is named; restoring again adds
-    /// nothing. Then the key's sheet and the prompt for it, and the Export menu.
     func testAnEncryptedBackupOpensOnlyWithItsKeyAndRestoresWithoutReplacing() async throws {
         let codeOnly = VaultItem(name: "Example Code", sites: [], username: "grace", hasOneTimeCode: true)
         let githubCode = OneTimeCodeSecret(key: Data("12345678901234567890".utf8))
@@ -889,7 +831,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(contents.items.map(\.hadPasskey), [true, true, false, false])
         XCTAssertEqual(contents.wallet, VaultWallet(addresses: [address], cards: [card]))
 
-        // A saved GitHub sign-in with a newer password and no code.
         let saved = VaultItem(name: "GitHub", sites: ["github.com"], username: "ada@example.test", hasPassword: true,
                               policy: .whileUnlocked)
         let target = VaultCenter(environment: VaultCenter.Environment(
@@ -921,8 +862,6 @@ final class VaultSettingsRenderingTests: XCTestCase {
         XCTAssertEqual(repeated.walletCount, 0)
         XCTAssertEqual(target.items.count, 3)
 
-        // An item whose sites changed outside Yardlet takes nothing from a backup or a CSV, and keeps what the keychain
-        // saved with it; a file's site no page could match brings nothing.
         let tampered = VaultItem(name: "Bank", sites: ["examplebank.test", "evil.example"], username: "ada", hasPassword: true)
         var kept = VaultSecret(password: "a-saved-password")
         kept.savedSites = ["examplebank.test"]

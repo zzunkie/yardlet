@@ -1,9 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs one Microsoft Teams tool call against Microsoft Graph and answers with compact JSON text.
-/// Message bodies come as HTML and are read as text. Arguments are checked before any request;
-/// Graph's errors and a sign-in that ended are thrown to the connector center.
 struct TeamsToolRunner {
     let api: GraphAPI
 
@@ -11,7 +8,6 @@ struct TeamsToolRunner {
     private typealias Arguments = ConnectorToolArguments
     private typealias Catalog = TeamsToolCatalog
 
-    /// A message is cut here.
     static let messageLimit = 8_000
 
     func call(_ name: String, _ arguments: ToolJSON) async throws -> AgentToolResult {
@@ -51,7 +47,6 @@ struct TeamsToolRunner {
             if !members.isEmpty { fields["members"] = .array(members.map(ToolJSON.string)) }
             return .object(fields)
         }.objectValue ?? [:]
-        // Most recently active first within the page.
         if case .array(let items)? = page["chats"] {
             page["chats"] = .array(items.sorted { ($0["lastUpdatedDateTime"]?.stringValue ?? "") > ($1["lastUpdatedDateTime"]?.stringValue ?? "") })
         }

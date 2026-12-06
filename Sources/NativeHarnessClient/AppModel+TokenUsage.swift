@@ -1,10 +1,6 @@
 import Foundation
 
-/// Token counting follows Settings › Usage › Count token usage: on, the ledger reads the transcripts of
-/// the harnesses that record their tokens (`TokenUsageLedger.harnesses`) as they are written; off, it stops and deletes its counts. The Home band
-/// and the usage page read the overview below in their own bodies.
 extension AppModel {
-    /// `watch` is the platform's file watch (`TokenUsageWatcher.watch` on the Mac).
     func startTokenUsage(defaults: UserDefaults = .yardlet, watch: TokenUsageWatch?) {
         guard tokenUsagePreferenceObserver == nil else { return }
         tokenUsage.watch = watch
@@ -13,7 +9,6 @@ extension AppModel {
             forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
         ) { [weak self] _ in
             Task { @MainActor in
-                // Any setting posts this; only this one changes anything here.
                 guard let self, TokenUsagePreference.isOn(in: watched) != self.tokenUsage.isEnabled else { return }
                 self.followTokenUsage(defaults: watched)
             }
@@ -27,9 +22,6 @@ extension AppModel {
         }
     }
 
-    /// Claude Code's `projects` and Codex's `sessions` of the default logins and of every saved account
-    /// folder that keeps its own (most link to the default one's, which counts once), Antigravity CLI's `brain`,
-    /// OpenCode's database folder and Grok Build's `logs`, likewise.
     func tokenUsageRoots() -> TokenUsageLedger.Roots {
         let home = FileManager.default.homeDirectoryForCurrentUser
         func folders(_ harness: HarnessKind, _ defaultHome: String, _ child: String) -> [URL] {
@@ -37,8 +29,6 @@ extension AppModel {
                 $0.homePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
             }).map { $0.appending(path: child, directoryHint: .isDirectory) }
         }
-        // Antigravity keeps every account's conversations in one folder; an OpenCode account folder is its
-        // `XDG_DATA_HOME`'s parent.
         return TokenUsageLedger.Roots(claude: folders(.claudeCode, ".claude", "projects"),
                                       codex: folders(.codex, ".codex", "sessions"),
                                       antigravity: [AntigravityConversationStore.live.root.appending(path: "brain", directoryHint: .isDirectory)],
@@ -47,8 +37,6 @@ extension AppModel {
                                       grok: folders(.grokBuild, ".grok", "logs"))
     }
 
-    /// The accounts the sessions ran on, as the Usage lines name them: a task's own account, and the
-    /// default login for anything Yardlet did not start. And the turns schedules' runs started in the tasks.
     func tokenUsageAttribution(for sessions: Set<String>) -> TokenUsageLedger.Attribution {
         let names = MenuBarMenuProjection.accountNames(
             choices: connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
@@ -74,8 +62,6 @@ extension AppModel {
         return TokenUsageLedger.Attribution(accounts: accounts, defaults: defaults, scheduledTurns: turns, folders: folders)
     }
 
-    /// The accounts' limits as the Usage lines read them, each window with when it runs out at the pace
-    /// of its readings in the last hour, where that comes before it resets.
     func tokenUsageLimitLines(now: Date = Date()) -> [TokenUsageLimitLine] {
         let accounts = MenuBarMenuProjection.limitAccounts(
             choices: connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
@@ -93,10 +79,6 @@ extension AppModel {
         }
     }
 
-    /// What the turns a schedule's runs started used in the last 7 days. Nil while counting is off or before its first
-    /// read, and while nothing is counted for a schedule whose runs go to a harness whose transcripts are not read
-    /// (`TokenUsageLedger.harnesses`), where "0 tokens" would say nothing true. A schedule that continues a task goes
-    /// by that task's harness. Read inside the schedule's details, so they redraw with a new count.
     func tokenUsage(ofSchedule id: UUID) -> TokenUsageAmount? {
         guard tokenUsage.isEnabled, let summary = tokenUsage.summary else { return nil }
         if let counted = summary.schedules[.week]?[id.uuidString] { return counted }
@@ -106,8 +88,6 @@ extension AppModel {
         return TokenUsageLedger.harnesses.contains(continued?.harness ?? destination.harness) ? TokenUsageAmount() : nil
     }
 
-    /// What the Home band and Settings › Usage draw. Read inside their bodies, so only they redraw when a
-    /// new count or reading comes.
     func tokenUsageOverview() -> TokenUsageOverview {
         let summary = tokenUsage.isEnabled ? tokenUsage.summary : nil
         let names = TokenUsageNames(model: self)
@@ -119,15 +99,12 @@ extension AppModel {
             })
     }
 
-    /// What the rows of `tokenUsageOverview()` read right now, to tell whether a copy of them still stands.
     func tokenUsageRowsInputs() -> TokenUsageRowsInputs {
         TokenUsageRowsInputs(groups: tokenUsage.isEnabled ? tokenUsage.summary?.groups : nil,
                              projects: projects.projects,
                              tasks: store.sessions.map(TokenUsageRowsInputs.TaskName.init))
     }
 
-    /// One range's counts grouped one way and named: models by name, tasks by title (a session Yardlet
-    /// did not start by its folder), projects as the sidebar groups them, accounts as the Usage lines.
     func tokenUsageRows(_ groups: [TokenUsageGrouping: [TokenUsageSummary.Key: TokenUsageAmount]],
                         grouping: TokenUsageGrouping, names: TokenUsageNames) -> [TokenUsageRow] {
         var rows: [String: TokenUsageRow] = [:]
@@ -170,9 +147,6 @@ extension AppModel {
     }
 }
 
-/// What usage rows are named from. Reading it takes a pass over every task, and a folder's project a walk
-/// up its parents, so all the rows of one overview share it. It reads nothing until a row asks, which
-/// keeps the Home band, which draws no rows, from following the tasks and projects.
 @MainActor
 final class TokenUsageNames {
     private let model: AppModel
@@ -188,8 +162,6 @@ final class TokenUsageNames {
     private(set) lazy var placeName = model.taskPlaceNames()
     private(set) lazy var projects = model.projects.projects
 
-    /// The project a folder is in: its own root or the nearest folder above it that is one. A history's
-    /// folders share their parents, so each is looked at once.
     func project(containing folder: String) -> Project? {
         if let known = folderProjects[folder] { return known }
         var project: Project?
@@ -205,8 +177,6 @@ final class TokenUsageNames {
     }
 }
 
-/// Everything usage rows read: the counts, the projects and what a row shows of each task. A task's
-/// status and recency change all through a turn and name nothing, so they are left out.
 struct TokenUsageRowsInputs: Equatable {
     struct TaskName: Equatable {
         let id: UUID
@@ -235,8 +205,6 @@ struct TokenUsageRowsInputs: Equatable {
     let tasks: [TaskName]
 }
 
-/// A model id as people read it: `claude-opus-5-5` as "Claude Opus 5.5", `gpt-6.1-sol` as "GPT-6.1 Sol",
-/// `gemini-4-neon` as "Gemini 4 Neon".
 enum TokenUsageModelName {
     static func title(_ id: String) -> String {
         var parts = id.split(separator: "-").map(String.init)

@@ -2,8 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// "Send now in Antigravity tasks": the plugin Yardlet adds and removes, its hook as `agy` runs it, and the
-/// adapter's account of what the running turn read, as `agy acp` 1.5.17 reports an injected message.
 final class AntigravityLiveSteerTests: XCTestCase {
     private var root: URL!
 
@@ -23,7 +21,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
     }
 
 #if !os(Windows)
-    /// Runs the hook as Antigravity does: `sh -c` in the plugin folder, the payload on stdin.
     private func runHook(_ plugin: AntigravityLiveSteer, conversationID: String, rawByte: UInt8? = nil) throws -> String {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/sh")
@@ -36,7 +33,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         let payload = #"{"artifactDirectoryPath":"/tmp/brain","conversationId":"\#(conversationID)","hookEventName":"PreInvocation","#
             + #""invocationNum":1,"lastUserInput":"say \"conversationId\":\"other\"","workspacePaths":["/tmp/p"]}"#
         var bytes = Data(payload.utf8)
-        // A byte that is not UTF-8, inside the user's input, as a terminal may pass on.
         if let rawByte, let at = bytes.range(of: Data("say".utf8)) { bytes.insert(rawByte, at: at.upperBound) }
         input.fileHandleForWriting.write(bytes)
         try input.fileHandleForWriting.close()
@@ -45,8 +41,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The setting adds the plugin and removes it again, touching nothing else in the plugins folder;
-    /// the hook answers `{}` unless Yardlet left a message for that conversation, which it hands over once.
     func testThePluginComesAndGoesWithTheSettingAndItsHookHandsOverAMessageOnce() throws {
         let other = root.appending(path: "someone-elses", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
@@ -59,7 +53,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         let hooks = try JSONSerialization.jsonObject(with: Data(contentsOf: steer.folder.appending(path: "hooks.json"))) as? [String: Any]
         XCTAssertNotNil((hooks?[AntigravityLiveSteer.pluginName] as? [String: Any])?["PreInvocation"])
 
-        // The folder, its messages and its script are the person's alone.
         let id = "aa300aa2-9d6f-49bf-bce6-9d47606aeb41"
         XCTAssertEqual(try permissions(steer.folder), 0o700)
         XCTAssertEqual(try permissions(steer.folder.appending(path: "pending")), 0o700)
@@ -84,7 +77,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: steer.folder.path(percentEncoded: false)))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.appending(path: "plugin.json").path(percentEncoded: false)))
 
-        // A folder of that name that is not Yardlet's stays, and nothing is written into it.
         try FileManager.default.createDirectory(at: steer.folder, withIntermediateDirectories: true)
         let foreign = Data(#"{"name":"\#(AntigravityLiveSteer.pluginName)"}"#.utf8)
         try foreign.write(to: steer.folder.appending(path: "plugin.json"))
@@ -95,7 +87,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: steer.folder.appending(path: "plugin.json")), foreign)
         XCTAssertFalse(FileManager.default.fileExists(atPath: steer.folder.appending(path: "hooks.json").path(percentEncoded: false)))
 
-        // Nor is a link in its place followed, even to a copy of Yardlet's plugin.
         try FileManager.default.removeItem(at: steer.folder)
         let elsewhere = AntigravityLiveSteer(folder: other.appending(path: AntigravityLiveSteer.pluginName, directoryHint: .isDirectory),
                                              isEnabled: { true })
@@ -112,9 +103,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
     }
 #endif
 
-    /// A message left for the running prompt is read where its `user_message_chunk` comes, once; one the
-    /// hook never took goes back when the prompt ends, before the turn does, and one taken back is not
-    /// read. Outside a prompt nothing is left: the message waits for the turn's end.
     func testWhatTheRunningTurnReadsJoinsItAndWhatItDidNotGoesBackBeforeItEnds() async throws {
         let steer = plugin()
         let transport = FakeACPTransport(exposesAntigravity: true)
@@ -139,7 +127,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         let withdrawn = try await adapter.cancelFollowUp(messageID: "m2", in: handle)
         XCTAssertTrue(withdrawn)
 
-        // The hook hands the file to the agent, which reports the message in two chunks.
         XCTAssertEqual(steer.takeBack(for: conversation), ["Use Python instead"])
         let cannotWithdraw = try await adapter.cancelFollowUp(messageID: "m1", in: handle)
         XCTAssertFalse(cannotWithdraw)
@@ -161,7 +148,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertNil(steer.takeBack(for: conversation), "nothing is left for the next turn")
     }
 
-    /// A write that fails after the hook took the file puts back nothing the agent already has.
     func testAFailedWriteAfterTheHookTookTheFileLeavesNothingToReadTwice() async throws {
         let steer = plugin()
         let transport = FakeACPTransport(exposesAntigravity: true)
@@ -177,7 +163,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         try await adapter.sendFollowUp(HarnessUserInput(text: "Use Python instead"), messageID: "m1", priority: .next, to: handle)
         XCTAssertEqual(steer.takeBack(for: handle.providerSessionID), ["Use Python instead"], "the hook takes it")
 
-        // The folder stops being Yardlet's, so the next write fails.
         try Data(#"{"name":"\#(AntigravityLiveSteer.pluginName)"}"#.utf8).write(to: steer.folder.appending(path: "plugin.json"))
         do {
             try await adapter.sendFollowUp(HarnessUserInput(text: "Skip the slow ones"), messageID: "m2", priority: .next, to: handle)
@@ -193,8 +178,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertEqual(deliveries, [.followUpDelivery(.init(messageID: "m1", state: .read, joinsRunningTurn: true))])
     }
 
-    /// The agent reads messages in the order they were left: text that begins the first and equals a later
-    /// one waits to be ruled out before it counts as the later one.
     func testChunksAreMatchedToTheMessagesInTheOrderTheyWereLeft() {
         var ledger = AntigravitySteerLedger()
         ledger.add(.init(messageID: "m1", text: "foo bar"))
@@ -206,7 +189,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertNil(ledger.read(chunk: "Another hook's words"))
     }
 
-    /// The composer offers steering on an Antigravity task only while the setting is on.
     @MainActor
     func testTheComposerSteersAnAntigravityTaskOnlyWhileTheSettingIsOn() {
         for (on, policy) in [(true, FollowUpPolicy.antigravity), (false, .afterTurn)] {
@@ -220,7 +202,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertEqual(FollowUpPolicy.antigravity.heldStatus, L10n.string("Delivered · Antigravity reads it at its next step"))
     }
 
-    /// An app with "Send now in Antigravity tasks" on, whose Antigravity task's first prompt is running.
     @MainActor
     private func runningApp() async throws -> (AppModel, SessionRecord, FakeACPTransport, AntigravityLiveSteer, String) {
         UserDefaults.yardlet.set(true, forKey: AntigravityLiveSteer.preferenceKey)
@@ -250,8 +231,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         return (model, task, transport, steer, conversation)
     }
 
-    /// A message that cannot join the running turn now (one with an image) waits where it was sent, behind
-    /// what was queued before it.
     @MainActor
     func testAMessageThatCannotJoinTheTurnNowKeepsItsPlaceInTheQueue() async throws {
         let (model, task, _, steer, conversation) = try await runningApp()
@@ -264,8 +243,6 @@ final class AntigravityLiveSteerTests: XCTestCase {
         XCTAssertNil(steer.takeBack(for: conversation), "nothing was left for the hook")
     }
 
-    /// In the app: a message the hook handed over shows once, inside the turn that read it, and one the
-    /// turn ended without reading starts the next turn, also shown once.
     @MainActor
     func testTheAppShowsAReadMessageOnceAndStartsTheNextTurnWithOneTheTurnDidNotRead() async throws {
         let (model, task, transport, steer, conversation) = try await runningApp()

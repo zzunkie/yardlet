@@ -122,7 +122,6 @@ extension RemoteBridgeTests {
             XCTAssertTrue(text.contains("Tuesday"))
         }
 
-        // Changes other than the reviewed ones, a Discard not confirmed, and a permission withdrawn before Git writes.
         let stale = await write(.init(.stage, expected: RemoteReviewChange.fingerprint("")), in: scope)
         XCTAssertEqual(stale?.reason, .changing)
         let unconfirmed = await write(.init(.discard, expected: try await reviewed(root)), in: scope)
@@ -133,8 +132,6 @@ extension RemoteBridgeTests {
         XCTAssertEqual(revoked, RemoteError(.notAllowed, reason: .fileWrites))
         try await untouched()
 
-        // Another repository, named directly or through a link in the task's folder, and a task below a larger
-        // checkout's root: none of them is changed.
         let outside = await write(.init(.discard, repository: other.path, expected: try await reviewed(other)),
                                   confirmed: true, in: scope)
         XCTAssertEqual(outside?.code, .notFound)
@@ -152,7 +149,6 @@ extension RemoteBridgeTests {
         XCTAssertTrue(otherText.contains("Tuesday"))
         try FileManager.default.removeItem(at: root.appending(path: "linked"))
 
-        // The reviewed changes, staged and unstaged again.
         let stagedNow = await write(.init(.stage, expected: try await reviewed(root)), in: scope)
         XCTAssertNil(stagedNow)
         let staged = try await git.load(workspaceURL: root, target: .staged)
@@ -195,7 +191,6 @@ extension RemoteHostModelTests {
             ConversationFileChangeProjection.carriesFileChanges(host.transcriptBySessionID[session.id] ?? [])
         }
         let remote = RemoteGitDiffReading(model: client, taskID: session.id.uuidString)
-        // The client starts with only the task ID; the task snapshot does not disclose host folders.
         let context = try await remote.context()
         let hostRoot = URL(filePath: try XCTUnwrap(context.workspace))
         XCTAssertEqual(hostRoot.standardizedFileURL.path, session.workspaceURL.standardizedFileURL.path)
@@ -244,9 +239,6 @@ extension RemoteHostModelTests {
         await host.shutdown()
     }
 
-    /// Also draws, into `.build/remote-review-qa`, the remote pane's Stage all and Discard, the refusal after Stage all
-    /// from a device without Write files, and the Discard sheet the pane asks with. `QA_LANGUAGE` names the files of a
-    /// run in another language (`-AppleLanguages '(ko)'`).
     func testReviewChangesNeedTheDevicesWriteFilesPermissionThroughTwoYardlets() async throws {
         let root = try ReviewFixture.repository()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -279,7 +271,6 @@ extension RemoteHostModelTests {
         let reviewed = try await remote.load(workspaceURL: hostRoot, target: .unstaged)
         XCTAssertEqual(reviewed.files.map(\.path), ["README.md", "notes.txt"])
 
-        // A paired device has no Write files until the person at the host allows it.
         let notAllowed = L10n.format("To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.",
                                      client.name)
         do {
@@ -328,7 +319,6 @@ extension RemoteHostModelTests {
         let refusedFromThePane = try await git.load(workspaceURL: root, target: .staged)
         XCTAssertTrue(refusedFromThePane.isEmpty)
 
-        // Allowed: Stage all, Unstage all and Discard change the host's repository as its own Review does.
         try await stack.server.setPermission(.fileWrites, allowed: true, for: try XCTUnwrap(client.host.deviceID))
         try await remote.mutate(.stage, workspaceURL: hostRoot, expected: reviewed)
         let staged = try await git.load(workspaceURL: root, target: .staged)
@@ -341,7 +331,6 @@ extension RemoteHostModelTests {
         let discarded = try await git.load(workspaceURL: root, target: .unstaged)
         XCTAssertTrue(discarded.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "notes.txt").path))
-        // A Review read before the discard no longer matches the host's changes.
         do {
             try await remote.mutate(.discard, workspaceURL: hostRoot, expected: unstaged)
             XCTFail("Discarded changes that are no longer there")

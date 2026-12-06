@@ -34,9 +34,6 @@ final class CodexProcessTransportTests: XCTestCase {
         await transport.stop()
     }
 
-    /// A response many pipe reads long (a whole thread with its turns can be tens of megabytes) is
-    /// read in time that grows with its size: the transport looks for the end of the line only in
-    /// what each read adds, not again through everything it buffered.
     func testALargeResponseIsReadInOnePass() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-rpc-large-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -72,10 +69,6 @@ final class CodexProcessTransportTests: XCTestCase {
             .localizedDescription, "Please try again.")
     }
 
-    // MARK: - A send that ends says why
-
-    /// A request the App Server never answers ends with the request it was and how long Yardlet
-    /// waited, which the task shows, instead of an ID only Yardlet knows.
     func testARequestThatIsNeverAnsweredSaysWhichRequestItWas() async throws {
         let executable = try script("""
         #!/bin/sh
@@ -94,9 +87,6 @@ final class CodexProcessTransportTests: XCTestCase {
         await transport.stop()
     }
 
-    /// An App Server that exits while a request waits ends that request with its exit status and
-    /// the last thing it wrote to stderr. Its exit ends only what was sent to it: a request that
-    /// started the App Server again before that exit was reported is answered by the new one.
     func testAnAppServerThatExitsEndsTheWaitingRequestWithItsOwnWords() async throws {
         let executable = try script(#"""
         #!/bin/sh
@@ -125,7 +115,6 @@ final class CodexProcessTransportTests: XCTestCase {
         let transport = CodexProcessTransport(executableURL: executable, requestTimeout: .seconds(20))
         let first = Task { try await transport.request(.init(id: 21, method: "thread/resume", params: .object([:]))) }
         try await waitUntil { FileManager.default.fileExists(atPath: executable.path + ".read") }
-        // The App Server has ended; its exit waits for the output its child keeps open.
         try await waitUntil {
             do {
                 try await transport.sendResponse(.init(id: .integer(0), result: .null))
@@ -145,15 +134,12 @@ final class CodexProcessTransportTests: XCTestCase {
             XCTAssertTrue(message.contains("fatal: state database is locked"), message)
             XCTAssertTrue(error.localizedDescription.contains("fatal: state database is locked"))
         }
-        // The second App Server answers only now, after the first one's exit was reported.
         FileManager.default.createFile(atPath: executable.path + ".answer", contents: nil)
         let response = try await second.value
         XCTAssertEqual(response.result?["restarted"], .bool(true))
         await transport.stop()
     }
 
-    /// An App Server that stopped reading before Yardlet wrote (it exited, or closed its input) makes the request fail;
-    /// the write must not end Yardlet with SIGPIPE, as it did in a test process whose fake CLI exited at once.
     func testARequestToAnAppServerThatStoppedReadingFailsWithoutEndingYardlet() async throws {
         let executable = try script("""
         #!/bin/sh
@@ -172,8 +158,6 @@ final class CodexProcessTransportTests: XCTestCase {
         await transport.stop()
     }
 
-    /// `emittedAtMs` is only a diagnostic timestamp: a frame that carries it as a fraction or a
-    /// string is still read, so its response still answers its request.
     func testAReplyWithAnUnexpectedTimestampStillAnswersItsRequest() async throws {
         let executable = try script(#"""
         #!/bin/sh

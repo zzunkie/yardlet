@@ -1,11 +1,5 @@
 import Foundation
 
-/// The pull request a task made, as Yardlet shows it beside the task: which one (number, link,
-/// repository) and, when GitHub's CLI could say, its state, its checks and its review.
-///
-/// A Claude Code task names its pull request in its own transcript (`TaskPullRequestLink`); any
-/// task can also be matched by its folder's current branch. Without `gh`, or signed out of it,
-/// only what the transcript names is known, and `state`, `checks` and `review` stay nil.
 struct TaskPullRequest: Equatable, Sendable {
     enum State: String, Equatable, Sendable, CaseIterable {
         case open
@@ -25,7 +19,6 @@ struct TaskPullRequest: Equatable, Sendable {
         case approved
     }
 
-    /// How Yardlet found it: the task's transcript named it, or its folder's branch has it.
     enum Source: Equatable, Sendable {
         case transcriptLink
         case branch(String)
@@ -33,14 +26,10 @@ struct TaskPullRequest: Equatable, Sendable {
 
     let number: Int
     let url: URL
-    /// `owner/name`.
     let repository: String?
     var source: Source
-    /// Nil when GitHub was not asked or could not answer.
     var state: State?
-    /// Nil when the pull request has no checks, or its state is unknown.
     var checks: Checks?
-    /// Nil when no review decided anything yet, or its state is unknown.
     var review: Review?
 
     init(number: Int, url: URL, repository: String?, source: Source = .transcriptLink,
@@ -58,18 +47,14 @@ struct TaskPullRequest: Equatable, Sendable {
         self.init(number: link.number, url: link.url, repository: link.repository)
     }
 
-    /// Whether GitHub answered for it: false when only the transcript's link is known.
     var hasState: Bool { state != nil }
 
-    /// A merged pull request no longer changes; there is nothing to ask GitHub again.
     var isSettled: Bool { state == .merged }
 
-    /// The same pull request, which a link or a branch may name again.
     func isSamePullRequest(as other: TaskPullRequest) -> Bool {
         number == other.number && Self.canonical(url) == Self.canonical(other.url)
     }
 
-    /// `owner/name` from `https://github.com/owner/name/pull/123`.
     static func repository(in url: URL) -> String? {
         let parts = url.path(percentEncoded: false).split(separator: "/").map(String.init)
         guard parts.count >= 4, parts[2] == "pull" else { return nil }
@@ -81,18 +66,13 @@ struct TaskPullRequest: Equatable, Sendable {
     }
 }
 
-/// The record Claude Code writes to a session's transcript when the session opens or finds a pull
-/// request: `{"type":"pr-link","sessionId":…,"prNumber":…,"prUrl":…,"prRepository":…,"timestamp":…}`.
-/// It writes the record again as the session goes on, so the newest one is near the file's end.
 struct TaskPullRequestLink: Equatable, Sendable {
     let number: Int
     let url: URL
     let repository: String?
 
-    /// The bytes every such record holds, as a JSON token (a string value holding them is escaped).
     static let marker = Data(#""pr-link""#.utf8)
 
-    /// The record on one transcript line, nil for any other line.
     init?(line: some DataProtocol) {
         let data = Data(line)
         guard data.range(of: Self.marker) != nil,
@@ -120,7 +100,6 @@ struct TaskPullRequestLink: Equatable, Sendable {
         self.repository = repository
     }
 
-    /// The newest record among the lines of `data` — the last one in it.
     static func latest(in data: Data) -> TaskPullRequestLink? {
         var searchEnd = data.endIndex
         while searchEnd > data.startIndex,
@@ -134,8 +113,6 @@ struct TaskPullRequestLink: Equatable, Sendable {
     }
 }
 
-/// What a scan of one transcript found and how far it read. The next scan of the same file reads
-/// only what was appended since; a replaced or shortened file is scanned again from its end.
 struct ClaudePullRequestLinkScan: Equatable, Sendable {
     struct FileIdentity: Equatable, Sendable {
         let device: Int64
@@ -143,32 +120,15 @@ struct ClaudePullRequestLinkScan: Equatable, Sendable {
     }
 
     let file: FileIdentity
-    /// Just past the last whole line read: where the next scan starts.
     let scannedThrough: Int64
-    /// The newest record up to `scannedThrough`.
     let link: TaskPullRequestLink?
-    /// Where under the config's `projects` folder the transcript was found, so the next scan of
-    /// the same file need not look through every project folder again. In memory only.
     var path: [String]? = nil
 }
 
-/// Finds a transcript's newest `pr-link` record without reading the whole file each time.
-///
-/// The first scan reads back from the file's end a chunk at a time and stops at the first record
-/// it meets, which is the newest. Claude Code writes the record again as a session goes on: in all
-/// 123 of this Mac's transcripts that had one (2026-10-15), the newest was within 33 KiB of the end.
-/// So the first scan goes back at most `maximumFirstScanBytes` and takes a transcript without one
-/// there to have none. Later scans read forward from where the last one stopped, so only appended
-/// lines are read.
 enum ClaudePullRequestLinkScanner {
     static let chunkBytes = 1 << 20
-    /// How far back the first scan of a transcript goes before taking it to have no link.
     static let maximumFirstScanBytes: Int64 = 8 << 20
 
-    /// - Parameters:
-    ///   - size: the file's size now.
-    ///   - previous: the last scan of a file, used when it was this file and it has not shrunk.
-    ///   - read: the bytes at an offset, at most `count` of them.
     static func scan(
         file: ClaudePullRequestLinkScan.FileIdentity,
         size: Int64,
@@ -182,7 +142,6 @@ enum ClaudePullRequestLinkScanner {
         return try scanBackward(file: file, size: size, floor: max(0, size - maximumFirstScanBytes), read: read)
     }
 
-    /// The lines appended after `previous`: a newer record replaces the one it found.
     private static func scanForward(
         _ previous: ClaudePullRequestLinkScan, size: Int64,
         read: (Int64, Int) throws -> Data
@@ -197,7 +156,6 @@ enum ClaudePullRequestLinkScanner {
             guard !bytes.isEmpty else { break }
             position += Int64(bytes.count)
             carry.append(bytes)
-            // Only whole lines: a line still being written is read again next time.
             guard let lastNewline = carry.lastIndex(of: 10) else { continue }
             let whole = carry[carry.startIndex...lastNewline]
             if let found = TaskPullRequestLink.latest(in: Data(whole)) { link = found }
@@ -207,14 +165,11 @@ enum ClaudePullRequestLinkScanner {
         return ClaudePullRequestLinkScan(file: previous.file, scannedThrough: scannedThrough, link: link)
     }
 
-    /// Back from the end of the file's last whole line to `floor`, stopping at the first record.
     private static func scanBackward(
         file: ClaudePullRequestLinkScan.FileIdentity, size: Int64, floor: Int64,
         read: (Int64, Int) throws -> Data
     ) throws -> ClaudePullRequestLinkScan {
         var position = size
-        // Bytes from `position` up to the end of the region still to search; the region's end is
-        // always a line's end.
         var pending = Data()
         var regionEnd: Int64?
         while position > floor {
@@ -224,12 +179,10 @@ enum ClaudePullRequestLinkScanner {
             pending = bytes + pending
             position = start
             if regionEnd == nil {
-                // The file's last whole line ends at its last newline; anything after is being written.
                 guard let lastNewline = pending.lastIndex(of: 10) else { continue }
                 regionEnd = position + Int64(lastNewline - pending.startIndex) + 1
                 pending = Data(pending[...lastNewline])
             }
-            // Lines before the first newline may begin before `position`: keep them for the next chunk.
             let completeFrom: Data.Index
             if position == 0 {
                 completeFrom = pending.startIndex
@@ -247,12 +200,9 @@ enum ClaudePullRequestLinkScanner {
     }
 }
 
-/// `gh pr view --json number,url,state,isDraft,reviewDecision,statusCheckRollup` read into a
-/// `TaskPullRequest`.
 enum GitHubPullRequestStatus {
     static let fields = "number,url,state,isDraft,reviewDecision,statusCheckRollup"
 
-    /// Nil when the output is not a pull request.
     static func parse(_ data: Data, source: TaskPullRequest.Source) -> TaskPullRequest? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let number = object["number"] as? Int, number > 0,
@@ -274,8 +224,6 @@ enum GitHubPullRequestStatus {
                                review: review)
     }
 
-    /// The checks' sum, as `gh pr checks` sums them: any failure fails them, then anything not
-    /// finished keeps them pending; skipped and neutral checks count as passing. Nil without checks.
     static func checks(_ rollup: [[String: Any]]) -> TaskPullRequest.Checks? {
         var sawFailure = false
         var sawPending = false
@@ -295,7 +243,6 @@ enum GitHubPullRequestStatus {
             case "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE":
                 sawFailure = true
             default:
-                // EXPECTED, PENDING, QUEUED, IN_PROGRESS, WAITING, REQUESTED, STALE, or a new one.
                 sawPending = true
             }
         }

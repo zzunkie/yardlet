@@ -3,7 +3,6 @@ import Foundation
 import Network
 #endif
 
-/// A token bucket: `capacity` at once, refilled at `perSecond`.
 public struct RemoteRateBucket: Sendable {
     public let capacity: Double
     public let perSecond: Double
@@ -17,7 +16,6 @@ public struct RemoteRateBucket: Sendable {
         updatedAt = now
     }
 
-    /// Takes one token when there is one.
     public mutating func take(now: Date = Date()) -> Bool {
         refill(now)
         guard tokens >= 1 else { return false }
@@ -25,13 +23,11 @@ public struct RemoteRateBucket: Sendable {
         return true
     }
 
-    /// Some of the bucket is left, for a cost known only afterwards (`spend`).
     public mutating func hasTokens(now: Date = Date()) -> Bool {
         refill(now)
         return tokens > 0
     }
 
-    /// Takes `amount`, below zero when less is left: what comes next waits until it refills.
     public mutating func spend(_ amount: Double, now: Date = Date()) {
         refill(now)
         tokens -= amount
@@ -44,21 +40,16 @@ public struct RemoteRateBucket: Sendable {
 }
 
 extension RemoteProtocol {
-    /// What the Mac holds of a connection's messages that it has received and not yet handled, and of all connections'
-    /// together (§7): a phone that sends faster than the Mac handles is closed (4429) rather than queued without end.
     public static let maxQueuedMessages = 64
     public static let maxQueuedBytes = 16 * 1024 * 1024
     public static let maxQueuedBytesTotal = 64 * 1024 * 1024
 }
 
-/// The rates a connection may send at (§7): every request, and commands apart; a browser tab's requests (§15.25)
-/// have a bucket of their own, which the others do not share.
 public struct RemoteRateLimiter: Sendable {
     private var requests: RemoteRateBucket
     private var commands: RemoteRateBucket
     private var tab: RemoteRateBucket
     private var terminal: RemoteRateBucket
-    /// Requests refused in a row; this many closes the connection.
     public private(set) var refusedInARow = 0
     public static let refusalsBeforeClosing = 20
 
@@ -69,7 +60,6 @@ public struct RemoteRateLimiter: Sendable {
         terminal = RemoteRateBucket(capacity: 120, perSecond: 60, now: now)
     }
 
-    /// Whether the request may go on.
     public mutating func admit(isCommand: Bool, isTabTraffic: Bool = false, isTerminalTraffic: Bool = false, now: Date = Date()) -> Bool {
         var admitted: Bool
         if isTerminalTraffic {
@@ -85,15 +75,11 @@ public struct RemoteRateLimiter: Sendable {
     }
 }
 
-/// How a listener holds connections that have not finished their handshake (§7): at most
-/// `maxWaitingPerHost` from one address and `maxWaiting` in all, the oldest closing for a new one, and none
-/// longer than `handshakeTimeout`. Only the Mac's own limits; a phone needs one connection per path.
 public enum RemoteHandshakeAdmission {
     public static let maxWaiting = 16
     public static let maxWaitingPerHost = 4
     public static let handshakeTimeout: TimeInterval = 10
 
-    /// The waiting connections to close so that a new one from `host` fits.
     public static func displaced<ID: Hashable>(waiting: [(id: ID, host: String, since: Date)], host: String) -> [ID] {
         var remaining = waiting.sorted { $0.since < $1.since }
         var closing: [ID] = []
@@ -107,7 +93,6 @@ public enum RemoteHandshakeAdmission {
     }
 
     #if canImport(Network)
-    /// The address part of a connection's remote endpoint.
     public static func host(of endpoint: NWEndpoint) -> String {
         guard case let .hostPort(host, _) = endpoint else { return "\(endpoint)" }
         switch host {
@@ -120,32 +105,20 @@ public enum RemoteHandshakeAdmission {
     #endif
 }
 
-/// A local record of what remote devices did: when, which device, the request's type, its task or
-/// schedule, the name of a file it opened, the kind of a browser tab's input, the site and permissions a permission
-/// answer was for, the result and why it was refused. Never a message's text, what was typed into a tab, a setting's
-/// value, or a file's path. One JSON object per line, trimmed to the latest lines.
 public final class RemoteAuditLog: @unchecked Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public var at: Date
         public var device: String?
         public var type: String
         public var task: String?
-        /// The schedule a schedule's command named (§15.21).
         public var schedule: String?
         public var project: String? = nil
-        /// The setting or item ID a host-settings command named (§15.36), or the one a refusal was about (§15.16),
-        /// never its value or text.
         public var setting: String? = nil
-        /// The name of the file a `readFile` opened or was refused (§15.22), never its path.
         public var file: String?
-        /// The kind of a browser tab's input (§15.25: `click`, `text`, `key` …), never what was typed; the answer
-        /// (`allow`, `block`, `dismiss`) of `answerTabPermission`.
         public var input: String?
         public var byteCount: Int?
         public var result: String
-        /// Why a command was refused (`RemoteRefusal`), when the host said.
         public var reason: String? = nil
-        /// The site and the permissions (Chromium's names) of the prompt `answerTabPermission` answered.
         public var origin: String? = nil
         public var permissions: [String]? = nil
     }
@@ -153,8 +126,6 @@ public final class RemoteAuditLog: @unchecked Sendable {
     private let fileURL: URL
     private let queue = DispatchQueue(label: "yardlet.remote.audit")
     private let keptLines: Int
-    /// The size past which the file is read again to trim it (on `queue`): a file of long lines that is not yet
-    /// over its lines is read again only once it grew by a quarter, not on every line.
     private var nextTrimCheck: UInt64 = 0
 
     public init(fileURL: URL, keptLines: Int = 2_000) {
@@ -182,7 +153,6 @@ public final class RemoteAuditLog: @unchecked Sendable {
             defer { try? handle.close() }
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: line)
-            // Trim to the latest lines once the file holds a quarter more than it keeps.
             if let size = try? handle.offset(), size > max(UInt64(keptLines * 200), nextTrimCheck),
                let data = try? Data(contentsOf: fileURL) {
                 let lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
@@ -197,7 +167,6 @@ public final class RemoteAuditLog: @unchecked Sendable {
         }
     }
 
-    /// Waits for every entry recorded so far to be written (tests).
     public func flush() {
         queue.sync {}
     }

@@ -1,26 +1,19 @@
 import Foundation
 import YardletAgentTools
 
-/// A stdio MCP server Yardlet started: it writes newline-delimited JSON-RPC to the server's
-/// standard input and reads the server's lines back.
 protocol MCPStdioChannel: AnyObject, Sendable {
-    /// The server's standard output, a line at a time; it ends when the server exits.
     var lines: AsyncStream<String> { get }
-    /// Writes one message followed by a newline.
     func send(_ message: Data) throws
-    /// The end of what the server wrote to standard error, which says why it stopped.
     func errorTail() -> String
     func terminate()
 }
 
-/// Starts the server, once per connection.
 protocol MCPStdioLaunching: Sendable {
     func launch() throws -> any MCPStdioChannel
 }
 
 enum MCPStdioError: Error, Equatable, LocalizedError {
     case cannotStart(String)
-    /// The server exited; what it wrote to standard error, if anything.
     case exited(String)
     case rpc(code: Int64, message: String)
     case invalidResponse
@@ -35,11 +28,6 @@ enum MCPStdioError: Error, Equatable, LocalizedError {
     }
 }
 
-/// An MCP client over a server's standard input and output (MCP "stdio" transport): Xcode's
-/// `mcpbridge`. Requests run concurrently and meet their replies by ID. The server starts on the
-/// first request and again on the first request after it exits; nothing restarts it otherwise. A
-/// request the caller cancels is cancelled at the server too. Requests have no time limit of their
-/// own, since a build or a test run takes minutes; the harness's limit for a tool call applies.
 actor MCPStdioClient {
     private let launcher: any MCPStdioLaunching
     private let clientVersion: String
@@ -49,7 +37,6 @@ actor MCPStdioClient {
     private var initialized = false
     private var initialization: Task<Void, Error>?
     private var nextID: Int64 = 1
-    /// Why the last server stopped, for a request that finds it gone.
     private var lastReason = ""
 
     init(launcher: any MCPStdioLaunching, clientVersion: String) {
@@ -69,17 +56,14 @@ actor MCPStdioClient {
         return tools
     }
 
-    /// The server's `CallToolResult` as sent.
     func callTool(name: String, arguments: ToolJSON) async throws -> ToolJSON {
         try await request("tools/call", .object(["name": .string(name), "arguments": arguments]))
     }
 
-    /// The server's `ReadResourceResult` for one URI, as sent: an MCP App's view (`MCPAppView`).
     func readResource(uri: String) async throws -> ToolJSON {
         try await request("resources/read", .object(["uri": .string(uri)]))
     }
 
-    /// Ends the server; the next request starts it again.
     func close() {
         let channel = channel
         stop(MCPStdioError.exited(""))
@@ -91,7 +75,6 @@ actor MCPStdioClient {
         return try await send(method, params)
     }
 
-    /// Concurrent first requests share one start and one `initialize`.
     private func initializeIfNeeded() async throws {
         guard !initialized else { return }
         if let initialization { return try await initialization.value }
@@ -174,8 +157,6 @@ actor MCPStdioClient {
         }
     }
 
-    /// A reply meets its request; a request from the server gets an answer (`ping`) or a refusal,
-    /// since Yardlet offers it nothing; a notification is let pass.
     private func receive(_ line: String) {
         guard let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(line.utf8)) else { return }
         let id: Int64? = if case .integer(let value) = message["id"] { value } else { nil }
@@ -205,7 +186,6 @@ actor MCPStdioClient {
         stop(MCPStdioError.exited(lastReason))
     }
 
-    /// Forgets the server and fails what waits on it.
     private func stop(_ failure: Error) {
         channel = nil
         reader = nil
@@ -215,7 +195,6 @@ actor MCPStdioClient {
         for continuation in waiting.values { continuation.resume(throwing: failure) }
     }
 
-    /// The server's last words, without the `error:` a command-line tool puts first.
     static func reason(_ text: String) -> String {
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let last = lines.last else { return "" }
@@ -224,12 +203,9 @@ actor MCPStdioClient {
     }
 }
 
-/// A server run as a child process of Yardlet, so macOS and the server see Yardlet as the one asking
-/// (Xcode names the app that connects). Its standard input closing ends it when Yardlet quits.
 struct ProcessMCPStdioLauncher: MCPStdioLaunching {
     let executable: URL
     var arguments: [String] = []
-    /// The whole environment it starts with; nil for Yardlet's own.
     var environment: [String: String]? = nil
     var directory: URL? = nil
 
@@ -241,7 +217,6 @@ struct ProcessMCPStdioLauncher: MCPStdioLaunching {
 final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
     let lines: AsyncStream<String>
     private let channel: LineDelimitedProcessChannel
-    /// The last of standard error kept, enough for the reason a server gives.
     private static let errorLimit = 4_096
 
     init(executable: URL, arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws {
@@ -251,10 +226,6 @@ final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
             stderrLimit: Self.errorLimit
         )
         self.channel = channel
-        // The channel splits at newline bytes only: a JSON string may hold U+2028, which line
-        // readers also end a line at, and the encoder escapes every real newline. Its events end
-        // with the server's exit, after both outputs have been read, so the reason the server
-        // wrote last is kept by the time its client reads it.
         let events = channel.events
         let (lines, continuation) = AsyncStream.makeStream(of: String.self)
         self.lines = lines
@@ -274,10 +245,6 @@ final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
         channel.stderrText
     }
 
-    /// A server is asked to end the way MCP has a client end a stdio server, by closing its input,
-    /// and has a second to do it. Then it is ended with everything it started, as a harness's CLI
-    /// is: a server that npx, uvx or a shell runs is that process's child, and what a server starts
-    /// can be in a process group of its own.
     func terminate() {
         channel.end(after: .seconds(1))
     }

@@ -1,26 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-// The scheduled-task tools (`ScheduleToolCatalog`, docs/AGENT_BROWSER_TOOLS.md, "Scheduled-task tools"): an agent in a Yardlet task
-// creates, lists, changes, deletes and runs the person's schedules, as the Claude app's agents do
-// through its `scheduled-tasks` server. Every call is answered here against the one scheduler the
-// person's own Scheduled tasks use, so a schedule an agent makes is the same record, runs the same
-// way and is changed, paused or deleted in the same place. What a call leaves out comes from the task
-// that made it, as the Claude app fills `cwd` and `notifySessionId` from the calling session: its
-// harness, the folder it came from, its project and account, and its Auto or Bypass permissions (on
-// another harness, its level in that harness's terms, as `create_task` gives a child).
-//
-// In a task that asks the person, every change was asked about on one card before the call came here:
-// Claude Code's CLI card for its direct call in Default or Accept edits, else Yardlet's own
-// (`AgentToolBroker+Approvals`), which names the schedule, where its runs go and the mode they use. So
-// nothing here asks again: a schedule in another project, runs that continue another task, and a
-// change to a schedule whose runs do more without asking than the caller may each went on that card.
-// A session a schedule started is asked as any task in its permission mode is (the person chose that
-// mode for the schedule's runs, and a card raised while nobody is there would only stop the run), but
-// as the Claude app refuses, it may not run a schedule or delete the one that started it. What an
-// agent writes runs as its task's message, never as the person's, and a schedule runs no more freely
-// than the task that made it.
-
 extension AppModel: ScheduleToolHandling {
     func callScheduleTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
         let arguments = JSONValue(arguments)
@@ -42,19 +22,10 @@ extension AppModel: ScheduleToolHandling {
         }
     }
 
-    // MARK: - From a scheduled run
-
-    /// The schedule whose run started this task as a new task, if one did. A task a run only continued, such
-    /// as the one that made a schedule continuing it, is the person's own and is not asked more for it.
     func scheduleThatStarted(_ taskID: UUID) -> ScheduledTask? {
         scheduledTasks.schedule(startedTask: taskID)
     }
 
-    /// Why a change from a task a schedule started may not go ahead, or nil. As the Claude app refuses
-    /// in a scheduled-run session: no run of a schedule, and no deleting the schedule that started it.
-    /// Any other change is asked as in an ordinary task of the same permission mode (Claude Code's card,
-    /// Auto's classifier, or nothing in Bypass permissions), since the person chose that mode for the
-    /// schedule's runs.
     private func scheduledRunRefusal(_ tool: String, arguments: JSONValue, caller: SessionToolCaller) -> String? {
         guard let origin = scheduleThatStarted(caller.hostTaskID) else { return nil }
         if tool == ScheduleToolCatalog.run {
@@ -68,8 +39,6 @@ extension AppModel: ScheduleToolHandling {
         }
         return nil
     }
-
-    // MARK: - create_scheduled_task
 
     private func createScheduleFromTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         typealias Key = ScheduleToolCatalog.Key
@@ -95,9 +64,6 @@ extension AppModel: ScheduleToolHandling {
         if let refusal = await scheduleAgentRefusal(destination, previous: nil, promptChanged: true, caller: caller) {
             return .failure("Nothing was created: \(refusal)", .refused, retry: .no)
         }
-        // A call made again after its answer never reached the agent, or a second call that waited on the same card,
-        // gets the schedule its task already made, still on, instead of one more that sends the same message at the same
-        // time. Nothing is awaited between this look and the create, so two such calls cannot both miss it.
         if let same = scheduledTasks.schedules.first(where: {
             $0.isEnabled && $0.agentTaskID == caller.hostTaskID && $0.name == name && $0.prompt == prompt
                 && $0.trigger == trigger && $0.destination == destination
@@ -116,15 +82,10 @@ extension AppModel: ScheduleToolHandling {
                                                        body: scheduleToolSummary(schedule)))
     }
 
-    /// The Claude app's notice for a schedule an agent made without a card (Bypass permissions, or Auto
-    /// whose classifier let it through): "Claude scheduled a task: “{name}”" and the mode its runs use.
-    /// It leads to the task that made it, where the schedule's row opens it. A caller that asks before a
-    /// change saw the request card, so it gets none.
     private func announceAgentSchedule(_ schedule: ScheduledTask, caller: SessionToolCaller) async {
         guard let host = store.sessions.first(where: { $0.id == caller.hostTaskID }),
               let mode = Self.unaskedPermissionMode(of: host) else { return }
         guard (await systemNotificationCenter.authorization()).isDeliverable else { return }
-        // A new task's runs use the schedule's own permission, which may be another harness's.
         let destination = schedule.destination
         let runMode = destination.mode == .newTask
             ? ScheduleNameDirectory.runModeName(of: destination) : ClaudePermissionMode.displayName(mode) ?? mode
@@ -135,9 +96,6 @@ extension AppModel: ScheduleToolHandling {
             target: SystemNotificationTarget(sessionID: host.id)))
     }
 
-    /// The mode a Claude Code task runs changes in without a card (Bypass permissions, or Auto, whose
-    /// classifier decides), which a new schedule it makes carries over as the Claude app's does; nil
-    /// for any other mode or harness.
     static func unaskedPermissionMode(of session: SessionRecord) -> String? {
         guard session.harness == .claudeCode,
               let mode = session.providerOptions[ClaudeLaunchOption.permissionMode],
@@ -152,7 +110,6 @@ extension AppModel: ScheduleToolHandling {
             return .failure(SessionToolError(
                 message: "the prompt is longer than \(ScheduleToolCatalog.maximumPromptLength) characters."))
         }
-        // Each run sends it as this task's message, as `send_message_to_task` and `create_task` send theirs.
         guard !prompt.hasPrefix("/") else {
             return .failure(SessionToolError(message: "the prompt must be words, not a slash command; each run "
                 + "sends it as this task's message."))
@@ -160,10 +117,6 @@ extension AppModel: ScheduleToolHandling {
         return .success(prompt)
     }
 
-    /// Why what an agent makes or changes in a schedule may not stand, or nil. Each run does what the caller could do
-    /// itself: a new task's run is a child task it starts later (`create_task`'s nesting limit), no freer than the
-    /// caller. Where the runs go and what they say the person saw on the call's card. `previous` is where the runs
-    /// went before, for a change: only what changed is weighed.
     private func scheduleAgentRefusal(_ destination: ScheduleDestination, previous: ScheduleDestination?,
                                       promptChanged: Bool, caller: SessionToolCaller) async -> String? {
         guard destination.mode == .newTask else { return nil }
@@ -178,10 +131,6 @@ extension AppModel: ScheduleToolHandling {
         return scheduleFreedomRefusal(destination, caller: caller)
     }
 
-    /// Why a new task's runs would do more without asking than the caller may, or nil: a Claude Code run in a
-    /// mode, or a Codex run with a permission, freer than the caller's (`scheduleModeCeiling`), or any other
-    /// harness's run from a read-only caller, since only Claude Code's and Codex's permissions are kept with a
-    /// schedule.
     private func scheduleFreedomRefusal(_ destination: ScheduleDestination, caller: SessionToolCaller) -> String? {
         let harness = destination.harness
         let choice = destination.modelChoice ?? NewTaskModelChoice(model: nil)
@@ -203,20 +152,12 @@ extension AppModel: ScheduleToolHandling {
     }
 
 
-    /// A schedule's name: the one given, on one line, or the prompt's first words.
     static func scheduleName(_ given: String?, prompt: String) -> String {
         let line = ScheduleToolCatalog.oneLine(given ?? "").trimmingCharacters(in: .whitespaces)
         let name = line.isEmpty ? SessionTitleProjection.provisionalTitle(from: prompt) : line
         return String(name.prefix(ScheduleToolCatalog.maximumNameLength))
     }
 
-    // MARK: - list_scheduled_tasks
-
-    /// In Scheduled tasks' order. Listing several gives the start of each prompt and leaves out the one-offs
-    /// that ran unless asked: whole prompts of every schedule agents left made a listing too long to read. Claude
-    /// Code runs it without its CLI's card (`claudeAllowedTools`), so in a task that asks the person, a listing gives
-    /// no prompt of another project's schedule, and reading one by its id asks first, as `read_task` does for
-    /// another project's task.
     private func listSchedulesForTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let asks = sessionToolAsksPerson(caller)
         if arguments[ScheduleToolCatalog.Key.scheduleID] != nil {
@@ -268,8 +209,6 @@ extension AppModel: ScheduleToolHandling {
             note: notes.isEmpty ? nil : notes.joined(separator: " "))))
     }
 
-    /// The project a schedule's runs belong to: its new tasks' project or the one holding their folder, or the
-    /// project of the task its runs continue.
     private func scheduleProject(_ schedule: ScheduledTask) -> Project? {
         let destination = schedule.destination
         switch destination.mode {
@@ -281,15 +220,10 @@ extension AppModel: ScheduleToolHandling {
         }
     }
 
-    /// The task a schedule's runs continue, archived or not.
     private func scheduleTarget(_ id: UUID) -> SessionRecord? {
         store.sessions.first { $0.id == id } ?? store.archivedSessions?.first { $0.id == id }?.session
     }
 
-    /// Whether a schedule's runs go past the caller's own project: new tasks in another project or a folder outside
-    /// the caller's, or messages into another project's task, archived or not. What it cannot place counts as past:
-    /// a schedule of chats, or one continuing a task no longer there, unless the caller made it or its runs nest
-    /// under or continue the caller.
     func scheduleIsPastProject(_ schedule: ScheduledTask, caller: SessionToolCaller) -> Bool {
         let destination = schedule.destination
         let host = caller.hostTaskID
@@ -311,8 +245,6 @@ extension AppModel: ScheduleToolHandling {
             return sessionToolReadsPastProject(target, caller: caller)
         }
     }
-
-    // MARK: - update_scheduled_task
 
     private func updateScheduleFromTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         typealias Key = ScheduleToolCatalog.Key
@@ -356,7 +288,6 @@ extension AppModel: ScheduleToolHandling {
             return .error("Nothing was updated for scheduled task \(schedule.id.uuidString): give at least one of "
                 + "name, prompt, cronExpression, fireAt, enabled, or where each run goes.")
         }
-        // A prompt the agent wrote runs as this task's message; one the person wrote stays theirs wherever it goes.
         let promptChanged = edited.prompt != schedule.prompt
         if promptChanged { edited.agentTaskID = caller.hostTaskID }
         if promptChanged || edited.destination != schedule.destination {
@@ -365,13 +296,11 @@ extension AppModel: ScheduleToolHandling {
                 return .failure("Nothing was updated: \(refusal)", .refused, retry: .no)
             }
         }
-        // The schedule may have changed or gone meanwhile.
         guard scheduledTasks.schedule(id: schedule.id) == schedule else {
             return .error("Nothing was updated: the schedule changed meanwhile; list it and try again.")
         }
         if edited != schedule { scheduledTasks.update(edited) }
         if let enabled {
-            // Resuming one that turned itself off clears why, as Resume in Scheduled tasks does.
             if enabled != schedule.isEnabled || (enabled && schedule.state.stopReason != nil) {
                 scheduledTasks.setEnabled(enabled, for: schedule.id)
             }
@@ -384,8 +313,6 @@ extension AppModel: ScheduleToolHandling {
             + "\(updated.id.uuidString)) updated: \(parts.joined(separator: ", ")).\n\n" + scheduleToolSummary(updated))
     }
 
-    // MARK: - delete_scheduled_task
-
     private func deleteScheduleFromTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let schedule: ScheduledTask
         switch scheduleForTool(arguments) {
@@ -396,8 +323,6 @@ extension AppModel: ScheduleToolHandling {
         return .text("Scheduled task \"\(ScheduleToolCatalog.oneLine(schedule.name))\" (scheduleId: "
             + "\(schedule.id.uuidString)) deleted. It will not run again; the tasks its runs started stay.")
     }
-
-    // MARK: - run_scheduled_task
 
     private func runScheduleFromTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let schedule: ScheduledTask
@@ -438,8 +363,6 @@ extension AppModel: ScheduleToolHandling {
         }
     }
 
-    // MARK: - list_task_runs
-
     private func listScheduleRunsForTool(_ arguments: JSONValue) -> AgentToolResult {
         let schedule: ScheduledTask
         switch scheduleForTool(arguments) {
@@ -461,8 +384,6 @@ extension AppModel: ScheduleToolHandling {
             scheduleId: schedule.id.uuidString, totalRuns: schedule.state.runs.count, runs: Array(runs))))
     }
 
-    // MARK: - What a schedule reads as
-
     struct ScheduleToolEntry: Encodable, Equatable {
         var scheduleId: String
         var name: String
@@ -479,18 +400,15 @@ extension AppModel: ScheduleToolHandling {
         var folder: String?
         var project: String?
         var useWorktree: Bool?
-        /// The task each new task nests under; nil for a top-level task.
         var nestedUnderTaskId: String?
         var model: String?
         var effort: String?
         var permissionMode: String?
-        /// Left out of a listing for another project's schedule, in a task that asks the person.
         var prompt: String?
     }
 
     struct ScheduleToolListing: Encodable, Equatable {
         var scheduledTasks: [ScheduleToolEntry]
-        /// The one-offs that ran, left out unless `includeFinished`.
         var finishedNotListed: Int?
         var note: String?
     }
@@ -513,7 +431,6 @@ extension AppModel: ScheduleToolHandling {
         var runs: [ScheduleToolRun]
     }
 
-    /// With `promptLength`, a longer prompt is cut there and ends in "…".
     func scheduleToolEntry(_ schedule: ScheduledTask, promptLength: Int? = nil) -> ScheduleToolEntry {
         let destination = schedule.destination
         let calendar = scheduledTasks.calendar()
@@ -543,8 +460,6 @@ extension AppModel: ScheduleToolHandling {
                 ?? schedule.prompt)
     }
 
-    /// Lines as the Claude app's create answer has them: the schedule, the next run, where each run
-    /// goes, and that it runs while Yardlet is open.
     func scheduleToolSummary(_ schedule: ScheduledTask) -> String {
         let calendar = scheduledTasks.calendar()
         let destination = schedule.destination
@@ -594,14 +509,10 @@ extension AppModel: ScheduleToolHandling {
         }
     }
 
-    /// A time as the tools spell it: ISO 8601 in the Mac's local time, with its offset.
     func scheduleToolISO(_ date: Date) -> String {
         ScheduleToolText.iso(date, calendar: scheduledTasks.calendar())
     }
 
-    // MARK: - Arguments
-
-    /// The schedule a call names by its ID.
     private func scheduleForTool(_ arguments: JSONValue) -> Result<ScheduledTask, SessionToolError> {
         let key = ScheduleToolCatalog.Key.scheduleID
         guard let reference = arguments[key]?.stringValue?.trimmingCharacters(in: .whitespaces),
@@ -615,7 +526,6 @@ extension AppModel: ScheduleToolHandling {
         return .success(schedule)
     }
 
-    /// The trigger a call gives: a cron expression or a moment, not both. Nil when it gives neither.
     func scheduleToolTrigger(_ arguments: JSONValue, now: Date) -> Result<ScheduleTrigger?, SessionToolError> {
         typealias Key = ScheduleToolCatalog.Key
         let cron = arguments[Key.cronExpression]?.stringValue?.trimmingCharacters(in: .whitespaces)
@@ -645,14 +555,10 @@ extension AppModel: ScheduleToolHandling {
         }
     }
 
-    /// Where each run goes: the call's choices over `base` (the schedule being changed) or, for a new
-    /// schedule, over the calling task — its harness, the folder it came from, its project, account and
-    /// Auto or Bypass permissions.
     func scheduleToolDestination(_ arguments: JSONValue, caller: SessionToolCaller,
                                  base: ScheduleDestination?) async -> Result<ScheduleDestination, SessionToolError> {
         typealias Key = ScheduleToolCatalog.Key
         let host = store.sessions.first { $0.id == caller.hostTaskID }
-        // Continuing a task: each run is that task's next message, on its own harness and settings.
         if let reference = arguments[Key.continueTaskID]?.stringValue?.trimmingCharacters(in: .whitespaces),
            !reference.isEmpty {
             let target: SessionRecord
@@ -683,10 +589,6 @@ extension AppModel: ScheduleToolHandling {
         destination.targetTaskID = nil
         destination.harness = harness
 
-        // The place: a project by name or a folder by path, or a chat (Scheduled tasks' "Chat (no project)":
-        // no folder, so each run makes its own), else the schedule's own, else the folder the caller came
-        // from (a task in a worktree schedules in its repository, as the Claude app takes the session's
-        // `originCwd`).
         let chat = Self.bool(arguments[Key.chat])
         if let place = arguments[Key.project]?.stringValue, !place.trimmingCharacters(in: .whitespaces).isEmpty {
             guard chat != true else {
@@ -714,8 +616,6 @@ extension AppModel: ScheduleToolHandling {
             destination.startsInNewWorktree = worktree
         }
 
-        // The account: the caller's own when it is the same harness, else the harness's new-task account
-        // when the run starts.
         if !keepsBase || harnessChanged {
             if let host, host.harness == harness {
                 destination.accountID = host.connection?.id ?? AccountChoice.nativeID(for: harness)
@@ -724,11 +624,6 @@ extension AppModel: ScheduleToolHandling {
             }
         }
 
-        // Model, effort and permission mode, in the harness's own values. A new Claude Code schedule made
-        // from a Claude Code task in Auto or Bypass permissions keeps that mode, as the Claude app's does;
-        // otherwise its runs start at the caller's level in the harness's terms, as its child tasks do: a
-        // caller that runs without asking makes runs that do not ask (Bypass permissions, Full access), one
-        // that reads only makes runs that read only, and any other runs in the default mode.
         var choice = (keepsBase && !harnessChanged ? destination.modelChoice : nil) ?? NewTaskModelChoice(model: nil)
         if !keepsBase || harnessChanged {
             choice.permissionMode = Self.permissionKey(for: harness).flatMap { key in
@@ -743,7 +638,6 @@ extension AppModel: ScheduleToolHandling {
             choice.effort = effort.isEmpty ? nil : effort
         }
         if let mode = arguments[Key.permissionMode]?.stringValue?.trimmingCharacters(in: .whitespaces) {
-            // A schedule does not do more without asking than the task that makes it may.
             switch sessionToolPermission(mode, harness: harness, caller: caller, subject: "each run",
                                          personChooses: "Scheduled tasks") {
             case let .success(value): choice.permissionMode = value
@@ -759,9 +653,6 @@ extension AppModel: ScheduleToolHandling {
                 message: "Yardlet does not choose a model or permission mode for \(harness.displayName) here."))
         }
         destination.modelChoice = hasChoice ? choice : nil
-        // New runs nest under the task that made the schedule, as a Claude app schedule reports to the
-        // session that made it (`notifySessionId`), unless they are top-level tasks, as a schedule made in
-        // Scheduled tasks starts them.
         if let topLevel = Self.bool(arguments[Key.topLevel]) {
             destination.parentTaskID = topLevel ? nil : caller.hostTaskID
         } else if !keepsBase {
@@ -772,12 +663,6 @@ extension AppModel: ScheduleToolHandling {
 }
 
 extension AppModel {
-    /// The freest permission, on Claude Code's scale (`ClaudePermissionMode.freedom`), that a task or
-    /// schedule the caller makes may run with: a Claude Code task's own mode, else the mode that matches
-    /// the caller's permission level (a harness's default edits its folder as acceptEdits does), raised to
-    /// a Codex task's own permission where that is freer (Approve for me as Auto). Codex's Custom, whatever
-    /// `config.toml` says, raises nothing. A subagent is measured by its own options, never its host task's
-    /// (`sessionToolCallerOptions`).
     func scheduleModeCeiling(_ caller: SessionToolCaller) -> Int {
         let own = sessionToolCallerOptions(caller)
         if caller.harness == .claudeCode, let own {
@@ -794,7 +679,6 @@ extension AppModel {
         return ceiling
     }
 
-    /// A task as a schedule's card names it, the task its runs continue: its title and the mode its turns run in.
     func scheduleCardTask(_ id: UUID) -> ScheduleToolApproval.ContinuedTask? {
         guard let session = store.sessions.first(where: { $0.id == id }) else { return nil }
         let mode = session.harness == .antigravityCLI ? AntigravityPermissionMode.saved(in: session.providerOptions)
@@ -804,7 +688,6 @@ extension AppModel {
             mode: ScheduleNameDirectory.modeName(NewTaskModelChoice(model: nil, permissionMode: mode), harness: session.harness))
     }
 
-    /// A permission level on Claude Code's scale: a harness's default edits its folder as acceptEdits does.
     static func freedom(of level: TaskPermissionLevel) -> Int {
         switch level {
         case .readOnly: ClaudePermissionMode.freedom(ClaudePermissionMode.plan)
@@ -821,8 +704,6 @@ private extension ScheduleTrigger {
     }
 }
 
-/// How the scheduled-task tools spell a trigger for the agent: in English and the Mac's local time,
-/// with the cron expression or moment the tools take.
 enum ScheduleToolText {
     static func summary(_ trigger: ScheduleTrigger, calendar: Calendar) -> String {
         let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -846,14 +727,11 @@ enum ScheduleToolText {
         }
     }
 
-    /// The five-field cron expression a repeating trigger is, in local time; nil for a one-off, for times
-    /// that are not all at one minute, and for an interval that does not keep to cron's hours.
     static func cronExpression(_ trigger: ScheduleTrigger, calendar: Calendar) -> String? {
         func dayField(_ set: Set<ScheduleWeekday>) -> String {
             set.isEmpty || set == ScheduleWeekday.everyDay
                 ? "*" : set.sorted().map { String($0.rawValue - 1) }.joined(separator: ",")
         }
-        // The minute and hour fields of times at one minute: "55 9,11,13".
         func timeFields(_ list: [ScheduleTime]) -> String? {
             let times = ScheduleTime.ordered(list)
             guard let minute = times.first?.minute, times.allSatisfy({ $0.minute == minute }) else { return nil }
@@ -873,8 +751,6 @@ enum ScheduleToolText {
         }
     }
 
-    /// Thread-safe cache of `ISO8601DateFormatter` and local `DateFormatter` instances so formatting or parsing
-    /// many scheduled-task timestamps does not re-create ICU calendars and `CFDateFormatter` objects on every call.
     private final class FormatterCache: @unchecked Sendable {
         static let shared = FormatterCache()
 
@@ -968,7 +844,6 @@ enum ScheduleToolText {
         FormatterCache.shared.formatISO(date, timeZone: calendar.timeZone)
     }
 
-    /// An ISO 8601 time; one without an offset is read in the calendar's time zone.
     static func moment(_ text: String, calendar: Calendar) -> Date? {
         FormatterCache.shared.parseMoment(text, calendar: calendar)
     }

@@ -4,10 +4,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A Codex task before its first turn and while detached (plan M7):
-/// the saved snapshot or the sent message first, then the thread once it attaches, in the same view.
-/// Mounted in an unshown window through `TaskConversationView`, as the task draws it. Images go to
-/// `.build/codex-detached-qa/codex-{detached,attached}-{light,dark}.png`.
 @MainActor
 final class CodexDetachedConversationTests: XCTestCase {
     @Observable
@@ -78,7 +74,6 @@ final class CodexDetachedConversationTests: XCTestCase {
         let state = thread(turns: 1...10)
         let workspace = TaskWorkspaceState()
         workspace.codex.bookmark = .init(anchorID: "turn-2", fraction: 0, followsLatest: false)
-        // A snapshot that kept only the newest turns.
         let feed = Feed(entries: CodexTranscriptSnapshotProjection.entries(from: thread(turns: 6...10)))
         let host = mount(feed, workspace: workspace)
         defer { host.close() }
@@ -95,7 +90,6 @@ final class CodexDetachedConversationTests: XCTestCase {
 
     func testTheFirstMessageOfANewTaskStaysWhenItsTurnArrives() throws {
         let workspace = TaskWorkspaceState()
-        // What the shared transcript kept for this task before (read once, then folded in).
         workspace.transcript.bookmark = .init(anchorID: UUID().uuidString, fraction: 0.5, followsLatest: false)
         let feed = Feed(entries: [TranscriptEntry(content: .user(text: "Start the build"))])
         let host = mount(feed, workspace: workspace)
@@ -115,8 +109,6 @@ final class CodexDetachedConversationTests: XCTestCase {
         let turnText = host.accessibilityElements().map(\.description)
         XCTAssertEqual(turnText.filter { $0.contains("Start the build") }.count, 1, turnText.joined(separator: "\n"))
     }
-
-    // MARK: - Fixtures
 
     private struct Host: View {
         let feed: Feed
@@ -173,7 +165,6 @@ final class CodexDetachedConversationTests: XCTestCase {
         .object(["id": .string(id), "type": .string("agentMessage"), "text": .string(text), "phase": .string("final_answer")])
     }
 
-    /// The conversation's scroll view: the tallest one, as the composer has small ones of its own.
     private func scrollView(in view: NSView) -> NSScrollView? {
         func all(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(all)

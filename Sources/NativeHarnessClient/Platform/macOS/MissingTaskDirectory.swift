@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-/// Creates just the missing leaf, relative to an already-open parent. A link, file, missing
-/// volume or directory swapped in after the banner was drawn cannot become a creation target.
 enum MissingTaskDirectory {
     static func canCreate(_ folder: URL) -> Bool {
         (try? withParent(of: folder) { parent, name in
@@ -35,8 +33,6 @@ enum MissingTaskDirectory {
         return try body(descriptor, name)
     }
 
-    /// A missing item under /Volumes is ambiguous until the named mount point reports its own volume.
-    /// An ordinary directory left behind by an ejected disk belongs to the startup volume.
     static func isOnUnmountedVolume(_ folder: URL) -> Bool {
         let components = folder.standardizedFileURL.pathComponents.dropFirst()
         guard components.first?.lowercased() == "volumes" else { return false }

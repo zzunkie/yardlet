@@ -1,26 +1,6 @@
 import CSQLite
 import Foundation
 
-/// Antigravity CLI's own conversation files, read and never written (docs/NATIVE_SESSION_STORAGE.md,
-/// "Antigravity"):
-///
-/// - `conversation_summaries.db`, the index `agy`'s `/resume` lists: one row per conversation with
-///   its title, preview, folders (`workspace_uris`), times and `parent_conversation_id`. Rows whose
-///   `app_data_dir` is `antigravity` are the desktop app's (its `~/.gemini/antigravity`), which the
-///   CLI copies into its own store before it continues one, so they are not offered.
-/// - `conversations/<id>.db` (`<id>.pb` from older CLIs), the conversation itself, which `agy` needs
-///   to continue it. Earlier CLIs removed all but the newest 500 of these at startup and left their
-///   index rows, so a row whose file is gone is not offered; a `-wal` or `-shm` file left without
-///   its database does not count.
-/// - `cache/last_conversations.json`, the folder each `agy` run last continued, which names the
-///   folder of such a conversation (`ownFolder`) when Yardlet did not start it.
-/// - `brain/<id>/.system_generated/logs/transcript_full.jsonl` (else `transcript.jsonl`), the
-///   conversation's readable log: requests, answers, thinking and tool calls.
-/// - `brain/<id>/.system_generated/subagents/<subagent's conversation ID>.json`, the subagents the
-///   conversation started. Each has its own `brain/<id>/` and log.
-///
-/// The index is a SQLite file in WAL mode that `agy` may be writing; opening it read-only could still
-/// create its `-wal`/`-shm` files, so it is read from a private copy that is removed at once.
 struct AntigravityConversationStore: Sendable {
     let root: URL
 
@@ -29,8 +9,6 @@ struct AntigravityConversationStore: Sendable {
             .appending(path: ".gemini/antigravity-cli", directoryHint: .isDirectory))
     }
 
-    /// The largest log tail Yardlet reads into memory. The SQLite summary index is queried by
-    /// SQLite without loading the whole file into memory, so it is not capped at a fixed size.
     static let maximumTranscriptBytes = 8 << 20
 
     struct Summary: Equatable, Sendable {
@@ -39,21 +17,12 @@ struct AntigravityConversationStore: Sendable {
         let preview: String
         let stepCount: Int
         let updatedAt: Date?
-        /// `workspace_uris`, in its order: the folder the conversation ran in, with its `--add-dir` folders,
-        /// or, for one an `agy acp` process ran, every folder that process served, sorted, so its own
-        /// folder need not be the first.
         let workspaceURLs: [URL]
         let parentConversationID: String?
         let nestingDepth: Int
         let appDataDirectory: String
     }
 
-    // MARK: - Listing
-
-    /// Every conversation the CLI can continue by its ID: its own (`antigravity-cli`), not a
-    /// subagent's (`nesting_depth` 0), with steps, and with a known folder: its own (`ownFolder`), else
-    /// the first it lists. Newest first. `startedByYardlet` is the folder Yardlet opened each conversation
-    /// it started in, by the conversation ID in lower case.
     func conversations(startedByYardlet: [String: URL] = [:]) throws -> [ImportableConversation] {
         let lastByFolder = lastConversationFolders()
         return try continuableSummaries().compactMap { summary -> ImportableConversation? in
@@ -66,8 +35,6 @@ struct AntigravityConversationStore: Sendable {
         .sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    /// The conversations of one folder, newest first: those whose own folder it is, and those whose own
-    /// folder is not known that list it among theirs.
     func conversations(in folder: URL, startedByYardlet: [String: URL] = [:],
                        limit: Int = 50) throws -> [ImportableConversation] {
         let target = Self.path(folder)
@@ -94,8 +61,6 @@ struct AntigravityConversationStore: Sendable {
         return summaries.filter { saved.contains($0.conversationID) }
     }
 
-    /// The IDs of the conversations whose own file (`conversations/<id>.db`, or `.pb` from older CLIs)
-    /// is still there, from one listing of the folder.
     private func savedConversationIDs() -> Set<String> {
         let folder = root.appending(path: "conversations", directoryHint: .isDirectory)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.path(folder))) ?? []
@@ -116,15 +81,10 @@ struct AntigravityConversationStore: Sendable {
             parentProviderSessionID: summary.parentConversationID)
     }
 
-    /// The folder a conversation ran in, when it is known: the one Yardlet opened it in, for one Yardlet
-    /// started (a task's, a subagent's), the one `agy` last continued it in
-    /// (`cache/last_conversations.json`), or the only one it lists. A conversation of a shared `agy acp`
-    /// process lists every folder the process served, so one Yardlet has no record of is found in each.
     static func ownFolder(of summary: Summary, startedIn: URL?, lastContinuedIn: URL?) -> URL? {
         startedIn ?? lastContinuedIn ?? (summary.workspaceURLs.count == 1 ? summary.workspaceURLs.first : nil)
     }
 
-    /// The title the CLI generated for a conversation, for the task's title.
     func title(conversationID: String) -> String? {
         let id = conversationID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, !id.contains("/") else { return nil }
@@ -189,7 +149,6 @@ struct AntigravityConversationStore: Sendable {
     }
 
     private static func readSummaries(handle: OpaquePointer, onlyContinuable: Bool) throws -> [Summary] {
-        // Only the columns read here; a newer CLI may add others.
         let filter = onlyContinuable ? " WHERE app_data_dir = 'antigravity-cli' AND nesting_depth = 0 AND step_count > 0" : ""
         let sql = """
             SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris,
@@ -224,7 +183,6 @@ struct AntigravityConversationStore: Sendable {
         return rows
     }
 
-    /// `cache/last_conversations.json`: `{folder: conversation ID}`, inverted.
     func lastConversationFolders() -> [String: URL] {
         let url = root.appending(path: "cache/last_conversations.json")
         guard Self.isRegularFile(url, maximumBytes: 4 << 20),
@@ -246,7 +204,6 @@ struct AntigravityConversationStore: Sendable {
         return preview.isEmpty ? L10n.string("Antigravity conversation") : String(preview.prefix(120))
     }
 
-    /// `["file:///Users/…/project", "file:///tmp"]` → those folders, in order.
     static func folders(in workspaceURIs: String) -> [URL] {
         guard let data = workspaceURIs.data(using: .utf8),
               let values = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
@@ -257,7 +214,6 @@ struct AntigravityConversationStore: Sendable {
         }
     }
 
-    /// `2026-10-16 05:41:41.331209+00:00`, as the index stores it.
     static func date(_ value: String) -> Date? {
         date(value, using: makeDateFormatter())
     }
@@ -283,9 +239,6 @@ struct AntigravityConversationStore: Sendable {
         return nil
     }
 
-    // MARK: - The conversation's log
-
-    /// The log file of a conversation: the untruncated one where the CLI keeps it.
     func transcriptURL(conversationID: String) -> URL? {
         guard Self.isSafeComponent(conversationID) else { return nil }
         let logs = root.appending(path: "brain/\(conversationID)/.system_generated/logs", directoryHint: .isDirectory)
@@ -296,7 +249,6 @@ struct AntigravityConversationStore: Sendable {
         return nil
     }
 
-    /// The conversation as transcript entries, from the newest `maximumTranscriptBytes` of its log.
     func readTranscript(conversationID: String) throws -> AntigravityTranscript {
         guard let url = transcriptURL(conversationID: conversationID) else {
             throw AntigravityConversationStoreError.missingTranscript
@@ -307,7 +259,6 @@ struct AntigravityConversationStore: Sendable {
             stamp: stamp)
     }
 
-    /// The whole lines of the newest `maximumTranscriptBytes` of a log.
     private static func newestLines(of url: URL) throws -> Data {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -315,14 +266,10 @@ struct AntigravityConversationStore: Sendable {
         let start = size > UInt64(maximumTranscriptBytes) ? size - UInt64(maximumTranscriptBytes) : 0
         try handle.seek(toOffset: start)
         var data = try handle.readToEnd() ?? Data()
-        // A cut first line is dropped.
         if start > 0, let newline = data.firstIndex(of: 0x0A) { data = Data(data[data.index(after: newline)...]) }
         return data
     }
 
-    // MARK: - Subagents
-
-    /// A subagent `agy` started for a conversation (`brain/<id>/.system_generated/subagents/<child>.json`).
     struct Subagent: Equatable, Sendable {
         enum Status: Equatable, Sendable {
             case running
@@ -346,7 +293,6 @@ struct AntigravityConversationStore: Sendable {
         }
     }
 
-    /// The subagents `agy` recorded under `conversationID`, in spawn order.
     func subagents(of conversationID: String) -> [Subagent] {
         guard Self.isSafeComponent(conversationID) else { return [] }
         let directory = root.appending(path: "brain/\(conversationID)/.system_generated/subagents",
@@ -389,7 +335,6 @@ struct AntigravityConversationStore: Sendable {
         }
     }
 
-    /// Whether `childConversationID` is recorded as a subagent of `parentConversationID`.
     func hasSubagent(_ childConversationID: String, of parentConversationID: String) -> Bool {
         guard Self.isSafeComponent(parentConversationID), Self.isSafeComponent(childConversationID) else { return false }
         let file = root.appending(
@@ -398,8 +343,6 @@ struct AntigravityConversationStore: Sendable {
         return Self.isRegularFile(file, maximumBytes: 1 << 20)
     }
 
-    /// Whether the log's last non-empty record is a finished `PLANNER_RESPONSE` with no tool calls,
-    /// reading only the tail of the file so polling stays O(1).
     private static func lastRecordIsAtRest(of url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
@@ -415,19 +358,11 @@ struct AntigravityConversationStore: Sendable {
             && (record["tool_calls"]?.arrayValue?.isEmpty ?? true)
     }
 
-    // MARK: - What its tools made
-
-    /// A picture `generate_image` saved.
     struct GeneratedImage: Equatable, Sendable {
         let url: URL
         let createdAt: Date?
     }
 
-    /// The pictures the conversation's `generate_image` calls saved, oldest first. The CLI runs that tool in an
-    /// `image-generator` subagent whose activity reaches no ACP update, so the record is the log of the conversation
-    /// or of a subagent it started. Only the tool's own result counts, and only for a file directly in the
-    /// conversation's own folder, where the CLI saves them. A path in a message is the model's word, and the rest of
-    /// that folder (its logs and the tools' full output) is not the task's to hand out.
     func generatedImages(conversationID: String) -> [GeneratedImage] {
         guard Self.isSafeComponent(conversationID) else { return [] }
         let folder = root.appending(path: "brain/\(conversationID)", directoryHint: .isDirectory)
@@ -446,8 +381,6 @@ struct AntigravityConversationStore: Sendable {
         }
         return images.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
     }
-
-    // MARK: - Files
 
     static func isRegularFile(_ url: URL, maximumBytes: Int) -> Bool {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
@@ -478,7 +411,6 @@ enum AntigravityConversationStoreError: LocalizedError, Equatable {
     }
 }
 
-/// The log a detached Antigravity task last read, and whether the conversation it shows is that log.
 struct AntigravityHistoryShown: Equatable, Sendable {
     let providerSessionID: String
     let stamp: DetachedConversationStamp
@@ -497,19 +429,11 @@ struct AntigravityTranscript: Equatable, Sendable {
     }
 }
 
-/// The log's records as the conversation shows them. A record is
-/// `{step_index, type, source, status, created_at, content?, thinking?, tool_calls?, error?, …}`:
-/// `USER_INPUT` (the request inside `<USER_REQUEST>`, after which the CLI adds metadata of its own),
-/// `PLANNER_RESPONSE` (thinking, the words the model wrote and then its tool calls `{name, args}`), `GENERIC` with status
-/// `ERROR` (a tool that failed, after its call), and `SYSTEM_MESSAGE`, which the CLI adds for the
-/// model and is not shown. The log has no tool output, so a tool row shows only its call.
 enum AntigravityTranscriptParser {
     private static let namespace = UUID(uuidString: "6D1E2A9C-3F4B-4B8E-9C7A-2D5E8F1A0B3C")!
 
     static func entries(conversationID: String, jsonl: Data) -> [TranscriptEntry] {
         var entries: [TranscriptEntry] = []
-        // The last response's tool rows by call, and its step: the CLI gives each call's result the
-        // step after the response, in call order, and logs only the ones that failed.
         var pendingToolEntryIndices: [Int] = []
         var responseStep: Int64?
         var line = 0
@@ -533,8 +457,6 @@ enum AntigravityTranscriptParser {
                     entries.append(TranscriptEntry(id: id("thinking"), createdAt: createdAt,
                                                    content: .reasoning(text: thinking, isStreaming: false)))
                 }
-                // The response's words come before its calls, as the model wrote them and as the live
-                // stream shows them.
                 if let answer = nonEmpty(record["content"]?.stringValue) {
                     entries.append(TranscriptEntry(id: id("answer"), createdAt: createdAt,
                                                    content: .assistant(text: answer, isStreaming: false)))
@@ -577,15 +499,11 @@ enum AntigravityTranscriptParser {
         return entries
     }
 
-    /// What the log's `generate_image` calls saved, by their own results: the record the CLI gives a call, the step
-    /// after the response in call order (as in `entries`), when it finished, names the file in its `media`
-    /// (`{mime_type, uri}`). Other tools' `media` is what they read, not what they made.
     static func generatedImages(jsonl: Data) -> [AntigravityConversationStore.GeneratedImage] {
         let markers = [Data("generate_image".utf8), Data("\"media\"".utf8)]
         var resultSteps = Set<Int64>()
         var images: [AntigravityConversationStore.GeneratedImage] = []
         for raw in jsonl.split(separator: 0x0A, omittingEmptySubsequences: true) {
-            // Most of a long log is neither, and is not decoded.
             guard markers.contains(where: { raw.range(of: $0) != nil }),
                   let record = try? JSONDecoder().decode(JSONValue.self, from: Data(raw)),
                   let step = record["step_index"]?.integerValue else { continue }
@@ -609,7 +527,6 @@ enum AntigravityTranscriptParser {
         return images
     }
 
-    /// The person's request: what `<USER_REQUEST>` holds, without the CLI's own sections after it.
     static func userRequest(_ content: String?) -> String? {
         guard let content else { return nil }
         if let open = content.range(of: "<USER_REQUEST>"),
@@ -624,8 +541,6 @@ enum AntigravityTranscriptParser {
         return trimmed
     }
 
-    /// A command's own line where the call has one (`run_command`'s `CommandLine`), otherwise the
-    /// arguments as JSON without the summary fields the CLI adds for its own display.
     private static func toolInput(_ value: JSONValue?) -> String? {
         guard let value else { return nil }
         if let command = value["CommandLine"]?.stringValue, !command.isEmpty { return command }

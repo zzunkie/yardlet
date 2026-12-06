@@ -1,6 +1,5 @@
 import AppKit
 
-/// Kept behind the session's capability check, including when a remote-created shell is shown locally.
 @MainActor
 struct TerminalClipboard {
     var read: () -> Data?

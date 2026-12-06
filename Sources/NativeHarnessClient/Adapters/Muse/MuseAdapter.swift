@@ -12,8 +12,6 @@ actor MuseAdapter:
         let modelID: String
         let displayLabel: String
         let description: String?
-        /// The reasoning tiers the catalog row offers, in its order. Nil when the row does not
-        /// say: an older host sends no `variants`, and a current one may answer `unknown`.
         let reasoningEfforts: [String]?
 
         var optionValue: String {
@@ -28,8 +26,6 @@ actor MuseAdapter:
         let approvalID: String
         let sourceIndex: Int64
         let decisionsByChoiceID: [String: PermissionDecision]
-        /// The provider's own order, kept so a plain allow or deny resolves the same way on
-        /// every run instead of following dictionary order.
         let actions: [PermissionRequestAction]
     }
 
@@ -42,23 +38,15 @@ actor MuseAdapter:
 
     private let executableURL: URL
     private let launchArguments: [String]
-    /// The connection to the host the adapter's sessions share. A stopped one cannot start again,
-    /// so the session after it gets a new one from `makeTransport`.
     private var transport: any MuseTransport
     private let makeTransport: @Sendable () -> any MuseTransport
     private let projector = MuseEventProjector()
     private let subscriptionUsageStore: MuseSubscriptionUsageStore
 
     private var initialized = false
-    /// The host stopped with no session left on it; the next session starts a new one.
     private var transportStopped = false
-    /// Sessions being created or resumed. Their host is in use from their first request, before
-    /// their handles exist, so the last task closing meanwhile does not stop it.
     private var sessionsStarting = 0
-    /// The `usage/read` in flight, so reads for several finished turns do not pile up.
     private var subscriptionUsageRead: Task<Void, Never>?
-    /// Set when this host answered `usage/read` with an error, which a host without the method
-    /// or one that gates it does; the next connection asks again.
     private var subscriptionUsageUnavailable = false
     private var nextRequestID: Int64 = 1
     private var commandIDMint = MuseCommandIDMint()
@@ -67,16 +55,10 @@ actor MuseAdapter:
     private var localSessionIDByProviderID: [String: UUID] = [:]
     private var activeTurnIDByLocalSessionID: [UUID: String] = [:]
     private var itemKindsByLocalSessionID: [UUID: [String: String]] = [:]
-    /// The summary part each open reasoning item last streamed, so a new part starts a new
-    /// paragraph instead of running into the previous one.
     private var reasoningPartsByLocalSessionID: [UUID: [String: Int]] = [:]
     private var activitiesByLocalSessionID: [UUID: [String: HarnessActivity]] = [:]
     private var permissions: [String: PermissionContext] = [:]
-    /// Open `userInput/request` prompts by `userInputId`, until answered, cancelled, settled, or
-    /// their turn ends.
     private var userInputs: [String: UserInputContext] = [:]
-    /// Prompts already reported as unpresentable, by their session, so a re-issued one does not
-    /// repeat the notice.
     private var unpresentableUserInputs: [String: UUID] = [:]
     private var modelSelectionsByLocalSessionID: [UUID: [String: ModelSelection]] = [:]
     private var selectedModelByLocalSessionID: [UUID: String] = [:]
@@ -95,7 +77,6 @@ actor MuseAdapter:
         self.kind = kind
         self.executableURL = executableURL.standardizedFileURL
         self.launchArguments = launchArguments
-        // A given `transport` serves every host the adapter starts; `transportFactory` makes one for each.
         if let transportFactory {
             makeTransport = transportFactory
         } else if let transport {
@@ -154,8 +135,6 @@ actor MuseAdapter:
         }
     }
 
-    /// Runs a session's start, which holds the host as an open session does. A start that fails
-    /// with no session left on the host stops it, as closing the last one does.
     private func startingSession(
         _ start: () async throws -> HarnessSessionHandle
     ) async throws -> HarnessSessionHandle {
@@ -241,8 +220,6 @@ actor MuseAdapter:
         try await startTurn(prompt: prompt, images: [], to: session)
     }
 
-    /// MSP `turn/start` carries an image as its own input part, so a composer attachment
-    /// reaches Muse as an image instead of as a path pasted into the prompt.
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
         try await startTurn(
             prompt: input.promptText,
@@ -336,8 +313,6 @@ actor MuseAdapter:
     ) async throws {
         try requireRegistered(session)
         if let context = userInputs[permissionRequestID] {
-            // A prompt lists no actions of its own; the YHP route answers one with its plain
-            // allow or deny fallback ids.
             let decision: PermissionDecision? = switch selectedActionID {
             case "allow": .allow
             case "deny": .deny
@@ -388,8 +363,6 @@ actor MuseAdapter:
         }
     }
 
-    /// Answers a `userInput/request` prompt with the card's picks through `userInput/answer`. A
-    /// denial carries its reason to `userInput/cancel`, which the model sees as a cancelled call.
     func respond(
         to permissionRequestID: String,
         answer: PermissionStructuredAnswer,
@@ -427,8 +400,6 @@ actor MuseAdapter:
         }
     }
 
-    /// A plain decision on a prompt: deny declines it, and allow has nothing to send without the
-    /// answers MSP requires.
     private func respondToUserInput(
         _ context: UserInputContext,
         decision: PermissionDecision,
@@ -467,8 +438,6 @@ actor MuseAdapter:
         settleUserInput(context)
     }
 
-    /// The acknowledgement admits the command; `userInput/settled` carries the outcome. When the
-    /// result names the prompt it settled, it must be this one.
     private func requireAcceptedUserInput(
         _ result: JSONValue,
         context: UserInputContext,
@@ -490,7 +459,6 @@ actor MuseAdapter:
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
         let stream = eventChannel.subscribe(to: session.localSessionID)
-        // A session that ended with its host before anyone listened ends at once, after its events.
         if handles[session.localSessionID] != session { eventChannel.finish(session.localSessionID) }
         return stream
     }
@@ -567,8 +535,6 @@ actor MuseAdapter:
                 result["effectiveMode"]?["mode"]?.stringValue ?? value
 
         case "reasoningEffort":
-            // Any tier of the vocabulary is kept, so a choice saved under another model is not
-            // refused on restore; the turn carries it only while the current model offers it.
             guard value == "default" || Self.reasoningEffortTiers.contains(value) else {
                 throw HarnessAdapterError.capabilityUnavailable(
                     L10n.string("That Muse reasoning effort is not available")
@@ -639,8 +605,6 @@ actor MuseAdapter:
         reasoningPartsByLocalSessionID.removeValue(forKey: session.localSessionID)
         activitiesByLocalSessionID.removeValue(forKey: session.localSessionID)
         permissions = permissions.filter { $0.value.localSessionID != session.localSessionID }
-        // An open prompt stays pending on the host, which re-issues it when the session resumes;
-        // closing the task is not an answer, so nothing is sent for it.
         forgetUserInputs(of: session.localSessionID)
         modelSelectionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         selectedModelByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -651,7 +615,6 @@ actor MuseAdapter:
 
     private func ensureInitialized(workspaceURL: URL) async throws {
         guard !initialized else { return }
-        // The host stopped with the last session or a failed handshake; a stopped one cannot start again.
         if transportStopped {
             transport = makeTransport()
             transportStopped = false
@@ -672,7 +635,6 @@ actor MuseAdapter:
                             guard !Task.isCancelled else { break }
                             await self?.accept(frame)
                         }
-                        // Stopping cancels this first; otherwise the host exited on its own.
                         guard !Task.isCancelled else { return }
                         await self?.transportEnded(currentTransport)
                     }
@@ -707,8 +669,6 @@ actor MuseAdapter:
         }
     }
 
-    /// The shared host exited on its own. Every open session ends with it, any active turn with
-    /// an error, and the next session starts a fresh host instead of reaching the dead one.
     private func transportEnded(_ ended: any MuseTransport) async {
         guard transport === ended, !transportStopped else { return }
         let message = L10n.format("Connection to %@ ended.", kind.displayName)
@@ -771,7 +731,6 @@ actor MuseAdapter:
             return
         }
         if method == "usage/changed" {
-            // Host-wide, with the same shape as `usage/read`'s `usage`; it names no session.
             if let usage = MuseSubscriptionUsage(value["params"]) {
                 await subscriptionUsageStore.record(usage, for: kind)
             }
@@ -863,8 +822,6 @@ actor MuseAdapter:
             emit(.sessionStatusChanged(.running), for: localSessionID, rawData: frame.data)
 
         case "userInput/settled":
-            // Settled here, elsewhere, by timeout, or by an interrupt: the prompt is no longer
-            // answerable, whatever its outcome.
             if let userInputID = params["userInputId"]?.stringValue,
                let context = userInputs[userInputID],
                context.localSessionID == localSessionID {
@@ -873,7 +830,6 @@ actor MuseAdapter:
 
         case "turn/completed":
             activeTurnIDByLocalSessionID.removeValue(forKey: localSessionID)
-            // A prompt belongs to its turn's tool call, so it is not answerable once the turn ends.
             forgetUserInputs(of: localSessionID)
             refreshSubscriptionUsage()
             itemKindsByLocalSessionID[localSessionID] = [:]
@@ -914,8 +870,6 @@ actor MuseAdapter:
         }
     }
 
-    /// Joins summary parts the way the completed item does, so the finished thought block reads
-    /// the same as the one that streamed.
     private func reasoningText(
         _ delta: MuseReasoningDelta,
         itemID: String,
@@ -934,8 +888,6 @@ actor MuseAdapter:
         rawData: Data
     ) async {
         do {
-            // The server request is only a delivery acknowledgement. The user's decision travels
-            // separately through the idempotent `approval/decide` command.
             try await transport.send(MuseProtocol.acknowledgeServerRequest(id: rpcID))
         } catch {
             return
@@ -959,10 +911,6 @@ actor MuseAdapter:
         emit(.sessionStatusChanged(.waitingForApproval), for: localSessionID)
     }
 
-    /// `userInput/request` asks the user a question on behalf of a tool call, and the turn waits
-    /// for the answer. The response is only a presentation receipt; the answer travels as
-    /// `userInput/answer`. A prompt the card cannot present gets an error receipt instead, which
-    /// leaves it pending on the host, and the session says why the turn is waiting.
     private func acceptUserInputRequest(
         params: JSONValue,
         rpcID: JSONValue,
@@ -993,8 +941,6 @@ actor MuseAdapter:
         } catch {
             return
         }
-        // The host re-issues an open prompt on resume and on a new subscription; one card is
-        // enough for it.
         guard userInputs[prompt.userInputID] == nil else { return }
         userInputs[prompt.userInputID] = UserInputContext(
             localSessionID: localSessionID,
@@ -1021,12 +967,10 @@ actor MuseAdapter:
         "promptUnmatched", "onRequest", "denyUnmatched"
     ]
 
-    /// Offered when the catalog does not say which tiers the current model takes.
     private static let reasoningEfforts = [
         "default", "none", "minimal", "low", "medium", "high", "xhigh", "ultra"
     ]
 
-    /// MSP's `ReasoningEffort`, the closed vocabulary `turn/start` accepts.
     private static let reasoningEffortTiers = [
         "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"
     ]
@@ -1058,15 +1002,12 @@ actor MuseAdapter:
         }
     }
 
-    /// The catalog in the model selector's order.
     private static func ordered(_ selections: [String: ModelSelection]) -> [ModelSelection] {
         selections.values.sorted {
             $0.displayLabel.localizedCaseInsensitiveCompare($1.displayLabel) == .orderedAscending
         }
     }
 
-    /// The model the selector shows: the session's own when the catalog lists it, otherwise the
-    /// catalog's first row.
     private func currentModel(for localSessionID: UUID) -> ModelSelection? {
         let selections = modelSelectionsByLocalSessionID[localSessionID] ?? [:]
         if let selected = selectedModelByLocalSessionID[localSessionID],
@@ -1076,8 +1017,6 @@ actor MuseAdapter:
         return Self.ordered(selections).first
     }
 
-    /// The current model's own tiers in the catalog's order, or the fixed list when the catalog
-    /// does not say.
     private func offeredReasoningEfforts(for localSessionID: UUID) -> [String] {
         guard let tiers = currentModel(for: localSessionID)?.reasoningEfforts else {
             return Self.reasoningEfforts
@@ -1085,7 +1024,6 @@ actor MuseAdapter:
         return ["default"] + tiers
     }
 
-    /// The tier the next turn carries: the chosen one, while the current model offers it.
     private func effectiveReasoningEffort(for localSessionID: UUID) -> String? {
         guard let effort = reasoningEffortByLocalSessionID[localSessionID],
               offeredReasoningEfforts(for: localSessionID).contains(effort) else { return nil }
@@ -1177,23 +1115,17 @@ actor MuseAdapter:
         }
     }
 
-    /// Ends the host once no session is on it or starting on it. The adapter stays usable: the next
-    /// session starts a new host (`ensureInitialized`).
     private func stopTransportIfUnused() async {
         guard handles.isEmpty, sessionsStarting == 0, !transportStopped else { return }
         messageTask?.cancel()
         messageTask = nil
         subscriptionUsageRead?.cancel()
         subscriptionUsageRead = nil
-        // Before the wait, so a session starting meanwhile starts a new host instead of this one.
         initialized = false
         transportStopped = true
         await transport.stop()
     }
 
-    /// Reads the host's last-observed subscription usage for the Account Center: once the
-    /// connection is up, since the host may already hold an observation, and after each turn,
-    /// whose model calls are where the host observes it. `usage/read` makes no model call.
     private func refreshSubscriptionUsage() {
         guard initialized, !subscriptionUsageUnavailable, subscriptionUsageRead == nil else { return }
         subscriptionUsageRead = Task { [weak self] in
@@ -1202,12 +1134,10 @@ actor MuseAdapter:
     }
 
     private func readSubscriptionUsage() async {
-        // A read cancelled with its connection leaves the next connection's read in place.
         defer { if !Task.isCancelled { subscriptionUsageRead = nil } }
         let id = takeRequestID()
         do {
             let result = try await transport.request(MuseProtocol.readUsage(id: id), id: id)
-            // `usage` is omitted, never null, while the host has observed nothing.
             if let usage = MuseSubscriptionUsage(result["usage"]) {
                 await subscriptionUsageStore.record(usage, for: kind)
             }

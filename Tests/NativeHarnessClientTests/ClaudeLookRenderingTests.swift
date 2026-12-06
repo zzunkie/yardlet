@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the Claude Code look offscreen into `.build/claude-look-qa/applied/`, light and dark.
 @MainActor
 final class ClaudeLookRenderingTests: XCTestCase {
     static let size = NSSize(width: 1280, height: 860)
@@ -22,8 +21,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
         }
     }
 
-    /// A run of calls reads as Claude Code reads it, its parts in the order they first came. The
-    /// thinking before the calls is in the run where it came, and the summary counts no call for it.
     func testARunOfCallsReadsAsOneSummary() {
         let work = ClaudeLookFixture.runningTurnWork
         let runs = ConversationWorkGrouping.runs(work)
@@ -31,7 +28,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
         guard case let .group(run) = runs.last else { return XCTFail("\(runs)") }
         XCTAssertEqual(run.map(\.id), work.map(\.id))
         XCTAssertEqual(run.filter { ConversationWorkSummary.category(of: $0) != nil }.count, 3)
-        // In the test's language; English continues the sentence in lower case.
         let phrases = ["Read a file", "Edited a file", "Ran a command"].map { L10n.string($0) }
         let expected = phrases.enumerated().map { index, phrase in
             index > 0 && phrase.first?.isASCII == true ? phrase.prefix(1).lowercased() + phrase.dropFirst() : phrase
@@ -40,10 +36,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
         XCTAssertEqual(ConversationWorkSummary.phase(of: run), .running)
     }
 
-    /// The running turn reads one live line for its run of calls and the thinking before them
-    /// (2026-10-16, `ConversationLiveWork`): folded, the line reads the running command and the turn's
-    /// steps; opened, it lists the thinking and each call's line in order. The finished turn folds its
-    /// work under its work time.
     func testTheRunningTurnListsItsCallsAsLines() throws {
         let host = WindowlessRender.Host(
             TaskConversationView(harness: .claudeCode, workspaceURL: ClaudeLookFixture.workspace,
@@ -82,8 +74,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
                       "\(elements)")
     }
 
-    /// "Copy response" shows on hover or focus only, and stays reachable without either: the message
-    /// offers it as its own accessibility action, and keyboard focus shows the button.
     func testTheAnswersCopyIsReachableWithoutHover() throws {
         let message = ConversationAgentMessage(itemID: "a1", harness: .claudeCode, text: "Trailing commas now parse.",
                                                isCommentary: false, isStreaming: false)
@@ -102,7 +92,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
         let hidden = host(revealed: false)
         defer { hidden.close() }
         hidden.settle()
-        // Out of sight, the button leaves the tree; the message still offers the copy.
         XCTAssertFalse(hidden.accessibilityElements().contains(where: isCopyButton))
         XCTAssertEqual(Self.customActionNames(in: hidden.hosting, on: HarnessKind.claudeCode.displayName),
                        [L10n.string("Copy response")])
@@ -115,7 +104,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
         XCTAssertNotEqual(try WindowlessRender.pngData(atRest), try WindowlessRender.pngData(try shown.capture().bitmap),
                           "the action draws only when shown")
 
-        // Keyboard: with keyboard navigation on, focus moves to the action and shows it.
         try XCTSkipUnless(NSApplication.shared.isFullKeyboardAccessEnabled, "keyboard navigation is off")
         hidden.window.makeFirstResponder(hidden.hosting)
         hidden.window.selectNextKeyView(nil)
@@ -124,7 +112,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
                           "focus shows the action")
     }
 
-    /// The names of the custom actions of the first accessibility element labelled `label`.
     private static func customActionNames(in root: NSView, on label: String) -> [String] {
         WindowlessRender.withAccessibilityTree {
             root.layoutSubtreeIfNeeded()
@@ -143,9 +130,6 @@ final class ClaudeLookRenderingTests: XCTestCase {
     }
 }
 
-/// The window the look is drawn in: the shell's own parts (`IntegratedTitleBar`, `TaskSidebar`,
-/// `TaskConversationView`, `PromptComposer`) put together as `MainWindow` and `TaskSurface` put
-/// them, without an app model.
 private struct ClaudeLookShowcase: View {
     let fixture: ClaudeLookFixture
     @State private var panels = TaskSurfaceNavigationProjection.PanelState()
@@ -192,7 +176,6 @@ private struct ClaudeLookShowcase: View {
     }
 }
 
-/// The fixture's tasks and conversation. Paths name folders that are never read.
 @MainActor
 private struct ClaudeLookFixture {
     static let workspace = URL(filePath: "/tmp/claude-look-qa/yardlet", directoryHint: .isDirectory)
@@ -247,7 +230,6 @@ private struct ClaudeLookFixture {
 
     private static let parserPath = workspace.appending(path: "Sources/Parser.swift").path(percentEncoded: false)
 
-    /// The running turn's work, as the conversation projects it.
     static var runningTurnWork: [ConversationItem] {
         let presentation = TranscriptConversationProjection.presentation(
             from: conversation(now: Date()), harness: .claudeCode, status: .running, latestTurnIsComplete: false
@@ -255,7 +237,6 @@ private struct ClaudeLookFixture {
         return presentation.turns.last?.work ?? []
     }
 
-    /// The running turn's calls.
     static var calls: [ConversationItem] {
         runningTurnWork.filter { ConversationWorkSummary.category(of: $0) != nil }
     }

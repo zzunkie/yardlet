@@ -1,12 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// The projects and tasks the phone lists (docs/REMOTE_PROTOCOL.md §4.1): the sidebar's own — its
-/// project groups and Chats, not archived tasks — each with the sidebar's attention state and row
-/// mark, the same definitions the sidebar dots, the menu bar menu and the Dock badge read
-/// (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`), and under the task the sidebar
-/// draws it under (`SidebarProjection.Layout.nestingParents`). No folder paths, account homes or
-/// credentials are sent.
 enum RemoteTaskProjection {
     static let chatsProjectID = "chats"
 
@@ -28,7 +22,6 @@ enum RemoteTaskProjection {
                                           canCreateTask: true))
             listed += group.sessions.map { ($0, id) }
         }
-        // With no project to start in, Chats is still where the phone's New task starts one.
         if !chats.isEmpty || groups.isEmpty {
             projects.append(RemoteProject(id: chatsProjectID, name: L10n.string("Chats"), kind: .chats, canCreateTask: true))
             listed += chats.map { ($0, chatsProjectID) }
@@ -71,11 +64,9 @@ enum RemoteTaskProjection {
         }
         let indicator: RemoteIndicator? = switch SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: isShellBusy) {
         case .awaitingApproval?: .awaitingApproval
-        // The phone's protocol has no word for a browser tab waiting; the person answers it on the Mac.
         case .needsInput?, .waitingInBrowser?: .needsInput
         case .failed?: .failed
         case .usageLimit?: .usageLimit
-        // The phone's protocol has no word for waiting on the network; the task is still working.
         case .running?, .reconnecting?: .running
         case .unread?: .unread
         case nil: nil
@@ -102,9 +93,6 @@ enum RemoteTaskProjection {
         )
     }
 
-    /// The line an attention event says about a request (§5.2): a question's first line, or the call
-    /// and what it does — its description, else its command — masked and capped. Never a diff or
-    /// file contents.
     static func requestSummary(_ request: PermissionRequest) -> String? {
         switch request.structured {
         case let .questions(questions)?: RemoteSummary.line([questions.first?.question])
@@ -113,7 +101,6 @@ enum RemoteTaskProjection {
         }
     }
 
-    /// A request's kind as approval items name it (§6.5).
     static func requestKind(_ request: PermissionRequest) -> String {
         switch request.structured {
         case .questions?: "question"
@@ -140,7 +127,6 @@ enum RemoteTaskProjection {
         }
     }
 
-    /// A project's ID; a folder outside any project is named by a digest of its path, never the path.
     static func projectID(for group: WorkspaceGroup) -> String {
         if let project = group.project { return project.id.uuidString }
         return "folder:" + RemoteDigest.sha256(group.workspaceURL.standardizedFileURL.path(percentEncoded: false)).prefix(16)

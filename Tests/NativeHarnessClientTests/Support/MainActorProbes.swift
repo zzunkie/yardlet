@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// How often what `reads` reads changed, re-reading after each change as a view body would.
 @MainActor
 final class Invalidations {
     private(set) var count = 0
@@ -27,13 +26,11 @@ final class Invalidations {
     }
 }
 
-/// The longest the main actor went without running a 5 ms timer.
 @MainActor
 final class MainActorGapProbe {
     private var longest = Duration.zero
     private var task: Task<Void, Never>?
 
-    /// Returns once the timer runs.
     func start() async {
         task = Task { @MainActor [weak self] in
             var last = ContinuousClock.now
@@ -48,7 +45,6 @@ final class MainActorGapProbe {
     }
 
     func stop() async -> Duration {
-        // One more tick, so a hold that ends the measured work is counted.
         try? await Task.sleep(for: .milliseconds(20))
         task?.cancel()
         await task?.value

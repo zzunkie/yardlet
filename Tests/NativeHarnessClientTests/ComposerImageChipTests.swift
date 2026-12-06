@@ -3,11 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// An attached image in the composer shows as a thumbnail (2026-10-16: a pasted image used to read
-/// "image.png"), decoded off the main thread at a bounded size and shared with the sent message's
-/// preview; a pasted image is called "Image", and an image that cannot be read falls back to its
-/// name. Renders of the task composer and of the sent request go to `.build/composer-image-chip-qa`
-/// in light and dark. No provider, CLI, app window or screen capture.
 @MainActor
 final class ComposerImageChipTests: XCTestCase {
     private var scratch: URL!
@@ -20,11 +15,8 @@ final class ComposerImageChipTests: XCTestCase {
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: scratch)
-        // Only the folders this test pasted into; other pastes in the shared folder stay.
         for url in pasted { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     }
-
-    // MARK: - Model
 
     func testAnImageChipIsAThumbnailAndAPastedImageIsCalledImage() throws {
         let pastedURL = ComposerAttachmentIntake.pastedImageDirectory
@@ -45,7 +37,6 @@ final class ComposerImageChipTests: XCTestCase {
         XCTAssertEqual(ComposerChipContent(.localAudio(URL(filePath: "/tmp/note.m4a"))),
                        .label(symbol: "waveform", text: "note.m4a"))
 
-        // The sent message calls it the same.
         XCTAssertNil(TranscriptImageAttachment(url: pastedURL).name)
         XCTAssertEqual(TranscriptImageAttachment(url: picked).name, "Screen Shot 2026-10-16.png")
     }
@@ -63,8 +54,6 @@ final class ComposerImageChipTests: XCTestCase {
         XCTAssertTrue(ComposerAttachmentIntake.isPastedImage(real))
     }
 
-    // MARK: - The composer
-
     func testThePastedImageShowsAsAThumbnailThatKeepsItsNameAndRemoveButton() async throws {
         let image = try paste(width: 1_400, height: 900, hue: 0.58)
         _ = await TranscriptImageThumbnails.shared.preview(for: image)
@@ -75,10 +64,8 @@ final class ComposerImageChipTests: XCTestCase {
         defer { host.close() }
         host.settle()
         let elements = host.accessibilityElements()
-        // As the label chip reads: the group, the image by its name, its remove button.
         let chip = [L10n.string("Attached input"), L10n.string("Image"), L10n.string("Remove attachment")]
         XCTAssertEqual(Array(elements.prefix(3).map(\.label)), chip, "\(elements)")
-        // A click opens it over the window, so it reads as a button, as a sent message's thumbnail does.
         XCTAssertEqual(elements[1].role, "AXButton")
         XCTAssertFalse(elements.contains { $0.value == "image.png" || $0.label == "image.png" })
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Remove attachment")))
@@ -94,7 +81,6 @@ final class ComposerImageChipTests: XCTestCase {
         XCTAssertLessThanOrEqual(max(preview.width, preview.height), TranscriptImageThumbnails.longSidePixels)
         XCTAssertLessThanOrEqual(min(preview.width, preview.height), TranscriptImageThumbnails.shortSidePixels)
 
-        // Not read beforehand: the chip's own task finds that the file is gone.
         let missing = scratch.appending(path: "deleted-mockup.png")
         TranscriptImageThumbnails.shared.discardCachedPreview(for: missing)
         let draft = TaskComposerDraft()
@@ -104,16 +90,11 @@ final class ComposerImageChipTests: XCTestCase {
         defer { host.close() }
         await host.settle { host.accessibilityElements().dropFirst(2).first?.role == "AXStaticText" }
         let elements = host.accessibilityElements()
-        // The name chip, as before: the group, the photo symbol, the name, its remove button.
         XCTAssertEqual(elements.prefix(4).map(\.role), ["AXGroup", "AXImage", "AXStaticText", "AXButton"], "\(elements)")
         XCTAssertEqual(elements.first?.label, L10n.string("Attached input"))
         XCTAssertEqual(elements.dropFirst(2).first?.value, "deleted-mockup.png")
     }
 
-    /// NSCache may drop a preview at any time. A chip that found its image's fallback in the cache
-    /// keeps it when its body is read again after the entry is gone; it does not fall back to an
-    /// empty tile whose loading never runs again for the same file. A synchronous test, so the
-    /// chip's own `.task` runs while the window settles.
     func testAChipKeepsItsPreviewAfterTheCacheDropsIt() throws {
         let missing = scratch.appending(path: "evicted-mockup.png")
         let cached = expectation(description: "The fallback is cached")
@@ -137,8 +118,6 @@ final class ComposerImageChipTests: XCTestCase {
         XCTAssertEqual(elements.dropFirst(2).first?.value, "evicted-mockup.png")
     }
 
-    // MARK: - Renders
-
     func testRendersTheComposerChipsAndTheSentRequestInBothAppearances() async throws {
         let directory = try WindowlessRender.directory("composer-image-chip-qa")
         let pastedImage = try paste(width: 1_400, height: 900, hue: 0.58)
@@ -161,7 +140,6 @@ final class ComposerImageChipTests: XCTestCase {
                 .background(ParityTheme.canvas)
         }
 
-        // The request as it was sent: Claude Code's live entry and Codex's `localImage`.
         let entries = [
             TranscriptEntry(content: .user(text: "Why is the toolbar clipped here?",
                                            images: [TranscriptImageAttachment(url: pastedImage)])),
@@ -197,9 +175,6 @@ final class ComposerImageChipTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
-    /// A real paste: written by `storePastedImage` into the app's own paste folder.
     private func paste(width: Int, height: Int, hue: CGFloat = 0.58) throws -> URL {
         let url = try ComposerAttachmentIntake.storePastedImage(try png(width: width, height: height, hue: hue))
         pasted.append(url)

@@ -2,7 +2,6 @@ import Foundation
 
 public enum RemoteTerminalUpdate: Sendable {
     case output(Data)
-    /// The shell's size from the next output on (§15.29).
     case resized(columns: Int, rows: Int)
     case exited(Int32?)
 }
@@ -18,8 +17,6 @@ public struct RemoteTerminalStatus: Equatable, Sendable {
     }
 }
 
-/// The bridge checks this immediately before starting or writing the PTY. Revocation is synchronous,
-/// including while an actor call is suspended. Output reservations bound callbacks before they enqueue work.
 public final class RemoteTerminalPermit: @unchecked Sendable {
     private let lock = NSLock()
     private var valid = true
@@ -48,8 +45,6 @@ public final class RemoteTerminalPermit: @unchecked Sendable {
         continuation?.resume(returning: .ended)
     }
 
-    /// One producer awaits each chunk before reading more from its PTY. At most one extra chunk waits
-    /// for room, outside the 256 KiB/64-chunk budget. Neither the main actor nor an actor thread blocks.
     func enqueue(_ update: RemoteTerminalUpdate) async -> EnqueueResult {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -74,12 +69,10 @@ public final class RemoteTerminalPermit: @unchecked Sendable {
         } onCancel: { self.revoke() }
     }
 
-    /// Called with the lock held.
     private func append(_ update: RemoteTerminalUpdate) -> EnqueueResult {
         switch update {
         case let .output(data): bytes += data.count; chunks += 1
         case .resized:
-            // Only the latest size before the next output matters, so these take no room.
             if case .resized = pending.last { pending.removeLast() }
         case .exited:
             guard !exited else { return .ended }

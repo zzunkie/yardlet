@@ -1,8 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// GFM's extended autolinks, as the Codex app reads them (`gfmAutolinkLiteral`): a bare address in a
-/// message is a link, its trailing punctuation is not, and code and existing links stay as they are.
 final class TranscriptAutolinkTests: XCTestCase {
     private func links(_ markdown: String) -> [(text: String, url: String)] {
         let content = TranscriptInlineContent(stringLiteral: markdown)
@@ -26,8 +24,6 @@ final class TranscriptAutolinkTests: XCTestCase {
         XCTAssertEqual(links("Is it https://example.com/q?").map(\.text), ["https://example.com/q"])
     }
 
-    /// Korean puts no space after an address: a `)` closing a `(` written before it, a parenthesis right
-    /// after the domain and CJK punctuation are the sentence's, as a space would be.
     func testAnAddressEndsWhereTheSentenceAroundItGoesOn() {
         XCTAssertEqual(links("PR #403(https://github.com/owner/repo/pull/403)을 열었습니다.").map(\.url),
                        ["https://github.com/owner/repo/pull/403"])
@@ -41,7 +37,6 @@ final class TranscriptAutolinkTests: XCTestCase {
         XCTAssertEqual(links("주소: https://example.com(고객 전용)").map(\.text), ["https://example.com"])
         XCTAssertEqual(links("URL（https://example.com/reel/abc）をコピーします。").map(\.text), ["https://example.com/reel/abc"])
         XCTAssertEqual(links("地圖：https://example.com/5iTRY8MW）。").map(\.text), ["https://example.com/5iTRY8MW"])
-        // With no `(` before it, GFM's own example keeps the `)` inside.
         XCTAssertEqual(links("www.google.com/search?q=(business))+ok").map(\.text), ["www.google.com/search?q=(business))+ok"])
     }
 

@@ -1,13 +1,5 @@
 import Foundation
 
-/// The "Set up in one go" assistant for the services that need an app of the person's own
-/// (Settings → Connectors): Google, whose one OAuth app serves Gmail, Calendar, and Drive, and
-/// Slack, whose app Yardlet's manifest creates. Each step opens the exact console page and offers
-/// a copy button for every value the person pastes; a step shows a check once it is done.
-///
-/// Yardlet cannot see a console, so a console step counts as done once its page was opened or
-/// ticked by hand, and every console step counts as done once the app's client is saved; the last
-/// step is done when an account is connected.
 struct ConnectorSetupAssistant: Equatable {
     enum Service: String, Equatable, Sendable {
         case google
@@ -19,17 +11,11 @@ struct ConnectorSetupAssistant: Equatable {
     }
 
     enum StepID: String, CaseIterable, Sendable {
-        // Google
         case project, apis, consent, publish, scopes, client, googleSignIn
-        // Microsoft
         case msRegister, msRedirect, msPermissions, msClient, msSignIn
-        // Slack
         case slackCreate, slackCredentials, slackSignIn
-        // Zoom
         case zoomCreate, zoomScopes, zoomCredentials, zoomSignIn
-        // App Store Connect
         case ascCreateKey, ascKeyFile, ascConnect
-        // A mail account over IMAP: the service's own steps, then the address and app password
         case mailService1, mailService2, mailService3, mailAccount, mailConnect
     }
 
@@ -38,7 +24,6 @@ struct ConnectorSetupAssistant: Equatable {
         let url: URL
     }
 
-    /// A value the person pastes into a console, with what to call its copy button.
     struct Copy: Equatable {
         let label: String
         let value: String
@@ -56,14 +41,10 @@ struct ConnectorSetupAssistant: Equatable {
     let service: Service
     let steps: [Step]
 
-    /// The first step not done, where the assistant's attention goes.
     var current: StepID? { steps.first { !$0.isDone }?.id }
     var doneCount: Int { steps.filter(\.isDone).count }
     var isComplete: Bool { current == nil }
 
-    // MARK: Google
-
-    /// Enables the Workspace APIs and their MCP endpoints for a shared organization app.
     static var googleAPIs: URL {
         let editors = ["docs.googleapis.com", "sheets.googleapis.com", "slides.googleapis.com"]
         let mcp = ["gmail", "calendar", "drive", "docs", "sheets", "slides"].map { "\($0)mcp.googleapis.com" }
@@ -83,25 +64,16 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: Microsoft
-
-    /// Microsoft Entra admin center → App registrations.
     static let microsoftRegistrations = URL(string: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade")!
 
-    /// The manifest entry that makes Yardlet's loopback a redirect of a desktop (public) client, the same
-    /// redirect the Mobile and desktop applications platform takes as a custom redirect URI
-    /// (learn.microsoft.com/entra/identity-platform/reply-url).
     static var microsoftManifestEntry: String {
         #"{ "url": "\#(ConnectorOAuth.registeredClientRedirectURI.absoluteString)", "type": "InstalledClient" }"#
     }
 
-    /// Every Graph permission the four services use, one per line, as API permissions lists them.
     static var microsoftPermissionList: String {
         (MicrosoftOAuth.baseScopes + LocalConnectorService.microsoft.flatMap(\.scopes)).joined(separator: "\n")
     }
 
-    /// - Parameter builtIn: the build carries Yardlet's own Microsoft app and the person is not
-    ///   setting up one of theirs, so signing in is the only step.
     static func microsoft(opened: Set<StepID>, appSaved: Bool, connectedAccounts: Int,
                           builtIn: Bool = false) -> ConnectorSetupAssistant {
         func done(_ id: StepID) -> Bool { appSaved || opened.contains(id) }
@@ -129,8 +101,6 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: Slack
-
     static func slack(opened: Set<StepID>, clientEntered: Bool, connected: Bool) -> ConnectorSetupAssistant {
         ConnectorSetupAssistant(service: .slack, steps: [
             Step(id: .slackCreate, title: L10n.string("Create the Yardlet app in Slack"),
@@ -149,15 +119,10 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: Zoom
-
-    /// Zoom App Marketplace → Develop → Build App.
     static let zoomCreate = URL(string: "https://marketplace.zoom.us/develop/create")!
 
-    /// The Zoom products in the directory, in its order.
     static var zoomPresets: [ConnectorPreset] { ConnectorPreset.all.filter(\.isZoom) }
 
-    /// The scopes the chosen products ask for, one per line, as the app's Scopes page takes them.
     static func zoomScopeList(_ products: [ConnectorPreset]) -> String {
         products.flatMap { ($0.scope ?? "").split(separator: " ").map(String.init) }.joined(separator: "\n")
     }
@@ -182,16 +147,10 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: App Store Connect
-
-    /// Users and Access → Integrations → App Store Connect API.
     static let appStoreConnectKeys = URL(string: "https://appstoreconnect.apple.com/access/integrations/api")!
-    /// Apple's "Creating API Keys for App Store Connect API".
     static let appStoreConnectKeyGuide =
         URL(string: "https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api")!
 
-    /// Making an API key in App Store Connect, choosing its private key file here, and connecting.
-    /// The steps are for the key being added: a key connected before lists above them.
     static func appStoreConnect(opened: Set<StepID>, keyChosen: Bool) -> ConnectorSetupAssistant {
         ConnectorSetupAssistant(service: .appStoreConnect, steps: [
             Step(id: .ascCreateKey, title: L10n.string("Create an API key in App Store Connect"),
@@ -207,13 +166,8 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: Mail over IMAP
-
     static let mailServiceSteps: [StepID] = [.mailService1, .mailService2, .mailService3]
 
-    /// A mail account's setup: what the chosen service asks first on its website (`MailServerPreset.steps`),
-    /// then the address and app password, then the check. A website step counts as done once its page
-    /// was opened or ticked, and every one once the account connected.
     static func mail(_ preset: MailServerPreset?, address: String? = nil, opened: Set<StepID>, accountEntered: Bool) -> ConnectorSetupAssistant {
         let serviceSteps = (preset?.steps ?? []).prefix(mailServiceSteps.count).enumerated().map { index, step in
             let id = mailServiceSteps[index]
@@ -232,8 +186,6 @@ struct ConnectorSetupAssistant: Equatable {
         ])
     }
 
-    // MARK: Fields
-
     enum Validation: Equatable {
         case empty
         case valid
@@ -250,7 +202,6 @@ struct ConnectorSetupAssistant: Equatable {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A Google OAuth client ID: `<number>-<letters and digits>.apps.googleusercontent.com`.
     static func validateGoogleClientID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -263,7 +214,6 @@ struct ConnectorSetupAssistant: Equatable {
         return .valid
     }
 
-    /// A Google client secret: not empty, no spaces, and not the client ID pasted twice.
     static func validateGoogleSecret(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -276,7 +226,6 @@ struct ConnectorSetupAssistant: Equatable {
         return .valid
     }
 
-    /// A Slack client ID: two runs of digits with a dot between, `123456789012.1234567890123`.
     static func validateSlackClientID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -287,7 +236,6 @@ struct ConnectorSetupAssistant: Equatable {
         return .valid
     }
 
-    /// An App Store Connect key ID: ten capital letters and digits.
     static func validateAppStoreKeyID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -295,7 +243,6 @@ struct ConnectorSetupAssistant: Equatable {
             : .invalid(L10n.string("A key ID is 10 letters and digits, such as 2X9R4HXF34."))
     }
 
-    /// An App Store Connect issuer ID: a UUID.
     static func validateIssuerID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -303,7 +250,6 @@ struct ConnectorSetupAssistant: Equatable {
             : .invalid(L10n.string("An issuer ID looks like 57246542-96fe-1a63-e053-0824d011072a."))
     }
 
-    /// A Microsoft application (client) ID: a GUID.
     static func validateMicrosoftClientID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -311,8 +257,6 @@ struct ConnectorSetupAssistant: Equatable {
             : .invalid(L10n.string("An application ID looks like 11111111-2222-3333-4444-555555555555."))
     }
 
-    /// A Microsoft directory (tenant): empty for any organization and personal accounts, a GUID, or
-    /// a domain such as contoso.onmicrosoft.com.
     static func validateMicrosoftTenant(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -321,7 +265,6 @@ struct ConnectorSetupAssistant: Equatable {
             ? .valid : .invalid(L10n.string("A directory ID is a GUID or a domain such as contoso.onmicrosoft.com."))
     }
 
-    /// A Zoom client ID: letters, digits, `_` and `-`.
     static func validateZoomClientID(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -329,7 +272,6 @@ struct ConnectorSetupAssistant: Equatable {
             ? .valid : .invalid(L10n.string("A Zoom client ID is letters and digits, such as aBcD1234EfGh5678."))
     }
 
-    /// A Zoom client secret: no spaces, and not cut off.
     static func validateZoomSecret(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }
@@ -337,7 +279,6 @@ struct ConnectorSetupAssistant: Equatable {
             : .invalid(L10n.string("The client secret looks cut off."))
     }
 
-    /// A Slack client secret, only for an app without PKCE: 32 hexadecimal digits.
     static func validateSlackSecret(_ text: String) -> Validation {
         let value = trimmed(text)
         guard !value.isEmpty else { return .empty }

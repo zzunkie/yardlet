@@ -3,16 +3,8 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Each subagent card and background agent row names its harness and the model the provider reported,
-/// in the composer's names: "Claude · Opus 5.5" (2026-10-16 user decision; `HarnessModelLabel`). A
-/// subagent's own background command is listed under its subagent's row. Drawn without a provider into
-/// `.build/composer-stream-qa/`: `subagent-model-{light,dark}.png` (a Claude Code turn with a
-/// running background agent and one that finished on another model, and a Codex child thread on its
-/// thread's model) and `background-tasks-nested-{light,dark}.png` (the line above the composer with a
-/// subagent's command under its row).
 @MainActor
 final class HarnessModelLabelTests: XCTestCase {
-    /// The names Claude Code 2.1.291 lists (`initialize`), as Yardlet keeps them per account.
     static let claudeCatalog = [
         HarnessModelOption(value: "default", name: "Default (recommended)", resolvedModel: "claude-opus-5-5"),
         HarnessModelOption(value: "opus", name: "Opus 5.5", resolvedModel: "claude-opus-5-5"),
@@ -95,7 +87,6 @@ final class HarnessModelLabelTests: XCTestCase {
             .frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        // Assistive apps read the label with the card's title.
         let spoken = host.accessibilityElements().map { "\($0.label) \($0.value)" }
         for label in [L10n.format("%@ · %@", "Claude", "Opus 5.5"), L10n.format("%@ · %@", "Claude", "Haiku 5.5"),
                       L10n.format("%@ · %@", "Codex", "GPT-6-Sol")] {

@@ -4,21 +4,9 @@ import UWP
 import WinUI
 import YardletRemote
 
-/// The composer of a host's task, as the Mac's (`RemoteComposer`): the main window's card and chips
-/// (`ComposerCard`, `ComposerOptionChips`, `ComposerAttachments`, `ComposerFollowUps`) with what the host takes from
-/// another computer (docs/REMOTE_PROTOCOL.md §15.14, §15.15, §15.20, §15.23). Its bottom row draws the task's settings as
-/// the host reads them (`RemoteHostModel.railComposerOptions`), each choice applied on the host, and the context ring
-/// with the host's Compact; "+" and a paste add files and pictures, which go up to the host as it takes them
-/// (`RemoteAttachments`). While a turn runs, Enter sends where the host's follow-up setting says, Ctrl+Enter the other
-/// way, the queue-or-steer button chooses either, the host's queue stands above the text with the actions the host
-/// offers for each message, and Stop stops the turn. A message being edited (Edit message, §15.23) goes as the host's
-/// edit, and a typed slash command the host runs from elsewhere runs there. Each task's words are kept in the window's
-/// drafts (`RemoteComposerDrafts`); while the host cannot be reached, sending waits and the words stay.
 @MainActor
 final class RemoteComposer {
-    /// The card in its gutter.
     let view: FrameworkElement
-    /// Above the card while a sent message is being edited.
     var editBanner: Grid { edit.view }
 
     private let model: RemoteHostModel
@@ -34,32 +22,23 @@ final class RemoteComposer {
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     private var taskID: String?
     private var shown: Shown?
-    /// The text as it last went to the task's draft or came from it, which tells the person's typing from words the
-    /// composer put in the draft.
     private var textInDraft: String?
     private var shownDraftNotice: String?
-    /// What the host's composer last said about the task's last message or command (`RemoteComposerState.notice`).
     private var hostNotice: String?
-    /// Ends the following of a task no longer shown.
     private var generation = 0
-    /// The host's slash commands that may run from here, read when the task is shown.
     private var commands: [RemoteComposerCommand]?
-    /// When the host's commands and composer state were last read: the task, the connection, its running and queue.
     private var readFor: (task: String, state: String)?
-    /// A queued message being edited, with what the composer held before.
     private var queuedEdit: QueuedEdit?
     private var isSending = false {
         didSet { if isSending != oldValue { redrawControls() } }
     }
     private var autosave: Task<Void, Never>?
 
-    /// The window "+"'s dialogs belong to, as an `HWND`'s value.
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
         set { attachments.windowHandle = newValue }
     }
 
-    /// What the composer last drew, so a change redraws only its part.
     private struct Shown: Equatable {
         var taskID: String
         var harness: HarnessKind
@@ -81,7 +60,6 @@ final class RemoteComposer {
             var reason: String
         }
 
-        /// Where Enter sends while a turn runs; a harness that cannot steer queues.
         var returnMode: FollowUpMode { policy.steers ? preferred : .queue }
         var acceptsAttachments: Bool { acceptsImages || acceptsFiles }
         var inputPolicy: HarnessComposerInputPolicy { HarnessComposerInputPolicy(harness: harness, negotiatedImageInput: acceptsImages) }
@@ -134,9 +112,6 @@ final class RemoteComposer {
         chips.prepare = { [weak self] in await self?.prepare() }
     }
 
-    // MARK: Following the task
-
-    /// Shows `taskID`'s composer, or an empty one with no task.
     func show(_ taskID: String?) {
         guard taskID != self.taskID else { return }
         if queuedEdit != nil { cancelQueueEdit() }
@@ -152,7 +127,6 @@ final class RemoteComposer {
         follow()
     }
 
-    /// Gives the text the keyboard.
     func focus() {
         _ = try? card.field.focus(.programmatic)
     }
@@ -182,8 +156,6 @@ final class RemoteComposer {
             textInDraft = text
             if card.field.text != text { card.field.text = text }
         }
-        // What the host's composer says about the task's last message or command stands under the text, until the
-        // host's goes or the composer's own replaces it.
         if fromHost != hostNotice {
             let previous = hostNotice
             hostNotice = fromHost
@@ -208,7 +180,6 @@ final class RemoteComposer {
         showSendable()
     }
 
-    /// What the composer shows of the task, as the Mac's reads it from the host.
     private func read(_ taskID: String) -> Shown {
         let task = model.task(taskID)
         let harness = HarnessKind(rawValue: task?.harness ?? HarnessKind.claudeCode.rawValue)
@@ -223,8 +194,6 @@ final class RemoteComposer {
             acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true)
     }
 
-    /// Reads the host's slash commands and its composer's state (the queue paused, a notice) when the task is shown or
-    /// the connection comes back, and its state again as the turn starts or ends or the queue changes.
     private func readHostComposer(_ shown: Shown) {
         let task = "\(shown.taskID)|\(shown.isConnected)|\(model.taskControls)"
         let state = "\(shown.isRunning)|\(shown.queued.map(\.id).joined(separator: ","))"
@@ -240,8 +209,6 @@ final class RemoteComposer {
             _ = await self.model.readComposerState(taskID)
         }
     }
-
-    // MARK: The bottom row
 
     private var placeholder: String {
         guard let shown else { return L10n.string("Choose a task") }
@@ -309,7 +276,6 @@ final class RemoteComposer {
         showSendable()
     }
 
-    /// The context window's "Compact session", through the host's own compact command where it offers one.
     private func compact(_ shown: Shown, taskID: String)
         -> (title: String, isAvailable: Bool, reason: String, run: () -> Void)? {
         guard let offer = shown.compact else { return nil }
@@ -327,15 +293,10 @@ final class RemoteComposer {
 
     private var canSend: Bool { shown?.isConnected == true && !isSending && hasMessage }
 
-    /// Send is on while the draft holds something, the host is reached and nothing is on its way.
     private func showSendable() {
         ComposerParts.setEnabled(sendButton, canSend)
     }
 
-    // MARK: The queue
-
-    /// The host's queue, one row each above the text, with the actions the host offers for each (§15.15); above them
-    /// that the queue paused, and while a queued message is edited, the way back.
     private func redrawQueue() {
         card.top.children.clear()
         guard let shown else {
@@ -359,7 +320,6 @@ final class RemoteComposer {
             if row.removes { actions.remove = { [weak self] in self?.queued(itemID, .remove) } }
             let element = ComposerFollowUps.queueRow(title: item.text ?? "", failed: row.failed, fromTask: false,
                                                      chip: row.chip, actions: actions)
-            // Nothing in the queue acts while the host cannot be reached.
             element.isHitTestVisible = shown.isConnected
             element.opacity = shown.isConnected ? 1 : 0.5
             card.top.children.append(element)
@@ -367,7 +327,6 @@ final class RemoteComposer {
         card.top.visibility = card.top.children.size == 0 ? .collapsed : .visible
     }
 
-    /// "Edit message" over the queue while a queued message is in the text, with Cancel.
     private func queueEditRow() -> UIElement {
         let row = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -391,8 +350,6 @@ final class RemoteComposer {
         model.send(.actOnQueued(taskID: taskID, itemID: itemID, action: action))
     }
 
-    /// A composer action on the host (§15.15): moving, retrying or editing a queued message, pausing or resuming the
-    /// queue; the host answers with its composer's state.
     private func act(_ action: String, itemID: String? = nil, value: String? = nil) {
         guard let taskID else { return }
         log.write("remote composer \(action)")
@@ -403,7 +360,6 @@ final class RemoteComposer {
         }
     }
 
-    /// A queued message goes into the text to edit, what the composer held waiting to come back.
     private func beginQueueEdit(_ itemID: String) {
         guard queuedEdit == nil, let taskID, let item = shown?.queued.first(where: { $0.id == itemID }) else { return }
         let draft = drafts.draft(for: taskID)
@@ -425,10 +381,6 @@ final class RemoteComposer {
         redrawQueue()
     }
 
-    // MARK: Typing and sending
-
-    /// What the person types goes to the task's draft, which the window keeps for each task and saves a moment after
-    /// the typing stops, as the Mac's window does.
     private func textChanged() {
         let text = card.field.text
         if let taskID, text != textInDraft {
@@ -444,19 +396,16 @@ final class RemoteComposer {
         showSendable()
     }
 
-    /// Enter: while a turn runs, where the host's follow-up setting says.
     private func enter() {
         send(shown?.isRunning == true ? shown?.returnMode : nil)
     }
 
-    /// Ctrl+Enter while the turn runs: the other way than Enter, where the harness can steer.
     private func alternate() -> Bool {
         guard let shown, shown.isRunning, shown.policy.steers else { return false }
         send(shown.preferred.other)
         return true
     }
 
-    /// Escape stops the running turn, as the Mac's composer's does.
     private func escape() -> Bool {
         guard shown?.isRunning == true, shown?.isConnected == true else { return false }
         stop()
@@ -469,14 +418,9 @@ final class RemoteComposer {
         model.send(.stopTurn(taskID: taskID))
     }
 
-    /// Sends the draft as the Mac's composer does; while a turn runs, queued or steered as `mode` says. A queued
-    /// message being edited goes as its edit, a sent message being edited as the host's edit, and a typed command the
-    /// host runs from here runs there. What was sent leaves the draft once the host took it; what did not stays, with
-    /// why.
     private func send(_ mode: FollowUpMode?) {
         guard let taskID, let shown else { return }
         let draft = drafts.draft(for: taskID)
-        // The draft takes the text as shown, the syllable being composed included.
         if draft.text != card.field.text {
             draft.text = card.field.text
             textInDraft = draft.text
@@ -536,7 +480,6 @@ final class RemoteComposer {
                 draft.notice = model.commandError
                 return
             }
-            // What was sent leaves the draft; anything typed meanwhile stays.
             if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { hostMentions.contains($0) }
@@ -545,7 +488,6 @@ final class RemoteComposer {
         }
     }
 
-    /// The edited message, as the host's composer sends an edit; it leaves the draft once the host took it.
     private func sendEdit(_ edit: RemoteMessageEdit, text: String, taskID: String) {
         let draft = drafts.draft(for: taskID)
         let mentions = draft.hostMentions
@@ -567,7 +509,6 @@ final class RemoteComposer {
         }
     }
 
-    /// Cancel edit: the composer gets back what it held before the edit.
     private func cancelEdit() {
         guard let taskID, let editing = drafts.edits[taskID] else { return }
         log.write("remote cancel edit")
@@ -577,7 +518,6 @@ final class RemoteComposer {
         drafts.edits[taskID] = nil
     }
 
-    /// The draft's first word names one of the host's commands: its name and the words after it.
     private func typedCommand(_ text: String) -> (name: String, arguments: String?)? {
         guard text.hasPrefix("/"), let commands else { return nil }
         let first = text.prefix { !$0.isWhitespace }
@@ -587,7 +527,6 @@ final class RemoteComposer {
         return (name, rest.isEmpty ? nil : rest)
     }
 
-    /// Runs one of the host's commands for the task, such as turning Codex's Plan mode off.
     private func run(_ name: String) {
         guard let taskID else { return }
         log.write("remote command: \(name)")
@@ -598,17 +537,12 @@ final class RemoteComposer {
         }
     }
 
-    // MARK: Session controls (§15.23)
-
-    /// A menu's choice, applied on the host; one the host's menu asks about first was asked about here too
-    /// (`ComposerOptionChips`).
     private func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {
         guard let taskID, let choice = apply.choice(id: id, value: value) else { return }
         log.write("remote composer \(id): \(value)")
         model.chooseTaskSetting(taskID, choice)
     }
 
-    /// Reads a control's choices from the host, as opening the host's menu does.
     private func prepare() async {
         guard let taskID else { return }
         await model.readTaskSettings(taskID, prepare: true)

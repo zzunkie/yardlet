@@ -249,8 +249,6 @@ final class TaskNavigationProjectionTests: XCTestCase {
         ).isEmpty)
     }
 
-    /// The sidebar search's memo searches a task again from what its change did not keep, and tells its
-    /// reader only when the task comes to match or stops matching, as a task streams.
     @MainActor
     func testConversationSearchFollowsChangesAndTellsOnlyWhenAMatchComesOrGoes() async throws {
         final class Told: @unchecked Sendable { var count = 0 }
@@ -258,7 +256,6 @@ final class TaskNavigationProjectionTests: XCTestCase {
         var conversation = ConversationSearchMemo.Conversation(transcript: LongConversationFixture.claude(turns: 40))
         let memo = ConversationSearchMemo { _ in conversation }
         func matches() -> Bool { memo.matches(id, query: "ledger") }
-        /// Reads the answers as the window does, until one changes.
         func observe() { withObservationTracking { _ = matches() } onChange: { told.count += 1 } }
         func stream(_ text: String, kept: Int? = nil) {
             var entries = conversation.transcript ?? []

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Presentation-only bridge into the common model menu. Selection stays in Codex's typed
-/// model/effort contract; these IDs never become another harness's session options.
 enum CodexModelMenuProjection {
     static func model(_ catalog: CodexModelCatalog) -> ProviderCapabilitySelector {
         ProviderCapabilitySelector(id: "model", name: L10n.string("Model"), description: nil,
@@ -20,9 +18,6 @@ enum CodexModelMenuProjection {
             })
     }
 
-    /// The model's speed tiers as the shared menu's speed row, named and described as Codex names them.
-    /// A model with one tier uses an Off/On toggle (the same shape as Claude Code's Fast switch); a model
-    /// with multiple tiers (such as Fast and Ultrafast) offers Default and every advertised tier by its ID.
     static func speed(_ catalog: CodexModelCatalog) -> ProviderCapabilitySelector? {
         let tiers = catalog.availableServiceTiers
         guard !tiers.isEmpty else { return nil }

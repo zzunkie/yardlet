@@ -2,16 +2,11 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// Worktree origin is decided from Git's own on-disk records. These checks use a throwaway
-/// repository under the temporary directory — never the user's `~/.yardlet` or any real
-/// checkout — plus written-out layouts for the cases a real repository cannot produce.
 final class WorktreeOriginTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        // The temporary directory is reached through a symlink on macOS; Git records the real
-        // path, so resolve once here and keep every comparison on the same spelling.
         root = FileManager.default.temporaryDirectory
             .appending(path: "nhc-worktree-origin-\(UUID().uuidString)", directoryHint: .isDirectory)
             .resolvingSymlinksInPath()
@@ -23,8 +18,6 @@ final class WorktreeOriginTests: XCTestCase {
         root = nil
         try super.tearDownWithError()
     }
-
-    // MARK: - A real repository and a real `git worktree add`
 
     func testWorktreeRecordsItsOriginRepositoryNameAndBranch() throws {
         let repository = try makeRepository(named: "origin-repo", branch: "main")
@@ -70,8 +63,6 @@ final class WorktreeOriginTests: XCTestCase {
         XCTAssertFalse(resolved.isWorktree)
     }
 
-    // MARK: - Written-out layouts and failures
-
     func testAFolderOutsideGitResolvesToNothing() throws {
         let plain = root.appending(path: "no-repository-here", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
@@ -86,7 +77,6 @@ final class WorktreeOriginTests: XCTestCase {
             .none
         )
 
-        // A `.git` file Git would reject leaves the folder with no origin at all.
         let damaged = GitMetadataReader(
             kind: { $0 == "/tmp/broken/.git" ? .file : nil },
             text: { _ in "not a gitdir line\n" }
@@ -165,8 +155,6 @@ final class WorktreeOriginTests: XCTestCase {
         XCTAssertNil(resolved.branch, "A detached HEAD names no branch")
     }
 
-    // MARK: - What the sidebar row says
-
     func testSidebarShowsTheWorktreeNameAndLeavesOrdinaryRowsAlone() {
         let worktreeTask = session(
             workspaceURL: URL(filePath: "/work/trees/blue"),
@@ -199,8 +187,6 @@ final class WorktreeOriginTests: XCTestCase {
             "A task in an ordinary checkout gains no second line"
         )
     }
-
-    // MARK: - Fixtures
 
     private func session(
         workspaceURL: URL,
@@ -241,7 +227,6 @@ final class WorktreeOriginTests: XCTestCase {
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        // The fixture must not read or write the user's Git configuration.
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_SYSTEM"] = "/dev/null"

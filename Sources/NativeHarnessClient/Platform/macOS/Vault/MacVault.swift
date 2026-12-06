@@ -4,12 +4,9 @@ import Foundation
 import LocalAuthentication
 import Security
 
-/// The macOS parts of the vault for agents: the keychain, Touch ID (or the login password), the
-/// keyed hash for one-time codes, whether this build is team-signed, and the screen locking.
 @MainActor
 enum MacVault {
 #if DEBUG
-    /// A QA fixture's own answer to Touch ID while it is set, in place of the run's (`YARDLET_VAULT_QA_CONFIRM`).
     static var qaConfirm: ((String) -> Bool)?
 #endif
 
@@ -24,8 +21,6 @@ enum MacVault {
 
     static func makeCenter(saved: FileVaultRepository.Snapshot?) -> VaultCenter {
 #if DEBUG
-        // QA runs keep the vault in memory (a temporary home has no login keychain) and allow it in
-        // an ad-hoc build; YARDLET_VAULT_QA_CONFIRM=1 answers Touch ID with yes, else it is a no.
         if usesFixture {
             let confirms = ProcessInfo.processInfo.environment["YARDLET_VAULT_QA_CONFIRM"] == "1"
             return VaultCenter(environment: VaultCenter.Environment(
@@ -38,7 +33,6 @@ enum MacVault {
             isAllowedBuild: false, checkBuild: { await signingCheck.value }, confirm: confirm, randomBytes: randomBytes),
             savedItems: saved?.items)
         observeLocks(of: center)
-        // Codes brought over before their account's sign-in was saved find it as the vault opens (design §14.3).
         Task {
             await center.prepare()
             await center.linkCodesToTheirSignIns()
@@ -55,14 +49,11 @@ enum MacVault {
         }
     }
 
-    /// Bytes from the system's secure random source, for new passwords; nil when it fails.
     nonisolated static func randomBytes(_ count: Int) -> [UInt8]? {
         var bytes = [UInt8](repeating: 0, count: count)
         return SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess ? bytes : nil
     }
 
-    /// Whether the running app is signed by a team (Developer ID or Apple Development): its keychain
-    /// items then trust only builds of that team.
     nonisolated static let signingCheck = Task.detached(priority: .userInitiated) { () -> Bool in
         var code: SecCode?
         var staticCode: SecStaticCode?
@@ -76,7 +67,6 @@ enum MacVault {
         return !team.isEmpty
     }
 
-    /// Touch ID, or the login password on a Mac without it. Unanswered for two minutes, it is a no.
     static func confirm(_ reason: String) async -> Bool {
         let context = LAContext()
         var error: NSError?
@@ -89,7 +79,6 @@ enum MacVault {
         return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
     }
 
-    /// The vault locks when the screen locks or the Mac sleeps (design §6.4).
     private static func observeLocks(of center: VaultCenter) {
         let lock: @Sendable (Notification) -> Void = { [weak center] _ in
             Task { @MainActor in center?.lock() }

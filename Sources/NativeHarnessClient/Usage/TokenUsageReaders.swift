@@ -1,34 +1,25 @@
 import CSQLite
 import Foundation
 
-/// One model request a transcript recorded, as the harness counted its tokens.
 struct TokenUsageRequest: Equatable, Sendable {
     var harness: HarnessKind
     var date: Date
     var model: String
-    /// The provider's session (Claude Code's `sessionId`, Codex's thread id).
     var session: String
-    /// The folder the session worked in.
     var folder: String
     var freshInput: Int64 = 0
     var cacheWrite: Int64 = 0
-    /// Claude's 1-hour cache writes, priced apart from its 5-minute ones.
     var longCacheWrite: Int64 = 0
     var cacheRead: Int64 = 0
     var output: Int64 = 0
     var fast = false
     var usOnly = false
-    /// Claude writes one line per content block of a response, each with the response's usage and an
-    /// output that grows to its final count; the id counts the response once.
     var messageID: String?
 
-    /// Every input token of the request, which a long-prompt price is decided by.
     var prompt: Int64 { freshInput + cacheWrite + longCacheWrite + cacheRead }
 }
 
-/// The lines of a transcript file not read yet: whole lines only, the rest left for the next read.
 enum TokenUsageLines {
-    /// The complete lines in `data` and how many bytes they took.
     static func complete(_ data: Data) -> (lines: [Data], consumed: Int) {
         var lines: [Data] = []
         var start = data.startIndex
@@ -56,7 +47,6 @@ enum TokenUsageLines {
     }
 
     static func contains(_ line: Data, _ needle: [UInt8]) -> Bool {
-        // memmem comes with Darwin; Glibc's module leaves it out, and Windows has none.
         #if canImport(Darwin)
         line.withUnsafeBytes { buffer in
             guard buffer.count >= needle.count else { return false }
@@ -68,15 +58,12 @@ enum TokenUsageLines {
     }
 }
 
-/// Claude Code's transcripts (`~/.claude/projects/<folder>/<session>.jsonl` and its subagents'):
-/// each `assistant` line's `message.usage`.
 enum ClaudeUsageReader {
     private static let usageKey = Array(#""usage""#.utf8)
     private static let assistantKey = Array(#""assistant""#.utf8)
 
     static func requests(in lines: [Data]) -> [TokenUsageRequest] {
         lines.compactMap { line in
-            // Most lines are messages, tool results and progress; only an assistant's carries usage.
             guard TokenUsageLines.contains(line, usageKey), TokenUsageLines.contains(line, assistantKey),
                   let object = TokenUsageLines.object(line) else { return nil }
             return request(object)
@@ -103,12 +90,7 @@ enum ClaudeUsageReader {
     }
 }
 
-/// Codex's rollouts (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`): the running totals each
-/// `token_count` event carries, as the difference from the one before. A subagent's rollout first
-/// replays its parent's history up to `subagent_history_start_ordinal`; nothing there is counted.
 enum CodexUsageReader {
-    /// What a rollout said before the lines being read: its session, folder and model, and the totals
-    /// its last count gave.
     struct Carry: Codable, Equatable, Sendable {
         var session = ""
         var folder = ""
@@ -153,7 +135,6 @@ enum CodexUsageReader {
                   let payload = object["payload"] as? [String: Any] else { continue }
             switch object["type"] as? String {
             case "session_meta":
-                // A replayed parent's meta follows the rollout's own; only the first is this session.
                 guard !carry.hasMeta else { continue }
                 carry.hasMeta = true
                 carry.session = payload["id"] as? String ?? payload["session_id"] as? String ?? ""
@@ -171,7 +152,6 @@ enum CodexUsageReader {
                 guard !replayed, totals != carry.totals, let date = TokenUsageLines.date(object["timestamp"]) else {
                     continue
                 }
-                // A count that went back (a compacted or restarted thread) starts over from its last request.
                 let last = (info["last_token_usage"] as? [String: Any]).map(Totals.init)
                 guard let used = carry.totals.flatMap(totals.minus) ?? last ?? (carry.totals == nil ? totals : nil),
                       used.input + used.output > 0 else { continue }
@@ -187,23 +167,15 @@ enum CodexUsageReader {
     }
 }
 
-/// Antigravity CLI's conversation logs (`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript.jsonl`):
-/// each `PLANNER_RESPONSE` line, one model request with its `input_tokens` (new input, which leaves out the
-/// cache), `cache_read_tokens` and `output_tokens`. The log names neither its conversation nor its folder; the
-/// conversation is its folder's name. `transcript_full.jsonl` beside it and the `chunks` under it hold the same
-/// requests again, so they are not read.
 enum AntigravityUsageReader {
     private static let responseKey = Array(#""PLANNER_RESPONSE""#.utf8)
     private static let logTail = [".system_generated", "logs", "transcript.jsonl"]
-    /// The thinking levels `agy` appends to a model id (`gemini-4-neon-high`, `claude-opus-5-5-xhigh`).
     private static let levels: Set<Substring> = ["minimal", "low", "medium", "high", "xhigh", "max"]
 
-    /// The log of a conversation's folder under `brain`.
     static func transcript(in conversation: URL) -> URL {
         logTail.reduce(conversation) { $0.appending(path: $1) }
     }
 
-    /// The conversation of a path below `brain`, when it is that conversation's own log.
     static func conversation(relativePath: String) -> String? {
         let names = relativePath.split(separator: "/").map(String.init)
         guard names.count == logTail.count + 1, Array(names.suffix(logTail.count)) == logTail,
@@ -213,7 +185,6 @@ enum AntigravityUsageReader {
 
     static func requests(in lines: [Data], conversation: String) -> [TokenUsageRequest] {
         lines.compactMap { line in
-            // Most lines are steps, tool output and messages; only a response carries tokens.
             guard TokenUsageLines.contains(line, responseKey), let object = TokenUsageLines.object(line) else { return nil }
             return request(object, conversation: conversation)
         }
@@ -226,7 +197,6 @@ enum AntigravityUsageReader {
         let read = TokenUsageLines.int(object["cache_read_tokens"])
         let output = TokenUsageLines.int(object["output_tokens"])
         guard input + read + output > 0 else { return nil }
-        // A log written again from its start repeats its steps; a step and its time count it once.
         let step = (object["step_index"] as? NSNumber)?.stringValue ?? ""
         return TokenUsageRequest(
             harness: .antigravityCLI, date: date, model: modelID(model), session: conversation, folder: "",
@@ -234,34 +204,22 @@ enum AntigravityUsageReader {
             messageID: step.isEmpty ? nil : "agy:\(conversation):\(step):\(stamp)")
     }
 
-    /// The model without the thinking level `agy` appends: `gemini-4-neon-high` → `gemini-4-neon`.
     static func modelID(_ id: String) -> String {
         guard let dash = id.lastIndex(of: "-"), levels.contains(id[id.index(after: dash)...]) else { return id }
         return String(id[..<dash])
     }
 }
 
-/// OpenCode's database (`~/.local/share/opencode/opencode.db`, a SQLite file it writes in place): each
-/// assistant row of `session_message`, one model step, once its `data.time.completed` is set, with
-/// `data.tokens` (`input` without the cache, `cache.read`, `cache.write`, and `output` and `reasoning`, which
-/// OpenCode counts apart and the providers bill as output), `data.model.id`, and its session's
-/// `session_v2.directory`. The older `message` table repeats some of those steps and is not read.
 enum OpenCodeUsageReader {
     static let databaseName = "opencode.db"
-    /// Rows are read again from this long before the last one read, as a row may commit a moment after a
-    /// later one.
     static let overlap: UInt64 = 60_000
 
-    /// What the last read left: the last update it read, the steps it counted within `overlap` of it (by the
-    /// time each was updated), so those are not counted again, and the database's and its log's size and time
-    /// then.
     struct Carry: Codable, Equatable, Sendable {
         var updated: UInt64 = 0
         var counted: [String: UInt64] = [:]
         var stamp: String?
     }
 
-    /// The database's and its write-ahead log's size and modification time, which change with any write.
     static func stamp(database: URL) -> String {
         [database, URL(filePath: database.path(percentEncoded: false) + "-wal")].map { url in
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)) else {
@@ -272,9 +230,6 @@ enum OpenCodeUsageReader {
         }.joined(separator: "|")
     }
 
-    /// The steps completed and updated after `since` (milliseconds) that `carry` has not counted. OpenCode may be
-    /// writing the file, so it is read from a private copy (a clone on APFS) with its write-ahead log, removed at
-    /// once. Nil when the copy cannot be read to its end, so nothing of it counts and it is read again.
     static func requests(database: URL, since: UInt64, carry: inout Carry) -> [TokenUsageRequest]? {
         let copy = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-opencode-usage-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -343,17 +298,11 @@ enum OpenCodeUsageReader {
     }
 }
 
-/// Grok Build's log (`~/.grok/logs/unified.jsonl`, every `grok` process's): each `shell.turn.inference_done`
-/// line, one model request, with its session (`sid`) and `ctx.prompt_tokens` (which include
-/// `cached_prompt_tokens`) and `ctx.completion_tokens` (which include reasoning). The line does not name its
-/// model: that is the session's last `model changed`, else its process's current model as the model catalog
-/// last told its clients.
 enum GrokUsageReader {
     static let logName = "unified.jsonl"
     private static let keys = [#""shell.turn.inference_done""#, #""model changed""#, #""current_model_id""#]
         .map { Array($0.utf8) }
 
-    /// The models the log named before the lines being read, by session and by process.
     struct Carry: Codable, Equatable, Sendable {
         var sessions: [String: String] = [:]
         var processes: [String: String] = [:]

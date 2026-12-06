@@ -1,14 +1,12 @@
 import SwiftUI
 import YardletRemote
 
-/// Only host account labels and opaque IDs enter this picker. Sign-ins stay on the host.
 struct RemoteTaskAccounts: View {
     let model: RemoteHostModel
     let session: SessionRecord
     @State private var accounts: [RemoteAccount]?
     @State private var error: String?
     @State private var choosing = false
-    /// The row ↑ and ↓ moved to, which Return chooses.
     @State private var highlighted: String?
     @FocusState private var isListFocused: Bool
     @Environment(\.dismiss) private var dismiss
@@ -82,7 +80,6 @@ struct RemoteTaskAccounts: View {
                 usedFraction: window.usedPercent.map { Double($0) / 100 }, detail: "",
                 resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }, evidence: .exactQuota)
         }
-        // Presentation only: no provider connection, account home or credentials are constructed here.
         let snapshot = HarnessAccountSnapshot(id: account.id, harness: harness, providerID: nil,
             state: account.state.flatMap { AccountAuthState(rawValue: $0.rawValue) } ?? .unknown,
             accountLabel: account.name, accountOrganization: account.organization, detail: account.detail ?? "", credentialOwner: "", checkedAt: account.checkedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .distantPast,

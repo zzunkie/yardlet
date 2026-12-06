@@ -1,10 +1,5 @@
 import Foundation
 
-/// Cross-platform JSON DTOs and bounds for `mailCalendarV2` (mobile and non-Mac remote clients).
-///
-/// Every timestamp is an explicit Unix epoch millisecond `Int64` (`...Ms`), all-day dates additionally carry
-/// `"YYYY-MM-DD"` strings, and every enum uses explicit string raw values so Swift (iOS/macOS) and Kotlin (Android)
-/// decode the exact same JSON without platform-specific `Date` epochs or synthesized associated-value wrappers.
 public enum RemoteMailCalendarV2Limits {
     public static let defaultListLimit = 50
     public static let maxListLimit = 50
@@ -18,7 +13,6 @@ public enum RemoteMailCalendarV2Limits {
     public static let maxEventNotesCharacters = 4_000
     public static let maxEventAttendees = 50
     public static let maxCalendarRangeMs: Int64 = 62 * 86_400 * 1_000
-    /// Supported Unix epoch millisecond bounds: 0001-01-01T00:00:00.000Z through 9999-12-31T23:59:59.999Z.
     public static let minTimestampMs: Int64 = -62_135_596_800_000
     public static let maxTimestampMs: Int64 = 253_402_300_799_999
     public static let maxQueryCharacters = 500
@@ -28,10 +22,6 @@ public enum RemoteMailCalendarV2Limits {
     public static let maxPageTokenBytes = 4_096
 }
 
-// MARK: - State Snapshot
-
-/// Summary of Mail and Calendar availability and connected accounts on the host (`mailCalendarV2State`).
-/// When `permitted` is false, `mailAccounts` and `calendarAccounts` are always empty.
 public struct RemoteMailCalendarV2State: Codable, Equatable, Sendable {
     public var mailConnected: Bool
     public var calendarConnected: Bool
@@ -62,7 +52,6 @@ public struct RemoteMailCalendarV2State: Codable, Equatable, Sendable {
 
 public struct RemoteMailV2Account: Codable, Equatable, Sendable {
     public var id: String
-    /// Lowercase provider key: `"gmail"`, `"outlook"`, or `"imap"`.
     public var provider: String
     public var email: String
     public var displayName: String
@@ -79,7 +68,6 @@ public struct RemoteMailV2Account: Codable, Equatable, Sendable {
 
 public struct RemoteCalendarV2Account: Codable, Equatable, Sendable {
     public var id: String
-    /// Lowercase provider key: `"google"`, `"outlook"`, or `"apple"`.
     public var provider: String
     public var email: String?
     public var displayName: String
@@ -94,8 +82,6 @@ public struct RemoteCalendarV2Account: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Enums
-
 public enum RemoteMailCalendarV2Action: String, Codable, Equatable, Sendable, CaseIterable {
     case listThreads
     case readThread
@@ -107,7 +93,6 @@ public enum RemoteMailCalendarV2Action: String, Codable, Equatable, Sendable, Ca
     case listEvents
     case respondEvent
 
-    /// Mutations are rate-limited and recorded in the host audit log.
     public var isCommand: Bool {
         switch self {
         case .updateMessage, .sendMessage, .replyMessage, .respondEvent: true
@@ -149,8 +134,6 @@ public enum RemoteCalendarV2InvitationResponse: String, Codable, Equatable, Send
     case declined
     case tentative
 }
-
-// MARK: - Mail DTOs
 
 public struct RemoteMailV2Address: Codable, Equatable, Sendable {
     public var name: String?
@@ -323,8 +306,6 @@ public struct RemoteMailV2Thread: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Calendar DTOs
-
 public struct RemoteCalendarV2Calendar: Codable, Equatable, Sendable {
     public var id: String
     public var accountId: String
@@ -378,11 +359,8 @@ public struct RemoteCalendarV2Event: Codable, Equatable, Sendable {
     public var startMs: Int64
     public var endMs: Int64
     public var allDay: Bool
-    /// Date-only ISO string (`"YYYY-MM-DD"`) for all-day events.
     public var startDate: String?
-    /// Exclusive end date-only ISO string (`"YYYY-MM-DD"`) for all-day events.
     public var endDate: String?
-    /// Occurrence start in epoch milliseconds for recurring events when provided by the host.
     public var occurrenceMs: Int64?
     public var location: String?
     public var notes: String?
@@ -444,26 +422,20 @@ public struct RemoteCalendarV2Event: Codable, Equatable, Sendable {
     }
 }
 
-// MARK: - Request & Response
-
 public struct RemoteMailCalendarV2Request: Codable, Equatable, Sendable {
     public var action: RemoteMailCalendarV2Action
 
-    // Shared
     public var accountId: String?
 
-    // Mail list / search
     public var folder: RemoteMailV2Folder?
     public var query: String?
     public var limit: Int?
     public var pageToken: String?
 
-    // Mail read / update
     public var threadId: String?
     public var messageId: String?
     public var messageAction: RemoteMailV2MessageAction?
 
-    // Mail send / reply
     public var to: [String]?
     public var cc: [String]?
     public var bcc: [String]?
@@ -472,7 +444,6 @@ public struct RemoteMailCalendarV2Request: Codable, Equatable, Sendable {
     public var replyToThreadId: String?
     public var replyToMessageId: String?
 
-    // Calendar list / respond
     public var startMs: Int64?
     public var endMs: Int64?
     public var calendarId: String?
@@ -570,7 +541,6 @@ public struct RemoteMailCalendarV2Response: Codable, Equatable, Sendable {
 }
 
 extension RemoteMailCalendarV2Request {
-    /// Validates identifiers, bounds, and action-specific required fields before reaching the host bridge.
     public var validationError: RemoteError? {
         if let accountId {
             guard !accountId.isEmpty, UUID(uuidString: accountId) != nil else {

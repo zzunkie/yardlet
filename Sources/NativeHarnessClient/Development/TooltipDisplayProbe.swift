@@ -2,25 +2,14 @@
 import AppKit
 import ObjectiveC
 
-/// AppKit's own path from a resting pointer to a shown name, run in a QA app that never has the pointer.
-/// SwiftUI answers `.help` through AppKit's dynamic tooltips (`NSViewDynamicToolTipManager`, the owner
-/// of the hosting view's tooltip tracking area): once the pointer enters, the manager polls where it
-/// is, asks for the name there, and hands it to `NSToolTipManager`, which shows it after its delay.
-/// The manager shows names only while the window does (`-[NSWindow _showToolTip]`: the app is active)
-/// and AppKit holds none back in it (`WindowTooltipRelease`). The probe reads the pointer at a point it
-/// sets (`NSEvent.mouseLocation`, the window's `mouseLocationOutsideOfEventStream`, the window under
-/// it), takes the window as one of an active app, and records each step without putting the tooltip
-/// window on screen; everything else is AppKit's own reading.
 @MainActor
 enum TooltipDisplayProbe {
     struct Step { let time: Double; let name: String; let stack: [String] }
     private(set) static var steps: [Step] = []
     private static var started = Date()
     private static var installed = false
-    /// The pointer, in `window`'s coordinates; nil leaves AppKit's own readings.
     static var point: NSPoint?
     static weak var window: NSWindow?
-    /// Steps worth their call stack: what stops or starts the wait again.
     private static let traced: Set<String> = ["_restartMovementTracking", "_abortAndRestartTracking:",
                                                "_cancelCurrentToolTipWindowImmediately:", "_viewVisibleBoundsChanged",
                                                "_removeAllTrackingRects", "abortToolTip", "windowChangedKeyState",
@@ -71,7 +60,6 @@ enum TooltipDisplayProbe {
         }
     }
 
-    /// A yes-or-no answer, logged; `forced` replaces it while the probe holds the pointer.
     private static func answer(_ cls: AnyClass, _ name: String, forced: Bool? = nil) {
         replace(cls, name) { imp, selector in
             let original = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Bool).self)
@@ -101,12 +89,10 @@ enum TooltipDisplayProbe {
         flag(dynamic, "_cancelCurrentToolTipWindowImmediately:")
         answer(dynamic, "_canShowToolTip")
         answer(dynamic, "_shouldRestartMovementTracking")
-        // The QA app is never active, which alone keeps names from showing.
         answer(NSWindow.self, "_showToolTip", forced: true)
         void(manager, "abortToolTip")
         object(manager, "displayToolTip:", callThrough: false)
 
-        // The pointer's readings.
         replace(object_getClass(NSEvent.self)!, "mouseLocation") { imp, selector in
             let original = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> NSPoint).self)
             let block: @convention(block) (AnyObject) -> NSPoint = { me in
@@ -139,7 +125,6 @@ enum TooltipDisplayProbe {
         }
     }
 
-    /// An entered or exited event for `area`, which an event names by its address.
     private static func crossing(_ type: NSEvent.EventType, _ area: NSTrackingArea, at point: NSPoint, in window: NSWindow) -> NSEvent? {
         NSEvent.enterExitEvent(with: type, location: point, modifierFlags: [],
                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -147,15 +132,12 @@ enum TooltipDisplayProbe {
                                trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil)
     }
 
-    /// Brings the pointer to `point` (window coordinates) over the hosting view whose tooltip owner is `owner`, and
-    /// rests it there for up to `wait`: whether AppKit came to show a name, and the steps on the way.
     static func rest(at point: NSPoint, in window: NSWindow, owner: NSObject, wait: Duration) async -> (shown: Bool, steps: [Step]) {
         install()
         self.window = window
         guard let view = owner.perform(NSSelectorFromString("view"))?.takeUnretainedValue() as? NSView else {
             return (false, [])
         }
-        // The pointer arriving, as the hosting view sees it: SwiftUI's hover (a button's hover fill) and pointer style.
         let own = view.trackingAreas.filter { ($0.owner as AnyObject?) === view }
         for area in own {
             if let entered = crossing(.mouseEntered, area, at: point, in: window) { view.mouseEntered(with: entered) }
@@ -172,7 +154,6 @@ enum TooltipDisplayProbe {
         }
         steps = []
         started = Date()
-        // Into the manager's own area, which marks the pointer inside, and resting.
         let tooltipArea = view.trackingAreas.first { ($0.owner as AnyObject?) === owner }
         if let tooltipArea, let entered = crossing(.mouseEntered, tooltipArea, at: point, in: window) {
             _ = owner.perform(NSSelectorFromString("mouseEntered:"), with: entered)

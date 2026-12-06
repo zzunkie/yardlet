@@ -2,15 +2,11 @@ import Foundation
 
 #if DEBUG
 extension AppModel {
-    /// A visual fixture's next frame of a Codex task (`ShowcasePlayback`), put in place as the
-    /// task's provider events would leave it.
     func showVisualFixtureCodexState(_ state: CodexTaskState, for sessionID: UUID) {
         guard isVisualFixture else { return }
         codexPresentations[sessionID] = state
     }
 
-    /// A visual fixture's next frame of a task whose conversation is a transcript
-    /// (`ShowcasePlayback`), as its provider's lines would leave it.
     func showVisualFixtureTranscript(_ entries: [TranscriptEntry], for sessionID: UUID) {
         guard isVisualFixture else { return }
         transcripts[sessionID] = entries

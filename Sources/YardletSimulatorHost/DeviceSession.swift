@@ -5,9 +5,6 @@ import IOSurface
 import UniformTypeIdentifiers
 import YardletSimulatorHostProtocol
 
-/// One device the helper shows and drives: its shown screen, the frames copied for Yardlet, screenshots and input.
-/// Frames and screen changes run on the session's queue; input runs on a queue of its own, so a screenshot or a copy
-/// never holds up a touch.
 final class DeviceSession: @unchecked Sendable {
     let id: UUID
     private let kit: SimulatorKit
@@ -23,7 +20,6 @@ final class DeviceSession: @unchecked Sendable {
     private let onShutdown: @Sendable (UUID) -> Void
     private var notificationHandler: UInt64 = 0
 
-    // On `queue`.
     private var screenDescriptor: AnyObject?
     private var screen: SimulatorScreen?
     private var framebuffer: IOSurfaceRef?
@@ -52,7 +48,6 @@ final class DeviceSession: @unchecked Sendable {
         input = try HIDInput(kit: kit, device: device)
     }
 
-    /// Finds the shown screen and starts following it. Answers with `attached` or throws.
     func start() throws {
         try queue.sync {
             guard let (descriptor, screen) = shownScreen() else { throw HostError("the device shows no screen") }
@@ -62,7 +57,6 @@ final class DeviceSession: @unchecked Sendable {
         output.write(.attached(device: id, screen: queue.sync { screen! }))
     }
 
-    /// Stops following the screen and the device; frames still in flight are dropped.
     func end() {
         queue.sync {
             guard !ended else { return }
@@ -79,13 +73,10 @@ final class DeviceSession: @unchecked Sendable {
         }
     }
 
-    // MARK: Frames
-
     func startFrames(subscription: Int, pixelWidth: Int, pixelHeight: Int) {
         queue.async { [self] in
             guard !ended else { return }
             subscriptions[subscription] = CGSize(width: max(1, pixelWidth), height: max(1, pixelHeight))
-            // The screen as it is now: the device sends nothing until something on it changes.
             frameDrawn()
         }
     }
@@ -97,8 +88,6 @@ final class DeviceSession: @unchecked Sendable {
         }
     }
 
-    /// On `queue`, for each frame the device draws: one copy at a time, and at most one more after it, however many
-    /// frames came meanwhile.
     private func frameDrawn() {
         guard !ended, !subscriptions.isEmpty else { return }
         if copying {
@@ -118,7 +107,6 @@ final class DeviceSession: @unchecked Sendable {
             pool = SurfacePool(width: size.width, height: size.height, pixelFormat: format, generation: poolGeneration)
         }
         guard let current = pool, let target = current.next() else { return }
-        // Both are used on `queue` alone, once the copy is done.
         nonisolated(unsafe) let copyPool = current, copyTarget = target
         copying = true
         sequence += 1
@@ -139,11 +127,6 @@ final class DeviceSession: @unchecked Sendable {
         }
     }
 
-    // MARK: Screenshots
-
-    /// The screen at the device's size in points. The device may draw while the pixels are read, so the read is
-    /// repeated until the surface's seed shows no change across it.
-    /// The app in front's accessibility elements, in points.
     func accessibilityElements(with tree: AccessibilityTree) throws
         -> (elements: [SimulatorAccessibilityElement], truncated: Bool) {
         try tree.elements(of: device)
@@ -199,9 +182,6 @@ final class DeviceSession: @unchecked Sendable {
         return SimulatorScreenshot(device: id, format: format, width: pointWidth, height: pointHeight, data: data as Data)
     }
 
-    // MARK: Input
-
-    /// Runs input in the order it came, on the input queue.
     func perform(_ action: @escaping @Sendable (HIDInput) throws -> Void) {
         inputQueue.async { [self] in
             do {
@@ -212,10 +192,6 @@ final class DeviceSession: @unchecked Sendable {
         }
     }
 
-    // MARK: Screens
-
-    /// The screen to show: the built-in one (screen type 0) that is on, the lowest ID first. A device with two such
-    /// screens, inner and outer, has one on at a time.
     private func shownScreen() -> (AnyObject, SimulatorScreen)? {
         guard let io = ObjC.object(device, "io"), let ports = ObjC.object(io, "ioPorts") as? [AnyObject] else { return nil }
         var candidates: [(descriptor: AnyObject, properties: AnyObject, id: UInt32, on: Bool)] = []
@@ -232,7 +208,6 @@ final class DeviceSession: @unchecked Sendable {
                                                    scale: scale))
     }
 
-    /// On `queue`.
     private func follow(_ descriptor: AnyObject, screen: SimulatorScreen) {
         unfollowScreen()
         screenDescriptor = descriptor
@@ -260,14 +235,12 @@ final class DeviceSession: @unchecked Sendable {
         framebuffer = nil
     }
 
-    /// On `queue`: the screen draws into another surface now (it changed size, or it was set up again).
     private func surfacesChanged(_ surface: AnyObject?) {
         framebuffer = surface.map { unsafeDowncast($0, to: IOSurfaceRef.self) }
             ?? screenDescriptor.flatMap { ObjC.object($0, "framebufferSurface") }.map { unsafeDowncast($0, to: IOSurfaceRef.self) }
         frameDrawn()
     }
 
-    /// On `queue`: a screen's properties changed. A device with two screens may have turned to the other one.
     private func screensChanged() {
         guard !ended, let (descriptor, shown) = shownScreen(), shown != screen else { return }
         if shown.screenID != screen?.screenID {
@@ -278,7 +251,6 @@ final class DeviceSession: @unchecked Sendable {
         output.write(.screenChanged(device: id, screen: shown))
     }
 
-    /// Lets go of the device once it leaves the booted state.
     private func watchState() {
         typealias Register = @convention(c) (AnyObject, Selector, DispatchQueue, @escaping @convention(block) (NSDictionary?) -> Void)
             -> UInt64
@@ -289,6 +261,5 @@ final class DeviceSession: @unchecked Sendable {
         }
     }
 
-    /// SimDevice's state while booted.
     static let booted: UInt64 = 3
 }

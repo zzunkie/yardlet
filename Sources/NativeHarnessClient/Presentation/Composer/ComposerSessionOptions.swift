@@ -1,29 +1,14 @@
 import Foundation
 
-/// What one composer offers for its harness: the session controls in the shared bottom row and the
-/// paths its sends, commands and queue take. The frame, places and kinds of control are the same
-/// for every harness; the choices, their names, effects and current values stay the provider's own.
-/// `ComposerSessionOptionsProjection` is the only place that tells harnesses
-/// apart for the composer; the views read these values.
 struct ComposerSessionOptions: Equatable {
-    /// The harness's own name, as the empty composer asks for it.
     var harnessName: String
-    /// What a turn from this composer can carry (images, audio, mentions).
     var input: HarnessComposerInputPolicy
-    /// `!` switches the composer to running a shell command, as the Claude app has it, where the
-    /// window can run one for the task.
     var bashMode = false
     var submission: ComposerSubmissionPath
     var draftRetention: ComposerDraftRetention = .none
-    /// The follow-up queue and steering while a turn runs, for a provider that has them.
     var followUp: ComposerFollowUpOptions?
-    /// The slash command list, for a provider that has one.
     var commands: ComposerCommandOptions?
-    /// Whether the composer rereads the session's status (models, skills, selectors) when the
-    /// task attaches or detaches. Reading never wakes a detached task.
     var refreshesStatusOnAttach = false
-
-    // MARK: Session controls, in the bottom row's order
 
     var mode: ComposerModeSlot?
     var permission: ComposerPermissionSlot?
@@ -31,37 +16,25 @@ struct ComposerSessionOptions: Equatable {
     var isLoadingSettings = false
     var settingsError: String?
     var contextUsage: HarnessProtocolUsage?
-    /// The token counts the context ring's details list (D5).
     var usageBreakdowns: [ComposerUsageBreakdown] = []
-    /// Whether the harness reports its context window once a turn has run, so the ring is there,
-    /// empty, before it has (Claude Code, Codex). Others show it once they report one.
     var reportsContextWindow = false
-    /// How the context window's "Compact session" compacts, for a harness the composer can ask.
     var compact: ComposerCompactPath?
-    /// The context window's limit for this task, for a harness that takes one per task.
     var contextLimit: ComposerContextLimitSlot?
     var model: ComposerModelSlot?
-    /// The "+" menu's connector list: the session's MCP servers and Yardlet's connectors.
     var connectors: ComposerConnectorsSlot?
 
     var placeholder: String { L10n.format("Ask %@…", harnessName) }
 }
 
-/// How a composer compacts its task's context: Claude Code's `/compact` sent as the next message,
-/// or Codex's own Compact command.
 enum ComposerCompactPath: Equatable, Sendable {
     case providerCommand(String)
     case codexCommand
 }
 
-/// A task's own context limit, as the context window offers it: Default leaves the limit in Settings,
-/// and its name says which that is.
 struct ComposerContextLimitSlot: Equatable {
     var selector: ProviderCapabilitySelector
-    /// Why the choice has not reached the running task yet.
     var note: String?
 
-    /// - Parameter defaultLimit: the limit in Settings, nil for Claude Code's own.
     static func claude(saved: String?, defaultLimit: UInt64?, appliesLater: Bool) -> Self {
         let limits = ClaudeLaunchOption.contextLimits.map {
             ProviderCapabilityChoice(value: String($0), name: ComposerContextSummary.tokenText($0), description: nil)
@@ -80,22 +53,15 @@ struct ComposerContextLimitSlot: Equatable {
     }
 }
 
-/// A choice from a session control, in the form the path that applies it takes.
 enum ComposerSessionChoice: Equatable, Sendable {
-    /// Codex's typed model, effort and speed, applied together.
     case codexModel(CodexModelSelection)
-    /// Codex's permission for the next turn.
     case codexRunLocation(CodexRunLocation)
-    /// The provider's own selector and value.
     case providerOption(id: String, value: String)
 }
 
-/// How a control's choices are applied.
 enum ComposerApplyPath: Equatable {
-    /// The menu's model, effort and speed rows resolve against Codex's typed catalog.
     case codexModel(CodexModelCatalog)
     case codexRunLocation
-    /// The selector's own ID and value go to the provider (or, before a task exists, to the draft).
     case providerOption
 
     func choice(id: String, value: String) -> ComposerSessionChoice? {
@@ -110,24 +76,16 @@ enum ComposerApplyPath: Equatable {
     }
 }
 
-/// How a typed draft leaves the composer.
 enum ComposerSubmissionPath: Equatable, Sendable {
-    /// Codex's typed draft, whose own envelopes (skills, audio, mentions) and built-in commands
-    /// travel as they are; the same submit queues and steers.
     case codexDraft
-    /// The harness-neutral input, after the input policy has checked what it carries.
     case providerInput
 }
 
-/// When a sent draft stays in the composer instead of being cleared.
 enum ComposerDraftRetention: Equatable, Sendable {
-    /// Codex's `/compact` and `/review` run from the draft.
     case codexBuiltinCommands
-    /// Claude's chat reset commands (`/clear`) clear only once the new chat exists.
     case claudeChatReset
     case none
 
-    /// The harness's own: Codex's built-in commands, Claude Code's chat reset, and nothing for the others.
     init(harness: HarnessKind) {
         self = harness == .codex ? .codexBuiltinCommands : harness == .claudeCode ? .claudeChatReset : .none
     }
@@ -141,30 +99,20 @@ enum ComposerDraftRetention: Equatable, Sendable {
     }
 }
 
-/// The follow-up queue a provider keeps while its turn runs.
 struct ComposerFollowUpOptions: Equatable, Sendable {
-    /// Whose queue semantics the chips follow; the wording is the provider's (plan D9).
     typealias Policy = FollowUpPolicy
 
     var policy: Policy
-    /// Which submit queues or steers a typed draft.
     var delivery: ComposerSubmissionPath
 
-    /// What the composer says its send keys send while a turn runs, in place of its placeholder.
     func runningPlaceholder(preferred: FollowUpMode, keys: SendShortcut) -> String {
         policy.runningPlaceholder(preferred: preferred, keys: keys)
     }
 
-    /// The same for VoiceOver.
     func returnHint(preferred: FollowUpMode, keys: SendShortcut) -> String {
         policy.returnHint(preferred: preferred, keys: keys)
     }
 
-    /// What the key that sends the other way sends while a turn runs: the other of the follow-up
-    /// setting, which the send key follows, as the Codex app inverts its follow-up behavior for one
-    /// message with ⌘Enter, or ⇧⌘Enter where ⌘Enter sends (by default Return steers and ⌘Return
-    /// queues for after the turn). Nil where that key sends as the send key does: the harness cannot
-    /// steer, or that is steering and the turn cannot be steered yet.
     func alternateAction(preferred: FollowUpMode, canSteer: Bool) -> CodexComposerAction? {
         guard policy.steers else { return nil }
         return Self.alternateAction(preferred: preferred, canSteer: canSteer)
@@ -176,19 +124,12 @@ struct ComposerFollowUpOptions: Equatable, Sendable {
     }
 }
 
-/// One queued message's chip: where it goes, said on the chip, and what it offers.
 struct ComposerQueueChip: Equatable, Sendable {
     let icon: String
-    /// Where the message goes, shown on the chip: when the turn ends, or at Claude's next step.
     let status: String
     let help: String?
-    /// "Send now", which leaves the turn running (Codex's Steer, Claude Code's next step).
     let send: Send?
-    /// The one action that stops the running turn for the message, in its own words (Claude
-    /// Code's Send now, or interrupting a turn-by-turn harness).
     let stopAndSend: String?
-    /// True when the harness has no non-stopping "Send now" so "Stop and send" is also shown on
-    /// the chip row itself rather than only in its context menu.
     let showsStopAndSendInline: Bool
     let removeLabel: String
     let canMoveUp: Bool
@@ -219,12 +160,9 @@ struct ComposerQueueChip: Equatable, Sendable {
     struct Send: Equatable, Sendable {
         let label: String
         let icon: String
-        /// Where it puts the message, without stopping the turn.
         let help: String
     }
 
-    /// The same chip for every provider, in the provider's words. A message the provider holds
-    /// says when it reads it and, where sent messages cannot move, stays where it is.
     static func make(policy: FollowUpPolicy, queue: [QueuedFollowUp], at index: Int,
                      canSend: Bool) -> ComposerQueueChip {
         let item = queue[index]
@@ -238,7 +176,6 @@ struct ComposerQueueChip: Equatable, Sendable {
                 icon: "checkmark.circle", status: policy.heldStatus, help: policy.heldStatus, send: nil,
                 stopAndSend: stopAndSend, removeLabel: policy.removeLabel, canMoveUp: false, canMoveDown: false)
         }
-        // A failed message says why on every provider, beside the task's own error.
         if item.state == .failed {
             return ComposerQueueChip(
                 icon: "exclamationmark.circle", status: L10n.string("Failed"),
@@ -256,67 +193,46 @@ struct ComposerQueueChip: Equatable, Sendable {
     }
 }
 
-/// A provider's slash command list.
 struct ComposerCommandOptions: Equatable {
     enum Source: Equatable {
-        /// The Codex app's commands, built from the composer's own state when the list opens.
         case codexCatalog
-        /// The commands the session advertised.
         case provider([ProviderComposerCommand])
     }
 
     enum Selection: Equatable, Sendable {
-        /// A chosen command runs (Codex); nothing is sent.
         case runCodexCommand
-        /// A chosen command is typed into the draft.
         case insert
     }
 
     enum Preparation: Equatable, Sendable {
-        /// Reads what the Codex list shows beyond its fixed commands, without a turn.
         case codexCommands
-        /// Rereads an attached session's status, or a detached task's saved settings.
         case providerSettings
     }
 
     var source: Source
     var selection: Selection
     var preparation: Preparation
-    /// Why the list could not be read.
     var error: String?
-    /// The typed `/` list prepares itself when it opens.
     var preparesWhenListOpens = false
-    /// Code review needs to know whether the folder is in Git.
     var readsGitRepository = false
-    /// An explicit `/` typed into a detached task's composer reads the session's catalog.
     var readsCatalogWhenTypedDetached = false
-    /// Rows the task composer adds to the list where its window can open the task's harness settings
-    /// sheet: a command the harness answers only in its own terminal, which opens the sheet at its
-    /// section instead of reaching the harness, whether chosen from the list or sent.
     var harnessSettingsCommands: [ComposerHarnessSettingsCommand] = []
 }
 
-/// A row of the typed `/` list that opens the task's harness settings sheet at `section`.
 struct ComposerHarnessSettingsCommand: Equatable {
     let command: ProviderComposerCommand
     let section: HarnessSettingsSection
 
-    /// Whether `name` is the row's command or one of its aliases.
     func answers(_ name: String) -> Bool {
         command.name == name || (command.aliases ?? []).contains(name)
     }
 }
 
-/// The bottom row's mode control.
 enum ComposerModeSlot: Equatable {
-    /// Codex's collaboration mode: the Codex app's "Plan" indicator, shown while Plan is on;
-    /// choosing it turns Plan off.
     case planIndicator
-    /// The provider's own mode selector.
     case selector(ProviderCapabilitySelector, canChoose: Bool, apply: ComposerApplyPath)
 }
 
-/// The bottom row's permissions control: the policy the next turn runs with.
 struct ComposerPermissionSlot: Equatable {
     struct Confirmation: Equatable, Sendable {
         let title: String
@@ -329,22 +245,14 @@ struct ComposerPermissionSlot: Equatable {
         let icon: String
     }
 
-    /// The current policy's name, on the button and in the menu's heading.
     var title: String
-    /// The provider's policies, when it offers more than one.
     var selector: ProviderCapabilitySelector?
-    /// Choices the provider asks about before applying, by value, in its own words.
     var confirmations: [String: Confirmation] = [:]
-    /// Choices apply now. Otherwise the menu shows the current one and says how to change it.
     var canChoose: Bool
-    /// Opening the menu first reads the choices.
     var preparesBeforeOpening = false
     var apply: ComposerApplyPath
-    /// The policy lifts the sandbox or skips asking (drawn in orange).
     var isElevated = false
-    /// A request waits for an answer (drawn in orange, with a warning shield).
     var hasPendingRequest = false
-    /// What the menu says when there is nothing to choose.
     var explanation: Explanation?
     var accessibilityHint: String
     var help: String?
@@ -352,27 +260,16 @@ struct ComposerPermissionSlot: Equatable {
     var showsChoices: Bool { (selector?.choices.count ?? 0) > 1 }
 }
 
-/// Skills the composer can attach to the next message.
 struct ComposerSkillsSlot: Equatable {
     var skills: [CodexSkillSummary]
 }
 
-/// The model, effort and speed menu beside Send.
 struct ComposerModelSlot: Equatable {
     var menu: ComposerModelMenu
     var apply: ComposerApplyPath
 }
 
-/// The one place that tells harnesses apart for the composer. Every other composer file reads
-/// `ComposerSessionOptions` (HarnessBranchLintTests).
 enum ComposerSessionOptionsProjection {
-    /// A task composer's options.
-    ///
-    /// - Parameters:
-    ///   - session: the task. Without one, a provider's session controls are not offered.
-    ///   - entries: the conversation, whose pending requests a provider's permissions control
-    ///     shows. Codex's control does not show them until its conversation model counts its
-    ///     own requests (plan A6.3).
     static func make(
         harness: HarnessKind,
         session: SessionRecord?,
@@ -391,14 +288,10 @@ enum ComposerSessionOptionsProjection {
         }
         var options = ComposerSessionOptions(harnessName: harness.displayName, input: input,
                                              submission: .providerInput)
-        // A harness that takes no message while its turn runs keeps what is sent meanwhile for
-        // the next turn; Claude Code's own queue replaces this below, and Antigravity's hook takes
-        // a steered message while "Send now in Antigravity tasks" is on.
         let policy = FollowUpPolicy(harness: harness, antigravitySteers: antigravitySteers) ?? .afterTurn
         options.followUp = ComposerFollowUpOptions(policy: policy == .antigravity ? policy : .afterTurn,
                                                    delivery: .providerInput)
         if harness == .claudeCode {
-            // The window supplies the shell; without it there is no bash mode.
             options.bashMode = true
             options.draftRetention = ComposerDraftRetention(harness: harness)
             options.followUp = ComposerFollowUpOptions(policy: .claudeCode, delivery: .providerInput)
@@ -470,19 +363,14 @@ enum ComposerSessionOptionsProjection {
         return options
     }
 
-    /// A session gets Yardlet's connectors where its harness takes the Yardlet MCP server per
-    /// session (Claude, Codex, ACP, Pi); the servers are whatever the harness reported.
     private static func connectorsSlot(harness: HarnessKind, servers: [HarnessMCPServerStatus]?) -> ComposerConnectorsSlot? {
         let route = AgentToolInjectionRoute.route(for: harness)
         let carries = route != nil
         guard carries || servers != nil else { return nil }
-        // Claude Code lists the server's tools again on `notifications/tools/list_changed`.
         return ComposerConnectorsSlot(sessionServers: servers, carriesYardletConnectors: carries,
                                       toolListFollowsNextTurn: carries && route == .claudeMCPConfig)
     }
 
-    /// The Codex app's permission menu, its choices with their descriptions in its order
-    /// (`CodexRunLocation.menu`). Full access asks first, in the app's words.
     static func codexPermission(_ location: CodexRunLocation, config: CodexPermissionConfig) -> ComposerPermissionSlot {
         ComposerPermissionSlot(
             title: location.shortName,
@@ -495,14 +383,12 @@ enum ComposerSessionOptionsProjection {
                 }),
             confirmations: [CodexRunLocation.dangerFullAccess.rawValue: .init(
                 title: L10n.string("Turn on full access?"),
-                // Full access is the app's: no sandbox and no asking (`approvalPolicy: never`).
                 message: L10n.string("Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection."),
                 confirm: L10n.string("Confirm"))],
             canChoose: true, apply: .codexRunLocation, isElevated: location == .dangerFullAccess,
             accessibilityHint: L10n.string("Change permissions"))
     }
 
-    /// The provider's permission selector, or what the session says about permissions without one.
     private static func providerPermission(
         _ liveSelector: ProviderCapabilitySelector?, harness: HarnessKind, session: SessionRecord,
         pendingRequestCount: Int, isAttached: Bool
@@ -511,14 +397,9 @@ enum ComposerSessionOptionsProjection {
         let supportsRequests = ConversationSessionStatusProjection.supportsPermissionRequests(harness)
         var selector = liveSelector
         if selector == nil, harness == .claudeCode {
-            // A Claude task not attached yet shows the mode it will launch in (without a saved one,
-            // the launch flag's default) and its modes; opening the menu reads them from the CLI.
-            // A waiting request does not hide it: the conversation and its card say what waits.
             selector = claudeModeSelector(current: session.providerOptions[ClaudeLaunchOption.permissionMode])
         }
         if selector == nil, harness == .antigravityCLI {
-            // An Antigravity task not attached yet shows the mode it attaches with; opening the menu
-            // attaches and lists the session's modes.
             selector = AntigravityPermissionMode.askingSelector(current: antigravitySavedPermissionMode(session), offered: [])
         }
         guard selector != nil || hasPending || supportsRequests else { return nil }
@@ -526,7 +407,6 @@ enum ComposerSessionOptionsProjection {
         if let selector {
             title = ProviderCapabilityAccessibility.selectedChoiceName(for: selector)
         } else {
-            // The policy itself, also while a request waits: a waiting request means the task asks.
             title = supportsRequests || hasPending ? L10n.string("On request") : L10n.string("Unavailable")
         }
         let choiceCount = selector?.choices.count ?? 0
@@ -554,21 +434,16 @@ enum ComposerSessionOptionsProjection {
         return slot
     }
 
-    /// A policy that lifts the sandbox or skips asking, read from its name or its value: Codex's
-    /// Full access, Claude Code's Bypass permissions, or another provider's "full" or "bypass".
     private static func isElevated(_ selector: ProviderCapabilitySelector) -> Bool {
         ConversationSessionStatusProjection.isElevatedPermission(ProviderCapabilityAccessibility.selectedChoiceName(for: selector))
             || ClaudePermissionMode.isElevated(selector.currentValue)
             || (selector.id == AntigravityPermissionMode.optionID && AntigravityPermissionMode.isElevated(selector.currentValue))
     }
 
-    /// The mode an Antigravity task saved, under its current key or the earlier `executionMode`.
     static func antigravitySavedPermissionMode(_ session: SessionRecord) -> String? {
         AntigravityPermissionMode.saved(in: session.providerOptions)
     }
 
-    /// Claude Code's permission modes, as its selector offers them, with `current` chosen (Manual
-    /// when nothing or an unknown mode was saved).
     private static func claudeModeSelector(current: String?) -> ProviderCapabilitySelector {
         ProviderCapabilitySelector(
             id: ClaudeLaunchOption.permissionMode, name: L10n.string("Permission mode"),
@@ -580,7 +455,6 @@ enum ComposerSessionOptionsProjection {
             })
     }
 
-    /// Bypass permissions asks first, as Codex's Full access does.
     static var claudePermissionConfirmations: [String: ComposerPermissionSlot.Confirmation] {
         [ClaudePermissionMode.bypassPermissions: .init(
             title: L10n.string("Bypass permission checks?"),
@@ -588,7 +462,6 @@ enum ComposerSessionOptionsProjection {
             confirm: L10n.string("Use bypass permissions"))]
     }
 
-    /// Antigravity's Bypass permissions (`--dangerously-skip-permissions`) asks the same way.
     static var antigravityPermissionConfirmations: [String: ComposerPermissionSlot.Confirmation] {
         [AntigravityPermissionMode.bypass: .init(
             title: L10n.string("Bypass permission checks?"),
@@ -596,7 +469,6 @@ enum ComposerSessionOptionsProjection {
             confirm: L10n.string("Use bypass permissions"))]
     }
 
-    /// The choices a harness's permission menu asks about first, in its own words.
     static func permissionConfirmations(for harness: HarnessKind) -> [String: ComposerPermissionSlot.Confirmation] {
         switch harness {
         case .claudeCode: claudePermissionConfirmations
@@ -605,15 +477,10 @@ enum ComposerSessionOptionsProjection {
         }
     }
 
-    /// Every `permissionMode` selector's confirmations, for a surface that does not know the
-    /// harness (the harness settings sheet). The values do not overlap between harnesses.
     static var permissionModeConfirmations: [String: ComposerPermissionSlot.Confirmation] {
         claudePermissionConfirmations.merging(antigravityPermissionConfirmations) { claude, _ in claude }
     }
 
-    /// The last turn's tokens against the model window, as Codex's `/status` and the Codex app's
-    /// ring count them (`min(last.totalTokens, window) / window`). Without a window there is no
-    /// ring (`ComposerContextSummary`), rather than a guess.
     static func codexContextUsage(_ usage: CodexThreadTokenUsage?) -> HarnessProtocolUsage? {
         guard let usage, usage.last.totalTokens >= 0 else { return nil }
         let window = usage.modelContextWindow.flatMap { $0 > 0 ? $0 : nil }
@@ -623,8 +490,6 @@ enum ComposerSessionOptionsProjection {
     }
 }
 
-/// Token counts the context ring's details list under one heading (D5): a provider's reported usage,
-/// or, for Codex, its last turn and the thread's running total, as the Codex usage footer listed them.
 struct ComposerUsageBreakdown: Equatable, Sendable {
     struct Count: Equatable, Sendable {
         let label: String
@@ -634,10 +499,8 @@ struct ComposerUsageBreakdown: Equatable, Sendable {
     let title: String
     var total: UInt64?
     var counts: [Count]
-    /// Cached input as a share of input, where the provider's counts make the ratio honest.
     var cacheHitFraction: Double? = nil
 
-    /// The usage a provider reported, under "Usage", when it reported any tokens or a cost.
     static func provider(_ usage: HarnessProtocolUsage?) -> [ComposerUsageBreakdown] {
         guard let usage, usage.inputTokens != nil || usage.cachedInputTokens != nil || usage.outputTokens != nil
             || usage.reasoningTokens != nil || usage.totalCostUSD != nil else { return [] }
@@ -652,7 +515,6 @@ struct ComposerUsageBreakdown: Equatable, Sendable {
         )]
     }
 
-    /// Codex's last turn and the thread's running total, every count the footer listed.
     static func codex(_ usage: CodexThreadTokenUsage?) -> [ComposerUsageBreakdown] {
         guard let usage else { return [] }
         func breakdown(_ title: String, _ value: CodexTokenUsageBreakdown) -> ComposerUsageBreakdown {
@@ -671,24 +533,16 @@ struct ComposerUsageBreakdown: Equatable, Sendable {
     }
 }
 
-/// The app paths behind a task's composer, which the window wires its `ComposerActions` to.
 struct ComposerWiring: Equatable, Sendable {
     enum SettingsSource: Equatable, Sendable {
-        /// Codex's model list, read from its own App Server.
         case codexModels
-        /// The provider's capability selectors.
         case providerCapabilities
     }
 
-    /// Which submit the composer's drafts take (`ComposerSessionOptions.submission`).
     var submission: ComposerSubmissionPath
-    /// Whose follow-up queue the composer shows and acts on.
     var followUpQueue: FollowUpPolicy?
-    /// Where the session controls read choices they do not have yet.
     var settings: SettingsSource
-    /// The composer runs the Codex app's slash commands.
     var runsCodexCommands: Bool
-    /// The composer has bash mode, whose commands the window runs.
     var runsShellCommands: Bool
 }
 
@@ -704,13 +558,7 @@ extension ComposerSessionOptionsProjection {
     }
 }
 
-// MARK: - The new-task composer
-
 extension ComposerSessionOptionsProjection {
-    /// The new-task composer's options: what the chosen harness can take before its task exists.
-    /// The model and effort come from the lists and settings Yardlet keeps; Claude Code also starts
-    /// in a chosen permission mode (its `--permission-mode` launch flag). Controls that cannot take
-    /// effect when the task starts are not offered.
     @MainActor
     static func newTask(harness: HarnessKind, choice: NewTaskModelChoice?, catalogs: HarnessModelCatalogStore?,
                         connection: ProviderConnection?, workspaceURL: URL?) -> ComposerSessionOptions {
@@ -722,7 +570,6 @@ extension ComposerSessionOptionsProjection {
             options.model = ComposerModelSlot(menu: menu, apply: .providerOption)
         }
         if harness == .claudeCode {
-            // The home list reads the commands from a session that sends nothing.
             options.commands = ComposerCommandOptions(source: .provider([]), selection: .insert,
                                                       preparation: .providerSettings)
             options.permission = claudeLaunchPermission(choice?.permissionMode)
@@ -731,7 +578,6 @@ extension ComposerSessionOptionsProjection {
             options.permission = antigravityLaunchPermission(choice?.permissionMode, offered: catalogs?.antigravityModes ?? [])
         }
         if harness == .codex {
-            // The same control and choices as a Codex task's composer; the thread starts with the choice.
             let config = catalogs?.defaults(for: .codex, connection: connection, workspaceURL: workspaceURL)?
                 .codexPermissions ?? CodexPermissionConfig()
             options.permission = codexPermission(choice?.codexRunLocation ?? .askForApproval, config: config)
@@ -739,8 +585,6 @@ extension ComposerSessionOptionsProjection {
         return options
     }
 
-    /// Antigravity's permission modes for the new task, with the session modes a session last listed.
-    /// Bypass permissions asks first here too.
     private static func antigravityLaunchPermission(_ chosen: String?,
                                                     offered: [ProviderCapabilityChoice]) -> ComposerPermissionSlot {
         let selector = AntigravityPermissionMode.askingSelector(current: chosen, offered: offered)
@@ -751,7 +595,6 @@ extension ComposerSessionOptionsProjection {
             accessibilityHint: L10n.string("Show permission details"), help: L10n.string("Show permission details"))
     }
 
-    /// Claude Code's permission modes, the ones its selector offers, for the task's launch.
     private static func claudeLaunchPermission(_ chosen: String?) -> ComposerPermissionSlot {
         let selector = claudeModeSelector(current: chosen)
         return ComposerPermissionSlot(
@@ -762,10 +605,6 @@ extension ComposerSessionOptionsProjection {
     }
 }
 
-/// The new-task screen's model menu: what the chosen harness and account will start a task on —
-/// the choice remembered for that harness, else the account's settings, else the runtime's
-/// default — from the list the runtime last gave Yardlet. Harnesses whose models Yardlet cannot
-/// know before a session exists show no menu.
 @MainActor
 enum NewTaskModelProjection {
     static func menu(harness: HarnessKind, choice: NewTaskModelChoice?, catalogs: HarnessModelCatalogStore,
@@ -789,8 +628,6 @@ enum NewTaskModelProjection {
         }
     }
 
-    /// Antigravity's folded models and, for one with variants, its efforts, from the list a task
-    /// last read. Before any has, the menu shows the default and opening it reads the list.
     static func antigravitySelectors(choice: NewTaskModelChoice?, catalog: [HarnessModelOption]) -> [ProviderCapabilitySelector] {
         let defaultChoice = ProviderCapabilityChoice(value: "default", name: L10n.string("Default"), description: nil)
         let current = catalog.first { $0.value == choice?.model }
@@ -810,8 +647,6 @@ enum NewTaskModelProjection {
         return selectors
     }
 
-    /// The remembered choice after a pick in the new-task screen's controls, or nil when they do not
-    /// offer it: a selector's value, or Codex's permission.
     static func choosing(_ picked: ComposerSessionChoice, harness: HarnessKind, choice: NewTaskModelChoice?,
                          catalogs: HarnessModelCatalogStore, connection: ProviderConnection?,
                          workspaceURL: URL?) -> NewTaskModelChoice? {
@@ -826,24 +661,20 @@ enum NewTaskModelProjection {
         }
     }
 
-    /// The ID of Codex's permission selector (`ComposerSessionOptionsProjection.codexPermission`).
     nonisolated static let codexPermissionID = "runLocation"
 
-    /// Codex's choice with `location` as its permission; Ask for approval keeps none.
     static func choosing(_ location: CodexRunLocation, choice: NewTaskModelChoice?) -> NewTaskModelChoice {
         var chosen = choice ?? NewTaskModelChoice(model: nil)
         chosen.permissionMode = location.storedValue
         return chosen
     }
 
-    /// Codex's choice on `selection`, keeping its permission.
     static func choosing(_ selection: CodexModelSelection, choice: NewTaskModelChoice?) -> NewTaskModelChoice {
         var chosen = NewTaskModelChoice(selection)
         chosen.permissionMode = choice?.permissionMode
         return chosen
     }
 
-    /// The remembered choice after picking `value` for `id`, or nil when the list does not offer it.
     static func choosing(_ id: String, value: String, harness: HarnessKind, choice: NewTaskModelChoice?,
                          catalogs: HarnessModelCatalogStore, connection: ProviderConnection?,
                          workspaceURL: URL?) -> NewTaskModelChoice? {
@@ -858,7 +689,6 @@ enum NewTaskModelProjection {
             let model = choice?.model
                 ?? catalogs.defaults(for: .claudeCode, connection: connection, workspaceURL: workspaceURL)?.model
                 ?? ClaudeComposerModelProjection.defaultModel
-            // Choosing only an effort leaves the model to the account's settings.
             return ClaudeComposerModelProjection.choosing(id, value: value, model: model, effort: choice?.effort,
                                                           catalog: catalogs.claudeModels(for: connection))
                 .map { NewTaskModelChoice(model: id == "model" ? $0.model : choice?.model, effort: $0.effort,
@@ -885,7 +715,6 @@ enum NewTaskModelProjection {
                 } else {
                     guard let model = catalogs.antigravity.first(where: { $0.value == value }) else { return nil }
                     chosen.model = value
-                    // The CLI refuses an effort the model does not take.
                     if let effort = chosen.effort, !model.effortLevels.contains(effort) { chosen.effort = nil }
                 }
             case StructuredHeadlessOptionID.reasoningEffort:

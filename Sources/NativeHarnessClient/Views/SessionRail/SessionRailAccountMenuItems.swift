@@ -1,7 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The host owns the account bindings. A remote window receives only the IDs and readings it offers.
 enum SessionRailAccountMenu {
     case local(session: SessionRecord, store: ProviderConnectionStore, runtimes: RuntimeSelectionStore,
                choose: (ProviderConnection) -> Void, manage: () -> Void)
@@ -37,7 +36,6 @@ struct SessionRailAccountMenuItems: View {
 private struct RailAccountRow: Identifiable {
     let id: String
     let choice: AccountChoice
-    /// The current account is checked and has no action.
     var choose: (() -> Void)?
 }
 
@@ -49,7 +47,6 @@ private struct RailAccountRows: View {
     var refresh: (() async -> Void)?
 
     var body: some View {
-        // Older hosts omit the current account when it is the default login or no longer saved.
         if !rows.contains(where: { $0.choose == nil }) {
             Toggle(currentName, isOn: .constant(true))
                 .disabled(true)
@@ -100,7 +97,6 @@ private struct RemoteRailAccountRows: View {
                 cancel: model.task(taskID)?.notices?.accountName == nil ? nil : { model.send(.cancelAccountMove(taskID: taskID)) },
                 manage: model.offersHostSettings && model.offersHostAccounts ? { manage() } : nil,
                 refresh: { await reload() })
-            // The remote window already follows the host's account list for its sidebar.
             .onChange(of: model.hostAccountsState?.accounts) { Task { await reload() } }
             .onChange(of: model.showsSettings) { _, shown in if !shown { Task { await reload() } } }
         } else {
@@ -135,7 +131,6 @@ private struct RemoteRailAccountRows: View {
 
     private func reload() async {
         guard !Task.isCancelled, !model.showsSettings else { return }
-        // A reply from before a switch or a visit to Settings can arrive after a newer reading.
         let read = UUID()
         latestRead = read
         do {

@@ -3,7 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders Claude bash mode offscreen into `.build/bash-mode-qa`, light and dark.
 @MainActor
 final class ClaudeBashModeRenderingTests: XCTestCase {
     func testTheComposerInBashModeAndWhileACommandRuns() throws {
@@ -25,8 +24,6 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
         }
     }
 
-    /// A task running a bash-mode command shows the sidebar's running mark though Claude's own
-    /// status is idle; the task beside it, idle in both, shows none.
     func testTheSidebarShowsATaskRunningAShellCommandAsRunning() throws {
         let busy = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/yardlet"),
             runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Runs npm test in bash mode", status: .ready)
@@ -44,8 +41,6 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
         }
     }
 
-    /// The real composer in an unshown window, driven through its field editor with synthesized
-    /// key events, as `ComposerFileMentionRenderingTests` drives it.
     func testKeysEnterAndLeaveBashModeAndReturnRunsTheCommand() throws {
         _ = NSApplication.shared
         let draft = TaskComposerDraft()
@@ -71,15 +66,11 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
         settle()
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
 
-        // `!` in the empty composer is the switch, not text.
         try press("!", keyCode: 18, in: window)
         XCTAssertTrue(draft.isBashMode)
         XCTAssertEqual(draft.text, "")
         try snapshot(hosting, "native-bash-mode-entered-light.png")
 
-        // Backspace in the empty composer returns to chat. The field editor would take the key
-        // before SwiftUI does, so the composer's own key monitor reads it first, as the app's
-        // event loop runs local monitors before the window; the window gets what it leaves.
         let monitor = try XCTUnwrap(views(ComposerExternalInputView.self, in: hosting).first)
         let backspace = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -91,13 +82,11 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
         XCTAssertFalse(draft.isBashMode)
         XCTAssertFalse(monitor.handleDeleteInEmptyText(backspace), "In chat, Backspace is the editor's")
 
-        // Escape does too.
         try press("!", keyCode: 18, in: window)
         XCTAssertTrue(draft.isBashMode)
         try press("\u{1b}", keyCode: 53, in: window)
         XCTAssertFalse(draft.isBashMode)
 
-        // Return runs the command instead of sending it, and the composer is back in chat.
         try press("!", keyCode: 18, in: window)
         editor.insertText("printf 'hi'", replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
         settle()
@@ -109,7 +98,6 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
         XCTAssertFalse(draft.isBashMode)
         XCTAssertEqual(draft.text, "")
 
-        // A `!` anywhere but the start of an empty composer is text, and Return sends a message.
         editor.insertText("Hi", replacementRange: NSRange(location: 0, length: 0))
         settle()
         try press("!", keyCode: 18, in: window)
@@ -144,8 +132,6 @@ final class ClaudeBashModeRenderingTests: XCTestCase {
     }
 }
 
-/// The conversation case, drawn through `TaskConversationView` as a task draws it, and the render
-/// helper every case uses.
 extension ClaudeBashModeRenderingTests {
     func testTheConversationShowsCommandsWithTheirOutput() throws {
         let session = UUID()
@@ -179,7 +165,6 @@ extension ClaudeBashModeRenderingTests {
                 .environment(\.claudeShellCommands, actions)
         }
 
-        // Another harness never reads a bash tag as a command.
         try render(name: "conversation-other-harness", size: NSSize(width: 820, height: 200)) {
             TaskConversationView(harness: .openCode, workspaceURL: URL(filePath: "/tmp/yardlet"), entries: [entries[1]])
         }
@@ -188,8 +173,6 @@ extension ClaudeBashModeRenderingTests {
     }
 
     func render<Content: View>(name: String, size: NSSize, @ViewBuilder content: () -> Content) throws {
-        // Never ordered on screen: a borderless backing window lets AppKit-backed fields and
-        // scroll views draw, which ImageRenderer replaces with placeholders.
         let captures = try WindowlessRender.hostedInBothAppearances(
             name, in: WindowlessRender.directory("bash-mode-qa"), size: size
         ) {

@@ -1,7 +1,5 @@
 import Foundation
 
-/// The explorer keeps the task's saved query, bookmarks and drafts. Each open file gets a reader
-/// on first use, so switching tabs leaves edits and in-flight reads in their original tab.
 @MainActor
 final class TaskFileTabs {
     private struct Reader {
@@ -18,8 +16,6 @@ final class TaskFileTabs {
 
     func reader(for tabPath: String, in workspace: URL) -> WorkspaceFilesState {
         if let cached = readers[tabPath], cached.workspace == workspace { return cached.state }
-        // Tabs remember the file, even if the new-task screen changes folder. The provider still
-        // needs a task-relative path to edit a file, and an absolute path to read a file outside.
         let url = WorkspaceFileLocation.url(for: tabPath, in: workspace)
         let path = (try? WorkspaceFileLocation.opening(url, in: workspace))?.relativePath ?? tabPath
         var preferences = WorkspaceFilePreferences(selectedPath: path)
@@ -31,7 +27,6 @@ final class TaskFileTabs {
         state.onChange = { [weak self, weak state] in
             guard let self, let state, readers[tabPath]?.state === state else { return }
             var saved = explorer.preferences
-            // The old single Files tab keyed these records by its workspace-relative path.
             saved.bookmarks.removeValue(forKey: path)
             saved.bookmarks[tabPath] = state.preferences.bookmarks[path]
             var drafts = saved.drafts ?? [:]
@@ -54,7 +49,6 @@ extension TaskWorkspaceState {
         panels.trailingTabs.compactMap { TaskSurfaceNavigationProjection.filePath(inTab: $0) }
     }
 
-    /// Opens the canonical path once. The source line belongs to this visit, not to the tab's identity.
     @discardableResult
     func openFileTab(_ url: URL, in workspace: URL) -> Bool {
         typealias Navigation = TaskSurfaceNavigationProjection
@@ -62,7 +56,6 @@ extension TaskWorkspaceState {
               let location = try? WorkspaceFileLocation.opening(url, in: workspace) else { return false }
         let paths = openFilePaths
         let absolute = WorkspaceFileLocation.normalizedPath(of: WorkspaceFileLocation.url(for: location.relativePath, in: workspace))
-        // A migrated Files tab can still carry the relative path from its original snapshot.
         let path = paths.contains(location.relativePath) ? location.relativePath : absolute
         guard paths.contains(path) || paths.count < Navigation.maxTabsPerKind else { return false }
         let reader = fileTabs.reader(for: path, in: workspace)

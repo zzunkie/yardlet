@@ -5,8 +5,6 @@ import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
 
-/// Renders the Apple connectors offscreen into `.build/apple-connectors-qa/`, light and dark,
-/// without a privacy prompt, keychain item or Xcode.
 @MainActor
 final class AppleConnectorsRenderingTests: XCTestCase {
     private static let folder = "apple-connectors-qa"
@@ -54,8 +52,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
         }
     }
 
-    /// A transparent window far off screen, ordered in so its buttons take presses; it never
-    /// becomes key and the app is not activated.
     private func offScreen<Content: View>(_ content: Content, size: NSSize,
                                           appearance: WindowlessRender.Appearance = .light) -> WindowlessRender.Host<Content> {
         let host = WindowlessRender.Host(content, size: size, appearance: appearance)
@@ -74,15 +70,11 @@ final class AppleConnectorsRenderingTests: XCTestCase {
         try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
     }
 
-    /// Reads the connectors' pictures into the shared store first: in an `async` test a view's
-    /// `.task` cannot resume on the main actor while the test turns the run loop.
     private func warmIcons(_ records: [ConnectorRecord]) async {
         for record in records {
             for dark in [false, true] { _ = await ConnectorIconStore.shared.image(for: record.iconSources.urls(dark: dark)) }
         }
     }
-
-    // MARK: - The directory
 
     func testTheDirectoryOffersTheAppleConnectors() throws {
         let directory = try WindowlessRender.directory(Self.folder)
@@ -113,8 +105,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
         XCTAssertFalse(withoutXcode.contains { $0.hasPrefix("Xcode") }, "Not offered without Xcode: \(withoutXcode)")
     }
 
-    // MARK: - App Store Connect
-
     func testAppStoreConnectsPageTakesAKeyFileAndAsksAboutIt() async throws {
         let store = try defaults()
         let size = NSSize(width: 580, height: 900)
@@ -133,7 +123,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
                 L10n.string("Issuer ID"), L10n.string("Team key"), L10n.string("Individual key"), L10n.string("Connect")],
                in: fresh, "empty")
 
-        // A team key's file, chosen and named as App Store Connect names it.
         let folder = FileManager.default.temporaryDirectory.appending(path: "asc-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -156,8 +145,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
         expect([L10n.format("%lld of %lld done", Int64(2), Int64(3)), "AuthKey_2X9R4HXF34.p8"],
                in: spoken(page(filled(untouched), size: size, appearance: .light, defaults: store), size: size), "filled")
 
-        // Connect, pressed in the off-screen window: the key goes to the keychain, Apple reads it
-        // once, and the page asks about the file in a line of its own.
         for appearance in WindowlessRender.Appearance.allCases {
             let credentials = InMemoryConnectorCredentialStore()
             let before = apple.requests.count
@@ -184,8 +171,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
             host.close()
         }
     }
-
-    // MARK: - The Mac's data and Xcode, connected from the directory
 
     func testConnectingTheMacsCalendarFromTheDirectory() async throws {
         let store = try defaults()
@@ -241,8 +226,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
                "xcode error")
     }
 
-    // MARK: - Settings with all of them
-
     func testSettingsListEveryAppleConnector() async throws {
         let store = try defaults()
         let macData = FakeMacData()
@@ -271,8 +254,6 @@ final class AppleConnectorsRenderingTests: XCTestCase {
                 "Apple Contacts", "App Store Connect", L10n.format("Key %@", "2X9R4HXF34"), L10n.format("%lld tools", Int64(14)),
                 "Apple Reminders", MacDataError.notAllowed(.reminders, .denied).localizedDescription], in: text, "settings")
     }
-
-    // MARK: - Claude asks
 
     func testClaudeAsksBeforeASubmissionInYardletsWords() throws {
         let labels = ConnectorToolLabels()

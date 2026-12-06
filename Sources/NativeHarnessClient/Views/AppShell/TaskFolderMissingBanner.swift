@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Available actions belong to the host that owns the task and its filesystem.
 struct TaskFolderMissingNotice {
     let missing: TaskFolderMissing
     let isRecreating: Bool
@@ -38,7 +37,6 @@ private struct TaskFolderMissingNoticeKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The shown task's folder is gone.
     var taskFolderMissing: TaskFolderMissingNotice? {
         get { self[TaskFolderMissingNoticeKey.self] }
         set { self[TaskFolderMissingNoticeKey.self] = newValue }
@@ -90,7 +88,6 @@ struct TaskFolderMissingBanner: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(ParityTheme.separator, lineWidth: 1)
         }
-        // The composer's column, so the fact sits over the message it keeps.
         .conversationColumn()
         .accessibilityElement(children: .contain)
     }

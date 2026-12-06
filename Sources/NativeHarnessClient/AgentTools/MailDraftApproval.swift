@@ -1,12 +1,9 @@
 import Foundation
 import YardletAgentTools
 
-/// Reads and formats draft previews for Outlook and IMAP approval cards.
 enum MailDraftApproval {
-    /// The most attachments a card names one by one.
     static let listedAttachments = 20
 
-    /// Whether the card previews a draft before sending it.
     static func readsDraft(toolName: String?, labels: ConnectorToolLabels = .shared) -> Bool {
         guard let toolName, let label = labels.label(forClaudeTool: toolName) else { return false }
         switch label.localService {
@@ -16,20 +13,16 @@ enum MailDraftApproval {
         }
     }
 
-    /// The draft the call names, read from its mailbox within a few seconds; nil when it could not be.
     static func draft(toolName: String?, input: JSONValue, reader: MailDraftReader = .shared) async -> MailDraftPreview? {
         let prefix = "mcp__\(AgentToolEnvironment.serverName)__"
         guard let toolName, toolName.hasPrefix(prefix) else { return nil }
         var arguments: [String: ToolJSON] = [:]
-        // The account goes too: a tool its service's accounts share reads the draft from the one the call names.
         for key in ["draftId", "messageId", ConnectorToolNaming.accountArgument] {
             if let value = input[key]?.stringValue, !value.isEmpty { arguments[key] = .string(value) }
         }
         return await reader.read(tool: String(toolName.dropFirst(prefix.count)), arguments: arguments)
     }
 
-    /// A draft read before it is sent or deleted: its recipients, subject, when it was saved, and its
-    /// files, over its body.
     static func draftDetail(_ draft: MailDraftPreview) -> String {
         var lines: [String] = []
         if let to = draft.to { lines.append(L10n.format("To: %@", to)) }
@@ -43,7 +36,6 @@ enum MailDraftApproval {
         return detail(lines, draft.body)
     }
 
-    /// The lines over the body's first 1,200 characters.
     private static func detail(_ lines: [String], _ body: String?) -> String {
         var detail = lines.joined(separator: "\n")
         if let body = body?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
@@ -53,7 +45,6 @@ enum MailDraftApproval {
         return detail
     }
 
-    /// "Attachments: 1.4 MB" and a line for each file with its size.
     static func attachmentLines(_ files: [GmailAttachmentFiles.File]) -> [String] {
         guard !files.isEmpty else { return [] }
         func size(_ bytes: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
@@ -68,7 +59,6 @@ enum MailDraftApproval {
     }
 }
 
-/// A draft as its request card shows it, read from its mailbox before it is sent or deleted.
 struct MailDraftPreview: Equatable, Sendable {
     var to: String?
     var cc: String?
@@ -80,7 +70,6 @@ struct MailDraftPreview: Equatable, Sendable {
 }
 
 extension MailDraftPreview {
-    /// A draft as the mailbox reads it from Outlook or a mail account.
     init(_ message: MailMessage) {
         func people(_ list: [MailAddress]) -> String? {
             list.isEmpty ? nil : list.map(MailComposition.formatted).joined(separator: ", ")
@@ -92,9 +81,6 @@ extension MailDraftPreview {
     }
 }
 
-/// Reads a draft for a request card from an adapter, off the main actor: the connector center
-/// sets how, with the mailbox and account behind each Yardlet tool name. A read that takes longer than a few
-/// seconds leaves the card without it.
 final class MailDraftReader: @unchecked Sendable {
     typealias Read = @Sendable (_ tool: String, _ arguments: [String: ToolJSON]) async -> MailDraftPreview?
 

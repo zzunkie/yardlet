@@ -1,12 +1,7 @@
 import Foundation
 import YardletRemote
 
-/// A request card's answer, sent back to the host as the command that answers it there
-/// (docs/REMOTE_PROTOCOL.md §15.3, §15.4, §15.18, §15.19): the card draws the host's request with the
-/// answers `RemoteTurnProjection` gave it, and the route it sends names which. A browser handoff's Show Tab
-/// opens the handed tab in the window's browser panel instead (§15.25).
 extension RemoteHostModel {
-    /// The task's conversation's answer to `requestID` by `route`.
     func respond(taskID: String, requestID: String, route: ConversationRequestRoute) {
         guard let item = conversations[taskID]?.pendingRequest(requestID) else {
             commandError = L10n.string("This request was already answered.")
@@ -42,7 +37,6 @@ extension RemoteHostModel {
             }))
             onWithdrawTaskNotification?(taskID)
         case let .codex(.mcpElicitation(.accept, content?, _)) where RemoteTurnProjection.submitChoice(item) != nil:
-            // The form's Submit: the host's own Submit, with the values the card checked.
             let submit = RemoteTurnProjection.submitChoice(item)?.id ?? ""
             send(.chooseAnswer(taskID: taskID, requestID: requestID, choice: submit,
                                values: RemoteTurnProjection.formValues(content)))
@@ -52,9 +46,6 @@ extension RemoteHostModel {
         }
     }
 
-    /// Whether a host task's notification offers "Allow once", as a local approval's does: only for an
-    /// approval, not a question, plan review or form, and, when the conversation is open here, only where the
-    /// host card's answers include its narrowest allow.
     func offersAllowOnce(_ event: RemoteEvent) -> Bool {
         guard event.state == .waiting, event.pendingRequest == .approval, let taskID = event.taskId,
               let requestID = event.requestId else { return false }
@@ -65,10 +56,6 @@ extension RemoteHostModel {
         return true
     }
 
-    /// "Allow once" from a host task's notification: the host card's narrowest allow, as the host's own
-    /// approval notification gives it (`answerApproval` `allowOnce`, §4.4, which the host answers by
-    /// `NotificationApprovalProjection`). False when the host is not connected or does not offer it for
-    /// that request, so the notification opens the task instead, as a local one does.
     func allowOnce(taskID: String, requestID: String) async -> Bool {
         guard isConnected else { return false }
         if let item = conversations[taskID]?.pendingRequest(requestID),
@@ -91,7 +78,6 @@ extension RemoteHostModel {
         return .answerApproval(taskID: taskID, requestID: requestID, answer: answer)
     }
 
-    /// The card's answers by question text, as the host's steps name them; a step left out was skipped.
     static func answers(_ answers: [PermissionQuestionAnswer], steps: [RemoteQuestionStep]) -> [RemoteQuestionAnswer] {
         steps.map { step in
             let text = step.text ?? step.header ?? step.id

@@ -18,7 +18,6 @@ function bearer(token: string): RequestInit {
   return { headers: { authorization: `Bearer ${token}` } };
 }
 
-/** Fake GitHub and Google. A provider code is "<subject>|<name>". */
 function fakeProviders() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
@@ -29,7 +28,6 @@ function fakeProviders() {
     }
     const [subject, name] = (request.headers.get("authorization") ?? "").replace("Bearer access:", "").split("|");
     if (url === "https://api.github.com/user") {
-      // GitHub refuses requests without a User-Agent.
       if (!request.headers.get("user-agent")) return new Response("missing user agent", { status: 403 });
       return Response.json({ id: Number(subject), login: name });
     }
@@ -43,7 +41,6 @@ async function pkce() {
   return { verifier, challenge: toBase64Url(await sha256(encoder.encode(verifier))) };
 }
 
-/** Runs start and callback; returns the app's one-time code. */
 async function authorize(provider: string, subject: string, name: string, challenge: string): Promise<string> {
   const query = new URLSearchParams({ redirect_uri: APP_REDIRECT, code_challenge: challenge, state: "app-state-1" });
   const start = await call(`/v1/auth/${provider}/start?${query}`);
@@ -266,7 +263,6 @@ describe("account", () => {
       expect((await registerMac(team.token, team.account.id, teamMac, "Team Mac")).status).toBe(200);
       expect((await call("/v1/account", bearer(team.token))).status).toBe(200);
 
-      // Evict the room DO so persistence of the room's excluded flag is verified across hibernation.
       await evictDurableObject(env.ROOM.get(env.ROOM.idFromName(roomObjectName(teamMac.room))));
 
       const { mac } = await openMac(teamMac);
@@ -279,7 +275,6 @@ describe("account", () => {
 
       expect(write).not.toHaveBeenCalled();
 
-      // Non-excluded accounts still count normally.
       const outsider = await signIn("github", "9002", "outside-user");
       expect(outsider.account.id).toBe(normalId);
       expect(write.mock.calls.map(([point]) => point?.blobs)).toEqual([["account.signUp", "github"]]);

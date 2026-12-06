@@ -1,21 +1,16 @@
 import SwiftUI
 
-/// What the mailbox's buttons do, given by the window.
 struct MailActions {
     var compose: (MailThread, MailMessage, MailComposition.Kind) -> Void = { _, _, _ in }
     var editDraft: (MailThread, MailMessage) -> Void = { _, _ in }
     var sendDraft: (MailThread, MailMessage) -> Void = { _, _ in }
     var discardDraft: (MailThread, MailMessage) -> Void = { _, _ in }
-    /// Starts a task with the thread named in its composer.
     var askAgent: (MailThread) -> Void = { _ in }
-    /// The thread on the service's web mail, in the built-in browser.
     var openOriginal: (URL) -> Void = { _ in }
-    /// A link chosen in a message.
     var openLink: (URL) -> Void = { _ in }
     var openSettings: () -> Void = {}
 }
 
-/// The mailbox beside its list: the chosen thread, or what to do when there is none.
 struct MailContent: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
@@ -64,13 +59,9 @@ struct MailContent: View {
     }
 }
 
-/// An opened thread: its account and actions on a bar, then the subject and each message, the latest
-/// open and the earlier ones folded to a line, with reply, reply all and forward under the last.
 struct MailThreadView: View {
     let thread: MailThread
     let account: MailAccount
-    /// The folder the thread is read from: spam and the trash offer to take it out instead of filing it,
-    /// and do not hand it to an agent.
     var role: MailFolderRole = .inbox
     let actions: MailActions
     let apply: (MailThreadChange) -> Void
@@ -110,7 +101,6 @@ struct MailThreadView: View {
         }
     }
 
-    /// The newest message that is not a draft, open by default.
     private var lastMessageID: String? {
         thread.messages.last { !$0.isDraft }?.id ?? thread.messages.last?.id
     }
@@ -190,7 +180,6 @@ struct MailThreadView: View {
         .padding(.trailing, 4)
     }
 
-    /// Spam and the trash say where the thread is, across the top of it.
     private var setAsideNote: some View {
         HStack(spacing: 8) {
             Image(systemName: role == .spam ? "exclamationmark.octagon" : "trash")
@@ -244,15 +233,11 @@ struct MailThreadView: View {
     }
 }
 
-/// A message read in full: who sent it to whom and when, the words, and the attached files. A draft
-/// says so and offers to send, edit or discard it.
 struct MailMessageView: View {
     let message: MailMessage
     let thread: MailThread
-    /// The account's address, named "me".
     let me: String
     let actions: MailActions
-    /// Folds it back to a line; nil for the message that stays open.
     var fold: (() -> Void)?
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.self) private var environment
@@ -337,7 +322,6 @@ struct MailMessageView: View {
         }
     }
 
-    /// The HTML as sent, or the text when the message has no HTML.
     @ViewBuilder private func body(of message: MailMessage) -> some View {
         if let html = message.html, !html.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -374,7 +358,6 @@ struct MailMessageView: View {
     }
 }
 
-/// An earlier message folded to one line: sender, first words and time. Choosing it opens it.
 struct MailFoldedMessage: View {
     let message: MailMessage
     let me: String
@@ -384,7 +367,6 @@ struct MailFoldedMessage: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                // The open message's size, so a folded one does not shift its name.
                 MailSenderInitial(address: message.from, size: 30 * scale)
                 Text(MailText.name(message.from, me: me)).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1)
                 Text(message.snippet).font(.system(size: 13 * scale)).foregroundStyle(.secondary).lineLimit(1)
@@ -401,7 +383,6 @@ struct MailFoldedMessage: View {
     }
 }
 
-/// The sender's first letter in a circle, tinted by the address so one sender keeps one tint.
 struct MailSenderInitial: View {
     let address: MailAddress
     var size: CGFloat = Self.size
@@ -419,14 +400,14 @@ struct MailSenderInitial: View {
     }
 
     private static let tints: [Color] = [
-        Color(red: 0.145, green: 0.388, blue: 0.922), // blue #2563EB
-        Color(red: 0.059, green: 0.463, blue: 0.431), // teal #0F766E
-        Color(red: 0.486, green: 0.227, blue: 0.929), // violet #7C3AED
-        Color(red: 0.706, green: 0.325, blue: 0.035), // amber #B45309
-        Color(red: 0.745, green: 0.094, blue: 0.365), // rose #BE185D
-        Color(red: 0.263, green: 0.220, blue: 0.792), // indigo #4338CA
-        Color(red: 0.082, green: 0.502, blue: 0.239), // emerald #15803D
-        Color(red: 0.012, green: 0.412, blue: 0.631), // ocean #0369A1
+        Color(red: 0.145, green: 0.388, blue: 0.922),
+        Color(red: 0.059, green: 0.463, blue: 0.431),
+        Color(red: 0.486, green: 0.227, blue: 0.929),
+        Color(red: 0.706, green: 0.325, blue: 0.035),
+        Color(red: 0.745, green: 0.094, blue: 0.365),
+        Color(red: 0.263, green: 0.220, blue: 0.792),
+        Color(red: 0.082, green: 0.502, blue: 0.239),
+        Color(red: 0.012, green: 0.412, blue: 0.631),
     ]
 
     static func tint(for address: String) -> Color {

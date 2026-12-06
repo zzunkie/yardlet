@@ -1,22 +1,10 @@
 import SwiftUI
 
-// The images a call looked at, made or returned, as the Claude app's Code screen shows a call's
-// screenshots (`TurnStatusStep` media): small at the end of the call's line, the last three with the
-// count of the rest before them, and whole when the line is opened. The Codex app's image view row
-// opens into the same images. A click on any of them opens the call's images over the window
-// (`openImageViewer`). Each is drawn from a downscaled copy decoded off the main thread
-// (`TranscriptImageThumbnails`); one that cannot be read shows as its name.
-
-/// One image of a call: a file or an inline `data:` image by its URL, or bytes an MCP result
-/// returned. A web image is never fetched.
 struct ConversationToolImage: Sendable {
-    /// Names the image in the preview cache: its URL, or the MCP block and its length.
     let key: String
     let name: String
-    /// Nil for an image whose bytes are not kept (an inline image restored from the reading cache).
     let source: ImageViewerItem.Source?
 
-    /// Whether a preview may exist: a file or inline image, or a tool's bytes.
     var canPreview: Bool {
         switch source {
         case let .url(url)?: TranscriptImageThumbnails.canPreview(url)
@@ -41,7 +29,6 @@ struct ConversationToolImage: Sendable {
         }
     }
 
-    /// Opens `images` over the window at `index`, leaving out the ones that could not be read.
     @MainActor
     static func open(_ images: [ConversationToolImage], at index: Int,
                      viewer: @MainActor (ImageViewerRequest) -> Void, pauseFollowing: @MainActor () -> Void) {
@@ -57,7 +44,6 @@ struct ConversationToolImage: Sendable {
 }
 
 extension ConversationToolImage {
-    /// The engine's picture (`ConversationPicture`), as the image viewer opens it.
     init(_ picture: ConversationPicture) {
         let source: ImageViewerItem.Source? = switch picture.source {
         case let .url(url)?: .url(url)
@@ -69,24 +55,17 @@ extension ConversationToolImage {
 }
 
 extension ConversationTool {
-    /// The call's images in order (`ConversationTool.pictures`).
     var previewImages: [ConversationToolImage] { pictures.map(ConversationToolImage.init) }
 }
 
 extension CodexMCPResultProjection {
-    /// The result's images, in order.
     var previewImages: [ConversationToolImage] { pictures.map(ConversationToolImage.init) }
 }
 
 extension ConversationItem {
-    /// A call's images (`ConversationTool.previewImages`); none for anything else.
     var toolPreviewImages: [ConversationToolImage] { toolPictures.map(ConversationToolImage.init) }
 }
 
-/// A call's images at the end of a folded line (the Claude app's `size: "sm"`): the last three, each
-/// as tall as the line and at most 44 pt wide, cropped from the top left, with the count of the
-/// earlier ones before them. One that cannot be read is left out, so a line whose images cannot be
-/// read reads as its words alone.
 struct ConversationToolImageThumbnails: View {
     let images: [ConversationToolImage]
 
@@ -170,16 +149,12 @@ private struct ConversationToolImageThumbnail: View {
         }
     }
 
-    /// The loaded preview, or one an earlier line already cached, so scrolling back does not flash.
     private var preview: TranscriptImageThumbnails.Preview? {
         if let loaded, loaded.key == image.key { return loaded.preview }
         return image.cachedPreview(size: .tile)
     }
 }
 
-/// A call's images in its opened details (the Claude app's `size: "lg"`): each whole, no larger than
-/// it is, as wide as the conversation allows and at most 320 pt tall, or 240 pt when there are
-/// several, wrapping onto more rows.
 struct ConversationToolImageDetails: View {
     let images: [ConversationToolImage]
 
@@ -200,7 +175,6 @@ struct ConversationToolImageDetails: View {
     }
 }
 
-/// One image of a call's opened details.
 struct ConversationToolImageTile: View {
     let image: ConversationToolImage
     let isOneOfSeveral: Bool
@@ -261,7 +235,6 @@ struct ConversationToolImageTile: View {
     }
 }
 
-/// An image at its own size, scaled down to fit the width offered and `maxHeight`.
 struct ConversationToolImageFrame: Layout {
     let pixelSize: CGSize
     let maxHeight: CGFloat

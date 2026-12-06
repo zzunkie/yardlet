@@ -1,18 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Lays a Markdown table's cells out in columns, measuring each cell at its column's final width
-/// before setting the row heights.
-///
-/// Offered a width, the columns fit it as a browser fits a table, their cells wrapping: each column
-/// as wide as its content when all fit. Otherwise, while every column can keep its longest word
-/// whole and be at least `minimumColumnWidth` wide, the narrow columns keep their content's width
-/// and the wide ones share the rest. With less room the words break, and the columns share it down
-/// to `minimumColumnWidth`, or a column's content when that is narrower: the table's narrowest.
-///
-/// Offered no width, in a scroller or asked its ideal size (`ViewThatFits`), each column takes its
-/// content up to `maximumColumnWidth`, its longest word whole, or, without one, the table takes its
-/// narrowest.
 struct TranscriptTableLayout: Layout {
     let columns: Int
     var maximumColumnWidth: CGFloat?
@@ -20,7 +8,6 @@ struct TranscriptTableLayout: Layout {
     private let columnSpacing: CGFloat = 18
     private let rowSpacing: CGFloat = 8
 
-    /// A cell's longest word (`longestWord(in:size:weight:)`).
     struct LongestWord: LayoutValueKey {
         static let defaultValue: CGFloat = 0
     }
@@ -30,14 +17,9 @@ struct TranscriptTableLayout: Layout {
         let heights: [CGFloat]
     }
 
-    /// What one layout pass, and the passes after it until the cells change, measure again otherwise: SwiftUI
-    /// asks a table's size several times for one proposal, and a resize asks again at widths that leave many
-    /// columns as they were. `updateCache` empties it whenever the cells or the layout change.
     struct Cache {
-        /// Each column's widest content on one line and longest word.
         var columns: (content: [CGFloat], words: [CGFloat])?
         var measurements: [CGFloat?: Measurements] = [:]
-        /// A cell's height at a width, by its index.
         var heights: [Int: [CGFloat: CGFloat]] = [:]
     }
 
@@ -113,14 +95,11 @@ struct TranscriptTableLayout: Layout {
             heights[index / columns] = max(heights[index / columns], height)
         }
         let measured = Measurements(widths: widths, heights: heights)
-        // A live resize proposes a new width at every step; keep a few rather than every one.
         if cache.measurements.count >= 8 { cache.measurements.removeAll() }
         cache.measurements[width] = measured
         return measured
     }
 
-    /// The columns' widths in `available` points, from each column's widest content on one line and
-    /// its longest word.
     static func columnWidths(content: [CGFloat], words: [CGFloat], available: CGFloat,
                              minimum: CGFloat) -> [CGFloat] {
         guard content.reduce(0, +) > available else { return content }
@@ -131,8 +110,6 @@ struct TranscriptTableLayout: Layout {
         return level(from: narrowest, to: content, filling: available)
     }
 
-    /// Each width at one level, held between its floor and its ceiling, where they add up to `total`:
-    /// the columns whose ceiling is under the level keep it, the others share the rest evenly.
     private static func level(from floors: [CGFloat], to ceilings: [CGFloat], filling total: CGFloat) -> [CGFloat] {
         func widths(at level: CGFloat) -> [CGFloat] {
             zip(floors, ceilings).map { floor, ceiling in min(ceiling, max(floor, level)) }
@@ -146,8 +123,6 @@ struct TranscriptTableLayout: Layout {
         return widths(at: low)
     }
 
-    /// The widest run of `text` between white space, in the fonts a cell draws it in: the width a
-    /// column needs to keep the word on one line.
     static func longestWord(in text: AttributedString, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
         let string = NSMutableAttributedString()
         for run in text.runs {
@@ -177,7 +152,6 @@ struct TranscriptTableLayout: Layout {
                 start = index
             }
         }
-        // A word measured a hair narrower than the cell draws it would break before its last letter.
         return ceil(longest) + 1
     }
 }

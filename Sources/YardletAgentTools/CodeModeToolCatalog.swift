@@ -1,23 +1,12 @@
 import Foundation
 
-/// The gate tools Yardlet's native MCP Code Mode exposes: discovery (`search_yardlet_tools`),
-/// single-tool dispatch (`call_yardlet_tool`), and multi-tool JavaScript sandboxing
-/// (`run_yardlet_script`, on platforms with JavaScriptCore). When Code Mode is on (the default),
-/// every other Yardlet tool — browser, simulator, session, schedule, settings, terminal, vault
-/// and connector — is behind these gates and discovered on demand, keeping upfront schemas to five
-/// tools (four without JavaScriptCore), plus `spawn_task` and `show_widget`, which stay direct
-/// because they render in the conversation. Every call still runs through `AgentToolBroker`'s
-/// authentication, argument validation, approvals, and credential scrubbing. The gates load with
-/// the prompt (`alwaysLoad`), so Claude Code does not first look them up with its own tool search.
 package enum CodeModeToolCatalog {
     package static let searchTools = "search_yardlet_tools"
     package static let callTool = "call_yardlet_tool"
     package static let runScript = "run_yardlet_script"
 
-    /// Maximum matching tools returned with full JSON schemas before switching to compact summaries.
     package static let detailedSchemaLimit = 10
 
-    /// Whether `run_yardlet_script` is available on this platform (requires JavaScriptCore).
     package static var scriptIsSupported: Bool {
 #if canImport(JavaScriptCore)
         true
@@ -149,7 +138,6 @@ package enum CodeModeToolCatalog {
         let categoryFilter = category?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             .nonEmpty
         let queryFilter = query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().nonEmpty
-        // A catalog holds hundreds of descriptions: one is lowercased only when the name alone did not decide.
         let filtered = categoryFilter == nil && queryFilter == nil ? tools : tools.filter { entry in
             let name = (entry["name"]?.stringValue ?? "").lowercased()
             var lowercasedDescription: String?
@@ -174,8 +162,6 @@ package enum CodeModeToolCatalog {
             return true
         }
 
-        // JSON either way, so a script's `callTool` gets an object to filter. Groups always count the
-        // matches, or every tool when nothing matched, so the model can narrow or widen its next search.
         let detailed = !filtered.isEmpty && filtered.count <= detailedSchemaLimit
         var fields: [String: ToolJSON] = [
             "count": .integer(Int64(filtered.count)),
@@ -188,9 +174,6 @@ package enum CodeModeToolCatalog {
         return .text(encode(.object(fields)))
     }
 
-    /// A semantic category for Yardlet's own tools whose first `_`-delimited word is not meaningful as
-    /// a category (e.g. `list_tasks` → "session", `create_scheduled_task` → "schedule"). Connector
-    /// tools and browser/simulator tools fall through to the `_`-split heuristic below.
     private static let semanticCategories: [String: String] = {
         var map: [String: String] = [:]
         for tool in SessionToolCatalog.tools { map[tool.name] = "session" }
@@ -202,8 +185,6 @@ package enum CodeModeToolCatalog {
         return map
     }()
 
-    /// The semantic category of a tool: a known Yardlet category, or the prefix before the first
-    /// underscore (which works for `browser_*`, `simulator_*`, and connector services like `gmail_*`).
     private static func category(of name: String) -> String {
         if let semantic = semanticCategories[name] { return semantic }
         return name.firstIndex(of: "_").map { String(name[..<$0]) } ?? name
@@ -223,7 +204,6 @@ package enum CodeModeToolCatalog {
         return .array(counts.map { .object(["category": .string($0.category), "count": .integer(Int64($0.count))]) })
     }
 
-    /// A matched tool: its whole description and inputSchema when few matched, else its first line.
     private static func listed(_ entry: ToolJSON, detailed: Bool) -> ToolJSON? {
         guard let name = entry["name"]?.stringValue else { return nil }
         let description = entry["description"]?.stringValue ?? ""
@@ -238,9 +218,6 @@ package enum CodeModeToolCatalog {
         return .object(fields)
     }
 
-    /// Whether `text` holds `part` as whole characters, as Foundation's `contains` answers, without going through ICU
-    /// for each of hundreds of descriptions. An ASCII `part` is found by its bytes, a match counting only where it
-    /// starts and ends on a character boundary (not `e` in `é` written with a combining accent).
     private static func contains(_ text: String, _ part: String) -> Bool {
         let needle = Array(part.utf8)
         guard let first = needle.first else { return false }
@@ -260,8 +237,6 @@ package enum CodeModeToolCatalog {
         return false
     }
 
-    /// The first line that is not empty. Line breaks are found by scalar, as grapheme breaks always fall around
-    /// them (what `Character.isNewline` matches), so a long description is not walked character by character.
     private static func firstLine(of text: String) -> Substring {
         let scalars = text.unicodeScalars
         func breaksLine(_ scalar: Unicode.Scalar) -> Bool {

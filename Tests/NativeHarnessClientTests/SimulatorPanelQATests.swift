@@ -5,11 +5,6 @@ import XCTest
 import YardletSimulatorHostProtocol
 @testable import NativeHarnessClient
 
-/// The Simulator tab against a real, booted simulator, in a window that is never on screen: the live screen fit into
-/// the panel, a click that opens Settings, a trackpad scroll that scrolls it as a finger drag, ⇧⌘H for Home, a drag
-/// that opens Search and keys typed into it past the Mac's input method, and the person's input written down for the
-/// agent's tools. The window's renders go to `YARDLET_SIMULATOR_QA_OUTPUT`. scripts/simulator-qa/run-check.sh runs it
-/// after SimulatorHostQATests, against the same throwaway device; without `YARDLET_SIMULATOR_QA_DEVICE` it is skipped.
 @MainActor
 final class SimulatorPanelQATests: XCTestCase {
     private let size = NSSize(width: 460, height: 900)
@@ -30,7 +25,6 @@ final class SimulatorPanelQATests: XCTestCase {
 
         SimulatorScreenView.ignoresWindowOcclusion = true
         defer { SimulatorScreenView.ignoresWindowOcclusion = false }
-        // The device is on already: the center attaches it without starting it, so it never stops it.
         let center = SimulatorCenter(backends: [MacIOSSimulatorBackend()])
         await center.setEnabled(true)
         let (task, tab) = (UUID(), UUID())
@@ -51,7 +45,6 @@ final class SimulatorPanelQATests: XCTestCase {
             screens.endAll()
         }
 
-        // The live screen, fit into the panel with its proportions, the room around it empty.
         await host.settle(until: { self.screenView(in: host.hosting)?.frameDisplay.current != nil })
         let view = try XCTUnwrap(screenView(in: host.hosting))
         guard case let .attached(screen) = screens.link(of: attachment.device.identity) else { return XCTFail("The device is not attached") }
@@ -64,7 +57,6 @@ final class SimulatorPanelQATests: XCTestCase {
         XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.string("Home (⇧⌘H)") })
         try write(host, view, output.appending(path: "panel-1-live.png"))
 
-        // A click on Settings: a finger down and up there opens it.
         screens.press(.home, on: attachment.device.identity)
         try await settleFrames(host, view)
         let beforeTap = sample(view.frameDisplay.current)
@@ -74,21 +66,18 @@ final class SimulatorPanelQATests: XCTestCase {
         try write(host, view, output.appending(path: "panel-2-settings.png"))
         XCTAssertNotNil(center.lastPersonInput(on: attachment.device.identity), "The person's input was not written down")
 
-        // A trackpad scroll drags the list with one finger.
         let beforeScroll = sample(view.frameDisplay.current)
         try scroll(view, at: CGPoint(x: 0.5, y: 0.6), by: -360)
         try await waitForChange(host, view, from: beforeScroll, "the scroll did not move Settings")
         try await settleFrames(host, view, seconds: 1.5)
         try write(host, view, output.appending(path: "panel-3-scrolled.png"))
 
-        // ⇧⌘H is Home, with the screen focused.
         host.hosting.window?.makeFirstResponder(view)
         let beforeHome = sample(view.frameDisplay.current)
         XCTAssertTrue(view.performKeyEquivalent(with: try key(.keyDown, "h", code: 0x04, flags: [.command, .shift])))
         try await waitForChange(host, view, from: beforeHome, "⇧⌘H did not go home")
         try await settleFrames(host, view, seconds: 1.5)
 
-        // A drag down the home screen opens Search; keys type into it as the device's own keyboard reads them.
         try drag(view, from: CGPoint(x: 0.5, y: 0.45), to: CGPoint(x: 0.5, y: 0.62))
         try await settleFrames(host, view, seconds: 1.5)
         let beforeKeys = sample(view.frameDisplay.current)
@@ -102,12 +91,9 @@ final class SimulatorPanelQATests: XCTestCase {
         XCTAssertTrue(view.performKeyEquivalent(with: try key(.keyDown, "h", code: 0x04, flags: [.command, .shift])))
         try await settleFrames(host, view, seconds: 1)
 
-        // The panel goes: it asks for no more frames.
         view.stopFrames()
         XCTAssertNil(view.frameDisplay.current, "The panel kept a frame after it stopped showing the device")
     }
-
-    // MARK: - Helpers
 
     private func screenView(in view: NSView) -> SimulatorScreenView? {
         if let screen = view as? SimulatorScreenView { return screen }
@@ -115,7 +101,6 @@ final class SimulatorPanelQATests: XCTestCase {
         return nil
     }
 
-    /// A point of the screen, as fractions, in the view's window.
     private func windowPoint(_ fraction: CGPoint, in view: SimulatorScreenView) -> NSPoint {
         let rect = view.screenRect
         return view.convert(NSPoint(x: rect.minX + fraction.x * rect.width, y: rect.minY + fraction.y * rect.height), to: nil)
@@ -144,7 +129,6 @@ final class SimulatorPanelQATests: XCTestCase {
         view.mouseUp(with: try mouse(.leftMouseUp, at: windowPoint(end, in: view), in: view))
     }
 
-    /// A trackpad gesture's phases, in points: began, changes of 30 points a frame, ended.
     private func scroll(_ view: SimulatorScreenView, at fraction: CGPoint, by distance: Int32) throws {
         let window = try XCTUnwrap(view.window)
         let inWindow = windowPoint(fraction, in: view)
@@ -153,7 +137,6 @@ final class SimulatorPanelQATests: XCTestCase {
                                               wheel2: 0, wheel3: 0))
             event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
             event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            // An event of no window reads its location as the window's.
             let height = NSScreen.screens.first?.frame.height ?? 0
             event.location = CGPoint(x: inWindow.x, y: height - inWindow.y)
             _ = window
@@ -175,7 +158,6 @@ final class SimulatorPanelQATests: XCTestCase {
                                        charactersIgnoringModifiers: character, isARepeat: false, keyCode: code))
     }
 
-    /// Lets the device draw for a while, the run loop turning so frames reach the layer.
     private func settleFrames(_ host: WindowlessRender.Host<some View>, _ view: SimulatorScreenView,
                               seconds: Double = 2) async throws {
         let end = Date().addingTimeInterval(seconds)
@@ -190,13 +172,11 @@ final class SimulatorPanelQATests: XCTestCase {
         }
     }
 
-    /// The window drawn as its layers are, the device's screen with them.
     private func write(_ host: WindowlessRender.Host<some View>, _ view: SimulatorScreenView, _ url: URL) throws {
         try WindowlessRender.writePNG(host.capture().bitmap, to: url)
     }
 }
 
-/// A few hundred pixels across the frame's surface, to tell one frame from another.
 private func sample(_ current: (frame: SimulatorFrame, surface: IOSurfaceRef)?) -> [UInt32] {
     guard let surface = current?.surface else { return [] }
     IOSurfaceLock(surface, .readOnly, nil)

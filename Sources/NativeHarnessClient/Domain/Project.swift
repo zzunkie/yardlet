@@ -1,9 +1,5 @@
 import Foundation
 
-/// A Yardlet-owned project: a name, one or more root folders, and exactly one primary folder.
-/// The primary folder is the cwd a task runs in; the remaining roots are handed to the harness
-/// through its own multi-root mechanism. Yardlet never merges, copies, or creates instruction
-/// files for these roots — they stay owned by the folder and the harness.
 struct Project: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
     var name: String
@@ -13,9 +9,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
     var isHidden: Bool
     let createdAt: Date
     var updatedAt: Date
-    /// The home stops naming the project as left alone for a while, until it is active after this:
-    /// its latest activity when the person dismissed it there, as the Codex app's Mission Control
-    /// keeps a dismissal (`dismissedThrough`) until the conversation is active again.
     var setAsideThrough: Date?
 
     init(
@@ -56,8 +49,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
         id = try container.decode(UUID.self, forKey: .id)
         let decodedRoots = try container.decodeIfPresent([URL].self, forKey: .roots) ?? []
         let decodedPrimary = try container.decodeIfPresent(URL.self, forKey: .primaryRoot)
-        // A record written by a newer or damaged writer still has to produce one usable primary
-        // folder, because a project without a cwd cannot start a task.
         guard let primary = (decodedPrimary ?? decodedRoots.first).map(Project.canonical) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .primaryRoot,
@@ -66,8 +57,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
             )
         }
         primaryRoot = primary
-        // A saved project keeps the order its folders were added in; the primary folder is only
-        // put in front when the record somehow lost it.
         roots = Project.normalizedRoots(
             decodedRoots.contains(where: { Project.isSamePath($0, primary) })
                 ? decodedRoots
@@ -84,8 +73,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
         setAsideThrough = try container.decodeIfPresent(Date.self, forKey: .setAsideThrough)
     }
 
-    /// Roots other than the cwd. These are the paths passed to Codex `runtimeWorkspaceRoots`
-    /// and Claude `--add-dir`.
     var additionalRoots: [URL] {
         roots.filter { !Project.isSamePath($0, primaryRoot) }
     }
@@ -105,8 +92,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
         return true
     }
 
-    /// The primary folder and the last remaining root are never removable: a project always has
-    /// a cwd for its next task.
     @discardableResult
     mutating func removeRoot(_ url: URL) -> Bool {
         guard roots.count > 1, !Project.isSamePath(url, primaryRoot) else { return false }
@@ -125,8 +110,6 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
         return true
     }
 
-    /// One spelling per folder, so a project root compares and renders the same way a task's
-    /// `workspaceURL` does: no trailing slash and no directory hint.
     static func canonical(_ url: URL) -> URL {
         URL(filePath: ProjectSidebarPresentation.normalizedPath(for: url))
     }
@@ -154,14 +137,7 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-/// Pure sidebar/task projection over projects. Sessions written before projects existed carry no
-/// project ID; they are matched to a project at display time by their cwd, and the stored row is
-/// never rewritten for that.
 enum ProjectProjection {
-    /// A task's project, in order: the ID it stored; none for a task the person moved to Chats
-    /// (`SessionRecord.isMovedToChats`); the project that owns its cwd; and — for a task made in a
-    /// linked worktree — the project that owns the repository the worktree came from. A task that
-    /// matches none of these is a chat (`isChat`).
     static func project(for session: SessionRecord, in projects: [Project]) -> Project? {
         if let id = session.projectID, let match = projects.first(where: { $0.id == id }) {
             return match
@@ -179,9 +155,6 @@ enum ProjectProjection {
         RootIndex.of(projects).project(containing: root)
     }
 
-    /// Every project root by its folder, each pointing at the first project that holds it — the
-    /// project `projects.first { $0.contains(root:) }` finds. The sidebar asks this of every task on
-    /// every redraw, so the index of the last projects asked about is kept.
     private struct RootIndex: Sendable {
         let projects: [Project]
         let byPath: [String: Int]
@@ -215,15 +188,10 @@ enum ProjectProjection {
         }
     }
 
-    /// Whether the task is a chat: it belongs to no registered project. Any task outside a
-    /// registered project — whether in a harness chat folder, a hidden project's folder, or an
-    /// unregistered folder from an agent-created task — is listed under Chats. Which folders a
-    /// harness app makes for chats is a separate question (`ChatWorkspaces.isChat`).
     static func isChat(_ session: SessionRecord, in projects: [Project]) -> Bool {
         project(for: session, in: projects) == nil
     }
 
-    /// The chats, most recent first: the Chats section's tasks.
     static func chats(from sessions: [SessionRecord], projects: [Project]) -> [SessionRecord] {
         sessions.filter { isChat($0, in: projects) }.sorted { lhs, rhs in
             if lhs.updatedAt == rhs.updatedAt { return lhs.id.uuidString < rhs.id.uuidString }
@@ -231,8 +199,6 @@ enum ProjectProjection {
         }
     }
 
-    /// Groups tasks by their project. A task in no project belongs to no group; it is a chat, listed
-    /// on its own (`chats(from:projects:)`).
     static func workspaceGroups(from sessions: [SessionRecord], projects: [Project]) -> [WorkspaceGroup] {
         var projectsByID: [UUID: Project] = [:]
         var sessionsByID: [UUID: [SessionRecord]] = [:]
@@ -263,8 +229,6 @@ enum ProjectProjection {
             }
     }
 
-    /// The rendered sidebar order: projects with no task still appear, hidden projects do not,
-    /// and pinned projects lead without otherwise disturbing recency order.
     static func visibleGroups(sessions: [SessionRecord], projects: [Project]) -> [WorkspaceGroup] {
         var groups = workspaceGroups(from: sessions, projects: projects)
         var represented = Set(groups.compactMap { $0.project?.id })
@@ -283,29 +247,15 @@ enum ProjectProjection {
     }
 }
 
-/// One spelling per folder path, shared by projects, tasks, and the sidebar so the same folder
-/// renders identically wherever it appears, and one key per folder, so it compares as the same
-/// folder however it was written.
 enum ProjectSidebarPresentation {
-    /// The folder as a file URL's path, for storing it and making a URL of it again: `/C:/Users/me`
-    /// on Windows. Text the person reads takes `displayPath(for:)`. The sidebar compares every task's
-    /// folder with every project root on each redraw, and standardizing a URL is the costly part,
-    /// so each spelling's answer is kept.
     static func normalizedPath(for workspaceURL: URL) -> String {
         folder(workspaceURL).path
     }
 
-    /// The folder as the person reads it, in the platform's own form (`PathRules.nativePath`):
-    /// `C:\Users\me\repo` on Windows, `normalizedPath(for:)` itself on macOS. Neither a file URL's
-    /// path nor a comparison key (`folderKey(for:)`) is shown.
     static func displayPath(for workspaceURL: URL, rules: PathRules = .current) -> String {
         rules.nativePath(normalizedPath(for: workspaceURL))
     }
 
-    /// The folder `workspaceURL` names, for deciding whether two folders are one (a task's project,
-    /// a sidebar group, the tasks in a folder) and never for showing: on Windows a folder written in
-    /// another case or with other separators is the same folder (`PathRules.key`). On macOS it is
-    /// `normalizedPath(for:)` itself.
     static func folderKey(for workspaceURL: URL) -> String {
         folder(workspaceURL).key
     }
@@ -321,8 +271,6 @@ enum ProjectSidebarPresentation {
 
     private static let normalizedPaths = NormalizedPaths()
 
-    /// Folder spellings seen this launch. The tasks and projects are a few hundred folders; the
-    /// table starts over past `limit` so a long run of new folders cannot grow it without end.
     private final class NormalizedPaths: @unchecked Sendable {
         private let lock = NSLock()
         private var values: [String: (path: String, key: String)] = [:]
@@ -342,8 +290,6 @@ enum ProjectSidebarPresentation {
         }
     }
 
-    /// `displayPath(for:)` with the home folder written `~` on macOS. Windows has no such
-    /// shorthand outside PowerShell, so its apps write the whole path, and so does this.
     static func abbreviatedPath(
         for workspaceURL: URL,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,

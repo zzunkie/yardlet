@@ -3,14 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The main thread while the Files panel opens and scrolls large files: a 20 MB source file shown
-/// whole, a 2 MB one with colors, and a 25 MB one shown from its beginning. The files are written
-/// into `YARDLET_FILE_PREVIEW_QA_DIR` (a temporary folder without it) and removed afterwards; the
-/// numbers go to `.build/file-preview-qa/main-thread.json`.
-///
-/// Main-thread time is measured two ways: a run loop observer times each stretch of work between
-/// the run loop waking and sleeping (the panel's updates after the read), and the test times the
-/// layout and drawing it asks for after each scroll.
 @MainActor
 final class WorkspaceFilePreviewPerformanceTests: XCTestCase {
     private final class MainThreadWork {
@@ -65,7 +57,6 @@ final class WorkspaceFilePreviewPerformanceTests: XCTestCase {
         return url
     }
 
-    /// Source-like lines of mixed length with Korean text and an occasional long line, about `bytes`.
     private func source(bytes: Int) -> String {
         var generator = SystemRandomNumberGenerator()
         let words = ["let", "var", "func", "return", "if", "guard", "value", "count", "index", "렌더", "파일", "// note",
@@ -114,8 +105,6 @@ final class WorkspaceFilePreviewPerformanceTests: XCTestCase {
                 host.window.displayIfNeeded()
             }
         }
-        // A wheel's worth at a time, with the run loop turning between steps for the reading
-        // position and the panel's update.
         let scrolling = MainThreadWork()
         scrolling.start()
         var steps: [Double] = []
@@ -128,7 +117,6 @@ final class WorkspaceFilePreviewPerformanceTests: XCTestCase {
         jumps["middle"] = step(to: text.frame.height / 2)
         jumps["end"] = step(to: text.frame.height)
         jumps["start"] = step(to: 0)
-        // A link to a line three quarters down, through the panel.
         let line = document.lineStarts.count * 3 / 4
         let link = MainThreadWork()
         link.start()
@@ -176,12 +164,9 @@ final class WorkspaceFilePreviewPerformanceTests: XCTestCase {
         try report.write(to: try WindowlessRender.directory("file-preview-qa").appending(path: "main-thread.json"))
         print(String(decoding: report, as: UTF8.self))
         for result in results {
-            // Laying out the whole 20 MB file took 14 s; a frame is 16 ms.
             XCTAssertLessThan(result.openLongestMainMilliseconds, 250, result.file)
             XCTAssertLessThan(result.scrollMeanMilliseconds, 16, result.file)
             XCTAssertLessThan(result.scrollLongestMilliseconds, 100, result.file)
-            // A read-only file moves its window: the first jump to the end took 3 s without it. An
-            // editable file is TextKit 2's whole and pays for its lines on the way to the end.
             for (jump, milliseconds) in result.jumpMilliseconds {
                 XCTAssertLessThan(milliseconds, result.file.hasPrefix("colored") ? 1_000 : 100, "\(result.file) \(jump)")
             }

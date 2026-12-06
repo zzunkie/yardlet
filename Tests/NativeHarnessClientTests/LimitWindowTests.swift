@@ -3,15 +3,10 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// B17: the three limit models (`AccountUsageMetric` from an account check, Codex's
-/// `CodexAccountRateLimits` for `/status`, a session's `HarnessRateLimit` on a limit card) project
-/// into one `AccountLimitWindow`, and `LimitWindowRow` draws it in each place, in that place's words.
 @MainActor
 final class LimitWindowTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_791_000_000)
     private let english = CodexStatusProjection.Words(languageCode: "en", locale: Locale(identifier: "en_US"))
-
-    // MARK: - Projection
 
     func testAnAccountChecksReadingKeepsItsNameShareResetAndEvidence() {
         let reset = now.addingTimeInterval(3_600)
@@ -20,7 +15,6 @@ final class LimitWindowTests: XCTestCase {
         XCTAssertEqual(AccountLimitWindow(metric: metric), AccountLimitWindow(id: "claude:session:",
             name: L10n.format("%.0f hour limit", 5.0), remainingPercent: 64, resetsAt: reset, evidence: .exactQuota))
 
-        // Past the cap is spent; a reading without a figure has no share; history keeps its evidence.
         let over = AccountUsageMetric(id: "over", label: "Weekly", usedFraction: 1.3, detail: "", resetsAt: nil,
                                       evidence: .exactQuota)
         XCTAssertEqual(AccountLimitWindow(metric: over).remainingPercent, 0)
@@ -41,7 +35,6 @@ final class LimitWindowTests: XCTestCase {
             AccountLimitWindow(id: "codex:primary", name: "7d limit", remainingPercent: 88,
                                resetsAt: now.addingTimeInterval(259_200), evidence: .exactQuota)
         ])
-        // As in the app, a window without a length is not listed; one spent past its cap has nothing left.
         let odd = CodexRateLimitSnapshot(limitID: "codex_spark", limitName: "Spark",
             primary: CodexRateLimitWindow(usedPercent: 130, windowDurationMinutes: 60, resetsAt: nil),
             secondary: CodexRateLimitWindow(usedPercent: 20, windowDurationMinutes: nil, resetsAt: nil))
@@ -50,7 +43,6 @@ final class LimitWindowTests: XCTestCase {
                                evidence: .exactQuota)
         ])
 
-        // `/status` rows are those windows, with the app's own label, share and reset words.
         let rows = CodexStatusProjection(threadID: nil, descendantThreadIDs: [], tokenUsage: nil,
             rateLimits: CodexAccountRateLimits(general: snapshot), selectedModel: nil, now: now, words: english).rows
         let resets = CodexStatusProjection.resetTime(now.addingTimeInterval(7_200), now: now, locale: english.locale)
@@ -76,7 +68,6 @@ final class LimitWindowTests: XCTestCase {
                                evidence: .exactQuota)
         ], "The limiting window's own reading wins; paid extra usage is not a window")
 
-        // A refused window the report gave no figure for is spent; a report naming no window has none.
         let refused = HarnessRateLimit(status: .rejected, window: .model, model: "Fable", resetsAt: weekReset)
         XCTAssertEqual(AccountLimitWindow.windows(reportedBy: refused).map(\.remainingPercent), [0])
         XCTAssertEqual(AccountLimitWindow.windows(reportedBy: refused).map(\.name), ["Fable · \(week)"])
@@ -85,8 +76,6 @@ final class LimitWindowTests: XCTestCase {
                        "A warning without a figure measures nothing")
     }
 
-    /// The same Claude windows read by a check (`get_usage`) and reported by a session on its
-    /// stream are the same rows: name, share and reset.
     func testTheSameWindowsReadByACheckAndReportedByASessionMatch() throws {
         let checked = try XCTUnwrap(ClaudeUsageProbe.usage(from: try JSONDecoder().decode(JSONValue.self, from: Data(#"""
         {"rate_limits":{"limits":[{"kind":"session","group":"session","percent":40,"resets_at":"2026-10-02T05:00:00+00:00"},
@@ -106,12 +95,9 @@ final class LimitWindowTests: XCTestCase {
         for (stream, check) in zip(fromStream, fromCheck) {
             XCTAssertEqual(try XCTUnwrap(stream.remainingPercent), try XCTUnwrap(check.remainingPercent), accuracy: 0.0001)
         }
-        // The account list's value words are the check's own.
         XCTAssertEqual(fromStream.map(\.accountRemainingText), checked.map(\.detail))
     }
 
-    /// Codex's account list and `/status` read the same App Server response; they show the same
-    /// share and reset under their own names.
     func testCodexsAccountListAndStatusShowTheSameShareUnderTheirOwnNames() throws {
         let seconds = Int64(now.timeIntervalSince1970)
         let response = JSONValue.object(["rateLimits": .object([
@@ -129,11 +115,6 @@ final class LimitWindowTests: XCTestCase {
         XCTAssertEqual(codex.map(\.name), ["5h limit", "7d limit"])
     }
 
-    // MARK: - Rendering
-
-    /// The one row in each place, drawn without a window into `.build/limit-row-qa/` in both
-    /// appearances: Codex's `/status`, an account's limits beside it and in its popover, and a
-    /// limit card.
     func testTheRowDrawsTheSameInEachPlace() throws {
         let directory = try WindowlessRender.directory("limit-row-qa")
         let seconds = Int64(Date().timeIntervalSince1970)
@@ -187,7 +168,6 @@ final class LimitWindowTests: XCTestCase {
         }
     }
 
-    /// Each place's row lists the same accessible text: name, then value and reset.
     func testEachPlacesRowReadsNameThenShareThenReset() throws {
         let window = AccountLimitWindow(id: "w", name: "5 hour limit", remainingPercent: 64,
                                         resetsAt: nil, evidence: .exactQuota)

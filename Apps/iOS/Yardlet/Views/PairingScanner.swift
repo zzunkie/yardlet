@@ -2,8 +2,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The camera, reading the pairing code a Mac shows (docs/REMOTE_PROTOCOL.md §12). The first Yardlet pairing link
-/// it sees ends the scan; any other code is ignored.
 struct PairingScanner: View {
     let onLink: (RemoteSecurePairingURL) -> Void
     @Environment(\.dismiss) private var dismiss

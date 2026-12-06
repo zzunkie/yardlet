@@ -1,35 +1,22 @@
 import Foundation
 
-/// A conversation another app left in a harness's own history, offered for import into Yardlet.
 struct ImportableConversation: Identifiable, Equatable, Sendable {
     let harness: HarnessKind
     let providerSessionID: String
     let title: String
     let workspaceURL: URL
     let updatedAt: Date
-    /// Another app's process still holds this conversation. It can be imported and read, and
-    /// continues in Yardlet once that app lets it go.
     let isOpenElsewhere: Bool
-    /// The text a search matched, when the list is a search's results.
     var snippet: String? = nil
-    /// Where the other app ran it, when that was a worktree: the original repository, the
-    /// worktree's name and branch. Git's own records win while the worktree is still there.
     var workspaceOrigin: WorkspaceGitOrigin? = nil
-    /// The settings the other app ran it with, under Yardlet's own option keys.
     var providerOptions: [String: String] = [:]
-    /// The provider session it was started from, when the other app records one (`TaskLineage`):
-    /// a Claude app session another session started, a forked Codex thread.
     var parentProviderSessionID: String? = nil
-    /// The other folders the other app gave the conversation besides its own (the Claude app's
-    /// `additionalDirectories`), which the task hands its harness as a project's other roots.
     var additionalDirectories: [URL] = []
 
     var id: String { harness.rawValue + ":" + providerSessionID }
 }
 
 extension ImportableConversation {
-    /// A thread Codex keeps, named by its title, else its first request. Its last activity is
-    /// when a person last worked in it, as the Codex app orders its list.
     init(codex thread: CodexThreadSummary, snippet: String? = nil) {
         self.init(harness: .codex, providerSessionID: thread.id,
                   title: thread.title.isEmpty
@@ -40,12 +27,10 @@ extension ImportableConversation {
     }
 }
 
-/// One page of a folder's importable conversations, and where the next one starts.
 struct ImportableConversationPage: Equatable, Sendable {
     var conversations: [ImportableConversation]
     var nextCursor: String? = nil
 
-    /// This page followed by `next`, without a conversation the provider repeats across pages.
     func appending(_ next: ImportableConversationPage) -> ImportableConversationPage {
         var seen = Set(conversations.map(\.id))
         return ImportableConversationPage(conversations: conversations + next.conversations.filter { seen.insert($0.id).inserted },
@@ -53,14 +38,8 @@ struct ImportableConversationPage: Equatable, Sendable {
     }
 }
 
-/// Lists Claude Code conversations for one folder from the config's `projects` folder, the way
-/// Claude's own resume list finds them. Reads only the start and end of each transcript.
 enum ClaudeConversationCatalog {
-    /// Claude names a folder's history `projects/<path with every non-alphanumeric character as '-'>`, the path being
-    /// the folder it runs in as the platform writes it: `C:\Users\me\proj` on Windows is `C--Users-me-proj`, where a
-    /// file URL's path (`/C:/Users/me/proj/`) would add a dash before the drive.
     static func projectFolderName(for workspace: URL, rules: PathRules = .current) -> String {
-        // Claude replaces each UTF-16 unit of the composed path, so decomposed Hangul must not add dashes.
         let path = rules.nativePath(of: workspace.standardizedFileURL).precomposedStringWithCanonicalMapping
         return String(path.utf16.map { unit -> Character in
             switch unit {
@@ -95,10 +74,6 @@ enum ClaudeConversationCatalog {
         }
     }
 
-    /// The most recently active conversations of every folder in a config's history, for importing
-    /// what Claude Code ran outside the Claude app (a terminal, another tool's account folder). Each
-    /// one's folder is the `cwd` its transcript records, since a history folder's name cannot be
-    /// turned back into a path. Only a transcript's start and end are read.
     static func recentConversations(configDirectory: URL, limit: Int = 200) -> [ImportableConversation] {
         let projects = configDirectory.appending(path: "projects", directoryHint: .isDirectory).resolvingSymlinksInPath()
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
@@ -121,7 +96,6 @@ enum ClaudeConversationCatalog {
         }
     }
 
-    /// The folder a transcript's conversation ran in: the first `cwd` its records carry.
     static func workingFolder(of url: URL) -> URL? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -135,8 +109,6 @@ enum ClaudeConversationCatalog {
         return nil
     }
 
-    /// The conversation's transcript where Claude keeps the folder's history, when it is a regular
-    /// file there. The config's `projects` may be a link to a folder another account shares.
     static func transcriptURL(sessionID: String, workspace: URL, configDirectory: URL) -> URL? {
         guard UUID(uuidString: sessionID) != nil else { return nil }
         let file = configDirectory.appending(path: "projects", directoryHint: .isDirectory)
@@ -148,8 +120,6 @@ enum ClaudeConversationCatalog {
         return file
     }
 
-    /// The name the person gave the conversation, otherwise the title Claude generated from it,
-    /// otherwise its first request. A transcript with none of them (no exchange yet) is not offered.
     static func title(of url: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -172,8 +142,6 @@ enum ClaudeConversationCatalog {
         if let generated { return generated }
         try? handle.seek(toOffset: 0)
         let head = (try? handle.read(upToCount: chunk)) ?? Data()
-        // Claude writes its generated title soon after the first request, so a long transcript
-        // can hold it only near the start.
         let marker = Data(#""type":"ai-title""#.utf8)
         for line in head.split(separator: 10).reversed() where line.range(of: marker) != nil {
             guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(line)),
@@ -190,7 +158,6 @@ enum ClaudeConversationCatalog {
                 $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil
             }.joined(separator: " ")
             let trimmed = ClaudeHostNotice.stripped(text).trimmingCharacters(in: .whitespacesAndNewlines)
-            // Slash commands, their output and interruption notes are not the request itself.
             guard !trimmed.isEmpty, !trimmed.hasPrefix("<"), !trimmed.hasPrefix("[Request interrupted") else { continue }
             return String(trimmed.split(whereSeparator: \.isNewline).first ?? Substring(trimmed)).prefix(120)
                 .trimmingCharacters(in: .whitespaces)

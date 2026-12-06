@@ -1,11 +1,6 @@
 import SwiftUI
 import YardletRemote
 
-/// The host's scheduled tasks in its window's sidebar, as the Mac's sidebar lists its own
-/// (`ScheduledTaskList`): Back to the tasks, then the ones that will run, soonest first, and two folded
-/// groups, those that are off and the one-offs that ran, in the host's order and words
-/// (docs/REMOTE_PROTOCOL.md §15.21). Run now, Pause and Resume act through the host; creating, editing and
-/// deleting are the host's, so they show without acting.
 struct LegacyRemoteScheduleList: View {
     let model: RemoteHostModel
     @State private var expanded: Set<ScheduleListSections.Section> = []
@@ -55,14 +50,12 @@ struct LegacyRemoteScheduleList: View {
         }
         .onMacShortcutExit(perform: back)
         .onChange(of: model.selection, initial: true) { _, selection in
-            // A schedule chosen while its group is folded shows, as on the Mac.
             guard case let .schedule(id) = selection, let section = model.schedules.schedule(id)?.section,
                   section != .upcoming else { return }
             expanded.insert(section)
         }
     }
 
-    /// Back to the tasks, as the Mac's Back returns from its list, leaving no schedule shown.
     private func back() {
         model.showsSchedules = false
         if case .schedule = model.selection { model.select(.none) }
@@ -97,14 +90,11 @@ struct LegacyRemoteScheduleList: View {
         }
     }
 
-    /// Off without being paused: it turned itself off after its starts failed.
     static func stoppedItself(_ schedule: RemoteSchedule) -> Bool {
         !schedule.enabled && schedule.lastRun?.outcome == .failed
     }
 }
 
-/// One of the host's schedules, as the Mac's row draws one (`ScheduledTaskRow`): its harness, its name, and
-/// the host's line for when it runs next or why it does not.
 private struct RemoteScheduleRow: View {
     let schedule: RemoteSchedule
     let isSelected: Bool
@@ -167,7 +157,6 @@ private struct RemoteScheduleRow: View {
     }
 }
 
-/// Run now and Pause or Resume through the host; Edit and Delete, which are the host's, shown without acting.
 private struct RemoteScheduleMenuItems: View {
     let schedule: RemoteSchedule
     let isStarting: Bool
@@ -189,9 +178,6 @@ private struct RemoteScheduleMenuItems: View {
     }
 }
 
-/// A schedule of the host beside the list, as the Mac's detail heads one (`ScheduledTaskDetail`): its name,
-/// when it runs and its status, Run now and Pause or Resume, then where it runs, its next run and its latest
-/// run, which opens the task it started. Its instructions, full run history, Edit and Delete stay on the host.
 struct LegacyRemoteScheduleDetail: View {
     let model: RemoteHostModel
     let schedule: RemoteSchedule
@@ -261,8 +247,6 @@ struct LegacyRemoteScheduleDetail: View {
         }
     }
 
-    /// The latest run as the Mac's run history draws a run: when, the task it started, and the host's line for
-    /// it; it opens that task when the host lists it.
     private func latestRun(_ run: RemoteSchedule.Run) -> some View {
         let taskID = run.taskId.flatMap { model.task($0) == nil ? nil : $0 }
         let content = HStack(alignment: .firstTextBaseline, spacing: 10) {

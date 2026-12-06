@@ -13,7 +13,6 @@ struct GitExecutableLocatorTests {
         try runGit(["add", "review.txt"], at: root)
         try Data("working\n".utf8).write(to: file)
         try Data("new file\n".utf8).write(to: root.appending(path: "새 파일.txt"))
-        // A folder may come with a config of its own that names a program for Git to start as it reads.
         let monitor = root.appending(path: ".git/monitor.sh")
         try Data("#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\n".utf8).write(to: monitor)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: monitor.path)
@@ -47,8 +46,6 @@ struct GitExecutableLocatorTests {
         #expect(GitExecutableLocator.preferredURL(isExecutableFile: { _ in false }).path == "/usr/bin/git")
     }
 
-    /// On Windows Git is `git.exe` in an absolute folder of `Path`, else where Git for Windows installs it for everyone,
-    /// for one person, or through Scoop; a relative folder of `Path` is never looked in.
     @Test func testWindowsLooksInPathThenWhereGitForWindowsInstalls() {
         let environment = [
             "Path": "C:\\Windows\\system32;.\\tools;tools;C:\\Program Files\\Git\\cmd\\",

@@ -1,8 +1,5 @@
 import Foundation
 
-/// The Windows app's model: its stores on disk in %LOCALAPPDATA%\Yardlet, where a Windows app keeps
-/// what stays on the machine. Platform/Portable stands in for the services the Windows layer does not
-/// provide yet, and there is no browser host (docs/PLATFORM_PORTABILITY.md, "The Windows app").
 extension AppModel {
     static func live(applicationAttention: (any ApplicationAttention)? = nil) -> AppModel {
         let codexEnvironmentManager = CodexEnvironmentManager(
@@ -14,8 +11,6 @@ extension AppModel {
             let repository = try SQLiteSessionRepository(
                 databaseURL: storageRootURL.appending(path: "session-index.sqlite3")
             )
-            // One record of the versions runtimes reported, for choosing among installs and for
-            // whether a runtime can run (an Antigravity CLI before `agy acp` cannot).
             let runtimeVersions = RuntimeVersionCache(defaults: defaults)
             let model = AppModel(
                 store: SessionStore(repository: repository),
@@ -56,7 +51,6 @@ extension AppModel {
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.followRuntimeChoices()
-            // The taskbar's count of the tasks that need the person, which Windows always allows an app to show.
             Task { await model.refreshNotificationPermission() }
             return model
         } catch {
@@ -65,7 +59,6 @@ extension AppModel {
         }
     }
 
-    /// %LOCALAPPDATA%\Yardlet, made on first use.
     static func windowsStorageRootURL() throws -> URL {
         let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"].map {
             URL(filePath: $0, directoryHint: .isDirectory)

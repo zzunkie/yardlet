@@ -1,18 +1,6 @@
 import Foundation
 import YardletRemote
 
-/// `--pair LINK --task TITLE --send TEXT`: the fixture as a phone rather than a host, on the engine's client
-/// connection. It pairs with the host the link names, connects as a phone does (directly or through the relay,
-/// §11.4), lists the host's tasks, opens the one titled TITLE, sends TEXT to it and waits for the answer, printing
-/// each step. The answer is the one that names TEXT, as the Windows app's stand-in harness words its answers. It
-/// exits 0 once that answer has come in, and 1 when anything fails or `timeout` passes first. The Windows app's
-/// host check uses it (Windows/scripts/check-remote-host.ps1).
-///
-/// With `--new-chat HARNESS` instead of `--task`, it lists the host's tasks, which is what has the host send it their
-/// requests, starts a chat on that harness with TEXT as its first message, as a phone's new-task screen does, and
-/// allows each approval the chat then waits on, as a person would on the phone:
-/// the Linux host's check uses it, since a headless host has no card of its own to allow on
-/// (scripts/linux/check-remote.sh).
 enum FixturePhone {
     static func run(link text: String, task title: String, newChat harness: String? = nil, message: String,
                     timeout: TimeInterval = 180) async -> Int32 {
@@ -41,7 +29,6 @@ enum FixturePhone {
         defer { deadline.cancel() }
         var taskID: String?
         var allowed: Set<String> = []
-        // A new chat's events, shown as they come so a check that gets no answer shows where the chat stopped.
         var shown = 0
         for await inbound in connection.inbound {
             switch inbound {
@@ -91,7 +78,6 @@ enum FixturePhone {
                     shown += 1
                     print("Phone: event \(RemoteJSON.string(event).prefix(300))")
                 }
-                // The answer names the message it answers, closing the quote after it; the message itself does not.
                 guard taskID != nil, RemoteJSON.string(event).contains("\(message)\u{201D}") else { continue }
                 print("Phone: answered")
                 await connection.stop()

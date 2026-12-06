@@ -4,14 +4,9 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Find in conversation (⌘F), after the Codex app's find-in-thread: what is searched and in which
-/// order, how Return and ⌘G move, what folded work opens, how the marks touch only the messages
-/// they change, and how a long conversation stays quick. Renders go to `.build/find-qa`.
 @MainActor
 final class ConversationFindTests: XCTestCase {
     fileprivate let decoder = CodexTaskDecoder()
-
-    // MARK: - Codex cases
 
     func checkCodexMessagesFollowTheTimelineOrderAndCommentaryOpensItsTurn() throws {
         let turn = turn("turn-1", status: "completed", items: [
@@ -23,13 +18,10 @@ final class ConversationFindTests: XCTestCase {
         ])
         let units = codexFindSource(thread([turn])).units
         XCTAssertEqual(units.map(\.scrollID), ["turn-1", "turn-1", "turn-1", "turn-1"])
-        // A message steered in after the turn's work began is in the work where it was taken (D13), and
-        // stays in view when the work folds, so finding it opens nothing (2026-10-31).
         XCTAssertEqual(units.map(\.id), ["u1", "m1", "u2", "a1"])
         XCTAssertEqual(units.map(\.revealID), [nil, "turn-1", nil, nil])
     }
 
-    /// The second match is commentary in the first turn's folded work: going there opens it.
     func renderTheCodexCommentaryMatch() async throws {
         let codexState = thread([
             turn("turn-1", status: "completed", items: [
@@ -64,8 +56,6 @@ final class ConversationFindTests: XCTestCase {
         }
     }
 
-    // MARK: - Fixtures
-
     fileprivate func openFind(_ texts: [String], returnFocus: Bool = false) -> (ConversationFindModel, [TranscriptEntry]) {
         let entries = texts.enumerated().map { index, text in
             TranscriptEntry(content: index.isMultiple(of: 2)
@@ -80,7 +70,6 @@ final class ConversationFindTests: XCTestCase {
         return (find, entries)
     }
 
-    /// The slots whose marks changed, recorded from Observation's change callback.
     fileprivate final class Touched: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: Set<String> = []
@@ -88,7 +77,6 @@ final class ConversationFindTests: XCTestCase {
         func insert(_ name: String) { lock.withLock { _ = stored.insert(name) } }
     }
 
-    /// What the conversation hands find: the conversation model.
     fileprivate func codexFindSource(_ state: CodexTaskState) -> ConversationFindSource {
         .conversation(CodexConversationProjection.presentation(
             state, workspaceURL: URL(filePath: "/Users/me/yardlet"), historySelection: nil
@@ -124,9 +112,6 @@ final class ConversationFindTests: XCTestCase {
         ])
     }
 
-    /// Lays the conversation out in an offscreen window with the find bar over it, searches and moves
-    /// once it is on screen (as a person would), lets it scroll and open what it needs, and saves
-    /// light and dark images.
     fileprivate func render<Content: View>(
         _ content: Content, height: CGFloat, name: String, source: ConversationFindSource, query: String,
         moves: Int, check: (ConversationFindModel) -> Void,
@@ -161,17 +146,12 @@ final class ConversationFindTests: XCTestCase {
             for _ in 0..<moves { find.next() }
             try await settle(12)
             check(find)
-            // What the conversation shows once find has moved, the find bar left out.
             drawn(host.accessibilityElements(visibleOnly: true))
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
         }
     }
 
-    // MARK: - A long Claude conversation
-
-    /// Forty requests with the one that matches far above the latest output, its match in commentary
-    /// that its finished turn folds.
     fileprivate func longClaudeConversation() -> (entries: [TranscriptEntry], request: TranscriptEntry, reading: TranscriptEntry) {
         var entries: [TranscriptEntry] = []
         func filler(_ range: Range<Int>) {
@@ -194,9 +174,6 @@ final class ConversationFindTests: XCTestCase {
         return (entries, request, reading)
     }
 
-    /// The current match is far above the latest output, in what Claude said before its last call in a
-    /// completed turn: the message stays in view of the folded work, so going there scrolls to its turn
-    /// and opens nothing.
     func renderTheLongClaudeConversationMatch() async throws {
         let (entries, request, reading) = longClaudeConversation()
         let transcript = TaskConversationView(harness: .claudeCode, workspaceURL: URL(filePath: "/Users/me/yardlet"),
@@ -220,7 +197,6 @@ final class ConversationFindTests: XCTestCase {
 }
 
 extension ConversationFindTests {
-    // MARK: - Matching
 
     func testHitsAreCaseInsensitiveAndDoNotOverlapAsInTheCodexApp() {
         XCTAssertEqual(ConversationFindEngine.occurrences(of: "aa", in: "aaaa").count, 2)
@@ -265,7 +241,6 @@ extension ConversationFindTests {
             "Title bar", "A code span and a link.", "first item", "nested item", "quoted text",
             "let title = \"bar\"", "Name", "Value", "bar", "1"
         ])
-        // The keys name the same blocks the document view walks.
         let document = TranscriptMarkdownDocument(source)
         XCTAssertEqual(document.block(at: [2, 0, 1, 0, 0]), .paragraph("nested *item*"))
         XCTAssertEqual(document.block(at: [3, 0]), .paragraph("quoted text"))
@@ -283,8 +258,6 @@ extension ConversationFindTests {
             [user, thought, tool, note, final], latestTurnIsComplete: true
         ).units
         XCTAssertEqual(units.map(\.id), [user, note, final].map(\.id.uuidString))
-        // Every match scrolls to its turn, named by its request; every message Claude wrote stays in
-        // view of the folded work, so none opens it.
         XCTAssertEqual(units.map(\.scrollID), Array(repeating: user.id.uuidString, count: 3))
         XCTAssertEqual(units.map(\.revealID), [nil, nil, nil])
 
@@ -311,8 +284,6 @@ extension ConversationFindTests {
         XCTAssertFalse(exact.isCapped)
     }
 
-    // MARK: - Moving
-
     func testTypingFindsTheFirstMatchAndReturnAndGWrapAround() async {
         let (find, entries) = openFind(["title one", "nothing here", "Title two and TITLE three"])
         find.query = "title"
@@ -332,7 +303,6 @@ extension ConversationFindTests {
         find.previous()
         XCTAssertEqual(find.activeIndex, 1)
 
-        // A new query keeps the position while it still exists, as the Codex app does.
         find.query = "title t"
         await find.waitForSearch()
         XCTAssertEqual(find.currentResult?.matches.count, 2)
@@ -361,7 +331,6 @@ extension ConversationFindTests {
     }
 
     func testGoingToAMatchInFoldedWorkOpensIt() async {
-        // Codex's working notes fold with its work.
         let find = ConversationFindModel()
         find.debounce = .zero
         find.open()
@@ -395,7 +364,6 @@ extension ConversationFindTests {
         XCTAssertEqual(find.activeMatch?.unitID, second.id.uuidString)
         let token = find.scrollRequest?.token
 
-        // A streamed answer and an earlier message arriving do not take the reader elsewhere.
         let streamed = TranscriptEntry(content: .user(text: "bar three"))
         find.updateSource(.transcript([first, second, streamed], latestTurnIsComplete: false))
         await find.waitForSearch()
@@ -430,8 +398,6 @@ extension ConversationFindTests {
         XCTAssertEqual(find.query, "title bar", "a selection across lines is not a query")
         XCTAssertEqual(find.focusRequest, 2, "⌘F again returns to the field")
     }
-
-    // MARK: - Marks
 
     func testANewQueryRedrawsOnlyTheMessagesItMarks() async {
         let (find, entries) = openFind(["alpha", "beta", "gamma"])
@@ -486,8 +452,6 @@ extension ConversationFindTests {
         XCTAssertEqual(window.text, text)
     }
 
-    // MARK: - Long conversations
-
     func testThousandsOfMessagesSearchQuicklyOnceParsed() async {
         var entries: [TranscriptEntry] = []
         for index in 0..<3_000 {
@@ -521,15 +485,11 @@ extension ConversationFindTests {
         XCTAssertLessThan(cached, 2, "a search over parsed messages does not parse them again")
     }
 
-    // MARK: - Renders
-
     func testRendersTheFindBarAndItsMarksInBothConversations() async throws {
         try await renderTheCodexCommentaryMatch()
         try await renderTheLongClaudeConversationMatch()
     }
 
-    /// A match in a turn the window leaves out widens the window to it (plan A5.2): the turn is
-    /// drawn, opened and brought into view.
     func testAMatchOutsideTheTurnWindowWidensItAndIsShown() async throws {
         let (entries, request, reading) = longClaudeConversation()
         let presentation = TranscriptConversationProjection.presentation(
@@ -551,8 +511,6 @@ extension ConversationFindTests {
         }
     }
 
-    /// D11: a Codex thread draws its latest 40 loaded turns, and a match in an earlier one widens the
-    /// window to it the same way: the turn is drawn and its folded commentary opened.
     func testACodexMatchOutsideTheTurnWindowWidensItAndIsShown() async throws {
         let turns = (0..<45).map { index in
             turn("turn-\(index)", status: "completed", items: index == 2 ? [
@@ -584,7 +542,6 @@ extension ConversationFindTests {
 }
 
 private extension ConversationFindSource {
-    /// A shared transcript as its conversation hands it to find.
     static func transcript(_ entries: [TranscriptEntry], latestTurnIsComplete: Bool) -> Self {
         .conversation(TranscriptConversationProjection.presentation(
             from: entries, harness: .claudeCode, status: .ready, latestTurnIsComplete: latestTurnIsComplete
@@ -592,13 +549,7 @@ private extension ConversationFindSource {
     }
 }
 
-// MARK: - The task header's Find button
-
 extension ConversationFindTests {
-    /// The task header's Find button, light and dark, into `.build/find-qa/header-*.png`: beside the
-    /// rail, terminal and side panel buttons, selected while the bar is open, in the "More" menu of a
-    /// narrow header and in a split pane's header, and missing from the new-task screen's header. A
-    /// press opens the task's own find, as Edit › Find does, and a second press closes it.
     func testTheTaskHeaderFindButtonOpensAndClosesTheTasksFind() throws {
         let directory = try WindowlessRender.directory("find-qa")
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/yardlet"),
@@ -616,7 +567,6 @@ extension ConversationFindTests {
                 HeaderShowcase(session: session, find: closedFind).frame(width: width)
                 HeaderShowcase(session: session, find: openFind).frame(width: width)
                 HeaderShowcase(session: session, find: closedFind, rail: true, panels: open).frame(width: width)
-                // Too narrow for the buttons: they fold into "More".
                 HeaderShowcase(session: session, find: closedFind).frame(width: ParityTheme.sidebarWidth + 1 + 340)
                 HeaderShowcase(session: nil, find: nil).frame(width: width)
                 PaneHeaderShowcase(session: session, find: closedFind).frame(width: 460)
@@ -650,7 +600,6 @@ extension ConversationFindTests {
     }
 }
 
-/// The title bar as the window puts it, for a task or, without one, the new-task screen.
 private struct HeaderShowcase: View {
     let session: SessionRecord?
     let find: ConversationFindModel?

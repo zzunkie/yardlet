@@ -1,12 +1,8 @@
 import SwiftUI
 
-/// The change a tool request would make, inside its approval card: a file's edits or new
-/// contents in the file change card's diff box, or a command with its description, each in a well of
-/// the elevated surface that stands off the waiting request's panel.
 struct PermissionRequestPreviewView: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let preview: PermissionRequestPreview
-    /// The command's description, when the card does not already head itself with it.
     var showsDescription = true
 
     @Environment(\.transcriptWorkspaceURL) private var workspaceURL

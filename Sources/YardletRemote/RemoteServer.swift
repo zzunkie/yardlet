@@ -1,11 +1,8 @@
 import Foundation
 
-/// One open connection, as the transport gives it to the server: text out, and closing.
 public protocol RemoteChannel: AnyObject, Sendable {
     func send(_ text: String)
-    /// Closes after everything sent so far.
     func close(_ code: RemoteCloseCode)
-    /// A connection that waited as a link request is its device's now, and may send what a device may (§13.2).
     func becameDevice()
 }
 
@@ -14,35 +11,20 @@ extension RemoteChannel {
 }
 
 public enum RemoteBridgeChange: Equatable, Sendable {
-    /// Something a snapshot reads changed.
     case tasks
-    /// A task's conversation changed.
     case conversation(String)
-    /// Something `scheduledTasks` reads may have changed: a schedule, a run, or the task of its latest run (§15.21).
     case schedules
-    /// The shown task's rail facts changed (§15.34).
     case taskRail(String)
-    /// A task's composer controls changed since `taskSettings` last read them (§15.23).
     case taskSettings(String)
-    /// The task's queue, connectors or next-message suggestion changed (§15.33).
     case composerState(String)
-    /// What a task's browser tabs list may have changed: a tab opened or closed, or a tab's page, title or wait (§15.25).
     case browserTabs(String)
-    /// A watched tab drew its page again (§15.25).
     case tabPainted(taskID: String, tabID: String)
-    /// The watched tab's page copied text after the input of the watch whose permit `permit` names (§15.25).
     case tabCopied(taskID: String, tabID: String, text: String, permit: UUID)
-    /// The host's Settings sheet values changed (§15.36).
     case hostSettings
-    /// The host's Account Center, harness runtimes or connectors changed (§15.37).
     case hostAccounts
-    /// The host's mail or calendar was turned on or off, or their accounts changed (§15.38).
     case mailCalendar
 }
 
-/// What a command asks of the Mac. `mayElevate`: the device has its Terminal permission (§15.28), without which a
-/// command never lets an agent act without asking: an answer that allows more than the call it answers, or a run of a
-/// schedule that starts in a permission the Mac asks to confirm.
 public enum RemoteCommand: Equatable, Sendable {
     case sendMessage(taskID: String, text: String, images: [RemoteImage] = [], followUp: RemoteFollowUpMode? = nil,
                      files: [RemoteFile] = [])
@@ -52,7 +34,6 @@ public enum RemoteCommand: Equatable, Sendable {
     case markRead(taskID: String)
     case answerQuestion(taskID: String, requestID: String, answers: [RemoteQuestionAnswer])
     case reviewPlan(taskID: String, requestID: String, decision: RemotePlanDecision, reason: String?)
-    /// `start` names the choices a Start starts with (§15.9); nil starts with the chip's own.
     case actOnSuggestion(taskID: String, suggestionID: String, action: RemoteSuggestionAction, start: RemoteSuggestionStart? = nil)
     case setPinned(taskID: String, pinned: Bool)
     case projectAction(projectID: String, pinned: Bool?, archive: Bool)
@@ -65,23 +46,18 @@ public enum RemoteCommand: Equatable, Sendable {
     case answerHandoff(taskID: String, requestID: String, answer: RemoteHandoffAnswer)
     case chooseAnswer(taskID: String, requestID: String, choice: String, note: String? = nil,
                       values: [String: RemoteFormValue] = [:], mayElevate: Bool = false)
-    /// Run now, Pause and Resume of a schedule (§15.21).
     case runScheduledTask(scheduleID: String, mayElevate: Bool = false)
     case setScheduledTaskEnabled(scheduleID: String, enabled: Bool, mayElevate: Bool = false)
-    /// Edit message on the task's latest message, then Send, as the Mac's turn and composer do (§15.23).
     case editMessage(taskID: String, turnID: String, text: String)
 }
 
-/// The path a connection came over (§11.1), for Settings.
 public enum RemotePath: String, Equatable, Sendable {
-    /// The same network.
     case local
     case tailscale
     case relay
     case loopback
 }
 
-/// A push the server asks the app to send through the relay (§14.2, §16).
 public struct RemotePushRequest: Equatable, Sendable {
     public var provider: String
     public var token: String
@@ -93,12 +69,10 @@ public struct RemotePushRequest: Equatable, Sendable {
 
 public enum RemotePushResult: Equatable, Sendable {
     case sent
-    /// The push service no longer knows the token.
     case unregistered
     case failed
 }
 
-/// A link request waiting for an answer (§12.1).
 public struct RemoteLinkRequest: Equatable, Sendable {
     public var id: String
     public var name: String
@@ -107,78 +81,45 @@ public struct RemoteLinkRequest: Equatable, Sendable {
     public var expiresAt: Date
 }
 
-/// What a v2 handshake ends in (§13.1).
 public enum RemoteHandshakeOutcome: Sendable {
-    /// Authenticated as a device: send the reply, then serve the connection.
     case accepted(UUID, RemoteHandshakeReply)
-    /// A link request: send the reply; the connection waits for approval.
     case pending(UUID, RemoteHandshakeReply)
-    /// Send the reply, then close with the code.
     case refused(RemoteHandshakeReply, RemoteCloseCode)
 }
 
-/// What the server reads from and asks of the app (Yardlet's `AppModel`, or the fixture). The server
-/// calls it from its own actor; an app-side bridge hops to its main actor to read or act.
 public protocol RemoteBridge: AnyObject, Sendable {
-    /// Told whenever a snapshot or a watched conversation may have changed.
     func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) async
     func openOriginalConversation(taskID: String) async -> Result<String, RemoteError>
     func taskAccounts(taskID: String, refresh: Bool) async -> Result<[RemoteAccount], RemoteError>
     func archivedTasks(cursor: String?) async -> Result<RemoteArchivePage, RemoteError>
     func snapshot() async -> RemoteSnapshot
-    /// A listed task's conversation as loaded now; nil for a task not listed.
     func conversation(of taskID: String) async -> RemoteConversation?
-    /// The same with what the Mac's own cards draw too (§15.24). A bridge that answers it says so in its snapshot
-    /// (`fullConversation`); one that does not answers as `conversation(of:)`.
     func conversation(of taskID: String, detail: RemoteConversationDetail) async -> RemoteConversation?
-    /// Reads the task's latest saved history, as opening it on the Mac does (no model turn).
     func prepareConversation(of taskID: String) async
-    /// Asks the provider for turns before the loaded ones.
     func loadEarlierConversation(of taskID: String) async
-    /// Carries out a command through the app's own paths. Nil when it was accepted.
     func perform(_ command: RemoteCommand) async -> RemoteError?
-    /// The tasks some phone reads the conversation of.
     func setWatchedRailTasks(_ taskIDs: Set<String>) async
     func setWatchedTasks(_ taskIDs: Set<String>) async
-    /// Starts a task as the Mac's new-task composer would (§15.5, §15.16); the new task's ID.
     func createTask(_ start: RemoteTaskStart) async -> Result<String, RemoteError>
-    /// What a line holds beyond its title (§15.8).
     func itemDetail(taskID: String, itemID: String) async -> Result<RemoteItemDetail, RemoteError>
-    /// What a task started in the project may run on (§15.16).
     func newTaskOptions(projectID: String?, harness: String?, settings: [String: String]) async -> Result<RemoteNewTaskOptions, RemoteError>
     func newTaskComposerOptions(projectID: String?, harness: String?, settings: [String: String], accountID: String?, readCommands: Bool) async -> Result<RemoteNewTaskOptions, RemoteError>
-    /// What a suggested task's Start starts with after the client's picks (§15.9). A bridge that answers it, and
-    /// starts a suggestion with the client's choices, says so in its snapshot (`suggestionOptions`).
     func suggestionOptions(taskID: String, suggestionID: String, harness: String?, settings: [String: String],
                            projectID: String?, accountID: String?, composer: Bool) async -> Result<RemoteNewTaskOptions, RemoteError>
-    /// The accounts a task a plan limit stopped may continue under (§15.17).
     func usageReset(taskID: String, token: String?, confirmed: Bool) async -> Result<RemoteUsageReset, RemoteError>
     func limitAccounts(taskID: String) async -> Result<[RemoteAccount], RemoteError>
-    /// The Mac's Scheduled tasks list (§15.21). A bridge that answers it says so in its snapshot (`scheduledTasks`).
     func scheduledTasks() async -> Result<[RemoteSchedule], RemoteError>
     func sessionSchedules() async -> [RemoteSessionSchedule]
     func scheduledTaskOptions(projectID: String?, harness: String?, settings: [String: String], scheduleID: String?, accountID: String?) async -> Result<RemoteNewTaskOptions, RemoteError>
     func saveScheduledTask(scheduleID: String?, definition: Data, settings: [String: String], confirmed: Bool) async -> Result<String, RemoteError>
     func deleteScheduledTasks(scheduleIDs: [String], completedOnly: Bool, confirmed: Bool) async -> RemoteError?
 
-    /// The files the Mac's Outputs card lists for a task, in its order (§15.22); the server reads their sizes. A bridge
-    /// that answers it and `fileScope` says so in its snapshot (`taskFiles`).
     func taskOutputs(taskID: String) async -> Result<[RemoteOutput], RemoteError>
-    /// The task's folders and outputs, which a `readFile` of the task is checked against (§15.22).
     func readReview(taskID: String, query: RemoteReviewQuery) async -> Result<RemoteReviewResult, RemoteError>
-    /// Stage all, Unstage all or Discard through the Mac's own Review (§15.26), checking `permit` immediately before
-    /// Git writes. A bridge that answers it says so in its snapshot (`reviewWriting`).
     func writeReview(taskID: String, change: RemoteReviewChange, confirmed: Bool, permit: RemoteFileWritePermit) async -> RemoteError?
     func projectFileScope(projectID: String) async -> Result<RemoteFileScope, RemoteError>
     func fileScope(taskID: String) async -> Result<RemoteFileScope, RemoteError>
-    /// Saves a file of the task's working folder at a device's word (§15.27), where `RemoteFileReader.writeTarget` allows,
-    /// over the file whose SHA-256 is `sha256` only, checking `permit` immediately before the write. A bridge that answers
-    /// it says so in its snapshot (`workspaceFileWrites`).
     func writeFile(taskID: String, path: String, data: Data, sha256: String, permit: RemoteFileWritePermit) async -> RemoteError?
-    /// The controls the task's composer shows for its settings (§15.23); `prepare` reads the choices first, as opening
-    /// the Mac's menu does. Told as `.taskSettings` when they change since this read. A bridge that answers this,
-    /// `setTaskSetting`, `composerCommands`, `runComposerCommand`, `forkTask` and `editMessage` says so in its snapshot
-    /// (`taskControls`).
     func taskRail(taskID: String) async -> Result<RemoteRailFacts, RemoteError>
     func railDraft(taskID: String, confirmed: Bool) async -> Result<String, RemoteError>
     func railAction(taskID: String, action: String, targetID: String?, confirmed: Bool) async -> RemoteError?
@@ -186,40 +127,22 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func fileRewind(taskID: String, action: RemoteFileRewindAction, pointID: String?, receipt: String?, confirmed: Bool, permit: RemoteFileWritePermit?) async -> Result<RemoteFileRewind, RemoteError>
     func taskSettings(taskID: String, prepare: Bool) async -> Result<[RemoteSetting], RemoteError>
     func taskModelSettings(taskID: String, hasChoices: Bool) async -> Result<[RemoteSetting], RemoteError>
-    /// Applies a choice as the Mac's menu does; the controls after it.
     func setTaskSetting(taskID: String, setting: String, value: String, confirmed: Bool) async -> Result<[RemoteSetting], RemoteError>
-    /// The slash commands the task's composer offers that may run from another device.
     func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError>
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError>
     func composerCommands(taskID: String) async -> Result<[RemoteComposerCommand], RemoteError>
-    /// Runs one as the Mac's composer does; the task it started, when it started one.
     func runComposerCommand(taskID: String, command: String, arguments: String?) async -> Result<String?, RemoteError>
-    /// Fork from here on a turn, or the task's whole conversation where the Mac forks only that; the new task.
     func forkTask(taskID: String, turnID: String?) async -> Result<String, RemoteError>
-    /// A task's browser tabs, as its side panel lists them (§15.25). A bridge that answers it and the two below says so
-    /// in its snapshot (`browserTabs`).
     func browserTabs(taskID: String) async -> Result<[RemoteBrowserTab], RemoteError>
-    /// The same list for a watch of the list alone (`listOnly`): tabs saved before Yardlet restarted, or lost with the
-    /// browser, are listed as they were and not opened, so following a task's list starts no browser.
     func browserTabList(taskID: String) async -> Result<[RemoteBrowserTab], RemoteError>
-    /// The tabs some connection watches: these paint while watched and report `tabPainted`, and their tasks report
-    /// `browserTabs` changes. Empty when no one watches.
     func setWatchedTabs(_ watches: Set<RemoteTabWatch>) async
-    /// A picture of a tab's visible page, at most `maxWidth` by `maxHeight` pixels.
     func captureTab(taskID: String, tabID: String, maxWidth: Int, maxHeight: Int) async -> Result<RemoteTabFrame, RemoteError>
-    /// The person's input to a tab, through the paths the Mac's own browser panel and the agent's tools use, checking
-    /// `permit` before each step it sends: the watch it came under may end meanwhile.
     func openTab(taskID: String, tabID: String?, address: String, permit: RemoteTabPermit) async -> Result<String, RemoteError>
     func closeTab(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
-    /// The person takes the tab from the agent that holds it, as the Mac panel's Take control: its page takes their
-    /// input again. Nothing changes for a tab the agent does not hold.
     func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
-    /// The person's answer to the tab's permission prompt `prompt`, as the panel's permission bar gives it, and that
-    /// prompt's origin and permissions; `notFound` once that prompt is no longer up, whatever came after it.
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError>
     func tabInput(taskID: String, tabID: String, input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError?
-    /// Whether the Mac announces the finish of a task that just became unread, as its own notification would (§5.2).
     func announcesFinish(of taskID: String) async -> Bool
     func openTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                       output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError?
@@ -227,16 +150,10 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func terminalResize(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit) async -> RemoteError?
     func terminalStatus(taskID: String, terminalID: String, permit: RemoteTerminalPermit) async -> Result<RemoteTerminalStatus, RemoteError>
     func closeTerminal(taskID: String, terminalID: String) async
-    /// A shell opened with `keepRunning` lost its connection (§15.29): it goes on, its output reaching only the
-    /// host's screen, unless `permit` was already replaced by a later attach. `ended` is called once if the shell
-    /// ends before it is attached again. Only a bridge whose snapshot says `terminalReattach` is asked.
     func detachTerminal(taskID: String, terminalID: String, permit: RemoteTerminalPermit,
                         ended: @escaping @Sendable () async -> Void) async
-    /// The same shell for another connection of its device: `output` first gets a repaint of its screen at
-    /// `columns` by `rows`, then what it prints next. `notFound` when it no longer runs.
     func attachTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                         output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError?
-    /// The host's Settings sheet values (§15.36). A bridge that answers it says so in its snapshot (`hostSettings`).
     func hostSettings() async -> Result<RemoteHostSettings, RemoteError>
     func setWatchesHostSettings(_ watching: Bool) async
     func setHostSetting(setting: String, value: String, confirmed: Bool) async -> Result<RemoteHostSettings, RemoteError>
@@ -250,19 +167,11 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func setHostConnector(id: String, enabled: Bool) async -> Result<RemoteAccountsState, RemoteError>
     func connectorSetup(_ request: RemoteConnectorSetupRequest, owner: String) async -> Result<RemoteConnectorSetupState, RemoteError>
     func cancelConnectorSetups(owner: String) async
-    /// Whether the host's mail and calendar are on (§15.38); `permitted` is the server's to fill.
     func mailCalendarState() async -> RemoteMailCalendarState
     func setWatchingMailCalendar(_ watching: Bool) async
-    /// One call of the host's calendar, its JSON arguments in and its JSON answer out (§15.38). A bridge that answers
-    /// it says so in its snapshot (`hostCalendar`).
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError>
-    /// One call of the host's mailbox (§15.38); a draft's `files` are this device's finished uploads. A bridge that
-    /// answers it says so in its snapshot (`hostMail`).
     func mail(action: String, data: Data?, files: [RemoteFile]) async -> Result<Data, RemoteError>
-    /// Cross-platform Mail and Calendar v2 state snapshot. Account summaries are populated only when `permitted` is true.
     func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State
-    /// Cross-platform Mail and Calendar v2 typed JSON operation. A bridge that answers it says so in its snapshot
-    /// (`mailCalendarV2`).
     func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError>
 }
 
@@ -443,35 +352,22 @@ extension RemoteBridge {
     }
 }
 
-/// The remote's protocol, connection by connection (docs/REMOTE_PROTOCOL.md): authentication and
-/// pairing, rates, snapshots and their change events, conversation pages and their changes, and
-/// commands through the bridge. Transport-free: `RemoteSecureConnection` hands it each connection once
-/// its Noise handshake is read (the direct listener and the relay client make those), tests hand it
-/// channels of their own.
 public actor RemoteServer {
     public struct Configuration: Sendable {
         public var server: RemoteServerInfo
         public var authTimeout: TimeInterval = 10
-        /// How long a v2 connection may stay before the phone's first message proves it holds the session keys.
         public var proofTimeout: TimeInterval = 30
         public var idleTimeout: TimeInterval = 75
-        /// Connections of paired devices, counted once they are proven.
         public var maxConnections = 8
-        /// Connections still proving themselves; a new one past this closes the oldest.
         public var maxWaitingConnections = 8
         public var maxSubscriptions = 8
         public var tasksInterval: Duration = .milliseconds(400)
         public var conversationInterval: Duration = .milliseconds(200)
-        /// How long `loadOlder` waits for the provider.
         public var olderWait: TimeInterval = 15
         public var sweepInterval: Duration = .seconds(5)
         public var windowLimits = RemoteConversationWindow.Limits()
-        /// The Mac's static public key, for link codes (§12.1).
         public var macKey: Data?
-        /// Where files a phone sends are kept (§15.20).
         public var uploadDirectory = RemoteUploadStore.defaultDirectory
-        /// How soon a watched tab's next look may follow the last one's start (up to 25 fps while the page changes),
-        /// and how long a tab that drew the same picture again waits at most before the next look (§15.25).
         public var tabFrameInterval: TimeInterval = 0.04
         public var tabFrameIdleInterval: TimeInterval = 2
         public var tabFrameAckTimeout: TimeInterval = RemoteProtocol.tabFrameAckTimeout
@@ -482,13 +378,10 @@ public actor RemoteServer {
         }
     }
 
-    /// What Settings shows: the devices connected now and the open pairing.
     public struct Status: Equatable, Sendable {
         public var connectedDeviceIDs: Set<String> = []
         public var pairing: RemotePairingTicket?
-        /// The device the last pairing added.
         public var pairedDeviceID: String?
-        /// The path each connected device came over (its newest connection).
         public var connectedPaths: [String: RemotePath] = [:]
         public var linkRequest: RemoteLinkRequest?
     }
@@ -497,36 +390,25 @@ public actor RemoteServer {
         let channel: any RemoteChannel
         var deviceID: String?
         var path: RemotePath?
-        /// The phone sent a message under this connection's keys (§13.1); until then the connection neither
-        /// counts as the device's nor holds back its pushes.
         var isProven = false
         var openedAt: Date
         var lastReceivedAt: Date
         var limiter: RemoteRateLimiter
         var seq = 0
         var receivesTaskEvents = false
-        /// It asked for `scheduledTasks`, so it is told when they change (§15.21).
         var receivesScheduleEvents = false
-        /// A desktop in use (`presence`, §18): phone pushes wait while one is.
         var isPresent = false
-        /// Subscribed tasks whose `taskSettings` it read, so it is told when they change (§15.23).
         var followsRail: Set<String> = []
         var followsSettings: Set<String> = []
-        /// It watches `hostSettings`, so it is told when the host's Settings sheet values change (§15.36).
         var followsHostSettings = false
         var followsHostAccounts = false
-        /// It watches `mailCalendarState`, so it is told when the host's mail or calendar change (§15.38).
         var followsMailCalendar = false
-        /// The file it read last (the path the Mac read) and where its next part starts (§15.22): a read that goes on
-        /// from there is not written to the audit log again.
         var fileRead: FileRead?
         var subscriptions: [String: Subscription] = [:]
         var queue: [Data] = []
-        /// The bytes `queue` holds (§7).
         var queuedBytes = 0
         var isDraining = false
 
-        /// A paired device's connection, counted against `maxConnections`.
         var isEstablished: Bool { deviceID != nil && isProven }
     }
 
@@ -538,17 +420,12 @@ public actor RemoteServer {
 
     struct Subscription {
         var window: RemoteConversationWindow
-        /// The fetch the window last showed; an older fetch that returns late is dropped.
         var generation: Int
-        /// What the phone asked to be sent of each item (§15.24).
         var detail: RemoteConversationDetail = .basic
     }
 
-    /// What one `conversation` event carries at most, well within a message (§13.2): a part of a full
-    /// conversation's changes can hold long answers and pictures.
     static let maxChangesBytes = 2 * 1024 * 1024
 
-    /// A link request from message 1 until it is answered (§12.1).
     private struct PendingLink {
         var connection: UUID
         var key: Data
@@ -556,7 +433,6 @@ public actor RemoteServer {
         var platform: String?
         var commitment: Data
         var macNonce: Data
-        /// Set once the phone revealed its nonce: the request Settings and phones are shown.
         var request: RemoteLinkRequest?
     }
 
@@ -567,14 +443,11 @@ public actor RemoteServer {
     let now: @Sendable () -> Date
 
     var connections: [UUID: Connection] = [:]
-    /// What each connection watches of a task's browser tabs (§15.25), in `RemoteServer+Tabs.swift`.
     var tabs = RemoteServerTabs()
     var terminals: [String: RemoteServerTerminal] = [:]
-    /// Opens so far, for the order kept shells attach again in.
     var terminalOpens = 0
     var terminalInputAudits: [RemoteTerminalInputAuditKey: RemoteTerminalInputAudit] = [:]
     private var pairing: RemotePairingTicket?
-    /// Live authorization has one owner. Persistence never answers an authorization check.
     private let permissionSnapshot = RemotePermissionSnapshot()
     private var desiredPermissions: [String: RemoteDevicePermissions] = [:]
     private var effectivePermissions: [String: RemoteDevicePermissions] = [:]
@@ -596,14 +469,11 @@ public actor RemoteServer {
     private var nextPermissionAuditPrune = Date.distantPast
     private var pairedDeviceID: String?
     private var published: RemoteSnapshot?
-    /// The bridge keeps a shell opened with `keepRunning` after its connection ends (§15.29).
     var bridgeKeepsTerminals: Bool { published?.terminals == true && published?.terminalReattach == true }
     private var tasksDirty = true
     private var tasksRefresh: Task<Void, Never>?
     private var tasksTimer: Task<Void, Never>?
     private var conversationTimers: [String: Task<Void, Never>] = [:]
-    /// The schedules the connections that follow them were last told of (§15.21), and the read they came from:
-    /// a read that returns after a newer one is dropped.
     private var publishedSchedules: [RemoteSchedule]?
     private var publishedSessionSchedules: [RemoteSessionSchedule] = []
     private var publishedScheduleRead = 0
@@ -614,34 +484,24 @@ public actor RemoteServer {
     private var sweeper: Task<Void, Never>?
     private var statusHandler: (@Sendable (Status) -> Void)?
     private var lastStatus = Status()
-    /// A v2 pairing just spent, which the same phone key may use again until it expires (§12).
     private var spentPairing: RemotePairingTicket?
     private var registeringPairing: RemotePairingTicket?
     private var directory: (direct: [String], relay: RemoteHandshakeReply.Relay?) = ([], nil)
-    /// Link requests are taken while the Mac is signed in to an account (§12.1).
     public typealias RedeemAccountGrant = @Sendable (String, Data) async -> Bool
     private var redeemAccountGrant: RedeemAccountGrant?
     private var checkingGrant: UUID?
     private var acceptsLinks = false
     private var link: PendingLink?
-    /// When link requests were taken, for `linksPerWindow`.
     private var linkTimes: [Date] = []
-    /// Devices removed while this server runs: a handshake that read one before it went is refused.
     private var revokedDeviceIDs: Set<String> = []
     private var removingDeviceIDs: Set<String> = []
     private var pushSender: (@Sendable (RemotePushRequest) async -> RemotePushResult)?
-    /// Pushes held while a desktop is in use, the latest per task (§18).
     private var heldPushes: [HeldPush] = []
     private var hasPushDevices = false
-    /// The Mac's static public key, for link codes (§12.1); made the first time the remote is used.
     private var macKey: Data?
     private var uploads: RemoteUploadStore
-    /// What each device's file reads may still carry (§15.22), shared by its connections.
     private var readBudgets: [String: RemoteRateBucket] = [:]
-    /// Live grants for pending writes, keyed by connection and server-owned request identity.
     var fileWritePermits: [UUID: [UUID: RemoteFileWritePermit]] = [:]
-    /// When each `readFile` line was last written, by device, task, file and result: the same line again within
-    /// `readAuditWindow` is not written, so repeating a request cannot flood the log.
     private var auditedReads: [String: Date] = [:]
     static let readAuditWindow: TimeInterval = 60
 
@@ -661,7 +521,6 @@ public actor RemoteServer {
         self.now = now
     }
 
-    /// Connects the bridge's change signals to the server. Call once before taking connections.
     public func start() async {
         await ensurePermissionsLoaded()
         permissionRequestsEnabled = true
@@ -687,7 +546,6 @@ public actor RemoteServer {
                       pairedDeviceID: pairedDeviceID, connectedPaths: paths, linkRequest: link?.request)
     }
 
-    /// What message 2 tells a phone to try next time (§13.1).
     public func setDirectory(direct: [String], relay: RemoteHandshakeReply.Relay?) {
         directory = (direct, relay)
     }
@@ -708,25 +566,18 @@ public actor RemoteServer {
         }
     }
 
-    /// How pushes leave the Mac; nil turns them off.
     public func setPushSender(_ sender: (@Sendable (RemotePushRequest) async -> RemotePushResult)?) async {
         pushSender = sender
         await reloadPushDevices()
     }
 
-    // MARK: - Transport
-
-    /// A frame the connection received. Frames are handled one at a time, in order.
     public func receive(_ data: Data, on id: UUID) {
         guard let connection = connections[id] else { return }
-        // A paired v2 phone's joined chunks can carry images (§13.2, §15.14); a link request still waiting for
-        // approval only keeps its connection alive.
         let limit = connection.deviceID != nil ? RemoteProtocol.maxSecureClientMessageBytes : RemoteProtocol.maxClientFrameBytes
         guard data.count <= limit else {
             close(id, .messageTooBig)
             return
         }
-        // Held messages are bounded per connection and in all, before they are kept (§7).
         let held = connections.values.reduce(0) { $0 + $1.queuedBytes }
         guard connection.queue.count < RemoteProtocol.maxQueuedMessages,
               connection.queuedBytes + data.count <= RemoteProtocol.maxQueuedBytes,
@@ -747,14 +598,12 @@ public actor RemoteServer {
         Task { await self.drain(id) }
     }
 
-    /// The transport saw the connection end.
     public func closed(_ id: UUID) {
         guard let connection = connections.removeValue(forKey: id) else { return }
         RemoteLog.notice("Remote: \(Self.describe(connection)) ended with its transport after \(lifetime(of: connection))")
         wrapUp(connection, id)
     }
 
-    /// What a connection held ends with it, whichever side ended it.
     private func wrapUp(_ connection: Connection, _ id: UUID) {
         forgetLink(on: id)
         if connection.isPresent { Task { await self.releaseHeldPushes() } }
@@ -766,16 +615,10 @@ public actor RemoteServer {
         publishStatus()
     }
 
-    // MARK: - v2 handshake (§12, §13.1)
-
-    /// Decides what message 1 of a v2 handshake gets: a device's connection, a link request, or a refusal.
-    /// An accepted connection is registered here; the channel must not send before message 2.
     public func acceptHandshake(
         _ hello: RemoteHandshakeHello, publicKey: Data, channel: any RemoteChannel, path: RemotePath
     ) async -> RemoteHandshakeOutcome {
         func refuse(_ code: RemoteErrorCode, _ message: String, _ close: RemoteCloseCode) -> RemoteHandshakeOutcome {
-            // Whoever knows this Mac's key can be refused as often as it connects. The same refusal on the same
-            // path is one line a minute, so those lines do not push a paired device's out of the log.
             let time = now()
             let key = PermissionRefusalKey(device: nil, request: "handshake", setting: path.rawValue, result: code.rawValue)
             if isFirstRefusalThisMinute(key, at: time) {
@@ -803,7 +646,6 @@ public actor RemoteServer {
             }
             if let spent = spentPairing, spent.expiresAt > now(), spent.pairedKey == publicKey,
                Self.constantTimeEqual(spent.secret, secret) {
-                // The same phone again: it lost the Mac's answer.
                 isRetry = true
             } else {
                 guard var ticket = livePairing else {
@@ -811,7 +653,6 @@ public actor RemoteServer {
                     publishStatus()
                     return refuse(.pairingUnavailable, "No pairing is open on the Mac", .unauthenticated)
                 }
-                // A wrong secret leaves the pairing open: 32 random bytes are not guessed.
                 guard Self.constantTimeEqual(ticket.secret, secret) else {
                     return refuse(.pairingInvalid, "Wrong pairing secret", .unauthenticated)
                 }
@@ -897,11 +738,9 @@ public actor RemoteServer {
         } else {
             return refuse(.unknownDevice, "This phone is not paired with this Mac", .revoked)
         }
-        // Registration and removal still being saved are temporary, never permanent revocation notices.
         guard !removingDeviceIDs.contains(device.id) else {
             return refuse(.unavailable, "Device settings are being saved", .unavailable)
         }
-        // Removed while this handshake read the device list.
         guard !revokedDeviceIDs.contains(device.id) else {
             return refuse(.unknownDevice, "This phone is not paired with this Mac", .revoked)
         }
@@ -918,20 +757,16 @@ public actor RemoteServer {
         reply.server = configuration.server
         reply.direct = directory.direct
         reply.relay = directory.relay
-        // A phone that connects while a link request waits can answer it too.
         if let request = link?.request { sendLinkRequest(request, to: id) }
         publishStatus()
         return .accepted(id, reply)
     }
 
     static let linkLifetime: TimeInterval = 120
-    /// At most this many link requests are taken in `linkWindow`.
     static let linksPerWindow = 5
     static let linkWindow: TimeInterval = 10 * 60
-    /// How long the phone that spent a pairing may use it again after losing the Mac's answer.
     static let pairingRetryWindow: TimeInterval = 60
 
-    /// The phone revealed the nonce message 1 committed to: the request is shown with the code both sides compute.
     private func revealLink(_ nonce: Data, requestID: String, on id: UUID) {
         guard let pending = link, pending.connection == id, pending.request == nil,
               Self.constantTimeEqual(RemoteLinkCode.commitment(phoneKey: pending.key, nonce: nonce), pending.commitment) else {
@@ -952,14 +787,12 @@ public actor RemoteServer {
         publishStatus()
     }
 
-    /// The link request's connection ended.
     private func forgetLink(on id: UUID) {
         guard let pending = link, pending.connection == id else { return }
         link = nil
         if let request = pending.request { broadcastLinkResolved(request.id, approved: false) }
     }
 
-    /// Approves or refuses the waiting link request (Settings, or a phone's `answerLink`).
     @discardableResult
     public func answerLink(_ requestID: String, approve: Bool) async -> Bool {
         guard let pending = link, let request = pending.request, request.id == requestID else { return false }
@@ -1035,8 +868,6 @@ public actor RemoteServer {
         return difference == 0
     }
 
-    // MARK: - Control (Settings)
-
     private func ensurePermissionsLoaded() async {
         guard !permissionsLoaded else { return }
         let bootstrap = await devices.permissionBootstrap(permissionSnapshot)
@@ -1051,15 +882,12 @@ public actor RemoteServer {
         }
         desiredPermissions = effectivePermissions
         permissionSnapshot.replace(desiredPermissions)
-        // Initialization is single-winner; publishing the snapshot needs no actor suspension.
         permissionsLoaded = true
         if !recovery.unsavedDeniedPermissions.isEmpty {
             _ = await enqueuePermissionWrite(.save).value
         }
     }
 
-    /// Identity changes remain ordered. Each save reads the latest complete desired configuration,
-    /// so waiting work cannot replay a grant cancelled by a later request.
     private func enqueuePermissionWrite(_ operation: RemotePermissionWrite) -> Task<RemotePermissionWriteResult, Never> {
         let previous = permissionWriter
         let store = devices
@@ -1112,8 +940,6 @@ public actor RemoteServer {
         guard saved.succeeded else { throw RemoteError(.unavailable, "The permission change could not be saved") }
     }
 
-    /// Host-only control; a grant becomes effective only after its ordered save succeeds. A newer
-    /// intent cancels a pending grant without waiting for its disk operation.
     public func setPermission(_ permission: RemoteDevicePermission, allowed: Bool, for deviceID: String) async throws {
         await ensurePermissionsLoaded()
         guard !isRegisteringDevice(deviceID) else { throw RemoteError(.notAllowed) }
@@ -1148,8 +974,6 @@ public actor RemoteServer {
                 effectivePermissions[deviceID]?[permission] = false
                 clearPermissionRefusals(deviceID)
                 notifyPermissionsChanged(deviceID, permissions: effectivePermissions[deviceID] ?? RemoteDevicePermissions())
-                // Another queued snapshot may already have saved this pending grant. Persist the
-                // failed intent as a denial too; a later unrelated write must never revive it.
                 _ = await enqueuePermissionWrite(.save).value
             }
             audit?.record(device: deviceID, type: "permission." + permission.rawValue, task: nil, result: "failed", at: now())
@@ -1195,7 +1019,6 @@ public actor RemoteServer {
         for handler in permissionObservers.values { handler(deviceID, effective) }
     }
 
-    /// This entire transition is synchronous on the server actor, including revoking long-lived permits.
     private func denyDevicePermissions(_ deviceID: String) {
         for permission in RemoteDevicePermission.allCases {
             permissionIntents[RemotePermissionKey(deviceID: deviceID, permission: permission)] = nil
@@ -1230,8 +1053,6 @@ public actor RemoteServer {
         }
         let knownID = permissionDeviceIDsByKey[key]
         if pendingPermissionRegistrations.contains(key) {
-            // A conflicting reset is still a denial intent. Queue its durable fence after any earlier
-            // writes before returning a temporary refusal; otherwise an earlier grant could survive restart.
             if let knownID {
                 denyDevicePermissions(knownID)
                 _ = await enqueuePermissionWrite(.save).value
@@ -1243,7 +1064,6 @@ public actor RemoteServer {
         guard !revokedDeviceIDs.contains(deviceID), !removingDeviceIDs.contains(deviceID) else { throw RemoteError(.notAllowed) }
         pendingPermissionRegistrations.insert(key)
         defer { pendingPermissionRegistrations.remove(key) }
-        // Reserve identity, deny rights and order the save in one actor turn, before any suspension.
         permissionDeviceIDsByKey[key] = deviceID
         denyDevicePermissions(deviceID)
         let device = RemoteDevice(id: deviceID, name: knownID == nil && name.isEmpty ? "Phone" : name,
@@ -1271,7 +1091,6 @@ public actor RemoteServer {
         return true
     }
 
-    /// No actor hop, disk read, or suspension can interleave with this authorization decision.
     func permissionError(_ permission: RemoteDevicePermission, on id: UUID) -> RemoteError? {
         guard permissionsLoaded, permissionRequestsEnabled, let connection = connections[id], connection.isProven,
               let deviceID = connection.deviceID, !revokedDeviceIDs.contains(deviceID),
@@ -1287,11 +1106,8 @@ public actor RemoteServer {
         return nil
     }
 
-    /// Whether the device may choose what lets an agent act without asking (§15.28): its Terminal permission.
     func mayElevate(on id: UUID) -> Bool { permissionError(.terminal, on: id) == nil }
 
-    /// `confirmed` from a device without Terminal counts as absent (§15.28): the host's own check then refuses a choice
-    /// it asks to confirm, and the refusal names the permission it takes instead of asking for a confirmation.
     static func elevationRefusal(_ error: RemoteError?, mayElevate: Bool) -> RemoteError? {
         guard let error, !mayElevate, error.reason == .confirmation else { return error }
         return RemoteError(.notAllowed, "The choice takes this device's Terminal permission", reason: .terminal,
@@ -1305,8 +1121,6 @@ public actor RemoteServer {
         audit?.record(device: device, type: request.type, task: request.taskID, setting: request.settingID, input: request.auditTarget, result: key.result, at: time)
     }
 
-    /// Whether a refusal is the first of its kind in a minute, and so gets its line in the audit log. The log
-    /// keeps its last lines only, and a refusal can be repeated at will.
     private func isFirstRefusalThisMinute(_ key: PermissionRefusalKey, at time: Date) -> Bool {
         if time >= nextPermissionAuditPrune {
             auditedPermissionRefusals = auditedPermissionRefusals.filter { time.timeIntervalSince($0.value) < 60 }
@@ -1320,7 +1134,6 @@ public actor RemoteServer {
         return true
     }
 
-    /// Opens a pairing, replacing any open one.
     @discardableResult
     public func openPairing(
         secret: Data = Data(RemoteRandom.bytes(32)),
@@ -1344,8 +1157,6 @@ public actor RemoteServer {
         publishStatus()
     }
 
-    /// Removes a device and disconnects it at once. The pairing it may have just spent goes too, so the
-    /// same key cannot pair again with it.
     public func revoke(_ deviceID: String) async throws {
         try await revoke(deviceID, reply: nil)
     }
@@ -1362,8 +1173,6 @@ public actor RemoteServer {
         revokedDeviceIDs.insert(deviceID)
         denyDevicePermissions(deviceID)
         spentPairing = nil
-        // End outstanding work while persistence is in flight. A failed removal reconnects with the
-        // retained device record, instead of reviving any input already cancelled by this attempt.
         for (id, connection) in connections where connection.deviceID == deviceID { endTabWatch(on: id) }
         do {
             let saved = await enqueuePermissionWrite(.remove(deviceID)).value
@@ -1379,7 +1188,6 @@ public actor RemoteServer {
         desiredPermissions[deviceID] = nil
         permissionSnapshot.replace(desiredPermissions)
         permissionDeviceIDsByKey = permissionDeviceIDsByKey.filter { $0.value != deviceID }
-        // A successful acknowledgement never precedes durable removal.
         if let reply { respond(RemoteResponse(re: reply.request), to: reply.connection) }
         for (id, connection) in connections where connection.deviceID == deviceID {
             send(RemoteEvent(.revoked), to: id)
@@ -1389,10 +1197,8 @@ public actor RemoteServer {
         await reloadPushDevices()
     }
 
-    /// Closes every connection: the remote was turned off, or Yardlet quits.
     public func shutdown(reason: String) {
         checkingGrant = nil
-        // Accepted configuration writes still finish in order, but cannot reopen runtime access.
         permissionRequestsEnabled = false
         let devicesToEnd = Set(effectivePermissions.keys).union(connections.values.compactMap(\.deviceID))
             .union(terminals.values.map(\.deviceID))
@@ -1412,8 +1218,6 @@ public actor RemoteServer {
         sweeper = nil
         publishStatus()
     }
-
-    // MARK: - Requests
 
     private func drain(_ id: UUID) async {
         while let data = connections[id]?.queue.first {
@@ -1447,8 +1251,6 @@ public actor RemoteServer {
             return
         }
         if connection.deviceID == nil {
-            // A link request (§12.1): first the nonce message 1 committed to, then nothing but ping until it is
-            // answered.
             if link?.connection == id, link?.request == nil {
                 if case let .revealLink(nonce) = request {
                     revealLink(nonce, requestID: envelope.id, on: id)
@@ -1468,7 +1270,6 @@ public actor RemoteServer {
         }
         if let deviceID = connection.deviceID {
             await devices.seen(deviceID, now: now())
-            // A pending removal may still fail; only a committed removal is permanent.
             guard !removingDeviceIDs.contains(deviceID) else {
                 return respond(.failure(envelope.id, RemoteError(.unavailable)), to: id)
             }
@@ -1500,8 +1301,6 @@ public actor RemoteServer {
         case let .createTask(start):
             var created: String?
             await command(envelope.id, request: request, on: id) {
-                // A leading slash command is the bridge's to judge: the host's new-task composer sends a user command
-                // its slash list offers as the first message (§15.5).
                 if let error = Self.validateMessage(start.text, allowsCommand: true) ?? Self.validateImages(start.images) {
                     return error
                 }
@@ -1542,7 +1341,6 @@ public actor RemoteServer {
             await reloadPushDevices()
         case .forgetDevice:
             if let deviceID = connection.deviceID {
-                // The transaction sends its response after persistence, before ending the connection.
                 try? await revoke(deviceID, reply: (envelope.id, id))
             }
         case let .itemDetail(taskID, itemID):
@@ -1790,8 +1588,6 @@ public actor RemoteServer {
                     return
                 }
                 respond(response, to: id)
-                // The list later changes are told against, unless another connection that follows them has yet
-                // to hear of one.
                 let othersFollow = connections.contains { $0.key != id && $0.value.receivesScheduleEvents }
                 if publishedSchedules == nil || !othersFollow, read.number > publishedScheduleRead {
                     publishedSchedules = schedules
@@ -1816,7 +1612,6 @@ public actor RemoteServer {
             case let .success(outputs):
                 let listed = Array(outputs.prefix(RemoteProtocol.maxOutputs))
                 var response = RemoteResponse(re: envelope.id)
-                // Off this actor and Swift's threads: a slow disk holds up no other connection.
                 response.outputs = await RemoteFileReader.perform { RemoteFileReader.sized(listed) }
                 respond(response, to: id)
             case let .failure(error):
@@ -1843,7 +1638,6 @@ public actor RemoteServer {
                 await bridge.writeReview(taskID: taskID, change: change, confirmed: confirmed, permit: permit)
             } else { RemoteError(.notAllowed, reason: .fileWrites) }
             respond(error.map { .failure(envelope.id, $0) } ?? RemoteResponse(re: envelope.id), to: id)
-            // The action and the task only: never a path, diff or file content.
             audit?.record(device: requestingDevice, type: request.type + "." + change.action.rawValue, task: taskID,
                           result: error?.code.rawValue ?? "ok", reason: error?.reason?.rawValue, at: now())
         case let .projectWorkspaceFiles(projectID):
@@ -1879,8 +1673,6 @@ public actor RemoteServer {
         case let .readFile(taskID, path, offset):
             await readFile(envelope.id, taskID: taskID, path: path, offset: offset, on: id)
         case let .writeFile(taskID, path, data, sha256):
-            // The permit is taken in this turn of the actor with the permission check above; the audit line names the
-            // task and the outcome, never the file or what it holds.
             let permitID = UUID()
             let permit = fileWritePermit(on: id, requestID: permitID)
             defer { fileWritePermits[id]?[permitID] = nil; permit?.revoke() }
@@ -2149,8 +1941,6 @@ public actor RemoteServer {
         case let .connectorSetup(setup):
             let owner = id.uuidString
             let result = await bridge.connectorSetup(setup, owner: owner)
-            // The bridge can suspend while a keychain operation is pending. A lost connection or revoked
-            // permission must neither receive sign-in material nor leave a new setup running after that await.
             if let error = permissionError(.settings, on: id) {
                 await bridge.cancelConnectorSetups(owner: owner)
                 respond(.failure(envelope.id, error), to: id)
@@ -2316,7 +2106,6 @@ public actor RemoteServer {
             response.tabPermissions = published?.tabPermissions == true ? true : nil
             response.tabCopy = published?.tabCopy == true ? true : nil
             response.tabLists = published?.tabLists == true ? true : nil
-            // The server paces a watch's frames itself, for any bridge with tabs.
             response.tabFramesInFlight = published?.browserTabs == true ? true : nil
             response.hostSettings = published?.hostSettings == true ? true : nil
             response.hostAccounts = published?.hostAccounts == true ? true : nil
@@ -2354,7 +2143,6 @@ public actor RemoteServer {
         case let .answerApproval(taskID, requestID, answer, note):
             await command(envelope.id, request: request, on: id) {
                 if (note?.count ?? 0) > RemoteProtocol.maxAnswerCharacters { return RemoteError(.tooLarge) }
-                // A note may become the task's next message (§15.13), and commands stay on the Mac.
                 if let note, Self.isSlashCommand(note) { return RemoteError(.unsupportedCommand, "Slash commands stay on the Mac") }
                 return await self.bridge.perform(.answerApproval(taskID: taskID, requestID: requestID, answer: answer,
                                                                  note: note))
@@ -2373,8 +2161,6 @@ public actor RemoteServer {
         let error = await perform()
         var response = RemoteResponse(re: requestID)
         if error == nil { answer(&response) }
-        // A new task (`createTask`, a fork, a new chat) is listed (`tasksChanged`) before the answer naming it, so the
-        // phone can open it.
         if error == nil, response.taskId != nil { tasksDirty = true; await refreshTasks(force: true) }
         respond(error.map { .failure(requestID, $0) } ?? response, to: id)
         audit?.record(device: connections[id]?.deviceID, type: request.type, task: request.taskID,
@@ -2389,12 +2175,7 @@ public actor RemoteServer {
         }
     }
 
-    /// A part of one of the task's files (§15.22), read off this actor and Swift's threads so a large file or a slow disk
-    /// holds up no other connection. A device reads at most `readFileBudgetBytes` per `readFileBudgetWindow`. The audit
-    /// log gets every read of a listed task that does not go on from the part before it on this connection, and every
-    /// refusal, by the file's name, never its path, the same line at most once a minute.
     private func readFile(_ requestID: String, taskID: String, path: String, offset: Int, on id: UUID) async {
-        // Kept for the audit line, also when the connection closes during the read.
         let device = connections[id]?.deviceID
         let budgetKey = device ?? id.uuidString
         var budget = readBudgets[budgetKey] ?? RemoteRateBucket(
@@ -2411,16 +2192,13 @@ public actor RemoteServer {
         case let .success(found):
             scope = found
         case let .failure(error):
-            // No such task: nothing a phone could read, and nothing for the log.
             respond(.failure(requestID, error), to: id)
             return
         }
         let result = await RemoteFileReader.perform { RemoteFileReader.read(path, offset: offset, in: scope) }
         switch result {
         case let .success(part):
-            // By the file read, not the path asked for: a link turned to another file between parts is another read.
             let goesOn = connections[id]?.fileRead == FileRead(taskID: taskID, path: part.path, next: offset)
-            // Another connection of the device may have spent meanwhile.
             readBudgets[budgetKey]?.spend(Double(part.data.count), now: now())
             var response = RemoteResponse(re: requestID)
             response.path = part.path
@@ -2449,8 +2227,6 @@ public actor RemoteServer {
         audit?.record(device: device, type: "readFile", task: task, file: file, result: result, at: time)
     }
 
-    /// A task's settings as `taskSettings` answers them (§15.23). A connection subscribed to the task is told when they
-    /// change from now on.
     private func respondSettings(_ requestID: String, taskID: String, _ result: Result<[RemoteSetting], RemoteError>,
                                  on id: UUID) {
         switch result {
@@ -2465,7 +2241,6 @@ public actor RemoteServer {
         }
     }
 
-    /// The finished uploads a message names (§15.20), sent by this connection's device.
     private func uploadedFiles(_ ids: [String], on id: UUID) -> Result<[RemoteFile], RemoteError> {
         guard !ids.isEmpty else { return .success([]) }
         guard let deviceID = connections[id]?.deviceID else { return .failure(RemoteError(.unauthenticated)) }
@@ -2475,8 +2250,6 @@ public actor RemoteServer {
         return uploads.claim(ids, from: deviceID)
     }
 
-    /// `sendMessage` text and images the Mac would not send (§4.4, §15.14). With images or files the
-    /// text may be empty.
     static func validateMessage(_ text: String, images: [RemoteImage] = [], hasFiles: Bool = false,
                                 allowsCommand: Bool = false) -> RemoteError? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2486,7 +2259,6 @@ public actor RemoteServer {
         return validateImages(images)
     }
 
-    /// Images the Mac would not attach (§15.14): too many, too large, or not JPEG or PNG.
     static func validateImages(_ images: [RemoteImage]) -> RemoteError? {
         if images.count > RemoteProtocol.maxImages || images.contains(where: { $0.data.count > RemoteProtocol.maxImageBytes }) {
             return RemoteError(.tooLarge, "At most \(RemoteProtocol.maxImages) images of 3 MiB each")
@@ -2495,15 +2267,12 @@ public actor RemoteServer {
         return nil
     }
 
-    /// The first word is a slash command (`/clear`, `/model`, `/review:pr`), not a path (`/Users/me`).
     public static func isSlashCommand(_ text: String) -> Bool {
         guard let first = text.split(whereSeparator: \.isWhitespace).first, first.first == "/" else { return false }
         let name = first.dropFirst()
         guard let initial = name.first, initial.isLetter else { return false }
         return name.allSatisfy { $0.isLetter || $0.isNumber || "-_:.".contains($0) }
     }
-
-    // MARK: - Conversations
 
     private func subscribe(_ requestID: String, taskID: String, detail: RemoteConversationDetail, on id: UUID) async {
         guard let connection = connections[id] else { return }
@@ -2528,7 +2297,6 @@ public actor RemoteServer {
         response.hasOlder = page.hasOlder
         respond(response, to: id)
         await updateWatched()
-        // Opening the task on the Mac reads its latest saved history; what that brings is sent as changes.
         let bridge = self.bridge
         Task { await bridge.prepareConversation(of: taskID) }
     }
@@ -2568,8 +2336,6 @@ public actor RemoteServer {
                 respond(response, to: id)
                 return
             case let .page(page):
-                // The window now shows this read: what changed in its newer turns since goes out right
-                // after the page, so a change read meanwhile and dropped as older is not lost.
                 let update = subscription.window.update(conversation)
                 subscription.generation = max(subscription.generation, generation)
                 connections[id]?.subscriptions[taskID] = subscription
@@ -2591,7 +2357,6 @@ public actor RemoteServer {
         return (generation, await bridge.conversation(of: taskID, detail: detail))
     }
 
-    /// Reads the conversation once for each detail its subscriptions asked for, and sends each the changes.
     private func refreshConversation(_ taskID: String) async {
         let details = Set(connections.values.compactMap { $0.subscriptions[taskID]?.detail })
         var ended = false
@@ -2620,7 +2385,6 @@ public actor RemoteServer {
         if ended { await updateWatched() }
     }
 
-    /// A window's update as its event: changes, the window again whole, or nothing.
     private func send(_ update: RemoteConversationWindow.Update, of taskID: String, to id: UUID) {
         switch update {
         case .unchanged:
@@ -2653,8 +2417,6 @@ public actor RemoteServer {
         await bridge.setWatchedTasks(tasks)
     }
 
-    // MARK: - Tasks
-
     private func bridgeChanged(_ change: RemoteBridgeChange) {
         switch change {
         case .tasks:
@@ -2683,7 +2445,6 @@ public actor RemoteServer {
             tabCopied(taskID: taskID, tabID: tabID, text: text, permit: permit)
         case .schedules:
             guard connections.values.contains(where: \.receivesScheduleEvents) else {
-                // Nobody follows them: the next `scheduledTasks` starts over.
                 publishedSchedules = nil
                 return
             }
@@ -2701,7 +2462,6 @@ public actor RemoteServer {
                 send(event, to: id)
             }
         case let .taskSettings(taskID), let .composerState(taskID):
-            // One event name remains compatible with old clients; new clients read only the projection that changed.
             var event = RemoteEvent(.taskSettingsChanged)
             if case .composerState = change { event.composerChanged = true }
             event.taskId = taskID
@@ -2725,9 +2485,6 @@ public actor RemoteServer {
         }
     }
 
-    // MARK: - Schedules (§15.21)
-
-    /// The bridge's schedules, at most `maxSchedules`, numbered by when the read began.
     private func readSchedules() async -> (number: Int, result: Result<[RemoteSchedule], RemoteError>) {
         scheduleReads += 1
         let number = scheduleReads
@@ -2735,8 +2492,6 @@ public actor RemoteServer {
         return (number, result)
     }
 
-    /// Reads the schedules again and tells the connections that follow them, when they changed. The event
-    /// carries nothing: a phone asks for `scheduledTasks` again.
     private func refreshSchedules() async {
         let read = await readSchedules()
         guard case let .success(schedules) = read.result, read.number > publishedScheduleRead else { return }
@@ -2751,8 +2506,6 @@ public actor RemoteServer {
         }
     }
 
-    /// Reads the snapshot again when it may have changed (or always, for a `snapshot` request), and
-    /// tells the connections that follow tasks what changed. One read at a time.
     private func refreshTasks(force: Bool) async {
         while true {
             if let running = tasksRefresh {
@@ -2775,7 +2528,6 @@ public actor RemoteServer {
         published = snapshot
         guard let previous else { return }
         var changes = Self.taskChanges(from: previous, to: snapshot)
-        // A finish the Mac keeps quiet about is not announced elsewhere either. Asked only of the tasks that just finished.
         for index in changes.attention.indices {
             let event = changes.attention[index]
             guard event.state == .unread, event.previousState == .active || event.previousState == .waiting,
@@ -2787,14 +2539,11 @@ public actor RemoteServer {
             for event in changes.attention { send(event, to: id) }
         }
         if pushesAttention { await push(changes.attention) }
-        // A subscribed task no longer listed ends its subscriptions.
         for taskID in changes.tasks?.removedTaskIds ?? [] {
             await refreshConversation(taskID)
         }
     }
 
-    /// The `tasksChanged` event between two snapshots (nil when nothing changed), and an `attention`
-    /// event for each task whose attention changed or that waits on a newer request.
     static func taskChanges(from old: RemoteSnapshot, to new: RemoteSnapshot) -> (tasks: RemoteEvent?, attention: [RemoteEvent]) {
         let oldTasks = Dictionary(old.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let newIDs = Set(new.tasks.map(\.id))
@@ -2833,11 +2582,8 @@ public actor RemoteServer {
         return (tasksEvent, attention)
     }
 
-    // MARK: - Sending and closing
-
     func respond(_ response: RemoteResponse, to id: UUID) {
         var text = RemoteJSON.string(response)
-        // A message past the limit is never sent (§13.2): the phone hears that the answer is too large, not nothing.
         if text.utf8.count > RemoteProtocol.maxServerMessageBytes {
             RemoteLog.notice("Remote: answered a request with tooLarge, its response took \(text.utf8.count) bytes")
             text = RemoteJSON.string(RemoteResponse.failure(response.re, RemoteError(.tooLarge)))
@@ -2860,12 +2606,10 @@ public actor RemoteServer {
         wrapUp(connection, id)
     }
 
-    /// A connection as the log names it: its device and path.
     static func describe(_ connection: Connection) -> String {
         "device \(RemoteLog.device(connection.deviceID)) over \(connection.path?.rawValue ?? "an unknown path")"
     }
 
-    /// How long a connection was up, and how long since the phone last sent something.
     private func lifetime(of connection: Connection) -> String {
         let time = now()
         return "\(RemoteLog.seconds(time.timeIntervalSince(connection.openedAt))), "
@@ -2876,8 +2620,6 @@ public actor RemoteServer {
         connections.values.count(where: \.isEstablished)
     }
 
-    /// Closes the oldest connection still proving itself when there are `maxWaitingConnections` of them, so
-    /// connections that never finish cannot keep a phone out. A link request that was shown is not one of them.
     private func makeRoomForWaiting() {
         let waiting = connections.filter { id, connection in
             !connection.isEstablished && !(link?.connection == id && link?.request != nil)
@@ -2899,8 +2641,6 @@ public actor RemoteServer {
         statusHandler?(current)
     }
 
-    // MARK: - Timeouts
-
     private func ensureSweeper() {
         guard sweeper == nil else { return }
         let interval = configuration.sweepInterval
@@ -2913,14 +2653,11 @@ public actor RemoteServer {
         }
     }
 
-    /// Closes connections that did not authenticate in time or went quiet, and forgets a pairing that
-    /// expired.
     func sweep() {
         let time = now()
         for (id, connection) in connections {
             let age = time.timeIntervalSince(connection.openedAt)
             if connection.deviceID == nil {
-                // A link request that was shown waits for its answer until it expires, below.
                 if link?.connection == id, link?.request != nil { continue }
                 if age > configuration.authTimeout { close(id, .idle) }
             } else if !connection.isProven, age > configuration.proofTimeout {
@@ -2938,24 +2675,18 @@ public actor RemoteServer {
         publishStatus()
     }
 
-    // MARK: - Push (§16)
-
     private var pushesAttention: Bool { pushSender != nil && hasPushDevices }
 
     private func reloadPushDevices() async {
         let had = pushesAttention
         let stored = await devices.all()
         hasPushDevices = stored.contains { $0.push != nil }
-        // The first snapshot is the baseline later changes are pushed against.
         if pushesAttention, !had, published == nil { await refreshTasks(force: false) }
     }
 
-    /// Whether an attention change is worth waking a phone for: a request waits, a task finished or
-    /// failed (unless the Mac keeps that finish quiet), or a request stopped waiting (withdraw its notification).
     static func pushes(_ event: RemoteEvent) -> (push: Bool, urgent: Bool) {
         switch (event.previousState, event.state) {
         case (_, .waiting?): (true, true)
-        // A finish the Mac keeps quiet about rings nothing; one that ends a wait still withdraws its notification.
         case (.active?, .unread?) where event.announces == false: (false, false)
         case (.waiting?, .unread?) where event.announces == false: (true, false)
         case (.active?, .unread?), (.waiting?, .unread?): (true, true)
@@ -2977,7 +2708,6 @@ public actor RemoteServer {
             payload.sentAt = RemoteJSON.milliseconds(now())
             if let title = payload.title { payload.title = String(title.prefix(200)) }
             let collapse = RemotePushSeal.collapseKey(taskID: event.taskId ?? "")
-            // While a desktop is in use the person sees it there; the task's latest change waits for when it is not.
             if isDesktopInUse {
                 heldPushes.removeAll { $0.collapse == collapse }
                 heldPushes.append(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
@@ -2993,13 +2723,10 @@ public actor RemoteServer {
         var collapse: String
     }
 
-    /// A paired desktop says it is in use (§18).
     private var isDesktopInUse: Bool {
         connections.values.contains { $0.isEstablished && $0.isPresent }
     }
 
-    /// Once no desktop is in use, each held task's latest change goes to the phones, in the order they came:
-    /// a request still waiting rings, one answered there meanwhile withdraws what an earlier push showed.
     private func releaseHeldPushes() async {
         guard !isDesktopInUse, !heldPushes.isEmpty else { return }
         let held = heldPushes
@@ -3020,7 +2747,6 @@ public actor RemoteServer {
         await deliver(payload, urgent: true, collapse: "link")
     }
 
-    /// Seals the event for each device that registered for pushes and has no v2 connection open.
     private func deliver(_ payload: RemoteEvent, urgent: Bool, collapse: String) async {
         guard let pushSender else { return }
         let connected = Set(connections.values.filter(\.isEstablished).compactMap(\.deviceID))
@@ -3037,7 +2763,6 @@ public actor RemoteServer {
         }
     }
 
-    /// Runs `operation` and returns when it ends or after `seconds`, whichever is first.
     public static func waitAtMost(_ seconds: TimeInterval, _ operation: @escaping @Sendable () async -> Void) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = RemoteOnce(continuation)

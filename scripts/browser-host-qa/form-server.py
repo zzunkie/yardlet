@@ -71,10 +71,6 @@ parser.add_argument('--port', type=int, default=0)
 args = parser.parse_args()
 args.output_dir.mkdir(parents=True, exist_ok=True)
 
-# Picking an element for the composer: a button deep in a card (no id, two classes, a sibling of the
-# same kind), a counter whose clicks show whether the page or the picker took them, and a form whose
-# fields the QA fills (typed values, a hidden token, a password and a value the vault "filled" shown as
-# text), none of which may leave in the element's context or show in its capture.
 PICK = '''<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Pick</title>
 <style>
@@ -101,10 +97,6 @@ PICK = '''<!doctype html>
 <script>window.qa = {clicks: 0};</script>
 </html>'''
 
-# The full-page screenshot's page: bands of known height and color, so a capture shows whether each
-# comes once and in order. window.qa.resizes counts the page's resize events.
-# What a remote device's picture of a page must show (BrowserHostRemoteFramesQA): a dark page, with text, a 2D canvas, a
-# WebGL canvas and a video, each at a fixed place of the 1280 by 800 page.
 REMOTE_FRAMES = '''<!doctype html>
 <html><meta charset="utf-8"><title>Remote frames</title>
 <style>
@@ -124,10 +116,6 @@ gl.clearColor(0.1, 0.85, 0.3, 1);
 gl.clear(gl.COLOR_BUFFER_BIT);
 </script></html>'''
 
-# What a remote device copies from a page (BrowserHostRemoteCopyQA): a Copy button that writes the clipboard with the
-# async Clipboard API, one that copies a selected textarea with execCommand, a word to select, a plain field, a
-# password field, and a link to a page that writes the clipboard as it loads (REMOTE_COPY_NEXT). window.qa records what
-# the page's copies reported.
 REMOTE_COPY = '''<!doctype html>
 <html><meta charset="utf-8"><title>Remote copy</title>
 <style>
@@ -227,7 +215,6 @@ drop.addEventListener('drop', e => {
 </script>
 </html>'''
 
-# The panel's everyday browsing (BrowserHostEverydayQA): a link and an image at known places, and text to find.
 EVERYDAY = '''<!doctype html><meta charset="utf-8"><title>Everyday</title><style>body{margin:0;font:20px -apple-system}
 #link{display:block;width:300px;height:60px;line-height:60px}#img{display:block;width:100px;height:100px}</style>
 <a id="link" href="/second?everyday">Next page</a>
@@ -426,7 +413,6 @@ document.querySelector('#go').addEventListener('click', move);
 document.querySelector('#pass').addEventListener('keydown', e => { if (e.key === 'Enter') move() });
 </script>'''
 
-# The login page from another site (?src=) in a frame at the top left, so its fields are where /login has them.
 LOGIN_FRAME = '''<!doctype html><meta charset="utf-8"><title>Login frame</title><body style="margin:0">
 <iframe id="frame" src="SRC" style="display:block;border:0;width:100%;height:400px"></iframe>'''
 
@@ -443,10 +429,6 @@ document.getElementById('form').addEventListener('submit', e => { e.preventDefau
   window.qa.submitted = {user: user.value, pass: pass.value, note: note.value}; });
 </script>'''
 
-# A sign-in inside a frame (docs/BROWSER_VAULT_DESIGN.md, "Binding to sites"): /vault/frame?src=<address> holds the
-# frame at that address (which may be another /vault/frame, for a chain of frames), and /vault/frame-signin is a sign-in
-# form that tells the top page what its fields hold on each input and on its submission (window.qa.framed there), since
-# a page of another origin cannot read them.
 VAULT_FRAME = """<!doctype html><meta charset="utf-8"><title>Vault frame page</title><p>Frame page</p>
 <iframe id="frame" title="Sign-in frame" width="520" height="260"></iframe>
 <script>window.qa = {framed: null};
@@ -464,11 +446,6 @@ for (const field of [user, pass]) field.addEventListener('input', () => tell(fal
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); tell(true); });
 </script>"""
 
-# Sign-ins that would send a filled password where it does not belong (docs/BROWSER_VAULT_DESIGN.md, "Filled values
-# and addresses"): /vault/get (a form without a method or a script of its own, so the browser puts its fields in the
-# address; #js builds such an address itself and #nested puts one inside another's query) and /vault/elsewhere (a form
-# posting to the other site, 127.0.0.1 for localhost). Each goes to /vault/landed; the QA asks /qa/landed how many
-# requests arrived there.
 VAULT_GET = '''<!doctype html><meta charset="utf-8"><title>Vault GET sign-in</title>
 <form id="form" action="/vault/landed"><label>Email <input id="user" name="email" autocomplete="username"></label>
 <label>Password <input id="pass" name="password" type="password" autocomplete="current-password"></label>
@@ -486,8 +463,6 @@ form.action = location.protocol + '//' + other + ':' + location.port + '/vault/l
 </script>'''
 
 VAULT_LANDED = '<!doctype html><meta charset="utf-8"><title>Vault landed</title><h1>Landed</h1>'
-# How many requests reached /vault/landed, which /qa/landed answers: the QA app asks over loopback rather than reading
-# this server's log from its folder.
 landed = 0
 
 VAULT_REACT = '''<!doctype html><meta charset="utf-8"><title>Vault controlled</title>
@@ -512,8 +487,6 @@ window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = {...state}; });
 </script>'''
 
-# RFC 6238's SHA-1 test key, "12345678901234567890", six digits, 30 seconds: check(code) says whether a code is the
-# current one or the one before.
 OTP_CHECK = '''async function expected(offset) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('12345678901234567890'),
     {name: 'HMAC', hash: 'SHA-1'}, false, ['sign']);
@@ -538,9 +511,6 @@ document.getElementById('boxes').addEventListener('submit', async e => { e.preve
   window.qa.boxes = await check([0, 1, 2, 3, 4, 5].map(i => document.getElementById('d' + i).value).join('')); });
 </script>'''
 
-# A two-step verification dialog shaped like Instagram's (vault §14.3): the code field has no name, length, numeric
-# input or autocomplete, only a label after it, and the dialog around it says what it asks for. The page's search
-# field comes first. Its continue button, outside the form, submits it once six characters are in.
 VAULT_OTP_DIALOG = '''<!doctype html><meta charset="utf-8"><title>Vault two-step dialog</title>
 <header><input aria-label="검색 입력" placeholder="검색"></header>
 <div role="dialog" aria-labelledby="title"><h2 id="title">Two Step Verification</h2><button type="button">닫기</button>
@@ -557,8 +527,6 @@ document.getElementById('continue').addEventListener('click', () => form.request
 form.addEventListener('submit', async e => { e.preventDefault(); window.qa.code = await check(code.value); });
 </script>'''
 
-# Fields a one-time code must not go into, though each is short, numeric or says "code" (vault §14.3), under a heading
-# about turning two-step verification on.
 VAULT_OTP_DECOYS = '''<!doctype html><meta charset="utf-8"><title>Vault not code fields</title>
 <h1>Two-step verification</h1><p>Turn it on and we text a 6-digit code to your phone when you sign in.</p>
 <form id="search"><input name="q" aria-label="Search" placeholder="Search"></form>
@@ -571,10 +539,6 @@ VAULT_OTP_DECOYS = '''<!doctype html><meta charset="utf-8"><title>Vault not code
 <label>Birth year <input name="birthYear" inputmode="numeric" maxlength="4"></label></form>
 <form id="sign-in"><label>Password <input type="password" name="password"></label></form>'''
 
-# Fields from sites and languages the pages above do not show, for the code field rule itself (vault §14.3): each
-# section's data-fill and data-offer say what isCodeField and looksLikeCodeField should answer for its data-target
-# field. window.qa.read(isCodeField, looksLikeCodeField) puts each section on the page alone, as a page would show it,
-# and gives the number of sections and the names of those read otherwise.
 VAULT_OTP_CASES = '''<!doctype html><meta charset="utf-8"><title>Vault code field cases</title>
 <template id="cases">
 <section data-case="instagram dialog" data-fill="1" data-offer="1">
@@ -733,9 +697,6 @@ window.qa = {read(isCode, looksLikeCode) {
 }};
 </script>'''
 
-# Two-factor setup (vault §14). The QR codes are PNGs made with CoreImage's CIQRCodeGenerator, one
-# pixel a module, from these made-up addresses; the page draws them large with crisp pixels.
-# Setup: otpauth://totp/Yardlet%20QA:person@example.test?secret=JBSWY3DPEHPK3PXP&issuer=Yardlet%20QA
 SETUP_QR_PNG = (
     'iVBORw0KGgoAAAANSUhEUgAAACsAAAArCAYAAADhXXHAAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAA'
     'GgAAAAAAAqACAAQAAAABAAAAK6ADAAQAAAABAAAAKwAAAABNFGXCAAAECElEQVRYCdXW4ZITMQwDYMrw/q98VOl9i9YkvfsJmdnK'
@@ -755,9 +716,6 @@ SETUP_QR_PNG = (
     'YWrYuq77jeyy+WF7U/P05a//Ik7xv9j/BhS4sWnN/IuYAAAAAElFTkSuQmCC'
 )
 
-# Export: otpauth-migration://offline?data=… (MigrationPayload) with "QA Export" export-one@example.test
-# (key "qa-export-key-one!!!", SHA-1, 6 digits), "QA Second:export-two@example.test" (key
-# "qa-export-key-two!!!", SHA-256, 8 digits) and the counter-based "QA Counter" hotp@example.test.
 EXPORT_QR_PNG = (
     'iVBORw0KGgoAAAANSUhEUgAAAEcAAABHCAYAAABVsFofAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAA'
     'GgAAAAAAAqACAAQAAAABAAAAR6ADAAQAAAABAAAARwAAAAD3K8DRAAAKoklEQVR4Ae3Z23IbRxIEUMux///LNnOgM0ikeijtuzsC'
@@ -824,8 +782,6 @@ document.getElementById('confirm').addEventListener('submit', async e => { e.pre
   window.qa.confirmed = [await expected(0), await expected(-1)].includes(document.getElementById('code').value); });
 </script>"""
 
-# A setup the agent finds (docs/BROWSER_VAULT_DESIGN.md §20): the page has the first code's field, and the QA draws the QR
-# code of its test key in, "QA agent key 1" or, with ?second, "QA agent key 2".
 VAULT_OTP_AGENT_SETUP = """<!doctype html><meta charset="utf-8"><title>Vault agent two-factor setup</title>
 <h1>Set up two-factor authentication</h1><p>Scan this QR code with your authenticator app.</p><div id="qr"></div>
 <form id="confirm"><label>Code <input id="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
@@ -860,7 +816,6 @@ VAULT_STEP = '''<!doctype html><meta charset="utf-8"><title>Vault first step</ti
 <script>window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = user.value; });</script>'''
 
-# window.qa.ok() says whether the new password meets the field's passwordrules, without giving it.
 VAULT_SIGNUP = '''<!doctype html><meta charset="utf-8"><title>Vault sign-up</title>
 <form id="form" method="post"><label>Email <input id="user" autocomplete="username"></label>
 <label>Password <input id="pass" type="password" autocomplete="new-password"
@@ -889,11 +844,6 @@ document.getElementById('form').addEventListener('submit', e => { e.preventDefau
     changed: fresh.value !== current.value}; });
 </script>'''
 
-# A password change dialog shaped like one that changes it in place: no form and no username field, a close button
-# above the fields, and Cancel and Change password as [role=button] elements after them. Change password sends a
-# request from the page's script, then empties the fields and shows the dialog's next step without them; with ?fail
-# it shows an error and keeps the fields. window.qa.changed says whether the new password and its confirmation
-# matched when it was sent.
 VAULT_CHANGE_DIALOG = '''<!doctype html><meta charset="utf-8"><title>Vault change dialog</title>
 <div role="dialog" id="dialog"><div><div role="button" tabindex="0" id="close" aria-label="Close">&times;</div>
 <h2>Change password</h2></div>
@@ -915,13 +865,6 @@ document.getElementById('go').addEventListener('click', async () => {
 for (const id of ['close', 'cancel']) document.getElementById(id).addEventListener('click', () => dialog.remove());
 </script>'''
 
-# A password reset dialog shaped like a cloud console's (a React design system's modal): no form and no username field
-# (the account's name is only in the heading), radio groups for what to do and how to set the password, one password
-# field with autocomplete "on", no name, a generated id and a label and its rules tied by aria-labelledby and
-# aria-describedby, a "Show password" checkbox that turns it into a text field and back, two more checkboxes, a "Close
-# modal" type=button above, and Cancel and Reset password as formless <button type=submit> elements. Manage console
-# access mounts the dialog at the end of the body; Reset password sends a request from the page's script, then removes
-# the dialog; Cancel and Close modal remove it. window.qa.reset is the password the request carried.
 VAULT_RESET_DIALOG = '''<!doctype html><meta charset="utf-8"><title>qa-member | Console</title>
 <header><input type="search" id="search" placeholder="Search" aria-label="Search"></header>
 <main><h1>qa-member</h1><button type="submit" id="manage"><span>Manage console access</span></button></main>
@@ -959,7 +902,6 @@ lowercase letters, numbers and symbols.</p>
 });
 </script>'''
 
-# The last step of an account recovery: one new password field named so, in a form with no username field.
 VAULT_RECOVER = '''<!doctype html><meta charset="utf-8"><title>Vault recovery</title>
 <form id="form" method="post"><label>New password <input id="pass" name="password_new" type="password"></label>
 <button id="go">Continue</button></form>
@@ -968,11 +910,6 @@ window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = pass.value !== ''; });
 </script>'''
 
-# A sign-in in two steps: /vault/first asks for the email alone and goes on to /vault/second, which asks for the
-# password alone (?hidden adds a hidden field marked as the username, as some password steps carry; ?identifier adds a
-# hidden email field named `identifier` outside the form, and ?chip an account chip's `data-identifier` beside a hidden
-# password field named `email`, both naming the account with other case, as a password step after an account chooser
-# does; ?unknown names an account no item holds).
 VAULT_FIRST = '''<!doctype html><meta charset="utf-8"><title>Vault first step</title>
 <form id="form" action="/vault/second" method="get"><label>Email <input id="user" name="email" type="email"></label>
 <button id="next">Next</button></form>'''
@@ -989,8 +926,6 @@ window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = pass.value !== ''; });
 </script>'''
 
-# A sign-in with an account beside the username, shaped like AWS's IAM user sign-in. window.qa.values() gives the
-# account and username fields' values (not the password's).
 VAULT_IAM = '''<!doctype html><meta charset="utf-8"><title>Vault IAM sign-in</title>
 <form id="form" method="post"><label>Account ID (12 digits) or account alias <input id="account" name="account"></label>
 <label>IAM username <input id="username" name="username"></label>
@@ -1000,8 +935,6 @@ window.qa = {submitted: null, values: () => [account.value, username.value]};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = password.value !== ''; });
 </script>'''
 
-# A business app's sign-in that asks for an organization's ID in a masked field and the organization's password, then
-# the person's user ID and password. window.qa.values() gives the four fields' values.
 VAULT_ORG = '''<!doctype html><meta charset="utf-8"><title>Vault organization sign-in</title>
 <form id="form" method="post">
 <label>Organization ID <input id="orgId" name="orgId" type="password"></label>
@@ -1013,8 +946,6 @@ window.qa = {submitted: null, values: () => [orgId, orgPw, userId, userPw].map(e
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = true; });
 </script>'''
 
-# A password change form for person@example.test whose three password fields say nothing of what they are: no labels,
-# names or marks. Only their values tell the new password and its confirmation.
 VAULT_PLAIN_CHANGE = '''<!doctype html><meta charset="utf-8"><title>Vault plain change</title>
 <form id="form" method="post"><input id="user" value="person@example.test">
 <input id="p1" type="password"> <input id="p2" type="password"> <input id="p3" type="password">
@@ -1024,8 +955,6 @@ window.qa = {submitted: null};
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = true; });
 </script>'''
 
-# A checkout's shipping address, marked with the HTML autocomplete names: name, two street lines, city, postal code, a
-# country select and a phone. window.qa.values() gives the fields' values.
 VAULT_ADDRESS = '''<!doctype html><meta charset="utf-8"><title>Vault address</title>
 <form id="form" method="post">
 <label>Full name <input id="fullname" autocomplete="shipping name"></label>
@@ -1041,8 +970,6 @@ window.qa = {submitted: null, values: () => [fullname, line1, line2, city, zip, 
 document.getElementById('form').addEventListener('submit', e => { e.preventDefault(); window.qa.submitted = true; });
 </script>'''
 
-# A card form with no autocomplete names, as many payment pages make one (autocomplete="off" on the number), told by
-# its labels and placeholder. Only a card network's published test number goes into it.
 VAULT_CARD = '''<!doctype html><meta charset="utf-8"><title>Vault card</title>
 <form id="form" method="post">
 <label>Name on card <input id="holder"></label>
@@ -1056,10 +983,6 @@ document.getElementById('form').addEventListener('submit', e => { e.preventDefau
 
 ISOLATION = '''<!doctype html><meta charset="utf-8"><title>Isolation</title><h1>Isolation</h1>'''
 
-# Several accounts in one sign-in, as Google keeps them (BrowserHostIsolationQA, docs/BROWSER_SESSION_ISOLATION.md 6). A post to /follow/accounts adds its account to those the
-# request's cookies name and starts a new session: qa_accounts lists the accounts, each of qa_s01 to qa_s30 carries
-# the session, and qa_seen, which the page reads, changes with it. The page reloads when qa_seen changes, as a Google
-# page does when its session changed in another tab.
 FOLLOW_ACCOUNTS = """<!doctype html><meta charset="utf-8"><title>Follow accounts</title>
 <form method="post" action="/follow/accounts"><input id="user" name="user" autocomplete="username">
 <input id="password" name="password" type="password" autocomplete="current-password">
@@ -1071,22 +994,6 @@ setInterval(() => { if (seen() !== shown) location.reload(); }, 300);
 </script>"""
 FOLLOW_SESSION_COOKIES = 30
 
-# A sign-in's cookie check across two sites, the way accounts.google.com checks its cookies before a Google
-# Cloud console page opens and answers what it does not expect with /CookieMismatch. /cookie-check/start on
-# this server (the console) redirects to the issuer origin (the accounts site, localhost, another site), whose
-# /cookie-check/set sets a host-only sign-in cookie and a __Host- one and redirects to /cookie-check/verify there.
-# verify reads the Cookie header: "ok" when each sign-in cookie came once, "CookieMismatch" when one is missing or
-# came twice, or when the accounts site received the cookie its frame set partitioned under the console.
-# /cookie-check/console (on this server) frames the accounts site's /cookie-check/frame, which sets that
-# partitioned cookie and an unpartitioned SameSite=None one and reports what the frame can read.
-# window.qa.cookieCheck also has the user agent and client hints the accounts site received.
-# A sign-in whose cookies the site sets and deletes host-only, as porkbun.com's did when Yardlet's profiles held the
-# copy before 2026-10-25's domain cookies of them (docs/BROWSER_SESSION_ISOLATION.md 8). /shapes/login sets a new
-# qa_prb host-only and shows "Passwordless login" with a "Show password field" button while the request carries
-# qa_npw; the button posts /shapes/show, which deletes qa_npw host-only, and reloads. Its form posts /shapes/verify,
-# which reads the first qa_prb of the Cookie header, as PHP does, and goes on to /shapes/account when it is the one
-# the server set last, or back to /shapes/login?weird otherwise. window.qa.shapes says what the page received. The
-# QA opens these pages as qa.localhost, a host whose domain cookies Chromium keeps (it keeps localhost's host-only).
 SHAPES_LOGIN = """<!doctype html><meta charset="utf-8"><title>Shapes sign-in</title>
 <form method="post" action="/shapes/verify"><input id="user" name="user" autocomplete="username">FIELD
 <button id="go" type="submit">Sign in</button></form><p id="weird">WEIRD</p>
@@ -1164,9 +1071,6 @@ window.passkey = kind => {
 };
 </script>'''
 
-# A card checkout and the card issuer's check (3-D Secure) a payment may need. The merchant is this
-# server at 127.0.0.1 (MERCHANT); the issuer answers on the second port as localhost (ISSUER), another
-# site. Fixed positions let the QA click inside the issuer's frame.
 CHECKOUT = '''<!doctype html><meta charset="utf-8"><title>Checkout</title>
 <style>body{font:14px -apple-system,system-ui;margin:12px}label{display:inline-block;margin:2px 4px}
 input{font:inherit;padding:2px;width:140px;display:block}</style>
@@ -1182,7 +1086,6 @@ input{font:inherit;padding:2px;width:140px;display:block}</style>
 
 PAID = '''<!doctype html><meta charset="utf-8"><title>Paid</title><h1>Paid</h1>'''
 
-# A shipping address, complete enough for Chromium to offer saving it, short enough to fit a small panel.
 CHECKOUT_ADDRESS = '''<!doctype html><meta charset="utf-8"><title>Checkout address</title>
 <style>body{font:14px -apple-system,system-ui;margin:12px}label{display:inline-block;margin:2px 4px}
 input{font:inherit;padding:2px;width:140px;display:block}</style>
@@ -1197,10 +1100,6 @@ input{font:inherit;padding:2px;width:140px;display:block}</style>
 <button id="ship" type="submit">Ship here</button>
 </form>'''
 
-# 3-D Secure 2 in frames, as Stripe runs it: a hidden frame posts the browser's details to the issuer
-# (the method URL) and the issuer posts back to the merchant; then the challenge opens in a visible
-# frame by a form post, and the issuer's answer posts back to the merchant, whose page tells the
-# checkout by postMessage.
 CHECKOUT_FRAME = '''<!doctype html><meta charset="utf-8"><title>Checkout frame</title>
 <style>body{margin:0;font:16px -apple-system}h1{margin:12px;font-size:20px}
 #challenge{position:absolute;left:0;top:60px;width:400px;height:300px;border:1px solid #999}</style>
@@ -1222,16 +1121,12 @@ document.getElementById('challenge').onload = () => { if (window.qa.challenge ==
 document.getElementById('method-form').submit();
 </script>'''
 
-# 3-D Secure 1 by redirect: the whole page posts to the issuer, and the issuer's page posts back to the
-# merchant's TermUrl.
 CHECKOUT_REDIRECT = '''<!doctype html><meta charset="utf-8"><title>Checkout redirect</title>
 <style>body{margin:0;font:16px -apple-system}#go{position:absolute;left:20px;top:20px;width:240px;height:40px}</style>
 <form method="post" action="ISSUER/acs/challenge">
 <input type="hidden" name="PaReq" value="qa"><input type="hidden" name="return" value="MERCHANT/checkout/return">
 <button id="go">Continue to your bank</button></form>'''
 
-# The issuer's check in a new window that answers the page that opened it, as some issuers, PayPal and
-# sign-in popups do.
 CHECKOUT_POPUP = '''<!doctype html><meta charset="utf-8"><title>Checkout popup</title>
 <style>body{margin:0;font:16px -apple-system}#open{position:absolute;left:20px;top:20px;width:240px;height:40px}</style>
 <button id="open">Check with your bank</button>
@@ -1246,7 +1141,6 @@ document.getElementById('open').onclick = () => {
 };
 </script>'''
 
-# Popup activation and opener preservation. Only loopback pages are involved.
 POPUPS = '''<!doctype html><meta charset="utf-8"><title>Popup QA</title>
 <style>body{font:16px -apple-system;margin:20px}button{display:block;margin:12px 0;width:240px;height:40px}iframe{width:300px;height:100px}</style>
 <h1>Popup QA</h1><button id="fetch">Open after fetch</button><button id="timer">Open after one second</button>
@@ -1291,10 +1185,6 @@ if (window.opener) {
 } else document.title = 'Popup has no opener';
 </script>'''
 
-# A wallet button (Google Pay, Apple Pay, Secure Payment Confirmation) starts the Payment Request API, whose
-# sheet is Chrome's. Opened at localhost, a valid relying party for Secure Payment Confirmation; no credential
-# matches, as for a card never enrolled. window.qa.request.abort() ends a request still open. As on a real
-# checkout, the button shows only where the browser has the API (Yardlet's hides it, as the Claude app's does).
 CHECKOUT_WALLET = '''<!doctype html><meta charset="utf-8"><title>Checkout wallet</title>
 <style>body{margin:0;font:16px -apple-system}#pay{position:absolute;left:20px;top:20px;width:240px;height:40px}</style>
 <button id="pay">Pay with a wallet</button>
@@ -1342,9 +1232,6 @@ def auto_post(action, fields):
             '<script>document.forms[0].submit()</script>' % (html.escape(action), inputs))
 
 
-# What ordinary sites ask of a browser beyond showing pages: window.compat(kind) starts one request and
-# window.qa.compat[kind] says how it ended ('pending' until then). TLS_ORIGIN and FRAME_ORIGIN are filled in
-# per request: the HTTPS port with a self-signed certificate, and this server as localhost (another site).
 COMPAT = """<!doctype html><meta charset="utf-8"><title>Compat</title>
 <style>#apps a{display:inline-block;margin:0 6px 0 0;padding:6px 10px;border:1px solid #999}</style>
 <h1>Compat</h1>
@@ -1418,8 +1305,6 @@ document.getElementById('wallet').hidden = !('PaymentRequest' in window);
 window.compat = kind => settle(kind, Promise.resolve().then(requests[kind]));
 </script>"""
 
-# The cross-site frame: sets a SameSite=None cookie, asks its own server which cookies came back, and
-# tells the page what storage it has.
 COMPAT_FRAME = """<!doctype html><meta charset="utf-8"><title>Frame</title><p>Cross-site frame</p>
 <script>
 (async () => {
@@ -1462,8 +1347,6 @@ def one_page_pdf():
 
 PDF = one_page_pdf()
 
-# Screen size checks: what the page sees of its viewport, device and color scheme, and a tap target near the
-# bottom right of a phone's screen whose clicks (and their pointer type) the page counts.
 VIEWPORT = '''<!doctype html>
 <html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Viewport</title>
 <style>
@@ -1484,8 +1367,6 @@ VIEWPORT = '''<!doctype html>
 </script>
 </html>'''
 
-# Resizing the panel: a page laid out for its width, with a red edge on its right that a frame shows where the page
-# ends, its width in large type and its columns by width. `?heavy=1` adds cards of text to lay out again each time.
 RESPONSIVE = '''<!doctype html>
 <html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Responsive</title>
 <style>
@@ -1512,9 +1393,6 @@ RESPONSIVE = '''<!doctype html>
 </script>
 </html>'''
 
-# Page reading across frames and shadow roots: an open and a closed shadow root, a frame from this site and one
-# from another (ISSUER, which in turn holds a frame from this site again). Each control reports to the top page,
-# which counts in window.qa what reached it.
 FRAMES = '''<!doctype html><meta charset="utf-8"><title>Frames</title>
 <style>body{font:16px -apple-system,sans-serif;margin:16px} iframe{display:block;margin:12px 0;border:1px solid #888}</style>
 <h1>Frames</h1>
@@ -1551,9 +1429,6 @@ FRAMES_CROSS = '''<!doctype html><meta charset="utf-8"><title>Card frame</title>
 <iframe title="Nested frame" src="MERCHANT/frames/nested" style="display:block;width:300px;height:70px;margin-top:10px"></iframe>
 <script>top.postMessage({loaded: 'cross'}, '*')</script></body>'''
 
-# A page whose frame from another site has a beforeunload handler and then never lets its main thread go: a
-# navigation of the page waits for that frame's beforeunload, which Chromium does not give up on while DevTools is
-# attached, as Yardlet always is.
 STUCK_UNLOAD = '''<!doctype html><meta charset="utf-8"><title>Stuck unload</title><h1>Stuck unload</h1>
 <iframe title="Stuck frame" src="ISSUER/navigate/stuck-frame" style="width:300px;height:80px"></iframe>'''
 
@@ -1565,8 +1440,6 @@ FRAMES_NESTED = '''<!doctype html><meta charset="utf-8"><title>Nested frame</tit
 <button onclick="top.postMessage({clicked: 'nested'}, '*')">Nested button</button>
 <script>top.postMessage({loaded: 'nested'}, '*')</script></body>'''
 
-# A step only the person can take: a check the page passes once its button is pressed, after which the page
-# says "Verified".
 PERSON_CHECK = '''<!doctype html><meta charset="utf-8"><title>Handoff</title>
 <body style="font:16px -apple-system,sans-serif;margin:24px">
 <h1>Are you a person?</h1><p id="state">Waiting for verification</p>
@@ -1591,9 +1464,6 @@ def icon_png(color):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
 
 
-# The memory saver's pages (BROWSER_HOST section 3, "Memory saver"): a page that holds memory in its renderer, with a
-# frame from another site that holds some in its own; a page that plays sound once started; a form; a page whose
-# policy allows no script of its own; and the next page of a history.
 SAVER_PAGE = """<!doctype html><meta charset="utf-8"><title>Saver NUMBER</title><link rel="icon" href="/icon-green.png">
 <h1>Saver page NUMBER</h1><iframe title="Other site" src="ISSUER/saver/frame" style="width:300px;height:80px"></iframe>
 <script>window.held = Array.from({length: 40}, (_, i) => new Float64Array(250000).fill(i));</script>"""
@@ -1617,19 +1487,11 @@ SAVER_FORM = """<!doctype html><meta charset="utf-8"><title>Saver form</title><h
 <label>Name <input id="name" value=""></label>"""
 SAVER_CSP = """<!doctype html><meta charset="utf-8"><title>Saver CSP</title><h1>No script of its own</h1>"""
 SAVER_NEXT = """<!doctype html><meta charset="utf-8"><title>Saver next</title><h1>Next page</h1>"""
-# A still page striped edge to edge on a white page, so a panel that shows nothing (white) and one that shows the page
-# differ in any pixel (BrowserHostIdleReturnQA). Chromium draws the stripes in raster tiles: content it did not draw
-# again shows the page's white, as a site's would. A page in one color is drawn as a solid color without tiles.
 IDLE_PAGE = """<!doctype html><meta charset="utf-8"><title>Idle NUMBER</title>
 <style>html,body{margin:0;height:100%;background:#fff;color:#fff;font:32px -apple-system,system-ui}
 main{height:100%;background:repeating-linear-gradient(45deg,rgb(32,96,192) 0 24px,rgb(44,112,212) 24px 48px)}</style>
 <main><h1 style="margin:0;padding:24px">Idle page NUMBER</h1></main>"""
 
-# Video a site shows before it is posted, as X does when an MP4 is attached, and streams, as X and YouTube do with
-# Media Source Extensions: what the page says it can play, whether each of /media's files plays from a blob address, as
-# an attached file does, and whether the fragmented MP4 plays through a MediaSource. VP9 and AV1 recordings the page
-# makes itself show that playback works without H.264 and AAC, and VP9 through a MediaSource too.
-# window.qa.media.done is set once every answer is in.
 MEDIA = """<!doctype html><meta charset="utf-8"><title>Media</title><h1>Media</h1>
 <script>
 window.qa = {media: {}};
@@ -2115,7 +1977,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
-# The card issuer's site for the checkout pages: the same pages on another port, reached as localhost.
 issuer = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
 threading.Thread(target=issuer.serve_forever, daemon=True).start()
 ORIGINS = {'MERCHANT': f'http://127.0.0.1:{server.server_port}', 'ISSUER': f'http://localhost:{issuer.server_port}'}
@@ -2129,7 +1990,6 @@ def sites(text):
 
 
 (args.output_dir / 'port').write_text(str(server.server_port))
-# The same pages over HTTPS with a self-signed certificate, for the certificate error a browser shows.
 tls_port = 0
 try:
     certificate, key = args.output_dir / 'tls-cert.pem', args.output_dir / 'tls-key.pem'
@@ -2140,8 +2000,6 @@ try:
     context.load_cert_chain(certificate, key)
 
     class TLSServer(ThreadingHTTPServer):
-        # The handshake runs in the request's own thread, so a connection that never finishes it (a
-        # speculative one) cannot hold up the next.
         def get_request(self):
             connection, address = self.socket.accept()
             return context.wrap_socket(connection, server_side=True, do_handshake_on_connect=False), address

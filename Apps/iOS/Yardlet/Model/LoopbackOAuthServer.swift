@@ -6,11 +6,6 @@ import SwiftUI
 import UIKit
 import YardletRemote
 
-// MARK: - RFC 8252 IPv4 Loopback OAuth Server
-
-/// Single-use RFC 8252 loopback HTTP listener bound strictly to `127.0.0.1` for remote connector OAuth.
-/// Keeps a UIKit background task alive while waiting so brief app switches (e.g., 2FA or Passkey apps)
-/// do not immediately suspend the local socket.
 final class LoopbackOAuthServer: @unchecked Sendable {
     enum Failure: Error {
         case cannotBind
@@ -50,7 +45,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         stop()
     }
 
-    /// Starts listening strictly on IPv4 loopback `127.0.0.1` (`preferredPort` or ephemeral `.any`).
     static func start(preferredPort: UInt16? = nil, state: String) async throws -> LoopbackOAuthServer {
         guard !state.isEmpty else { throw Failure.stateMismatch }
         let parameters = NWParameters.tcp
@@ -106,7 +100,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         return server
     }
 
-    /// Strict validation for OAuth sign-in URLs sent by the host: `https://` only, or local loopback `http://`.
     static func isAllowedSignInURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(),
               let host = url.host()?.lowercased(),
@@ -119,7 +112,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         return scheme == "http" && (host == "127.0.0.1" || host == "localhost")
     }
 
-    /// Waits until a matching `GET /callback?...` with exact single `state` query parameter arrives.
     func waitForCallback() async throws -> URL {
         let waiterID = UUID()
         return try await withTaskCancellationHandler {
@@ -139,7 +131,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         }
     }
 
-    /// Stops the listener, cancels active connections, releases any background task, and cancels pending waiters.
     func stop() {
         let (shouldCancelListener, trackedConnections) = lock.withLock { () -> (Bool, [NWConnection]) in
             let cancelListener = !stopped
@@ -177,8 +168,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
         activeConnections.removeAll()
         return connections
     }
-
-    // MARK: - Background Task Protection
 
     @MainActor
     private func beginBackgroundProtection() {
@@ -243,8 +232,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
             }
         }
     }
-
-    // MARK: - HTTP Connection Handling
 
     private func accept(_ connection: NWConnection) {
         let connectionID = UUID()
@@ -326,7 +313,6 @@ final class LoopbackOAuthServer: @unchecked Sendable {
             return
         }
 
-        // Exact single `state` query match: reject missing, mismatched, or duplicate state parameters.
         let states = received.queryItems?.filter { $0.name == "state" } ?? []
         guard states.count == 1, states.first?.value == expectedState else {
             respond(id: id, on: connection, status: "404 Not Found", body: "")
@@ -411,10 +397,6 @@ private final class OnceContinuation<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-// MARK: - In-App Safari Sheet
-
-/// Presents `SFSafariViewController` in-app so Yardlet remains in the foreground and the `127.0.0.1` loopback
-/// socket stays active until the OAuth callback arrives or the user closes the sheet.
 struct SafariSignInSheet: UIViewControllerRepresentable {
     let url: URL
     let onUserDismiss: () -> Void
@@ -448,10 +430,6 @@ struct SafariSignInSheet: UIViewControllerRepresentable {
     }
 }
 
-// MARK: - Remote Connector Setup State Machine
-
-/// Drives the host-owned remote connector setup protocol (`listen` -> `confirm` -> `open` -> `callback`)
-/// on iOS without persisting any OAuth tokens or PKCE state on the phone.
 @MainActor
 @Observable
 final class ConnectorSetupController {

@@ -1,20 +1,10 @@
 import Foundation
 
-/// Antigravity CLI's plan limits as `agy usage --json` (1.5.22 and later) or, on earlier versions,
-/// `agy --print /usage --output-format json` reports them; both print the same answer. The models
-/// share a limit by group ("Gemini Models", "Claude and GPT models"), and each group lists its
-/// buckets with the share left and when it refills. The CLI answers this without a model turn and
-/// leaves no conversation behind. One row per bucket, named by its group without the word "models"
-/// ("Gemini · 7 day limit"), so the row leaves the account its room. A bucket the CLI marks
-/// `disabled` (the 5-hour limit while the group's weekly limit is spent) is not a limit in force
-/// and gets no row.
 enum AntigravityUsage {
     static let subcommandMinimum = "1.5.22"
     static let subcommandArguments = ["usage", "--json"]
     static let printArguments = ["--print", "/usage", "--output-format", "json"]
 
-    /// The command for the install that reported `version`. An unread version takes the print
-    /// form, which every version answers, so one lookup is one run.
     static func arguments(forVersion version: String?) -> [String] {
         guard let version, let parsed = HarnessRuntimeVersion(version),
               let minimum = HarnessRuntimeVersion(subcommandMinimum), parsed.isAtLeast(minimum) else {
@@ -23,7 +13,6 @@ enum AntigravityUsage {
         return subcommandArguments
     }
 
-    /// The rows in `output`, or nil when it holds no successful `/usage` answer.
     static func metrics(fromOutput output: String) -> [AccountUsageMetric]? {
         guard let value = answer(in: output), value["status"]?.stringValue == "SUCCESS",
               let groups = value["command"]?["data"]?["groups"]?.arrayValue else { return nil }
@@ -47,7 +36,6 @@ enum AntigravityUsage {
         return rows.isEmpty ? nil : rows
     }
 
-    /// The JSON answer: the output itself, or its last line that is one (a notice may come first).
     private static func answer(in output: String) -> JSONValue? {
         let decode = { (text: Substring) in try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
         if let whole = decode(Substring(output.trimmingCharacters(in: .whitespacesAndNewlines))) { return whole }
@@ -61,9 +49,6 @@ enum AntigravityUsage {
         return String(trimmed.dropLast(" models".count))
     }
 
-    /// A window's length from a word that names it: "weekly", "daily", or a count and a unit ("5h",
-    /// "7d"). A bucket's `window` is one, and so is the end of its ID ("gemini-weekly", "gemini-5h"),
-    /// which is read when the `window` is not.
     private static func windowMinutes(_ window: String?) -> Double? {
         guard let window = window?.lowercased() else { return nil }
         switch window {

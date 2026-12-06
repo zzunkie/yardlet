@@ -3,9 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// The real composers in an unshown window, driven through their native field editor with
-/// synthesized key events sent to that window. No app window, screen capture, provider or user
-/// keyboard is involved; the rendered images are written under `.build/composer-mention-qa`.
 @MainActor
 final class ComposerFileMentionRenderingTests: XCTestCase {
     private static let output = WindowlessRender.repositoryRoot.appending(path: ".build/composer-mention-qa")
@@ -51,12 +48,9 @@ final class ComposerFileMentionRenderingTests: XCTestCase {
     private func type(_ text: String, into harness: Harness) {
         let end = NSRange(location: (harness.editor.string as NSString).length, length: 0)
         harness.editor.insertText(text, replacementRange: end)
-        // The search waits out a short burst of keystrokes, then lists off the main thread.
         settle(0.5)
     }
 
-    /// Waits until the `@` list shows `name`. The search answers off the main thread in its own time,
-    /// which on a busy Mac or CI can be later than `type`'s wait.
     private func waitUntilListed(_ name: String, in harness: Harness, file: StaticString = #filePath, line: UInt = #line) {
         let listed = { WindowlessRender.accessibilityElements(in: harness.hosting).contains { $0.label == name } }
         let deadline = Date().addingTimeInterval(testWaitLimitSeconds)
@@ -110,7 +104,6 @@ final class ComposerFileMentionRenderingTests: XCTestCase {
             XCTAssertEqual(draft.text, "Fix the bug in @sess")
             try snapshot(harness, "task-list-\(suffix).png")
 
-            // ↓ moves the highlight without touching the text; Return chooses it.
             try press(down, keyCode: 125, in: harness)
             XCTAssertEqual(draft.text, "Fix the bug in @sess")
             try snapshot(harness, "task-highlight-\(suffix).png")
@@ -122,7 +115,6 @@ final class ComposerFileMentionRenderingTests: XCTestCase {
             XCTAssertEqual(path, workspace.appending(path: "Sources/App/Views/SessionList.swift").standardizedFileURL)
             try snapshot(harness, "task-chosen-\(suffix).png")
 
-            // Tab chooses as well, and a Hangul query finds a Hangul file name.
             type(" @저장", into: harness)
             waitUntilListed("세션 저장소.md", in: harness)
             try snapshot(harness, "task-hangul-\(suffix).png")
@@ -130,7 +122,6 @@ final class ComposerFileMentionRenderingTests: XCTestCase {
             XCTAssertEqual(mentionedNames(draft.attachments), ["SessionList.swift", "세션 저장소.md"])
             XCTAssertEqual(draft.text, "Fix the bug in")
 
-            // Esc closes the list; Return then sends what was typed, the word included.
             type(" @read", into: harness)
             try press("\u{1b}", keyCode: 53, in: harness)
             XCTAssertEqual(draft.text, "Fix the bug in @read")

@@ -2,10 +2,6 @@
 import Foundation
 import Glibc
 
-/// The kernel's word that an interface or one of its addresses came or went, on Linux: a netlink route socket that
-/// joins the link and address groups, read on a thread of its own (`RemoteAddressSelection.watchSystemInterfaces`).
-/// Each batch of messages calls back once; what changed is read again with `getifaddrs`, so the messages themselves
-/// are not parsed. Stopping wakes the thread through a pipe and waits for it to end.
 final class RemoteNetlinkWatch: @unchecked Sendable {
     private let socket: Int32
     private let wakeRead: Int32
@@ -15,7 +11,6 @@ final class RemoteNetlinkWatch: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
 
-    /// `AF_NETLINK`'s route family and the groups it joins (linux/rtnetlink.h): links, IPv4 and IPv6 addresses.
     private static let netlinkRoute: Int32 = 0
     private static let groups: UInt32 = 0x1 | 0x10 | 0x100
 
@@ -30,7 +25,6 @@ final class RemoteNetlinkWatch: @unchecked Sendable {
         let descriptor = Glibc.socket(AF_NETLINK, Int32(SOCK_RAW.rawValue) | Int32(SOCK_CLOEXEC.rawValue)
                                       | Int32(SOCK_NONBLOCK.rawValue), netlinkRoute)
         guard descriptor >= 0 else { return nil }
-        // struct sockaddr_nl: the family, two bytes of padding, the port ID (0: the kernel's choice) and the groups.
         let address = (sa_family_t(AF_NETLINK), UInt16(0), UInt32(0), groups)
         let length = socklen_t(MemoryLayout.size(ofValue: address))
         let bound = withUnsafePointer(to: address) {
@@ -75,7 +69,6 @@ final class RemoteNetlinkWatch: @unchecked Sendable {
             }
             if polled[1].revents != 0 { break }
             guard polled[0].revents != 0 else { continue }
-            // Every message waiting, then one callback for them all. An overrun (ENOBUFS) also means something changed.
             var any = false
             while true {
                 let count = buffer.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }

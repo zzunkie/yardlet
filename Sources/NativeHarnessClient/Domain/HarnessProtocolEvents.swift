@@ -78,7 +78,6 @@ struct HarnessProtocolFailure: Codable, Equatable, Sendable {
     let message: String
     let diagnostic: String?
     let recoverable: Bool
-    /// The provider's error says the same request can succeed later (`HarnessEventPayload.error`).
     var transient: Bool? = nil
 }
 
@@ -107,8 +106,6 @@ enum HarnessProtocolEventKind: String, Codable, Sendable {
     case `extension` = "extension"
 }
 
-/// Stable, tagged canonical event payload. Optional fields are validated by
-/// `HarnessProtocolEventPayloadValidator` before dispatch.
 struct HarnessProtocolEventPayload: Codable, Equatable, Sendable {
     let kind: HarnessProtocolEventKind
     let turnID: String?

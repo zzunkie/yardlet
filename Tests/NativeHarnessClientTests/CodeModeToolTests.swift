@@ -39,8 +39,6 @@ final class CodeModeToolTests: XCTestCase {
         let setting = YardletSetting.agentCodeMode
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
         XCTAssertEqual(setting.value(in: context), "auto")
-        // The switch saved a value only once the person turned it, and Settings and the settings tools
-        // read it right before it is converted. A saved `true` or `"on"` now reads as `.auto`.
         defaults.set(true, forKey: CodeModePreference.key)
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
         defaults.set(false, forKey: CodeModePreference.key)
@@ -52,12 +50,10 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .off)
         CodeModePreference.convertSavedSwitch(in: defaults)
         XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "off")
-        // The former "on" string also reads as auto, and `convertSavedSwitch` migrates it.
         defaults.set("on", forKey: CodeModePreference.key)
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
         CodeModePreference.convertSavedSwitch(in: defaults)
         XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "auto")
-        // A valid mode string is left alone.
         defaults.set("off", forKey: CodeModePreference.key)
         CodeModePreference.convertSavedSwitch(in: defaults)
         XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "off")
@@ -73,13 +69,11 @@ final class CodeModeToolTests: XCTestCase {
                                                          arguments: .object([:]), method: AgentToolCall.listMethod))
             return try XCTUnwrap(listed).tools.contains { $0["name"]?.stringValue == CodeModeToolCatalog.searchTools }
         }
-        // Codex and Pi never use Code Mode (they have their own).
         let codex = try await listsCodeMode(.codex, connectorTools: 40)
         XCTAssertFalse(codex)
         let pi = try await listsCodeMode(.pi, connectorTools: 40)
         XCTAssertFalse(pi, "Pi reaches MCP tools from its own codemode scripts")
         XCTAssertFalse(CodeModePreference.isOn(.auto, harness: nil))
-        // Every other harness gets Code Mode in Auto, regardless of connector count.
         let claudeNone = try await listsCodeMode(.claudeCode, connectorTools: 0)
         XCTAssertTrue(claudeNone)
         let claudeMany = try await listsCodeMode(.claudeCode, connectorTools: 40)
@@ -91,7 +85,6 @@ final class CodeModeToolTests: XCTestCase {
         let openCode = try await listsCodeMode(.openCode, connectorTools: 0)
         XCTAssertTrue(openCode)
 
-        // Where Auto leaves it off, its tools are refused when called by name.
         for harness in [HarnessKind.codex, .pi] {
             let (broker, sessionID, token, _) = try makeBroker(
                 codeMode: .auto, connectors: ExperimentConnectorProvider(toolCount: 10),
@@ -121,7 +114,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
         XCTAssertTrue(names.contains("gmail_search_threads"))
 
-        // Even with missing required `code`, OFF must return `.refused` without leaking schema validation.
         let refused = await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.runScript,
             arguments: .object([:])
@@ -152,7 +144,6 @@ final class CodeModeToolTests: XCTestCase {
         let codeSchemaBytes = try encoder.encode(ToolJSON.array(codeList.tools)).count
         XCTAssertLessThan(codeSchemaBytes, flatSchemaBytes / 3, "Code Mode collapses flat connector schemas")
 
-        // 1. Progressive discovery via search_yardlet_tools (summary, category, exact, unknown)
         let summarySearch = await brokerOn.handle(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.searchTools,
             arguments: .object([:])
@@ -189,7 +180,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertEqual((noMatch["tools"] as? [Any])?.count, 0)
         XCTAssertFalse((noMatch["groups"] as? [Any] ?? []).isEmpty, "No match lists every group to widen the search")
 
-        // A script gets the search as an object it can filter.
         let scriptedSearch = await brokerOn.handle(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.runScript,
             arguments: .object(["code": .string(
@@ -216,7 +206,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(unknownSearch.isError)
         XCTAssertEqual(unknownSearch.structuredContent?["error"]?["kind"]?.stringValue, AgentToolFailure.Kind.unknownTool.rawValue)
 
-        // 2. Multi-step filtering experiment: list 30 threads, fetch 5 urgent ones, return compact summary
         let began = Date()
         let script = """
         const listing = callTool("gmail_search_threads", { query: "is:unread" });
@@ -248,7 +237,6 @@ final class CodeModeToolTests: XCTestCase {
             stub.callCount, elapsedMs
         ))
 
-        // 3. Guardrail: recursion refused & internal bridge globals hidden
         let recursive = await brokerOn.handle(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.runScript,
             arguments: .object(["code": .string("return callTool('run_yardlet_script', { code: 'return 1;' });")])
@@ -264,7 +252,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(text(of: hiddenGlobals).contains("\"call\":\"undefined\""))
         XCTAssertTrue(text(of: hiddenGlobals).contains("\"log\":\"undefined\""))
 
-        // 4. Guardrail: 20-call cap enforced
         let tooMany = await brokerOn.handle(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.runScript,
             arguments: .object(["code": .string("for (let i = 0; i < 25; i++) { callTool('gmail_search_threads', {}); } return true;")])
@@ -272,7 +259,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(tooMany.isError)
         XCTAssertTrue(text(of: tooMany).contains("maximum of 20"))
 
-        // 5. Guardrail: credentials scrubbed in output, logs, AND thrown error structuredContent
         let secret = "sk-proj-abcdefghijklmnopqrstuvwxyz1234567890"
         let leaked = await brokerOn.handle(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: CodeModeToolCatalog.runScript,
@@ -294,7 +280,6 @@ final class CodeModeToolTests: XCTestCase {
 
 #if canImport(JavaScriptCore)
     func testBridgeSafetyMultibyteCapAndTimeoutOutcomeUnknown() async throws {
-        // 1. Null/undefined/function arguments never crash JSC bridging
         let edgeArgs = await CodeModeRunner.run(
             code: """
             console.log(undefined, null, () => {});
@@ -307,7 +292,6 @@ final class CodeModeToolTests: XCTestCase {
         ) { _, _ in .text(#"{"ok":true}"#) }
         XCTAssertFalse(edgeArgs.isError, text(of: edgeArgs))
 
-        // Non-object args fail cleanly in JS instead of crashing
         let badArgs = await CodeModeRunner.run(
             code: #"return callTool("echo_tool", [1, 2, 3]);"#,
             timeoutSeconds: 5
@@ -315,7 +299,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(badArgs.isError)
         XCTAssertTrue(text(of: badArgs).contains("JSON object"))
 
-        // 2. Multibyte Korean output stays strictly within maxOutputBytes
         let korean = await CodeModeRunner.run(
             code: #"return "가나다라마바사".repeat(1200);"#,
             timeoutSeconds: 5
@@ -324,7 +307,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertLessThanOrEqual(text(of: korean).utf8.count, CodeModeRunner.maxOutputBytes)
         XCTAssertTrue(text(of: korean).contains("truncated"))
 
-        // 3. Slow tool timeout after a call started reports `.outcomeUnknown` with `.afterChecking`
         let timedOut = await CodeModeRunner.run(
             code: #"return callTool("slow_tool", {});"#,
             timeoutSeconds: 1
@@ -346,7 +328,6 @@ final class CodeModeToolTests: XCTestCase {
         let suggestions = RecordingSuggestions()
         broker.suggestions = suggestions
 
-        // 1. `spawn_task` and `show_widget` are listed as direct tools (the harness draws the chip/view from the call).
         let rawList = await broker.list(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: "",
             arguments: .object([:]), method: AgentToolCall.listMethod
@@ -358,8 +339,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
         XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
 
-        // 2. `search_yardlet_tools` leaves `spawn_task` and `show_widget` out so the agent doesn't try them via the script.
-        //    `dismiss_task` stays, because it writes to the store directly and works through the wrapper.
         let summary = try json(of: await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
             arguments: .object([:])
@@ -371,9 +350,6 @@ final class CodeModeToolTests: XCTestCase {
                        "show_widget must not surface in search_yardlet_tools; it only works as a direct call.")
         XCTAssertTrue(searchNames.contains(TaskSuggestionToolCatalog.dismissTask))
 
-        // 3. `callTool('spawn_task', ...)` inside a script answers `{isError: true, text: "...must be called
-        //    directly..."}`; the suggestion handler is never called. The script itself succeeded, so the harness
-        //    result is not an error — the refusal lives in the script's output.
         let spawnCode = """
         const result = callTool('spawn_task', { title: 'try', prompt: 'x', tldr: 'y' });
         return result;
@@ -388,7 +364,6 @@ final class CodeModeToolTests: XCTestCase {
                       "expected refusal text in the script output: \(spawnText)")
         XCTAssertTrue(spawnText.contains("\"isError\":true"))
 
-        // 4. `callTool('show_widget', ...)` inside a script is refused too.
         let widgetCode = """
         return callTool('show_widget', { title: 'x', widget_code: '<p>hi</p>' });
         """
@@ -402,7 +377,6 @@ final class CodeModeToolTests: XCTestCase {
                       "expected refusal text in the script output: \(widgetText)")
         XCTAssertTrue(widgetText.contains("\"isError\":true"))
 
-        // 5. `call_yardlet_tool` also refuses `spawn_task` and `show_widget`.
         let spawnViaCall = await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
             arguments: .object(["tool": .string("spawn_task"), "arguments": .object(["title": .string("t"), "prompt": .string("p"), "tldr": .string("s")])])
@@ -417,11 +391,8 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertTrue(widgetViaCall.isError)
         XCTAssertTrue(text(of: widgetViaCall).contains("show_widget must be called directly"))
 
-        // `dismiss_task` works through `call_yardlet_tool` (it writes to `TaskSuggestionStore` directly).
-        // The suggestions handler never saw a spawn_task call (the wrapper refused before dispatch).
         XCTAssertEqual(suggestions.spawnCalls, 0)
 
-        // 6. A direct `spawn_task` call still reaches the handler, which answers normally.
         let direct = await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: TaskSuggestionToolCatalog.spawnTask,
             arguments: .object(["title": .string("try"), "prompt": .string("x"), "tldr": .string("y")])
@@ -458,8 +429,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(names.contains("gmail_search_threads"))
     }
 
-    /// The search matches whole characters, as Foundation's `contains` did, and a summary shows the first line that
-    /// is not empty, whichever line break ends it.
     func testSearchMatchesWholeCharactersAndSummarizesTheFirstLine() throws {
         func tool(_ name: String, _ description: String) -> ToolJSON {
             .object(["name": .string(name), "description": .string(description)])
@@ -480,14 +449,11 @@ final class CodeModeToolTests: XCTestCase {
             tool("y_tag", "[Custom] Sync"),
             tool("z_cut", "Sync")
         ]
-        // An ASCII query matches only on character boundaries: not `e` under a combining accent, nor `i` of `İ` lowercased.
         XCTAssertEqual(try names(tools, query: "e"), [])
         XCTAssertEqual(try names(tools, query: "i"), [])
         XCTAssertEqual(try names(tools, query: "caf"), ["x_nfd"])
-        // Other queries are compared by character: a composed `é` matches a decomposed one.
         XCTAssertEqual(try names(tools, query: "caf\u{E9}"), ["x_nfd"])
         XCTAssertEqual(try names(tools, query: "한글"), ["y_hangul"])
-        // A description's tag stands for a category, and a query narrows it further.
         XCTAssertEqual(try names(tools, category: "Custom"), ["y_hangul", "y_tag"])
         XCTAssertEqual(try names(tools, query: "sync", category: "custom"), ["y_tag"])
         XCTAssertEqual(try names(tools, query: "  ", category: " "), tools.map { $0["name"]?.stringValue ?? "" })
@@ -670,7 +636,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
         #endif
         XCTAssertEqual(names.count, expected.count)
-        // The gated surfaces are behind search, not listed flat.
         XCTAssertFalse(names.contains(AgentToolCatalog.screenshot), "browser tools should be gated")
         XCTAssertFalse(names.contains(SimulatorToolCatalog.tap), "simulator tools should be gated")
         XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, "connector tools should be gated")
@@ -730,7 +695,6 @@ final class CodeModeToolTests: XCTestCase {
         let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: scope))
         let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
 
-        // Auto: gated
         let rawAutoList = await broker.list(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: "",
             arguments: .object([:]), method: AgentToolCall.listMethod
@@ -741,7 +705,6 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(autoNames.contains("gmail_search_threads"))
         let autoFingerprint = autoList.fingerprint
 
-        // Switch to Off at runtime
         currentMode = .off
         let rawOffList = await broker.list(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: "",

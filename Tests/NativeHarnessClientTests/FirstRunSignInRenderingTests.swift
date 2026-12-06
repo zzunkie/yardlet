@@ -3,8 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders a first run with Claude history and no Claude Code login into
-/// `.build/first-run-claude-qa`, light and dark; `QA_LANGUAGE` names the files.
 @MainActor final class FirstRunSignInRenderingTests: XCTestCase {
     func testTheSignedOutFirstRun() throws {
         let directory = try WindowlessRender.directory("first-run-claude-qa")
@@ -40,16 +38,12 @@ import XCTest
         }) { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1))) }
     }
 
-    /// A start stopped for its sign-in stays on the new-task screen with the draft, says so beside
-    /// the sign-in, and clears once the sign-in is done. Every harness whose reading stops a start
-    /// draws here, and the chip of a login a status check could not vouch for.
     func testANewTaskStoppedForItsSignIn() throws {
         let directory = try WindowlessRender.directory("first-run-claude-qa")
         let language = ProcessInfo.processInfo.environment["QA_LANGUAGE"] ?? "en"
         let workspace = FileManager.default.temporaryDirectory.appending(path: "first-run-home-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workspace) }
-        // A runtime is known for its harness by its name.
         let agy = workspace.appending(path: "agy")
         try Data("#!/bin/sh\n".utf8).write(to: agy)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agy.path)

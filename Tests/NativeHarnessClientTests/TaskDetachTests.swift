@@ -3,12 +3,6 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// "Detach to top level" (the Claude app's row menu item, `XP5vxiZixk`): a task listed under the
-/// task it was started from moves to the top level and stays there. Yardlet's index keeps the mark
-/// (`SessionRecord.isLineageDetached`, column `lineage_detached`), so no later link from a harness
-/// or another app nests it again. Moving a task one level up or under another task in the sidebar
-/// (`TaskNesting`) keeps the same mark, and so do the tasks a move places flat to keep the sidebar's
-/// levels. Nothing is written outside the index.
 @MainActor
 final class TaskDetachTests: XCTestCase {
     private let folder = URL(filePath: "/tmp/detach-qa/project", directoryHint: .isDirectory)
@@ -25,13 +19,11 @@ final class TaskDetachTests: XCTestCase {
         rows.flatMap(\.rowsWithChildren).map { ($0.isNestedChild ? "  " : "") + $0.title }
     }
 
-    /// Each row of the first project as "title@depth", in the order shown.
     private func placed(_ store: SessionStore, other: [SessionRecord] = []) -> [String] {
         layout(store, other: other).sections[0].rows.flatMap(\.rowsWithChildren)
             .map { "\($0.title)@\($0.familyPlace?.depth ?? 0)" }
     }
 
-    /// The sidebar of the store's tasks in this test's project, and `other` in a second project.
     private func layout(_ store: SessionStore, other: [SessionRecord] = []) -> SidebarProjection.Layout {
         let groups = [WorkspaceGroup(workspaceURL: folder, sessions: store.sessions.filter { $0.workspaceURL == folder }),
                       WorkspaceGroup(workspaceURL: other.first?.workspaceURL ?? folder, sessions: other)]
@@ -40,8 +32,6 @@ final class TaskDetachTests: XCTestCase {
                                         archivedParents: store.archivedParentIDs)
     }
 
-    /// Detaching takes the task out of its family to the top level, where its own family follows it.
-    /// It is not activity: the task keeps its place in recency order.
     func testDetachingMovesATaskToTheTopLevelWithItsOwnFamily() async throws {
         let parent = task("Plan the release", minutesAgo: 30)
         let child = task("Tag the build", parent: parent, minutesAgo: 10)
@@ -63,11 +53,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertEqual(layoutTitles(), ["Tag the build", "  Check the tag", "Plan the release"])
     }
 
-    /// Moving a task in the sidebar's families, as Finder and Mail move a folder: its row's menu offers
-    /// one level up, the top level and the tasks of its list it can go under; a drop on a row puts it
-    /// under that row's task, and on the row's top or bottom edge beside it, at that row's level. It
-    /// never goes under itself or a task under it, nor into another project's list. The tasks under
-    /// it go with it, the move is not activity, and no link read later moves it back.
     func testATaskMovesUpALevelUnderAnotherOrBesideARowButNeverUnderItself() async throws {
         let plan = task("Plan the release", minutesAgo: 30)
         let tag = task("Tag the build", parent: plan, minutesAgo: 10)
@@ -78,7 +63,6 @@ final class TaskDetachTests: XCTestCase {
         let store = SessionStore(sessions: [plan, tag, check, notes])
         XCTAssertEqual(placed(store), ["Plan the release@0", "Tag the build@1", "Check the tag@2", "Write the notes@0"])
 
-        // The menu: one level up and the tasks it can go under, in the order shown.
         var shown = layout(store, other: [elsewhere])
         XCTAssertEqual(TaskNesting.options(for: check.id, in: shown),
                        TaskNesting.Options(levelUp: plan.id, isNested: true,
@@ -90,7 +74,6 @@ final class TaskDetachTests: XCTestCase {
                        "Not under the tasks under it")
         XCTAssertEqual(TaskNesting.options(for: elsewhere.id, in: shown).parents, [], "Only its own project's tasks")
 
-        // Drops: the middle of a row is under it, its top and bottom quarters beside it.
         XCTAssertEqual([2, 15, 28].map { TaskNesting.drop(at: $0, height: 30) }, [.above, .under, .below])
         XCTAssertEqual(TaskNesting.parent(of: check.id, dropped: .above, on: tag.id, in: shown), .some(plan.id))
         XCTAssertEqual(TaskNesting.parent(of: notes.id, dropped: .under, on: tag.id, in: shown), .some(tag.id))
@@ -104,15 +87,12 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertNil(TaskNesting.parent(of: check.id, dropped: .under, on: check.id, in: shown))
         XCTAssertNil(TaskNesting.parent(of: elsewhere.id, dropped: .under, on: plan.id, in: shown), "Another project")
 
-        // One level up: the task goes beside its parent, under its parent's parent.
         let moved = try await store.nest(id: check.id, under: plan.id)
         XCTAssertEqual(moved?.isLineageDetached, true)
         XCTAssertNil(moved?.startedFromTaskID, "The person placed it: no task is known to have started it")
         XCTAssertEqual(moved?.updatedAt, check.updatedAt, "Moving is not activity")
         XCTAssertEqual(placed(store), ["Plan the release@0", "Tag the build@1", "Check the tag@1", "Write the notes@0"])
 
-        // A top-level task under another, with the tasks under it; one the move would leave deeper than
-        // the sidebar draws goes under the task it is drawn under.
         try await store.nest(id: tag.id, under: notes.id)
         XCTAssertEqual(placed(store), ["Write the notes@0", "Tag the build@1", "Plan the release@0", "Check the tag@1"])
         let flat = try XCTUnwrap(TaskNesting.flattening(moving: notes.id, under: check.id, in: layout(store)))
@@ -124,7 +104,6 @@ final class TaskDetachTests: XCTestCase {
         shown = layout(store)
         XCTAssertEqual(TaskNesting.options(for: tag.id, in: shown).levelUp, plan.id)
 
-        // Never under itself or a task under it, and no link read later replaces the person's.
         let underItsOwn = try await store.nest(id: plan.id, under: tag.id)
         let underItself = try await store.nest(id: notes.id, under: notes.id)
         XCTAssertNil(underItsOwn)
@@ -135,14 +114,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertEqual(placed(store), ["Plan the release@0", "Check the tag@1", "Tag the build@2", "Write the notes@2"])
     }
 
-    /// 2026-11-05 report: the sidebar draws three levels and a task further down at the third, so a task with tasks
-    /// under it moved under another left them deeper than drawn, where "Move up one level" changed nothing in view.
-    /// The row's menu and drops now go by the rows as drawn and put nothing under a task at the deepest level, and a
-    /// move places the tasks it would leave deeper flat under the task they are drawn under: the index holds what the
-    /// sidebar draws, and the phone, `list_tasks` and `read_task` say the same. A task placed that way still knows who
-    /// started it; one an agent started further down keeps its link until the person moves it. Drawn into
-    /// `.build/task-nesting-qa`, light and dark: `deep-family-*.png` (as the agent left it), `deep-moved-*.png` (its
-    /// third level moved under the other family's second) and `deep-up-*.png` (then one of them a level up).
     func testAMoveKeepsEveryTaskWithinTheLevelsDrawnAndOneLevelUpIsOneLevelUpInView() async throws {
         let plan = task("Plan the release", minutesAgo: 10)
         let tag = task("Tag the build", parent: plan, minutesAgo: 20)
@@ -180,7 +151,6 @@ final class TaskDetachTests: XCTestCase {
                     .background(ParityTheme.sidebar)
             }
         }
-        /// The index, the phone and `list_tasks` name for each task the task the sidebar draws it under.
         func agree(file: StaticString = #filePath, line: UInt = #line) async throws {
             let drawnUnder = model.sidebarLists.nestingParents
             let phone = Dictionary(uniqueKeysWithValues: AppModelRemoteBridge(model: model).snapshot().tasks.map {
@@ -198,8 +168,6 @@ final class TaskDetachTests: XCTestCase {
             }
         }
 
-        // As the agent left it: the fourth and fifth levels drawn at the third, beside the task the fourth was started
-        // from, and their menus one level up from there.
         XCTAssertEqual(drawn(), ["Plan the release@0", "Tag the build@1", "Check the tag@2", "Sign the binary@2",
                                  "Notarize it@2", "Update the docs@0", "Publish the site@1"])
         try render("deep-family")
@@ -216,16 +184,12 @@ final class TaskDetachTests: XCTestCase {
         await model.nest(docs.id, under: sign.id)
         XCTAssertNil(stored(docs)?.parentTaskID, "Refused: nothing goes under a task at the deepest level")
 
-        // "Move up one level" on the fifth level: under the first, one level up from where it is drawn. The fourth keeps
-        // the link the agent made.
         await model.nest(notarize.id, under: try XCTUnwrap(TaskNesting.options(for: notarize.id, in: lists).levelUp))
         XCTAssertEqual(drawn(), ["Plan the release@0", "Tag the build@1", "Check the tag@2", "Sign the binary@2",
                                  "Notarize it@1", "Update the docs@0", "Publish the site@1"])
         XCTAssertEqual(stored(sign)?.parentTaskID, check.id)
         XCTAssertEqual(stored(sign)?.isLineageDetached, false)
 
-        // The third level, with the fourth under it, under the other family's second: both go to the third level, flat
-        // under the task they are drawn under, and the fourth still knows who started it.
         lists = model.sidebarLists
         XCTAssertEqual(TaskNesting.parent(of: tag.id, dropped: .under, on: site.id, in: lists), .some(site.id))
         await model.nest(tag.id, under: site.id)
@@ -246,7 +210,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertEqual(Set(head.childTaskIds ?? []), Set([tag, check, sign].map(\.id.uuidString)), read.text)
         try render("deep-moved")
 
-        // One of them a level up: under the other family's top, one level up from where it is drawn.
         lists = model.sidebarLists
         await model.nest(check.id, under: try XCTUnwrap(TaskNesting.options(for: check.id, in: lists).levelUp))
         XCTAssertEqual(drawn(), ["Plan the release@0", "Notarize it@1", "Update the docs@0", "Check the tag@1",
@@ -271,9 +234,6 @@ final class TaskDetachTests: XCTestCase {
         var childTaskIds: [String]?
     }
 
-    /// A move is kept in the index across a restart, a task under an archived one is still under it
-    /// (so nothing goes under a task it is itself above), and a task the person placed names no task
-    /// that started it: a message from its new parent reads as another task's.
     func testAMoveIsKeptAcrossARestartAndNamesNoTaskThatStartedIt() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "nest-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -308,9 +268,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertFalse(unplaced.isLineageDetached, "A task the person did not move keeps no mark")
     }
 
-    /// A detached task is never linked again: not by a link pass over imported conversations or
-    /// the Claude app's files (`TaskLineage.links`), not by the store, and not when a Codex thread
-    /// read names the thread it was forked from. A task that was not detached still links.
     func testADetachedTaskIsNotLinkedAgainByAnImportOrAThreadRead() async throws {
         let parent = task("Parent", minutesAgo: 30)
         var detached = task("Detached", minutesAgo: 20)
@@ -326,7 +283,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertNil(store.sessions.first { $0.id == detached.id }?.parentTaskID)
         XCTAssertEqual(store.sessions.first { $0.id == other.id }?.parentTaskID, parent.id)
 
-        // A Codex thread read: the fork that was detached stays at the top level, another fork links.
         let codexParent = task("Codex parent", harness: .codex, minutesAgo: 9, providerSessionID: "thread-parent")
         var codexDetached = task("Detached fork", harness: .codex, minutesAgo: 8, providerSessionID: "thread-detached")
         codexDetached.isLineageDetached = true
@@ -353,14 +309,12 @@ final class TaskDetachTests: XCTestCase {
         try await waitUntil {
             model.store.sessions.first(where: { $0.id == codexFork.id })?.parentTaskID != nil
         }
-        // Give a link that should not come the same time to arrive.
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(model.store.sessions.first { $0.id == codexFork.id }?.parentTaskID, codexParent.id)
         XCTAssertNil(model.store.sessions.first { $0.id == codexDetached.id }?.parentTaskID)
         await model.shutdown()
     }
 
-    /// The app model's detach changes only the index: the task leaves its family and keeps the mark.
     func testTheModelDetachesThroughTheIndex() async throws {
         let parent = task("Parent", minutesAgo: 30)
         let child = task("Child", parent: parent, minutesAgo: 10)
@@ -375,7 +329,6 @@ final class TaskDetachTests: XCTestCase {
         let saved = try await repository.loadSessions().first { $0.id == child.id }
         XCTAssertNil(saved?.parentTaskID)
         XCTAssertEqual(saved?.isLineageDetached, true)
-        // And back under it from the row's menu or a drop.
         await model.nest(child.id, under: parent.id)
         let nested = try await repository.loadSessions().first { $0.id == child.id }
         XCTAssertEqual(nested?.parentTaskID, parent.id)
@@ -383,9 +336,6 @@ final class TaskDetachTests: XCTestCase {
         await model.shutdown()
     }
 
-    /// The index keeps the mark; an index from before it gains the column with every row intact and
-    /// not detached; archiving and restoring keep it; a record decoded without the key is not detached.
-    /// Who started a task placed flat to keep the sidebar's levels is kept the same way.
     func testTheIndexKeepsTheMarkAndAnOlderIndexGainsItsColumn() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "detach-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -393,7 +343,6 @@ final class TaskDetachTests: XCTestCase {
         let database = directory.appending(path: "session-index.sqlite3")
         let parent = task("Parent", minutesAgo: 30)
         let child = task("Linked before detaching existed", parent: parent, minutesAgo: 10)
-        // An index written by the build before: links, but no `lineage_detached`.
         var handle: OpaquePointer?
         XCTAssertEqual(sqlite3_open(database.path(percentEncoded: false), &handle), SQLITE_OK)
         XCTAssertEqual(sqlite3_exec(handle, """
@@ -430,12 +379,10 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertTrue(saved.isLineageDetached)
         XCTAssertEqual(saved.title, "Linked before detaching existed")
 
-        // Archiving and restoring keep the mark.
         try await repository.archive(id: child.id)
         let restored = try await repository.unarchive(id: child.id)
         XCTAssertEqual(restored?.isLineageDetached, true)
 
-        // A task the child started, placed flat under the parent.
         var flat = task("Placed flat", parent: parent, minutesAgo: 5)
         flat.isLineageDetached = true
         flat.placedStartedFromTaskID = child.id
@@ -446,7 +393,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertEqual(kept?.parentTaskID, parent.id)
         XCTAssertEqual(kept?.startedFromTaskID, child.id)
 
-        // JSON: kept with the key, not detached without it.
         let encoded = try JSONEncoder().encode(saved)
         XCTAssertTrue(try JSONDecoder().decode(SessionRecord.self, from: encoded).isLineageDetached)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
@@ -460,8 +406,6 @@ final class TaskDetachTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: flatObject))
             .placedStartedFromTaskID)
 
-        // An index missing any one of the latest columns, whichever arrived first there, gains it and keeps what the
-        // others hold.
         let latest = [(name: "previous_titles", definition: "TEXT", value: #"'["Draft"]'"#),
                       (name: "placed_started_from_task_id", definition: "TEXT", value: "'\(child.id.uuidString)'"),
                       (name: "moved_to_chats", definition: "INTEGER NOT NULL DEFAULT 0", value: "1")]

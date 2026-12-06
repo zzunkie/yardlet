@@ -3,19 +3,11 @@ import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
 
-/// A trackpad's vertical scroll with the pointer over a table too wide for the conversation (or a code
-/// block outside a message's text), which scrolls sideways in a scroll view of its own, scrolls the
-/// conversation: the inner scroll view takes only the sideways part. Both conversation renderers (the stack and the row list, `ConversationRowListSwitch`)
-/// are checked by whichever this run draws. The window is clear, takes no clicks and stands below and
-/// left of every display, as the performance bench's do (`QABackground.moveOffScreen`), and is never
-/// made active; the events go through it as the application hands them on.
 @MainActor
 final class ConversationScrollOverCodeBlockTests: XCTestCase {
     private var outerScroll: NSScrollView?
 
     func testScrollingOverACodeBlockScrollsTheConversation() throws {
-        // A table too wide for the conversation, in the middle of it: a message's code blocks wrap in its
-        // text, and a table that fits draws without a scroll view.
         var entries = LongConversationFixture.claude(turns: 8, seed: "scroll-over-code", links: true)
         let columns = 1...10
         let table = "| " + columns.map { "Column \($0)" }.joined(separator: " | ") + " |\n|"
@@ -36,9 +28,6 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
             .frame(width: 900, height: 700),
             size: NSSize(width: 900, height: 700), titled: true)
         defer { host.window.close() }
-        // A scroll view applies a trackpad's scroll at its display's next frame, which a window gets
-        // only with a part of it on a display: AppKit keeps a corner of a titled window on one. The
-        // window is clear before it is ordered in.
         host.window.alphaValue = 0
         host.window.ignoresMouseEvents = true
         host.window.collectionBehavior.formUnion([.transient, .ignoresCycle])
@@ -55,8 +44,6 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
         }
         let conversation = try XCTUnwrap(outer)
         outerScroll = conversation
-        // With the display asleep there are no display frames, and the window takes no scroll,
-        // wherever the pointer is.
         let start = conversation.contentView.bounds.minY
         for phase: CGScrollPhase in [.began, .changed, .ended] {
             send(phase: phase, delta: phase == .changed ? 20 : 0, to: conversation)
@@ -67,11 +54,6 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
             throw XCTSkip("the window takes no scroll here (no display frames)")
         }
 
-        // Go up until an inner scroll view (a code block's or a table's) is in the middle of the view. A
-        // row that comes into view is laid out over the next passes, slower on CI, so each step waits a few.
-        // The steps are not the reader's scroll, which has ended: they stand for a move made for the
-        // reader (find's match, an accessibility scroll), which stops following the latest output as the
-        // reader's own does, so the rows laid out on the way do not take the view back to the end.
         host.settle(passes: 10, interval: 0.05)
         var inner: NSScrollView?
         for _ in 0..<160 {
@@ -104,15 +86,12 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
                              "the conversation scrolled up under the pointer over a code block")
     }
 
-    /// A trackpad's scroll at `point` in `window`, as the application hands it on: the row list's
-    /// event monitor sees it before the window does.
     private func send(phase: CGScrollPhase, delta: Int32, at point: NSPoint, in window: NSWindow) {
         guard let wheel = Self.wheel(phase: phase, delta: delta, at: point) else { return }
         if let list = outerScroll as? ConversationRowListScrollView, !list.handsOn(wheel) { return }
         window.sendEvent(wheel)
     }
 
-    /// A trackpad's scroll handed to `scroll` itself.
     private func send(phase: CGScrollPhase, delta: Int32, to scroll: NSScrollView) {
         let center = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
         guard scroll.window != nil,
@@ -120,9 +99,6 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
         scroll.scrollWheel(with: wheel)
     }
 
-    /// A continuous scroll wheel event of `delta` points (positive moves toward the top) at `point` in the
-    /// window. An event made here belongs to no window, and reads its location in screen coordinates as
-    /// the window it is handed to reads it in its own, so it is made at the window's point.
     private static func wheel(phase: CGScrollPhase, delta: Int32, at point: NSPoint) -> NSEvent? {
         guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                   wheel1: delta, wheel2: 0, wheel3: 0) else { return nil }
@@ -130,7 +106,6 @@ final class ConversationScrollOverCodeBlockTests: XCTestCase {
         event.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
         event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(delta))
         event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(delta))
-        // CGEvent locations count down from the top of the main display.
         let height = NSScreen.screens.first?.frame.height ?? 0
         event.location = CGPoint(x: point.x, y: height - point.y)
         return NSEvent(cgEvent: event)

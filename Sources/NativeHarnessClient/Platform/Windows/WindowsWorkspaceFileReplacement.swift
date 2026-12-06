@@ -2,13 +2,6 @@ import Crypto
 import Foundation
 import WinSDK
 
-/// The Windows part of saving a workspace file, with the Mac's guarantees: nothing beneath the folder is followed
-/// when it is a link, and the file is replaced only while it still holds the bytes the person reviewed. The folders on
-/// the way are held as `ScopedFiles` holds them, so none can be renamed or replaced by a link meanwhile. The file is
-/// opened as itself and shared for reading and removing only, so nothing writes to it from the check until the new
-/// file takes its place. The new file is written beside it with its creation time, attributes and access list, and
-/// renamed over it through its own handle, so only its modification time is the save's. `authorize` runs last,
-/// immediately before that rename, and stops the save by throwing.
 enum WorkspaceFileReplacement {
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
@@ -24,10 +17,8 @@ enum WorkspaceFileReplacement {
         guard replaced == true else { throw WorkspaceFileError.notWritable }
     }
 
-    /// Replaces the file at `location`, in the held `folder`, as `replace(path:in:with:)` describes.
     private static func replaceFile(_ location: String, in folder: String, with data: Data, expectedDigest: String,
                                     maximumBytes: Int, authorize: () throws -> Void) throws {
-        // A writer that has the file open already makes this fail, and none can open it for writing after.
         guard let source = ScopedFiles.open(location, directory: false, asItself: true,
                                             fileSharing: DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE)) else {
             throw WorkspaceFileError.notWritable
@@ -35,7 +26,6 @@ enum WorkspaceFileReplacement {
         var sourceOpen = true
         defer { if sourceOpen { CloseHandle(source.handle) } }
         let original = source.information
-        // A read-only file stays as it is, as the rename would refuse it.
         guard original.dwFileAttributes & DWORD(FILE_ATTRIBUTE_READONLY) == 0 else { throw WorkspaceFileError.notWritable }
         guard digest(try contents(of: source.handle, upTo: maximumBytes + 1)) == expectedDigest else {
             throw WorkspaceFileError.changedOnDisk
@@ -63,9 +53,6 @@ enum WorkspaceFileReplacement {
                 offset += Int(written)
             }
         }
-        // The old file's creation time and attributes. CreateFileW drops not-indexed, and the rename carries the
-        // creation time over only through NTFS's name tunneling, which the plain replacing rename a volume without
-        // POSIX renames gets does not trigger. The zero times leave the save's own.
         var basic = FILE_BASIC_INFO()
         basic.CreationTime.QuadPart = LONGLONG(bitPattern: UInt64(original.ftCreationTime.dwHighDateTime) << 32
                                                    | UInt64(original.ftCreationTime.dwLowDateTime))
@@ -75,8 +62,6 @@ enum WorkspaceFileReplacement {
             throw WorkspaceFileError.notWritable
         }
 
-        // The name still holds the file that was checked: it could have been renamed away, as the rename below needs
-        // it shared for removing.
         guard let current = ScopedFiles.open(location, directory: false, asItself: true,
                                              access: DWORD(FILE_READ_ATTRIBUTES)) else {
             throw WorkspaceFileError.changedOnDisk
@@ -89,7 +74,6 @@ enum WorkspaceFileReplacement {
         try authorize()
 
         if let error = move(output, over: location, whileOpen: true) {
-            // A volume without POSIX renames (FAT, some network shares) replaces only a file nobody has open.
             guard error == DWORD(ERROR_NOT_SUPPORTED) || error == DWORD(ERROR_INVALID_PARAMETER)
                     || error == DWORD(ERROR_INVALID_FUNCTION) else { throw WorkspaceFileError.notWritable }
             CloseHandle(source.handle)
@@ -99,7 +83,6 @@ enum WorkspaceFileReplacement {
         renamed = true
     }
 
-    /// Up to `count` bytes from the start of the file `handle` has open.
     private static func contents(of handle: HANDLE, upTo count: Int) throws -> Data {
         var data = Data(count: count)
         var total = 0
@@ -116,17 +99,12 @@ enum WorkspaceFileReplacement {
         return data.prefix(total)
     }
 
-    /// The file `handle` has open renamed to `location`, replacing the file there: with `whileOpen`, at once and while
-    /// that file is still open, as long as each handle on it shares removing (FileRenameInfoEx with POSIX semantics).
-    /// Nil once done, else the error Windows gave.
     private static func move(_ handle: HANDLE, over location: String, whileOpen: Bool) -> DWORD? {
         let name = Array(location.utf16)
         let size = MemoryLayout<FILE_RENAME_INFO>.stride + name.count * MemoryLayout<WCHAR>.size
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: MemoryLayout<FILE_RENAME_INFO>.alignment)
         defer { buffer.deallocate() }
         _ = buffer.initializeMemory(as: UInt8.self, repeating: 0, count: size)
-        // The first field is FileRenameInfoEx's flags (FILE_RENAME_FLAG_REPLACE_IF_EXISTS and
-        // FILE_RENAME_FLAG_POSIX_SEMANTICS), or FileRenameInfo's ReplaceIfExists in its first byte. No root folder.
         buffer.storeBytes(of: whileOpen ? DWORD(0x3) : DWORD(0x1), as: DWORD.self)
         buffer.storeBytes(of: DWORD(name.count * MemoryLayout<WCHAR>.size),
                           toByteOffset: MemoryLayout<FILE_RENAME_INFO>.offset(of: \.FileNameLength)!, as: DWORD.self)
@@ -137,8 +115,6 @@ enum WorkspaceFileReplacement {
             ? nil : GetLastError()
     }
 
-    /// The access list of the file `source` has open, given to the one `target` has open, as the Mac keeps a file's
-    /// permissions and ACL. A volume that keeps none (FAT) has nothing to give.
     private static func copyAccessList(from source: HANDLE, to target: HANDLE) -> Bool {
         var volumeFlags: DWORD = 0
         guard GetVolumeInformationByHandleW(source, nil, 0, nil, nil, &volumeFlags, nil, 0) else { return false }
@@ -153,10 +129,8 @@ enum WorkspaceFileReplacement {
             && SetKernelObjectSecurity(target, information, descriptor)
     }
 
-    /// The file `handle` has open, marked to be removed once it is closed.
     private static func removeOnClose(_ handle: HANDLE) {
         var information = FILE_DISPOSITION_INFO()
-        // Its one field, DeleteFile, which the header's DeleteFile macro may rename.
         withUnsafeMutableBytes(of: &information) { $0[0] = 1 }
         _ = SetFileInformationByHandle(handle, FileDispositionInfo, &information,
                                        DWORD(MemoryLayout<FILE_DISPOSITION_INFO>.size))

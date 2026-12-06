@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// What setting up a directory service asks of the person, beyond pressing Connect: the steps on
-/// the service's side and where to take them (docs/CONNECTORS.md, "UI").
 struct ConnectorSetupGuide: Equatable {
     struct Link: Equatable {
         let title: String
@@ -12,8 +10,6 @@ struct ConnectorSetupGuide: Equatable {
     let steps: [String]
     let links: [Link]
 
-    /// The steps and links for a service, as the setup assistants (`GoogleSetupPage`,
-    /// `SlackSetupPage`) or a key's field show them.
     static func guide(for preset: ConnectorPreset) -> ConnectorSetupGuide? {
         switch preset.id {
         case "slack":
@@ -61,15 +57,11 @@ struct ConnectorSetupGuide: Equatable {
         }
     }
 
-    /// The directory, grouped by what connecting asks: nothing beyond the browser sign-in, a key
-    /// or token to paste, or an OAuth app the person registers with the service first.
     enum Kind: CaseIterable {
         case oneClick
         case key
         case ownApp
 
-        /// - Parameter gitHubSignIn: the build carries Yardlet's GitHub app, so GitHub signs in
-        ///   instead of taking a token.
         static func of(_ preset: ConnectorPreset, gitHubSignIn: Bool = false) -> Kind {
             if gitHubSignIn, preset.id == "github" { return .oneClick }
             return switch preset.signIn {
@@ -86,25 +78,20 @@ struct ConnectorSetupGuide: Equatable {
         }
     }
 
-    /// Whether a directory search names the service: an empty search names all; otherwise its
-    /// name or ID holds the text, in any case.
     static func matches(_ preset: ConnectorPreset, query: String) -> Bool {
         let wanted = query.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { return true }
         return preset.name.localizedCaseInsensitiveContains(wanted) || preset.id.localizedCaseInsensitiveContains(wanted)
     }
 
-    /// Google's one row stands for Gmail, Calendar, Drive, Analytics, and Ads, so a search for any of them names it.
     static func matchesGoogle(query: String) -> Bool {
         matches(["Google", "Gmail", "Google Calendar", "Google Drive", "Google Analytics", "Google Ads"], query: query)
     }
 
-    /// Microsoft 365's one row stands for Outlook, OneDrive, and Teams.
     static func matchesMicrosoft(query: String) -> Bool {
         matches(["Microsoft 365", "Outlook", "Outlook Calendar", "OneDrive", "Microsoft Teams", "Office"], query: query)
     }
 
-    /// Zoom's one row stands for Meetings, Team Chat, and Docs.
     static func matchesZoom(query: String) -> Bool {
         matches(["Zoom", "Zoom Meetings", "Zoom Team Chat", "Zoom Docs"], query: query)
     }
@@ -115,8 +102,6 @@ struct ConnectorSetupGuide: Equatable {
         return names.contains { $0.localizedCaseInsensitiveContains(wanted) }
     }
 
-    /// A row's second line in the directory, where it says more than its section does: one-click
-    /// services sign in in the browser unless the line says otherwise.
     static func summary(_ preset: ConnectorPreset, gitHubSignIn: Bool = false) -> String? {
         if gitHubSignIn, preset.id == "github" { return L10n.string("Sign in with GitHub") }
         switch preset.id {
@@ -142,7 +127,6 @@ struct ConnectorSetupGuide: Equatable {
     }
 }
 
-/// Where a service's key or OAuth app is made, as links that open in the browser.
 struct ConnectorGuideLinks: View {
     let preset: ConnectorPreset
 
@@ -162,22 +146,10 @@ struct ConnectorGuideLinks: View {
     }
 }
 
-/// "Add connector": Yardlet's directory, grouped by what connecting asks of the person, and a
-/// custom server by its address. Services that sign in in the browser connect with one click;
-/// those that need a key open a field with a link to where to get it; those that need an OAuth app
-/// of the person's own (Slack, Google) sit under a heading folded by default, and each opens its
-/// own page with the steps, as the Claude app's "Connect {server}" dialog asks for an app's
-/// credentials (2.42304.0 `AVwmlMn2LM`). It says plainly that Gmail, Calendar, and Drive do not
-/// connect with a plain Google sign-in, and offers claude.ai's account connectors for Claude tasks
-/// instead.
-///
-/// The same calls as before the redesign: `ConnectorCenter.add` with the preset (and a token or
-/// client when one is entered), then `connect`.
 struct ConnectorAddSheet: View {
     enum Start: Identifiable, Equatable {
         case directory
         case preset(ConnectorPreset)
-        /// A program found in another app's settings, at its own page.
         case program(ConnectorProgramDraft)
 
         var id: String {
@@ -193,11 +165,8 @@ struct ConnectorAddSheet: View {
     let start: Start
     let onClose: () -> Void
 
-    /// The service whose own page is open: one that needs a key or an OAuth app.
     @State private var focused: ConnectorPreset?
-    /// The program whose page is open, before the person runs it.
     @State private var program: ConnectorProgramDraft?
-    /// The directory row whose field is open: a preset ID, or `custom`.
     @State private var expanded: String?
     @State private var showsOwnApps = false
     @State private var busy: String?
@@ -208,22 +177,15 @@ struct ConnectorAddSheet: View {
     @State private var customName = ""
     @State private var customAddress = ""
     @State private var showsCustomAuth = false
-    /// Narrows the directory to services whose name holds it.
     @State private var query = ""
-    /// The directory row ↑ and ↓ moved to, which Return chooses.
     @State private var highlighted: String?
     @FocusState private var isSearchFocused: Bool
-    /// The Google OAuth app's steps start open on the Gmail page even with an app saved.
     private let showsGoogleSteps: Bool
     @AppStorage(ClaudeAIConnectorPreference.key) private var claudeAIConnectors = false
 
     static let customID = "custom"
     private static let ownAppsID = "own-apps"
 
-    /// - Parameters:
-    ///   - showsOwnApps: the "Needs an OAuth app of your own" heading starts open (review renders).
-    ///   - expandedRow: a directory row whose field starts open, a preset ID or `customID`.
-    ///   - query: the directory search starts with this (review renders).
     init(center: ConnectorCenter, start: Start, showsOwnApps: Bool = false, expandedRow: String? = nil,
          showsGoogleSteps: Bool = false, query: String = "", onClose: @escaping () -> Void) {
         self.center = center
@@ -233,7 +195,6 @@ struct ConnectorAddSheet: View {
         _query = State(initialValue: query)
         _showsOwnApps = State(initialValue: showsOwnApps)
         _expanded = State(initialValue: expandedRow)
-        // Opened for one service (from "You use these elsewhere" or a setup tile): its own page at once.
         if case .preset(let preset) = start,
            ConnectorSetupGuide.Kind.of(preset, gitHubSignIn: center.canSignInToGitHub) != .oneClick {
             _focused = State(initialValue: preset)
@@ -271,20 +232,16 @@ struct ConnectorAddSheet: View {
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                // Opening the OAuth-app heading brings what it holds into view.
                 .task(id: showsOwnApps && focused == nil) {
                     guard showsOwnApps, focused == nil else { return }
                     try? await Task.sleep(for: .milliseconds(60))
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.ownAppsID, anchor: .top) }
                 }
-                // So does opening a row's field.
                 .task(id: expanded) {
                     guard let expanded, focused == nil else { return }
                     try? await Task.sleep(for: .milliseconds(60))
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(expanded) }
                 }
-                // ↑ ↓ and Return go through the directory from the search field; a row's open field
-                // keeps Return for itself.
                 .modalListNavigation(directoryChoices.map(\.id), selection: $highlighted, proxy: proxy,
                                      choose: { id in directoryChoices.first { $0.id == id }?.choose() })
             }
@@ -301,8 +258,6 @@ struct ConnectorAddSheet: View {
         .modalKeyboardScope(isBusy: busy != nil, back: goBack, dismiss: onClose)
     }
 
-    /// Escape's step back: a page to the directory (or closed, when the sheet opened on it), an open
-    /// row's field, then the search's text.
     private func goBack() -> Bool {
         if program != nil {
             if case .program = start { return false }
@@ -330,14 +285,11 @@ struct ConnectorAddSheet: View {
         let choose: () -> Void
     }
 
-    /// The directory's rows in the order shown, each with what pressing it does. None while a page
-    /// or a row's field is open.
     private var directoryChoices: [DirectoryChoice] {
         guard program == nil, focused == nil, expanded == nil else { return [] }
         let gitHubSignIn = center.canSignInToGitHub
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         let microsoft = DirectoryChoice(id: "microsoft") { open(ConnectorPreset.preset(id: "outlook-mail")) }
-        // Microsoft's own row sits above the one-click tiles.
         var choices = microsoftBuiltIn && ConnectorSetupGuide.matchesMicrosoft(query: query) ? [microsoft] : []
         choices += ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
             .filter { ConnectorSetupGuide.matches($0, query: query) && center.isAvailable($0) }
@@ -361,7 +313,6 @@ struct ConnectorAddSheet: View {
         return choices
     }
 
-    /// What a preset row's button does.
     private func press(_ preset: ConnectorPreset) {
         let kind = ConnectorSetupGuide.Kind.of(preset, gitHubSignIn: center.canSignInToGitHub)
         guard !(isAdded(preset) && kind != .ownApp), busy != preset.id else { return }
@@ -414,7 +365,6 @@ struct ConnectorAddSheet: View {
                             .parityCard()
                             .padding(.top, 2)
                     }
-                    // Two to a row, as a directory of cards: one press each, nothing to fill in.
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                         ForEach(oneClick) { preset in
                             oneClickTile(preset)
@@ -445,7 +395,6 @@ struct ConnectorAddSheet: View {
         .modalInitialFocus($isSearchFocused)
         .onChange(of: query) { highlighted = nil }
         .task { await center.registry.loadIfNeeded() }
-        // A search asks the registries once typing pauses.
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
@@ -455,7 +404,6 @@ struct ConnectorAddSheet: View {
 
     private var microsoftBuiltIn: Bool { center.microsoftBuiltInApp != nil }
 
-    /// The services under "Needs an OAuth app of your own" that the search names.
     private var ownAppMatches: Bool {
         ConnectorSetupGuide.matchesGoogle(query: query)
             || (!microsoftBuiltIn && ConnectorSetupGuide.matchesMicrosoft(query: query))
@@ -463,15 +411,12 @@ struct ConnectorAddSheet: View {
             || ConnectorSetupGuide.matchesZoom(query: query)
     }
 
-    /// The names under "Needs an OAuth app of your own", for its folded heading.
     private var ownAppNames: String {
         var names = [L10n.string("Google (Gmail, Calendar, Drive)")]
         if !microsoftBuiltIn { names.append("Microsoft 365") }
         names += ["Slack", "Zoom"]
         return names.joined(separator: ", ")
     }
-
-    // MARK: Sections
 
     private func section<Rows: View>(_ title: String, caption: String?, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -497,7 +442,6 @@ struct ConnectorAddSheet: View {
         }
     }
 
-    /// Slack and Google: folded by default, marked as needing an OAuth app of the person's own.
     private var ownAppSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
@@ -526,7 +470,6 @@ struct ConnectorAddSheet: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            // A search that names one of these opens the heading.
             if showsOwnApps || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 if ConnectorSetupGuide.matchesGoogle(query: query) {
                     googleNote
@@ -553,7 +496,6 @@ struct ConnectorAddSheet: View {
         .id(Self.ownAppsID)
     }
 
-    /// Said where the person meets Google: no plain Google sign-in, and what to use instead.
     private var googleNote: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {
@@ -579,10 +521,6 @@ struct ConnectorAddSheet: View {
         .overlay { RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.25)) }
     }
 
-    // MARK: Rows
-
-    /// A service added already; Gmail and IMAP mail take any number of accounts and App Store
-    /// Connect any number of keys, so none is ever "added". Xcode and the Mac's data are once per Mac.
     private func isAdded(_ preset: ConnectorPreset) -> Bool {
         guard ![.googleAccount, .microsoftAccount, .appStoreConnectKey, .mailPassword].contains(preset.signIn) else { return false }
         if let service = preset.localService { return center.connectors.contains { $0.localService == service } }
@@ -606,7 +544,6 @@ struct ConnectorAddSheet: View {
                     }
                 }
                 Spacer(minLength: 8)
-                // A service with a setup assistant opens it even once added: it shows how far along it is.
                 if isAdded(preset), kind != .ownApp {
                     Text(L10n.string("Added"))
                         .font(.caption)
@@ -645,7 +582,6 @@ struct ConnectorAddSheet: View {
         .accessibilityLabel(preset.name)
     }
 
-    /// A Google service says how many accounts there are once there are some.
     private func rowSummary(_ preset: ConnectorPreset) -> String? {
         if preset.signIn == .googleAccount, !center.googleAccounts.isEmpty {
             return L10n.format("%lld Google accounts", Int64(center.googleAccounts.count))
@@ -660,7 +596,6 @@ struct ConnectorAddSheet: View {
         return ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub)
     }
 
-    /// Gmail, Calendar, and Drive share an account setup page.
     private var googleRow: some View {
         HStack(spacing: 10) {
             ConnectorIcon(name: "Google", sources: .google, size: 24)
@@ -682,7 +617,6 @@ struct ConnectorAddSheet: View {
         .accessibilityLabel(L10n.string("Google · Gmail, Calendar, Drive"))
     }
 
-    /// Outlook, OneDrive, and Teams in one row: one Microsoft app and one page sets up all four.
     private var microsoftRow: some View {
         HStack(spacing: 10) {
             ConnectorIcon(name: "Microsoft 365", presetID: "outlook-mail", size: 24)
@@ -706,7 +640,6 @@ struct ConnectorAddSheet: View {
         .accessibilityLabel(L10n.string("Microsoft 365 · Outlook, OneDrive, Teams"))
     }
 
-    /// Zoom's products in one row: one Zoom app serves them all.
     private var zoomRow: some View {
         let added = center.connectors.filter { $0.preset?.isZoom == true }.count
         return HStack(spacing: 10) {
@@ -778,7 +711,6 @@ struct ConnectorAddSheet: View {
         .accessibilityLabel(preset.name)
     }
 
-    /// One service's own page: what it needs, its steps and links, and its fields.
     private func servicePage(_ preset: ConnectorPreset) -> some View {
         let kind = ConnectorSetupGuide.Kind.of(preset, gitHubSignIn: center.canSignInToGitHub)
         return VStack(alignment: .leading, spacing: 16) {
@@ -878,8 +810,6 @@ struct ConnectorAddSheet: View {
         }
     }
 
-    /// Any other server, by its address; a token or an OAuth client only when the server has no
-    /// sign-in Yardlet can use.
     private var customRow: some View {
         let isOpen = expanded == Self.customID
         return VStack(alignment: .leading, spacing: 8) {
@@ -950,8 +880,6 @@ struct ConnectorAddSheet: View {
         .id(Self.customID)
     }
 
-    // MARK: Adding
-
     private func open(_ preset: ConnectorPreset?) {
         resetEntry()
         expanded = nil
@@ -979,7 +907,6 @@ struct ConnectorAddSheet: View {
         return url
     }
 
-    /// Plain http only for a server on this Mac.
     private static func isLoopback(_ host: String?) -> Bool {
         ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host ?? "")
     }
@@ -1024,7 +951,6 @@ struct ConnectorAddSheet: View {
 }
 
 private extension View {
-    /// The directory row ↑ and ↓ moved to, drawn as a selected row reaching the card's edges.
     func directoryHighlight(_ isHighlighted: Bool) -> some View {
         background {
             if isHighlighted {

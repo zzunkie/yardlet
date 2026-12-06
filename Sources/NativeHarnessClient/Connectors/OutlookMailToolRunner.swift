@@ -1,13 +1,8 @@
 import Foundation
 import YardletAgentTools
 
-/// Runs one Outlook mail tool call against Microsoft Graph and answers with compact JSON text.
-/// Arguments are checked before any request; a mistake the model can fix is an error result.
-/// Graph's errors and a sign-in that ended are thrown to the connector center, which words them.
 struct OutlookMailToolRunner {
     let api: GraphAPI
-    /// The calling task's folders, where attachments may come from besides the person's own
-    /// (`GmailAttachmentFiles`).
     var taskFolders: [URL] = []
     var taskID: UUID?
 
@@ -15,7 +10,6 @@ struct OutlookMailToolRunner {
     private typealias Arguments = ConnectorToolArguments
     private typealias Catalog = OutlookMailToolCatalog
 
-    /// A body is cut here, as Gmail's are.
     static let bodyLimit = 40_000
 
     private static let listFields = "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,"
@@ -45,8 +39,6 @@ struct OutlookMailToolRunner {
         }
     }
 
-    // MARK: Reading
-
     private func search(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let unreadOnly = Arguments.bool(arguments["unreadOnly"]) == true
         let query = Arguments.string(arguments, "query")
@@ -61,7 +53,6 @@ struct OutlookMailToolRunner {
             var items = [URLQueryItem(name: "$select", value: Self.listFields),
                          URLQueryItem(name: "$top", value: String(Arguments.pageSize(arguments, range: 1...50, fallback: 20)))]
             if let query {
-                // Graph sorts search results newest first itself and takes no $orderby or $filter with them.
                 items.append(URLQueryItem(name: "$search", value: "\"\(query.replacingOccurrences(of: "\"", with: "\\\""))\""))
             } else {
                 items.append(URLQueryItem(name: "$orderby", value: "receivedDateTime desc"))
@@ -97,7 +88,6 @@ struct OutlookMailToolRunner {
         fields["sentDateTime"] = message["sentDateTime"]
         fields["bodyPreview"] = nil
         var body = message["body"]?["content"]?.stringValue ?? ""
-        // A message Graph could not turn into text still reads as text.
         if !html, message["body"]?["contentType"]?.stringValue?.lowercased() == "html" {
             body = GmailText.plainText(fromHTML: body)
         }
@@ -131,7 +121,6 @@ struct OutlookMailToolRunner {
         }
     }
 
-    /// What a draft holds, for the request card before it is sent (`MailDraftApproval`).
     func draftPreview(_ arguments: [String: ToolJSON]) async throws -> MailDraftPreview? {
         let id = try GraphAPI.segment(try Arguments.required(arguments, "draftId"))
         let json = try await api.get(
@@ -161,9 +150,6 @@ struct OutlookMailToolRunner {
         return .object(fields)
     }
 
-    // MARK: Writing
-
-    /// Graph's message fields for what the call gives: recipients, subject, and body.
     private func outgoing(_ arguments: [String: ToolJSON], body includeBody: Bool) throws -> [String: ToolJSON] {
         var message: [String: ToolJSON] = [:]
         for (argument, field) in [("to", "toRecipients"), ("cc", "ccRecipients"), ("bcc", "bccRecipients")] {
@@ -183,8 +169,6 @@ struct OutlookMailToolRunner {
         return nil
     }
 
-    /// A reply's request: the text as a comment, which keeps the quoted original below it, or an
-    /// HTML body in its place; recipients given replace the reply's own.
     private func replyBody(_ arguments: [String: ToolJSON]) throws -> ToolJSON {
         let content = try bodyContent(arguments)
         let message = try outgoing(arguments, body: content?.html == true)
@@ -194,13 +178,11 @@ struct OutlookMailToolRunner {
         return .object(body)
     }
 
-    /// The files the call attaches, checked before any request by Gmail's rules (`GmailAttachmentFiles`).
     private func attachments(_ arguments: [String: ToolJSON]) throws -> [GmailAttachmentFiles.Checked] {
         try GmailAttachmentFiles.check(try Arguments.strings(arguments, "attachments"),
                                        roots: GmailAttachmentFiles.roots(taskFolders: taskFolders))
     }
 
-    /// A draft of what the call gives, in Drafts: a reply in the original's conversation, or a new message.
     private func saveDraft(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         if let original = Arguments.string(arguments, "replyToMessageId") {
             let action = Arguments.bool(arguments["replyAll"]) == true ? "createReplyAll" : "createReply"
@@ -228,9 +210,6 @@ struct OutlookMailToolRunner {
         return .object(["sent": .bool(true), "draftId": .string(id)])
     }
 
-    /// A reply goes as Graph's reply, a new message through sendMail. Graph adds files only to a saved
-    /// message, so one with files is saved as a draft, given them, and sent, as Outlook sends one; a
-    /// draft whose files could not all be added is deleted rather than left in Drafts.
     private func send(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let files = try attachments(arguments)
         let original = Arguments.string(arguments, "replyToMessageId")

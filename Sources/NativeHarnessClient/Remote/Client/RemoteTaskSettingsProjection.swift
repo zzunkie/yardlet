@@ -1,16 +1,11 @@
 import Foundation
 import YardletRemote
 
-/// A host task's settings (docs/REMOTE_PROTOCOL.md §15.23) as the composer's bottom row reads them
-/// (`ComposerSessionOptions`), so the local controls draw them: the mode or the Plan indicator, the permissions, the
-/// model menu and the context window's limit. Every choice goes back under the host's own ID and value (`ComposerApplyPath.providerOption`), and the
-/// host applies it by the path its own menu takes.
 enum RemoteTaskSettingsProjection {
     static func options(_ settings: [RemoteSetting], task: RemoteTask?) -> ComposerSessionOptions {
         let harness = HarnessKind(rawValue: task?.harness ?? HarnessKind.claudeCode.rawValue)
         var options = ComposerSessionOptions(harnessName: task?.harnessName ?? harness.displayName,
                                              input: HarnessComposerInputPolicy(harness: harness), submission: .providerInput)
-        // A request waiting on the person, as the host's permissions control marks it (Codex's control does not).
         let isWaiting = harness != .codex && task?.pendingRequest != nil && task?.pendingKind != "browserHandoff"
         var menu = ComposerModelMenu()
         for setting in settings {

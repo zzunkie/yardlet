@@ -1,9 +1,3 @@
-# Puts the Windows App SDK's x64 bootstrapper beside the executable, as the Windows App SDK's build
-# targets do for a C# or C++ application: the DLL that scripts/generate-bindings.ps1 took from
-# Microsoft's package with the import library the executable links. Beside it, in WindowsAppRuntime, go the
-# x64 packages of the Windows App Runtime from the same release with their identities (MSIX.identities, which
-# generate-bindings.ps1 read from their manifests), which the app puts in place for a Windows user who lacks any (docs/PLATFORM_PORTABILITY.md, "Installing and updating the
-# Windows app").
 param([Parameter(Mandatory)] [string] $Binaries)
 $ErrorActionPreference = 'Stop'
 

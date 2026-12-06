@@ -1,13 +1,6 @@
 import Foundation
 
-/// Names a new Codex thread the way the official Codex app does. The App Server does not title
-/// threads itself; the app answers the first request with one short turn on an ephemeral,
-/// read-only thread whose final message must match a small schema, then stores the result with
-/// `thread/name/set`. The side thread is never written to the user's history, and the turn runs
-/// on the account the task already uses.
 enum CodexThreadTitle {
-    /// The official app's default model for this kind of short generation. A catalog without it
-    /// leaves the choice to the App Server's default model.
     static let preferredModel = "gpt-5.6-luna"
     static let requestCharacterLimit = 2_000
     static let timeout: Duration = .seconds(30)
@@ -19,7 +12,6 @@ enum CodexThreadTitle {
             "approvalPolicy": .string("never"),
             "sandbox": .string("read-only"),
             "ephemeral": .bool(true),
-            // Only words are needed, so the side thread runs nothing the user configured.
             "config": .object([
                 "model_reasoning_effort": .string("low"),
                 "web_search": .string("disabled"),
@@ -34,13 +26,6 @@ enum CodexThreadTitle {
         return CodexRPCRequest(id: id, method: "thread/start", params: .object(params))
     }
 
-    /// The side thread that names a task from its recent conversation (`RecentConversationTitle`):
-    /// the first-request thread in an empty folder, with a one-line system prompt in place of
-    /// Codex's own instructions, without the skills list, memories and the context Codex adds about
-    /// permissions, apps and the environment, and with the account's MCP servers turned off by name,
-    /// since an empty `mcp_servers` table leaves them on. A name with a dot cannot be written as a key
-    /// and stays. Codex 0.166 still sends the account's own AGENTS.md and its built-in tools, as on
-    /// its first-request title thread; no setting leaves them out.
     static func startRecentConversationThread(id: Int64, folder: URL, model: String?,
                                               mcpServers: [String]) -> CodexRPCRequest {
         let thread = startThread(id: id, workspaceURL: folder, model: model)
@@ -60,14 +45,12 @@ enum CodexThreadTitle {
         return CodexRPCRequest(id: id, method: "thread/start", params: .object(params))
     }
 
-    /// The configuration a thread in `folder` would load, which names the MCP servers it would start.
     static func readConfig(id: Int64, folder: URL) -> CodexRPCRequest {
         CodexRPCRequest(id: id, method: "config/read", params: .object([
             "cwd": .string(CodexProtocol.folderPath(folder, posixPath: folder.standardizedFileURL.path(percentEncoded: false)))
         ]))
     }
 
-    /// The MCP servers `config/read` reports as on.
     static func mcpServerNames(fromConfig result: JSONValue?) -> [String] {
         guard case let .object(servers)? = result?["config"]?["mcp_servers"] else { return [] }
         return servers.filter { $0.value["enabled"]?.boolValue != false }.map(\.key).sorted()
@@ -114,8 +97,6 @@ enum CodexThreadTitle {
         """
     }
 
-    /// The request text the user typed, without attachments, skills, or mentions; a message another
-    /// task sent (`create_task`'s first message) is its body, without the envelope.
     static func request(from inputs: [CodexUserInput]) -> String? {
         let text = inputs.compactMap { input -> String? in
             guard case let .text(text, _) = input else { return nil }

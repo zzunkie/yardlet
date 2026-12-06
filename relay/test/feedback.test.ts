@@ -8,7 +8,6 @@ let address = 0;
 let send: MockInstance<(message: EmailMessage) => Promise<EmailSendResult>>;
 
 beforeEach(() => {
-  // Each test its own client address, so the per-address limit of one test does not reach another.
   address += 1;
   send = vi.spyOn(env.FEEDBACK_MAIL! as { send(message: EmailMessage): Promise<EmailSendResult> }, "send");
   send.mockResolvedValue({ messageId: "message" });
@@ -90,7 +89,6 @@ describe("feedback", () => {
   it("refuses a large body, another media type and another method", async () => {
     const large = JSON.stringify(submission({ message: "x".repeat(17 * 1024) }));
     expect(await status(await post(large))).toEqual([413, { status: "tooLarge" }]);
-    // A body larger than its Content-Length says is cut off when it is read.
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(large));

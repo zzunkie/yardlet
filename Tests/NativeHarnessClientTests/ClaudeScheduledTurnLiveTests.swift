@@ -2,13 +2,6 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
-/// A turn Claude Code starts itself while Yardlet runs the task, on the product route. The frames are
-/// the ones CLI 2.1.299 sent when a one-shot `CronCreate` fired (`yardlet-sandbox`, 2026-10-22):
-/// `command_lifecycle` `started` under the uuid it saves the prompt under, `system/init`, the answer,
-/// `result`, then `completed`; no `user` frame, and the saved record on disk only after `started`
-/// (the CLI writes its transcript every 100 ms). A background task's notice, which it queues under no
-/// uuid, comes with no lifecycle frame at all (2026-10-24). The fake transport speaks those frames and
-/// the test writes the record as the CLI does; no model is asked anything.
 @MainActor final class ClaudeScheduledTurnLiveTests: XCTestCase {
     func testAPromptTheCLIQueuedItselfOpensItsOwnTurnAndReadsAsItsRecordSays() async throws {
         let fixture = try await makeFixture()
@@ -17,7 +10,6 @@ import XCTest
         await transport.emit(try json(result))
         try await waitUntil { model.store.sessions.first?.status == .ready }
 
-        // A check-in fires: the turn opens at once, before the CLI has written its prompt.
         let checkIn = UUID().uuidString.lowercased()
         await transport.emit(try json(lifecycle(checkIn, "started")))
         await transport.emit(try json(initFrame))
@@ -47,8 +39,6 @@ import XCTest
         XCTAssertNil(turns[1].actions.restoreFiles)
         XCTAssertEqual(turns[0].actions.restoreFiles?.text, "Some files came in by message.")
 
-        // A background subagent starts a command of its own after Claude answered: a row of the line
-        // above the composer, which leaves that answer its turn's answer.
         await transport.emit(try json(subagentTaskStarted))
         try await waitUntil {
             (model.transcriptBySessionID[task.id] ?? []).contains {
@@ -57,10 +47,6 @@ import XCTest
         }
         XCTAssertEqual(answers(model, task).last, ["No new messages."])
 
-        // A background task's notice reads as the saved conversation reads it. 2.1.299 queues it under
-        // no uuid: no `command_lifecycle` and no `user` frame, only `system/task_notification`,
-        // `system/init` and the answer (`yardlet-sandbox`, 2026-10-24). The CLI writes the notice as the
-        // turn starts, before it asks the model.
         await transport.emit(try json(taskNotification))
         await transport.emit(try json(initFrame))
         try save([
@@ -75,13 +61,11 @@ import XCTest
                                               ["The inbox is synced."]],
                        "the answer to the notice is its own turn's, and the one before keeps its answer")
 
-        // Only `started` opens a turn; another state of a command the CLI queued itself changes nothing.
         let sentBefore = lines(model, task).count
         await transport.emit(try json(lifecycle(UUID().uuidString.lowercased(), "completed")))
         XCTAssertEqual(lines(model, task).count, sentBefore, "only `started` opens a turn")
     }
 
-    /// A command the CLI takes into the turn that is running is no turn of its own.
     func testACommandTheCLIReadsIntoTheRunningTurnOpensNoTurn() async throws {
         let fixture = try await makeFixture()
         let model = fixture.model, task = fixture.task, transport = fixture.transport
@@ -91,8 +75,6 @@ import XCTest
         try await waitUntil { model.store.sessions.first?.status == .ready }
         XCTAssertEqual(lines(model, task), ["user: Some files came in by message.", "assistant: Still on the first request."])
     }
-
-    // MARK: - Fixtures
 
     private struct Fixture {
         let model: AppModel
@@ -113,7 +95,6 @@ import XCTest
         var all: [FakeClaudeTransport] { lock.withLock { transports } }
     }
 
-    /// A Claude task on its account's own config folder, its first request running.
     private func makeFixture() async throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-scheduled-\(UUID().uuidString)")
         let config = root.appending(path: "config"), project = root.appending(path: "project")
@@ -167,7 +148,6 @@ import XCTest
                        transcript: folder.appending(path: "\(providerID).jsonl"))
     }
 
-    /// Appends records to the task's saved transcript, as the CLI writes them after the frame.
     private func save(_ records: [String], in fixture: Fixture) throws {
         let data = Data((records.joined(separator: "\n") + "\n").utf8)
         if let handle = try? FileHandle(forWritingTo: fixture.transcript) {
@@ -210,7 +190,6 @@ import XCTest
         #"{"type":"command_lifecycle","command_uuid":"\#(id)","state":"\#(state)","uuid":"\#(UUID().uuidString)","session_id":"s"}"#
     }
 
-    /// A command a background subagent started itself, as 2.1.299 reports it on the main stream.
     private var subagentTaskStarted: String {
         #"{"type":"system","subtype":"task_started","task_id":"bsub1","tool_use_id":"toolu_sub1","description":"Run the quick test suite once","task_type":"local_bash","is_backgrounded":true,"owned_by_subagent":true,"session_id":"s","uuid":"\#(UUID().uuidString)"}"#
     }

@@ -74,11 +74,6 @@ enum HarnessProtocolHostAction: Equatable, Sendable {
     case acceptedEvent(HarnessProtocolEventEnvelope)
 }
 
-/// Serial state machine for one external adapter connection.
-///
-/// The future process host will own one instance and feed it decoded JSONL
-/// frames before dispatch. Keeping admission separate from I/O makes every
-/// fail-closed boundary deterministic and independently testable.
 struct HarnessProtocolHostConnection: Sendable {
     private(set) var phase: HarnessProtocolHostPhase
     private let hostVersions: [HarnessProtocolVersion]

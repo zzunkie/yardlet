@@ -2,14 +2,6 @@
 import AppKit
 import Foundation
 
-/// DEBUG-only latency run of the browser panel (`--ui-fixture=conversation
-/// --ui-fixture-browser-latency=<output directory> --ui-fixture-browser-url=<qa page>`). On the real
-/// panel and host, with the main thread idle and then as busy as the installed app's while tasks
-/// stream (one 17 ms block 28 times a second, the window updates measured on 2026-10-22), it
-/// measures paint-to-display latency and the spacing of displayed frames during an animation, and
-/// wheel-input-to-display latency on a long page (input waits for the main thread like a real
-/// event). It writes `latency.json`; scripts/browser-host-qa/run-latency.sh runs it. Product builds
-/// never compile it.
 @MainActor
 enum BrowserHostLatencyFixture {
     private static var started = false
@@ -23,7 +15,6 @@ enum BrowserHostLatencyFixture {
     }
 }
 
-/// Frames as they were placed on screen, from whichever thread places them.
 private final class ShownFrames: @unchecked Sendable {
     struct Entry { var paintedAt: UInt64; var shownAt: UInt64; var onMain: Bool }
     private let lock = NSLock()
@@ -40,7 +31,6 @@ private final class ShownFrames: @unchecked Sendable {
     func snapshot() -> [Entry] { lock.withLock { entries } }
 }
 
-/// Keeps the main thread busy the way the installed app's window updates did while tasks streamed.
 private final class MainThreadLoad: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
 
@@ -123,8 +113,6 @@ private final class BrowserHostLatencyRunner {
         try? await Task.sleep(for: .seconds(1))
     }
 
-    /// Four seconds of a requestAnimationFrame page: how long each painted frame took to reach the
-    /// screen and how evenly the shown frames were spaced.
     private func measureAnimation(_ controller: BrowserHostPaneController) async -> JSONValue {
         await navigate(controller, base + "animation")
         _ = frames.take()
@@ -145,9 +133,6 @@ private final class BrowserHostLatencyRunner {
         ])
     }
 
-    /// Wheel ticks on a long, otherwise still page. Each tick is queued to the main thread from
-    /// another thread, as the window server's events are; the latency runs from queuing to the
-    /// first frame painted after it reaching the screen.
     private func measureWheelInput(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async -> JSONValue {
         await navigate(controller, base + "large")
         var latencies: [Double] = []

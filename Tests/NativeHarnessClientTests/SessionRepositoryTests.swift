@@ -71,7 +71,6 @@ final class SessionRepositoryTests: XCTestCase {
         let afterArchive = try await reader.loadSessions()
         XCTAssertEqual(afterArchive, [claude])
 
-        // What Yardlet kept of a task's idle compactions goes with the task.
         try await reader.discard(id: claude.id)
         var database: OpaquePointer?
         XCTAssertEqual(sqlite3_open(databaseURL.path(), &database), SQLITE_OK)
@@ -98,7 +97,6 @@ final class SessionRepositoryTests: XCTestCase {
             title: "Future task",
             providerSessionID: "future-session"
         )
-        // A task of a harness removed from the catalog loads as it was saved, account binding included.
         let removed = SessionRecord(
             harness: HarnessKind(rawValue: "gajae-code"),
             workspaceURL: URL(filePath: "/tmp/removed-project"),
@@ -204,7 +202,6 @@ final class SessionRepositoryTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(databaseURL.path(), &database), SQLITE_OK)
         defer { sqlite3_close(database) }
         let existingID = UUID()
-        // The schema as it stood before projects existed, with connection_binding already added.
         let previousSchema = """
             CREATE TABLE sessions (
                 id TEXT PRIMARY KEY NOT NULL,
@@ -278,7 +275,6 @@ final class SessionRepositoryTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(databaseURL.path(), &database), SQLITE_OK)
         defer { sqlite3_close(database) }
         let existingID = UUID()
-        // The schema as it stood before worktree origin existed: projects, but no origin columns.
         let previousSchema = """
             CREATE TABLE sessions (
                 id TEXT PRIMARY KEY NOT NULL,

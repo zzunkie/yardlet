@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// What a task's side panel needs from the window to show other tasks' conversations as tabs.
 struct SidePanelTaskServices {
-    /// The task, while it is neither archived nor gone.
     let record: @MainActor (UUID) -> SessionRecord?
-    /// The tasks the panel can open, most recent first, without the panel's own.
     let choices: @MainActor () -> [SessionRecord]
     let projectName: @MainActor (SessionRecord) -> String
-    /// The tab for a task (`SidePanelTaskTab`), closing with the given action.
     let tab: @MainActor (SessionRecord, _ onClose: @escaping () -> Void) -> AnyView
 
-    /// The + menu's Tasks submenu lists this many.
     static let menuCount = 8
 
     @MainActor func choiceTabs(limit: Int? = nil) -> [WorkSurfaceTab] {
@@ -21,15 +16,9 @@ struct SidePanelTaskServices {
     }
 }
 
-/// Another task's conversation as a side-panel tab: its conversation and composer as its own view has
-/// them (the `TaskDetail` a side chat shows, with that task's composer actions, so a reply queues or
-/// steers as it would there), under the panel's tab strip. A task on screen in another pane of the
-/// window shows a line saying so instead, as the Claude app shows "Showing in another pane", so its
-/// draft, reading place and focus are in one place.
 struct SidePanelTaskTab: View {
     let session: SessionRecord
     let projectName: String
-    /// Shows the pane that has the task on screen; nil when no other pane does.
     let showOtherPane: (() -> Void)?
     let parentFocus: TaskKeyboardFocus
     let childFocus: TaskKeyboardFocus

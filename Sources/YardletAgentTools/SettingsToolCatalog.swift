@@ -1,25 +1,15 @@
 import Foundation
 
-/// The tools that let a task's agent read and change Yardlet's own settings when the person asks in the
-/// conversation, so they need not find the switch in Settings: one lists every switch and choice Settings
-/// offers, with its words as Settings shows them, its value and whether changing it asks the person; the other
-/// changes one through the same path as its Settings control. The app answers both from the one catalog
-/// Settings draws its rows from, and decides there which change waits for the person's approval card
-/// (docs/AGENT_BROWSER_TOOLS.md, "Settings tools"). Listed with the session tools.
 package enum SettingsToolCatalog {
     package static let list = "list_settings"
     package static let update = "update_setting"
 
-    /// The first line of a change's result: `Changed the Yardlet setting “{title}” from “{old}” to “{new}”
-    /// (settingId: {id}).` The words "(settingId: " are only Yardlet's, so the conversation draws a call
-    /// whose result begins so as the change it made (`changed(inResult:)`).
     package static let changedMarker = " (settingId: "
 
     package static func changedLine(title: String, from old: String, to new: String, id: String) -> String {
         "Changed the Yardlet setting “\(title)” from “\(old)” to “\(new)”\(changedMarker)\(id))."
     }
 
-    /// A change read back from its result's first line.
     package struct Change: Equatable, Sendable {
         package var id: String
         package var title: String

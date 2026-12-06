@@ -1,10 +1,5 @@
 import Foundation
 
-/// A Windows command line: one string that the program reads back into its arguments by the C runtime's rules
-/// (`CommandLineToArgvW`), as Foundation's `Process` writes one. An argument with a space, a tab or a quote goes in
-/// quotes; a quote in it is escaped with a backslash, and backslashes before a quote or the closing quote are
-/// doubled, so each argument reads back as it was. A batch file reads its command line by cmd's rules instead,
-/// which is why Yardlet never starts one (`NPMCommandShim`).
 enum WindowsCommandLine {
     static func joined(_ arguments: [String]) -> String {
         arguments.map(quoted).joined(separator: " ")

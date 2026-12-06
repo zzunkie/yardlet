@@ -1,14 +1,7 @@
 import Foundation
 
-/// A pull request's full status, as the session rail's Changes card shows it: its
-/// title and branches, whether it can merge, each check, its reviews and auto-merge.
-/// Read with the person's own `gh` (`gh pr view <url> --json …`); Yardlet asks GitHub nothing else.
 struct PullRequestDetail: Equatable, Sendable {
-    /// One check of the head commit: a GitHub Actions job or another app's check run, or a commit
-    /// status.
     struct Check: Identifiable, Equatable, Sendable {
-        /// How the check sums into the checks' state, as `gh pr checks` buckets them. A cancelled
-        /// check fails; a skipped or neutral one passes.
         enum Bucket: String, Equatable, Sendable, CaseIterable {
             case failing
             case pending
@@ -20,14 +13,11 @@ struct PullRequestDetail: Equatable, Sendable {
         let name: String
         let workflow: String?
         let bucket: Bucket
-        /// GitHub's word for it: `FAILURE`, `IN_PROGRESS`, `SUCCESS`, ….
         let state: String
         let link: URL?
         let startedAt: Date?
         let completedAt: Date?
 
-        /// The Actions run behind the check, from its link (`…/actions/runs/<id>/job/<job>`), which
-        /// `gh run view` and `gh run rerun` take. Nil for a check another app reports.
         var runID: String? { link.flatMap(Self.runID(in:)) }
 
         var duration: TimeInterval? {
@@ -58,7 +48,6 @@ struct PullRequestDetail: Equatable, Sendable {
         let submittedAt: Date?
     }
 
-    /// GitHub's `mergeStateStatus`.
     enum MergeState: String, Equatable, Sendable {
         case clean = "CLEAN"
         case blocked = "BLOCKED"
@@ -75,7 +64,6 @@ struct PullRequestDetail: Equatable, Sendable {
         case merge = "MERGE"
         case rebase = "REBASE"
 
-        /// The flag `gh pr merge` takes for it.
         var flag: String {
             switch self {
             case .squash: "--squash"
@@ -99,23 +87,18 @@ struct PullRequestDetail: Equatable, Sendable {
     let state: TaskPullRequest.State
     let headBranch: String?
     let baseBranch: String?
-    /// The head commit, which a merge names so a newer push is never merged unseen.
     let headSHA: String?
-    /// `MERGEABLE`, `CONFLICTING` or `UNKNOWN`.
     let mergeable: String?
     let mergeState: MergeState
     let review: TaskPullRequest.Review?
     let reviews: [Review]
-    /// Auto-merge's method, while it is on.
     let autoMerge: MergeMethod?
-    /// Failing first, then running, then passing and skipped, each by name.
     let checks: [Check]
 
     var failedChecks: [Check] { checks.filter { $0.bucket == .failing } }
 
     func count(_ bucket: Check.Bucket) -> Int { checks.filter { $0.bucket == bucket }.count }
 
-    /// The checks summed as the badge sums them.
     var checksState: TaskPullRequest.Checks? {
         guard !checks.isEmpty else { return nil }
         if count(.failing) > 0 { return .failing }
@@ -127,13 +110,10 @@ struct PullRequestDetail: Equatable, Sendable {
 
     var isOpen: Bool { state == .open || state == .draft }
 
-    /// What the badge and the sidebar row show for the same pull request.
     var summary: TaskPullRequest {
         TaskPullRequest(number: number, url: url, repository: nil, state: state, checks: checksState, review: review)
     }
 
-    /// "1 failed, 2 in progress, 5 passed, 1 skipped" — the Claude app's checks line (`47HDImpBnt`),
-    /// naming only what is there.
     var checksSummaryText: String? {
         guard !checks.isEmpty else { return nil }
         var parts: [String] = []
@@ -144,7 +124,6 @@ struct PullRequestDetail: Equatable, Sendable {
         return parts.joined(separator: ", ")
     }
 
-    /// `mergeStateStatus` in plain words.
     var mergeStateText: String? {
         guard isOpen else { return nil }
         if hasConflicts { return L10n.string("Merge conflicts") }
@@ -160,7 +139,6 @@ struct PullRequestDetail: Equatable, Sendable {
     }
 }
 
-/// The repository's merge settings, which decide the merge menu's choices.
 struct PullRequestMergeMethods: Equatable, Sendable {
     var squash: Bool
     var merge: Bool
@@ -172,7 +150,6 @@ struct PullRequestMergeMethods: Equatable, Sendable {
         [squash ? .squash : nil, merge ? .merge : nil, rebase ? .rebase : nil].compactMap { $0 }
     }
 
-    /// `gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`.
     static let fields = "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed"
 
     static func parse(_ data: Data) -> PullRequestMergeMethods? {
@@ -183,14 +160,12 @@ struct PullRequestMergeMethods: Equatable, Sendable {
     }
 }
 
-/// `gh pr view <url> --json …` read into a `PullRequestDetail`.
 enum GitHubPullRequestDetailParser {
     static let fields = [
         "number", "url", "title", "state", "isDraft", "headRefName", "baseRefName", "headRefOid", "mergeable",
         "mergeStateStatus", "reviewDecision", "latestReviews", "autoMergeRequest", "statusCheckRollup"
     ].joined(separator: ",")
 
-    /// Nil when the output is not a pull request.
     static func parse(_ data: Data) -> PullRequestDetail? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let summary = GitHubPullRequestStatus.parse(data, source: .transcriptLink),
@@ -223,8 +198,6 @@ enum GitHubPullRequestDetailParser {
             checks: checks)
     }
 
-    /// Each check once — the latest run of a name in a workflow — failing first, then running,
-    /// then passing and skipped, each by name.
     static func checks(_ rollup: [[String: Any]]) -> [PullRequestDetail.Check] {
         var latest: [String: PullRequestDetail.Check] = [:]
         var firstSeen: [String] = []
@@ -247,7 +220,6 @@ enum GitHubPullRequestDetailParser {
                 bucket: bucket(value), state: value, link: link,
                 startedAt: date(entry["startedAt"]), completedAt: date(entry["completedAt"]))
             if let previous = latest[key] {
-                // A re-run reports the same name again; the one that started last stands.
                 if (check.startedAt ?? .distantPast) >= (previous.startedAt ?? .distantPast) { latest[key] = check }
             } else {
                 latest[key] = check
@@ -261,7 +233,6 @@ enum GitHubPullRequestDetailParser {
         }
     }
 
-    /// The same buckets as the badge's sum (`GitHubPullRequestStatus.checks`).
     static func bucket(_ value: String) -> PullRequestDetail.Check.Bucket {
         switch value {
         case "SUCCESS": .passing
@@ -284,15 +255,11 @@ enum GitHubPullRequestDetailParser {
     }
 }
 
-/// Why `gh` could not answer, in the words the card shows.
 enum PullRequestCLIProblem: Error, Equatable, Sendable {
-    /// No `gh` where it is installed.
     case notInstalled
-    /// `gh` is signed out (it exits 4 when a command needs a sign-in).
     case signedOut
     case rateLimited
     case timedOut
-    /// Anything else `gh` said, first line.
     case failed(String)
 
     var message: String {
@@ -325,20 +292,15 @@ enum PullRequestCLIProblem: Error, Equatable, Sendable {
     }
 }
 
-/// A merge, or turning auto-merge on or off, as `gh pr merge` takes it. Built only once the person
-/// confirmed it (`PullRequestDetailCenter.confirmMerge`).
 struct PullRequestMergeRequest: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        /// Merge now with the method.
         case merge(PullRequestDetail.MergeMethod)
-        /// Merge with the method once the checks and reviews allow (`--auto`).
         case enableAuto(PullRequestDetail.MergeMethod)
         case disableAuto
     }
 
     let url: URL
     let kind: Kind
-    /// The head commit the person saw; GitHub refuses the merge if the branch moved since.
     let headSHA: String?
 
     var arguments: [String] {
@@ -356,12 +318,9 @@ struct PullRequestMergeRequest: Equatable, Sendable {
     }
 }
 
-/// Asks GitHub, through the person's `gh`, for a pull request's full status, the failing steps'
-/// log, and — only when the person pressed for it — re-runs failed jobs and merges.
 struct GitHubPullRequestDetailClient: Sendable {
     let cli: any GitHubCLIRunning
     var timeout: Duration = .seconds(20)
-    /// How much of a failed log the card keeps: the end, at most this many lines and bytes.
     static let logLineLimit = 200
     static let logByteLimit = 64 * 1024
 
@@ -384,7 +343,6 @@ struct GitHubPullRequestDetailClient: Sendable {
         return PullRequestMergeMethods.parse(data)
     }
 
-    /// The failed steps' log of an Actions run, its last lines (`gh run view <id> --log-failed`).
     func failedLog(runID: String, in folder: URL) async -> Result<String, PullRequestCLIProblem> {
         switch await run(["run", "view", runID, "--log-failed"], in: folder) {
         case let .success(data): .success(Self.tail(String(decoding: data, as: UTF8.self)))
@@ -392,17 +350,14 @@ struct GitHubPullRequestDetailClient: Sendable {
         }
     }
 
-    /// `gh run rerun <id> --failed`. Only from the person's press.
     func rerunFailedJobs(runID: String, in folder: URL) async -> Result<Void, PullRequestCLIProblem> {
         await run(["run", "rerun", runID, "--failed"], in: folder).map { _ in () }
     }
 
-    /// `gh pr merge …`. Only once the person confirmed it.
     func merge(_ request: PullRequestMergeRequest, in folder: URL) async -> Result<Void, PullRequestCLIProblem> {
         await run(request.arguments, in: folder).map { _ in () }
     }
 
-    /// The end of a log: at most `logLineLimit` lines and `logByteLimit` bytes, whole lines.
     static func tail(_ text: String, lines lineLimit: Int = logLineLimit, bytes byteLimit: Int = logByteLimit) -> String {
         var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         while lines.last?.isEmpty == true { lines.removeLast() }
@@ -428,8 +383,6 @@ struct GitHubPullRequestDetailClient: Sendable {
     }
 }
 
-/// The GitHub page of a remote's repository: `https://github.com/o/r` from `https://github.com/o/r.git`,
-/// `git@github.com:o/r.git` or `ssh://git@github.com/o/r`.
 enum GitHubRemote {
     static func webURL(fromRemote remote: String) -> URL? {
         var text = remote.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -454,7 +407,6 @@ enum GitHubRemote {
         return URL(string: "https://\(host)/\(parts[0])/\(parts[1])")
     }
 
-    /// The branch's page on GitHub.
     static func branchURL(repository: URL, branch: String) -> URL? {
         guard let encoded = branch.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
         return URL(string: repository.absoluteString + "/tree/" + encoded)

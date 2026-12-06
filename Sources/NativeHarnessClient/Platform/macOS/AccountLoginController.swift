@@ -15,8 +15,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
     private(set) var operation: AccountConnectionOperation = .connect
     private(set) var interaction: AccountConnectionInteraction = .guided
     private(set) var wasCancelled = false
-    /// Changes with each command, so the console makes its terminal anew for the next one (a
-    /// sign-in that follows a sign-out in the same console).
     private(set) var commandID = UUID()
     private(set) var connectionVerified = false
 
@@ -32,7 +30,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
     private var automaticPrompt: String?
     @ObservationIgnored private var verifySuccessfulExit: (() async -> Bool)?
     @ObservationIgnored private var verificationTask: Task<Void, Never>?
-    /// A prepared sign-in may replace a successful sign-out before the console redraws.
     @ObservationIgnored var onSuccessfulCompletion: (() -> Void)?
     private var verificationFailed = false
     private let outputLimit = 256 * 1024
@@ -59,8 +56,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         NativeSurfaceResourceRegistry.shared.register(self)
     }
 
-    /// Prepares a command for the interactive SwiftTerm surface. The process starts
-    /// when the view attaches on the next SwiftUI render pass.
     func start(_ command: AccountInteractiveCommand, verifySuccessfulExit: (() async -> Bool)? = nil) {
         stop()
         self.verifySuccessfulExit = verifySuccessfulExit
@@ -86,8 +81,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         terminalView = view
         view.processDelegate = self
         view.onOutput = { [weak self, weak view] in
-            // While the process runs, the terminal poll reads its output. The last lines can
-            // arrive after the exit is reported, once the poll has stopped.
             guard let self, let view, view === self.terminalView, self.exitCode != nil else { return }
             self.refreshTerminalOutput()
         }
@@ -111,7 +104,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
             environment: environment,
             currentDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
         )
-        // A synchronous exit can already have started the next command.
         guard terminalView === view else { return }
         guard view.process.running else {
             if exitCode == nil { didTerminate(exitCode: -1) }
@@ -152,9 +144,6 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         stopProcess(clearOutcome: false)
     }
 
-    /// A read-only provider probe can finish a sign-in or sign-out whose TUI stays
-    /// open after changing authentication. Stop only the console-owned process, without
-    /// inventing a successful process exit or relying on terminal success text.
     func completeVerifiedConnection() {
         guard isRunning, !wasCancelled else { return }
         connectionVerified = true

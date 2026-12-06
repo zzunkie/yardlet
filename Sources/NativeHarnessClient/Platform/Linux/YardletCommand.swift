@@ -3,8 +3,6 @@ import Foundation
 import Glibc
 import YardletRemote
 
-/// `yardlet`, the Linux host's command (docs/LINUX_HOST.md). `yardlet host start` runs the host in the foreground;
-/// the other commands reach the running host over its control socket.
 @main
 enum YardletCommand {
     static let usage = """
@@ -27,7 +25,6 @@ enum YardletCommand {
 
     @MainActor
     static func main() {
-        // A host started from an SSH shell, and a sign-in run from one, start the harnesses as the service does.
         HostSessionEnvironment.detachFromHostSession()
         exit(run(Array(CommandLine.arguments.dropFirst())))
     }
@@ -85,7 +82,6 @@ enum YardletCommand {
         }
     }
 
-    /// What `start` takes: the name devices see, and whether to listen on every address.
     struct StartOptions: Equatable {
         var name: String?
         var reach: RemoteLinuxListener.Reach = .privateNetworks
@@ -116,8 +112,6 @@ enum YardletCommand {
         if case HostControlClient.Failure.notRunning = error { return 3 }
         return 1
     }
-
-    // MARK: - status
 
     private static func status(json: Bool) -> Int32 {
         let reply: HostControlReply
@@ -175,8 +169,6 @@ enum YardletCommand {
         return lines.joined(separator: "\n")
     }
 
-    // MARK: - pair
-
     @MainActor
     private static func pair(waits: Bool, json: Bool) -> Int32 {
         let pairing: HostStatus.Pairing
@@ -188,7 +180,6 @@ enum YardletCommand {
                 print(String(decoding: (try? JSONEncoder.hostControl.encode(opened)) ?? Data(), as: UTF8.self))
             } else {
                 print("Scan the code with the Yardlet app, or open the link on the device:\n")
-                // A terminal shows the code; output to a file or a pipe gets the link alone.
                 if isatty(STDOUT_FILENO) == 1, let code = TerminalQRCode.render(link) { print(code + "\n") }
                 print(link)
                 if let expiresAt = opened.expiresAt {
@@ -199,7 +190,6 @@ enum YardletCommand {
             return fail(error)
         }
         guard waits else { return 0 }
-        // Control-C stops waiting and closes the pairing.
         LinuxSignals.handle([SIGINT], on: .global()) { _ in
             _ = try? HostControlClient.send(HostControlRequest(command: .cancelPairing))
             exit(130)
@@ -220,8 +210,6 @@ enum YardletCommand {
         HostOutput.error("The pairing ended without a device.")
         return 1
     }
-
-    // MARK: - login
 
     private static func login(_ name: String?) -> Int32 {
         guard let name else {
@@ -275,7 +263,6 @@ enum YardletCommand {
         }
         guard let command = started.command, let executable = command.first else { return 1 }
         if let message = started.message, !message.isEmpty { print(message) }
-        // The harness's own sign-in, in this terminal: it prints where to sign in and reads what it needs here.
         let process = Process()
         process.executableURL = URL(filePath: executable)
         process.arguments = Array(command.dropFirst())
@@ -284,10 +271,6 @@ enum YardletCommand {
             HostOutput.error("\(executable) could not start: \(error)")
             return 1
         }
-        // Foundation starts the command in a process group of its own, which the terminal would stop for reading it
-        // (SIGTTIN): it is made the terminal's foreground group, so Control-C reaches it, and continued if it stopped
-        // first, until it ends. Taking the terminal back from the background then needs SIGTTOU blocked, which is
-        // done only after the command has ended, so it inherits nothing of it.
         let terminal = isatty(STDIN_FILENO) == 1
         if terminal {
             _ = tcsetpgrp(STDIN_FILENO, process.processIdentifier)
@@ -312,8 +295,6 @@ enum YardletCommand {
         HostOutput.error("The harness's login still reads signed out.")
         return process.terminationStatus == 0 ? 1 : process.terminationStatus
     }
-
-    // MARK: - project
 
     private static func project(_ arguments: [String]) -> Int32 {
         let request: HostControlRequest

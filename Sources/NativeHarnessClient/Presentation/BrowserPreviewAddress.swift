@@ -84,14 +84,9 @@ struct BrowserPreviewAddress {
 }
 
 struct BrowserPreviewPreferences: Codable, Equatable {
-    /// The page shown last, which a build before side-panel browser tabs opens.
     var address = ""
-    /// The pages of the task's browser tabs and which was in front, kept when it has several, for a
-    /// build before side-panel browser tabs.
     var tabs: [String]?
     var selectedTab: Int?
-    /// Each of the side panel's browser tabs, in the panel's order (2026-10-23).
     var pages: [BrowserTabPage]?
-    /// The pages the task's tabs showed, which the launcher and a new tab's start page offer again (2026-10-29).
     var visited: [BrowserVisitedPage]?
 }

@@ -1,16 +1,10 @@
 import Foundation
 import YardletRemote
 
-/// Stage all, Unstage all and Discard for another device's Review (§15.26), through the local Review's own Git path.
-/// The client names no path, revision or Git argument: the host reads the repository's changes again and acts on
-/// them only while they are the ones the client reviewed.
 enum RemoteReviewWriter {
-    /// `authorize` throws once the device's permission or connection has ended; it runs immediately before each
-    /// step that writes.
     static func write(_ change: RemoteReviewChange, confirmed: Bool, scope: RemoteFileScope,
                       authorize: @Sendable () throws -> Void) async -> RemoteError? {
         guard change.isValid else { return RemoteError(.badRequest) }
-        // Discard cannot be undone: the client asks first, as the local Review does.
         guard change.action != .discard || confirmed else { return RemoteError(.notAllowed, reason: .confirmation) }
         let service = GitDiffService()
         do {
@@ -37,7 +31,6 @@ enum RemoteReviewWriter {
         } catch let error as RemoteError {
             return error
         } catch {
-            // Git's own words can name host paths.
             return RemoteError(.unavailable)
         }
     }

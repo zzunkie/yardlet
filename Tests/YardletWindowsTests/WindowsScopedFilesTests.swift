@@ -3,9 +3,6 @@ import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
-/// Reading and saving beneath a folder without following links on Windows (`ScopedFiles` and
-/// `WorkspaceFileReplacement`, docs/PLATFORM_PORTABILITY.md), on a Windows CI runner: what Claude Code saved reads back,
-/// a reviewed file is saved, and a link beneath the folder is refused, not followed.
 final class WindowsScopedFilesTests: XCTestCase {
     private static let sessionID = "8F7C2A51-3E0B-4C47-9C2D-6A1B0E4F9D33"
     private var folder: URL!
@@ -20,8 +17,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// Files and folders beneath the root read as on the Mac, and a junction, a symbolic link to a folder and one to a
-    /// file beneath it are refused, though each reaches a file outside. The root itself may be a link.
     func testReadsBeneathTheRootAndRefusesLinks() throws {
         let root = folder.appending(path: "projects", directoryHint: .isDirectory)
         let project = root.appending(path: "C--work-app", directoryHint: .isDirectory)
@@ -72,14 +67,12 @@ final class WindowsScopedFilesTests: XCTestCase {
             XCTAssertFalse(files.isDirectory([name]), name)
         }
 
-        // As an account's `projects` linked to another's.
         let linkedRoot = folder.appending(path: "linked-projects", directoryHint: .isDirectory)
         try makeLink(linkedRoot, to: root, "/J")
         XCTAssertEqual(ScopedFiles(root: linkedRoot).openRegularFile(["C--work-app", "session.jsonl"])?.identity,
                        file.identity)
     }
 
-    /// A transcript open for reading leaves Claude Code free to go on appending to it and to remove it.
     func testAnOpenFileLetsClaudeAppendAndRemove() throws {
         let root = folder.appending(path: "projects", directoryHint: .isDirectory)
         let project = root.appending(path: "C--work-app", directoryHint: .isDirectory)
@@ -96,8 +89,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         try FileManager.default.removeItem(at: url)
     }
 
-    /// A conversation Claude Code saved opens with its earlier turns: the newest part first, then the parts before it,
-    /// read through the file opened beneath the config's `projects`, back to its first request.
     func testAClaudeConversationReadsBackToItsFirstTurn() throws {
         let config = folder.appending(path: "config", directoryHint: .isDirectory)
         let project = config.appending(path: "projects/C--work-app", directoryHint: .isDirectory)
@@ -128,10 +119,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertEqual(Self.requests(shown), Array(1...40))
     }
 
-    /// A reviewed file is saved over the old one, keeping its creation time, its attributes and an access list of its
-    /// own, and modified now, as an editor's save leaves it (docs/PLATFORM_PORTABILITY.md). A save through
-    /// a junction, a symbolic link to a folder or one to a file beneath the folder is refused, though each reaches a
-    /// file outside, and so is a save over bytes other than those reviewed, or one the caller stops at the last moment.
     func testSavesAReviewedFileAndRefusesLinks() throws {
         let root = folder.appending(path: "work", directoryHint: .isDirectory)
         let sources = root.appending(path: "Sources", directoryHint: .isDirectory)
@@ -147,7 +134,6 @@ final class WindowsScopedFilesTests: XCTestCase {
                      "../outside/App.swift", #"Sources\..\..\outside\App.swift"#] {
             XCTAssertThrowsError(try Self.save(path, in: root, "changed\n", over: secret), path)
         }
-        // Each link still reaches the file outside, which is as it was.
         for path in ["junction/App.swift", "folder-link/App.swift", "Sources/Link.swift"] {
             XCTAssertEqual(try Data(contentsOf: root.appending(path: path)), secret, path)
         }
@@ -159,7 +145,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertTrue(PathRules.windows.nativePath(of: file).withCString(encodedAs: UTF16.self) {
             SetFileAttributesW($0, keptAttributes)
         })
-        // An entry of the file's own, for LOCAL SERVICE, which a new file in the folder does not have.
         try accessList(file, change: ["/grant", "*S-1-5-19:(R)"])
         let ownList = try accessList(file)
         XCTAssertTrue(ownList.contains("LOCAL SERVICE"), ownList)
@@ -168,7 +153,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         let freshList = try accessList(fresh)
         XCTAssertFalse(freshList.contains("LOCAL SERVICE"), freshList)
         try FileManager.default.removeItem(at: fresh)
-        // Made on 2020-01-01 and last changed on 2021-01-01, in 100-nanosecond intervals since 1601.
         let created: UInt64 = 132_223_104_000_000_000, written: UInt64 = 132_539_328_000_000_000
         try Self.setTimes(file, created: created, written: written)
 
@@ -191,9 +175,6 @@ final class WindowsScopedFilesTests: XCTestCase {
                        ["App.swift", "Link.swift"])
     }
 
-    /// A save while another program has the file open: one reading it and sharing its removal, as most do, goes on
-    /// reading the bytes it opened while the new file takes its place. One reading it without sharing its removal, or
-    /// one writing to it, makes the save fail and leaves the file as it was, with nothing beside it.
     func testASaveWhileAnotherProgramHasTheFileOpen() throws {
         let root = folder.appending(path: "work", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -218,13 +199,11 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false)), ["notes.txt"])
     }
 
-    /// Saves `text` at `path` beneath `root` over the file holding `reviewed`.
     private static func save(_ path: String, in root: URL, _ text: String, over reviewed: Data) throws {
         try WorkspaceFileReplacement.replace(path: path, in: root, with: Data(text.utf8),
                                              expectedDigest: WorkspaceFileReplacement.digest(reviewed), maximumBytes: 1_000)
     }
 
-    /// What Windows keeps of `url` beside its bytes: its attributes and times among them.
     private static func information(_ url: URL) -> BY_HANDLE_FILE_INFORMATION? {
         guard let item = ScopedFiles.open(PathRules.windows.nativePath(of: url), directory: false, asItself: true,
                                           access: DWORD(FILE_READ_ATTRIBUTES)) else { return nil }
@@ -232,10 +211,8 @@ final class WindowsScopedFilesTests: XCTestCase {
         return item.information
     }
 
-    /// `time` as a number of 100-nanosecond intervals since 1601.
     private static func ticks(_ time: FILETIME) -> UInt64 { UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime) }
 
-    /// Gives `url` the creation and last write times `created` and `written`, as `ticks` counts them.
     private static func setTimes(_ url: URL, created: UInt64, written: UInt64) throws {
         let handle = try XCTUnwrap(Self.open(url, access: DWORD(FILE_WRITE_ATTRIBUTES),
                                              sharing: DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)))
@@ -245,7 +222,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertTrue(SetFileTime(handle, &creation, nil, &lastWrite))
     }
 
-    /// `url` opened as another program opens it, for `access` and sharing it as `sharing` says.
     private static func open(_ url: URL, access: DWORD, sharing: DWORD) -> HANDLE? {
         let handle = PathRules.windows.nativePath(of: url).withCString(encodedAs: UTF16.self) {
             CreateFileW($0, access, sharing, nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
@@ -254,7 +230,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         return handle
     }
 
-    /// What `handle` reads from where it is, up to 100 bytes.
     private static func read(_ handle: HANDLE) -> Data {
         var buffer = [UInt8](repeating: 0, count: 100)
         var count: DWORD = 0
@@ -262,7 +237,6 @@ final class WindowsScopedFilesTests: XCTestCase {
         return Data(buffer.prefix(Int(count)))
     }
 
-    /// The access list Windows' own `icacls` shows for `url`, after it makes `change`.
     @discardableResult
     private func accessList(_ url: URL, change: [String] = []) throws -> String {
         let process = Process()
@@ -275,12 +249,9 @@ final class WindowsScopedFilesTests: XCTestCase {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus, 0, "icacls \(change)")
-        // Its output is ASCII here, in UTF-16 or a code page; without the zero bytes it reads the same either way.
         return String(decoding: data.filter { $0 != 0 }, as: UTF8.self)
     }
 
-    /// A link as Windows' own `mklink` makes it: `/J` a junction, `/D` a symbolic link to a folder, none one to a
-    /// file. It must reach what it links to, or a refusal would prove nothing.
     private func makeLink(_ link: URL, to target: URL, _ kind: String?) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)
@@ -306,7 +277,6 @@ final class WindowsScopedFilesTests: XCTestCase {
                              "content": .array([.object(["type": .string("text"), "text": .string(text)])])])]
     }
 
-    /// The requests' numbers, in order.
     private static func requests(_ entries: [TranscriptEntry]) -> [Int] {
         entries.compactMap { entry in
             guard case let .user(text, _) = entry.content, text.hasPrefix("Request ") else { return nil }

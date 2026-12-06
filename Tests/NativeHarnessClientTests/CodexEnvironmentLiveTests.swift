@@ -22,8 +22,6 @@ final class CodexEnvironmentLiveTests: XCTestCase {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        // A temporary original home proves the product route without reading account credentials
-        // or creating a thread in the user's real Codex history. No model turn is sent.
         let nativeHome = root.appending(path: "native-codex", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: nativeHome, withIntermediateDirectories: true)
         let paths = CodexEnvironmentPaths(

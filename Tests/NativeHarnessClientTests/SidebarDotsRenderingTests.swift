@@ -4,8 +4,6 @@ import UniformTypeIdentifiers
 import XCTest
 @testable import NativeHarnessClient
 
-/// Renders the sidebar's status dots and nested sessions offscreen into `.build/sidebar-dots-qa`,
-/// light and dark.
 @MainActor
 final class SidebarDotsRenderingTests: XCTestCase {
     private let now = Date()
@@ -49,7 +47,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             .environment(monitor)
             .environment(pullRequests)
             .environment(\.taskAttentionDetails, details)
-            // The window's monochrome tint (`MainWindow`), which colours the rows' controls.
             .tint(Color.primary)
     }
 
@@ -81,10 +78,8 @@ final class SidebarDotsRenderingTests: XCTestCase {
         let docsProject = projects.ensureProject(forRoot: docs, name: "Docs")
         let approval = task("Approve the index migration", .claudeCode, in: yardlet, status: .waitingForApproval)
         let question = task("Pick the icon set for the toolbar", .codex, in: yardlet, status: .running)
-        // A question a restart cut off: no turn runs, and the task waits for the answer all the same.
         let askedAgain = task("Choose the first settings fix", .claudeCode, in: yardlet, unread: true)
         let failed = task("Fix the flaky sampler test", .openCode, in: yardlet, status: .failed, completion: .failed)
-        // A turn a lost connection cut off, continuing once the network is back.
         let offline = task("Push the release notes", .claudeCode, in: yardlet, status: .failed, completion: .failed)
         let limited = task("Run the full test suite", .claudeCode, in: yardlet, status: .completed, completion: .completed)
         let running = task("Build the release bundle", .cursorAgent, in: yardlet, status: .running)
@@ -159,8 +154,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         let childB = task("Rebuild the index", .claudeCode, in: yardlet, status: .running, parent: parent)
         let grandchild = task("Check the index sizes", .claudeCode, in: yardlet, status: .completed,
                               completion: .completed, unread: true, parent: childB)
-        // Past `deepestNesting`, beside the task it was started from; and under an archived task, a
-        // level in from the task that one was started from.
         let greatGrandchild = task("Compare the index sizes", .codex, in: yardlet, parent: grandchild)
         let archivedStep = task("Archived step", .claudeCode, in: yardlet, parent: childA)
         let afterArchivedStep = task("Verify the backfill", .codex, in: yardlet, status: .running, parent: archivedStep)
@@ -222,12 +215,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
                       spoken.description)
     }
 
-    /// A task with nested tasks shows the Claude app's caret after its title: while they are hidden,
-    /// and on hover. Pressing it hides or shows them without selecting the row, as the row's
-    /// accessibility action does, and every row's state stays in one column at the row's end. A
-    /// hovered row offers its menu and "New nested task", as a project's label offers its menu and a
-    /// new task; where no nested task can start, its menu alone. Drawn at the sidebar's narrowest
-    /// width into `.build/sidebar-dots-qa/family-caret-{rest,hover}-*.png`, light and dark.
     func testAFamilyCaretFollowsTheTitleAndAHoveredRowOffersANestedTask() throws {
         let yardlet = URL(filePath: "/tmp/sidebar-dots-qa/yardlet", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -259,7 +246,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             host.settle(passes: 10)
             return (host, store)
         }
-        // What an assistive app reads each element as: a menu drawn borderless gives its name as its title.
         func labels(in host: WindowlessRender.Host<some View>) -> [String] {
             WindowlessRender.withAccessibilityTree {
                 var names: [String] = []
@@ -282,13 +268,11 @@ final class SidebarDotsRenderingTests: XCTestCase {
             let capture = try host.capture()
             try WindowlessRender.writePNG(capture.bitmap,
                                           to: directory.appending(path: "family-caret-rest-\(appearance.suffix).png"))
-            // Each row's dot ends in the same column, the folded row's too.
             let ends = rows.map { inkEnd(in: capture, row: $0) }
             XCTAssertEqual(Set(ends.map { $0.map { Int($0.rounded()) } }).count, 1, "Dots end at \(ends)")
             XCTAssertFalse(ends.contains(nil), "Dots end at \(ends)")
             guard appearance == .light else { continue }
 
-            // The caret, just after the title, shows the nested tasks and leaves the selection alone.
             let titleWidth = (folded.title as NSString).size(withAttributes: [
                 .font: NSFont.systemFont(ofSize: ParityType.control.size, weight: .semibold)]).width
             let titleStart = rows[2].minX + SidebarRowLeading<EmptyView>.titleLeading()
@@ -297,12 +281,10 @@ final class SidebarDotsRenderingTests: XCTestCase {
             XCTAssertEqual(activated, [], "The caret selected the row")
             press(at: NSPoint(x: titleStart + titleWidth / 2, y: size.height - rows[2].midY), in: host)
             XCTAssertEqual(activated, [.session(folded.id)])
-            // The row's accessibility action hides the open family's tasks.
             XCTAssertTrue(try performAction(L10n.string("Hide nested sessions"), onRowTitled: open.title, in: host))
             XCTAssertTrue(store.isCollapsed(openKey))
         }
 
-        // Hovered, a row offers its menu and a nested task under it; Pin and Archive stay in the menu.
         for appearance in WindowlessRender.Appearance.allCases {
             var nested: [UUID] = []
             let (host, _) = try host(appearance, hovering: [open, child, folded],
@@ -319,7 +301,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             XCTAssertEqual(nested.count, 1)
         }
 
-        // Where no nested task can start, a hovered row offers its menu alone.
         let (host, _) = try host(.light, hovering: [plain], onNewNestedTask: nil)
         defer { host.close() }
         let shown = labels(in: host)
@@ -327,8 +308,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         XCTAssertFalse(shown.contains(L10n.string("New nested task")), shown.description)
     }
 
-    /// Where the drawing in a row's middle ends, in points from the window's left: the last pixel
-    /// unlike the sidebar at the row's end. `row` is in the window's top-left space (`rowFrames`).
     private func inkEnd(in capture: WindowlessRender.Capture, row: CGRect) -> CGFloat? {
         let scale = capture.backingScaleFactor, bitmap = capture.bitmap
         let y = Int(row.midY * scale)
@@ -343,7 +322,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         return nil
     }
 
-    /// Performs the custom accessibility action `name` of the row titled `title`.
     private func performAction(_ name: String, onRowTitled title: String,
                                in host: WindowlessRender.Host<some View>) throws -> Bool {
         try WindowlessRender.withAccessibilityTree {
@@ -365,23 +343,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         }
     }
 
-    // MARK: - Moving a task among the families
-
-    /// A row pressed and moved past the drag threshold starts a drag that carries its task, and a click
-    /// shows the task without one, through mouse events sent to a window ordered in transparent and off
-    /// screen; the drag session the row asks AppKit for is recorded rather than begun
-    /// (`RecordedDragSessions`). A task dragged over a row shows where it would go, through SwiftUI's own
-    /// drop path in an unshown window: the row outlined while it would go under it, a line at the row's
-    /// level along its edge while it would go beside it, nothing over a task under it. A drop moves it
-    /// there, and the row's menu offers the same moves. On a long list a drag draws again only the row it
-    /// is over. Drawn into `.build/sidebar-dots-qa`, light and dark:
-    ///
-    /// - `nest-drag-under-*.png`: "Write the notes" dragged onto "Tag the build".
-    /// - `nest-drag-beside-*.png`: "Check the tag" dragged to the bottom edge of "Tag the build", to go
-    ///   up a level beside it.
-    /// - `nest-menu-*.png`: the menu of "Check the tag", with its "Move under task" submenu.
-    /// - `nest-moved-*.png`: once "Write the notes" was dropped on "Tag the build" and "Check the tag"
-    ///   moved up a level from its menu.
     func testADraggedTaskShowsWhereItGoesAndADropOrTheMenuMovesItThere() async throws {
         let yardlet = URL(filePath: "/tmp/sidebar-dots-qa/yardlet", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -413,7 +374,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             defer { host.close() }
             host.settle()
             let rows = Dictionary(uniqueKeysWithValues: zip(titles, try rowFrames(titles, in: host)))
-            /// A point `fromTop` down a row, unflipped as a drag gives it.
             func point(_ title: String, _ fromTop: CGFloat) -> NSPoint {
                 let row = rows[title]!
                 return NSPoint(x: row.midX, y: size.height - row.minY - fromTop)
@@ -441,7 +401,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             XCTAssertTrue(moves.isEmpty, "Passing over a row moves nothing")
         }
 
-        // A click on "Write the notes" shows it; pressed and moved, the row starts the task's drag.
         let sessions = try RecordedDragSessions()
         defer { sessions.restore() }
         do {
@@ -456,14 +415,12 @@ final class SidebarDotsRenderingTests: XCTestCase {
             press(at: start, in: pressed)
             XCTAssertEqual(shown, [.session(notes.id)], "a click shows the task")
             XCTAssertTrue(sessions.items.isEmpty, "a click starts no drag")
-            // Along the row, so a press the drag did not take would let go on the row and show it again.
             press(at: start, movingBy: CGSize(width: 32, height: 0), in: pressed)
             XCTAssertEqual(shown, [.session(notes.id)], "a drag shows nothing")
             XCTAssertEqual(sessions.items.count, 1, "the row's drag starts")
             sessions.endAll()
             pressed.settle(passes: 2)
             let item = try XCTUnwrap(sessions.items.first?.first?.item as? NSPasteboardWriting)
-            // What the drag's pasteboard holds for a drop, as `TaskRowDrag` writes it below.
             let pasteboard = NSPasteboard(name: NSPasteboard.Name("yardlet-test-drag-\(UUID().uuidString)"))
             defer { pasteboard.releaseGlobally() }
             pasteboard.clearContents()
@@ -475,9 +432,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         }
         XCTAssertEqual(SidebarNesting.draggedTaskID, notes.id, "a row passed over reads the task dragged")
 
-        // A drop on "Tag the build" moves the task where the row showed. SwiftUI reads a dropped item only
-        // in a type Launch Services knows as data, from a registered bundle that declares it: an
-        // installed Yardlet, or the bundle the nightly run registers (.github/workflows/full-tests.yml).
         guard UTType.yardletTaskReference.conforms(to: .data) else {
             return XCTFail("No registered bundle declares \(UTType.yardletTaskReference.identifier), "
                            + "so a drop cannot read the task")
@@ -496,7 +450,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         try await waitUntil { store.sessions.first { $0.id == notes.id }?.parentTaskID == tag.id }
         XCTAssertEqual(moves, ["Write the notes → Tag the build"])
 
-        // The row's menu, built as a right click builds it, without opening it.
         host.hosting.rootView = view(.light)
         host.settle()
         let checkRow = try rowFrames([check.title], in: host)[0]
@@ -531,7 +484,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             .environment(\.colorScheme, appearance.colorScheme)
         }
 
-        // "Move up one level": beside the task it was under.
         let up = try XCTUnwrap(items.firstIndex { $0.title == L10n.string("Move up one level") })
         try XCTUnwrap(menu).performActionForItem(at: up)
         try await waitUntil { store.sessions.first { $0.id == check.id }?.parentTaskID == plan.id }
@@ -546,8 +498,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
                                 "Update the docs@0"])
     }
 
-    /// On a long list, a task dragged across rows draws again only the row it shows a place on: as the
-    /// place shows and as it goes. Between two top-level rows a top-level task has nowhere new to go.
     func testADragOverALongListDrawsOnlyTheRowItIsOver() throws {
         let yardlet = URL(filePath: "/tmp/sidebar-dots-qa/long", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -583,20 +533,10 @@ final class SidebarDotsRenderingTests: XCTestCase {
                 drag.close()
             }
         }
-        // The row under the pointer as its place shows and goes; the other 79 rows stay as drawn.
         XCTAssertEqual(shown, 9)
         XCTAssertLessThanOrEqual(ViewBodyCensus.counts[.sidebarRow] ?? 0, shown * 2)
     }
 
-    // MARK: - Hover card
-
-    /// 2026-10-23 user decision (the Codex app's hover card): a row's card opens after the pointer
-    /// rests on it, moves to the next row at once, opens at once over the row's end, closes when the
-    /// pointer leaves for neither the card nor a row and when the list scrolls, and opens the pull
-    /// request on a click. SwiftUI reads hover from the real pointer, so the rows' reports
-    /// (`rowHovered`, `rowLeft`) are made here with the rows' frames in the window; the scroll is the
-    /// sidebar's own and the pull request line is pressed as a button. The card draws into
-    /// `.build/sidebar-dots-qa/hover-card-*.png`, light and dark.
     func testAHoverCardShowsTheTaskBesideItsRow() async throws {
         let yardlet = URL(filePath: "/tmp/sidebar-dots-qa/yardlet", directoryHint: .isDirectory)
         let projects = ProjectStore()
@@ -609,7 +549,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         let pullRequest = URL(string: "https://github.com/example/yardlet/pull/131")!
         pullRequests.setPullRequest(.init(number: 131, url: pullRequest, repository: nil, state: .open, checks: .failing),
                                     for: withPR.id)
-        // A child an agent started, on the account automatic assignment picked.
         let limit = AccountUsageMetric(id: "claude:session:", label: L10n.format("%.0f hour limit", 5.0), usedFraction: 0.12,
                                        detail: "", resetsAt: Date().addingTimeInterval(3 * 3600), evidence: .exactQuota,
                                        windowMinutes: 300)
@@ -630,7 +569,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
                                     cpuPercent: nil, pullRequest: nil, accountAssignment: assignment)
         ]
         var opened: [URL] = []
-        // Where the pointer is, which the card reads to tell a resting pointer from a moving one.
         var pointer = NSPoint.zero
         let state = SidebarHoverCardState(pointerLocation: { pointer })
         let size = NSSize(width: ParityTheme.sidebarWidth + 420, height: 420)
@@ -666,25 +604,21 @@ final class SidebarDotsRenderingTests: XCTestCase {
                 host.settle(passes: 2, interval: 0.01)
             }
             let shown = { state.card?.content.title }
-            // The window going in and out of use closes a card: let the ordering in settle first.
             await wait(.milliseconds(300))
             for card in cards { state.rowLeft(card.taskID) }
 
-            // A rest opens the card beside its row; it does not open before.
             hover(0)
             XCTAssertNil(shown(), "Opened before the pointer rested")
             await wait(SidebarHoverCardTiming.openDelay + .milliseconds(150))
             XCTAssertEqual(shown(), "Polish the onboarding copy")
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "hover-card-pr-\(appearance.suffix).png"))
-            // The next row's opens at once.
             state.rowLeft(withPR.id)
             hover(1)
             XCTAssertEqual(shown(), "Fix the flaky sampler test")
             await wait(.milliseconds(50))
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "hover-card-error-\(appearance.suffix).png"))
-            // Onto the card it stays; off it, to neither the card nor a row, it closes.
             state.rowLeft(failed.id)
             state.cardHovered(true)
             await wait(SidebarHoverCardTiming.closeGrace + .milliseconds(100))
@@ -692,14 +626,12 @@ final class SidebarDotsRenderingTests: XCTestCase {
             state.cardHovered(false)
             await wait(SidebarHoverCardTiming.closeGrace + .milliseconds(100))
             XCTAssertNil(shown())
-            // Cold again, the row's end, where its buttons are, opens it at once.
             await wait(SidebarHoverCardTiming.warmInterval)
             hover(2, atEnd: true)
             XCTAssertEqual(shown(), "Tidy the README")
             await wait(.milliseconds(50))
             try WindowlessRender.writePNG(host.capture().bitmap,
                                           to: directory.appending(path: "hover-card-plain-\(appearance.suffix).png"))
-            // The list's scroll closes it, and a row under the resting pointer opens none until it moves.
             let scroll = try XCTUnwrap(scrollView(in: host.hosting))
             await scrollList(scroll, to: 120, in: host)
             XCTAssertNil(shown(), "A scroll left the card open")
@@ -707,7 +639,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             XCTAssertNil(shown(), "A row under the resting pointer opened a card")
             await scrollList(scroll, to: 0, in: host)
             await wait(SidebarHoverCardTiming.warmInterval)
-            // The pull request line opens the pull request and puts the card away.
             hover(0, atEnd: true)
             XCTAssertEqual(shown(), "Polish the onboarding copy")
             await wait(.milliseconds(50))
@@ -723,7 +654,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         XCTAssertEqual(opened.count, 2)
     }
 
-    /// Each row titled as given, in the window's top-left space the card is placed in.
     private func rowFrames(_ titles: [String], in host: WindowlessRender.Host<some View>) throws -> [CGRect] {
         host.hosting.layoutSubtreeIfNeeded()
         let root = host.hosting, window = host.window, height = host.hosting.bounds.height
@@ -746,9 +676,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         }
     }
 
-    /// A press at `start` (in the window's coordinates), moved by `distance` in eight steps and let go,
-    /// as the person's button would: the press goes to the window, and the moves and the release wait
-    /// in the app's queue for whatever follows the press. Nothing goes to the system.
     private func press(at start: NSPoint, movingBy distance: CGSize = .zero,
                        in host: WindowlessRender.Host<some View>) {
         func event(_ type: NSEvent.EventType, _ fraction: CGFloat) -> NSEvent {
@@ -772,10 +699,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         host.settle()
     }
 
-    /// The person's Codex Cloud tasks under Cloud after a long task list, in the whole main window,
-    /// into `.build/sidebar-dots-qa/cloud-{top,end}-*.png`: the list's top, which they do not change,
-    /// and its end with five cloud tasks (a running one, a failed one), "Show more" and nothing of
-    /// theirs among the rows the arrow keys move through. Nothing is pressed: a press opens a browser.
     func testCloudTasksListAfterTheTasksInTheWindow() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-cloud-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -816,7 +739,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
                            updatedAt: now.addingTimeInterval(-Double(index) * 3600), environment: "yardlet",
                            url: CodexCloudTasks.pageURL(nil, id: "task_e_\(index)"))
         }
-        // Two Codex tasks a dot started, as the app's watch reads them: one running, one done.
         let dot = PersonalAgent(id: .init(accountID: "example", userID: "person", agentID: "dot", roomID: "room"),
                                 name: "Atlas", rootThreadID: "root", isPaused: false, isPrimary: true)
         let spawned = [("spawn-1", "Run the release checks on the launch site", "active", -1_800.0),
@@ -829,7 +751,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
             return PersonalAgentCloudTask(agent: dot, accountChoiceID: "account", thread: PersonalAgentThread(
                 binding: .init(id: id, parentID: "root", attachedAt: nil), currentRoot: "root", thread: thread))
         }
-        // Home shown: the list does not scroll back to a shown task's row.
         model.splits.activate(.home)
         let size = NSSize(width: 1280, height: 820)
         let directory = try WindowlessRender.directory("sidebar-dots-qa")
@@ -858,7 +779,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
                 && $0.contains(L10n.string("Running")) }, "The dot's task among the cloud rows, by its time: \(spoken)")
             XCTAssertFalse(spoken.contains { $0.hasPrefix(titles[5]) || $0.hasPrefix(spawned[1].1) }, "Five until Show more")
             if appearance == .light {
-                // The tasks changing leave the cloud rows alone; a cloud task changing draws its row only.
                 ViewBodyCensus.isEnabled = true
                 ViewBodyCensus.reset()
                 defer { ViewBodyCensus.isEnabled = false; ViewBodyCensus.reset() }
@@ -882,7 +802,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         }
     }
 
-    /// The list scrolled to `y`, as its scroll view moves it.
     private func scrollList(_ scroll: NSScrollView, to y: CGFloat, in host: WindowlessRender.Host<some View>) async {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -898,7 +817,6 @@ final class SidebarDotsRenderingTests: XCTestCase {
         (root as? NSScrollView) ?? root.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
     }
 
-    /// The card's pull request line, by what it says it opens.
     private func pullRequestLine(in root: NSView) -> AnyObject? {
         var found: AnyObject?
         func visit(_ node: AnyObject) {
@@ -914,12 +832,8 @@ final class SidebarDotsRenderingTests: XCTestCase {
     }
 }
 
-/// The drag sessions a pressed view asks AppKit for, recorded in place of begun: a session begun for
-/// real would follow the pointer on the real screen. SwiftUI starts a row's drag from its lift gesture
-/// (`beginDraggingSession(with:gesture:source:)`); the event form is recorded too.
 @MainActor
 private final class RecordedDragSessions {
-    /// Each session's dragging items, in the order asked.
     private(set) var items: [[NSDraggingItem]] = []
     private var open: [(NSDraggingSession, NSDraggingSource)] = []
     private var restores: [() -> Void] = []
@@ -942,7 +856,6 @@ private final class RecordedDragSessions {
         }
     }
 
-    /// Ends each session as a drag let go where nothing takes it, so its source stops dragging.
     func endAll() {
         for (session, source) in open { source.draggingSession?(session, endedAt: .zero, operation: []) }
         open = []
@@ -955,9 +868,6 @@ private final class RecordedDragSessions {
     }
 }
 
-/// A task row's drag as AppKit hands it to the view under the pointer, made here rather than by
-/// posting a mouse drag, which would come onto the real screen. Its pasteboard holds the task as the
-/// row's drag item writes it.
 @MainActor
 final class TaskRowDrag: NSObject, @MainActor NSDraggingInfo {
     let draggingDestinationWindow: NSWindow?
@@ -978,8 +888,6 @@ final class TaskRowDrag: NSObject, @MainActor NSDraggingInfo {
 
     func close() { draggingPasteboard.releaseGlobally() }
 
-    /// The view the window hands the drag to: the deepest one under the pointer registered for drags,
-    /// which SwiftUI puts under each view with a drop destination.
     func destination(in root: NSView) -> NSView? {
         for view in root.subviews.reversed() {
             if let found = destination(in: view) { return found }
@@ -988,7 +896,6 @@ final class TaskRowDrag: NSObject, @MainActor NSDraggingInfo {
             ? root : nil
     }
 
-    /// The operation the destination last answered, which AppKit keeps on the drag it hands around.
     @objc(_lastDragDestinationOperation) var lastDragDestinationOperation: NSDragOperation = []
     @objc(_setLastDragDestinationOperation:) func setLastDragDestinationOperation(_ operation: NSDragOperation) {
         lastDragDestinationOperation = operation

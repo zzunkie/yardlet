@@ -2,9 +2,6 @@ import AppKit
 import SwiftUI
 import YardletRemote
 
-/// Settings › Yardlet Instructions: one switch, one editor, and the harnesses that receive
-/// nothing. The text is saved as it is typed and reaches the next launch or resume. Below, the
-/// routing evaluation's switch, off unless the person turns it on.
 struct YardletInstructionsSettingsView: View {
     struct RemoteContext {
         var state: RemoteHostSettings.Instructions
@@ -116,7 +113,6 @@ struct YardletInstructionsSettingsView: View {
     }
 }
 
-/// The routing evaluation's switch, what it costs, and the last report.
 private struct RoutingEvaluationSettingsCard: View {
     @Binding var isEnabled: Bool
     var lastRunAt: Date?

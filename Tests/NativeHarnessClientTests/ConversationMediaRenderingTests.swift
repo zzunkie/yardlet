@@ -7,9 +7,6 @@ import UniformTypeIdentifiers
 import XCTest
 @testable import NativeHarnessClient
 
-/// Pictures an answer's Markdown names (`![alt](source)`), its Mermaid diagrams and a Codex inline visualization, drawn
-/// in a conversation at two widths and in both appearances. Review images go to `.build/chat-media-qa/`;
-/// set `YARDLET_MEDIA_QA_LABEL` to name a run (for example `before`).
 @MainActor
 final class ConversationMediaRenderingTests: XCTestCase {
     private let decoder = CodexTaskDecoder()
@@ -21,18 +18,14 @@ final class ConversationMediaRenderingTests: XCTestCase {
                                                                      directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workspace.appending(path: "docs"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: workspace.appending(path: "shots"), withIntermediateDirectories: true)
-        // A chart as a Retina screenshot would be: 1,600 × 1,000 pixels at 144 dpi, 800 × 500 points.
         try Self.writeChart(to: workspace.appending(path: "docs/latency.png"), pixels: CGSize(width: 1_600, height: 1_000),
                             dpi: 144, hue: 0.58)
-        // Two smaller pictures side by side.
         try Self.writeChart(to: workspace.appending(path: "before.png"), pixels: CGSize(width: 900, height: 600),
                             dpi: 144, hue: 0.02)
         try Self.writeChart(to: workspace.appending(path: "after.png"), pixels: CGSize(width: 900, height: 600),
                             dpi: 144, hue: 0.33)
-        // A two-second screen recording and a three-second sound.
         try Self.writeMovie(to: workspace.appending(path: "docs/flow.mov"), pixels: CGSize(width: 1_280, height: 800))
         try Self.writeSound(to: workspace.appending(path: "voice.m4a"))
-        // A phone screenshot, taller than it is wide.
         try Self.writeChart(to: workspace.appending(path: "phone.png"), pixels: CGSize(width: 750, height: 1_624),
                             dpi: 144, hue: 0.75)
     }
@@ -74,10 +67,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         }
     }
 
-    /// A long conversation with a picture in every answer holds bitmaps only for the pictures on screen: each takes
-    /// its place from its size alone, decodes once it comes into view and lets its bitmap go once it leaves. The row
-    /// list keeps the views of the rows a viewport above and below the one in view (`ConversationRowListController
-    /// .overscan`), so some pictures are in the window without being on screen.
     func testALongConversationHoldsOnlyThePicturesInView() throws {
         for index in 0..<12 {
             try Self.writeChart(to: workspace.appending(path: "shots/\(index).png"), pixels: CGSize(width: 1_600, height: 1_000),
@@ -103,7 +92,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertGreaterThan(atEnd.count, drawnAtEnd.count, "the conversation should mount more pictures than fit")
         XCTAssertLessThanOrEqual(drawnAtEnd.count, 3, "only the pictures in view hold bitmaps")
 
-        // Scroll up through what is mounted: the pictures left behind let go, the ones now in view draw.
         let top = scroll.documentView.map { $0.isFlipped ? 0 : $0.bounds.height - scroll.contentView.bounds.height } ?? 0
         scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -115,12 +103,9 @@ final class ConversationMediaRenderingTests: XCTestCase {
         print("media long conversation: mounted \(Self.bitmaps(in: host.hosting).count) pictures, drawn \(drawnAtEnd.count) at the end and \(drawnAtTop.count) at the top")
     }
 
-    /// Mermaid blocks draw as diagrams, a flowchart and a sequence diagram, and again when the appearance changes; a
-    /// block Mermaid cannot read stays its code.
     func testMermaidBlocksDrawAsDiagramsInBothAppearances() throws {
         let directory = try WindowlessRender.directory("chat-media-qa")
         let size = NSSize(width: 900, height: 1_400)
-        // The window's appearance is the conversation's, so changing it changes the diagrams'.
         let host = WindowlessRender.Host(
             conversation(.claudeCode, entries: entries(answer: Self.mermaidAnswer))
                 .frame(width: size.width, height: size.height, alignment: .top)
@@ -144,10 +129,7 @@ final class ConversationMediaRenderingTests: XCTestCase {
         }
     }
 
-    /// A long conversation with a diagram in every answer draws only the diagrams that come on screen, each once:
-    /// one scrolled back into view is drawn from what was kept, without Mermaid.
     func testALongConversationDrawsOnlyTheDiagramsOnScreen() throws {
-        // Sources no earlier test drew, so the shared cache does not answer for them.
         let run = UUID().uuidString
         var entries: [TranscriptEntry] = []
         for turn in 0..<120 {
@@ -185,13 +167,10 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertGreaterThan(rendersAtEnd, 0)
         XCTAssertLessThanOrEqual(rendersAtEnd, onScreenAtEnd, "only the diagrams on screen are drawn")
 
-        // The reader's own scrolling, which stops the conversation following its end: a notch of the wheel, then on.
         let scroll = try XCTUnwrap(Self.scrollView(in: host.hosting))
         func read(to y: (NSView) -> CGFloat) throws {
             let document = try XCTUnwrap(scroll.documentView)
             let towardTop = (y(document) < scroll.contentView.bounds.minY) == document.isFlipped
-            // Jump in one step. A wheel notch can expose another diagram before the destination,
-            // which would count two different viewports against the one below.
             if let list = scroll as? ConversationRowListScrollView {
                 if towardTop { list.scrollToBeginningOfDocument(nil) } else { list.scrollToEndOfDocument(nil) }
                 return
@@ -204,10 +183,7 @@ final class ConversationMediaRenderingTests: XCTestCase {
             scroll.reflectScrolledClipView(scroll.contentView)
         }
 
-        // Up through what is mounted: the diagrams now in view are drawn, those left behind let their bitmaps go.
         try read { $0.isFlipped ? 0 : $0.bounds.height - scroll.contentView.bounds.height }
-        // The code placeholder and the finished diagram can have different heights. Count blocks
-        // that actually intersect the viewport while it settles, including the initial placeholders.
         func visibleBlocks() -> Set<ObjectIdentifier> {
             Set(Self.mermaidBlocks(in: host.hosting).filter {
                 $0.window != nil && !$0.visibleRect.intersection($0.bounds).isEmpty
@@ -229,7 +205,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertLessThanOrEqual(rendersAtTop - rendersAtEnd, seenAtTop.count, "only the diagrams on screen are drawn")
         XCTAssertTrue(drawnAtEnd.allSatisfy { !$0.isDrawn }, "the diagrams scrolled away keep no bitmap")
 
-        // Back down: the diagrams there show again from what was kept.
         try read { $0.isFlipped ? $0.bounds.height - scroll.contentView.bounds.height : 0 }
         host.settle(until: { Self.diagrams(in: host.hosting).contains { $0.isDrawn && !drawnAtTop.contains($0) } })
         host.settle(passes: 20)
@@ -237,7 +212,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         print("mermaid long conversation: mounted \(mounted.count) blocks, \(onScreenAtEnd) on screen at the end; Mermaid drew \(rendersAtEnd) at the end, \(rendersAtTop) after scrolling to the top (\(onScreenAtTop) on screen there) and \(diagrams.renderCount - before) after scrolling back")
     }
 
-    /// A video plays in place once pressed, and only then has a player; starting a sound pauses it.
     func testAVideoPlaysInPlaceWhenPressed() throws {
         let answer = "The flow: ![flow recording](docs/flow.mov)\n\nThe note: ![voice note](voice.m4a)"
         let size = NSSize(width: 900, height: 1_000)
@@ -255,8 +229,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertEqual(video.rate, 0, "starting the sound pauses the video")
     }
 
-    /// A web image stays its name and host until the person asks for it, then draws from memory as a file does, and
-    /// its bytes go with the conversation that loaded them. Nothing is fetched here: the load is the test's.
     func testAWebImageLoadsOnlyWhenAskedAndStaysInMemory() async throws {
         let png = try Data(contentsOf: workspace.appending(path: "before.png"))
         let address = try XCTUnwrap(URL(string: "https://images.example.com/chart.png"))
@@ -292,7 +264,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
                 path: "web-image-loaded-\(appearance.suffix).png"))
         }
 
-        // The bytes go with the conversation that loaded them.
         var webImages: TranscriptWebImages? = TranscriptWebImages(fetch: { _ in png })
         webImages?.load(address)
         try await waitUntil { webImages?.loaded(address) != nil }
@@ -302,8 +273,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         try await waitUntil { TranscriptMemoryImages.shared.data(for: memory) == nil }
     }
 
-    /// Where a web image may be fetched from: `https` to a public address, never a private, loopback, link-local,
-    /// shared or reserved one, written as a name or a number.
     func testAWebImageIsFetchedOnlyFromAPublicHTTPSAddress() throws {
         for address in ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c", "8.8.8.8"] {
             XCTAssertTrue(TranscriptWebImageLoader.isPublic(address: address), address)
@@ -321,8 +290,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertTrue(TranscriptWebImageLoader.isAllowed(try XCTUnwrap(URL(string: "https://93.184.215.14/a.png"))))
     }
 
-    /// For review, not for CI: a real fetch of `YARDLET_WEB_IMAGE_QA_URL` (an image) and of `YARDLET_WEB_IMAGE_QA_PAGE`
-    /// (a page, refused). Skipped unless both are set.
     func testARealWebImageLoadsForReview() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let image = environment["YARDLET_WEB_IMAGE_QA_URL"].flatMap(URL.init(string:)),
@@ -357,8 +324,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         }
         return all(view).max { $0.frame.height < $1.frame.height }
     }
-
-    // MARK: - Conversations
 
     private static let answer = """
     The latency drops after the cache change. The chart below is p95 per endpoint over the last day:
@@ -476,9 +441,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         return CodexTaskState(thread: thread)
     }
 
-    // MARK: - Pictures
-
-    /// A two-second H.264 movie of bars that move, at `pixels`.
     static func writeMovie(to url: URL, pixels: CGSize) throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -520,7 +482,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
     }
 
-    /// A three-second tone as AAC.
     static func writeSound(to url: URL) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let file = try AVAudioFile(forWriting: url, settings: [
@@ -535,7 +496,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
 
     private static func expectation(description: String) -> XCTestExpectation { XCTestExpectation(description: description) }
 
-    /// A bar chart of `pixels` at `dpi`, in one hue, as a PNG.
     static func writeChart(to url: URL, pixels: CGSize, dpi: Double, hue: CGFloat) throws {
         let width = Int(pixels.width), height = Int(pixels.height)
         let context = try XCTUnwrap(CGContext(
@@ -559,7 +519,6 @@ final class ConversationMediaRenderingTests: XCTestCase {
     }
 }
 
-/// A count a `@Sendable` closure can raise.
 private final class LockedCount: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0

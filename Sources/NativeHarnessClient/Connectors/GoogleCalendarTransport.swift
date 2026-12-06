@@ -1,20 +1,15 @@
 import Foundation
 import YardletAgentTools
 
-/// Calendar API v3 requests used by the native calendar. IDs are validated and encoded as
-/// individual path segments before a request is sent.
 struct GoogleCalendarAPI: Sendable {
     let rest: GoogleREST
 
-    /// `calendarList.list`: the calendars in the account's list.
     func calendarList(maxResults: Int, pageToken: String? = nil) async throws -> ToolJSON {
         var query = [URLQueryItem(name: "maxResults", value: String(maxResults))]
         if let pageToken { query.append(URLQueryItem(name: "pageToken", value: pageToken)) }
         return try await rest.get(["users", "me", "calendarList"], query)
     }
 
-    /// `events.list` of one calendar between two times, a recurring event as its occurrences, by start or, with
-    /// `byUpdate`, by last change. `extra` carries the tools' search and filters.
     func events(calendar: String, from start: Date, to end: Date, zone: TimeZone, maxResults: Int,
                 byUpdate: Bool = false, extra: [URLQueryItem] = [], pageToken: String? = nil) async throws -> ToolJSON {
         let calendar = try GoogleREST.segment(calendar)
@@ -30,13 +25,10 @@ struct GoogleCalendarAPI: Sendable {
         return try await rest.get(["calendars", calendar, "events"], query)
     }
 
-    /// `events.get`.
     func event(calendar: String, id: String) async throws -> ToolJSON {
         try await rest.get(["calendars", try GoogleREST.segment(calendar), "events", try GoogleREST.segment(id)])
     }
 
-    /// Answers the account's own invitation: its attendee entry, and only it, changes. An event the account was
-    /// not invited to has no entry to answer. `notifications` says whom Google tells (`sendUpdates`).
     func respond(calendar: String, event: String, status: String, comment: String?,
                  notifications: [URLQueryItem]) async throws -> ToolJSON {
         let calendar = try GoogleREST.segment(calendar), event = try GoogleREST.segment(event)
@@ -54,8 +46,6 @@ struct GoogleCalendarAPI: Sendable {
                                     notifications)
     }
 
-    /// An event's start and end: instants for a timed event, the days' midnights in `zone` for an all-day one,
-    /// whose end Google gives as the day after its last.
     static func span(of event: ToolJSON, zone: TimeZone) -> (start: Date, end: Date)? {
         func moment(_ value: ToolJSON?) -> Date? {
             if let text = value?["dateTime"]?.stringValue { return CalendarTime.absolute(text) }
@@ -66,7 +56,6 @@ struct GoogleCalendarAPI: Sendable {
         return (start, end)
     }
 
-    /// Where to join the event online: its Meet link, or another service's video entry point.
     static func conferenceLink(_ event: ToolJSON) -> ToolJSON? {
         let video = event["conferenceData"]?["entryPoints"]?.arrayValue?
             .first { $0["entryPointType"]?.stringValue == "video" }?["uri"]
@@ -74,21 +63,14 @@ struct GoogleCalendarAPI: Sendable {
     }
 }
 
-/// The calendar's Google account, through the Calendar API with the account's connector sign-in (the
-/// `calendar.calendarlist.readonly` and `calendar.events` scopes it already has; no other). Reading changes
-/// nothing on Google; an invitation is answered only when the person asks.
 struct GoogleCalendarTransport: CalendarAccountTransport {
     let api: GoogleCalendarAPI
     let account: CalendarAccount
-    /// The zone the days are read in: the Mac's.
     var timeZone: TimeZone = .current
 
-    /// Pages read of one list at most, so a calendar with a runaway recurrence still answers.
     static let pageLimit = 4
     static let pageSize = 250
 
-    /// The calendars in the account's list, its primary first. A calendar is shown as Google's own calendar
-    /// shows it (`selected`); with no choice recorded, only the primary is.
     func calendars() async throws -> [CalendarInfo] {
         var items: [ToolJSON] = []
         var token: String?
@@ -123,13 +105,11 @@ struct GoogleCalendarTransport: CalendarAccountTransport {
         return events
     }
 
-    /// Answers on Google, which tells the organizer as Google Calendar does.
     func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws {
         _ = try await api.respond(calendar: event.id.calendar.calendarID, event: event.id.eventID, status: response.rawValue,
                                   comment: nil, notifications: [URLQueryItem(name: "sendUpdates", value: "all")])
     }
 
-    /// An event of `events.list`; nil for a cancelled one, or one without a start and end.
     static func event(_ json: ToolJSON, in calendar: CalendarKey, zone: TimeZone) -> CalendarEvent? {
         guard let id = json["id"]?.stringValue, json["status"]?.stringValue != "cancelled",
               let span = GoogleCalendarAPI.span(of: json, zone: zone) else { return nil }

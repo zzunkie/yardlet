@@ -1,17 +1,6 @@
 import Foundation
 import YardletAgentTools
 
-/// Yardlet's own OneDrive server: the tools it offers each signed-in Microsoft account, over
-/// Microsoft Graph's drive API (learn.microsoft.com/graph/api/resources/onedrive). Names and
-/// arguments follow Yardlet's Google Drive tools where the two mean the same (`search_files`,
-/// `get_file_metadata`, `read_file_content`, `download_file_content`). Each reaches a harness under
-/// the account's slug (`onedrive_search_files`).
-///
-/// One delegated permission that needs no administrator's consent, `Files.ReadWrite`. Graph has no
-/// narrower permission that writes only new files without a file picker, so the code keeps the
-/// writes to new files and folders: uploads never replace a file (`conflictBehavior` is `fail` or
-/// `rename`), and there is no delete, move, or sharing. Both writes ask the person before every
-/// call through the harness's own approval (`approvalRequired`).
 enum OneDriveToolCatalog {
     static let searchFiles = "search_files"
     static let listFolder = "list_folder"

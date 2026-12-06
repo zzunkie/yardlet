@@ -1,6 +1,5 @@
 import Foundation
 
-/// A provisional Codex attach: the task stays at its old path until its thread answers at the destination.
 struct CodexWorkspaceRecovery {
     let source: SessionRecord
     let folder: URL
@@ -15,7 +14,6 @@ private struct WorkspaceSaveFailure: Error {
 }
 
 extension AppModel {
-    /// Nil means the caller can offer a linked task carrying the old conversation instead.
     func continueCodexInFolder(_ source: SessionRecord, to folder: URL) async throws -> SessionRecord? {
         guard source.harness == .codex, source.providerSessionID != nil else { return nil }
         if store.archivedSessions == nil { try await store.loadArchivedSessions() }
@@ -44,8 +42,6 @@ extension AppModel {
         } catch let failure as WorkspaceSaveFailure {
             throw failure.underlying
         } catch {
-            // The folder may already have been saved before a later attach step failed. Its next
-            // send can retry the same thread; do not make a second task in that case.
             if matchingSession(destination) != nil {
                 await detachRuntime(of: source.id, reason: .workspaceRecovery)?.value
                 throw error
@@ -55,8 +51,6 @@ extension AppModel {
         return matchingSession(destination)
     }
 
-    /// Called before the attached handle becomes visible to senders. The local handle alone echoes
-    /// the request; a server that still holds the old subscription can ignore a new resume cwd.
     func confirmCodexWorkspace(_ recovery: CodexWorkspaceRecovery, resumed handle: HarnessSessionHandle,
                                on adapter: any HarnessAdapter) async throws {
         let source = recovery.source
@@ -91,8 +85,6 @@ extension AppModel {
         guard !store.sessions.contains(where: sharesThread),
               store.archivedSessions?.contains(where: { sharesThread($0.session) }) == false else { return false }
 
-        // The caller already holds the folder change; this operation also holds the conversation
-        // while it attaches. All other reasons for keeping its runtime still apply.
         let blockers = TaskBlocker.keepingRuntime.filter {
             $0 != .change && (!changing || $0 != .conversationChange) && (!attaching || $0 != .runtimeStarting)
         }

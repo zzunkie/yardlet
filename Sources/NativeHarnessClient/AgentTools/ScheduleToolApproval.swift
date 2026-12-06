@@ -1,13 +1,7 @@
 import Foundation
 import YardletAgentTools
 
-/// What Claude Code's request card says for a Yardlet scheduled-task call that changes something,
-/// as the Claude app's card says it ("Allow Claude to create the routine {title}?" over its prompt
-/// and schedule): the action and the schedule's name, then its schedule, where each run goes, and
-/// its prompt. Claude Code asks before each such call (`ScheduleToolCatalog.changingTools`); without
-/// this the card would name only the tool.
 enum ScheduleToolApproval {
-    /// `mcp__yardlet__create_scheduled_task` and the other changing calls; nil for any other tool.
     static func tool(named claudeToolName: String?) -> String? {
         let prefix = "mcp__\(AgentToolEnvironment.serverName)__"
         guard let claudeToolName, claudeToolName.hasPrefix(prefix) else { return nil }
@@ -15,20 +9,13 @@ enum ScheduleToolApproval {
         return ScheduleToolCatalog.changingTools.contains(tool) ? tool : nil
     }
 
-    /// Whose card it is: Claude Code's, or Yardlet's own for a task whose harness did not ask
-    /// (`AgentToolBroker+Approvals`), which names the task rather than Claude.
     enum Asker { case claude, task }
 
-    /// A task a schedule's runs continue, as its card names it.
     struct ContinuedTask: Equatable, Sendable {
         let title: String
-        /// The mode its turns run in, in its harness's words: each run is one of them.
         let mode: String
     }
 
-    /// The task a call's runs continue, for its card: the one `continueTaskId` names (other than `self`, which the
-    /// card says as the caller), else, for a schedule whose destination the call leaves, the task it continues. Nil for
-    /// none, or one the app does not list. Read where the card is made (`ScheduleNameDirectory.describeTask`).
     static func continuedTask(toolName: String?, input: JSONValue,
                               directory: ScheduleNameDirectory = .shared) async -> ContinuedTask? {
         typealias Key = ScheduleToolCatalog.Key
@@ -99,21 +86,17 @@ enum ScheduleToolApproval {
                     ?? L10n.string("Allow this task to run a scheduled task now?")
             lines.append(L10n.string("It starts now with the schedule's own settings."))
         }
-        // A schedule that stands and continues a task: the task, unless the call already named it.
         if tool != ScheduleToolCatalog.create, input[Key.continueTaskID] == nil, let continued {
             lines.append(L10n.format("Task: %@", continued.title))
         }
         if let mode = input[Key.permissionMode]?.stringValue, !mode.isEmpty {
-            // In the words of the harness the runs start on: the caller's (Claude Code's) unless the call names another.
             let harness = input[Key.harness]?.stringValue.flatMap(HarnessCatalog.harness(named:)) ?? .claudeCode
             let name = NewTaskModelChoice.permission(fromTool: mode, harness: harness)
                 .map { $0.permissionName(for: harness) ?? L10n.string("Default") }
             lines.append(L10n.format("Its runs will use %@ mode.", name ?? mode))
         } else if let continued {
-            // Each run is a turn of the task it continues, in that task's mode.
             lines.append(L10n.format("Its runs will use %@ mode.", continued.mode))
         } else if let mode = id.flatMap(modeLookup) {
-            // A schedule that stands: the mode its runs keep, which may do more without asking than the caller may.
             lines.append(L10n.format("Its runs will use %@ mode.", mode))
         }
         var detail = lines.joined(separator: "\n")
@@ -125,8 +108,6 @@ enum ScheduleToolApproval {
         return (title, detail)
     }
 
-    /// The project or folder, or the task, each run goes to, as the call names them: a task by its title where the
-    /// app lists it.
     private static func placeLines(_ input: JSONValue, continued: ContinuedTask?) -> [String] {
         typealias Key = ScheduleToolCatalog.Key
         var lines: [String] = []
@@ -139,7 +120,6 @@ enum ScheduleToolApproval {
         return lines
     }
 
-    /// "Every day at 9:00 AM", "Once, Tomorrow at 9:00 AM", or the cron text Yardlet cannot repeat.
     private static func scheduleLine(_ input: JSONValue, calendar: Calendar, now: Date) -> String? {
         if let cron = input[ScheduleToolCatalog.Key.cronExpression]?.stringValue, !cron.isEmpty {
             guard let trigger = OtherAppScheduleImport.cronTrigger(cron, calendar: calendar) else { return cron }
@@ -153,8 +133,6 @@ enum ScheduleToolApproval {
     }
 }
 
-/// The schedules' names, and the mode a new task's runs start in, which an adapter's request card reads off the main
-/// actor. The scheduler writes it whenever its schedules change.
 final class ScheduleNameDirectory: @unchecked Sendable {
     static let shared = ScheduleNameDirectory()
 
@@ -179,13 +157,10 @@ final class ScheduleNameDirectory: @unchecked Sendable {
         }
     }
 
-    /// The task a schedule's runs continue.
     func target(of id: UUID) -> UUID? {
         lock.withLock { targets[id] }
     }
 
-    /// Names a task for a card made off the main actor: its title and mode, read where the app keeps them. The app
-    /// sets it (`AppModel.scheduleCardTask`); nil for a task it does not list.
     var describeTask: @Sendable (UUID) async -> ScheduleToolApproval.ContinuedTask? {
         get { lock.withLock { describer } }
         set { lock.withLock { describer = newValue } }
@@ -195,17 +170,14 @@ final class ScheduleNameDirectory: @unchecked Sendable {
         lock.withLock { names[id] }
     }
 
-    /// The mode a new task's runs start in, in its harness's words; nil for a schedule whose runs continue a task.
     func mode(of id: UUID) -> String? {
         lock.withLock { modes[id] }
     }
 
-    /// The permission a new task's runs start with, in its harness's words.
     static func runModeName(of destination: ScheduleDestination) -> String {
         modeName(destination.modelChoice, harness: destination.harness)
     }
 
-    /// A permission choice in its harness's words; none is the harness's default.
     static func modeName(_ choice: NewTaskModelChoice?, harness: HarnessKind) -> String {
         (choice ?? NewTaskModelChoice(model: nil)).permissionName(for: harness)
             ?? (harness == .claudeCode ? L10n.string("Manual") : L10n.string("Default"))

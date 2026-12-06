@@ -4,9 +4,6 @@ import FoundationNetworking
 #endif
 import Observation
 
-/// Settings › General "Autocomplete searches and URLs", Chrome's `search.suggest_enabled`, on unless turned off as
-/// in Chrome: what the person types in the address field goes to Google for suggested searches. Off, no request is
-/// sent (Chrome's `CanSendSuggestRequest`); suggestions from the browser's history stay, as they do in Chrome.
 enum SearchSuggestionPreference {
     static let key = "YardletBrowserSearchSuggestions"
 
@@ -15,9 +12,6 @@ enum SearchSuggestionPreference {
     }
 }
 
-/// Chrome's `SearchProvider` request to its default engine's suggest service, Google's: from Yardlet, not the
-/// page's profile, so it carries no cookies and Google's suggestions are not personalized. Requests go at most one
-/// per 100 ms (`kDefaultMinimumTimeBetweenSuggestQueriesMs`), and an address that may be private is not sent.
 @MainActor
 final class BrowserSearchSuggestService {
     nonisolated static let endpoint = "https://www.google.com/complete/search"
@@ -39,7 +33,6 @@ final class BrowserSearchSuggestService {
         return URLSession(configuration: configuration)
     }
 
-    /// Chromium's request (`client=chrome`), its answer in UTF-8 and in the languages the browser host sends.
     nonisolated static func request(for query: String, korean: Bool) -> URLRequest? {
         guard var components = URLComponents(string: endpoint) else { return nil }
         components.queryItems = [
@@ -53,8 +46,6 @@ final class BrowserSearchSuggestService {
         return request
     }
 
-    /// Chrome sends no suggest request for an address that may hold something private (`IsQueryPotentiallyPrivate`):
-    /// a path or another scheme than http(s), a user name, a port, a query or fragment, or an https address's path.
     nonisolated static func mayAsk(about text: String) -> Bool {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return false }
@@ -85,16 +76,11 @@ final class BrowserSearchSuggestService {
     }
 }
 
-/// The address field's suggestions while the person types (Chrome's `OmniboxEditModel`, in short): the rows, the
-/// selected one, and what the person typed apart from the completion after it (docs/BROWSER_HOST.md, "Address
-/// suggestions").
 @MainActor
 @Observable
 final class BrowserAddressAutocomplete {
     private(set) var rows: [BrowserAddressSuggestion] = []
-    /// The first row unless the person moved with the arrows or Tab.
     private(set) var selection = 0
-    /// What the person typed, without the completion.
     private(set) var typed = ""
     @ObservationIgnored private var allowsInline = false
     @ObservationIgnored private var remote: BrowserSearchSuggestions?
@@ -121,8 +107,6 @@ final class BrowserAddressAutocomplete {
         rows.indices.contains(selection) ? rows[selection] : nil
     }
 
-    /// The person typed `text`; `allowsInline` when they typed at its end and did not just delete, so the first row
-    /// may complete it.
     func update(typed text: String, allowsInline: Bool) {
         typed = text
         self.allowsInline = allowsInline
@@ -131,7 +115,6 @@ final class BrowserAddressAutocomplete {
         askForSearches()
     }
 
-    /// The next or previous row, wrapping around (`OmniboxPopupSelection::GetNextSelection`).
     func move(by offset: Int) {
         guard !rows.isEmpty else { return }
         selection = ((selection + offset) % rows.count + rows.count) % rows.count
@@ -149,8 +132,6 @@ final class BrowserAddressAutocomplete {
         selection = 0
     }
 
-    /// Removes the selected row's page or search from the history; the selection stays at its place
-    /// (`TryDeletingPopupLine`). False for a row the history does not hold.
     @discardableResult
     func removeSelected() -> Bool {
         guard let row = selected, row.isFromHistory else { return false }
@@ -184,7 +165,6 @@ final class BrowserAddressAutocomplete {
         }
         let korean = korean
         fetch = Task { [weak self, service] in
-            // Once the person moved to a row, the rows stay as they are: the field shows that row.
             guard let answer = await service.suggestions(for: query, korean: korean), !Task.isCancelled,
                   let self, !self.rows.isEmpty, self.selection == 0 else { return }
             self.remote = answer

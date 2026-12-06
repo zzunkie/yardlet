@@ -1,11 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
 
-/// A task's recency (`updatedAt`, which orders the sidebar) moves only with activity: a message
-/// sent, a turn running or ending, a rename. Connecting a saved task's runtime, as opening its
-/// model menu does, the ready state the runtime reports then, and a setting chosen for the task
-/// leave it where it was. The installed app moved an idle Claude task to the top of the sidebar
-/// when its model menu was opened.
 @MainActor
 final class TaskRecencyTests: XCTestCase {
     func testConnectingAClaudeTaskLeavesItsPlaceInTheSidebar() async throws {
@@ -15,7 +10,6 @@ final class TaskRecencyTests: XCTestCase {
         let before = try current(model, idle).updatedAt
         XCTAssertEqual(sidebar(model), [newer.id, idle.id])
 
-        // What opening the model menu does when it has no list to show: it connects to read one.
         await model.loadProviderCapabilities(for: try current(model, idle))
         XCTAssertTrue(model.isAttached(idle.id))
         try await waitForEvents(of: idle, in: model) { $0.contains { $0.payload == .sessionStatusChanged(.ready) } }
@@ -27,7 +21,6 @@ final class TaskRecencyTests: XCTestCase {
         XCTAssertEqual(try current(model, idle).updatedAt, before, "A setting is not activity")
         XCTAssertEqual(sidebar(model), [newer.id, idle.id])
 
-        // A message sent is.
         await model.send(HarnessUserInput(text: "Run the tests"), to: try current(model, idle))
         XCTAssertGreaterThan(try current(model, idle).updatedAt, before)
         XCTAssertEqual(sidebar(model), [idle.id, newer.id])
@@ -59,7 +52,6 @@ final class TaskRecencyTests: XCTestCase {
         XCTAssertEqual(sidebar(model), [idle.id, newer.id])
     }
 
-    /// The store's own rule, as the attach path and the runtime's reports use it.
     func testTheStoreMovesATaskOnlyForActivity() async throws {
         let saved = Date(timeIntervalSince1970: 1_700_000_000)
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/recency"),
@@ -81,9 +73,6 @@ final class TaskRecencyTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(store.sessions.first?.updatedAt), saved)
     }
 
-    // MARK: - Helpers
-
-    /// A task in the same project made after `session`, so it sits above it in the sidebar.
     private func newerTask(beside session: SessionRecord, in model: AppModel) async throws -> SessionRecord {
         try await Task.sleep(for: .milliseconds(20))
         return try await model.store.createSession(
@@ -99,13 +88,10 @@ final class TaskRecencyTests: XCTestCase {
         try XCTUnwrap(model.store.sessions.first { $0.id == session.id })
     }
 
-    /// Waits until the runtime's events for `session` that `condition` looks for have been taken
-    /// in, so what they change in the store is there to check.
     private func waitForEvents(of session: SessionRecord, in model: AppModel,
                                until condition: ([HarnessEventEnvelope]) -> Bool) async throws {
         for _ in 0..<200 {
             if condition(model.eventsBySessionID[session.id] ?? []) {
-                // Taking an event in finishes with its store write; let that write land.
                 try await Task.sleep(for: .milliseconds(50))
                 return
             }

@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// An item's current two-factor code as authenticator apps show it (docs/BROWSER_VAULT_DESIGN.md §14):
-/// the code in two groups, a ring with the seconds it has left, and a button that copies it.
 struct VaultLiveCode: View {
     let vault: VaultCenter
     let secret: OneTimeCodeSecret
@@ -32,7 +30,6 @@ struct VaultLiveCode: View {
         }
     }
 
-    /// "123 456", "1234 5678".
     static func grouped(_ code: String) -> String {
         guard code.count >= 6 else { return code }
         let middle = code.index(code.startIndex, offsetBy: code.count / 2)
@@ -44,20 +41,13 @@ struct VaultLiveCode: View {
     }
 }
 
-/// What the password manager puts on the clipboard (a code, a password the person copies from an item sheet), as
-/// password managers do: marked concealed (nspasteboard.org), so clipboard history apps leave it out and the agent's
-/// paste does not take it, and cleared after 90 seconds unless something else was copied since, as 1Password clears
-/// what it copied. Universal Clipboard still carries it to the person's own devices.
 @MainActor
 enum VaultClipboard {
     static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     static let clearAfter: Duration = .seconds(90)
-    /// What is to be cleared: the pasteboard and its change count once the value went on it.
     private static var pending: (pasteboard: NSPasteboard, count: Int)?
     private static var quitObserver: NSObjectProtocol?
 
-    /// `currentHostOnly` keeps it off Universal Clipboard too, for a value that opens the whole vault (a backup's
-    /// recovery key).
     static func copy(_ value: String, to pasteboard: NSPasteboard = .general, currentHostOnly: Bool = false) {
         if currentHostOnly {
             pasteboard.prepareForNewContents(with: .currentHostOnly)
@@ -69,8 +59,6 @@ enum VaultClipboard {
         clearLater(pasteboard)
     }
 
-    /// After the person's Copy or Cut in a field that shows a secret: what they copied, when it is part of one of
-    /// `secrets`, is marked and cleared as `copy` does.
     static func conceal(ifPartOf secrets: [String], on pasteboard: NSPasteboard = .general) {
         guard !holdsConcealed(pasteboard), let copied = pasteboard.string(forType: .string),
               copied.count >= VaultScrubList.shortest,
@@ -106,7 +94,6 @@ enum VaultClipboard {
     }
 }
 
-/// The seconds a code has left, as a ring that empties and the number beside it.
 private struct VaultCodeTimer: View {
     let remaining: Int
     let period: Int

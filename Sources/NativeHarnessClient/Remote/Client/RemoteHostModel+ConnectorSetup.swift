@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// The browser half of a host-owned sign-in. Nothing from this operation is persisted on the client.
 @MainActor
 @Observable
 final class RemoteConnectorSetupClient {
@@ -127,11 +126,9 @@ final class RemoteConnectorSetupClient {
                 }
             }
         } catch is CancellationError {
-            // If dismissal raced the start response, cancel again after the host has created the operation.
             let cancelled = await cancelOnHost(start.operationID)
             state = cancelled ?? .init(operationID: start.operationID, connectorID: state?.connectorID, status: .cancelled)
         } catch {
-            // Browser failures contain no server response or credentials.
             self.error = L10n.string("Could not complete sign-in in this computer's browser. Try connecting again.")
             if let cancelled = await cancelOnHost(start.operationID) { state = cancelled }
         }
@@ -166,8 +163,6 @@ final class RemoteConnectorSetupClient {
         case .callback:
             guard let listener else { throw ConnectorOAuthError.stateMismatch }
             let callback = try await listener.callback()
-            // The Mac listener returns the request target with no port. Keep the endpoint that was
-            // registered, carrying only the received query back to the host's OAuth verifier.
             guard var redirect = URLComponents(url: listener.redirectURI, resolvingAgainstBaseURL: false),
                   let received = URLComponents(url: callback, resolvingAgainstBaseURL: false),
                   received.scheme == redirect.scheme, received.host == redirect.host,
@@ -180,7 +175,6 @@ final class RemoteConnectorSetupClient {
         }
     }
 
-    /// The host may ask for a web sign-in, never a file, an application URL, or embedded credentials.
     static func canOpen(_ url: URL) -> Bool {
         guard let host = url.host(), !host.isEmpty, url.user == nil, url.password == nil else { return false }
         if url.scheme?.lowercased() == "https" { return true }

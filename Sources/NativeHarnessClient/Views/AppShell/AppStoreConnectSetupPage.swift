@@ -2,15 +2,8 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → Connectors → Add connector → App Store Connect: Apple's App Store Connect API with an
-/// API key of the person's own (docs/CONNECTORS.md, "Apple"). The person makes the key in App Store
-/// Connect, chooses the `.p8` file App Store Connect let them download once, and confirms its key ID
-/// (read from the file's name) and, for a team key, the issuer ID. The key goes to the keychain;
-/// once Yardlet has checked it, the page asks in a line of its own whether to move the file to the
-/// Trash, rather than with a dialog over the sheet.
 struct AppStoreConnectSetupPage: View {
     let center: ConnectorCenter
-    /// Moves a file to the Trash (tests pass one that does not).
     var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     @State private var team: Bool
     @State private var keyFile: URL?
@@ -18,11 +11,9 @@ struct AppStoreConnectSetupPage: View {
     @State private var issuerID: String
     @State private var busy = false
     @State private var error: String?
-    /// The file to offer to move to the Trash once its key connected.
     @State private var connectedFile: URL?
     @AppStorage(ConnectorSetupProgress.key) private var openedSteps = ""
 
-    /// - Parameters: the page starts with these (review renders).
     init(center: ConnectorCenter, team: Bool = true, keyFile: URL? = nil, keyID: String = "", issuerID: String = "",
          trash: ((URL) throws -> Void)? = nil) {
         self.center = center
@@ -86,7 +77,6 @@ struct AppStoreConnectSetupPage: View {
         }
     }
 
-    /// The key is in the keychain now; the downloaded file need not stay in Downloads.
     private func trashQuestion(_ file: URL) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label {
@@ -111,7 +101,6 @@ struct AppStoreConnectSetupPage: View {
         .parityCard(cornerRadius: 10)
     }
 
-    /// The keys added already, each with its state.
     private var keyList: some View {
         VStack(spacing: 0) {
             ForEach(Array(keys.enumerated()), id: \.element.id) { index, record in
@@ -212,8 +201,6 @@ struct AppStoreConnectSetupPage: View {
         if let id = AppStoreConnectKey.keyID(fromFileName: url.lastPathComponent) { keyID = id }
     }
 
-    /// Reads the file only now, hands the key to the keychain, and once Apple has accepted it
-    /// offers to put the file in the Trash.
     private func connect() {
         guard let keyFile else { return }
         busy = true

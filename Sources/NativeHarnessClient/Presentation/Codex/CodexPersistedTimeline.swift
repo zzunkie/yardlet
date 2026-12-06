@@ -1,58 +1,34 @@
 import Foundation
 
-/// The app-local Codex cards a task keeps across launches (`CodexPersistedTimelineItem`): which
-/// of a presentation's items are saved, and which saved ones supplement a presentation the
-/// provider loaded without them.
-///
-/// Both run on the main actor for every presentation a streaming task publishes. Successive
-/// presentations share the storage of every turn they did not change, so each remembers what a
-/// turn gave last time and redoes only the turns whose items or status changed; the cost follows
-/// what changed rather than the conversation's length.
 struct CodexPersistedTimeline {
     static let limit = 500
 
     private struct SavedTurn {
         let interrupted: Bool
         let items: [CodexItemState]
-        /// The turn's kept items and the saved card each gave, oldest first.
         let sources: [CodexItemState]
         let cards: [CodexPersistedTimelineItem]
     }
 
     private var savedTurns: [String: SavedTurn] = [:]
-    /// The last window, and the turns it came from, newest first.
     private var lastItems: [CodexPersistedTimelineItem] = []
     private var lastTurnIDs: [String] = []
-    /// The last window's cards by turn, in the storage of each turn's saved cards, or nil when a
-    /// turn ID repeats in it. The window is compared with the one before it by these, and saved and
-    /// read back, it is taken apart by them instead of card by card (`updateSupplements`): a turn
-    /// whose cards did not change is the same storage.
     private var lastWindow: [String: ArraySlice<CodexPersistedTimelineItem>]? = [:]
 
-    /// How a window differs from the one before it.
     enum Change: Int, Comparable {
-        /// It is that window.
         case none
-        /// It holds the same cards in the same places, with the same lifecycles; only what they
-        /// show, such as a running command's output, changed.
         case content
-        /// Cards came, went, moved or settled.
         case cards
 
         static func < (lhs: Change, rhs: Change) -> Bool { lhs.rawValue < rhs.rawValue }
     }
 
-    /// How the window `items(from:)` returned last differs from the one it returned before.
     private(set) var lastChange = Change.none
 
-    /// Whether `items` is the window `items(from:)` returned last, as cards saved from it come back.
     func isLastWindow(_ items: [CodexPersistedTimelineItem]) -> Bool {
         Self.sameStorage(items, lastItems)
     }
 
-    /// The newest `limit` cards of `state` worth keeping across a resume, oldest first. While none
-    /// of them changed, as while an answer streams, it is the last window itself, so comparing it
-    /// with the cards saved before is immediate. `lastChange` says what changed.
     mutating func items(from state: CodexTaskState) -> [CodexPersistedTimelineItem] {
         guard let turns = state.thread?.turns else {
             lastChange = lastItems.isEmpty ? .none : .cards
@@ -78,13 +54,11 @@ struct CodexPersistedTimeline {
             newestFirst.append(cards)
             count += cards.count
             if !cards.isEmpty { window?[turnID] = cards }
-            // Cards of the turn outside the window, as the oldest turn's, may change without changing it.
             change = max(change, Self.change(from: lastWindow?[turnID] ?? [], to: cards))
         }
         savedTurns = visited
         if window == nil || lastWindow == nil || turnIDs != lastTurnIDs { change = .cards }
         lastChange = change
-        // An equal turn in other storage is kept as this one, so the next comparison is immediate.
         lastWindow = window
         guard change != .none else { return lastItems }
         var items: [CodexPersistedTimelineItem] = []
@@ -109,12 +83,9 @@ struct CodexPersistedTimeline {
     private func savedTurn(_ turn: CodexTurnState) -> SavedTurn {
         let interrupted = turn.status == .interrupted
         let previous = savedTurns[turn.id]
-        // An equal turn in other storage is kept as this one, so the next state's comparison is
-        // immediate rather than item by item.
         if let previous, previous.interrupted == interrupted, previous.items == turn.items {
             return SavedTurn(interrupted: interrupted, items: turn.items, sources: previous.sources, cards: previous.cards)
         }
-        // A changed turn keeps the cards of its items that did not change.
         var reusable: [String: Int] = [:]
         for index in (previous?.sources ?? []).indices.reversed() { reusable[previous!.sources[index].id] = index }
         var sources: [CodexItemState] = []
@@ -137,18 +108,12 @@ struct CodexPersistedTimeline {
         return false
     }
 
-    /// The saved cards that belong in `state` and are missing from it, or that got further than
-    /// its copy, such as a finished card the provider's history leaves as started. A saved copy
-    /// of a still-running card lags its live output and is left out. A saved answer only fills an
-    /// interrupted turn whose provider omitted it; a provider's own item, even an intentionally
-    /// empty one, always wins. Cards never manufacture a turn the presentation has not loaded.
     mutating func supplementEntries(
         for state: CodexTaskState,
         saved: [CodexPersistedTimelineItem]
     ) -> [CodexItemPageEntry] {
         updateSupplements(for: state, saved: saved)
         guard let results = supplements?.results else { return [] }
-        // Each turn's entries follow its cards; they are read back in the order the cards were saved.
         var next: [String: (card: Int, entries: ArraySlice<(card: Int, entry: CodexItemPageEntry)>)] = [:]
         var entries: [CodexItemPageEntry] = []
         for card in saved {
@@ -164,19 +129,11 @@ struct CodexPersistedTimeline {
         return entries
     }
 
-    /// Merges into `state` the saved cards `supplementEntries` finds for it, as
-    /// `CodexTaskReducer.mergeItemPage` merges them. A turn whose loaded items, status and cards
-    /// are those of the last state, wherever its cards now sit among the saved ones, gets the items
-    /// it merged to then, in the same storage: a state then shares with the last one every turn the
-    /// provider did not change, and what compares turns after the merge (settling cards, choosing the
-    /// cards to save, the views) finds them equal at once rather than item by item. A turn whose
-    /// oldest cards left the window gets those cards' items back as loaded, and keeps the rest.
     mutating func merge(_ saved: [CodexPersistedTimelineItem], into state: inout CodexTaskState) {
         updateSupplements(for: state, saved: saved)
         guard supplements != nil, state.thread != nil else { return }
         let reducer = CodexTaskReducer()
         for (turnID, result) in supplements!.results where !result.entries.isEmpty {
-            // The first turn with the ID, which the reducer merges a page into. Read in place.
             guard let index = state.thread!.turns.indices.first(where: { state.thread!.turns[$0].id == turnID }) else {
                 continue
             }
@@ -192,16 +149,11 @@ struct CodexPersistedTimeline {
         }
     }
 
-    /// Which saved cards each loaded turn takes, worked out again only for the turns whose items or
-    /// status changed.
     private mutating func updateSupplements(for state: CodexTaskState, saved: [CodexPersistedTimelineItem]) {
         guard !saved.isEmpty, let turns = state.thread?.turns, !turns.isEmpty else {
             supplements = nil
             return
         }
-        // The saved cards come back from the repository as the array saved last, so other storage means
-        // other cards; the turns whose cards are the same keep their results (`Supplements.init`). The
-        // window this timeline built last is taken apart by turn as it was put together.
         if supplements.map({ !Self.sameStorage($0.saved, saved) }) ?? true {
             let window = isLastWindow(saved) ? lastWindow : nil
             supplements = Supplements(
@@ -218,7 +170,6 @@ struct CodexPersistedTimeline {
             let result: Supplements.TurnResult
             if var previous = supplements!.results[turnID],
                previous.firstStatus == firstStatus, previous.items == itemsByIndex {
-                // The same items in other storage are kept as these, so the next comparison is immediate.
                 previous.items = itemsByIndex
                 result = previous
             } else {
@@ -251,22 +202,14 @@ struct CodexPersistedTimeline {
         return cards.mapValues { $0[...] }
     }
 
-    /// The saved cards grouped by turn, and what each loaded turn took from them last time.
     private struct Supplements {
         struct TurnResult {
             var items: [[CodexItemState]]
             let firstStatus: CodexTurnStatus
-            /// Each entry with its card's place among the turn's cards it was taken from, of which
-            /// the first `dropped` are no longer saved.
             var entries: ArraySlice<(card: Int, entry: CodexItemPageEntry)>
             var dropped = 0
-            /// The first turn's items once `entries` were merged into them (`merge`).
             var merged: [CodexItemState]?
 
-            /// What the turn takes once its oldest `count` cards are no longer saved, as the window
-            /// moves on: their entries go, and an item only they set in `merged` is the loaded one
-            /// again. False when the turn must be worked out anew: an entry that goes shares its item
-            /// with one that stays, or the merge added its item to the turn.
             mutating func dropOldest(_ count: Int) -> Bool {
                 dropped += count
                 let leaving = entries.prefix(while: { $0.card < dropped })
@@ -288,10 +231,6 @@ struct CodexPersistedTimeline {
         let cardsByTurnID: [String: ArraySlice<CodexPersistedTimelineItem>]
         var results: [String: TurnResult] = [:]
 
-        /// The cards are saved again whenever a card of the running turn starts, settles or streams
-        /// for a second, and once the window is full each new card pushes the oldest out. A turn whose
-        /// cards are the same keeps what it took and merged, wherever its cards now sit, and a turn
-        /// that lost its oldest cards keeps the rest.
         init(
             saved: [CodexPersistedTimelineItem],
             cardsByTurnID: [String: ArraySlice<CodexPersistedTimelineItem>],
@@ -309,8 +248,6 @@ struct CodexPersistedTimeline {
         }
     }
 
-    /// `turns` are every loaded turn with the cards' turn ID, in thread order. Each entry comes with
-    /// its card's place among `cards`.
     private static func supplement(
         _ cards: ArraySlice<CodexPersistedTimelineItem>,
         turns: [CodexTurnState]

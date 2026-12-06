@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import YardletRemote
 
-/// The shown task's rail facts, read through the same projections as its own window (§15.34).
 extension AppModelRemoteBridge {
     func setWatchedRailTasks(_ taskIDs: Set<String>) async {
         watchedRails = Set(taskIDs.compactMap(UUID.init(uuidString:)))
@@ -35,7 +34,6 @@ extension AppModelRemoteBridge {
         let stateKey = "\(session.workspaceURL.path)|\(session.status)|\(session.completionState)"
         let capturedGeneration = railStates[id]?.cacheGeneration ?? 0
 
-        // Git and instruction sources — cached per state key when watched.
         let git: SessionRailGitInfo
         let sources: TaskInstructionSources
         if isWatched, let cached = railStates[id]?.cache, cached.key == stateKey {
@@ -48,7 +46,6 @@ extension AppModelRemoteBridge {
             }
         }
 
-        // Terminal scan — cached with TTL shorter than timer, keyed by state.
         let terminals: [CodexBackgroundTerminal]
         if session.harness == .codex {
             let running = session.status == .running || railStates[id]?.hasTerminals == true
@@ -65,7 +62,6 @@ extension AppModelRemoteBridge {
             }
         } else { terminals = [] }
 
-        // Subagent scan — same caching strategy.
         let antigravitySubagents: [AntigravityConversationStore.Subagent]
         if session.harness == .antigravityCLI {
             let running = session.status == .running || railStates[id]?.hasTerminals == true
@@ -86,8 +82,6 @@ extension AppModelRemoteBridge {
         let currentIsWatched = watchedRails.contains(current.id)
         let hasActiveWork = !terminals.isEmpty || antigravitySubagents.contains { $0.status == .running }
 
-        // Side effects only when watched and not stale (a pending taskRail from before an
-        // invalidateRailCaches must not write back old values).
         let notStale = currentIsWatched && railStates[current.id]?.cacheGeneration == capturedGeneration
         if notStale {
             railStates[current.id, default: RailState()].hasTerminals = hasActiveWork
@@ -131,8 +125,6 @@ extension AppModelRemoteBridge {
         return .success(facts)
     }
 
-    /// Re-read the rail and notify only when it differs from the last answer, following the
-    /// `settingsMayHaveChanged` pattern.
     func railMayHaveChanged(_ id: UUID) {
         guard watchedRails.contains(id) else {
             if let state = railStates.removeValue(forKey: id) {
@@ -155,7 +147,6 @@ extension AppModelRemoteBridge {
         }
     }
 
-    /// Invalidate terminal and subagent caches for a task after a rail action changes state.
     func invalidateRailCaches(for id: UUID) {
         railStates[id]?.terminalCache = nil
         railStates[id]?.subagentCache = nil
@@ -290,7 +281,6 @@ extension AppModelRemoteBridge {
         return result
     }
 
-    /// Rail text is descriptive, never a transport for command environment values or unrelated paths.
     static func safeRailText(_ text: String, roots: [URL]) -> String {
         var result = RemoteSummary.masked(text)
         result = railAssignment.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "•••")

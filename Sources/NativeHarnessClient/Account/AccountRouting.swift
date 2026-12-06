@@ -1,57 +1,24 @@
 import Foundation
 
-/// Which account a task Yardlet starts for an agent runs on (docs/NATIVE_SESSION_STORAGE.md, "Choosing an additional account"): a child task
-/// (`create_task`), a subagent (`run_agent`) or a suggestion the person starts, a new task the person
-/// starts while its account menu says Automatic, where a schedule's run goes when its own account is
-/// nearly spent, and where a Claude Code task moves when its account is nearly spent or a limit
-/// stopped it (`move`). The candidates are
-/// the harness's accounts in automatic assignment that are signed in
-/// (`ProviderConnectionStore.isInAutomaticAssignment`); this picks one of them from the plan limits
-/// Yardlet already reads, and the tasks already running on each. Pure, so the rule is tested
-/// without a harness or an account.
-///
-/// The rule, in order:
-/// 0. An account that cannot run the task's model (`Candidate.offersModel`) is never chosen, however
-///    much room it has; when none can, there is no pick.
-/// 1. Each window that applies (every window without a model or a group of models, a model's own
-///    window when the task's model is that model or is not known, and a group's window when the task's
-///    model is in that group or in no group of the reading) gives its share left, or all of it once
-///    its reset has passed. Divided by the share of the window's time still to run, that is its pace:
-///    1 spends the window evenly to its reset, more is room that a reset soon would otherwise waste.
-///    The account's headroom is its smallest pace, divided by one more than the tasks running on it,
-///    so several tasks started at once spread over the accounts.
-/// 2. An account with any window at or under `nearlySpentFraction` left (and not yet reset) is
-///    nearly spent; it is chosen only when every account is. Then an account with something left in
-///    every window comes first, the one that frees up first; an account with a window used up only
-///    when every account has one, again the one that frees up first.
-/// 3. An account with no reading comes after the ones with room and before the nearly spent.
-/// Ties go to the account new tasks start on, then the list's order.
 enum AccountRouting {
-    /// The line the account list and a limit card mark as nearly spent (`AccountLimitWindow.isNearlySpent`).
     static let nearlySpentFraction = 0.10
-    /// The smallest share of a window's time counted, so a window about to reset does not divide by nothing.
     static let minimumTimeFraction = 0.01
 
     struct Window: Equatable, Sendable {
         let label: String
         let usedFraction: Double
         let resetsAt: Date?
-        /// The share left now: all of it once the reset has passed.
         let left: Double
-        /// `left` divided by the share of the window's time still to run.
         let pace: Double
 
         var isNearlySpent: Bool { left <= AccountRouting.nearlySpentFraction }
-        /// Nothing left: a task this window applies to stops at once.
         var isUsedUp: Bool { left <= 0 }
     }
 
     struct Headroom: Equatable, Sendable {
-        /// The windows that apply, the lowest pace first.
         let windows: [Window]
 
         var pace: Double { windows.first?.pace ?? 1 }
-        /// The window that decides: the nearly spent one that resets last, else the lowest pace.
         var deciding: Window? {
             let spent = windows.filter(\.isNearlySpent)
             guard !spent.isEmpty else { return windows.first }
@@ -59,7 +26,6 @@ enum AccountRouting {
         }
         var isNearlySpent: Bool { windows.contains(where: \.isNearlySpent) }
         var isUsedUp: Bool { windows.contains(where: \.isUsedUp) }
-        /// When every nearly spent window has reset; nil when one of them gave no reset.
         var freesUpAt: Date? {
             let spent = windows.filter(\.isNearlySpent)
             guard !spent.isEmpty, spent.allSatisfy({ $0.resetsAt != nil }) else { return nil }
@@ -69,21 +35,14 @@ enum AccountRouting {
 
     struct Candidate {
         let choice: AccountChoice
-        /// Tasks and subagents running or waiting to start on the account now.
         let runningTasks: Int
-        /// The account new tasks of the harness start on.
         let isNewTaskAccount: Bool
-        /// Whether the account can run the task's model (`HarnessModelCatalogStore.offers`); nil when
-        /// Yardlet cannot tell.
         var offersModel: Bool? = nil
     }
 
     enum Basis: String, Codable, Equatable, Sendable {
-        /// It had the most headroom.
         case headroom
-        /// No account with room had a reading; it had none either.
         case noReading
-        /// Every account was nearly spent; it frees up first.
         case nearlySpent
     }
 
@@ -94,8 +53,6 @@ enum AccountRouting {
         let runningTasks: Int
     }
 
-    /// The windows of `usage` that apply to a task on `model`, with their pace at `now`; nil when the
-    /// reading has no plan limit.
     static func headroom(of usage: [AccountUsageMetric], model: String?, now: Date) -> Headroom? {
         let windows = limits(of: usage.filter { $0.evidence == .exactQuota }, stopping: model)
             .compactMap { metric -> Window? in
@@ -113,8 +70,6 @@ enum AccountRouting {
         return windows.isEmpty ? nil : Headroom(windows: windows)
     }
 
-    /// A window for one model applies to a task on that model, and to one whose model is not known
-    /// (it may run the harness's default, which could be that model).
     static func applies(_ metric: AccountUsageMetric, to model: String?) -> Bool {
         guard let scoped = metric.model?.trimmingCharacters(in: .whitespaces).lowercased(), !scoped.isEmpty else {
             return true
@@ -123,9 +78,6 @@ enum AccountRouting {
         return model.contains(scoped) || scoped.contains(model)
     }
 
-    /// The limits of `usage` that stop a task on `model`. A model in a group the reading names is
-    /// stopped by that group's limits and no other group's; a model in none of them, because it is not
-    /// known or the reading leaves its group out, could be in any, so every group's count.
     private static func limits(of usage: [AccountUsageMetric], stopping model: String?) -> [AccountUsageMetric] {
         let groups = Set(usage.compactMap(\.modelGroup).filter { covers($0, model) })
         return usage.filter { metric in
@@ -133,8 +85,6 @@ enum AccountRouting {
         }
     }
 
-    /// Whether `model` is in a group, which is named by the families in it ("Claude and GPT",
-    /// "Gemini", "Spark"). The rest of a model's name is the provider's.
     private static func covers(_ group: String, _ model: String?) -> Bool {
         guard let model = model?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
         return group.lowercased().components(separatedBy: " and ").contains { family in
@@ -143,7 +93,6 @@ enum AccountRouting {
         }
     }
 
-    /// The account a task on `model` starts on, or nil when there is no candidate.
     static func pick(_ candidates: [Candidate], model: String?, now: Date) -> Pick? {
         struct Read {
             let offset: Int
@@ -191,11 +140,6 @@ enum AccountRouting {
         (headroom?.pace ?? 0) / Double(1 + max(running, 0))
     }
 
-    // MARK: - Room for a task on any model
-
-    /// The window that decides for the model with the most left on these accounts, whichever model that
-    /// is; nil when no model has room. `pick` counts every limit for a task whose model is not known;
-    /// here a limit of one model or of a group of them (`AccountUsageMetric.modelGroup`) stops only those.
     static func mostRoom(_ candidates: [Candidate], now: Date) -> Window? {
         candidates.flatMap { candidate in
             modelPools(of: candidate.choice.quotas).compactMap { pool -> Window? in
@@ -206,45 +150,25 @@ enum AccountRouting {
         .max { ($0.left, $1.label) < ($1.left, $0.label) }
     }
 
-    /// The limits of `usage` by the models they stop: those every model shares, alone, and with each
-    /// model's or group's own.
     private static func modelPools(of usage: [AccountUsageMetric]) -> [[AccountUsageMetric]] {
         let shared = usage.filter { $0.model == nil && $0.modelGroup == nil }
         let own = Dictionary(grouping: usage.filter { $0.model != nil || $0.modelGroup != nil }) { $0.model ?? $0.modelGroup }
         return (shared.isEmpty ? [] : [shared]) + own.values.map { shared + $0 }
     }
 
-    // MARK: - Moving a task to an account with room
-
-    /// How long a conversation's prompt cache lives after its last request: Claude Code asks for an
-    /// hour. Caches are kept per account, so a task that moves while its cache lives writes its whole
-    /// conversation again on the new account; once it has expired, the next request writes it
-    /// anyway, wherever the task is (docs/PROVIDER_CONNECTIONS.md, "Moving tasks to an account with room").
     static let promptCacheLifetime: TimeInterval = 60 * 60
 
-    /// Where a Claude Code task stands with its account's limits.
     enum MoveState: Equatable, Sendable {
-        /// Idle, on an account nearly spent for its model.
         case nearlySpent
-        /// A plan limit stopped its last turn; the limit resets then, when the CLI said.
         case stoppedByLimit(resetsAt: Date?)
     }
 
     enum Move: Equatable, Sendable {
         case stay
-        /// To the account with room `hasRoomElsewhere` names.
         case move
-        /// It stays and continues once the limit resets.
         case waitForReset
     }
 
-    /// Whether a task moves now, with what moving costs while its cache lives:
-    /// 1. A task whose cache has expired moves off a nearly spent account at no cost.
-    /// 2. A task a limit stopped moves, unless the limit resets before its cache expires: then it
-    ///    waits, and the cache is still there when it continues.
-    /// 3. A task whose cache lives stays on a nearly spent account until the limit stops it or its
-    ///    cache expires.
-    /// With no room elsewhere it stays, and a stopped one waits for a reset the CLI named.
     static func move(_ state: MoveState, cacheExpiresAt: Date, hasRoomElsewhere: Bool, now: Date) -> Move {
         switch state {
         case .nearlySpent:
@@ -256,32 +180,23 @@ enum AccountRouting {
     }
 }
 
-/// Which account a task an agent started runs on, and why, as the tool result, `read_task` and the
-/// task's hover card say it. A schedule's run that went to another account than its own, because that
-/// one was nearly spent, keeps one too, and its line in the run history says so (`switchLine`).
 struct AccountAssignment: Codable, Equatable, Sendable {
     enum Origin: String, Codable, Sendable {
-        /// Yardlet picked it (`AccountRouting.pick`).
         case automatic
-        /// The agent named it in the call.
         case agent
-        /// No account was in automatic assignment and signed in: the account new tasks start on.
         case newTaskAccount
     }
 
-    /// `AccountChoice.id` of the account.
     let accountID: String
     let accountName: String
     let origin: Origin
     let basis: AccountRouting.Basis?
-    /// The window that decided: its name, how much of it was used and when it resets.
     let windowLabel: String?
     let usedFraction: Double?
     let resetsAt: Date?
     let freesUpAt: Date?
     let runningTasks: Int
     let assignedAt: Date
-    /// The account it was set to go to, which was nearly spent (`AppModel.accountReplacing`).
     let replacedAccountName: String?
 
     init(choice: AccountChoice, origin: Origin, pick: AccountRouting.Pick? = nil,
@@ -302,8 +217,6 @@ struct AccountAssignment: Codable, Equatable, Sendable {
         assignedAt = date
     }
 
-    /// The tool result's line, in the tools' English: "Account: name (chosen automatically: 5 hour
-    /// limit 12% used, resets 2026-10-26T15:00:00+09:00)".
     var toolLine: String {
         var why: [String] = []
         if let replacedAccountName { why.append("switched from \(replacedAccountName), nearly out of its limit") }
@@ -324,8 +237,6 @@ struct AccountAssignment: Codable, Equatable, Sendable {
         return "Account: \(accountName) (\(why.joined(separator: "; ")))"
     }
 
-    /// The person's words for why, after the account's name: "Chosen automatically · 5 hour limit
-    /// 12% used · Resets 3:00 PM".
     func reasonLine(now: Date = Date()) -> String {
         var parts: [String] = if let replacedAccountName {
             [L10n.format("Switched from %@: nearly out of its limit", replacedAccountName)]
@@ -346,13 +257,10 @@ struct AccountAssignment: Codable, Equatable, Sendable {
         return parts.joined(separator: " · ")
     }
 
-    /// A schedule's run history line for a run that went to another account: "Switched to name: other
-    /// was nearly out of its limit".
     var switchLine: String? {
         replacedAccountName.map { L10n.format("Switched to %@: %@ was nearly out of its limit", accountName, $0) }
     }
 
-    /// A window in the tools' English: "5 hour limit 12% used".
     static func usedLine(_ label: String, _ usedFraction: Double) -> String {
         "\(label) \(Int((usedFraction * 100).rounded()))% used"
     }

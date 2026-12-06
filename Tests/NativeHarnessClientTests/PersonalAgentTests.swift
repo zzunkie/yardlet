@@ -5,7 +5,6 @@ import XCTest
 
 @MainActor
 final class PersonalAgentTests: XCTestCase {
-    /// A thread's folder is named by its last part only, never the whole path, on a Mac or on Windows.
     func testAThreadsFolderIsItsLastPartOnAnyComputer() {
         XCTAssertEqual(PersonalAgentThread.folder("/Users/person/work/launch-site"), "launch-site")
         XCTAssertEqual(PersonalAgentThread.folder("C:\\Users\\Person\\Documents\\task"), "task")
@@ -26,14 +25,11 @@ final class PersonalAgentTests: XCTestCase {
         let page = try value(#"{"items":[{"id":"m1","role":"user","account_user_id":"person","created_at":"2026-10-01T09:00:00Z","content":{"text":"Prepare a draft.","attachments":[]}},{"id":"m2","role":"user","account_user_id":"dot-member","created_at":"2026-10-01T09:01:00Z","content":{"text":"The draft is ready.","attachments":[{"file":{"id":"report","file_name":"report.txt"}}]}},{"id":"m3","role":"user","account_user_id":"dot-member","created_at":"2026-10-01T09:02:00Z","content":{"text":"","attachments":[]}}],"prev_cursor":null}"#)
         let result = try DotsProjection.messages(page, room: room, agent: agent)
         XCTAssertEqual(result.messages.map(\.author), [.person, .agent, .agent])
-        // What Yardlet cannot show yet is marked so, not told by its words.
         XCTAssertEqual(result.messages.map(\.isUnsupported), [false, false, true])
         XCTAssertEqual(result.messages[1].attachments.map(\.opensHere), [true])
         XCTAssertEqual(result.before, "m1")
         XCTAssertEqual(result.messages[1].attachments, [.init(fileID: "report", name: "report.txt", type: "file")])
         XCTAssertFalse(result.messages[1].attachments[0].isImage)
-        // A picture is told by its declared type, by its name only when none was declared, and keeps the
-        // size the provider recorded, flat or nested, so its place is set before it is read.
         let pictures = try DotsProjection.messages(try value(#"{"items":[{"id":"p1","role":"user","account_user_id":"person","content":{"text":"","attachments":[{"type":"file","file_id":"a","name":"photo.jpg","mime_type":"image/jpeg","image_metadata":{"width":1200,"height":800}},{"file":{"id":"b","name":"chart","mime_type":"image/webp","image_metadata":{"width":640,"height":0}}},{"type":"file","file_id":"c","name":"scan.png","mime_type":"application/pdf"},{"type":"file","file_id":"d","name":"plain.PNG"},{"type":"file","file_id":"e","name":"pending.gif","mime_type":"image/gif","status":"generating"},{"type":"file","file_id":"f","name":"vector.svg","mime_type":"image/svg+xml"}]}}],"prev_cursor":null}"#),
                                                    room: room, agent: agent).messages[0].attachments
         XCTAssertEqual(pictures.map(\.isImage), [true, true, false, true, true, false])
@@ -51,21 +47,16 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(merged[1].isDeleted)
         XCTAssertEqual(merged[0].id, "m1")
 
-        // A profile's picture is its HTTPS snapshot, versioned by content; asset pointers are not URLs.
         let profiles = try value(#"{"items":[{"id":"dot","aeon_kind":"orbit","messaging_room_id":"room","display_name":"Atlas","avatar_url":"https://files.oaiusercontent.com/avatar?sig=example","avatar_manifest":{"pet_id":"pet","snapshot":{"asset_pointer":"sediment://file_a","content_sha256":"abc"}}},{"id":"dot-2","aeon_kind":"orbit","messaging_room_id":"room-2","avatar_url":"sediment://file_b"}]}"#)
         let agents = try DotsProjection.agents(catalog: profiles, primary: .object([:]), accountID: "account", userID: "person")
         XCTAssertEqual(agents[0].avatar?.version, "abc")
         XCTAssertNil(agents[1].avatar)
         XCTAssertFalse(String(describing: agents[0]).contains("sig="), "A signed picture URL never reaches a description")
-        // The dot's own page names its profile identity as one escaped path component, nothing else;
-        // the app's Dots home is the one address the app takes.
         XCTAssertEqual(DotsLinks.web(for: agents[0])?.absoluteString, "https://chatgpt.com/dots/dot")
         let composite = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "example-account~example dot/2", roomID: "room"),
                                       name: "Atlas", rootThreadID: nil, isPaused: false, isPrimary: true)
         XCTAssertEqual(DotsLinks.web(for: composite)?.absoluteString, "https://chatgpt.com/dots/example-account~example%20dot%2F2")
         XCTAssertEqual(DotsLinks.appHome.absoluteString, "codex://dots")
-        // The animated form is the pet the manifest names, read from the account's pets; the snapshot's
-        // hash says nothing about the sheet, whose version is its artwork revision and last change.
         XCTAssertEqual(agents.map(\.petID), ["pet", nil])
         let petPage = try DotsProjection.pets(value(#"{"pets":[{"id":"pet","artwork_revision":"3","updated_at":"2026-10-29T06:00:00Z","spritesheet_url":"https://files.oaiusercontent.com/sheet?sig=example"},{"id":"pet-2","spritesheet_url":null},{"id":"pet-3","spritesheet_url":"http://files.oaiusercontent.com/sheet"}],"cursor":"next"}"#))
         XCTAssertEqual(petPage.pets.map(\.id), ["pet"])
@@ -73,13 +64,11 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(petPage.cursor, "next")
         XCTAssertFalse(String(describing: petPage.pets[0]).contains("sig="), "A signed sheet URL never reaches a description")
 
-        // Activity keeps the provider's order and its unknowns; it is not the thread list.
         let activity = try DotsProjection.activity(value(#"{"data":[{"thread_id":"a","title":"Weekly report","status":"completed","outcome":"succeeded","updated_at":1793200300},{"thread_id":"b","title":"Call notes","status":"completed","outcome":"interrupted","updated_at":1793200900},{"thread_id":"c","status":"in_progress","updated_at":1793200000},{"thread_id":"d","status":null,"updated_at":1793200600}],"next_cursor":"next"}"#))
         XCTAssertEqual(activity.items.map(\.id), ["c", "d", "a", "b"])
         XCTAssertEqual(activity.items[1].status, .unknown)
         XCTAssertEqual(activity.cursor, "next")
 
-        // Attached is the dot's permission to use a computer; only a provider status says it is reachable.
         let computers = try DotsProjection.computers(value(#"{"thread_id":"root","computers":[{"kind":"cloud","environment_id":"e1","is_attached":true},{"kind":"user","environment_id":"e2","display_name":"Studio","is_attached":true,"status":"offline"},{"kind":"user","environment_id":"e3","is_attached":false,"status":"connected"},{"kind":"user","environment_id":"e4","is_attached":true,"status":"connected"}]}"#), rootThreadID: "root")
         XCTAssertEqual(computers.map(\.availability), [.unknown, .offline, .disconnected, .connected])
         XCTAssertEqual(computers.map(\.isCloud), [true, false, false, false])
@@ -102,12 +91,10 @@ final class PersonalAgentTests: XCTestCase {
         await center.connect(sourceKey: "saved-account") { next }
         XCTAssertEqual(center.conversation?.anchor, "m1")
         XCTAssertEqual(center.conversation?.messages.count, 1)
-        // A detail that cannot be read fails alone; the conversation and the other parts stay.
         try await waitUntil { center.details?.computers == .failed(.accessDenied) && center.details?.activity == .loaded([]) }
         XCTAssertNil(center.failure)
         XCTAssertEqual(center.conversation?.messages.count, 1)
 
-        // A later page of an Activity read that a refresh replaced is dropped, not merged into the new list.
         let running = PersonalAgentActivity(id: "a", title: "Report", status: .running, outcome: .unknown,
                                             updatedAt: nil, preview: nil)
         let earlier = PersonalAgentActivity(id: "b", title: "Notes", status: .completed, outcome: .succeeded,
@@ -128,7 +115,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(center.details?.activity, .loaded([finished]))
         XCTAssertNil(center.details?.activityCursor)
 
-        // While a refresh waits for its first page, the old list's next page is not asked for.
         await next.setActivity(["": .init(items: [running], cursor: "more"), "more": .init(items: [earlier], cursor: nil)])
         center.refreshDetails()
         try await waitUntil { center.details?.activityCursor == "more" }
@@ -143,7 +129,6 @@ final class PersonalAgentTests: XCTestCase {
         try await waitUntil { center.details?.activity == .loaded([finished]) }
         XCTAssertEqual(center.details?.activityCursor, "after")
 
-        // The other parts of an earlier refresh that answer last do not replace the newer reply either.
         let off = PersonalAgentSchedule(id: "s", title: "Weekly report", isEnabled: false)
         let on = PersonalAgentSchedule(id: "s", title: "Weekly report", isEnabled: true)
         await next.setSchedules([off])
@@ -173,11 +158,6 @@ final class PersonalAgentTests: XCTestCase {
         await center.disconnect()
     }
 
-    /// What one window read shows at once in the next window and, from the user's Caches, after a
-    /// launch, before the provider answers and without reading anything for it; the provider's answer
-    /// then replaces it, a deleted message included, and the same page read again publishes nothing.
-    /// Another account read through the same source replaces it, nothing kept names an account or a
-    /// signed location, and a login that ends deletes it.
     func testKeptReadingsShowAtOnceAndTheProvidersAnswerReplacesThem() async throws {
         let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: caches) }
@@ -197,14 +177,12 @@ final class PersonalAgentTests: XCTestCase {
             return reader
         }
 
-        // The first window reads the dots, the room, the picture and the sheet.
         let readings = PersonalAgentReadings(cache: files)
         let one = PersonalAgentCenter(readings: readings)
         let fresh = await reader([dot], room: [first, second], delay: false)
         await one.connect(sourceKey: "home") { fresh }
         try await waitUntil { one.avatar(for: dot) != nil && one.spriteSheet(for: dot) != nil }
 
-        // A second window shows them while its own reader has not answered, and reads none of them.
         let two = PersonalAgentCenter(readings: readings)
         let held = await reader([dot], room: [first, second])
         let opening = Task { await two.connect(sourceKey: "home") { held } }
@@ -231,7 +209,6 @@ final class PersonalAgentTests: XCTestCase {
         await two.disconnect()
         await one.disconnect()
 
-        // After a launch the files show the same; a message deleted at the provider goes and stays gone.
         await readings.settle()
         let launched = PersonalAgentReadings(cache: files)
         let three = PersonalAgentCenter(readings: launched)
@@ -250,7 +227,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(kept?.rooms["room"]?.messages.map(\.id), ["m1"])
         XCTAssertEqual(kept?.agents.first?.avatar?.location, "", "A kept picture has no location to read it from")
 
-        // Private files whose names and contents carry no account, room or signed location.
         let manager = FileManager.default
         for path in try XCTUnwrap(manager.subpathsOfDirectory(atPath: folder.path)) {
             let url = folder.appending(path: path)
@@ -265,12 +241,9 @@ final class PersonalAgentTests: XCTestCase {
                 XCTAssertNil(try Data(contentsOf: url).range(of: Data("signed-secret".utf8)), path)
             }
         }
-        // Another source keeps nothing of this one.
         let elsewhere = await files.reading(source: "other home")
         XCTAssertNil(elsewhere)
 
-        // The same source signed in to another account shows the old dots only until the read; then
-        // they go, here and in the files.
         let otherDot = fixtureAgent(account: "other-account")
         let switched = PersonalAgentReadings(cache: files)
         let four = PersonalAgentCenter(readings: switched)
@@ -289,7 +262,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(replaced?.accountID, "other-account")
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).count, 1, "The earlier account's folder is gone")
 
-        // A login that ends deletes what was kept of it.
         let ended = PersonalAgentReadings(cache: files)
         let five = PersonalAgentCenter(readings: ended)
         let signedOut = await reader([otherDot], room: [], delay: false)
@@ -304,8 +276,6 @@ final class PersonalAgentTests: XCTestCase {
         await five.disconnect()
     }
 
-    /// Whatever keeps a dot's pet from playing leaves its still picture, and nothing of an earlier pet,
-    /// version or account plays on; the next connection reads the pet and its sheet again.
     func testAPetThatCannotPlayLeavesTheSnapshotUntilTheNextConnection() async throws {
         let center = PersonalAgentCenter()
         var dot = fixtureAgent()
@@ -323,35 +293,30 @@ final class PersonalAgentTests: XCTestCase {
         }
         let shown = { center.spriteSheet(for: dot)?.version }
 
-        // A sheet the storage refuses: the snapshot stays; a dot without a pet is not looked up.
         await reconnect([pet("v1")], failure: .attachmentUnavailable)
         try await waitUntil { await reader.sheetReads == 1 }
         XCTAssertNil(shown())
         XCTAssertNil(center.spriteSheet(for: plain))
         let lookups = await reader.petReads
         XCTAssertEqual(lookups, 1)
-        // The next connection reads the pet and its sheet again.
         await reconnect([pet("v1")])
         try await waitUntil { shown() == "v1" }
         let first = try XCTUnwrap(center.spriteSheet(for: dot))
         await reconnect([pet("v1")])
         try await waitUntil { await reader.petReads == 3 }
         XCTAssertTrue(center.spriteSheet(for: dot) === first, "The same version is not read again")
-        // A new version that cannot be read, or a pet gone, does not leave the old one playing.
         await reconnect([pet("v2")], failure: .attachmentUnavailable)
         try await waitUntil { shown() == nil }
         await reconnect([pet("v2")])
         try await waitUntil { shown() == "v2" }
         await reconnect([])
         try await waitUntil { shown() == nil }
-        // A passing failure to read the pets keeps the pet playing.
         await reconnect([pet("v1")])
         try await waitUntil { shown() == "v1" }
         var reads = await reader.petReads
         await reconnect([], petFailure: .network)
         try await waitUntil { await reader.petReads == reads + 1 }
         XCTAssertEqual(shown(), "v1")
-        // A pet read that finds another login clears the whole reading, as the details do.
         reads = await reader.petReads
         await reconnect([], petFailure: .accountChanged)
         try await waitUntil { await reader.petReads == reads + 1 }
@@ -360,7 +325,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(center.selectedID)
         XCTAssertNil(center.conversation)
         XCTAssertNil(shown())
-        // Another account keeps nothing of this one's.
         await reconnect([pet("v1")])
         try await waitUntil { shown() == "v1" }
         await center.connect(sourceKey: "another-account") { FixturePersonalAgentReader(agents: [dot]) }
@@ -402,7 +366,6 @@ final class PersonalAgentTests: XCTestCase {
         let pending = try XCTUnwrap(draft.pending)
         XCTAssertEqual(draft.failure, .deliveryUnknown)
         XCTAssertEqual(draft.editor.text, pending.text)
-        // A rejected retry cannot prove that the earlier request was rejected.
         draft.failed(.signInRequired, retry: false)
         XCTAssertEqual(draft.pending, pending)
         draft.failed(.sendRejected, retry: true)
@@ -501,8 +464,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(recoverable.save())
         XCTAssertNotNil(recoverable.prepare())
 
-        // A waiting reply keeps its target across a restart, in a record earlier builds refuse to read
-        // and keep as a backup; a draft without one is written as before.
         let replyFile = directory.appending(path: "reply.json")
         let replying = PersonalAgentDraft(file: replyFile)
         replying.editor.text = "Looks right."
@@ -519,9 +480,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: replyFile))["version"], .integer(1))
     }
 
-    /// A thread keeps its root and the message replied to apart and reads on its own cursor; Send fixes
-    /// its target before uploads end and a retry keeps it; a count is a number only while every reply
-    /// can be counted; and a read that answers late or for another account changes nothing it should not.
     func testReplyThreadsKeepTheirTargetCursorAndFreshnessApartFromTheRoom() async throws {
         let (folder, original) = try chosenFile()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -541,14 +499,11 @@ final class PersonalAgentTests: XCTestCase {
         await reader.setThread(["": .init(messages: [room[3]], before: "c1"), "c1": .init(messages: [room[1]], before: nil)])
         await center.connect(sourceKey: "account") { reader }
         let state = try XCTUnwrap(center.conversation)
-        // Every reply to q is in the room's window, read through to the latest message: a number, shown
-        // because they do not all follow it. a2 follows another thread's message, so it quotes a1.
         XCTAssertEqual(state.replies.indicators["q"], .some(2))
         XCTAssertFalse(state.replies.indicators.keys.contains("x"), "A message without replies shows none")
         XCTAssertEqual(state.replies.quoted, ["a2"])
         XCTAssertEqual(state.replies.quote(for: room[3]), .text("a1"))
 
-        // Replying to a reply opens its thread's root, replying to the reply itself.
         center.openReplies(to: "a2")
         XCTAssertEqual(state.replies.focus, .init(rootID: "q", targetID: "a2"))
         let thread = try XCTUnwrap(state.replies.threads["q"])
@@ -561,7 +516,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(reads, ["", "c1"], "An ended thread reads nothing more")
         XCTAssertEqual(state.before, "room-cursor", "The room keeps its own cursor")
 
-        // Reading the thread again reaches back to its earliest reply read, so a change to it is seen.
         await reader.setThread(["": .init(messages: [room[3]], before: "c1"),
                                 "c1": .init(messages: [message("a1", .person, parent: "q", root: "q", text: "a1 edited")], before: nil)])
         center.openReplies(to: "q")
@@ -569,8 +523,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(state.replies.message("a1")?.text, "a1 edited")
         XCTAssertEqual(state.visibleMessages.first { $0.id == "a1" }?.text, "a1 edited", "The room shows the same read")
         XCTAssertEqual(thread.cursor, .end)
-        // A cursor that comes back before the earliest reply is read once and ends the read unfinished;
-        // so does a page that fails. Either keeps what is shown and says so.
         await reader.setThread(["": .init(messages: [room[3]], before: "loop"), "loop": .init(messages: [room[3]], before: "loop")])
         await center.refreshFocusedReplies()
         reads = await reader.replyReads
@@ -587,7 +539,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(thread.latestFailure, "Trying again clears the failure")
         center.openReplies(to: "a2")
 
-        // Send pressed while a file uploads keeps the thread's target, whatever is opened meanwhile.
         await reader.holdUploads()
         let draft = state.draft
         draft.editor.text = "Looks right."
@@ -607,7 +558,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(draft.failure, .deliveryUnknown)
         XCTAssertEqual(state.replies.indicators["q"], .some(nil), "A reply of unknown delivery leaves the count unknown")
         XCTAssertEqual(state.replies.focus?.rootID, "x")
-        // The retry is the same request to the same message, though another thread is open now.
         await center.send()
         sent = await reader.sentRequests()
         XCTAssertEqual(sent.count, 2)
@@ -619,7 +569,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(thread.messages.map(\.id), ["q", "a1", "a2", reply])
         XCTAssertTrue(draft.editor.text.isEmpty)
 
-        // A deletion the room read later stands over a thread page that answers late with the old words.
         center.openReplies(to: "q")
         await reader.setThread(["": .init(messages: [message("a1", .person, parent: "q", root: "q", text: "stale")], before: "c1")])
         await reader.holdReplies(before: "")
@@ -636,7 +585,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(thread.cursor, .end, "A latest page keeps the earlier pages' cursor")
         XCTAssertEqual(state.replies.indicators["q"], .some(2), "A deleted reply is not counted")
 
-        // Without the provider's times, the read that started later stands, whichever answers last.
         await reader.setThread(["": .init(messages: [message("a2", .agent, parent: "a1", text: "edited")], before: nil)])
         await center.refreshFocusedReplies()
         XCTAssertEqual(state.replies.message("a2")?.text, "edited", "A thread read after the room's shows its later edit")
@@ -652,7 +600,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(state.replies.message("a2")?.text, "newest edit")
         XCTAssertEqual(state.visibleMessages.first { $0.id == "a2" }?.text, "newest edit")
 
-        // A thread read that outlives the account shows nothing in the next one.
         await reader.holdReplies(before: "")
         let switching = Task { await center.refreshFocusedReplies() }
         try await waitUntil { await reader.hasPendingReplies() }
@@ -667,9 +614,6 @@ final class PersonalAgentTests: XCTestCase {
         await center.disconnect()
     }
 
-    /// A reply read that answers after the person moved to another dot ends there and leaves the thread
-    /// free to be read again on return, for earlier pages and the latest alike. A reply whose delivery
-    /// was uncertain, which a thread read shows under its request, is settled without sending again.
     func testAReplyReadThatOutlivesItsDotEndsAndAnUncertainReplyTheThreadShowsIsSettled() async throws {
         let first = fixtureAgent()
         let second = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2"),
@@ -707,8 +651,6 @@ final class PersonalAgentTests: XCTestCase {
         let after = await reader.replyReads.count
         XCTAssertGreaterThan(after, before, "The thread can be read again on return")
 
-        // An uncertain reply that a thread read shows under its request has arrived: only its own draft
-        // is let go, nothing is sent or uploaded again, and the count is worked out without it waiting.
         let draft = state.draft
         draft.editor.text = "Tuesday works."
         await center.send()
@@ -731,8 +673,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(uploads, 0)
         XCTAssertEqual(state.replies.indicators["q"], .some(1))
 
-        // The other order: a read shows the request while it is still being sent, and the send then
-        // comes back uncertain. The draft is settled from that read, without another read or send.
         draft.editor.text = "Wednesday also works."
         await reader.holdAndLoseNextSend()
         let sending = Task { await center.send() }
@@ -818,7 +758,6 @@ final class PersonalAgentTests: XCTestCase {
         let file = try XCTUnwrap(draft.files.first)
         XCTAssertNotEqual(file.copy, original, "The draft keeps its own copy")
         try await waitUntil { await reader.hasPendingUpload() }
-        // A file alone is a message; Send waits for its upload instead of leaving it out.
         let sending = Task { await center.send() }
         try await waitUntil { draft.waitsForUploads }
         draft.editor.text = "Typed after Send was pressed"
@@ -868,8 +807,6 @@ final class PersonalAgentTests: XCTestCase {
         sent = await reader.sentRequests()
         XCTAssertEqual(sent.first?.attachments.count, 1)
 
-        // Files picked for one connection never reach the draft of the next, and an upload the
-        // connection change stopped is left to retry, not counted as sent.
         await reader.holdUploads()
         let target = try XCTUnwrap(center.fileTarget())
         await center.attach([.init(url: original)], to: target)
@@ -911,8 +848,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
         XCTAssertEqual(try Data(contentsOf: original), Data("original".utf8))
 
-        // A copy made while the draft cannot be saved is not uploaded, and is not lost: the next start
-        // takes it back to retry, since the saved draft never said it was removed.
         let blocked = directory.appending(path: "blocked.json")
         let unsaved = PersonalAgentDraft(file: blocked)
         try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
@@ -926,8 +861,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(reopened.files.first?.state, .failed(.uploadInterrupted))
         XCTAssertEqual(try Data(contentsOf: kept.copy), Data("pasted".utf8))
 
-        // A removal whose save failed keeps the copy only until a later save succeeds; after that, a
-        // restart does not bring the removed file back.
         let removing = PersonalAgentDraft(file: blocked)
         let gone = try XCTUnwrap(removing.files.first)
         try FileManager.default.removeItem(at: blocked)
@@ -943,7 +876,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(afterRemoval.editor.text, "Saved again without the file")
         XCTAssertFalse(FileManager.default.fileExists(atPath: gone.copy.deletingLastPathComponent().path(percentEncoded: false)))
 
-        // A damaged record cannot name a copy outside the draft's own folder.
         var raw = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: record))
         if case var .object(fields) = raw, case var .array(files)? = fields["files"], case var .object(file) = files[0] {
             file["copyName"] = .string("../../outside")
@@ -965,9 +897,6 @@ final class PersonalAgentTests: XCTestCase {
         return (folder, file)
     }
 
-    /// The room-live wire format is read as the provider's client reads it, and anything else ends
-    /// the observation: before the stream names its subscription, the newest event of at most four
-    /// subscriptions waits, and an event for another room is never kept for this one.
     func testRoomLiveStatesBindToTheirSubscriptionAndFailClosed() throws {
         func thread(_ fields: String = "") -> String {
             #"{"thread_id":"t","stream_state":"attached","turn_id":"turn","turn_status":"in_progress","is_active":true\#(fields)}"#
@@ -994,7 +923,6 @@ final class PersonalAgentTests: XCTestCase {
         }
         XCTAssertNil(DotsLiveProtocol.ready(try value(#"{"type":"calpico-room-live-ready","version":1,"room_id":"room"}"#)))
 
-        // Five subscriptions before ready keep the newest four; ready takes its own and drops the rest.
         var observation = PersonalAgentLiveObservation(roomID: "room")
         for name in ["a", "b", "c", "d", "e"] { XCTAssertEqual(observation.receive(try event(name, "1")), .ignored) }
         XCTAssertEqual(observation.ready(try ready("a")), .ignored, "The oldest held subscription was let go")
@@ -1005,7 +933,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(observation.receive(try event("a", "1")), .ignored)
         XCTAssertEqual(observation.ready(try ready("b")), .ended(retry: false), "A second subscription ends it")
 
-        // Another room's event before ready ends the observation rather than wait as this room's.
         var waiting = PersonalAgentLiveObservation(roomID: "room")
         XCTAssertEqual(waiting.receive(try event("s", "1")), .ignored)
         XCTAssertEqual(waiting.receive(try event("s", "2", room: "elsewhere")), .ended(retry: false))
@@ -1015,8 +942,6 @@ final class PersonalAgentTests: XCTestCase {
         _ = errors.ready(try ready("s"))
         XCTAssertEqual(errors.receive(try value(#"{"type":"calpico-room-live","payload":{"type":"calpico-room-live-error","version":1,"room_id":"room","subscription_id":"s","revision":0,"code":"temporarily_unavailable"}}"#)), .ended(retry: true))
 
-        // Using the computer lasts through the same turn's states that omit it, until its hold ends,
-        // and never into another turn. A held state before ready passes it on the same way.
         var computer = PersonalAgentLiveObservation(roomID: "room")
         XCTAssertEqual(computer.receive(try event("s", "1", threads: thread(#","computer_status":"using_computer""#))), .ignored)
         XCTAssertEqual(computer.receive(try event("s", "2")), .ignored)
@@ -1034,8 +959,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(next.threads.first?.computerStatus, "A new turn does not inherit the computer")
     }
 
-    /// The dot's status comes from its room's attached state only. Waiting for input, a failure, a
-    /// pause or a finished turn are idle; a turn under way is the working row whatever its label.
     func testADotWorksOnlyWhileItsAttachedRoomSaysSo() {
         func state(_ stream: PersonalAgentLiveThread.StreamState = .attached, turn: PersonalAgentLiveThread.TurnStatus? = .inProgress,
                    active: Bool? = true, type: String? = "Working", label: String? = "**Drafting** the plan\n") -> PersonalAgentLiveState {
@@ -1075,21 +998,15 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(PersonalAgentStatus(live: nil, isPaused: true).label, L10n.string("Paused"))
         XCTAssertNil(PersonalAgentStatus(live: state(turn: .completed, active: false, label: "Done"), isPaused: false).label,
                      "A finished turn's words are not shown")
-        // The profile's pause was read when the dots were; a turn the room shows under way since is newer.
         XCTAssertEqual(PersonalAgentStatus(live: state(), isPaused: true).kind, .working)
     }
 
-    /// The selected room is observed only while the window shows it. A pending send is not work, a
-    /// state that arrives after the window moved to another dot or account shows nothing, and leaving
-    /// the section ends the observation.
     func testTheSelectedRoomIsObservedOnlyWhileShownAndLateStatesStayOut() async throws {
         let first = fixtureAgent()
         let second = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2"),
                                    name: "Juniper", rootThreadID: nil, isPaused: true, isPrimary: false)
         let reader = FixturePersonalAgentReader(agents: [first, second])
         let center = PersonalAgentCenter()
-        // The window is seen while the first conversation is still being read: the dot is observed
-        // then, and once only when the reading ends.
         await reader.delayNextMessageRead()
         let connecting = Task { await center.connect(sourceKey: "a") { reader } }
         try await waitUntil { await reader.hasPendingMessageRead() }
@@ -1101,7 +1018,6 @@ final class PersonalAgentTests: XCTestCase {
         try await waitUntil { await reader.liveRequests == [first.id] }
         await reader.releaseMessageRead()
         await connecting.value
-        // A second view of the same window saying so changes nothing either.
         let otherView = UUID()
         center.setVisible(true, reporter: otherView)
         try await Task.sleep(for: .milliseconds(50))
@@ -1123,7 +1039,6 @@ final class PersonalAgentTests: XCTestCase {
         await reader.pushLive(nil, to: 0)
         try await waitUntil { center.liveStatus == .idle }
 
-        // Another dot: the first room's observation ends, and its late state shows nothing.
         await reader.pushLive(Self.working(first, label: "Drafting"), to: 0)
         try await waitUntil { center.liveMotion == .working }
         await center.select(second.id)
@@ -1136,7 +1051,6 @@ final class PersonalAgentTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(center.liveMotion, .idle)
 
-        // A covered window ends the observation; shown again, it observes anew.
         await reader.pushLive(Self.working(second, label: "Working"), to: 1)
         try await waitUntil { center.liveMotion == .working }
         center.setVisible(false)
@@ -1147,8 +1061,6 @@ final class PersonalAgentTests: XCTestCase {
         center.setVisible(true)
         try await waitUntil { await reader.liveRequests.count == 3 }
 
-        // A dot read paused that the room has since shown at work is not paused any more when its turn
-        // ends, in the header or the list, until its profile is read again.
         var finished = Self.working(second, label: "Done")
         finished.threads[0] = .init(threadID: "t", streamState: .attached, turnID: "turn", turnStatus: .completed,
                                     isActive: false, computerStatus: nil, activityType: nil, activityLabel: nil)
@@ -1159,7 +1071,6 @@ final class PersonalAgentTests: XCTestCase {
         await reader.pushLive(Self.working(second, label: "Working"), to: 2)
         try await waitUntil { center.liveMotion == .working }
 
-        // Another account clears it, and leaving the section ends the new one's observation.
         await reader.pushLive(Self.working(second, label: "Working"), to: 2)
         try await waitUntil { center.liveMotion == .working }
         let next = FixturePersonalAgentReader(agents: [fixtureAgent(account: "other")])
@@ -1172,7 +1083,6 @@ final class PersonalAgentTests: XCTestCase {
         try await waitUntil { await next.liveEnded == 1 }
         XCTAssertEqual(center.liveMotion, .idle)
 
-        // A login the observer finds gone ends the account's whole reading, as any read's would.
         let lost = FixturePersonalAgentReader(agents: [first])
         await center.connect(sourceKey: "c") { lost }
         try await waitUntil { await lost.liveRequests.count == 1 }
@@ -1191,9 +1101,6 @@ final class PersonalAgentTests: XCTestCase {
                   computerStatus: nil, activityType: "Working", activityLabel: label)])
     }
 
-    /// The two kinds of pages a task's record arrives in, and what makes one not the provider's history:
-    /// a turn page newest first, kept oldest first; items wrapped with their turn or bare; a wrapper of
-    /// another turn, a repeated or unmoving cursor, and metadata that names another thread or carries turns.
     func testAnActivityRecordIsWholeOnlyWhenBothItsTurnsAndItemsRunOut() throws {
         XCTAssertThrowsError(try PersonalAgentActivityHistory.thread(value(#"{"thread":{"id":"other"}}"#), id: "task"))
         let thread = try PersonalAgentActivityHistory.thread(
@@ -1210,11 +1117,9 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(try history.apply(turns: newest, after: nil), ["t2", "t3"])
         XCTAssertEqual(history.turns.map(\.id), ["t2", "t3"])
         XCTAssertFalse(history.isComplete)
-        // A turn's items: a wrapper must name its turn; a bare item is the turn's.
         XCTAssertThrowsError(try PersonalAgentActivityHistory.itemPage(
             value(#"{"data":[{"turnId":"t2","item":{"id":"i1","type":"agentMessage","text":"x"}}],"nextCursor":null,"backwardsCursor":null}"#),
             turnID: "t3"))
-        // A page must name both its cursors, as strings or null: one it leaves out is not its end.
         for page in [#"{"data":[],"nextCursor":3,"backwardsCursor":null}"#, #"{"data":[],"backwardsCursor":null}"#,
                      #"{"data":[],"nextCursor":null}"#] {
             XCTAssertThrowsError(try PersonalAgentActivityHistory.turnPage(value(page)), page)
@@ -1228,7 +1133,6 @@ final class PersonalAgentTests: XCTestCase {
         try history.apply(items: first, of: "t3", after: nil)
         XCTAssertEqual(history.turns.last?.items.map(\.id), ["u", "a"])
         XCTAssertEqual(history.itemsToRead(of: "t3").cursor, "i-next")
-        // The same cursor again is not a next page; the record keeps what it read.
         XCTAssertThrowsError(try history.apply(items: CodexItemPage(entries: first.entries, nextCursor: "i-next",
                                                                     backwardsCursor: nil), of: "t3", after: "i-next"))
         let last = try PersonalAgentActivityHistory.itemPage(value("""
@@ -1239,7 +1143,6 @@ final class PersonalAgentTests: XCTestCase {
             """), turnID: "t3")
         try history.apply(items: last, of: "t3", after: "i-next")
         XCTAssertNil(history.turns.last?.itemsNextCursor)
-        // A path on the provider's computer is never read on this Mac; an item Yardlet cannot draw stays, named.
         let kinds = history.turns.last!.items.map(\.content)
         XCTAssertTrue(kinds.contains(.unknown(type: "imageView", raw: last.entries[1].item.raw)))
         XCTAssertTrue(kinds.contains { if case let .unknown(type, _) = $0, type == "realtimeSegment" { true } else { false } })
@@ -1256,10 +1159,8 @@ final class PersonalAgentTests: XCTestCase {
         try history.apply(items: .init(entries: [], nextCursor: nil, backwardsCursor: nil), of: "t2", after: nil)
         XCTAssertFalse(history.isPartial)
         XCTAssertFalse(history.isComplete, "Earlier turns are still to be read")
-        // An earlier page that adds nothing but names more is not the provider's history.
         XCTAssertThrowsError(try history.apply(turns: .init(turns: newest.turns, nextCursor: "oldest", backwardsCursor: nil),
                                                after: "older"))
-        // Items a turn page carries are not the turn's: only its item pages are.
         let earlier = try PersonalAgentActivityHistory.turnPage(value(
             #"{"data":[{"id":"t1","status":"failed","items":[{"id":"x","type":"imageView","path":"/mnt/data/a.png"}]}],"nextCursor":null,"backwardsCursor":null}"#))
         XCTAssertEqual(earlier.turns.first?.items, [])
@@ -1269,15 +1170,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(history.isComplete)
     }
 
-    /// Opening a task of the dot's Activity reads its metadata, its newest turns and their first items,
-    /// and nothing else: no message, send or other thread. Only a listed task opens; another dot, a
-    /// closed task or a new connection drops a read that comes back late.
-    /// What becomes an output, by the provider's rules: a citation or a file link a completed turn's
-    /// answer presents, not one it names as a source or puts in code; a picture saved on the dot's
-    /// computer, not one known only by its file ID; a connector's resources it says it created or
-    /// updated, and nothing guessed when that metadata does not read; the ready files and links a dot
-    /// sends, not a person's. The same path on two computers is two files, and a picture stands over
-    /// the plain file at its place.
     func testOutputsAreWhatTheDotAndItsTasksPresented() throws {
         func item(_ raw: [String: JSONValue]) -> CodexItemState {
             let id = raw["id"]?.stringValue ?? "item"
@@ -1342,8 +1234,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(paths, ["/mnt/data/report.pdf", "/workspace/charts/sales.png", "/mnt/data/notes.md", "/mnt/data/report.pdf",
                                "/mnt/data/drawn.png"])
         XCTAssertTrue(found.allSatisfy { if case let .remoteFile(file, _) = $0.kind { file.environmentID == "env" } else { true } })
-        // A web document cited as output is a link; a cited source, a provider Page by its ID and a live
-        // document are neither a file nor a link.
         XCTAssertEqual(found.compactMap { if case let .link(url) = $0.kind { url.absoluteString } else { nil } },
                        ["https://docs.google.com/document/d/abc/edit", "https://docs.example.com/d/1"])
         XCTAssertTrue(PersonalAgentOutputScan.outputs(of: turn("t2", status: "inProgress"), items: [items[0]], threadID: "root",
@@ -1352,14 +1242,12 @@ final class PersonalAgentTests: XCTestCase {
             .allSatisfy { if case let .remoteFile(file, _) = $0.kind { file.path.hasPrefix("/mnt/") } else { true } },
                       "A relative path waits for a known working folder")
 
-        // The same place on another computer is another file; a picture stands over the plain file.
         let outputs = PersonalAgentOutputs(roomID: "room")
         _ = outputs
         let elsewhere = PersonalAgentOutputScan.outputs(of: turn("t1"), items: [items[0]], threadID: "other",
                                                         environment: .computer(id: "env-2", cwd: nil))
         XCTAssertNotEqual(elsewhere.first?.id, found.first?.id)
         XCTAssertEqual(found[0].id, found[4].id)
-        // A turn that says only when it started gives its outputs no time.
         let started = try XCTUnwrap(CodexTaskDecoder().turn(from: .object(["id": .string("t4"), "status": .string("completed"),
                                                                            "startedAt": .integer(1_800_000_000)]), fallbackID: "t4"))
         let undated = PersonalAgentOutputScan.outputs(of: started, items: [items[0]], threadID: "root",
@@ -1367,8 +1255,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertFalse(undated.isEmpty)
         XCTAssertTrue(undated.allSatisfy { $0.producedAt == nil })
 
-        // Environments: the first; a managed one with one connected computer; an empty list is none,
-        // and only a list never given leaves it to the parent.
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object(["environments": .array([])])), .unavailable)
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object([:])), .parents)
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object([
@@ -1376,7 +1262,6 @@ final class PersonalAgentTests: XCTestCase {
             "connectedEnvironmentIds": .array([.string("a"), .string("b")])])), .unavailable)
         XCTAssertEqual(PersonalAgentOutputEnvironment.parent(of: .object(["source": .string("subAgent")])), nil)
 
-        // A dot's ready file and links; a person's upload and a file still being made are not.
         let file = PersonalAgentAttachment(fileID: "f1", name: "deck.key", type: "file")
         let making = PersonalAgentAttachment(fileID: "f2", name: "draft.key", type: "file", isLoading: true)
         let sent = PersonalAgentMessage(id: "m1", author: .agent, text: "Read [the brief](https://example.com/brief/#top).",
@@ -1385,8 +1270,6 @@ final class PersonalAgentTests: XCTestCase {
                                           createdAt: Date(timeIntervalSince1970: 20), isDeleted: false, attachments: [file])
         XCTAssertEqual(PersonalAgentOutputScan.outputs(of: sent, roomID: "room").map(\.title), ["deck.key", "the brief"])
 
-        // A link the dot attached is its own output, once with the same page its words link; only a
-        // public HTTPS link with a title, no signature or token and no thread it points into is one.
         func link(_ fields: [String: JSONValue]) -> PersonalAgentAttachment? {
             PersonalAgentAttachment.publicLink(.object(fields.merging(["type": .string("link")]) { $1 }))
         }
@@ -1410,16 +1293,12 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertFalse(projected.messages.first?.attachments.first?.opensHere ?? true, "A link is never a file to download")
         XCTAssertTrue(PersonalAgentOutputScan.outputs(of: upload, roomID: "room").isEmpty)
 
-        // The dot's computer's own addresses are not this Mac's.
         for raw in ["http://localhost:3000", "http://127.0.0.1/x", "http://[::1]:8080", "http://app.localhost", "http://0.0.0.0"] {
             XCTAssertTrue(PersonalAgentOutputScan.namesItsOwnComputer(try XCTUnwrap(URL(string: raw))), raw)
         }
         XCTAssertFalse(PersonalAgentOutputScan.namesItsOwnComputer(try XCTUnwrap(URL(string: "https://example.com"))))
     }
 
-    /// A deleted message's outputs are gone for good: a later page that still has its old copy, or an
-    /// older read of a message since changed, never brings them back. A page that leaves a message out
-    /// does not delete it.
     @MainActor
     func testOutputsOfADeletedMessageDoNotComeBack() {
         let outputs = PersonalAgentOutputs(roomID: "room")
@@ -1443,10 +1322,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(outputs.items.isEmpty)
     }
 
-    /// The Outputs read the dot's threads a page at a time when first shown: the root and bound threads,
-    /// and children only once verified. A part that fails says so and is read again by Try again; more
-    /// work and earlier messages are read only when the person looks further back, from their own
-    /// cursors, without moving the conversation; a changed connection drops a late page.
     func testOutputsReadTheDotsWorkAPartAtATime() async throws {
         let center = PersonalAgentCenter()
         let reader = FixturePersonalAgentReader(agents: [fixtureAgent()])
@@ -1484,7 +1359,6 @@ final class PersonalAgentTests: XCTestCase {
                                                                "status": .string("completed"), "savedPath": .string("/w/chart.png")])],
                                        nextCursor: nil, backwardsCursor: nil)])
         await reader.failOutputs("turns:bound:", with: .unavailable)
-        // A child whose metadata cannot be read is missing, not ruled out.
         await reader.failOutputs("child:denied", with: .accessDenied)
         await reader.setRoom([.init(id: "m1", author: .agent, text: "", createdAt: nil, isDeleted: false,
                                     attachments: [.init(fileID: "f1", name: "deck.key", type: "file")])], before: "m1")
@@ -1500,7 +1374,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(Set(outputs.items.map(\.title)), ["deck.key", "report.pdf", "chart.png", "listed"])
         XCTAssertTrue(outputs.hasEarlier)
         XCTAssertEqual(outputs.checkedTasks, 3)
-        // A bound thread that is also the root's child works on the root's computer, in its folder.
         let listed = try XCTUnwrap(outputs.items.first { $0.title == "listed" })
         guard case let .remoteFile(listedFile, false) = listed.kind else { return XCTFail("A file on the dot's computer") }
         XCTAssertEqual(listedFile.environmentID, "env")
@@ -1524,7 +1397,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(reads.filter { $0 == "child:denied" }.count, 2, "Try again reads the child that could not be read")
         XCTAssertEqual(reads.filter { $0 == "child:stray" }.count, 1, "A child of another parent is not read again")
         XCTAssertNil(outputs.failure)
-        // An earlier page of messages that fails is read again by Try again.
         await reader.failNextOlderRead()
         center.readEarlierOutputs()
         try await waitUntil { !outputs.isReading }
@@ -1538,7 +1410,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(center.conversation?.anchor, anchor, "Looking further back does not move the conversation")
         XCTAssertEqual(center.conversation?.messages.map(\.id), ["m1"])
 
-        // A page that arrives after the connection changed shows nothing.
         let next = FixturePersonalAgentReader(agents: [fixtureAgent()])
         await next.setOutputs(scope: ["root"], metadata: [:], turns: [:], items: [:])
         await next.holdOutputs("threads")
@@ -1588,13 +1459,11 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(reading.history.isPartial, "A turn whose items failed says so")
         XCTAssertEqual(reading.history.itemFailures["t1"], .tooLarge)
         XCTAssertTrue(reading.history.hasEarlierTurns)
-        // More of a turn, then the turns before, each only when asked.
         center.loadActivityItems(of: "t2")
         try await waitUntil { reading.history.turns.last?.items.map(\.id) == ["a", "b"] }
         await reader.failHistory("items:t1:", with: nil)
         center.retryActivityItems()
         try await waitUntil { !reading.history.isPartial && reading.history.loadingItems.isEmpty }
-        // A page that is not the provider's history keeps what was read and its way to the earlier turns.
         await reader.failHistory("turns:older", with: .invalidResponse)
         center.loadEarlierActivityTurns()
         try await waitUntil { reading.history.earlierTurnsFailure == .invalidResponse }
@@ -1609,7 +1478,6 @@ final class PersonalAgentTests: XCTestCase {
         let sends = await reader.sentRequests()
         XCTAssertTrue(sends.isEmpty)
 
-        // A read still out when the task closes changes nothing.
         center.openActivity("task")
         XCTAssertTrue(center.activityReading === reading, "Opening the open task again reads nothing new")
         await reader.holdHistory("turns:")
@@ -1621,7 +1489,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(center.activityReading)
         XCTAssertEqual(reading.history.phase, .loading)
         XCTAssertTrue(reading.history.turns.isEmpty)
-        // Nor when a new connection closes it.
         center.openActivity("task")
         let reopened = try XCTUnwrap(center.activityReading)
         await reader.holdHistory("turns:")
@@ -1634,7 +1501,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(reopened.history.phase, .loading)
         XCTAssertNil(center.activityReading)
 
-        // A task the provider no longer has is not an empty one.
         try await waitUntil { center.details?.activity.value?.isEmpty == false }
         await reader.failHistory("thread:task", with: .missing)
         center.openActivity("task")
@@ -1643,9 +1509,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(center.activityReading)
     }
 
-    /// A task the dot spawned is listed in its details once they show, and opens in the Activity reader
-    /// through the bound-thread reads, never the Activity's; a conversation root and a thread the list
-    /// does not hold do not open, and back finds the conversation where it was.
     func testASpawnedTaskOpensFromTheDetailsThroughTheBoundThreadReads() async throws {
         let center = PersonalAgentCenter()
         let reader = FixturePersonalAgentReader(agents: [fixtureAgent()])
@@ -1691,9 +1554,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(sends.isEmpty)
     }
 
-    /// An upload under way when an Activity task opens finishes in the draft it was added to while the
-    /// task is read, and coming back finds that draft with the same file and its provider file ID,
-    /// nothing sent and the words as they were.
     func testAnUploadUnderWayFinishesInItsDraftWhileAnActivityTaskIsRead() async throws {
         let (folder, original) = try chosenFile()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1726,7 +1586,6 @@ final class PersonalAgentTests: XCTestCase {
         await center.disconnect()
     }
 
-    /// Bringing in earlier turns of a long record projects only the turns that arrived.
     func testEarlierTurnsOfALongActivityRecordProjectOnlyWhatArrived() throws {
         var history = PersonalAgentActivityHistory(threadID: "task")
         history.begin(try PersonalAgentActivityHistory.thread(.object(["thread": .object(["id": .string("task")])]), id: "task"))
@@ -1750,14 +1609,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(cache.counts.reused - before.reused, 1_995)
     }
 
-    /// The app's watch counts only messages from the dot newer than what it read before, reads only
-    /// the room the topic names, marks and announces once per burst, and never marks a dot a window
-    /// shows. An unrelated room's change publishes nothing, however many dots there are. A login that
-    /// ends stops it until a window reads the dots again.
-    /// The Codex tasks a dot started list in the sidebar's Cloud section, read through the app's watch
-    /// on the dots once it has them, beside the Codex Cloud tasks and newest first; the setting turned
-    /// off takes them out. Opening one shows the dot and reads the task through the bound-thread reads,
-    /// on the connection the window makes for it.
     func testADotsCodexTasksListUnderCloudThroughTheAppsWatchAndOpenInTheDotsReader() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-dot-cloud-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -1804,7 +1655,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(SidebarCloudItem.matching(model.cloudItems, search: "atlas").map(\.title), ["Run the tests"])
         XCTAssertTrue(model.store.sessions.isEmpty, "Not a task in the index")
 
-        // Opening it: the dot is revealed with the task, before the window's connection; the connection opens it.
         let center = PersonalAgentCenter()
         await center.reveal(agent.id, thread: task.thread)
         XCTAssertNil(center.activityReading)
@@ -1818,12 +1668,10 @@ final class PersonalAgentTests: XCTestCase {
         let activityReads = await reader.historyReads
         XCTAssertTrue(activityReads.isEmpty, "Not through the Activity's reads")
         center.closeActivity()
-        // Opened again while the dot shows on a connection: at once.
         await center.reveal(agent.id, thread: task.thread)
         XCTAssertEqual(center.activityReading?.activity.id, "spawned")
         await center.disconnect()
 
-        // The setting turned off ends the watch and the list with it.
         defaults.set(false, forKey: PersonalAgentNotificationPreference.key)
         model.followPersonalAgents(defaults: defaults, force: true)
         XCTAssertTrue(model.personalAgentCloudTasks.isEmpty)
@@ -1860,7 +1708,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(announced.isEmpty, "What was there before the watch is not new")
         XCTAssertTrue(watch.unread.isEmpty)
 
-        // An unrelated room changes with nothing new: that room alone is read, and nothing is published.
         final class Count: @unchecked Sendable { var value = 0 }
         let published = Count()
         withObservationTracking { _ = watch.unread; _ = watch.hasUnread } onChange: { published.value += 1 }
@@ -1872,7 +1719,6 @@ final class PersonalAgentTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(published.value, 0)
 
-        // The person's own message is not news; two of the dot's in a burst are one notification, the latest.
         await reader.setRoomPage(target.id.roomID, [earlier, message("mine", .person, "Thanks", at: 20)])
         await reader.pushRoom(.changed(roomID: target.id.roomID))
         try await waitUntil { await reader.roomReads.count == dots.count + 2 }
@@ -1893,8 +1739,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(announced.first?.identifier, "yardlet-dot-room0")
         XCTAssertEqual(announced.first?.agent.name, "Dot 0")
 
-        // A request is its own notification, and its mark wins over a message's; the plain message it
-        // follows in the same burst is not announced again beside it.
         let ask: JSONValue = .object(["request_id": .string("r1"), "thread_id": .string("t1"),
                                       "params": .object(["threadId": .string("t1"), "message": .string("Allow the deploy?")])])
         await reader.setRoomPage(target.id.roomID, [message("a2", .agent, "The report is ready.", at: 31),
@@ -1905,7 +1749,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(announced.last?.isRequest, true)
         XCTAssertEqual(announced.last?.identifier, "yardlet-dot-room0-request")
 
-        // Showing the dot marks it read and withdraws its notifications; while shown in front, nothing is new.
         let window = ObjectIdentifier(reader)
         watch.setShown(target.id, by: window)
         XCTAssertNil(watch.unread[target.id])
@@ -1916,7 +1759,6 @@ final class PersonalAgentTests: XCTestCase {
         try await waitUntil { await reader.roomReads.filter { $0 == target.id.roomID }.count == 6 }
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(announced.count, 2)
-        // Shown while another app is in front: announced, still not unread.
         active = false
         await reader.setRoomPage(target.id.roomID, [message("a4", .agent, "Anything else?", at: 60)])
         await reader.pushRoom(.changed(roomID: target.id.roomID))
@@ -1924,7 +1766,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(watch.unread.isEmpty)
         watch.setShown(nil, by: window)
 
-        // A login that ends stops the watch and its reader; the same source does not start it again by itself.
         await reader.setRoomPage(other.id.roomID, [message("b1", .agent, "Hello", at: 70)])
         await reader.pushRoom(.changed(roomID: other.id.roomID))
         try await waitUntil { watch.unread[other.id] == .message }
@@ -1938,7 +1779,6 @@ final class PersonalAgentTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         let readsMeanwhile = await reader.roomReads.count
         XCTAssertEqual(readsMeanwhile, readsBefore)
-        // A window read the dots again.
         watch.restart()
         try await waitUntil { await reader.roomReads.count > readsBefore }
         XCTAssertTrue(watch.isRunning)
@@ -1946,7 +1786,6 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(watch.source)
     }
 
-    /// A small picture drawn here, never a provider's.
     nonisolated static func syntheticPNG(width: Int = 48, height: Int = 32) -> Data {
         let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -1959,9 +1798,6 @@ final class PersonalAgentTests: XCTestCase {
         return data as Data
     }
 
-    /// A conversation's pictures are read only when a row asks, two at a time; a row that leaves
-    /// before its turn reads nothing; a picture read once is not read again, a failure waits for its
-    /// retry, and a changed account starts from nothing.
     func testPictureThumbnailsAreReadTwoAtATimeOnceAndOnlyForTheirAccount() async throws {
         let center = PersonalAgentCenter()
         let agent = fixtureAgent()
@@ -1971,7 +1807,6 @@ final class PersonalAgentTests: XCTestCase {
         await reader.holdImages()
         let reads = pictures.map { picture in Task { await center.thumbnail(of: picture, size: .tile, for: agent.id) } }
         try await waitUntil { await reader.pendingImageCount() == 2 }
-        // The row of the last picture leaves while it waits for its turn.
         reads[4].cancel()
         let left = await reads[4].value
         XCTAssertNil(left)
@@ -1983,13 +1818,11 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(center.thumbnails.mostAtOnce, PersonalAgentThumbnails.concurrentReads)
         let readFiles = await reader.imageReads
         XCTAssertEqual(Set(readFiles), ["p0", "p1", "p2", "p3"], "The picture whose row left was not read")
-        // Shown again, a picture comes from memory.
         guard case .image? = center.cachedThumbnail(of: pictures[0], size: .tile, for: agent.id) else { return XCTFail() }
         _ = await center.thumbnail(of: pictures[0], size: .tile, for: agent.id)
         let readAgain = await reader.imageReads.count
         XCTAssertEqual(readAgain, 4)
 
-        // A picture that could not be read waits for its retry, and is read again only then.
         await reader.failImage("p4")
         let failed = await center.thumbnail(of: pictures[4], size: .tile, for: agent.id)
         guard case .unavailable? = failed else { return XCTFail("The failure is shown") }
@@ -2000,7 +1833,6 @@ final class PersonalAgentTests: XCTestCase {
         center.retryThumbnail(of: pictures[4], size: .tile, for: agent.id)
         guard case .image? = await center.thumbnail(of: pictures[4], size: .tile, for: agent.id) else { return XCTFail() }
 
-        // A file that is no picture, or one still being made, is never read for a thumbnail.
         let document = PersonalAgentAttachment(fileID: "doc", name: "doc.png", type: "file", mimeType: "application/pdf")
         var making = pictures[0]; making.isLoading = true
         _ = await center.thumbnail(of: document, size: .tile, for: agent.id)
@@ -2008,7 +1840,6 @@ final class PersonalAgentTests: XCTestCase {
         let afterOthers = await reader.imageReads.count
         XCTAssertEqual(afterOthers, 6)
 
-        // Another account keeps nothing the last one read.
         center.accept(PersonalAgentFailure.accountChanged)
         XCTAssertNil(center.cachedThumbnail(of: pictures[0], size: .tile, for: agent.id))
     }
@@ -2019,7 +1850,6 @@ final class PersonalAgentTests: XCTestCase {
     }
 }
 
-/// Whether an observed value was changed, from whatever thread Observation tells it on.
 private final class PublishedFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var changed = false
@@ -2085,7 +1915,6 @@ private actor FixturePersonalAgentReader: PersonalAgentClient {
               before: paged && before == nil ? "m1" : nil)
     }
     func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate> { AsyncStream { $0.finish() } }
-    // Each room's newest page by room, and the account's messaging topic, for the app's watch.
     private var roomPages: [String: [PersonalAgentMessage]] = [:]
     private var roomFailure: PersonalAgentFailure?
     private(set) var roomReads: [String] = []
@@ -2130,7 +1959,6 @@ private actor FixturePersonalAgentReader: PersonalAgentClient {
     func download(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         throw PersonalAgentFailure.attachmentUnavailable
     }
-    /// Pictures read for thumbnails, by file; each waits while held, and a file set to fail fails once.
     private(set) var imageReads: [String] = []
     private var holdsImages = false
     private var pendingImages: [CheckedContinuation<Void, Never>] = []
@@ -2219,9 +2047,7 @@ private actor FixturePersonalAgentReader: PersonalAgentClient {
     func holdNextSchedules() { holdsNextSchedules = true }
     func hasPendingSchedules() -> Bool { pendingSchedules != nil }
     func releaseSchedules() { pendingSchedules?.resume(); pendingSchedules = nil }
-    /// An optional part that fails, which must stay in its own part.
     func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer] { throw PersonalAgentFailure.accessDenied }
-    // An Activity task's record: pages by cursor, each read recorded by its key.
     private var turnPages: [String: CodexTurnPage] = [:]
     private var itemPages: [String: CodexItemPage] = [:]
     private var historyFailures: [String: PersonalAgentFailure] = [:]
@@ -2265,16 +2091,13 @@ private actor FixturePersonalAgentReader: PersonalAgentClient {
     func replaceHistory(_ messages: [PersonalAgentMessage]) { history = messages }
     private var holdsNextSend = false
     private var losesNextSend = false
-    /// The next send waits for `releaseSend`, then is lost.
     func holdAndLoseNextSend() { holdsNextSend = true; losesNextSend = true }
-    /// The room as one page, with `before` as its earlier cursor.
     private var room: [PersonalAgentMessage]?
     private var roomCursor: String?
     func setRoom(_ messages: [PersonalAgentMessage], before: String? = nil) { room = messages; roomCursor = before }
     func replaceInRoom(_ message: PersonalAgentMessage) {
         if let index = room?.firstIndex(where: { $0.id == message.id }) { room?[index] = message }
     }
-    /// Reply pages by their cursor, "" for the latest; a held read answers with the page it read when it started.
     private var threadPages: [String: PersonalAgentPage] = [:]
     private var heldReplies: String?
     private var pendingReplies: CheckedContinuation<Void, Never>?
@@ -2294,7 +2117,6 @@ private actor FixturePersonalAgentReader: PersonalAgentClient {
         guard let page else { throw PersonalAgentFailure.network }
         return page
     }
-    // The dot's Outputs: its threads, their metadata and pages, each read recorded by its key.
     private var outputScope: [String] = []
     private var outputMetadata: [String: JSONValue] = [:]
     private var outputTurnPages: [String: CodexTurnPage] = [:]

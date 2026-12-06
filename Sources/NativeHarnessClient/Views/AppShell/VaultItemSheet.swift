@@ -1,17 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// One sign-in in the vault for agents (docs/BROWSER_VAULT_DESIGN.md §8.2): its name, sites,
-/// username, password, two-factor setup key and how an agent may use it, with its recent uses and
-/// deletion for a saved one. Settings → Passwords opens it, and so does the browser's "Add to Password Manager…"
-/// with the page's site filled in. Secrets the person leaves blank stay as saved; the saved password
-/// shows only after Touch ID or the login password, as Chrome's and Safari's password pages do. An
-/// item may hold a two-factor code alone, without a site or password, as an authenticator app's
-/// entry (§14); its current code shows here to copy, and Remove takes the code out when the sheet saves, as Apple's
-/// Passwords app deletes an entry's verification code. The passwords a saved one replaced are kept and show the same way
-/// (§15), so a change a site did not take loses nothing. A sign-in's other secrets (§17) are rows like the password's,
-/// under the page's own labels: one left blank stays as saved, its minus removes it, and the plus beside the password
-/// adds one by hand, named as the page names its field.
 struct VaultItemSheet: View {
     let vault: VaultCenter
     private let original: VaultItem?
@@ -20,37 +9,25 @@ struct VaultItemSheet: View {
     @State private var name: String
     @State private var sitesText: String
     @State private var username: String
-    /// The sign-in form's other fields the item keeps (design §17), each under the page's own label; one emptied goes.
     @State private var formFields: [VaultFormField]
     @State private var password = ""
-    /// The sign-in's other secrets beside the password (design §17), as the keychain keeps them, with no value until the
-    /// person shows or types one.
     @State private var secretFields: [SecretFieldRow] = []
     @State private var originalFieldNames: [VaultFormField] = []
     @State private var setupKey = ""
     @State private var policy: VaultItem.Policy
     @State private var showsPassword = false
     @State private var confirmsDeleting = false
-    /// Sites that held the deleted item's Yardlet passkey; the sheet closes once they are seen.
     @State private var deletedPasskeySites: [String] = []
     @State private var failure: String?
     @State private var submitting = false
     private enum SecretLoad { case loading, ready, failed }
     @State private var secretLoad: SecretLoad
-    /// The saved item's code secret, for its current code.
     @State private var savedCode: OneTimeCodeSecret?
-    /// Whether Save takes the saved code out of the item; Cancel keeps it.
     @State private var removesCode = false
-    /// How many passwords the saved one replaced, and those passwords once the person confirmed.
     @State private var previousCount = 0
     @State private var previousPasswords: [VaultPreviousPassword]?
     @FocusState private var isNameFocused: Bool
 
-    /// - Parameters:
-    ///   - item: the saved item to edit, or nil for a new one.
-    ///   - draftSites: a new item's sites, such as the page's (`VaultSite.suggestion(for:)`).
-    ///   - draftUsername: a new item's username, such as the one the person typed on the page.
-    ///   - onDone: called when the sheet is finished (saved, deleted or cancelled); the presenter closes it.
     init(vault: VaultCenter, item: VaultItem?, draftSites: [String] = [], draftUsername: String = "",
          onDone: @escaping () -> Void) {
         self.vault = vault
@@ -101,8 +78,6 @@ struct VaultItemSheet: View {
             secretFields = (secret.fields ?? []).enumerated().map { SecretFieldRow(saved: $0.offset, field: $0.element) }
             originalFieldNames = secretFields.map(\.field)
         }
-        // A password, a previous one or a setup key the person copies out of the sheet goes on the clipboard as the
-        // vault's own copies do.
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didSendActionNotification)) { note in
             let action = (note.userInfo?["MenuItem"] as? NSMenuItem)?.action
             guard action == #selector(NSText.copy(_:)) || action == #selector(NSText.cut(_:)) else { return }
@@ -126,15 +101,12 @@ struct VaultItemSheet: View {
         }
     }
 
-    // MARK: Fields
-
     private var fields: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
                 label(L10n.string("Name"))
                 TextField(L10n.string("Name"), text: $name)
                     .focused($isNameFocused)
-                    // A saved item's fields are off until its secret is read, so the focus comes then.
                     .modalInitialFocus(secretLoad == .ready ? $isNameFocused : nil)
             }
             GridRow {
@@ -153,7 +125,6 @@ struct VaultItemSheet: View {
             }
             ForEach(formFields.indices, id: \.self) { index in
                 GridRow {
-                    // The page's own label, which can be long.
                     label(formFields[index].title)
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)
@@ -183,7 +154,6 @@ struct VaultItemSheet: View {
             ForEach($secretFields) { $row in
                 GridRow {
                     if row.saved == nil {
-                        // Named as the page names its field: its label, id or name.
                         TextField(L10n.string("Field name"), text: $row.field.label, prompt: Text(L10n.string("Field name")))
                             .frame(width: 150)
                             .gridColumnAlignment(.trailing)
@@ -293,7 +263,6 @@ struct VaultItemSheet: View {
         }
     }
 
-    /// A row's plus or minus, as small as the row's own controls.
     private func rowButton(_ systemName: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName).frame(width: 16)
@@ -310,7 +279,6 @@ struct VaultItemSheet: View {
             .gridColumnAlignment(.trailing)
     }
 
-    /// "Unchanged" in a saved item's secret field that has a value: left blank, the value stays.
     private func unchangedPrompt(_ hasValue: Bool?) -> Text? {
         hasValue == true ? Text(L10n.string("Unchanged")) : nil
     }
@@ -377,11 +345,8 @@ struct VaultItemSheet: View {
         .padding(.vertical, 12)
     }
 
-    // MARK: Values
-
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The sites as kept, or nil while any part is one no page could match.
     private var sites: [String]? {
         let suffixes = vault.suffixes
         var sites: [String] = []
@@ -394,23 +359,18 @@ struct VaultItemSheet: View {
         return sites
     }
 
-    /// The new setup key's secret: `.some(nil)` when the field is blank, nil when it cannot be read.
     private var oneTimeCode: OneTimeCodeSecret?? {
         let text = setupKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .some(nil) }
         return OneTimeCodeSecret(setupText: text).map { .some($0) }
     }
 
-    /// Whether the item keeps a password or passkey without its code.
     private var holdsMoreThanCode: Bool {
         !password.isEmpty || original?.hasPassword == true || original?.hasPasskey == true
     }
 
-    /// A name, and sites unless the item is a two-factor code alone (an authenticator app's entry, shown
-    /// and copied in Settings but filled nowhere). An item that held only the code it loses is deleted, not saved empty.
     private var canSave: Bool {
         guard !trimmedName.isEmpty, let sites, let code = oneTimeCode else { return false }
-        // A secret field typed here goes to the page's field of its name.
         guard !secretFields.contains(where: { $0.saved == nil && !$0.field.value.isEmpty
             && $0.field.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
         let keepsCode = code != nil || (original?.hasOneTimeCode == true && !removesCode)
@@ -431,7 +391,6 @@ struct VaultItemSheet: View {
         }
     }
 
-    /// Shows a saved secret field's value once the person confirmed, or hides it again.
     private func toggle(_ row: UUID) {
         guard let index = secretFields.firstIndex(where: { $0.id == row }) else { return }
         if secretFields[index].shows {
@@ -450,8 +409,6 @@ struct VaultItemSheet: View {
         }
     }
 
-    /// The secret fields as Save keeps them: a saved one left blank keeps its value, and one added here needs a name and
-    /// a value.
     private func keptSecretFields(from saved: [VaultFormField]) -> [VaultFormField]? {
         let kept = secretFields.compactMap { row -> VaultFormField? in
             let value = row.field.value
@@ -463,7 +420,6 @@ struct VaultItemSheet: View {
             }
             let name = row.field.label.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, !value.isEmpty else { return nil }
-            // As Bitwarden's custom fields: the name finds the page's field by its label, id or name.
             return VaultFormField(id: name, name: name, label: name, value: value)
         }
         return kept.isEmpty ? nil : kept
@@ -498,8 +454,6 @@ struct VaultItemSheet: View {
                 failure = L10n.string("Yardlet could not read this sign-in from the keychain.")
                 return
             }
-            // A fill can update the usage date while the sheet is open. Edits to its fields
-            // or access rules need a fresh sheet, since the rows refer to their original indices.
             original.lastUsedAt = current.lastUsedAt
             let fieldNames = (saved.fields ?? []).map { field in
                 var name = field
@@ -547,12 +501,10 @@ struct VaultItemSheet: View {
             return
         }
         guard original.hasPasskey, !original.sites.isEmpty else { return onDone() }
-        // The confirmation closes first; the sites to clean up are a second alert, then the sheet closes.
         Task { @MainActor in deletedPasskeySites = original.sites }
     }
 }
 
-/// One of a sign-in's other secrets in the item sheet: the saved one at `saved` in `VaultSecret.fields`, or one added here.
 private struct SecretFieldRow: Identifiable {
     let id = UUID()
     var saved: Int?
@@ -562,13 +514,11 @@ private struct SecretFieldRow: Identifiable {
     init(saved: Int?, field: VaultFormField) {
         self.saved = saved
         self.field = field
-        // A saved value stays in the keychain until the person shows it.
         self.field.value = ""
     }
 }
 
 extension VaultItem.Policy {
-    /// The words for the policy in Settings and the item sheet (design §6.1).
     var title: String {
         switch self {
         case .always: L10n.string("Always")
@@ -579,7 +529,6 @@ extension VaultItem.Policy {
 }
 
 extension VaultItem {
-    /// The kinds of secret the item holds, as "Password · Code · Passkey"; empty for none.
     var kindsTitle: String {
         [hasPassword ? L10n.string("Password") : nil,
          hasOneTimeCode ? L10n.string("Code") : nil,
