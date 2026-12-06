@@ -270,7 +270,7 @@ actor HarnessAccountBroker {
                     rateLimits = try await transport.request(
                         CodexProtocol.accountRateLimits(id: 3)
                     ).result
-                } catch let failure as CodexRPCRequestFailure where !isApiKey && Self.isTokenExpiredError(failure) {
+                } catch where !isApiKey && Self.isTokenExpiredError(error) {
                     await transport.stop()
                     return Self.codexExpiredTokenSnapshot(account: account)
                 } catch {
@@ -280,7 +280,7 @@ actor HarnessAccountBroker {
                     accountUsage = try await transport.request(
                         CodexProtocol.accountUsage(id: 4)
                     ).result
-                } catch let failure as CodexRPCRequestFailure where !isApiKey && Self.isTokenExpiredError(failure) {
+                } catch where !isApiKey && Self.isTokenExpiredError(error) {
                     await transport.stop()
                     return Self.codexExpiredTokenSnapshot(account: account)
                 } catch {
@@ -1162,16 +1162,7 @@ actor HarnessAccountBroker {
                 ?? (needsSignIn ? ProviderSignIn.neededHere(.codex) : L10n.string("Codex App Server account")),
             credentialOwner: L10n.string("Codex CLI / system credential store"),
             checkedAt: Date(),
-            usage: usage.isEmpty ? [
-                AccountUsageMetric(
-                    id: "not-exposed",
-                    label: L10n.string("Usage"),
-                    usedFraction: nil,
-                    detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
-                    resetsAt: nil,
-                    evidence: .notExposed
-                )
-            ] : usage,
+            usage: usage.isEmpty ? notExposedUsage : usage,
             usageResets: signedIn ? codexUsageResets(from: rateLimits, plan: plan).map { resets in
                 // A reset restores the general Codex limit (`codex`), not a model's own.
                 var resets = resets
@@ -1233,15 +1224,41 @@ actor HarnessAccountBroker {
         account?["account"]?.objectValue != nil
     }
 
-    /// Whether a Codex RPC failure is an unambiguous token-expiry rejection, not a transient error.
-    /// The App Server may put the detail in `message` or in `data`; both are checked.
-    static func isTokenExpiredError(_ failure: CodexRPCRequestFailure) -> Bool {
-        for key in ["message", "data"] {
-            if let text = failure.payload[key]?.stringValue, ProviderSignIn.asksToSignIn(text) {
-                return true
+    /// Whether an error from a Codex RPC call or App Server exit is an unambiguous token-expiry
+    /// rejection, not a transient failure. Checks:
+    /// - `CodexRPCRequestFailure`: `payload["message"]` as a string, plus every string leaf
+    ///   inside `payload["data"]` (which may be a nested JSON object).
+    /// - `HarnessAdapterError.processExited`: the stderr the App Server wrote before exiting.
+    static func isTokenExpiredError(_ error: Error) -> Bool {
+        if let failure = error as? CodexRPCRequestFailure {
+            if let message = failure.payload["message"]?.stringValue,
+               ProviderSignIn.asksToSignIn(message) { return true }
+            if let data = failure.payload["data"] {
+                return containsTokenExpiryPhrase(data)
             }
+            return false
+        }
+        if case let HarnessAdapterError.processExited(_, message) = error {
+            return ProviderSignIn.asksToSignIn(message)
         }
         return false
+    }
+
+    private static func containsTokenExpiryPhrase(_ value: JSONValue) -> Bool {
+        switch value {
+        case let .string(text): return ProviderSignIn.asksToSignIn(text)
+        case let .object(dict): return dict.values.contains { containsTokenExpiryPhrase($0) }
+        case let .array(items): return items.contains { containsTokenExpiryPhrase($0) }
+        default: return false
+        }
+    }
+
+    static var notExposedUsage: [AccountUsageMetric] {
+        [AccountUsageMetric(
+            id: "not-exposed", label: L10n.string("Usage"), usedFraction: nil,
+            detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
+            resetsAt: nil, evidence: .notExposed
+        )]
     }
 
     /// A snapshot for a Codex account whose cached token is confirmed expired. The
@@ -1259,13 +1276,10 @@ actor HarnessAccountBroker {
             detail: ProviderSignIn.neededHere(.codex),
             credentialOwner: L10n.string("Codex CLI / system credential store"),
             checkedAt: Date(),
-            usage: [AccountUsageMetric(
-                id: "not-exposed", label: L10n.string("Usage"), usedFraction: nil,
-                detail: L10n.string("This CLI does not expose account quota in a stable machine-readable command."),
-                resetsAt: nil, evidence: .notExposed
-            )],
+            usage: notExposedUsage,
             canLogin: true,
-            canLogout: false
+            canLogout: false,
+            lastAccount: RememberedAccount(label: email, organization: nil)
         )
     }
 

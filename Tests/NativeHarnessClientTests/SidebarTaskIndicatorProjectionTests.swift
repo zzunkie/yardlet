@@ -85,6 +85,8 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
         // (it wraps transient errors too).
         XCTAssertTrue(ProviderSignIn.asksToSignIn("Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again."))
         XCTAssertTrue(ProviderSignIn.asksToSignIn("cached Login token is expired and cannot be refreshed"))
+        XCTAssertTrue(ProviderSignIn.asksToSignIn("Failed to refresh token: Your access token could not be refreshed"),
+                      "Without the 'Please log out' suffix, the permanent phrase still matches")
         XCTAssertFalse(ProviderSignIn.asksToSignIn("Failed to refresh token: upstream timeout"))
         XCTAssertFalse(ProviderSignIn.asksToSignIn("failed to refresh cached Login token: connect ECONNREFUSED"))
         XCTAssertEqual(SidebarTaskStatus.usageLimit(limit).help,

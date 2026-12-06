@@ -82,26 +82,35 @@ actor CodexAccountMonitor {
             params: .object(["refreshToken": .bool(false)])
         )).result
         let isApiKey = account?["account"]?["type"]?.stringValue == "apiKey"
-        do {
-            rateLimits = try await request(CodexProtocol.accountRateLimits(
-                id: takeRequestID()
-            )).result
-        } catch let failure as CodexRPCRequestFailure where !isApiKey && HarnessAccountBroker.isTokenExpiredError(failure) {
+        if HarnessAccountBroker.codexAccountIsSignedIn(account) {
+            do {
+                rateLimits = try await request(CodexProtocol.accountRateLimits(
+                    id: takeRequestID()
+                )).result
+            } catch where !isApiKey && HarnessAccountBroker.isTokenExpiredError(error) {
+                rateLimits = nil
+                publishExpired()
+                return
+            } catch {
+                if error is CancellationError { throw error }
+                if case HarnessAdapterError.processExited = error { throw error }
+                rateLimits = nil
+            }
+            do {
+                accountUsage = try await request(CodexProtocol.accountUsage(
+                    id: takeRequestID()
+                )).result
+            } catch where !isApiKey && HarnessAccountBroker.isTokenExpiredError(error) {
+                accountUsage = nil
+                publishExpired()
+                return
+            } catch {
+                if error is CancellationError { throw error }
+                if case HarnessAdapterError.processExited = error { throw error }
+                accountUsage = nil
+            }
+        } else {
             rateLimits = nil
-            publishExpired()
-            return
-        } catch {
-            rateLimits = nil
-        }
-        do {
-            accountUsage = try await request(CodexProtocol.accountUsage(
-                id: takeRequestID()
-            )).result
-        } catch let failure as CodexRPCRequestFailure where !isApiKey && HarnessAccountBroker.isTokenExpiredError(failure) {
-            accountUsage = nil
-            publishExpired()
-            return
-        } catch {
             accountUsage = nil
         }
         publish()
