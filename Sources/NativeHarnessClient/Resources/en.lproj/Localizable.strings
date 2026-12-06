@@ -2642,6 +2642,7 @@
 "Item: %@" = "Item: %@";
 "Allow this task to run these browser actions?" = "Allow this task to run these browser actions?";
 "Allow this task to run this browser action?" = "Allow this task to run this browser action?";
+"Allow this task to run simulator actions?" = "Allow this task to run simulator actions?";
 "Allow this task to use %@ in %@?" = "Allow this task to use %@ in %@?";
 "Allow this task to read from %@?" = "Allow this task to read from %@?";
 "First read: %@. Its later reads from %@ go without asking." = "First read: %@. Its later reads from %@ go without asking.";
@@ -4507,9 +4508,9 @@
 "Use saved sign-in" = "Use saved sign-in";
 "Finish signing in in your browser…" = "Finish signing in in your browser…";
 "Leave blank to keep the saved token header." = "Leave blank to keep the saved token header.";
-"MCP Code Mode (experimental)" = "MCP Code Mode (experimental)";
-"Agents look up connector tools when they need them and run several in one sandboxed script, so their schemas stay out of the context." = "Agents look up connector tools when they need them and run several in one sandboxed script, so their schemas stay out of the context.";
-"Auto uses it in Claude Code tasks with 30 or more connector tools and in other agents' tasks with any connector tool, never in Codex, which has its own" = "Auto uses it in Claude Code tasks with 30 or more connector tools and in other agents' tasks with any connector tool, never in Codex, which has its own";
+"MCP Code Mode" = "MCP Code Mode";
+"Agents discover and call tools through gates, keeping upfront schemas small." = "Agents discover and call tools through gates, keeping upfront schemas small.";
+"Auto uses it in every harness except Codex, which has its own" = "Auto uses it in every harness except Codex, which has its own";
 "MCP, code mode, JavaScript, tokens, context, connectors, tools, script" = "MCP, code mode, JavaScript, tokens, context, connectors, tools, script";
 "Replaces flat connector tool schemas with search_yardlet_tools and a sandboxed JavaScript run_yardlet_script tool to reduce token usage." = "Replaces flat connector tool schemas with search_yardlet_tools and a sandboxed JavaScript run_yardlet_script tool to reduce token usage.";
 "Another task is using this device." = "Another task is using this device.";

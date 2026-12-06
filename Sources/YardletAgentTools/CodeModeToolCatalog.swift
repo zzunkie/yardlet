@@ -1,25 +1,46 @@
 import Foundation
 
-/// Compact discovery and sandboxed JavaScript execution tools for Yardlet's native MCP Code Mode.
-///
-/// When enabled in Settings, agents can discover available Yardlet and connector tools on demand
-/// (`search_yardlet_tools`) and chain/filter multiple tool calls inside a single sandboxed script
-/// (`run_yardlet_script`), keeping large intermediate payloads and unused tool schemas out of the
-/// model's context window while every underlying call still runs through `AgentToolBroker`'s
-/// authentication, argument validation, approvals, and credential scrubbing. Both load with the prompt
-/// (`alwaysLoad`), so Claude Code does not first look them up with its own tool search.
+/// The gate tools Yardlet's native MCP Code Mode exposes: discovery (`search_yardlet_tools`),
+/// single-tool dispatch (`call_yardlet_tool`), and multi-tool JavaScript sandboxing
+/// (`run_yardlet_script`, on platforms with JavaScriptCore). When Code Mode is on (the default),
+/// every other Yardlet tool — browser, simulator, session, schedule, settings, terminal, vault
+/// and connector — is behind these gates and discovered on demand, keeping upfront schemas to five
+/// tools (four without JavaScriptCore), plus `spawn_task` and `show_widget`, which stay direct
+/// because they render in the conversation. Every call still runs through `AgentToolBroker`'s
+/// authentication, argument validation, approvals, and credential scrubbing. The gates load with
+/// the prompt (`alwaysLoad`), so Claude Code does not first look them up with its own tool search.
 package enum CodeModeToolCatalog {
     package static let searchTools = "search_yardlet_tools"
+    package static let callTool = "call_yardlet_tool"
     package static let runScript = "run_yardlet_script"
 
     /// Maximum matching tools returned with full JSON schemas before switching to compact summaries.
     package static let detailedSchemaLimit = 10
 
-    package static let tools: [AgentToolDefinition] = [
+    /// Whether `run_yardlet_script` is available on this platform (requires JavaScriptCore).
+    package static var scriptIsSupported: Bool {
+#if canImport(JavaScriptCore)
+        true
+#else
+        false
+#endif
+    }
+
+    package static let allToolNames: Set<String> = [searchTools, callTool, runScript]
+
+    package static let tools: [AgentToolDefinition] = {
+        let shared: [AgentToolDefinition] = [
         AgentToolDefinition(
             name: searchTools,
             title: "Search Yardlet tools",
-            description: "Search available Yardlet and connected connector tools. Returns JSON {count, groups, tools: [{name, category, description, inputSchema?}]}, with inputSchema when \(detailedSchemaLimit) or fewer match; pass tool for one tool's [{name, description, inputSchema}]. Use before calling \(runScript).",
+            description: "Search all Yardlet tools \u{2014} browser (21 tools: navigate, snapshot, screenshot, "
+                + "click, type, evaluate, batch, fill_credential, \u{2026}), simulator (10), session/tasks "
+                + "(list_tasks, read_task, send_message_to_task, create_task, run_agent, \u{2026}), "
+                + "schedule (6), settings (2), terminal, and connected services (Gmail, Slack, \u{2026}). "
+                + "Returns JSON {count, groups, tools: [{name, category, description, inputSchema?}]}, with "
+                + "inputSchema when \(detailedSchemaLimit) or fewer match; pass tool for one tool's [{name, "
+                + "description, inputSchema}]. Use before calling \(callTool)"
+                + (scriptIsSupported ? " or \(runScript)" : "") + ".",
             inputSchema: .object([
                 "type": .string("object"),
                 "additionalProperties": .bool(false),
@@ -30,7 +51,7 @@ package enum CodeModeToolCatalog {
                     ]),
                     "category": .object([
                         "type": .string("string"),
-                        "description": .string("Optional prefix or service filter, such as browser, gmail, calendar, linear, slack, github, or session.")
+                        "description": .string("Optional prefix or service filter, such as browser, simulator, session, settings, schedule, terminal, gmail, calendar, linear, slack, or github.")
                     ]),
                     "tool": .object([
                         "type": .string("string"),
@@ -43,6 +64,35 @@ package enum CodeModeToolCatalog {
             alwaysLoad: true
         ),
         AgentToolDefinition(
+            name: callTool,
+            title: "Call Yardlet tool",
+            description: "Call any Yardlet tool by name. Use \(searchTools) to discover tools first. Images "
+                + "(screenshots) and long waits (browser_handoff, wait_tasks) pass through. Every call runs "
+                + "through Yardlet's approval, authentication, and credential scrubbing.",
+            inputSchema: .object([
+                "type": .string("object"),
+                "additionalProperties": .bool(false),
+                "required": .array([.string("tool")]),
+                "properties": .object([
+                    "tool": .object([
+                        "type": .string("string"),
+                        "description": .string("Exact tool name from \(searchTools).")
+                    ]),
+                    "arguments": .object([
+                        "type": .string("object"),
+                        "additionalProperties": .bool(true),
+                        "description": .string("Arguments object matching the tool's inputSchema.")
+                    ])
+                ])
+            ]),
+            readOnly: false,
+            openWorld: true,
+            weighedByYardlet: true,
+            alwaysLoad: true
+        )
+        ]
+#if canImport(JavaScriptCore)
+        return shared + [AgentToolDefinition(
             name: runScript,
             title: "Run Yardlet script",
             description: "Run a short JavaScript snippet inside Yardlet's sandbox to chain and filter multiple Yardlet or connector tool calls in one step, returning only the distilled JSON result. Inside the script, call `callTool(name, args)` (synchronous, returns parsed JSON or `{text, isError}`) and `return` the final value. No filesystem, network, or shell access; capped at 20 tool calls.",
@@ -61,13 +111,14 @@ package enum CodeModeToolCatalog {
                     ])
                 ])
             ]),
-            // It changes nothing itself: Yardlet checks and, where the task asks, asks the person about each
-            // call it makes as about a direct one (`AgentToolBroker`), so a harness need not ask about it first.
             readOnly: true,
             openWorld: true,
             alwaysLoad: true
-        )
-    ]
+        )]
+#else
+        return shared
+#endif
+    }()
 
     package static func definition(named name: String) -> AgentToolDefinition? {
         tools.first { $0.name == name }
@@ -113,6 +164,7 @@ package enum CodeModeToolCatalog {
                 let matchesCategory = name.hasPrefix(categoryFilter + "_")
                     || name.hasPrefix(categoryFilter)
                     || name.hasPrefix(compact + "_")
+                    || Self.category(of: entry["name"]?.stringValue ?? "") == categoryFilter
                     || contains(description(), "[\(categoryFilter)")
                 if !matchesCategory { return false }
             }
@@ -136,9 +188,25 @@ package enum CodeModeToolCatalog {
         return .text(encode(.object(fields)))
     }
 
-    /// The part of a tool name before its first underscore: a connector's service, or a Yardlet family.
+    /// A semantic category for Yardlet's own tools whose first `_`-delimited word is not meaningful as
+    /// a category (e.g. `list_tasks` → "session", `create_scheduled_task` → "schedule"). Connector
+    /// tools and browser/simulator tools fall through to the `_`-split heuristic below.
+    private static let semanticCategories: [String: String] = {
+        var map: [String: String] = [:]
+        for tool in SessionToolCatalog.tools { map[tool.name] = "session" }
+        for tool in SettingsToolCatalog.tools { map[tool.name] = "settings" }
+        for tool in ScheduleToolCatalog.tools { map[tool.name] = "schedule" }
+        for tool in TaskSuggestionToolCatalog.tools { map[tool.name] = "session" }
+        map[TerminalToolCatalog.tool.name] = "terminal"
+        map[VaultToolCatalog.tool.name] = "browser"
+        return map
+    }()
+
+    /// The semantic category of a tool: a known Yardlet category, or the prefix before the first
+    /// underscore (which works for `browser_*`, `simulator_*`, and connector services like `gmail_*`).
     private static func category(of name: String) -> String {
-        name.firstIndex(of: "_").map { String(name[..<$0]) } ?? name
+        if let semantic = semanticCategories[name] { return semantic }
+        return name.firstIndex(of: "_").map { String(name[..<$0]) } ?? name
     }
 
     private static func groups(of tools: [ToolJSON]) -> ToolJSON {

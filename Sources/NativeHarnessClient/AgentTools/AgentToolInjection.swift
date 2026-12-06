@@ -37,15 +37,16 @@ struct AgentToolServerLaunch: Equatable, Sendable {
     /// `read_terminal` goes without asking too, as the Claude app's `read_terminal` runs nothing; while the
     /// terminal is not shared the server does not list it and the name allows nothing. The settings tools go
     /// without the CLI's card as well: the app asks on its own card for the changes that ask.
-    /// The wrappers (`run_yardlet_script`, `call_connector_tool`, `browser_batch`) go without the CLI's card too:
-    /// the CLI cannot see the calls they make, so Yardlet weighs and asks about each of those itself
-    /// (`AgentToolBroker+Approvals`), and a card for the wrapper would only come before that one.
-    /// So do the tools that only list Yardlet's own tools (`search_yardlet_tools`, `list_connector_tools`,
-    /// `list_simulator_tools`) and the simulator tools that only look: `simulator_list` reads this Mac's device
-    /// list, and a screenshot or snapshot acts only on a device the person let the task use (`SimulatorApprovals`
-    /// asks on the app's own card first). The browser tools that read the task's own tabs, scroll, resize or open a
-    /// blank one go without a card (`AgentToolCatalog.unaskedTools`), and so does `browser_navigate`, which Yardlet asks
-    /// about on its own card by the site it goes to, offering that site for the task rather than the tool for good.
+    /// The wrappers (`run_yardlet_script`, `call_yardlet_tool`, `call_connector_tool`, `browser_batch`) go
+    /// without the CLI's card too: the CLI cannot see the calls they make, so Yardlet weighs and asks about
+    /// each of those itself (`AgentToolBroker+Approvals`), and a card for the wrapper would only come before
+    /// that one. So do the tools that only list Yardlet's own tools (`search_yardlet_tools`,
+    /// `list_connector_tools`, `list_simulator_tools`) and the simulator tools that only look: `simulator_list`
+    /// reads this Mac's device list, and a screenshot or snapshot acts only on a device the person let the task
+    /// use (`SimulatorApprovals` asks on the app's own card first). The browser tools that read the task's own
+    /// tabs, scroll, resize or open a blank one go without a card (`AgentToolCatalog.unaskedTools`), and so does
+    /// `browser_navigate`, which Yardlet asks about on its own card by the site it goes to, offering that site
+    /// for the task rather than the tool for good.
     static var claudeAllowedTools: [String] {
         claudeAllowedToolNames.map { "mcp__\(AgentToolEnvironment.serverName)__\($0)" }
     }
@@ -54,7 +55,8 @@ struct AgentToolServerLaunch: Equatable, Sendable {
     static let claudeAllowedToolNames: [String] =
         (TaskSuggestionToolCatalog.tools + SessionToolCatalog.tools + SettingsToolCatalog.tools).map(\.name)
             + [TerminalToolCatalog.readTerminal, ScheduleToolCatalog.listRuns, WidgetToolCatalog.showWidget,
-               CodeModeToolCatalog.runScript, ConnectorGatewayToolCatalog.callTool, AgentToolCatalog.batch,
+               CodeModeToolCatalog.runScript, CodeModeToolCatalog.callTool,
+               ConnectorGatewayToolCatalog.callTool, AgentToolCatalog.batch,
                ScheduleToolCatalog.list, CodeModeToolCatalog.searchTools, ConnectorGatewayToolCatalog.listTools,
                SimulatorGatewayToolCatalog.listTools, SimulatorToolCatalog.list, SimulatorToolCatalog.screenshot,
                SimulatorToolCatalog.snapshot]

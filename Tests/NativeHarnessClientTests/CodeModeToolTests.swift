@@ -8,7 +8,9 @@ final class CodeModeToolTests: XCTestCase {
     private func makeBroker(
         codeMode: CodeModePreference.Mode,
         connectors: (any ConnectorToolProviding)? = nil,
-        connectorScope: ConnectorTaskScope? = nil
+        connectorScope: ConnectorTaskScope? = nil,
+        simulators: (any SimulatorToolHandling)? = nil,
+        browserEnabled: Bool = false
     ) throws -> (AgentToolBroker, UUID, String, URL) {
         let dir = FileManager.default.temporaryDirectory.appending(path: "code-mode-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -18,12 +20,13 @@ final class CodeModeToolTests: XCTestCase {
                 executableURL: URL(filePath: "/usr/bin/true"),
                 endpoint: dir.appending(path: "sock").path,
                 privateDirectory: dir,
-                isEnabled: { false }
+                isEnabled: { browserEnabled }
             ),
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
         )
         broker.codeModeSetting = { codeMode }
         broker.connectors = connectors
+        broker.simulators = simulators
         let sessionID = UUID()
         let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: connectorScope))
         let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
@@ -34,61 +37,68 @@ final class CodeModeToolTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("CodeModeMode")))
         let context = YardletSettingsContext(defaults: defaults)
         let setting = YardletSetting.agentCodeMode
-        let shown = CodeModePreference.isSupported
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
-        XCTAssertEqual(setting.value(in: context), shown ? "auto" : nil)
+        XCTAssertEqual(setting.value(in: context), "auto")
         // The switch saved a value only once the person turned it, and Settings and the settings tools
-        // read it right before it is converted.
+        // read it right before it is converted. A saved `true` or `"on"` now reads as `.auto`.
         defaults.set(true, forKey: CodeModePreference.key)
-        XCTAssertEqual(CodeModePreference.mode(in: defaults), .on)
-        XCTAssertEqual(setting.value(in: context), shown ? "on" : nil)
+        XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
         defaults.set(false, forKey: CodeModePreference.key)
-        XCTAssertEqual(setting.value(in: context), shown ? "off" : nil)
+        XCTAssertEqual(setting.value(in: context), "off")
         defaults.set(true, forKey: CodeModePreference.key)
         CodeModePreference.convertSavedSwitch(in: defaults)
-        XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "on")
+        XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "auto")
         defaults.set(false, forKey: CodeModePreference.key)
         XCTAssertEqual(CodeModePreference.mode(in: defaults), .off)
         CodeModePreference.convertSavedSwitch(in: defaults)
         XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "off")
-        XCTAssertEqual(YardletSettingCatalog.setting("agent_code_mode")?.choices.map(\.value), ["auto", "on", "off"])
+        // The former "on" string also reads as auto, and `convertSavedSwitch` migrates it.
+        defaults.set("on", forKey: CodeModePreference.key)
+        XCTAssertEqual(CodeModePreference.mode(in: defaults), .auto)
+        CodeModePreference.convertSavedSwitch(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "auto")
+        // A valid mode string is left alone.
+        defaults.set("off", forKey: CodeModePreference.key)
+        CodeModePreference.convertSavedSwitch(in: defaults)
+        XCTAssertEqual(defaults.string(forKey: CodeModePreference.key), "off")
+        XCTAssertEqual(YardletSettingCatalog.setting("agent_code_mode")?.choices.map(\.value), ["auto", "off"])
     }
 
-    func testAutoDecidesByHarnessAndConnectorToolCount() async throws {
+    func testAutoDecidesByHarness() async throws {
         func listsCodeMode(_ harness: HarnessKind, connectorTools: Int) async throws -> Bool {
             let stub = ExperimentConnectorProvider(toolCount: connectorTools)
             let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
                                                                connectorScope: ConnectorTaskScope(harness: harness))
             let listed = await broker.list(AgentToolCall(token: token, session: sessionID.uuidString, tool: "",
                                                          arguments: .object([:]), method: AgentToolCall.listMethod))
-            return try XCTUnwrap(listed).tools.contains { $0["name"]?.stringValue == CodeModeToolCatalog.runScript }
+            return try XCTUnwrap(listed).tools.contains { $0["name"]?.stringValue == CodeModeToolCatalog.searchTools }
         }
-        let supported = CodeModePreference.isSupported
-        let threshold = CodeModePreference.claudeCodeConnectorToolThreshold
+        // Codex and Pi never use Code Mode (they have their own).
         let codex = try await listsCodeMode(.codex, connectorTools: 40)
         XCTAssertFalse(codex)
         let pi = try await listsCodeMode(.pi, connectorTools: 40)
         XCTAssertFalse(pi, "Pi reaches MCP tools from its own codemode scripts")
-        let claudeBelow = try await listsCodeMode(.claudeCode, connectorTools: threshold - 1)
-        XCTAssertFalse(claudeBelow)
-        XCTAssertFalse(CodeModePreference.isOn(.auto, harness: nil, connectorToolCount: 100))
-        let claudeAt = try await listsCodeMode(.claudeCode, connectorTools: threshold)
-        XCTAssertEqual(claudeAt, supported)
+        XCTAssertFalse(CodeModePreference.isOn(.auto, harness: nil))
+        // Every other harness gets Code Mode in Auto, regardless of connector count.
+        let claudeNone = try await listsCodeMode(.claudeCode, connectorTools: 0)
+        XCTAssertTrue(claudeNone)
+        let claudeMany = try await listsCodeMode(.claudeCode, connectorTools: 40)
+        XCTAssertTrue(claudeMany)
         let antigravityNone = try await listsCodeMode(.antigravityCLI, connectorTools: 0)
-        XCTAssertFalse(antigravityNone)
+        XCTAssertTrue(antigravityNone)
         let antigravity = try await listsCodeMode(.antigravityCLI, connectorTools: 1)
-        XCTAssertEqual(antigravity, supported)
-        let openCode = try await listsCodeMode(.openCode, connectorTools: 1)
-        XCTAssertEqual(openCode, supported)
+        XCTAssertTrue(antigravity)
+        let openCode = try await listsCodeMode(.openCode, connectorTools: 0)
+        XCTAssertTrue(openCode)
 
         // Where Auto leaves it off, its tools are refused when called by name.
-        for (harness, count) in [(HarnessKind.codex, 40), (.pi, 40), (.claudeCode, threshold - 1)] {
+        for harness in [HarnessKind.codex, .pi] {
             let (broker, sessionID, token, _) = try makeBroker(
-                codeMode: .auto, connectors: ExperimentConnectorProvider(toolCount: count),
+                codeMode: .auto, connectors: ExperimentConnectorProvider(toolCount: 10),
                 connectorScope: ConnectorTaskScope(harness: harness))
-            for tool in [CodeModeToolCatalog.searchTools, CodeModeToolCatalog.runScript] {
+            for tool in [CodeModeToolCatalog.searchTools, CodeModeToolCatalog.callTool] {
                 let refused = await broker.handle(AgentToolCall(token: token, session: sessionID.uuidString, tool: tool,
-                                                                arguments: .object(["code": .string("return 1;")])))
+                                                                arguments: .object(["tool": .string("test")])))
                 XCTAssertEqual(refused.structuredContent?["error"]?["kind"]?.stringValue,
                                AgentToolFailure.Kind.refused.rawValue, "\(harness.rawValue) \(tool)")
             }
@@ -107,6 +117,7 @@ final class CodeModeToolTests: XCTestCase {
         let listed = try XCTUnwrap(rawListed)
         let names = Set(listed.tools.compactMap { $0["name"]?.stringValue })
         XCTAssertFalse(names.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(names.contains(CodeModeToolCatalog.callTool))
         XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
         XCTAssertTrue(names.contains("gmail_search_threads"))
 
@@ -119,10 +130,12 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertEqual(refused.structuredContent?["error"]?["kind"]?.stringValue, AgentToolFailure.Kind.refused.rawValue)
     }
 
+#if canImport(JavaScriptCore)
     func testCodeModeCollapsesSchemasChainsAndFiltersToolsAndEnforcesGuardrails() async throws {
         let stub = ExperimentConnectorProvider(toolCount: 40)
         let (brokerOff, sessionOff, tokenOff, _) = try makeBroker(codeMode: .off, connectors: stub)
-        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .on, connectors: stub)
+        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                                connectorScope: ConnectorTaskScope(harness: .claudeCode))
 
         let encoder = JSONEncoder()
         let rawFlatList = await brokerOff.list(AgentToolCall(
@@ -277,7 +290,9 @@ final class CodeModeToolTests: XCTestCase {
         let structuredError = thrownSecret.structuredContent?["error"]?["message"]?.stringValue ?? ""
         XCTAssertFalse(structuredError.contains(secret), "structuredContent error message must also be scrubbed")
     }
+#endif
 
+#if canImport(JavaScriptCore)
     func testBridgeSafetyMultibyteCapAndTimeoutOutcomeUnknown() async throws {
         // 1. Null/undefined/function arguments never crash JSC bridging
         let edgeArgs = await CodeModeRunner.run(
@@ -321,10 +336,12 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertEqual(timedOut.structuredContent?["error"]?["kind"]?.stringValue, AgentToolFailure.Kind.outcomeUnknown.rawValue)
         XCTAssertEqual(timedOut.structuredContent?["error"]?["retry"]?.stringValue, AgentToolFailure.Retry.afterChecking.rawValue)
     }
+#endif
 
+#if canImport(JavaScriptCore)
     func testCodeModeRefusesWrappedSpawnTaskAndShowWidgetAndLeavesThemOutOfSearch() async throws {
         let stub = ExperimentConnectorProvider(toolCount: 5)
-        let (broker, sessionID, token, _) = try makeBroker(codeMode: .on, connectors: stub,
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
                                                             connectorScope: ConnectorTaskScope(harness: .claudeCode))
         let suggestions = RecordingSuggestions()
         broker.suggestions = suggestions
@@ -338,7 +355,8 @@ final class CodeModeToolTests: XCTestCase {
         let names = Set(listed.tools.compactMap { $0["name"]?.stringValue })
         XCTAssertTrue(names.contains(TaskSuggestionToolCatalog.spawnTask))
         XCTAssertTrue(names.contains(WidgetToolCatalog.showWidget))
-        XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript))
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
 
         // 2. `search_yardlet_tools` leaves `spawn_task` and `show_widget` out so the agent doesn't try them via the script.
         //    `dismiss_task` stays, because it writes to the store directly and works through the wrapper.
@@ -384,10 +402,26 @@ final class CodeModeToolTests: XCTestCase {
                       "expected refusal text in the script output: \(widgetText)")
         XCTAssertTrue(widgetText.contains("\"isError\":true"))
 
+        // 5. `call_yardlet_tool` also refuses `spawn_task` and `show_widget`.
+        let spawnViaCall = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("spawn_task"), "arguments": .object(["title": .string("t"), "prompt": .string("p"), "tldr": .string("s")])])
+        ))
+        XCTAssertTrue(spawnViaCall.isError)
+        XCTAssertTrue(text(of: spawnViaCall).contains("spawn_task must be called directly"))
+
+        let widgetViaCall = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("show_widget")])
+        ))
+        XCTAssertTrue(widgetViaCall.isError)
+        XCTAssertTrue(text(of: widgetViaCall).contains("show_widget must be called directly"))
+
+        // `dismiss_task` works through `call_yardlet_tool` (it writes to `TaskSuggestionStore` directly).
         // The suggestions handler never saw a spawn_task call (the wrapper refused before dispatch).
         XCTAssertEqual(suggestions.spawnCalls, 0)
 
-        // 5. A direct `spawn_task` call still reaches the handler, which answers normally.
+        // 6. A direct `spawn_task` call still reaches the handler, which answers normally.
         let direct = await broker.handle(AgentToolCall(
             token: token, session: sessionID.uuidString, tool: TaskSuggestionToolCatalog.spawnTask,
             arguments: .object(["title": .string("try"), "prompt": .string("x"), "tldr": .string("y")])
@@ -395,11 +429,12 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertFalse(direct.isError, text(of: direct))
         XCTAssertEqual(suggestions.spawnCalls, 1)
     }
+#endif
 
     func testAntigravityCompactScopeUsesCodeModeWhenEnabled() async throws {
         let stub = ExperimentConnectorProvider(toolCount: 15)
         let scope = ConnectorTaskScope(harness: .antigravityCLI)
-        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .on, connectors: stub, connectorScope: scope)
+        let (brokerOn, sessionOn, tokenOn, _) = try makeBroker(codeMode: .auto, connectors: stub, connectorScope: scope)
         let rawList = await brokerOn.list(AgentToolCall(
             token: tokenOn, session: sessionOn.uuidString, tool: "",
             arguments: .object([:]), method: AgentToolCall.listMethod
@@ -407,7 +442,8 @@ final class CodeModeToolTests: XCTestCase {
         let list = try XCTUnwrap(rawList)
         let names = Set(list.tools.compactMap { $0["name"]?.stringValue })
         XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools))
-        XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript))
+        XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool))
+        XCTAssertEqual(names.contains(CodeModeToolCatalog.runScript), CodeModePreference.isSupported)
         XCTAssertFalse(names.contains(ConnectorGatewayToolCatalog.listTools))
         XCTAssertFalse(names.contains("gmail_search_threads"))
     }
@@ -463,6 +499,270 @@ final class CodeModeToolTests: XCTestCase {
         XCTAssertGreaterThan(lines.count, CodeModeToolCatalog.detailedSchemaLimit)
         let summaries = try search(lines.enumerated().map { tool("t_\($0.offset)", $0.element.0) })
         XCTAssertEqual(summaries.compactMap { $0["description"] as? String }, lines.map(\.1))
+    }
+
+    func testCallYardletToolRefusesNestedGateToolsAndWrappers() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let nestedGates: [String] = [
+            CodeModeToolCatalog.searchTools, CodeModeToolCatalog.callTool, CodeModeToolCatalog.runScript,
+            SimulatorGatewayToolCatalog.callTool, ConnectorGatewayToolCatalog.callTool
+        ]
+        for gate in nestedGates {
+            let result = await broker.handle(AgentToolCall(
+                token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+                arguments: .object(["tool": .string(gate)])
+            ))
+            XCTAssertTrue(result.isError, "\(gate) should be refused")
+            XCTAssertTrue(text(of: result).contains("gate tool"), "\(gate): \(text(of: result))")
+        }
+    }
+
+    func testCallYardletToolDispatchesToConnectorAndBrowserTools() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let result = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("gmail_search_threads"), "arguments": .object(["query": .string("test")])])
+        ))
+        XCTAssertFalse(result.isError, text(of: result))
+        XCTAssertEqual(stub.callCount, 1)
+    }
+
+    func testDismissTaskWorksThroughCallYardletTool() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let suggestions = RecordingSuggestions()
+        broker.suggestions = suggestions
+        let result = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string(TaskSuggestionToolCatalog.dismissTask),
+                                "arguments": .object(["task_id": .string("task_xyz")])])
+        ))
+        XCTAssertFalse(result.isError, text(of: result))
+    }
+
+    func testCallYardletToolIsNotReadOnlyButReadOnlyTaskMayCallIt() throws {
+        let definition = try XCTUnwrap(CodeModeToolCatalog.definition(named: CodeModeToolCatalog.callTool))
+        XCTAssertFalse(definition.readOnly)
+        XCTAssertTrue(AgentToolBroker.readOnlyTaskAlsoRuns.contains(CodeModeToolCatalog.callTool))
+    }
+
+    func testSemanticCategoryMappingForSessionAndScheduleTools() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let sessionStub = StubSessionToolHandler()
+        let scheduleStub = StubScheduleToolHandler()
+        broker.sessions = sessionStub
+        broker.schedules = scheduleStub
+        broker.sharesTerminal = { true }
+        let sessionSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("session")])
+        )))
+        let sessionCount = sessionSearch["count"] as? Int ?? 0
+        XCTAssertGreaterThan(sessionCount, 0, "session category should match session/task tools")
+        let sessionTools = (sessionSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertTrue(sessionTools.contains("list_tasks"))
+        XCTAssertTrue(sessionTools.contains("create_task"))
+
+        let scheduleSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("schedule")])
+        )))
+        let scheduleCount = scheduleSearch["count"] as? Int ?? 0
+        XCTAssertGreaterThan(scheduleCount, 0, "schedule category should match schedule tools")
+        let scheduleTools = (scheduleSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertTrue(scheduleTools.contains("create_scheduled_task"))
+
+        let settingsSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("settings")])
+        )))
+        let settingsTools = (settingsSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertGreaterThan(settingsTools.count, 0, "settings category should match settings tools")
+        XCTAssertTrue(settingsTools.contains("list_settings"))
+        XCTAssertFalse(sessionTools.contains("list_settings"), "settings tools must not appear under session category")
+
+        let terminalSearch = try json(of: await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.searchTools,
+            arguments: .object(["category": .string("terminal")])
+        )))
+        let terminalTools = (terminalSearch["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        XCTAssertGreaterThan(terminalTools.count, 0, "terminal category should match terminal tool")
+        XCTAssertTrue(terminalTools.contains("read_terminal"))
+        _ = (sessionStub, scheduleStub)
+    }
+
+    func testServerInstructionsGateGuidanceIsConditional() {
+        let withGate = AgentToolCatalog.serverInstructions(services: ["Gmail"], codeMode: true)
+        XCTAssertTrue(withGate.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(withGate.contains(CodeModeToolCatalog.callTool))
+
+        let withoutGate = AgentToolCatalog.serverInstructions(services: ["Gmail"], codeMode: false)
+        XCTAssertFalse(withoutGate.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(withoutGate.contains(CodeModeToolCatalog.callTool))
+
+        let noScript = AgentToolCatalog.serverInstructions(services: [], codeMode: true, scriptIsSupported: false)
+        XCTAssertFalse(noScript.contains(CodeModeToolCatalog.runScript))
+        XCTAssertTrue(noScript.contains(CodeModeToolCatalog.callTool))
+    }
+
+#if canImport(JavaScriptCore)
+    func testScriptBridgeRefusesGateToolsAndWrappers() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        for gate in [CodeModeToolCatalog.callTool, SimulatorGatewayToolCatalog.callTool,
+                     ConnectorGatewayToolCatalog.callTool] {
+            let result = await broker.handle(AgentToolCall(
+                token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.runScript,
+                arguments: .object(["code": .string("return callTool('\(gate)', {});")])
+            ))
+            XCTAssertFalse(result.isError, "Script should succeed")
+            XCTAssertTrue(text(of: result).contains("gate tool"), "\(gate)")
+        }
+    }
+#endif
+
+    func testFiveGateExactCountOnJSCAndFourWithout() async throws {
+        let sim = ImageSimulatorStub()
+        let stub = ExperimentConnectorProvider(toolCount: 15)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode),
+                                                            simulators: sim, browserEnabled: true)
+        let suggestions = RecordingSuggestions()
+        broker.suggestions = suggestions
+        let sessionStub = StubSessionToolHandler()
+        let scheduleStub = StubScheduleToolHandler()
+        broker.sessions = sessionStub
+        broker.schedules = scheduleStub
+        broker.sharesTerminal = { true }
+        let rawList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let listed = try XCTUnwrap(rawList)
+        let names = Set(listed.tools.compactMap { $0["name"]?.stringValue })
+        var expected: Set<String> = [
+            TaskSuggestionToolCatalog.spawnTask, WidgetToolCatalog.showWidget,
+            CodeModeToolCatalog.searchTools, CodeModeToolCatalog.callTool
+        ]
+        #if canImport(JavaScriptCore)
+        expected.insert(CodeModeToolCatalog.runScript)
+        XCTAssertEqual(names, expected, "Five-gate: spawn_task, show_widget, search, call, run_script")
+        #else
+        XCTAssertEqual(names, expected, "Four-gate (no JSC): spawn_task, show_widget, search, call")
+        XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript))
+        #endif
+        XCTAssertEqual(names.count, expected.count)
+        // The gated surfaces are behind search, not listed flat.
+        XCTAssertFalse(names.contains(AgentToolCatalog.screenshot), "browser tools should be gated")
+        XCTAssertFalse(names.contains(SimulatorToolCatalog.tap), "simulator tools should be gated")
+        XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, "connector tools should be gated")
+        _ = (sim, stub, suggestions, sessionStub, scheduleStub)
+    }
+
+    func testCallYardletToolPassesThroughImages() async throws {
+        let sim = ImageSimulatorStub()
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode),
+                                                            simulators: sim)
+        let result = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string(SimulatorToolCatalog.screenshot)])
+        ))
+        XCTAssertFalse(result.isError, text(of: result))
+        let image = result.content.compactMap {
+            if case .image(let data, let mimeType) = $0 { return (data, mimeType) }; return nil
+        }.first
+        XCTAssertNotNil(image, "call_yardlet_tool must pass through .image content from the inner tool")
+        XCTAssertEqual(image?.0, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")
+        XCTAssertEqual(image?.1, "image/png")
+        XCTAssertTrue(text(of: result).contains("Simulator"), "text companion should pass through too")
+        _ = (sim, stub)
+    }
+
+    func testCallYardletToolWeighedByYardletOnWire() throws {
+        let definition = try XCTUnwrap(CodeModeToolCatalog.definition(named: CodeModeToolCatalog.callTool))
+        XCTAssertFalse(definition.readOnly, "call_yardlet_tool changes things")
+        XCTAssertTrue(definition.weighedByYardlet, "Yardlet weighs each inner call, so the wire says readOnlyHint: true")
+        let json = definition.json
+        let annotations = json["annotations"]
+        XCTAssertEqual(annotations?["readOnlyHint"], .bool(true),
+                       "readOnlyHint on the wire must be true so the harness does not show its own card")
+    }
+
+    func testAutoToOffTransitionListsAllToolsFlat() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 15)
+        let scope = ConnectorTaskScope(harness: .claudeCode)
+        var currentMode = CodeModePreference.Mode.auto
+        let dir = FileManager.default.temporaryDirectory.appending(path: "code-mode-transition-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let broker = AgentToolBroker(
+            environment: .init(
+                executableURL: URL(filePath: "/usr/bin/true"),
+                endpoint: dir.appending(path: "sock").path,
+                privateDirectory: dir,
+                isEnabled: { false }
+            ),
+            tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
+        )
+        broker.codeModeSetting = { currentMode }
+        broker.connectors = stub
+        let sessionID = UUID()
+        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: scope))
+        let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
+
+        // Auto: gated
+        let rawAutoList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let autoList = try XCTUnwrap(rawAutoList)
+        let autoNames = Set(autoList.tools.compactMap { $0["name"]?.stringValue })
+        XCTAssertTrue(autoNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(autoNames.contains("gmail_search_threads"))
+        let autoFingerprint = autoList.fingerprint
+
+        // Switch to Off at runtime
+        currentMode = .off
+        let rawOffList = await broker.list(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "",
+            arguments: .object([:]), method: AgentToolCall.listMethod
+        ))
+        let offList = try XCTUnwrap(rawOffList)
+        let offNames = Set(offList.tools.compactMap { $0["name"]?.stringValue })
+        XCTAssertFalse(offNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertFalse(offNames.contains(CodeModeToolCatalog.callTool))
+        XCTAssertTrue(offNames.contains("gmail_search_threads"), "Off mode should list connector tools flat")
+        XCTAssertNotEqual(autoFingerprint, offList.fingerprint, "Fingerprint must change when switching Code Mode")
+    }
+
+    func testAllToolNamesIncludesRunScriptOnAllPlatforms() {
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.callTool))
+        XCTAssertTrue(CodeModeToolCatalog.allToolNames.contains(CodeModeToolCatalog.runScript),
+                       "allToolNames includes runScript even on platforms without JSC, for name-based checks")
+    }
+
+    func testCodeModeUnknownToolSuggestsSearch() async throws {
+        let stub = ExperimentConnectorProvider(toolCount: 5)
+        let (broker, sessionID, token, _) = try makeBroker(codeMode: .auto, connectors: stub,
+                                                            connectorScope: ConnectorTaskScope(harness: .claudeCode))
+        let result = await broker.handle(AgentToolCall(
+            token: token, session: sessionID.uuidString, tool: "gmail_nonexistent",
+            arguments: .object([:])
+        ))
+        XCTAssertTrue(result.isError)
+        XCTAssertTrue(text(of: result).contains(CodeModeToolCatalog.callTool),
+                       "unknown tool with similar names should suggest call_yardlet_tool")
     }
 
     private func json(of result: AgentToolResult) throws -> [String: Any] {
@@ -557,5 +857,36 @@ private final class ExperimentConnectorProvider: ConnectorToolProviding {
                 ])
             ])
         ])
+    }
+}
+
+@MainActor
+private final class ImageSimulatorStub: SimulatorToolHandling {
+    var simulatorSwitchIsOn: Bool { true }
+    var simulatorPlatformIsUsable: Bool { true }
+    func callSimulatorTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        if name == SimulatorToolCatalog.screenshot {
+            return AgentToolResult(content: [
+                .image(data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+                       mimeType: "image/png"),
+                .text("Simulator screenshot of device.")
+            ])
+        }
+        return .text("ok")
+    }
+}
+
+@MainActor
+private final class StubSessionToolHandler: SessionToolHandling {
+    func callSessionTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        .text("{}")
+    }
+    func allowsBrowserFile(_ path: String, callerID: UUID) async -> Bool { false }
+}
+
+@MainActor
+private final class StubScheduleToolHandler: ScheduleToolHandling {
+    func callScheduleTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        .text("{}")
     }
 }

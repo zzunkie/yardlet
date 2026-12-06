@@ -485,17 +485,29 @@ final class GmailConnectorTests: XCTestCase {
                 let list = try XCTUnwrapAsync(await broker.list(AgentToolCall(
                     token: token, session: task.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod)))
                 let names = list.tools.compactMap { $0["name"]?.stringValue }
-                if CodeModePreference.isOn(mode, harness: harness, connectorToolCount: 3) {
+                if CodeModePreference.isOn(mode, harness: harness) {
                     XCTAssertEqual(mode, .auto)
-                    XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
                     XCTAssertFalse(names.contains { $0.hasPrefix("gmail_") }, harness.rawValue)
                     XCTAssertFalse(names.contains(ConnectorGatewayToolCatalog.listTools), harness.rawValue)
+                    XCTAssertTrue(names.contains(CodeModeToolCatalog.searchTools), harness.rawValue)
+                    XCTAssertTrue(names.contains(CodeModeToolCatalog.callTool), harness.rawValue)
+                    let callResult = await broker.handle(AgentToolCall(
+                        token: token, session: task.uuidString, tool: CodeModeToolCatalog.callTool,
+                        arguments: .object(["tool": .string("gmail_list_labels"),
+                                             "arguments": .object(["account": .string("person@example.test")])])))
+                    XCTAssertFalse(callResult.isError, "\(harness.rawValue): \(callResult.text)")
+                    XCTAssertTrue(callResult.text.contains("labels"), callResult.text)
+                #if canImport(JavaScriptCore)
+                    XCTAssertTrue(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
                     let script = await broker.handle(AgentToolCall(
                         token: token, session: task.uuidString, tool: CodeModeToolCatalog.runScript,
                         arguments: .object(["code": .string(
                             "return callTool('gmail_list_labels', { account: 'person@example.test' });")])))
                     XCTAssertFalse(script.isError, "\(harness.rawValue): \(script.text)")
                     XCTAssertTrue(script.text.contains("labels"), script.text)
+                #else
+                    XCTAssertFalse(names.contains(CodeModeToolCatalog.runScript), harness.rawValue)
+                #endif
                 } else if harness == .antigravityCLI {
                     XCTAssertTrue(names.contains(ConnectorGatewayToolCatalog.listTools), harness.rawValue)
                     XCTAssertTrue(names.contains(ConnectorGatewayToolCatalog.callTool), harness.rawValue)

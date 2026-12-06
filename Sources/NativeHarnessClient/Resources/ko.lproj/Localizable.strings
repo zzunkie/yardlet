@@ -2537,6 +2537,7 @@
 "Item: %@" = "항목: %@";
 "Allow this task to run these browser actions?" = "이 작업이 다음 브라우저 동작을 실행하도록 허용할까요?";
 "Allow this task to run this browser action?" = "이 작업이 이 브라우저 동작을 실행하도록 허용할까요?";
+"Allow this task to run simulator actions?" = "이 작업이 시뮬레이터 동작을 실행하도록 허용할까요?";
 "Allow this task to use %@ in %@?" = "이 작업이 %2$@에서 %1$@을(를) 사용하도록 허용할까요?";
 "Allow this task to read from %@?" = "이 작업이 %@에서 읽도록 허용할까요?";
 "First read: %@. Its later reads from %@ go without asking." = "처음 읽는 도구: %1$@. 이후 %2$@에서 읽을 때는 묻지 않습니다.";
@@ -4304,9 +4305,9 @@
 "Use saved sign-in" = "저장된 로그인 사용";
 "Finish signing in in your browser…" = "브라우저에서 로그인을 완료하세요…";
 "Leave blank to keep the saved token header." = "저장된 토큰 헤더를 유지하려면 비워 두세요.";
-"MCP Code Mode (experimental)" = "MCP 코드 모드(실험)";
-"Agents look up connector tools when they need them and run several in one sandboxed script, so their schemas stay out of the context." = "에이전트가 필요할 때 커넥터 도구를 찾고, 샌드박스 스크립트 하나로 여러 도구를 실행합니다. 도구 스키마가 컨텍스트에 실리지 않습니다.";
-"Auto uses it in Claude Code tasks with 30 or more connector tools and in other agents' tasks with any connector tool, never in Codex, which has its own" = "자동으로 두면 커넥터 도구가 30개 이상인 Claude Code 작업과, 커넥터 도구가 하나라도 있는 다른 에이전트의 작업에서 사용합니다. Codex는 자체 기능이 있어 사용하지 않습니다";
+"MCP Code Mode" = "MCP 코드 모드";
+"Agents discover and call tools through gates, keeping upfront schemas small." = "에이전트가 관문 도구를 거쳐 도구를 찾고 호출하므로, 초기에 불러오는 스키마가 적습니다.";
+"Auto uses it in every harness except Codex, which has its own" = "자동으로 두면 Codex를 제외한 모든 하네스에서 사용합니다. Codex는 자체 기능이 있어 사용하지 않습니다";
 "MCP, code mode, JavaScript, tokens, context, connectors, tools, script" = "MCP, 코드 모드, JavaScript, 토큰, 컨텍스트, 커넥터, 도구, 스크립트";
 "Replaces flat connector tool schemas with search_yardlet_tools and a sandboxed JavaScript run_yardlet_script tool to reduce token usage." = "커넥터 도구 스키마 목록 대신 search_yardlet_tools와 샌드박스 JavaScript 도구 run_yardlet_script로 묶어 토큰 사용량을 줄입니다.";
 "Another task is using this device." = "다른 작업이 이 기기를 쓰고 있습니다.";

@@ -2537,6 +2537,7 @@
 "Item: %@" = "項目: %@";
 "Allow this task to run these browser actions?" = "このタスクに次のブラウザ操作の実行を許可しますか？";
 "Allow this task to run this browser action?" = "このタスクにこのブラウザ操作の実行を許可しますか？";
+"Allow this task to run simulator actions?" = "このタスクにシミュレーター操作の実行を許可しますか？";
 "Allow this task to use %@ in %@?" = "このタスクに %2$@ の %1$@ の使用を許可しますか？";
 "Allow this task to read from %@?" = "このタスクに %@ からの読み取りを許可しますか？";
 "First read: %@. Its later reads from %@ go without asking." = "最初の読み取り: %1$@。以降の %2$@ からの読み取りは確認なしで行われます。";
@@ -4304,9 +4305,9 @@
 "Use saved sign-in" = "保存済みのサインインを使用";
 "Finish signing in in your browser…" = "ブラウザでサインインを完了してください…";
 "Leave blank to keep the saved token header." = "保存済みのトークンヘッダーを保持するには、空欄のままにしてください。";
-"MCP Code Mode (experimental)" = "MCP コードモード（実験的）";
-"Agents look up connector tools when they need them and run several in one sandboxed script, so their schemas stay out of the context." = "エージェントは必要なときにコネクタのツールを探し、サンドボックス化された 1 つのスクリプトで複数のツールを実行します。ツールスキーマはコンテキストに載りません。";
-"Auto uses it in Claude Code tasks with 30 or more connector tools and in other agents' tasks with any connector tool, never in Codex, which has its own" = "「自動」では、コネクタのツールが 30 個以上ある Claude Code のタスクと、コネクタのツールが 1 つでもある他のエージェントのタスクで使用します。Codex には独自の機能があるため使用しません";
+"MCP Code Mode" = "MCP コードモード";
+"Agents discover and call tools through gates, keeping upfront schemas small." = "エージェントがゲートツールを通じてツールを検出・呼び出しするため、初期に読み込まれるスキーマが少なくなります。";
+"Auto uses it in every harness except Codex, which has its own" = "「自動」ではすべてのハーネスで使用します。Codex には独自の機能があるため使用しません";
 "MCP, code mode, JavaScript, tokens, context, connectors, tools, script" = "MCP, コードモード, JavaScript, トークン, コンテキスト, コネクタ, ツール, スクリプト";
 "Replaces flat connector tool schemas with search_yardlet_tools and a sandboxed JavaScript run_yardlet_script tool to reduce token usage." = "コネクタのツールスキーマ一覧を search_yardlet_tools とサンドボックス化された JavaScript ツール run_yardlet_script に置き換え、トークン使用量を削減します。";
 "Another task is using this device." = "別のタスクがこのデバイスを使用しています。";

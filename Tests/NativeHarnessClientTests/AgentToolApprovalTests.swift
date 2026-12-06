@@ -8,7 +8,8 @@ import XCTest
 @MainActor
 final class AgentToolApprovalTests: XCTestCase {
     private func makeBroker(policy: AgentToolCallerPolicy?, answer: Bool = true,
-                            simulators: (any SimulatorToolHandling)? = nil)
+                            simulators: (any SimulatorToolHandling)? = nil,
+                            harness: HarnessKind? = .claudeCode)
         throws -> (AgentToolBroker, UUID, String, ApprovalConnectors, RecordingApprovals) {
         let dir = FileManager.default.temporaryDirectory.appending(path: "approvals-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -18,7 +19,7 @@ final class AgentToolApprovalTests: XCTestCase {
                                privateDirectory: dir, isEnabled: { false }),
             tools: BrowserAgentTools(usesMacEditingCommands: true, pages: { _ in BrowserAgentPage(cdp: ScriptedCDP()) })
         )
-        broker.codeModeSetting = { .on }
+        broker.codeModeSetting = { .auto }
         broker.simulators = simulators
         let connectors = ApprovalConnectors()
         broker.connectors = connectors
@@ -28,7 +29,9 @@ final class AgentToolApprovalTests: XCTestCase {
         addTeardownBlock { _ = approvals }
         let sessionID = UUID()
         approvals.hostTaskID = sessionID
-        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir], connectorScope: nil))
+        let scope = harness.map { ConnectorTaskScope(harness: $0) }
+        let launch = try XCTUnwrap(broker.agentToolServer(for: sessionID, workspaceRoots: [dir],
+                                                           connectorScope: scope))
         return (broker, sessionID, try XCTUnwrap(launch.environment[AgentToolEnvironment.token]), connectors, approvals)
     }
 
@@ -130,10 +133,16 @@ final class AgentToolApprovalTests: XCTestCase {
         let (broker, session, token, connectors, approvals) = try makeBroker(policy: policy(claudeCLIAsks: true))
         _ = await direct("gmail_send", broker, session, token)
         _ = await direct("gmail_search", broker, session, token)
-        XCTAssertEqual(approvals.titles, [], "The CLI asked about both")
-        // The read the CLI allowed counts for the service; a write inside a script was never on the CLI's card.
+        // gmail_send is not auto-allowed, so the CLI asks and Yardlet defers.
+        // gmail_search is a read-only tool that the CLI auto-allows (claudeAllowedConnectorTools),
+        // so the CLI never asks: Yardlet shows its first-read card.
+        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to read from %@?", "Gmail")])
+        // The read approved above covers Gmail; a write inside a script was never on the CLI's card.
         _ = await script(#"callTool("gmail_search", {}); callTool("gmail_send", {}); return 1;"#, broker, session, token)
-        XCTAssertEqual(approvals.titles, [L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")])
+        XCTAssertEqual(approvals.titles, [
+            L10n.format("Allow this task to read from %@?", "Gmail"),
+            L10n.format("Allow this task to use %@ in %@?", "Send", "Gmail")
+        ])
         XCTAssertEqual(connectors.calls.count, 4)
     }
 
@@ -165,8 +174,8 @@ final class AgentToolApprovalTests: XCTestCase {
         for tool in [SessionToolCatalog.readTask, SessionToolCatalog.runAgent, SessionToolCatalog.createTask,
                      AgentToolCatalog.scroll, AgentToolCatalog.resize, AgentToolCatalog.snapshot,
                      AgentToolCatalog.tabList, AgentToolCatalog.screenshot, AgentToolCatalog.consoleMessages,
-                     AgentToolCatalog.waitFor, CodeModeToolCatalog.runScript, ConnectorGatewayToolCatalog.callTool,
-                     SimulatorGatewayToolCatalog.callTool] {
+                     AgentToolCatalog.waitFor, CodeModeToolCatalog.callTool, CodeModeToolCatalog.runScript,
+                     ConnectorGatewayToolCatalog.callTool, SimulatorGatewayToolCatalog.callTool] {
             let refusal = await broker.approvalRefusal(tool: tool, arguments: .object([:]), sessionID: session, origin: .direct)
             XCTAssertNil(refusal, tool)
         }
@@ -316,6 +325,7 @@ final class AgentToolApprovalTests: XCTestCase {
     }
 
     func testHarnessCardsOfferNoLastingAllowForWhatYardletAsksEachTime() {
+        XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(CodeModeToolCatalog.callTool)"))
         XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(CodeModeToolCatalog.runScript)"))
         XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(AgentToolCatalog.batch)"))
         func codexCard(server: String, tool: String) -> [String] {
@@ -399,6 +409,85 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.titles.count, 4)
         XCTAssertFalse(AgentToolBroker.changingBrowserTools.contains(AgentToolCatalog.scroll))
         XCTAssertFalse(AgentToolBroker.changingBrowserTools.contains(AgentToolCatalog.handoff))
+    }
+
+    func testWrappedSimulatorMutationToolAsksOnYardletsCard() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, _, _, approvals) = try makeBroker(policy: policy(), simulators: simulator)
+        // Read-only simulator tools go without asking.
+        for tool in [SimulatorToolCatalog.list, SimulatorToolCatalog.screenshot, SimulatorToolCatalog.snapshot] {
+            XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should not be in changingSimulatorTools")
+            _ = await broker.approvalRefusal(tool: tool, arguments: .object([:]), sessionID: session, origin: .wrapped)
+        }
+        XCTAssertEqual(approvals.titles.count, 0)
+        // Mutation tools ask on Yardlet's card.
+        for tool in [SimulatorToolCatalog.tap, SimulatorToolCatalog.type, SimulatorToolCatalog.swipe,
+                     SimulatorToolCatalog.press, SimulatorToolCatalog.attach, SimulatorToolCatalog.detach] {
+            XCTAssertTrue(AgentToolBroker.changingSimulatorTools.contains(tool), "\(tool) should be in changingSimulatorTools")
+        }
+        XCTAssertFalse(AgentToolBroker.changingSimulatorTools.contains(SimulatorToolCatalog.handoff))
+        // "Allow once" asks every time and does not cache.
+        approvals.chosen = BrowserNavigationAnswer.onceID
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertEqual(approvals.titles.first, L10n.string("Allow this task to run simulator actions?"))
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "once-approval must not cache the permission")
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 2, "once-approval asks every time")
+
+        // Direct calls are not affected by the wrapped gate, even without a cached task-approval.
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session))
+        let directRefusal = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                                          sessionID: session, origin: .direct)
+        XCTAssertNil(directRefusal, "Direct calls must not be gated by the wrapped-simulator approval")
+        XCTAssertEqual(approvals.titles.count, 2, "Direct call does not ask on Yardlet's card")
+
+        // "Allow for this task" caches: later calls don't ask.
+        approvals.chosen = BrowserNavigationAnswer.taskID
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.swipe, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 3)
+        XCTAssertTrue(broker.allowedSimulatorActions.contains(session))
+        _ = await broker.approvalRefusal(tool: SimulatorToolCatalog.type, arguments: .object([:]),
+                                         sessionID: session, origin: .wrapped)
+        XCTAssertEqual(approvals.titles.count, 3, "task-approval caches")
+
+        // Releasing the task clears the simulator actions approval.
+        broker.releaseAgentTools(for: session)
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "releaseAgentTools must clear the simulator actions approval")
+    }
+
+    func testWrappedSimulatorMutationDeniedRefusesTheTool() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, _, _, approvals) = try makeBroker(policy: policy(), answer: false, simulators: simulator)
+        let refusal = await broker.approvalRefusal(tool: SimulatorToolCatalog.tap, arguments: .object([:]),
+                                                    sessionID: session, origin: .wrapped)
+        XCTAssertNotNil(refusal, "A denied simulator mutation must be refused")
+        XCTAssertEqual(approvals.titles.count, 1)
+        XCTAssertFalse(broker.allowedSimulatorActions.contains(session),
+                       "A denied approval must not cache permission")
+    }
+
+    func testReadOnlyTaskCallsReadToolsThroughCallYardletTool() async throws {
+        let simulator = ApprovalSimulators()
+        let (broker, session, token, connectors, _) = try makeBroker(policy: policy(readOnly: true), simulators: simulator)
+        // A read-only tool through call_yardlet_tool succeeds.
+        let read = await broker.handle(AgentToolCall(
+            token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("gmail_search"), "arguments": .object(["query": .string("test")])])))
+        XCTAssertFalse(read.isError, text(read))
+        XCTAssertEqual(connectors.calls, ["gmail_search"])
+        // A write tool through call_yardlet_tool is refused for a read-only task.
+        let write = await broker.handle(AgentToolCall(
+            token: token, session: session.uuidString, tool: CodeModeToolCatalog.callTool,
+            arguments: .object(["tool": .string("gmail_send")])))
+        XCTAssertTrue(write.isError, "A write through call_yardlet_tool must be refused for a read-only task")
+        XCTAssertTrue(text(write).contains("read-only"))
+        XCTAssertEqual(connectors.calls, ["gmail_search"], "The write must not reach the connector")
     }
 
     func testACancelledCallTakesItsCardAwayAndRunsNothing() async throws {

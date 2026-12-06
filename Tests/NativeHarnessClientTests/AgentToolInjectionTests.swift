@@ -114,7 +114,7 @@ final class AgentToolInjectionTests: XCTestCase {
             providerSessionID: "s", workspaceURL: workspace, resumesExistingSession: true, chromeIntegration: true,
             agentToolConfigPath: file.path(percentEncoded: false)
         ))
-        XCTAssertEqual(Array(with.suffix(45)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
+        XCTAssertEqual(Array(with.suffix(46)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
                                                "mcp__yardlet__dismiss_task", "mcp__yardlet__list_tasks",
                                                "mcp__yardlet__read_task", "mcp__yardlet__send_message_to_task",
                                                "mcp__yardlet__wait_tasks", "mcp__yardlet__create_task",
@@ -126,7 +126,8 @@ final class AgentToolInjectionTests: XCTestCase {
                                                "mcp__yardlet__list_settings", "mcp__yardlet__update_setting",
                                                "mcp__yardlet__read_terminal", "mcp__yardlet__list_task_runs",
                                                "mcp__yardlet__show_widget",
-                                               "mcp__yardlet__run_yardlet_script", "mcp__yardlet__call_connector_tool",
+                                               "mcp__yardlet__run_yardlet_script", "mcp__yardlet__call_yardlet_tool",
+                                               "mcp__yardlet__call_connector_tool",
                                                "mcp__yardlet__browser_batch", "mcp__yardlet__list_scheduled_tasks",
                                                "mcp__yardlet__search_yardlet_tools", "mcp__yardlet__list_connector_tools",
                                                "mcp__yardlet__list_simulator_tools", "mcp__yardlet__simulator_list",
@@ -996,8 +997,9 @@ final class AgentToolInjectionTests: XCTestCase {
             token: agyToken, session: agyTask.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod
         )))
         let autoNames = Set(autoList.tools.compactMap { $0["name"]?.stringValue })
-        XCTAssertEqual(autoNames.contains(CodeModeToolCatalog.runScript), CodeModePreference.isSupported)
-        XCTAssertEqual(autoNames.contains(ConnectorGatewayToolCatalog.listTools), !CodeModePreference.isSupported)
+        XCTAssertTrue(autoNames.contains(CodeModeToolCatalog.searchTools))
+        XCTAssertTrue(autoNames.contains(CodeModeToolCatalog.callTool))
+        XCTAssertFalse(autoNames.contains(ConnectorGatewayToolCatalog.listTools))
         let autoPayloadBytes = try encoder.encode(ToolJSON.object(["tools": .array(autoList.tools)])).count
         XCTAssertLessThan(autoPayloadBytes, 44_000,
                           "Antigravity tools/list payload in Auto (\(autoPayloadBytes) B) must stay below 44,000 B")

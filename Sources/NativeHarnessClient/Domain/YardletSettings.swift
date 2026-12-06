@@ -534,12 +534,11 @@ extension YardletSetting {
 
     static let agentCodeMode = YardletSetting(
         id: "agent_code_mode", section: .general, generalGroup: .tasks, symbol: "chevron.left.forwardslash.chevron.right",
-        title: L10n.string("MCP Code Mode (experimental)"),
-        detail: L10n.string("Agents look up connector tools when they need them and run several in one sandboxed script, so their schemas stay out of the context."),
-        hint: L10n.string("Auto uses it in Claude Code tasks with 30 or more connector tools and in other agents' tasks with any connector tool, never in Codex, which has its own"),
+        title: L10n.string("MCP Code Mode"),
+        detail: L10n.string("Agents discover and call tools through gates, keeping upfront schemas small."),
+        hint: L10n.string("Auto uses it in every harness except Codex, which has its own"),
         values: choices(CodeModePreference.Mode.self, title: \.title),
         storage: .choice(key: CodeModePreference.key, defaultValue: CodeModePreference.Mode.auto.rawValue), asksEveryTime: true,
-        offered: { _ in CodeModePreference.isSupported },
         keywords: "MCP, code mode, JavaScript, tokens, context, connectors, tools, script")
 
     /// Writes into Antigravity's own configuration folder, which Antigravity outside Yardlet reads too,
