@@ -363,6 +363,11 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
                 guard let composed = fieldContext.takeComposedReturn() else { return false }
                 takeReturn(composed)
                 return true
+            },
+            compositionEnded: { [draft] editor in
+                let range = editor.selectedRange(), text = editor.string
+                promptCaret = ComposerCaret(text: text, selection: range)
+                draft.rememberSelection(range, in: text)
             })
     }
 
