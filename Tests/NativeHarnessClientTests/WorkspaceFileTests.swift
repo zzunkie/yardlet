@@ -28,6 +28,154 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertEqual(try WorkspaceFileLocation.resolve(URL(string: "Sources/../Sources/한글 👩🏽‍💻.swift#L2-L4")!, in: root).line, 2)
     }
 
+    @MainActor
+    func testFileTabsReuseNormalizedPathsAndKeepDraftsWhenSwitchingAndClosing() async throws {
+        typealias Nav = TaskSurfaceNavigationProjection
+        let root = try workspace()
+        let pdf = try write("Report.pdf", text: "", in: root)
+        let notes = try write("notes/Readme.md", text: "# Notes", in: root)
+        let other = try write("archive/Readme.md", text: "# Archive", in: root)
+        let state = TaskWorkspaceState()
+        let browser = try XCTUnwrap(state.openBrowserTab())
+        state.setPanels(Nav.showing("files", in: state.panels))
+
+        XCTAssertTrue(state.openFileTab(pdf, in: root))
+        XCTAssertTrue(state.openFileTab(notes, in: root))
+        let notesPath = try XCTUnwrap(state.openFilePaths.last)
+        let readme = state.fileTabs.reader(for: notesPath, in: root)
+        try await waitUntil { readme.document != nil }
+        readme.edit("# Draft")
+        XCTAssertTrue(state.openFileTab(other, in: root))
+        let alias = try XCTUnwrap(URL(string: "notes/../notes/Readme.md#L1"))
+        XCTAssertTrue(state.openFileTab(alias, in: root))
+        let pdfPath = pdf.resolvingSymlinksInPath().path(percentEncoded: false)
+        let pdfID = Nav.fileTabID(pdfPath), notesID = Nav.fileTabID(notesPath)
+        let archiveID = Nav.fileTabID(other.resolvingSymlinksInPath().path(percentEncoded: false))
+        XCTAssertEqual(state.panels.trailingTabs, [Nav.browserTabID(browser), "files", pdfID, notesID, archiveID])
+        XCTAssertEqual(state.panels.trailingSurfaceID, notesID)
+        XCTAssertEqual(readme.requestedLocation?.line, 1)
+        XCTAssertEqual(state.shownFileTab?.title, "notes/Readme.md")
+        let report = state.fileTabs.reader(for: pdfPath, in: root)
+        try await waitUntil { report.media?.kind == .pdf }
+        XCTAssertEqual(readme.document?.text, "# Draft")
+        XCTAssertNil(state.files.preferences.selectedPath)
+
+        // The next tab in strip order wins even when the previous visit was to the PDF.
+        XCTAssertTrue(state.openFileTab(pdf, in: root))
+        XCTAssertTrue(state.openFileTab(notes, in: root))
+        state.closeSidePanelTabs([notesID])
+        XCTAssertEqual(state.panels.trailingSurfaceID, archiveID)
+        XCTAssertEqual(state.shownFileTab?.title, "Readme.md")
+
+        let restored = TaskWorkspaceState(snapshot: try JSONDecoder().decode(TaskWorkspaceSnapshot.self,
+            from: JSONEncoder().encode(state.snapshot)).migrated)
+        XCTAssertEqual(restored.panels, state.panels)
+        XCTAssertTrue(restored.openFileTab(notes, in: root))
+        let reopened = restored.fileTabs.reader(for: notesPath, in: root)
+        try await waitUntil { reopened.document != nil }
+        XCTAssertEqual(reopened.document?.text, "# Draft")
+    }
+
+    @MainActor
+    func testLegacyFileTabRestoresTheExplorerAndHandlesAMissingFile() async throws {
+        let legacy = TaskWorkspaceSnapshot(panels: .init(trailingSurfaceID: "files"),
+                                           files: .init(selectedPath: "lost.pdf", query: "lost"), panelsRevision: 3)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        json["panels"] = ["trailingSurfaceID": "files"] // No tab lists in early snapshots.
+        let snapshot = try JSONDecoder().decode(TaskWorkspaceSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+        let state = TaskWorkspaceState(snapshot: snapshot.migrated)
+        XCTAssertEqual(state.panels.trailingTabs, ["files", "file:lost.pdf"])
+        XCTAssertEqual(state.panels.trailingSurfaceID, "file:lost.pdf")
+        XCTAssertEqual(state.files.preferences.query, "lost")
+        XCTAssertNil(state.files.preferences.selectedPath)
+        XCTAssertEqual(state.snapshot.migrated, state.snapshot)
+
+        let folder = try workspace()
+        let missing = state.fileTabs.reader(for: "lost.pdf", in: folder)
+        missing.restore(in: folder)
+        try await waitUntil { missing.fileError != nil }
+        state.closeSidePanelTabs(["file:lost.pdf"])
+        XCTAssertEqual(state.panels.trailingSurfaceID, "files")
+    }
+
+    @MainActor
+    func testAChangedWorkspaceKeepsTheOriginalFileAndDraft() async throws {
+        let first = try workspace(), second = try workspace()
+        let original = try write("Notes.md", text: "First", in: first)
+        let other = try write("Notes.md", text: "Second", in: second)
+        let state = TaskWorkspaceState()
+        XCTAssertTrue(state.openFileTab(original, in: first))
+        let originalPath = try XCTUnwrap(state.openFilePaths.first)
+        let reader = state.fileTabs.reader(for: originalPath, in: first)
+        try await waitUntil { reader.document != nil }
+        reader.edit("First draft")
+        XCTAssertTrue(state.openFileTab(other, in: second))
+        let otherReader = state.fileTabs.reader(for: try XCTUnwrap(state.openFilePaths.last), in: second)
+        try await waitUntil { otherReader.document != nil }
+        XCTAssertEqual(otherReader.document?.text, "Second")
+        XCTAssertTrue(state.openFileTab(original, in: second))
+        let outside = state.fileTabs.reader(for: originalPath, in: second)
+        try await waitUntil { outside.document != nil }
+        XCTAssertEqual(outside.document?.text, "First draft")
+        XCTAssertFalse(outside.canEdit)
+        XCTAssertEqual(state.openFilePaths.count, 2)
+    }
+
+    @MainActor
+    func testDirectoryLinksAndSavedPathsWithTrailingSlashes() throws {
+        let folder = try workspace(), outside = try workspace()
+        let link = try XCTUnwrap(URL(string: "../\(outside.lastPathComponent)/"))
+        let target = try XCTUnwrap(WorkspaceMarkdownLinks.fileURL(link, relativeTo: folder))
+        XCTAssertNotNil(WorkspaceFileLocation.folder(target, in: folder))
+        let path = try WorkspaceFileLocation.opening(target, in: folder).relativePath
+        XCTAssertFalse(path.hasSuffix("/"))
+        XCTAssertEqual(try WorkspaceFileLocation.opening(URL(filePath: "/"), in: folder).relativePath, "/")
+        let state = TaskWorkspaceState()
+        XCTAssertFalse(state.openFileTab(target, in: folder))
+        XCTAssertTrue(state.openFilePaths.isEmpty)
+        let missing = outside.appending(path: "missing", directoryHint: .isDirectory)
+        XCTAssertTrue(state.openFileTab(missing, in: folder))
+        XCTAssertTrue(state.openFileTab(URL(filePath: path + "/missing"), in: folder))
+        XCTAssertEqual(state.openFilePaths, [path + "/missing"])
+        let peers = ["/first/docs/", "/second/docs"]
+        func title(_ path: String) -> String? {
+            TaskSidePanelTabs.tab(TaskSurfaceNavigationProjection.fileTabID(path), filePaths: peers)?.title
+        }
+        XCTAssertEqual(title(peers[0]), "first/docs")
+        XCTAssertEqual(title(peers[1]), "second/docs")
+        XCTAssertEqual(title("/"), "/")
+        XCTAssertEqual(title("///"), "/")
+        XCTAssertEqual(TaskSidePanelTabs.tab("file:/docs/", filePaths: ["/docs/", "docs"])?.title, "/docs")
+    }
+
+    @MainActor
+    func testCaseVariantsShareATabOnlyWhenTheyNameTheSameFile() throws {
+        let folder = try workspace()
+        let original = try write("Readme.md", text: "Original", in: folder)
+        let variant = folder.appending(path: "README.md")
+        let aliasesOriginal = FileManager.default.fileExists(atPath: variant.path)
+        if !aliasesOriginal { _ = try write("README.md", text: "Other", in: folder) }
+        let state = TaskWorkspaceState()
+        XCTAssertTrue(state.openFileTab(variant, in: folder))
+        XCTAssertTrue(state.openFileTab(original, in: folder))
+        XCTAssertEqual(state.openFilePaths.count, aliasesOriginal ? 1 : 2)
+        XCTAssertEqual(state.shownFileTab?.title, "Readme.md")
+    }
+
+    @MainActor
+    func testFullFileStripCanRefocusAnOpenFileWithoutEvictingAnother() throws {
+        let root = try workspace(), state = TaskWorkspaceState()
+        for number in 0..<BrowserHostClient.maxTabsPerSession {
+            XCTAssertTrue(state.openFileTab(root.appending(path: "\(number).md"), in: root))
+        }
+        let tabs = state.panels.trailingTabs
+        XCTAssertFalse(state.openFileTab(root.appending(path: "extra.md"), in: root))
+        XCTAssertTrue(state.openFileTab(root.appending(path: "0.md"), in: root))
+        XCTAssertEqual(state.panels.trailingTabs, tabs)
+        XCTAssertEqual(state.panels.trailingSurfaceID, tabs.first)
+        XCTAssertNotNil(state.openBrowserTab())
+    }
+
     func testTheFilesListShowsAFolderOnlyForAFileInOne() {
         XCTAssertNil(FilesPane.folder(of: "README.md"))
         XCTAssertEqual(FilesPane.folder(of: "Sources/Parser/Parser.swift"), "Sources/Parser")

@@ -1,11 +1,40 @@
 import SwiftUI
 
+/// The local task and new-task screen share the explorer and document tabs.
+struct TaskFilesPane: View {
+    let workspaceURL: URL
+    let workspace: TaskWorkspaceState
+    let tab: WorkSurfaceTab
+    let onClose: () -> Void
+    let openInBrowser: @MainActor (URL) -> Void
+
+    var body: some View {
+        let path = TaskSurfaceNavigationProjection.filePath(inTab: tab.id)
+        FilesPane(workspaceURL: workspaceURL,
+                  state: path.map { workspace.fileTabs.reader(for: $0, in: workspaceURL) } ?? workspace.files,
+                  onClose: onClose, openInBrowser: openInBrowser, tab: tab,
+                  openFile: { if !workspace.openFileTab($0, in: workspaceURL) { NSSound.beep() } },
+                  openExplorer: {
+                      workspace.setPanels(TaskSurfaceNavigationProjection.showing("files", in: workspace.panels))
+                      workspace.keyboardFocus.move(to: .files)
+                  })
+            .id(tab.id)
+    }
+}
+
 struct FilesPane: View {
     let workspaceURL: URL
     @Bindable var state: WorkspaceFilesState
     let onClose: () -> Void
     /// Opens a page in the task's browser panel; nil where the task has none.
     var openInBrowser: (@MainActor (URL) -> Void)?
+    /// The local panel's file or explorer tab. The remote panel browses and reads in one pane.
+    var tab: WorkSurfaceTab?
+    var openFile: ((URL) -> Void)?
+    var openExplorer: (() -> Void)?
+    private var isExplorer: Bool { tab?.id == "files" }
+    private var isFileTab: Bool { TaskSurfaceNavigationProjection.filePath(inTab: tab?.id) != nil }
+    @FocusState private var isReaderFocused: Bool
     @FocusState private var isSearchFocused: Bool
     @State private var confirmsDiscard = false
     @State private var preview: (documentID: UUID, revision: UUID, content: WorkspaceFilePreview)?
@@ -18,37 +47,40 @@ struct FilesPane: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
+        if isFileTab {
+            pane
+                .focusable(interactions: .edit)
+                .focusEffectDisabled()
+                .focused($isReaderFocused)
+                .focusedValue(\.yardletCloseFileTab, onClose)
+                // The source editor takes focus itself. A preview or error page can take it here,
+                // and native descendants such as PDFView and the editor share the same close action.
+                .taskFocus(.files, isFocused: $isReaderFocused, enabled: previewTakesFocus)
+        } else {
+            pane
+        }
+    }
+
+    private var pane: some View {
         VStack(spacing: 0) {
             WorkSurfaceHeader(
-                title: state.preferences.selectedPath.map { URL(filePath: $0).lastPathComponent } ?? L10n.string("Files"),
-                systemName: state.preferences.selectedPath == nil ? "folder" : "doc.text",
-                workspaceURL: state.preferences.selectedPath.map(fileURL) ?? workspaceURL,
+                title: tab?.title ?? state.preferences.selectedPath.map { URL(filePath: $0).lastPathComponent } ?? L10n.string("Files"),
+                systemName: tab?.systemName ?? (state.preferences.selectedPath == nil ? "folder" : "doc.text"),
+                workspaceURL: isExplorer ? workspaceURL : state.preferences.selectedPath.map(fileURL) ?? workspaceURL,
                 // Closes the tab as every tab's close does; the folder button goes back to the list.
                 onClose: onClose
             ) {
-                fileViewPicker
-                if state.isDirty {
-                    Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
-                        .keyboardShortcut("s", modifiers: .command)
-                        .disabled(state.isSaving)
-                    ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Discard changes")) { confirmsDiscard = true }
-                        .disabled(state.isSaving)
-                }
-                if let page = state.preferences.selectedPath.flatMap(webPage), let openInBrowser {
-                    ParityIconButton(systemName: "globe", help: L10n.string("Open in the browser panel")) { openInBrowser(page) }
-                }
-                if state.preferences.selectedPath != nil || state.fileError != nil {
-                    ParityIconButton(systemName: "folder", help: L10n.string("Files"), action: showPicker)
-                }
-                ParityIconButton(systemName: "arrow.clockwise", help: L10n.string("Refresh")) {
-                    if let path = state.preferences.selectedPath {
-                        if state.isDirty { confirmsDiscard = true }
-                        else { state.open(WorkspaceFileLocation(relativePath: path), in: workspaceURL, refresh: true) }
-                    } else { Task { await state.loadIndex(in: workspaceURL, force: true) } }
-                }
-                .disabled(state.isLoading || state.isIndexing)
+                if tab == nil || isExplorer { fileControls }
             }
-            fileContent
+            if tab != nil && !isExplorer {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    fileControls
+                }
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                Divider()
+            }
+            if isExplorer { filePicker } else { fileContent }
         }
         .background(ParityTheme.canvas)
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
@@ -59,9 +91,39 @@ struct FilesPane: View {
             Button(L10n.string("Discard changes"), role: .destructive) { state.discard(in: workspaceURL) }
         }
         .task {
-            state.restore(in: workspaceURL)
-            await state.loadIndex(in: workspaceURL)
+            if !isExplorer { state.restore(in: workspaceURL) }
+            if isExplorer || tab == nil { await state.loadIndex(in: workspaceURL) }
         }
+    }
+
+    private var previewTakesFocus: Bool {
+        if let document = state.document { return !showsSource(document) }
+        return state.media != nil || state.fileError != nil || state.preferences.selectedPath == nil
+    }
+
+    @ViewBuilder
+    private var fileControls: some View {
+        fileViewPicker
+        if state.isDirty {
+            Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!state.canEdit)
+            ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Discard changes")) { confirmsDiscard = true }
+                .disabled(state.isSaving)
+        }
+        if !isExplorer, let page = state.preferences.selectedPath.flatMap(webPage), let openInBrowser {
+            ParityIconButton(systemName: "globe", help: L10n.string("Open in the browser panel")) { openInBrowser(page) }
+        }
+        if !isExplorer && (state.preferences.selectedPath != nil || state.fileError != nil) {
+            ParityIconButton(systemName: "folder", help: L10n.string("Files"), action: showPicker)
+        }
+        ParityIconButton(systemName: "arrow.clockwise", help: L10n.string("Refresh")) {
+            if !isExplorer, let path = state.preferences.selectedPath {
+                if state.isDirty { confirmsDiscard = true }
+                else { state.open(WorkspaceFileLocation(relativePath: path), in: workspaceURL, refresh: true) }
+            } else { Task { await state.loadIndex(in: workspaceURL, force: true) } }
+        }
+        .disabled(state.isLoading || state.isIndexing)
     }
 
     @ViewBuilder
@@ -143,7 +205,7 @@ struct FilesPane: View {
 
     private func selectFileView(_ view: WorkspaceFileView) {
         state.selectFileView(view)
-        if view == .source { keyboardFocus?.move(to: .files) }
+        if isFileTab || view == .source { keyboardFocus?.move(to: .files) }
     }
 
     private func documentContent(_ document: WorkspaceFileDocument) -> some View {
@@ -225,7 +287,10 @@ struct FilesPane: View {
     private func openMarkdownLink(_ url: URL, relativeTo folder: URL) -> OpenURLAction.Result {
         guard url.scheme == nil || url.isFileURL else { openURL(url); return .handled }
         guard let target = WorkspaceMarkdownLinks.fileURL(url, relativeTo: folder) else { return .discarded }
-        if state.isLocal {
+        if state.isLocal, FileMenuActions.openFolderLink(target, in: workspaceURL) { return .handled }
+        if let openFile {
+            openFile(target)
+        } else if state.isLocal {
             state.open(target, in: workspaceURL)
         } else {
             state.open(WorkspaceMarkdownLinks.hostLocation(target, in: workspaceURL), in: workspaceURL)
@@ -321,18 +386,19 @@ struct FilesPane: View {
     }
 
     /// The folder a listed file is in, relative to the workspace; nil for a file at its top.
-    static func folder(of path: String) -> String? {
+    nonisolated static func folder(of path: String) -> String? {
         guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return nil }
         return String(path[..<slash])
     }
 
     private func open(_ path: String) {
+        if let openFile { openFile(fileURL(path)); return }
         state.open(WorkspaceFileLocation(relativePath: path), in: workspaceURL)
         keyboardFocus?.move(to: .files)
     }
 
     private func showPicker() {
-        state.showPicker()
+        if let openExplorer { openExplorer() } else { state.showPicker() }
         keyboardFocus?.move(to: .files)
     }
 }

@@ -1693,20 +1693,9 @@ struct MainWindow: View {
             guard url.isFileURL || url.scheme == nil else { return .systemAction }
             // A folder opens in Finder, as the Codex app opens a folder link; an app or another package
             // is shown there rather than run.
-            if let folder = WorkspaceFileLocation.folder(url, in: session.workspaceURL) {
-                if NSWorkspace.shared.isFilePackage(atPath: folder.path(percentEncoded: false)) {
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
-                } else {
-                    NSWorkspace.shared.open(folder)
-                }
-                return .handled
-            }
+            if FileMenuActions.openFolderLink(url, in: session.workspaceURL) { return .handled }
             let owner = model.taskWorkspaces.state(for: panelOwnerID(for: session, filePanelOwnerID: filePanelOwnerID))
-            owner.files.open(url, in: session.workspaceURL)
-            var panels = owner.panels
-            panels.trailingSurfaceID = "files"
-            owner.setPanels(panels)
-            owner.keyboardFocus.move(to: .files)
+            if !owner.openFileTab(url, in: session.workspaceURL) { NSSound.beep() }
             return .handled
         })
         // The menu of a link to another task also opens it beside this one: in a new tab, a split view, or

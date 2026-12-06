@@ -331,8 +331,8 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         XCTAssertEqual(available.map(\.id), ["diff", "terminal", "browser", "files", "sideChat"])
         XCTAssertEqual(unavailable.map(\.id), available.map(\.id))
         XCTAssertEqual(unavailable.filter { !$0.isAvailable }.map(\.id), ["sideChat"])
-        XCTAssertEqual(TaskSidePanelTabs.tab("files", selectedFilePath: "Sources/App.swift")?.title, "App.swift")
-        XCTAssertNil(TaskSidePanelTabs.tab("subtask", selectedFilePath: nil))
+        XCTAssertEqual(TaskSidePanelTabs.tab("files")?.title, L10n.string("Files"))
+        XCTAssertNil(TaskSidePanelTabs.tab("subtask"))
 
         // With Settings › General › Simulator on, Simulator stands after Browser, with or without Review; the
         // new-task screen leaves it out, as the device goes with a task.
@@ -345,14 +345,14 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
         // is off.
         let (key, other) = (UUID(), UUID())
         let id = TaskSurfaceNavigationProjection.simulatorTabID(key)
-        XCTAssertNil(TaskSidePanelTabs.tab(id, selectedFilePath: nil))
+        XCTAssertNil(TaskSidePanelTabs.tab(id))
         let phone = SimulatorDevice(identity: .iOSSimulator(udid: UUID().uuidString), name: "iPhone 17", state: .on,
                                     osName: "iOS 27.2", osVersion: "27.2")
         let pixel = SimulatorDevice(identity: .androidEmulator(avd: "Pixel_9"), name: "Pixel 9", state: .on,
                                     osName: "Android 15", osVersion: "35")
         let devices = [key: phone, other: pixel]
         let tabs = [id, TaskSurfaceNavigationProjection.simulatorTabID(other)].compactMap {
-            TaskSidePanelTabs.tab($0, selectedFilePath: nil,
+            TaskSidePanelTabs.tab($0,
                                   simulator: { TaskSidePanelTabs.simulatorTab($0, device: devices[$0]) })
         }
         XCTAssertEqual(tabs.map(\.title), ["iPhone 17", "Pixel 9"])

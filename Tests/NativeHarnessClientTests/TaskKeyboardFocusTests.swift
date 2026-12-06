@@ -26,7 +26,7 @@ final class TaskKeyboardFocusTests: XCTestCase {
         first.keyboardFocus.returnFromModal()
         XCTAssertNil(first.keyboardFocus.request)
         XCTAssertEqual(second.keyboardFocus.request?.target, .browser)
-        XCTAssertEqual(first.snapshot, TaskWorkspaceSnapshot(panelsRevision: TaskWorkspaceSnapshot.browserTabsPanelsRevision))
+        XCTAssertEqual(first.snapshot, TaskWorkspaceSnapshot(panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision))
     }
 
     func testModalReturnUsesItsOriginOnce() throws {

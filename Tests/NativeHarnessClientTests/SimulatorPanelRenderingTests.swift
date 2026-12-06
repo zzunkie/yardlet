@@ -279,7 +279,7 @@ final class SimulatorPanelRenderingTests: XCTestCase {
         let key = SimulatorCenter.testTab
         let tab = TaskSidePanelTabs.simulatorTab(key, device: attached.flatMap(center.device))
         let otherTabs = others.map { TaskSidePanelTabs.simulatorTab(UUID(), device: $0.flatMap(center.device)) }
-        let files = try XCTUnwrap(TaskSidePanelTabs.tab("files", selectedFilePath: nil))
+        let files = try XCTUnwrap(TaskSidePanelTabs.tab("files"))
         let navigation = WorkSurfaceNavigation(
             tabs: [files] + otherTabs + [tab], activeID: tab.id,
             choices: TaskSidePanelTabs.choices(canOpenSideChat: true, offersSimulator: true),

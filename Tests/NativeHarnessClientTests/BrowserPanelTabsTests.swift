@@ -171,7 +171,7 @@ final class BrowserPanelTabsTests: XCTestCase {
         // Saved under the new rules, it reads back the same, once.
         store.persistNow()
         let saved = try XCTUnwrap(repository.load(for: several))
-        XCTAssertEqual(saved.panelsRevision, TaskWorkspaceSnapshot.browserTabsPanelsRevision)
+        XCTAssertEqual(saved.panelsRevision, TaskWorkspaceSnapshot.fileTabsPanelsRevision)
         XCTAssertEqual(saved.browser?.pages?.map(\.key), keys)
         XCTAssertEqual(saved.browser?.tabs, ["https://a.test/", "https://b.test/", "https://c.test/"],
                        "a build before side-panel browser tabs still finds the pages")
@@ -832,7 +832,7 @@ final class BrowserPanelTabsTests: XCTestCase {
         let ids = keys.map(id)
         let titles = keys.map { TaskSidePanelTabs.browserTab($0, in: tabs).title }
         XCTAssertEqual(titles, ["example/yardlet", "localhost", "Example Domain", L10n.string("New tab")])
-        let review = try XCTUnwrap(TaskSidePanelTabs.tab("diff", selectedFilePath: nil))
+        let review = try XCTUnwrap(TaskSidePanelTabs.tab("diff"))
         let navigation = WorkSurfaceNavigation(
             tabs: [review] + keys.map { TaskSidePanelTabs.browserTab($0, in: tabs) },
             activeID: ids[0],
