@@ -249,32 +249,39 @@ actor TaskWorktreeService {
         }
     }
 
-    /// The branch `restore` would check out again for the task, when it has something to make: the
-    /// worktree's folder is gone, its repository is there and has the branch, and no other worktree
-    /// has the branch checked out. Nil otherwise. It changes nothing.
-    func restorableBranch(workspaceURL: URL, repositoryURL: URL?, branch: String?,
-                          worktreeName: String?) async -> String? {
-        guard let worktreeURL = worktreeURL(containing: workspaceURL, named: worktreeName),
-              !FileManager.default.fileExists(atPath: Self.argument(worktreeURL)),
-              let repositoryURL, let branch,
-              FileManager.default.fileExists(atPath: repositoryURL.path(percentEncoded: false)) else { return nil }
+    /// A missing checkout keeps its branch when Git can restore it. A branch in use elsewhere
+    /// and an unreadable repository must not offer an empty folder in its place.
+    func folderRecovery(workspaceURL: URL, repositoryURL: URL?, branch: String?,
+                        worktreeName: String?) async -> TaskFolderRecovery {
+        guard let worktree = worktreeURL(containing: workspaceURL, named: worktreeName) else {
+            return repositoryURL == nil ? .emptyFolder : .unavailable
+        }
+        if FileManager.default.fileExists(atPath: Self.argument(worktree)) {
+            // Only a subdirectory of a still-present checkout was removed.
+            return Project.isSamePath(workspaceURL, worktree) ? .unavailable : .emptyFolder
+        }
+        guard let repositoryURL, FileManager.default.fileExists(atPath: repositoryURL.nativePath) else { return .unavailable }
         do {
-            guard try await branchExists(branch, in: repositoryURL) else { return nil }
             let list = try await run(["worktree", "list", "--porcelain"], in: repositoryURL)
             try check(list)
-            // The record of the worktree that went without Git hearing of it may still name the branch.
-            let own = Self.comparablePath(worktreeURL)
-            var path: String?
-            for line in list.text.split(separator: "\n").map(String.init) {
+            let own = Self.comparablePath(worktree)
+            let repository = Self.comparablePath(repositoryURL)
+            var current: String?
+            var foundRepository = false
+            for line in list.text.split(separator: "\n") {
                 if line.hasPrefix("worktree ") {
-                    path = Self.comparablePath(URL(filePath: String(line.dropFirst("worktree ".count))))
-                } else if line == "branch refs/heads/" + branch, path != own {
-                    return nil
+                    current = Self.comparablePath(URL(filePath: String(line.dropFirst("worktree ".count))))
+                    if current == repository { foundRepository = true }
+                } else if let branch, line == "branch refs/heads/" + branch, current != own {
+                    return .unavailable
                 }
             }
-            return branch
+            // Git searches ancestors: a repository that vanished cannot be replaced by its parent.
+            guard foundRepository else { return .unavailable }
+            guard let branch, try await branchExists(branch, in: repositoryURL) else { return .emptyFolder }
+            return .worktree(branch)
         } catch {
-            return nil
+            return .unavailable
         }
     }
 
@@ -314,7 +321,9 @@ actor TaskWorktreeService {
 
     private func branchExists(_ branch: String, in directory: URL) async throws -> Bool {
         let result = try await run(["show-ref", "--verify", "--quiet", "refs/heads/" + branch], in: directory)
-        return result.status == 0
+        if result.status == 1 { return false }
+        try check(result)
+        return true
     }
 
     private func registeredWorktreePaths(in directory: URL) async throws -> Set<String> {

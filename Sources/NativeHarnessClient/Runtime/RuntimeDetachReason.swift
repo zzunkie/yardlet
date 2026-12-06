@@ -7,6 +7,8 @@ enum RuntimeDetachReason: String, Sendable, CaseIterable {
     case taskRemoved = "task-removed"
     /// The task moves to another account, whose login its next runtime starts under.
     case accountChange = "account-change"
+    /// The task resumes in a folder that replaced the working directory of its old process.
+    case workspaceRecovery = "workspace-recovery"
     /// The task starts again for a context limit its running CLI cannot take.
     case contextLimit = "context-limit"
     /// Nothing needs the runtime and the memory saver lets it go.
@@ -27,7 +29,7 @@ enum RuntimeDetachReason: String, Sendable, CaseIterable {
     var keepsConversation: Bool {
         switch self {
         case .taskRemoved, .conversationEdit: false
-        case .accountChange, .contextLimit, .memorySaver, .nextMessageSuggestions, .cliChanged, .signIn, .streamEnded: true
+        case .accountChange, .workspaceRecovery, .contextLimit, .memorySaver, .nextMessageSuggestions, .cliChanged, .signIn, .streamEnded: true
         }
     }
 }

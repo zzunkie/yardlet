@@ -703,6 +703,19 @@ final class TaskWorkspaceStore {
         states[id]
     }
 
+    /// Relative file edits and reading state, and live terminals, belong to this checkout.
+    /// Inspect an unopened task's saved preferences without loading its panels or its browser.
+    func hasFolderBoundState(for id: UUID) -> Bool {
+        let files: WorkspaceFilePreferences?
+        if let state = states[id] {
+            if !state.terminals.isEmpty || state.sideChatSessionID != nil || state.files.isSaving { return true }
+            files = state.files.preferences
+        } else {
+            files = repository.load(for: id)?.files
+        }
+        return files?.selectedPath != nil || files?.drafts?.isEmpty == false || files?.bookmarks.isEmpty == false
+    }
+
     /// The task's own session rail switch, loaded or saved, without loading its workspace.
     func savedSessionRailSwitch(for id: UUID) -> Bool? {
         if let state = states[id] { return state.showsSessionRail }

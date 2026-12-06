@@ -116,6 +116,13 @@ extension AppModel {
         return try? await controller.backgroundTerminals(in: runtime.handle)
     }
 
+    /// A detached task has no terminal in this app. An attached Codex thread must confirm it
+    /// has none before an automatic cleanup can close it.
+    func hasNoCodexBackgroundTerminals(_ session: SessionRecord) async -> Bool {
+        guard session.harness == .codex, isAttached(session.id) else { return true }
+        return await codexBackgroundTerminals(of: session)?.isEmpty == true
+    }
+
     func stopCodexBackgroundTerminal(_ processID: String, of session: SessionRecord) async throws {
         guard let runtime = attachedRuntime(for: session.id),
               let controller = runtime.adapter as? any CodexBackgroundTerminalControlling else {

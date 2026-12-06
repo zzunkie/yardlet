@@ -92,6 +92,7 @@ struct MainWindow: View {
     @State private var projectToArchive: WorkspaceGroup?
     /// The tasks nested under a task whose pull requests merged, about to be archived, asked about first.
     @State private var mergedTasksToArchive: [SessionRecord]?
+    @State private var missingFolderArchive: AppModel.MissingFolderArchivePlan?
     @State private var projectToRemove: WorkspaceGroup?
     @State private var renameTitle = ""
     @State private var taskRenamePresentationID = UUID()
@@ -456,7 +457,7 @@ struct MainWindow: View {
     private var hasManagementAlert: Bool {
         sessionToRename != nil || sessionToDelete != nil
             || projectToArchive != nil || mergedTasksToArchive != nil || projectToRemove != nil
-            || splitToRename != nil || splitToArchive != nil
+            || missingFolderArchive != nil || splitToRename != nil || splitToArchive != nil
     }
 
     private func finishShellModal() {
@@ -473,6 +474,14 @@ struct MainWindow: View {
         if shellFocusBookmark != nil { finishShellModal(); return }
         guard let id = model.store.selectedSessionID else { return }
         model.taskWorkspaces.state(for: id).keyboardFocus.returnFromModal()
+    }
+
+    private func confirmMissingFolderArchive(in sessions: [SessionRecord]) {
+        Task {
+            let plan = await model.missingFolderArchivePlan(in: sessions)
+            rememberShellFocus()
+            missingFolderArchive = plan
+        }
     }
 
     private func finishCommandPalette() {
@@ -1645,8 +1654,9 @@ struct MainWindow: View {
         // A task whose folder is gone says so above its composer, looked at when it is shown and when
         // the app comes to the front.
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in
-            TaskFolderMissingNotice(missing: missing, isRecreating: model.recreatingTaskWorktrees.contains(session.id),
-                                    recreateWorktree: { Task { await model.recreateTaskWorktree(session.id) } })
+            TaskFolderMissingNotice.local(missing, for: session, model: model) {
+                NewTaskDestination.askForFolder(prompt: L10n.string("Continue"))
+            }
         })
         .environment(\.taskAccountMove, model.accountSwitchesAfterTurn[session.id].map { connection in
             TaskAccountMoveNotice(accountName: model.accountChoice(harness: session.harness, connection: connection).title,
@@ -1654,7 +1664,9 @@ struct MainWindow: View {
                                       ? .turn : model.accountMoveHolds[session.id]?.waitsFor ?? .backgroundWork,
                                   cancel: { model.cancelAccountSwitchAfterTurn(for: session.id) })
         })
-        .task(id: session.id) { await model.refreshTaskFolder(session.id) }
+        .task(id: "\(session.id)|\(model.missingTaskFolders[session.id]?.path ?? "")") {
+            await model.refreshTaskFolder(session.id)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refreshTaskFolder(session.id) }
         }
@@ -2203,6 +2215,7 @@ struct MainWindow: View {
                             projectToEdit = id
                         },
                         onArchiveProjectChats: { rememberShellFocus(); projectToArchive = $0 },
+                        onArchiveMissingFolderTasks: { confirmMissingFolderArchive(in: $0.sessions) },
                         onRemoveProject: { rememberShellFocus(); projectToRemove = $0 },
                         onTogglePinned: { session in Task { await model.togglePinned(session) } },
                         onArchive: { session in Task { await model.archive(session) } },
@@ -2987,6 +3000,23 @@ struct MainWindow: View {
                 }
             }
         }
+        .alert(L10n.string("Archive tasks with missing folders?"), isPresented: Binding(
+            get: { missingFolderArchive != nil }, set: { if !$0 { missingFolderArchive = nil } }
+        ), presenting: missingFolderArchive) { plan in
+            if plan.tasks.isEmpty {
+                Button(L10n.string("OK"), role: .cancel) {}
+            } else {
+                Button(L10n.string("Cancel"), role: .cancel) {}
+                Button(L10n.string("Archive tasks"), role: .destructive) {
+                    Task { await model.archiveMissingFolderTasks(plan) }
+                }
+            }
+        } message: { plan in
+            Text(L10n.format("Missing folder archive confirmation", Int64(plan.tasks.count), Int64(plan.skipped)))
+            if model.containsAttachedCodexTask(plan.tasks) {
+                Text(L10n.string("Archive attached Codex tasks confirmation"))
+            }
+        }
         .alert(L10n.string("Archive tasks with merged pull requests?"), isPresented: Binding(
             get: { mergedTasksToArchive != nil },
             set: { if !$0 { mergedTasksToArchive = nil } }
@@ -3301,6 +3331,13 @@ struct MainWindow: View {
                 subtitle: L10n.string("Show archived tasks, read them and restore them."),
                 systemName: "archivebox",
                 action: showArchivedTasks
+            ),
+            CommandPaletteItem(
+                id: "archive-missing-folders",
+                title: L10n.string("Archive tasks with missing folders…"),
+                subtitle: L10n.string("Tasks"),
+                systemName: "archivebox",
+                action: { confirmMissingFolderArchive(in: model.store.listedSessions) }
             ),
             CommandPaletteItem(
                 id: "task-resource-usage",

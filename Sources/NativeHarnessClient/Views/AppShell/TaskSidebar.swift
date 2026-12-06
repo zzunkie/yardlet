@@ -245,6 +245,7 @@ struct TaskSidebar: View {
     @Bindable var projects: ProjectStore
     let onEditProject: (WorkspaceGroup) -> Void
     let onArchiveProjectChats: (WorkspaceGroup) -> Void
+    var onArchiveMissingFolderTasks: ((WorkspaceGroup) -> Void)? = nil
     let onRemoveProject: (WorkspaceGroup) -> Void
     let onTogglePinned: (SessionRecord) -> Void
     let onArchive: (SessionRecord) -> Void
@@ -536,6 +537,7 @@ struct TaskSidebar: View {
             onNewTask: { onNewTaskInProject(group.workspaceURL) },
             onEditProject: { onEditProject(completeGroup) },
             onArchiveChats: { onArchiveProjectChats(completeGroup) },
+            onArchiveMissingFolderTasks: onArchiveMissingFolderTasks.map { action in { action(completeGroup) } },
             onRemoveProject: { onRemoveProject(completeGroup) },
             taskToMove: { id in completeGroup.project.flatMap { taskToMove(id, to: $0) } },
             onMoveTask: completeGroup.project.flatMap { project in
@@ -1004,6 +1006,7 @@ private struct ProjectTaskHeader: View {
     let onNewTask: () -> Void
     let onEditProject: () -> Void
     let onArchiveChats: () -> Void
+    var onArchiveMissingFolderTasks: (() -> Void)? = nil
     let onRemoveProject: () -> Void
     /// The listed task with a dragged task's ID, when it can move to this project: a drop on the row
     /// moves it here, as its "Move to project" menu does.
@@ -1160,6 +1163,10 @@ private struct ProjectTaskHeader: View {
         Divider()
         Button(L10n.string("Archive chats"), action: onArchiveChats)
             .disabled(completeGroup.sessions.isEmpty || (!managesProject && !canArchiveRemoteProject))
+        if let onArchiveMissingFolderTasks {
+            Button(L10n.string("Archive tasks with missing folders…"), action: onArchiveMissingFolderTasks)
+                .disabled(completeGroup.sessions.isEmpty)
+        }
         Divider()
         Button(L10n.string("Remove project"), role: .destructive, action: onRemoveProject)
             .disabled(completeGroup.project == nil || !managesProject)
