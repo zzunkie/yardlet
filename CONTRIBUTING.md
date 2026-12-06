@@ -44,7 +44,9 @@ changes land on `main` through pull requests.
    artifact keeps the images the tests drew.
 4. Keep one change per pull request. Say what changed, why, and how you checked it; for a change you
    can see, add light and dark screenshots or a short recording.
-5. Write code comments, documentation, commit messages and the pull request in English. Add or
+5. Write documentation, commit messages and the pull request in English. Describe behavior and design
+   decisions in the owning document under `docs/`. See [AGENTS.md](AGENTS.md#writing-in-this-repository)
+   for the source comment rule. Add or
    update user-visible strings in `Sources/NativeHarnessClient/Resources/en.lproj/Localizable.strings`
    only (see [Localization](#localization)).
 

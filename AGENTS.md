@@ -74,8 +74,13 @@ Maintainers keep working notes outside this repository, in the ignored folder `d
 
 ## Writing in this repository
 
-- Write documentation, code comments, commit messages and pull request text in English. Translations
+- Write documentation, commit messages and pull request text in English. Translations
   in `*.lproj` folders are the exception.
+- Put behavior, contracts and design rationale in the owning document under `docs/`. Keep prose
+  comments out of source and tests, including file headers, doc comments and commented-out code.
+  Preserve license, copyright and SPDX headers, and directives that tools interpret, such as
+  shebangs, `swift-tools-version:`, `swiftlint:`, `eslint-disable`, `@ts-expect-error`,
+  `clang-format`, `NOLINT` and `#pragma`.
 - Keep personal names, private repository names, internal task IDs and paths outside this repository
   out of tracked files and commit messages.
 - The documents in `docs/` describe how Yardlet works now. When a fact changes, update the document
@@ -83,5 +88,3 @@ Maintainers keep working notes outside this repository, in the ignored folder `d
 - `docs/design/` holds design records: a design for something not built yet, or one kept for the
   reasons behind what was built. Each says so in its first lines and names the document that
   describes the behavior. A design record is not kept current; behavior goes in that document.
-- A test file's top doc comment does not list its individual test cases or rendered images: the test
-  names already say what each covers, and a list there makes unrelated pull requests conflict.
