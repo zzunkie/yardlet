@@ -56,7 +56,7 @@ enum SessionTitleOrigin: String, Codable, Sendable {
 struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
     let harness: HarnessKind
-    let workspaceURL: URL
+    private(set) var workspaceURL: URL
     var runtimeExecutableURL: URL
     var title: String
     var titleOrigin: SessionTitleOrigin
@@ -226,6 +226,17 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         projectID = id
         isMovedToChats = id == nil
         additionalRoots = SessionRecord.normalizedRoots(roots, excluding: workspaceURL)
+    }
+
+    /// The destination's Git and project metadata replace the deleted folder's together.
+    mutating func relocateWorkspace(to folder: URL, origin: WorkspaceGitOrigin, project: Project?, isMovedToChats: Bool) {
+        workspaceURL = folder.standardizedFileURL
+        originWorkspacePath = Self.normalizedOrigin(origin.originWorkspacePath, excluding: workspaceURL)
+        worktreeName = origin.worktreeName
+        branch = origin.branch
+        projectID = project?.id
+        self.isMovedToChats = isMovedToChats
+        additionalRoots = TaskProjectMove.additionalRoots(for: self, in: project)
     }
 
     /// A folder is never its own origin, and a blank value is the same as no record at all.

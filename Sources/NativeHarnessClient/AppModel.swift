@@ -236,8 +236,8 @@ final class AppModel {
     /// looked at when a task is shown and when the app comes to the front, before anything is sent or
     /// started in a task, and after its worktree is made again.
     private(set) var missingTaskFolders: [UUID: TaskFolderMissing] = [:]
-    /// Tasks whose worktree is being made again from their branch.
-    private(set) var recreatingTaskWorktrees = Set<UUID>()
+    /// Tasks with an in-flight action from the missing-folder banner.
+    private(set) var recoveringTaskFolders = Set<UUID>()
     private(set) var isRestoringIndex: Bool
     /// Optional DEBUG fixture launch surface. Live app instances keep this nil so task routing
     /// remains user-driven.
@@ -3001,15 +3001,27 @@ final class AppModel {
 
     /// The task as it was archived, or nil when it was not.
     @discardableResult
-    private func archiveTask(_ session: SessionRecord) async -> SessionRecord? {
+    private func archiveTask(
+        _ session: SessionRecord, ifStillEligible: ((SessionRecord) -> Bool)? = nil
+    ) async -> SessionRecord? {
         guard let session = store.sessions.first(where: { $0.id == session.id }) else { return nil }
         bootstrapError = nil
         var archivedInProvider = false
+        var heldForArchive = false
+        defer { if heldForArchive { endConversationChange(of: session.id) } }
         do {
             // A task whose provider keeps its own sessions is archived there before its local record
             // is removed, attached or not, so the provider's own apps list it archived too.
-            if let (provider, providerSessionID) = try await providerSessionLifecycle(for: session) {
-                guard store.sessions.contains(where: { $0.id == session.id }) else { return nil }
+            let lifecycle = try await providerSessionLifecycle(for: session)
+            // A provider probe may have yielded since the person approved a conditional archive.
+            guard let current = store.sessions.first(where: { $0.id == session.id }) else { return nil }
+            if let ifStillEligible {
+                guard current.providerSessionID == session.providerSessionID, current.connection == session.connection,
+                      ifStillEligible(current), beginConversationChange(of: current.id) else { return nil }
+                // Hold new sends until both the provider and the local index finish archiving.
+                heldForArchive = true
+            }
+            if let (provider, providerSessionID) = lifecycle {
                 try await provider.archiveProviderSession(providerSessionID: providerSessionID)
                 archivedInProvider = true
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return nil }
@@ -3099,10 +3111,18 @@ final class AppModel {
     @discardableResult
     func taskFolderMissing(_ session: SessionRecord) -> TaskFolderMissing? {
         guard checksTaskFolders, var missing = TaskFolderMissing(workspaceURL: session.workspaceURL) else {
-            if missingTaskFolders[session.id] != nil { missingTaskFolders.removeValue(forKey: session.id) }
+            if let previous = missingTaskFolders[session.id] {
+                missingTaskFolders.removeValue(forKey: session.id)
+                if let draft = composerDrafts.tasks.existingDraft(for: session.id),
+                   draft.notice == previous.localizedDescription {
+                    draft.notice = nil
+                }
+            }
             return nil
         }
-        missing.worktreeBranch = missingTaskFolders[session.id]?.worktreeBranch
+        if let previous = missingTaskFolders[session.id], previous.path == missing.path {
+            missing = previous
+        }
         if missingTaskFolders[session.id] != missing { missingTaskFolders[session.id] = missing }
         return missing
     }
@@ -3112,27 +3132,148 @@ final class AppModel {
     func refreshTaskFolder(_ id: UUID) async {
         guard let session = store.sessions.first(where: { $0.id == id }), taskFolderMissing(session) != nil
         else { return }
-        let branch = await worktrees.restorableBranch(
+        let recovery = await worktrees.folderRecovery(
             workspaceURL: session.workspaceURL, repositoryURL: session.originWorkspaceURL, branch: session.branch,
             worktreeName: session.worktreeName
         )
-        guard let session = store.sessions.first(where: { $0.id == id }), var missing = taskFolderMissing(session)
-        else { return }
-        missing.worktreeBranch = branch
+        guard matchingSession(session) != nil, var missing = taskFolderMissing(session) else { return }
+        missing.worktreeBranch = if case let .worktree(branch) = recovery { branch } else { nil }
+        missing.canRecreateEmptyFolder = recovery == .emptyFolder && MissingTaskDirectory.canCreate(session.workspaceURL)
+        missing.availableOrigin = session.originWorkspaceURL.flatMap { origin in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: origin.nativePath, isDirectory: &isDirectory)
+                && isDirectory.boolValue ? origin : nil
+        }
         if missingTaskFolders[id] != missing { missingTaskFolders[id] = missing }
     }
 
-    /// Makes the task's worktree again in its folder from its branch, as the Codex app restores a
-    /// worktree it cleaned up. The window's worktree notice says how that went; the provider session
-    /// and storage scope are untouched.
     func recreateTaskWorktree(_ id: UUID) async {
-        guard !recreatingTaskWorktrees.contains(id), let session = store.sessions.first(where: { $0.id == id })
-        else { return }
-        recreatingTaskWorktrees.insert(id)
-        await restoreWorktree(for: session, worktreeName: session.worktreeName)
-        recreatingTaskWorktrees.remove(id)
-        taskMayHaveSettled(id)
+        await recreateTaskFolder(id, fromBranch: true)
+    }
+
+    func recreateMissingFolder(_ id: UUID) async {
+        await recreateTaskFolder(id, fromBranch: false)
+    }
+
+    /// Recheck what the banner offered. An idle CLI may still hold the deleted directory by its
+    /// inode: close it before the folder returns so the next send resumes in the new directory.
+    private func recreateTaskFolder(_ id: UUID, fromBranch: Bool) async {
+        guard let session = store.sessions.first(where: { $0.id == id }), !isHeld(session, by: [.change]),
+              taskFolderMissing(session) != nil else { return }
+        recoveringTaskFolders.insert(id)
+        defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
+
+        func canProceed() async -> Bool {
+            await refreshTaskFolder(id)
+            guard let current = matchingSession(session), let missing = missingTaskFolders[id],
+                  fromBranch ? missing.worktreeBranch != nil : missing.canRecreateEmptyFolder else { return false }
+            let handle = attachedRuntime(for: id)?.handle
+            let terminalsIdle = await hasNoCodexBackgroundTerminals(current)
+            guard let latest = matchingSession(current), attachedRuntime(for: id)?.handle == handle,
+                  taskFolderMissing(latest) != nil else { return false }
+            let blockers = TaskBlocker.keepingRuntime.filter { $0 != .change && $0 != .queuedMessages }
+            guard terminalsIdle, !isHeld(latest, by: blockers) else {
+                addWorktreeNotice(L10n.string("Finish active work before recreating the task folder."))
+                return false
+            }
+            return true
+        }
+
+        guard await canProceed() else { return }
+        if isAttached(id) {
+            await detachRuntime(of: id, reason: .workspaceRecovery)?.value
+            guard await canProceed() else { return }
+        }
+        if fromBranch {
+            await restoreWorktree(for: session, worktreeName: session.worktreeName)
+        } else {
+            do { try MissingTaskDirectory.create(session.workspaceURL) }
+            catch { addWorktreeNotice(error.localizedDescription) }
+        }
         await refreshTaskFolder(id)
+    }
+
+    /// Uses the same Codex thread when the runtime verifies the new cwd. A path-bound session
+    /// continues in a linked task with a snapshot delivered on its first message.
+    @discardableResult
+    func continueInAnotherFolder(_ id: UUID, to folder: URL) async -> SessionRecord? {
+        guard let source = store.sessions.first(where: { $0.id == id }), !store.isTemporary(id),
+              !isHeld(source, by: [.change, .accountSwitch, .conversationChange]),
+              taskFolderMissing(source) != nil, recoveringTaskFolders.insert(id).inserted else { return nil }
+        defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
+        let selection = store.selectedSessionID
+        func destinationExists() -> Bool {
+            var directory: ObjCBool = false
+            return folder.isFileURL && FileManager.default.fileExists(atPath: folder.nativePath, isDirectory: &directory)
+                && directory.boolValue
+        }
+        do {
+            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
+            if source.harness == .codex, let moved = try await continueCodexInFolder(source, to: folder) {
+                return moved
+            }
+            guard matchingSession(source) != nil, taskFolderMissing(source) != nil else { return nil }
+            if transcriptBySessionID[id]?.isEmpty != false, codexPresentationBySessionID[id]?.thread == nil {
+                switch source.harness {
+                case .claudeCode: await refreshNativeClaudeConversation(for: source)
+                case .antigravityCLI: await refreshNativeAntigravityConversation(for: source)
+                case .codex: await readDetachedCodexThread(for: source)
+                default: await replayACPConversation(for: source)
+                }
+            }
+            guard let current = matchingSession(source), taskFolderMissing(current) != nil else { return nil }
+            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
+            flushTranscriptDeltas(for: id)
+            var entries = transcriptBuilders[id]?.entries ?? []
+            if let state = codexPresentationBySessionID[id], state.thread?.turns.isEmpty == false {
+                entries = CodexTranscriptSnapshotProjection.entries(from: state)
+            }
+            let context = SideChatContext(source: current, entries: entries)
+            let project = current.isMovedToChats ? nil : projectForNewTask(workspaceURL: folder, projectID: nil)
+            let origin = store.workspaceOrigin(for: folder)
+            let child = try await store.createSession(
+                harness: current.harness, workspaceURL: folder, runtimeExecutableURL: runtime(of: current),
+                title: L10n.format("Continuation of %@", current.title), titleOrigin: .automatic,
+                environmentScope: current.environmentScope, selectsSession: false,
+                inheritedContext: context.messages.isEmpty ? nil : context,
+                providerOptions: Self.inheritedOptions(current.providerOptions, harness: current.harness, chosen: [:]),
+                connection: current.connection, projectID: project?.id,
+                additionalRoots: TaskProjectMove.additionalRoots(for: folder, origin: origin.originWorkspaceURL, in: project),
+                isMovedToChats: current.isMovedToChats || startsInChats(in: folder), parentTaskID: id)
+            guard matchingSession(current) != nil else {
+                try await discardSession(id: child.id)
+                return nil
+            }
+            if !context.messages.isEmpty {
+                transcriptBuilders[child.id] = TranscriptBuilder(entries: context.readingEntries)
+                publishTranscript(for: child.id)
+            }
+            // An edit target, diff or browser selection belongs to the original task.
+            if let draft = composerDrafts.tasks.existingDraft(for: id) {
+                let next = composerDrafts.tasks.draft(for: child.id)
+                next.text = draft.text
+                next.attachments = draft.attachments
+            }
+            if store.selectedSessionID == selection { store.selectedSessionID = child.id }
+            return child
+        } catch {
+            if store.sessions.contains(where: { $0.id == id }) {
+                composerDrafts.tasks.draft(for: id).notice = error.localizedDescription
+            }
+            return nil
+        }
+    }
+
+    /// Only the task shown in the banner. There is no checkout to clean up, even if another
+    /// process restores it while the provider is archiving the conversation.
+    func archiveTaskWithMissingFolder(_ id: UUID) async {
+        guard let task = store.listedSessions.first(where: { $0.id == id }), !Self.isWorking(task),
+              taskFolderMissing(task) != nil, recoveringTaskFolders.insert(id).inserted else { return }
+        defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
+        await archiveTask(task, ifStillEligible: { current in
+            current.workspaceURL == task.workspaceURL && !Self.isWorking(current)
+                && self.taskFolderMissing(current) != nil
+        })
     }
 
     /// Why a message for the task waits instead of going to it: another app's process holds its Claude
@@ -3265,6 +3406,85 @@ final class AppModel {
         }
         guard !free.isEmpty else { return }
         await archive(free)
+    }
+
+    struct MissingFolderArchivePlan {
+        var tasks: [SessionRecord] = []
+        var skipped = 0
+    }
+
+    /// Only ENOENT qualifies for bulk cleanup. An inaccessible folder or a path occupied by a file or
+    /// symlink stays for the person to inspect.
+    private nonisolated static func folderIsAbsent(_ url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.nativePath)
+            return false
+        } catch CocoaError.fileReadNoSuchFile {
+            return !MissingTaskDirectory.isOnUnmountedVolume(url)
+        } catch {
+            return false
+        }
+    }
+
+    private func canArchiveMissingFolderTask(_ task: SessionRecord) -> Bool {
+        guard scheduledTasks.schedules(continuing: task.id).isEmpty,
+              !scheduledTasks.schedules.contains(where: {
+                  $0.destination.mode == .newTask && $0.destination.parentTaskID == task.id
+              }),
+              !scheduledTasks.isRunningScheduledTurn(in: task.id),
+              !store.isTemporary(task.id),
+              taskWorkspaces.loadedState(for: task.id)?.sideChatSessionID == nil,
+              !isHeld(task, by: [.codexTurn, .runtimeStarting, .change, .startingAsChild, .sessionJobs,
+                                 .sessionJobRelaunch, .cutOffTurn, .limitContinue, .shellOutput, .processes]),
+              archiveRefusal(for: task) == nil else { return false }
+        return !isHeldElsewhere(task)
+    }
+
+    /// The palette supplies every listed task and the sidebar supplies one project's tasks. Read each
+    /// distinct path once off the UI thread, only when the person opens the confirmation.
+    func missingFolderArchivePlan(in sessions: [SessionRecord]) async -> MissingFolderArchivePlan {
+        var plan = MissingFolderArchivePlan()
+        guard checksTaskFolders else { return plan }
+        let paths = Set(sessions.map(\.workspaceURL))
+        let missing = await Task.detached(priority: .userInitiated) {
+            paths.filter(Self.folderIsAbsent)
+        }.value
+        for task in sessions where missing.contains(task.workspaceURL) {
+            guard let current = store.sessions.first(where: { $0.id == task.id }),
+                  current.workspaceURL == task.workspaceURL, current.projectID == task.projectID,
+                  canArchiveMissingFolderTask(current),
+                  await hasNoCodexBackgroundTerminals(current) else {
+                plan.skipped += 1
+                continue
+            }
+            plan.tasks.append(current)
+        }
+        return plan
+    }
+
+    /// Recheck each confirmed task after earlier archives and the provider's own checks. The missing
+    /// folder may have been a subfolder of a surviving worktree: this cleanup never removes that tree.
+    func archiveMissingFolderTasks(_ plan: MissingFolderArchivePlan) async {
+        var archived = 0
+        var firstFailure: String?
+        for task in plan.tasks {
+            guard let current = store.sessions.first(where: { $0.id == task.id }),
+                  current.workspaceURL == task.workspaceURL, current.projectID == task.projectID,
+                  Self.folderIsAbsent(current.workspaceURL), canArchiveMissingFolderTask(current),
+                  await hasNoCodexBackgroundTerminals(current) else { continue }
+            if await archiveTask(current, ifStillEligible: { listed in
+                listed.workspaceURL == task.workspaceURL && listed.projectID == task.projectID
+                    && Self.folderIsAbsent(listed.workspaceURL) && self.canArchiveMissingFolderTask(listed)
+            }) != nil {
+                archived += 1
+            } else if firstFailure == nil {
+                firstFailure = bootstrapError
+            }
+        }
+        if let firstFailure { bootstrapError = firstFailure }
+        worktreeNotice = L10n.format("Archived %lld tasks. Skipped %lld.", Int64(archived),
+                                     Int64(plan.skipped + plan.tasks.count - archived))
     }
 
     func togglePinned(_ session: SessionRecord) async {
@@ -6636,7 +6856,7 @@ final class AppModel {
         case .accountSwitch: switchingAccounts.contains(id)
         case .change:
             forkingSessions.contains(id) || restartingSessions.contains(id) || openingSideChats.contains(id)
-                || unarchivingSessionIDs.contains(id) || recreatingTaskWorktrees.contains(id)
+                || unarchivingSessionIDs.contains(id) || recoveringTaskFolders.contains(id)
         case .runtimeStarting: runtimeStarts[id] != nil
         case .startingAsChild: sessionTools.isQueued(id) || sessionTools.starting.contains(id)
         case .cutOffTurn: continuations.continuesCutOffTurn(id)
@@ -6925,14 +7145,15 @@ final class AppModel {
     /// one runtime per conversation and refuses a second start of a session it holds.
     func attach(
         _ session: SessionRecord,
-        resumesExistingSession: Bool
+        resumesExistingSession: Bool,
+        workspaceRecovery: CodexWorkspaceRecovery? = nil
     ) async throws {
         while let starting = runtimeStarts[session.id] { _ = await starting.result }
         // The start waited for may have run under the task's new account; its runtime is the task's.
         if handlesBySessionID[session.id] != nil { return }
         let start = Task { @MainActor in
             defer { runtimeStarts[session.id] = nil; taskMayHaveSettled(session.id) }
-            try await startRuntime(session, resumesExistingSession: resumesExistingSession)
+            try await startRuntime(session, resumesExistingSession: resumesExistingSession, workspaceRecovery: workspaceRecovery)
         }
         runtimeStarts[session.id] = start
         try await withTaskCancellationHandler { try await start.value } onCancel: { start.cancel() }
@@ -6940,7 +7161,8 @@ final class AppModel {
 
     private func startRuntime(
         _ session: SessionRecord,
-        resumesExistingSession: Bool
+        resumesExistingSession: Bool,
+        workspaceRecovery: CodexWorkspaceRecovery?
     ) async throws {
         guard store.sessions.contains(where: { $0.id == session.id && $0.connection == session.connection }) else {
             throw HarnessAdapterError.invalidProviderEvent(
@@ -6963,8 +7185,9 @@ final class AppModel {
         // A task of a harness Yardlet no longer lists says so, not that its saved account is wrong.
         if HarnessCatalog.retired.contains(session.harness) { throw UnsupportedHarnessAdapter.unavailable(session.harness) }
         // A harness starts in the task's folder; one that is gone is the reason, not the launch's words.
-        if let missing = taskFolderMissing(session) { throw missing }
-        let session = await sessionWithCurrentRuntime(session)
+        let missing = workspaceRecovery == nil ? taskFolderMissing(session) : TaskFolderMissing(workspaceURL: session.workspaceURL)
+        if let missing { throw missing }
+        let session = workspaceRecovery == nil ? await sessionWithCurrentRuntime(session) : session
         // A login just read as signed out is the reason, before a CLI starts and a turn says the same.
         // A Codex thread needs no login, and what a task reads from one still works; `submitCodex`
         // stops its turn instead.
@@ -6973,7 +7196,7 @@ final class AppModel {
         }
         // Opening a task is the one moment a row written before worktree origins existed may
         // gain one, and only when its folder really is a worktree. Launch never rescans.
-        _ = try? await store.recordWorkspaceOriginIfMissing(id: session.id)
+        if workspaceRecovery == nil { _ = try? await store.recordWorkspaceOriginIfMissing(id: session.id) }
         try session.connection?.validate(for: session.harness)
         if let home = session.connection?.homePath {
             var isDirectory: ObjCBool = false
@@ -7056,6 +7279,10 @@ final class AppModel {
                                                projectID: projects.project(for: session)?.id, for: session.id)
             let handle: HarnessSessionHandle
             if resumesExistingSession, let providerSessionID = session.providerSessionID {
+                if workspaceRecovery != nil {
+                    let codex = adapter as? CodexAdapter ?? (adapter as? YHPCodexCompatibilityAdapter)?.codexAdapter
+                    await codex?.requireWorkspaceConfirmation(onNextResumeOf: session.id)
+                }
                 handle = try await adapter.resumeSession(
                     providerSessionID: providerSessionID,
                     localSessionID: session.id,
@@ -7120,6 +7347,14 @@ final class AppModel {
                 throw HarnessAdapterError.invalidProviderEvent(
                     L10n.string("Task was deleted during harness attach")
                 )
+            }
+            if let workspaceRecovery {
+                do {
+                    try await confirmCodexWorkspace(workspaceRecovery, resumed: handle, on: adapter)
+                } catch {
+                    await adapter.close(handle)
+                    throw error
+                }
             }
             adaptersBySessionID[session.id] = adapter
             handlesBySessionID[session.id] = handle
@@ -7198,7 +7433,16 @@ final class AppModel {
                 startCodexPresentationCollection(provider: provider, handle: handle)
             }
         } catch {
-            await registry.invalidate(adapter)
+            if let recovery = workspaceRecovery, let source = matchingSession(recovery.source) {
+                // The task's tool token is reused across resumes. Restore its original roots if
+                // the provisional attach failed before its new folder was committed.
+                await configureAgentTools(on: adapter, for: source)
+            }
+            if workspaceRecovery == nil || !adaptersBySessionID.values.contains(where: {
+                ObjectIdentifier($0 as AnyObject) == ObjectIdentifier(adapter as AnyObject)
+            }) {
+                await registry.invalidate(adapter)
+            }
             throw error
         }
     }

@@ -14,6 +14,10 @@ struct TaskFolderMissing: LocalizedError, Equatable, Sendable {
     /// The branch the task's worktree can be made again from, in the same place; nil when it cannot.
     var worktreeBranch: String? = nil
 
+    /// Local recovery choices, resolved when the task is shown and before changing its folder.
+    var canRecreateEmptyFolder = false
+    var availableOrigin: URL?
+
     init(path: String, worktreeBranch: String?) {
         self.path = path; self.worktreeBranch = worktreeBranch
     }
@@ -29,6 +33,13 @@ struct TaskFolderMissing: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         L10n.format("This task's folder no longer exists: %@", path)
     }
+}
+
+/// What the task's recorded Git branch and checkout allow, independently of write permission.
+enum TaskFolderRecovery: Equatable, Sendable {
+    case worktree(String)
+    case emptyFolder
+    case unavailable
 }
 
 /// Why a message for a task waits instead of going to it (`AppModel.sendRefusal`).

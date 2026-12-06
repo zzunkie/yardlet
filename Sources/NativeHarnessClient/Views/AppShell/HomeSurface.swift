@@ -661,13 +661,13 @@ enum NewTaskDestination {
 
     /// "Choose folder…": the folder the person picks, or nil when they cancel.
     @MainActor
-    static func askForFolder() -> URL? {
+    static func askForFolder(prompt: String = L10n.string("Choose project")) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = L10n.string("Choose project")
+        panel.prompt = prompt
         return panel.runModal() == .OK ? panel.url?.standardizedFileURL : nil
     }
 }

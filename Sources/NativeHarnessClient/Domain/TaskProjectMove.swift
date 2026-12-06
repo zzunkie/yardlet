@@ -105,11 +105,15 @@ enum TaskProjectMove {
     /// running in its own folder. In Chats (nil) a task gets none, as a new chat does. The
     /// project's own roots never change.
     static func additionalRoots(for session: SessionRecord, in project: Project?) -> [String] {
+        additionalRoots(for: session.workspaceURL, origin: session.originWorkspaceURL, in: project)
+    }
+
+    static func additionalRoots(for folder: URL, origin: URL?, in project: Project?) -> [String] {
         guard let project else { return [] }
-        let standIn = session.originWorkspaceURL.flatMap { project.contains(root: $0) ? $0 : nil }
+        let standIn = origin.flatMap { project.contains(root: $0) ? $0 : nil }
         return project.roots
             .filter { root in
-                !Project.isSamePath(root, session.workspaceURL)
+                !Project.isSamePath(root, folder)
                     && !(standIn.map { Project.isSamePath(root, $0) } ?? false)
             }
             .map { ProjectSidebarPresentation.normalizedPath(for: $0) }

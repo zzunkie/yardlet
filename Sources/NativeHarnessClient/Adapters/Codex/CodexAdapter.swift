@@ -22,6 +22,12 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     /// Sessions being created or resumed. Their App Server is in use from their first request,
     /// before their handles exist, so the last task closing meanwhile does not stop it.
     private var sessionsStarting = 0
+    private var unsubscribing: [String: Task<Void, Never>] = [:]
+    private var checkingResumeWorkspaces: Set<UUID> = []
+
+    func requireWorkspaceConfirmation(onNextResumeOf id: UUID) {
+        checkingResumeWorkspaces.insert(id)
+    }
     private let projector = CodexEventProjector()
     private let activityProjector = CodexActivityProjector()
     private let capabilityProjector = CodexCapabilityProjector()
@@ -359,6 +365,9 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         localSessionID: UUID,
         workspaceURL: URL
     ) async throws -> HarnessSessionHandle {
+        let checksWorkspace = checkingResumeWorkspaces.remove(localSessionID) != nil
+        // A shared server keeps the old cwd until it has acknowledged the last unsubscribe.
+        if let closing = unsubscribing[providerSessionID] { await closing.value }
         try await ensureInitialized()
         // The locked resume schema can return an initial `thread/turns/list` page and opaque
         // head cursors in the same response. Ask for a bounded, fully-renderable bootstrap page
@@ -408,6 +417,17 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             throw CodexThreadHeldElsewhere(providerMessage: failure.localizedDescription)
         }
         let resumedThreadID = try threadID(from: response)
+        if checksWorkspace {
+            let reported = response.result?["cwd"]?.stringValue
+            guard resumedThreadID == providerSessionID, let reported, PathRules.current.isAbsolute(reported),
+                  Project.isSamePath(URL(filePath: reported).resolvingSymlinksInPath(), workspaceURL.resolvingSymlinksInPath())
+            else {
+                if !handles.values.contains(where: { $0.providerSessionID == resumedThreadID }) {
+                    _ = try? await transport.request(CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: resumedThreadID))
+                }
+                throw CancellationError()
+            }
+        }
         captureInstructionSources(response.result, for: localSessionID)
         let handle = HarnessSessionHandle(
             harness: .codex,
@@ -1792,7 +1812,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         if !handles.isEmpty || sessionsStarting > 0, initialized, !transportEnded,
            !handles.values.contains(where: { $0.providerSessionID == session.providerSessionID }) {
             let request = CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: session.providerSessionID)
-            Task { [transport] in _ = try? await transport.request(request) }
+            let threadID = session.providerSessionID
+            unsubscribing[threadID] = Task { [transport] in
+                _ = try? await transport.request(request)
+                unsubscribing[threadID] = nil
+            }
         }
         // The adapter stays usable: the next session or read starts a new App Server (`ensureInitialized`).
         if handles.isEmpty, sessionsStarting == 0, !transportStopped {

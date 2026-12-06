@@ -140,6 +140,10 @@
 "Create permanent worktree" = "Create permanent worktree";
 "Archive chats" = "Archive chats";
 "Archive project chats?" = "Archive project chats?";
+"Archive tasks with missing folders…" = "Archive tasks with missing folders…";
+"Archive tasks with missing folders?" = "Archive tasks with missing folders?";
+"Missing folder archive confirmation" = "Idle tasks to archive: %lld. Tasks to skip: %lld. Tasks with ongoing work, drafts or schedules stay in the list.";
+"Archived %lld tasks. Skipped %lld." = "Archived %lld tasks. Skipped %lld.";
 "Archive project chats confirmation" = "“%@”: %lld tasks will be archived.";
 "Remove project" = "Remove project";
 "Remove project?" = "Remove project?";
@@ -1670,6 +1674,11 @@
 "This task's worktree %@ was removed. Its branch %@ is still there." = "This task's worktree %@ was removed. Its branch %@ is still there.";
 "This task's folder no longer exists: %@" = "This task's folder no longer exists: %@";
 "Recreate worktree" = "Recreate worktree";
+"Recreate empty folder" = "Recreate empty folder";
+"Finish active work before recreating the task folder." = "Finish active work before recreating the task folder.";
+"Continue in original repository" = "Continue in original repository";
+"Choose another folder…" = "Choose another folder…";
+"Continuation of %@" = "Continuation of %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "Couldn't recreate the worktree of “%@” because %@ no longer exists.";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "Couldn't recreate the worktree of “%@” because it has no branch to check out.";

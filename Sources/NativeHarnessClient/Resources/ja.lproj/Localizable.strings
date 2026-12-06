@@ -140,6 +140,10 @@
 "Create permanent worktree" = "永続的なワークツリーを作成";
 "Archive chats" = "チャットをアーカイブ";
 "Archive project chats?" = "プロジェクトのチャットをアーカイブしますか？";
+"Archive tasks with missing folders…" = "フォルダが見つからないタスクをすべてアーカイブ…";
+"Archive tasks with missing folders?" = "フォルダが見つからないタスクをアーカイブしますか？";
+"Missing folder archive confirmation" = "アーカイブできる待機中のタスクは %lld 件、スキップするタスクは %lld 件です。実行中のタスクや、下書きまたはスケジュールがあるタスクはリストに残ります。";
+"Archived %lld tasks. Skipped %lld." = "%lld 件のタスクをアーカイブし、%lld 件をスキップしました。";
 "Archive project chats confirmation" = "「%@」: %lld 件のタスクがアーカイブされます。";
 "Remove project" = "プロジェクトを削除";
 "Remove project?" = "プロジェクトを削除しますか？";
@@ -1606,6 +1610,11 @@
 "This task's worktree %@ was removed. Its branch %@ is still there." = "このタスクのワークツリー %@ は削除されました。ブランチ %@ は残っています。";
 "This task's folder no longer exists: %@" = "このタスクのフォルダは存在しません: %@";
 "Recreate worktree" = "ワークツリーを再作成";
+"Recreate empty folder" = "空のフォルダを再作成";
+"Finish active work before recreating the task folder." = "進行中の作業が終了すると、タスクフォルダを再作成できます。";
+"Continue in original repository" = "元のリポジトリで続ける";
+"Choose another folder…" = "別のフォルダで続ける…";
+"Continuation of %@" = "%@ の続き";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "「%@」のワークツリーを再作成できませんでした（%@ のリポジトリが存在しないため）。";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "「%@」のワークツリーを再作成できませんでした（%@ が存在しないため）。";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "チェックアウトするブランチがないため、「%@」のワークツリーを再作成できませんでした。";

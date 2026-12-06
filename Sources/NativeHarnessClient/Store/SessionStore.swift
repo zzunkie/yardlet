@@ -175,6 +175,15 @@ final class SessionStore {
         try await repository.upsert(session)
     }
 
+    /// Record the folder accepted by the live Codex thread; keep concurrent edits to other task fields.
+    func relocateWorkspace(id: UUID, to folder: URL, origin: WorkspaceGitOrigin,
+                           project: Project?, isMovedToChats: Bool, runtimeURL: URL) async throws -> SessionRecord? {
+        try await modify(id) {
+            $0.relocateWorkspace(to: folder, origin: origin, project: project, isMovedToChats: isMovedToChats)
+            $0.runtimeExecutableURL = runtimeURL.standardizedFileURL
+        }
+    }
+
     /// Fills a task's worktree origin the first time the task is opened, and only when its
     /// folder really is a linked worktree. Launch never rescans saved folders, so a row written
     /// before this record keeps its nulls until someone opens it; recency is left alone because

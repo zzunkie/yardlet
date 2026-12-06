@@ -140,6 +140,10 @@
 "Create permanent worktree" = "创建永久工作树";
 "Archive chats" = "归档对话";
 "Archive project chats?" = "归档项目对话？";
+"Archive tasks with missing folders…" = "归档所有文件夹缺失的任务…";
+"Archive tasks with missing folders?" = "归档文件夹缺失的任务？";
+"Missing folder archive confirmation" = "可归档的空闲任务有 %lld 个，将跳过 %lld 个。正在运行、有草稿或有计划的任务会保留在列表中。";
+"Archived %lld tasks. Skipped %lld." = "已归档 %lld 个任务，跳过 %lld 个。";
 "Archive project chats confirmation" = "“%@”：将归档 %lld 个任务。";
 "Remove project" = "移除项目";
 "Remove project?" = "移除项目？";
@@ -1606,6 +1610,11 @@
 "This task's worktree %@ was removed. Its branch %@ is still there." = "此任务的工作树 %@ 已被移除，其分支 %@ 仍然保留。";
 "This task's folder no longer exists: %@" = "此任务的文件夹已不存在：%@";
 "Recreate worktree" = "重新创建工作树";
+"Recreate empty folder" = "重新创建空文件夹";
+"Finish active work before recreating the task folder." = "请先结束正在进行的工作，再重新创建任务文件夹。";
+"Continue in original repository" = "在原仓库中继续";
+"Choose another folder…" = "在其他文件夹中继续…";
+"Continuation of %@" = "继续 %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "无法重新创建“%@”的工作树，因为位于 %@ 的仓库已不存在。";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "无法重新创建“%@”的工作树，因为 %@ 已不存在。";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "无法重新创建“%@”的工作树，因为它没有可检出的分支。";

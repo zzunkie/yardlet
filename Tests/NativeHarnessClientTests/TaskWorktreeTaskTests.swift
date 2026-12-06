@@ -281,13 +281,14 @@ final class TaskWorktreeTaskTests: XCTestCase {
         XCTAssertNil(model.missingTaskFolders[task.id])
         XCTAssertEqual(model.worktreeNotice, L10n.format("Recreated the worktree of “%@” from %@.", task.title, "mine"))
         // What stayed in the draft goes once the folder is back.
+        XCTAssertNil(draft.notice)
         await model.sendDraft(of: task)?.value
         XCTAssertEqual(draft.text, "")
         XCTAssertNil(draft.notice)
         prompts = await adapter.prompts
         XCTAssertEqual(prompts, ["Keep going"])
 
-        // Without its branch only the fact is left: no way back is offered, and none is drawn.
+        // A deleted branch can no longer be offered for checkout.
         try fixture.git(["worktree", "remove", own.path(percentEncoded: false)], in: repository)
         try fixture.git(["branch", "-D", "mine"], in: repository)
         await model.refreshTaskFolder(task.id)
@@ -306,6 +307,78 @@ final class TaskWorktreeTaskTests: XCTestCase {
         await model.send(HarnessUserInput(text: "Still there?"), to: task)
         prompts = await adapter.prompts
         XCTAssertEqual(prompts, ["Keep going"])
+        await model.shutdown()
+    }
+
+    func testMissingFolderCleanupArchivesOnlyConfirmedTasksStillIdleAndMissing() async throws {
+        let (model, _) = makeModel()
+        let repository = try fixture.makeRepository()
+        let worktree = try await model.worktrees.create(from: repository, prompt: "Archive a missing subfolder")
+
+        func record(_ name: String, under root: URL) async throws -> SessionRecord {
+            try await model.store.createSession(harness: harness, workspaceURL: root.appending(path: name),
+                                                runtimeExecutableURL: runtime, title: name)
+        }
+        func schedule(_ task: SessionRecord) {
+            model.scheduledTasks.create(ScheduledTask(
+                name: "Check", prompt: "Check progress", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                destination: ScheduleDestination(mode: .continueTask, harness: harness, targetTaskID: task.id)))
+        }
+
+        let idle = try await record("deleted", under: worktree.workspaceURL)
+        let liveFolder = try await record("app", under: repository)
+        let busy = try await record("busy", under: repository)
+        try await model.store.updateSession(id: busy.id, status: .running)
+        let scheduled = try await record("scheduled", under: repository)
+        schedule(scheduled)
+        let withDraft = try await record("draft", under: repository)
+        model.composerDrafts.tasks.draft(for: withDraft.id).text = "Keep my draft"
+        let recovered = try await record("recovered", under: repository)
+        let startsLater = try await record("starts-later", under: repository)
+        let scheduledLater = try await record("scheduled-later", under: repository)
+        let plan = await model.missingFolderArchivePlan(in: model.store.listedSessions)
+        XCTAssertEqual(Set(plan.tasks.map(\.id)), [idle.id, recovered.id, startsLater.id, scheduledLater.id])
+        XCTAssertEqual(plan.skipped, 3)
+
+        try FileManager.default.createDirectory(at: recovered.workspaceURL, withIntermediateDirectories: false)
+        try await model.store.updateSession(id: startsLater.id, status: .running)
+        schedule(scheduledLater)
+        let newTask = try await record("not-in-confirmation", under: repository)
+        await model.archiveMissingFolderTasks(plan)
+        try await model.store.loadArchivedSessions()
+        XCTAssertEqual(model.store.archivedSessions?.map(\.id), [idle.id])
+        XCTAssertEqual(Set(model.store.sessions.map(\.id)), [liveFolder.id, busy.id, scheduled.id, withDraft.id,
+                                                           recovered.id, startsLater.id, scheduledLater.id, newTask.id])
+        XCTAssertEqual(model.worktreeNotice, L10n.format("Archived %lld tasks. Skipped %lld.", Int64(1), Int64(6)))
+        XCTAssertTrue(fixture.exists(worktree.worktreeURL), "A missing subfolder does not authorize removing the worktree")
+        await model.shutdown()
+    }
+
+    func testMissingFolderCleanupLeavesTasksOnAnUnmountedVolume() async throws {
+        let (model, _) = makeModel()
+        let mount = URL(filePath: "/Volumes").appending(path: "yardlet-test-\(UUID().uuidString)")
+        let task = try await model.store.createSession(harness: .codex, workspaceURL: mount.appending(path: "repo"),
+            runtimeExecutableURL: runtime, title: "External checkout")
+        let plan = await model.missingFolderArchivePlan(in: [task])
+        XCTAssertTrue(plan.tasks.isEmpty)
+
+        // A disk might also have been disconnected after the confirmation was shown.
+        await model.archiveMissingFolderTasks(.init(tasks: [task]))
+        XCTAssertEqual(model.store.sessions.map(\.id), [task.id])
+        await model.shutdown()
+    }
+
+    func testContinuationWithoutHistorySendsOnlyTheNewMessage() async throws {
+        let (model, adapter) = makeModel()
+        let source = try await model.store.createSession(harness: harness, workspaceURL: fixture.root.appending(path: "gone"),
+            runtimeExecutableURL: runtime, title: "New conversation")
+        let next = await model.continueInAnotherFolder(source.id, to: fixture.root)
+        let child = try XCTUnwrap(next)
+        XCTAssertEqual(child.parentTaskID, source.id)
+        XCTAssertNil(child.inheritedContext)
+        await model.send("Start here", to: child)
+        let prompts = await adapter.prompts
+        XCTAssertEqual(prompts, ["Start here"])
         await model.shutdown()
     }
 
@@ -414,7 +487,8 @@ final class TaskWorktreeTaskTests: XCTestCase {
 
     // MARK: - Fixtures
 
-    private func makeModel(repository: (any SessionRepository)? = nil) -> (AppModel, WorktreeRecordingAdapter) {
+    private func makeModel(repository: (any SessionRepository)? = nil, harness: HarnessKind = .openCode)
+        -> (AppModel, WorktreeRecordingAdapter) {
         let adapter = WorktreeRecordingAdapter(kind: harness)
         let model = AppModel(
             store: SessionStore(repository: repository ?? InMemorySessionRepository()),
@@ -459,11 +533,22 @@ final class TaskWorktreeTaskTests: XCTestCase {
 }
 
 /// Starts sessions without a runtime and records where and what it was asked to run.
-private actor WorktreeRecordingAdapter: HarnessAdapter {
+private actor WorktreeRecordingAdapter: HarnessAdapter, CodexBackgroundTerminalControlling {
     nonisolated let kind: HarnessKind
     private(set) var createdWorkspaces: [URL] = []
+    private(set) var resumed: [HarnessSessionHandle] = []
     private(set) var prompts: [String] = []
     init(kind: HarnessKind) { self.kind = kind }
+
+    private var terminals: [CodexBackgroundTerminal] = []
+    func setBackgroundTerminals(_ terminals: [CodexBackgroundTerminal]) { self.terminals = terminals }
+    func backgroundTerminals(in session: HarnessSessionHandle) -> [CodexBackgroundTerminal] { terminals }
+    func terminateBackgroundTerminal(processID: String, in session: HarnessSessionHandle) {
+        XCTFail("Folder recovery must leave background terminals running")
+    }
+    func cleanBackgroundTerminals(in session: HarnessSessionHandle) {
+        XCTFail("Folder recovery must leave background terminals running")
+    }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor {
         HarnessRuntimeDescriptor(harness: kind, executableURL: URL(filePath: "/tmp/stub"), version: "stub",
@@ -475,8 +560,10 @@ private actor WorktreeRecordingAdapter: HarnessAdapter {
                                     providerSessionID: UUID().uuidString.lowercased(), workspaceURL: request.workspaceURL)
     }
     func resumeSession(providerSessionID: String, localSessionID: UUID, workspaceURL: URL) async throws -> HarnessSessionHandle {
-        HarnessSessionHandle(harness: kind, localSessionID: localSessionID, providerSessionID: providerSessionID,
-                             workspaceURL: workspaceURL)
+        let handle = HarnessSessionHandle(harness: kind, localSessionID: localSessionID,
+                                          providerSessionID: providerSessionID, workspaceURL: workspaceURL)
+        resumed.append(handle)
+        return handle
     }
     func send(_ prompt: String, to session: HarnessSessionHandle) async throws { prompts.append(prompt) }
     func interrupt(_ session: HarnessSessionHandle) async throws {}
@@ -506,4 +593,107 @@ private actor RefusingSessionRepository: SessionRepository {
         throw SessionRepositoryError.statementFailed("The index is read-only")
     }
     func archive(id: UUID) async throws {}
+}
+
+extension TaskWorktreeTaskTests {
+    func testRecreatingAnEmptyFolderResumesInPlaceWithTheSavedIdentityAndDraft() async throws {
+        for kind in [HarnessKind.codex, .claudeCode, .antigravityCLI] {
+            let folder = fixture.root.appending(path: kind.rawValue, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let (model, adapter) = makeModel(harness: kind)
+            let account = ProviderConnection(id: "test", name: "Test", harness: kind,
+                providerID: nil, homePath: kind == .antigravityCLI ? nil : fixture.root.nativePath, credentialSelector: nil)
+            let task = try await model.store.createSession(harness: kind, workspaceURL: folder,
+                runtimeExecutableURL: runtime, title: "Original task", providerSessionID: UUID().uuidString,
+                environmentScope: kind == .codex ? .yardlet : .native, connection: account)
+            try await model.attach(task, resumesExistingSession: true)
+            try FileManager.default.removeItem(at: folder)
+            let draft = model.composerDrafts.tasks.draft(for: task.id)
+            draft.text = "Keep going"
+            XCTAssertNotNil(model.sendRefusal(for: task))
+            await model.refreshTaskFolder(task.id)
+            XCTAssertEqual(model.missingTaskFolders[task.id]?.canRecreateEmptyFolder, true)
+
+            if kind == .codex {
+                await adapter.setBackgroundTerminals([.init(processID: "1", itemID: "item", command: "build",
+                                                            workspacePath: folder.nativePath)])
+                await model.recreateMissingFolder(task.id)
+                XCTAssertTrue(model.isAttached(task.id))
+                XCTAssertFalse(fixture.exists(folder))
+                await adapter.setBackgroundTerminals([])
+            }
+            await model.recreateMissingFolder(task.id)
+            XCTAssertNil(model.missingTaskFolders[task.id])
+            XCTAssertNil(model.sendRefusal(for: task))
+            XCTAssertFalse(model.isAttached(task.id), "The old process held the deleted directory")
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [])
+            XCTAssertEqual(draft.text, "Keep going")
+
+            let current = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+            XCTAssertEqual(current.workspaceURL, task.workspaceURL)
+            XCTAssertEqual(current.connection, account)
+            XCTAssertEqual(current.providerSessionID, task.providerSessionID)
+            XCTAssertEqual(current.environmentScope, task.environmentScope)
+            try await model.attach(current, resumesExistingSession: true)
+            let resumed = await adapter.resumed
+            XCTAssertEqual(resumed.map(\.workspaceURL), [task.workspaceURL, task.workspaceURL])
+            XCTAssertEqual(resumed.map(\.providerSessionID), Array(repeating: try XCTUnwrap(task.providerSessionID), count: 2))
+            if kind == .claudeCode {
+                await model.sendDraft(of: current)?.value
+                let sent = await adapter.prompts
+                XCTAssertEqual(sent, ["Keep going"])
+            }
+            await model.shutdown()
+        }
+    }
+
+    func testAWorktreeCanBeReplacedByAnEmptyFolderOnlyAfterItsBranchGoes() async throws {
+        let repository = try fixture.makeRepository()
+        let folder = fixture.root.appending(path: "old-tree", directoryHint: .isDirectory)
+        try fixture.git(["worktree", "add", "-q", "-b", "mine", folder.nativePath], in: repository)
+        let (model, _) = makeModel()
+        let task = try await model.store.createSession(harness: harness, workspaceURL: folder,
+            runtimeExecutableURL: runtime, title: "Old tree")
+        try fixture.git(["worktree", "remove", folder.nativePath], in: repository)
+        await model.refreshTaskFolder(task.id)
+        XCTAssertEqual(model.missingTaskFolders[task.id]?.worktreeBranch, "mine")
+        XCTAssertEqual(model.missingTaskFolders[task.id]?.canRecreateEmptyFolder, false)
+
+        try fixture.git(["checkout", "-q", "mine"], in: repository)
+        await model.recreateMissingFolder(task.id)
+        XCTAssertNil(model.missingTaskFolders[task.id]?.worktreeBranch)
+        XCTAssertEqual(model.missingTaskFolders[task.id]?.canRecreateEmptyFolder, false)
+        XCTAssertFalse(fixture.exists(folder))
+
+        try fixture.git(["checkout", "-q", "main"], in: repository)
+        try fixture.git(["branch", "-D", "mine"], in: repository)
+        await model.refreshTaskFolder(task.id)
+        XCTAssertEqual(model.missingTaskFolders[task.id]?.canRecreateEmptyFolder, true)
+        let moved = fixture.root.appending(path: "moved-repo")
+        try FileManager.default.moveItem(at: repository, to: moved)
+        await model.recreateMissingFolder(task.id)
+        XCTAssertFalse(fixture.exists(folder), "A missing repository is not proof that the branch is gone")
+        try FileManager.default.moveItem(at: moved, to: repository)
+        await model.recreateMissingFolder(task.id)
+        XCTAssertNil(model.missingTaskFolders[task.id])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [])
+        await model.shutdown()
+    }
+
+    func testEmptyFolderRecoveryRequiresAnAbsentLeafAndASafeExistingParent() throws {
+        let missing = fixture.root.appending(path: "missing", directoryHint: .isDirectory)
+        let blocked = [
+            URL(filePath: "/"), URL(filePath: "/Library/yardlet-test"), URL(filePath: "/Volumes/unmounted"),
+            missing.appending(path: "child"), fixture.root.appending(path: "file"), fixture.root.appending(path: "link")
+        ]
+        try fixture.write("untouched", to: "file", in: fixture.root)
+        try FileManager.default.createSymbolicLink(at: blocked.last!, withDestinationURL: missing)
+        XCTAssertTrue(MissingTaskDirectory.canCreate(missing))
+        for url in blocked {
+            XCTAssertFalse(MissingTaskDirectory.canCreate(url), url.nativePath)
+        }
+        // No write is attempted against a system path in this test.
+        for url in blocked.suffix(3) { XCTAssertThrowsError(try MissingTaskDirectory.create(url)) }
+        XCTAssertFalse(fixture.exists(missing))
+    }
 }
