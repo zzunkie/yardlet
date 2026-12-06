@@ -73,7 +73,7 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
 | OpenCode | A separate model provider | Per-account XDG data/config/state/cache | The existing CLI lookup boundary | Choose the environment in a new task |
 | Hermes Agent | A separate model provider | HERMES_HOME | No safe structured lookup | Choose the environment in a new task |
 | Kimi Code | Its own service or a provider set in the CLI | KIMI_CODE_HOME | Not shown; the CLI publishes none | Choose the environment in a new task |
-| Grok Build | Its own service | GROK_HOME | Not shown; the CLI publishes none | Choose the environment in a new task |
+| Grok Build | Its own service | GROK_HOME | Not polled by Yardlet. The CLI's plan lookup uses its background service. | Choose the environment in a new task |
 | Kiro CLI | Its own service | None | Not shown; `whoami` publishes none | Sign out and sign in with the CLI |
 | Other harnesses | The default or external provider settings that the CLI owns | Keep the existing connection | Only public lookups verified before | No extra paths are made up |
 
@@ -226,7 +226,7 @@ CLI can still use the sign-in in its own folder.
 | OpenCode | Provider credentials are stored in its XDG data area. Connections isolate the XDG config, data, state and cache directories, including session storage. | Compare the effective directory set. `auth list` enumerates providers and credential types. It cannot establish that two separately configured directories use the same person and workspace. |
 | Hermes Agent | Provider credentials and history follow `HERMES_HOME` (default `~/.hermes`), with the provider fallback described above. | Compare the effective home. The account broker runs no provider refresh or usage probe. A pooled credential's provider name cannot identify its owner. |
 | Kimi Code | Config, named credentials and sessions follow `KIMI_CODE_HOME` (default `~/.kimi-code`). | Compare the effective home. `provider list` reports configured providers and models, without an account/workspace identity or quota. |
-| Grok Build | OAuth uses `GROK_HOME/auth.json` and sessions use the same home (default `~/.grok`). The default runtime can also receive an API key. | Compare the effective home. The broker checks file metadata or key presence and makes no OAuth or quota request. |
+| Grok Build | OAuth uses `GROK_HOME/auth.json` and sessions use the same home (default `~/.grok`). The default runtime can also receive an API key. | Compare the effective home. The broker checks file metadata or key presence. Grok 1.0.104 offers plan limits through `usage --json`, which needs its background service. Yardlet does not start that lookup. |
 
 For directory-based comparisons, Yardlet resolves symbolic links and keeps a default environment with separate
 credential or routing overrides out of the match. Different directories stay separate when the harness exposes no
