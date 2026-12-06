@@ -35,16 +35,24 @@ enum MissingTaskDirectory {
         return try body(descriptor, name)
     }
 
+    /// A missing item under /Volumes is ambiguous until the named mount point reports its own volume.
+    /// An ordinary directory left behind by an ejected disk belongs to the startup volume.
+    static func isOnUnmountedVolume(_ folder: URL) -> Bool {
+        let components = folder.standardizedFileURL.pathComponents.dropFirst()
+        guard components.first?.lowercased() == "volumes" else { return false }
+        guard let name = components.dropFirst().first else { return true }
+        let mount = URL(filePath: "/Volumes", directoryHint: .isDirectory).appending(component: name)
+        guard let mountPath = CanonicalPath.resolve(mount.nativePath),
+              let volume = try? mount.resourceValues(forKeys: [.volumeURLKey]).volume,
+              let volumePath = CanonicalPath.resolve(volume.nativePath),
+              volumePath.lowercased().hasPrefix("/volumes/") else { return true }
+        return volumePath != mountPath
+    }
+
     private static func permitsCreation(in parent: String) -> Bool {
         let names = parent.lowercased().split(separator: "/")
         guard let first = names.first else { return false }
-        if first == "volumes" {
-            // An unmounted disk can leave its mount-point folder behind on the system volume.
-            guard names.count >= 2,
-                  let volume = try? URL(filePath: parent).resourceValues(forKeys: [.volumeURLKey]).volume,
-                  let path = CanonicalPath.resolve(volume.nativePath) else { return false }
-            return path.lowercased().hasPrefix("/volumes/") && PathRules.current.isInside(parent, folder: path)
-        }
+        if first == "volumes" { return !isOnUnmountedVolume(URL(filePath: parent)) }
         if first == "private" {
             if parent == "/private/tmp" || parent.hasPrefix("/private/tmp/") { return true }
             guard let temporary = CanonicalPath.resolve(FileManager.default.temporaryDirectory.nativePath) else { return false }

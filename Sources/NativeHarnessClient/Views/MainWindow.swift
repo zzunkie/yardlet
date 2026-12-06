@@ -479,6 +479,7 @@ struct MainWindow: View {
     private func confirmMissingFolderArchive(in sessions: [SessionRecord]) {
         Task {
             let plan = await model.missingFolderArchivePlan(in: sessions)
+            guard !hasPresentedModal else { return }
             rememberShellFocus()
             missingFolderArchive = plan
         }

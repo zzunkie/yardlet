@@ -354,6 +354,34 @@ final class TaskWorktreeTaskTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testMissingFolderCleanupLeavesTasksOnAnUnmountedVolume() async throws {
+        let (model, _) = makeModel()
+        let mount = URL(filePath: "/Volumes").appending(path: "yardlet-test-\(UUID().uuidString)")
+        let task = try await model.store.createSession(harness: .codex, workspaceURL: mount.appending(path: "repo"),
+            runtimeExecutableURL: runtime, title: "External checkout")
+        let plan = await model.missingFolderArchivePlan(in: [task])
+        XCTAssertTrue(plan.tasks.isEmpty)
+
+        // A disk might also have been disconnected after the confirmation was shown.
+        await model.archiveMissingFolderTasks(.init(tasks: [task]))
+        XCTAssertEqual(model.store.sessions.map(\.id), [task.id])
+        await model.shutdown()
+    }
+
+    func testContinuationWithoutHistorySendsOnlyTheNewMessage() async throws {
+        let (model, adapter) = makeModel()
+        let source = try await model.store.createSession(harness: harness, workspaceURL: fixture.root.appending(path: "gone"),
+            runtimeExecutableURL: runtime, title: "New conversation")
+        let next = await model.continueInAnotherFolder(source.id, to: fixture.root)
+        let child = try XCTUnwrap(next)
+        XCTAssertEqual(child.parentTaskID, source.id)
+        XCTAssertNil(child.inheritedContext)
+        await model.send("Start here", to: child)
+        let prompts = await adapter.prompts
+        XCTAssertEqual(prompts, ["Start here"])
+        await model.shutdown()
+    }
+
     // MARK: - The composer's choice
 
     func testTheChoiceIsRememberedPerProjectAndTravelsWithTheSubmission() throws {
@@ -505,12 +533,22 @@ final class TaskWorktreeTaskTests: XCTestCase {
 }
 
 /// Starts sessions without a runtime and records where and what it was asked to run.
-private actor WorktreeRecordingAdapter: HarnessAdapter {
+private actor WorktreeRecordingAdapter: HarnessAdapter, CodexBackgroundTerminalControlling {
     nonisolated let kind: HarnessKind
     private(set) var createdWorkspaces: [URL] = []
     private(set) var resumed: [HarnessSessionHandle] = []
     private(set) var prompts: [String] = []
     init(kind: HarnessKind) { self.kind = kind }
+
+    private var terminals: [CodexBackgroundTerminal] = []
+    func setBackgroundTerminals(_ terminals: [CodexBackgroundTerminal]) { self.terminals = terminals }
+    func backgroundTerminals(in session: HarnessSessionHandle) -> [CodexBackgroundTerminal] { terminals }
+    func terminateBackgroundTerminal(processID: String, in session: HarnessSessionHandle) {
+        XCTFail("Folder recovery must leave background terminals running")
+    }
+    func cleanBackgroundTerminals(in session: HarnessSessionHandle) {
+        XCTFail("Folder recovery must leave background terminals running")
+    }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor {
         HarnessRuntimeDescriptor(harness: kind, executableURL: URL(filePath: "/tmp/stub"), version: "stub",
@@ -576,6 +614,14 @@ extension TaskWorktreeTaskTests {
             await model.refreshTaskFolder(task.id)
             XCTAssertEqual(model.missingTaskFolders[task.id]?.canRecreateEmptyFolder, true)
 
+            if kind == .codex {
+                await adapter.setBackgroundTerminals([.init(processID: "1", itemID: "item", command: "build",
+                                                            workspacePath: folder.nativePath)])
+                await model.recreateMissingFolder(task.id)
+                XCTAssertTrue(model.isAttached(task.id))
+                XCTAssertFalse(fixture.exists(folder))
+                await adapter.setBackgroundTerminals([])
+            }
             await model.recreateMissingFolder(task.id)
             XCTAssertNil(model.missingTaskFolders[task.id])
             XCTAssertNil(model.sendRefusal(for: task))

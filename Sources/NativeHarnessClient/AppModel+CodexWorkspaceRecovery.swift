@@ -6,6 +6,7 @@ struct CodexWorkspaceRecovery {
     let folder: URL
     let origin: WorkspaceGitOrigin
     let project: Project?
+    let isMovedToChats: Bool
     let runtimeURL: URL
 }
 
@@ -31,9 +32,11 @@ extension AppModel {
         let recovery = CodexWorkspaceRecovery(source: source, folder: folder,
             origin: store.workspaceOrigin(for: folder),
             project: source.isMovedToChats ? nil : projectForNewTask(workspaceURL: folder, projectID: nil),
-            runtimeURL: runtime(of: source))
+            isMovedToChats: source.isMovedToChats || startsInChats(in: folder),
+            runtimeURL: runtime(of: source).standardizedFileURL)
         var destination = source
-        destination.relocateWorkspace(to: folder, origin: recovery.origin, project: recovery.project)
+        destination.relocateWorkspace(to: folder, origin: recovery.origin, project: recovery.project,
+                                      isMovedToChats: recovery.isMovedToChats)
         destination.runtimeExecutableURL = recovery.runtimeURL
 
         do {
@@ -67,8 +70,10 @@ extension AppModel {
               TaskFolderMissing(workspaceURL: recovery.folder) == nil else { throw CancellationError() }
         do {
             guard try await store.relocateWorkspace(id: source.id, to: recovery.folder, origin: recovery.origin,
-                project: recovery.project, runtimeURL: recovery.runtimeURL) != nil else { throw CancellationError() }
+                project: recovery.project, isMovedToChats: recovery.isMovedToChats,
+                runtimeURL: recovery.runtimeURL) != nil else { throw CancellationError() }
         } catch { throw WorkspaceSaveFailure(underlying: error) }
+        await refreshTaskFolder(source.id)
         pullRequestDetails.forget(source.id)
         if let workspace = taskWorkspaces.loadedState(for: source.id) {
             workspace.hasRepository = nil

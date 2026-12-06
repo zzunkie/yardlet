@@ -46,8 +46,9 @@ as context. The original task keeps its history and draft.
 
 **Archive tasks with missing folders** in the command palette checks all listed tasks. The same command in a project's
 sidebar menu checks that project. The confirmation shows the eligible and skipped counts. On approval Yardlet checks
-the candidates again and archives idle tasks whose folders are still missing. Tasks with active work or schedules
-stay listed. Archiving this way leaves any surviving part of a worktree in place.
+the candidates again and archives idle tasks whose folders are still missing. It skips folders on disconnected
+volumes. Tasks with active work or schedules stay listed. Archiving this way leaves any surviving part of a
+worktree in place.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/missing-task-folder-dark.png">

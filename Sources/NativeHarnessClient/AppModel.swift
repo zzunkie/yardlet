@@ -3164,8 +3164,12 @@ final class AppModel {
             await refreshTaskFolder(id)
             guard let current = matchingSession(session), let missing = missingTaskFolders[id],
                   fromBranch ? missing.worktreeBranch != nil : missing.canRecreateEmptyFolder else { return false }
+            let handle = attachedRuntime(for: id)?.handle
+            let terminalsIdle = await hasNoCodexBackgroundTerminals(current)
+            guard let latest = matchingSession(current), attachedRuntime(for: id)?.handle == handle,
+                  taskFolderMissing(latest) != nil else { return false }
             let blockers = TaskBlocker.keepingRuntime.filter { $0 != .change && $0 != .queuedMessages }
-            guard !isHeld(current, by: blockers) else {
+            guard terminalsIdle, !isHeld(latest, by: blockers) else {
                 addWorktreeNotice(L10n.string("Finish active work before recreating the task folder."))
                 return false
             }
@@ -3203,7 +3207,6 @@ final class AppModel {
         do {
             guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             if source.harness == .codex, let moved = try await continueCodexInFolder(source, to: folder) {
-                await refreshTaskFolder(id)
                 return moved
             }
             guard matchingSession(source) != nil, taskFolderMissing(source) != nil else { return nil }
@@ -3228,7 +3231,8 @@ final class AppModel {
             let child = try await store.createSession(
                 harness: current.harness, workspaceURL: folder, runtimeExecutableURL: runtime(of: current),
                 title: L10n.format("Continuation of %@", current.title), titleOrigin: .automatic,
-                environmentScope: current.environmentScope, selectsSession: false, inheritedContext: context,
+                environmentScope: current.environmentScope, selectsSession: false,
+                inheritedContext: context.messages.isEmpty ? nil : context,
                 providerOptions: Self.inheritedOptions(current.providerOptions, harness: current.harness, chosen: [:]),
                 connection: current.connection, projectID: project?.id,
                 additionalRoots: TaskProjectMove.additionalRoots(for: folder, origin: origin.originWorkspaceURL, in: project),
@@ -3414,7 +3418,7 @@ final class AppModel {
             _ = try FileManager.default.attributesOfItem(atPath: url.nativePath)
             return false
         } catch CocoaError.fileReadNoSuchFile {
-            return true
+            return !MissingTaskDirectory.isOnUnmountedVolume(url)
         } catch {
             return false
         }

@@ -229,12 +229,13 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     }
 
     /// The destination's Git and project metadata replace the deleted folder's together.
-    mutating func relocateWorkspace(to folder: URL, origin: WorkspaceGitOrigin, project: Project?) {
+    mutating func relocateWorkspace(to folder: URL, origin: WorkspaceGitOrigin, project: Project?, isMovedToChats: Bool) {
         workspaceURL = folder.standardizedFileURL
         originWorkspacePath = Self.normalizedOrigin(origin.originWorkspacePath, excluding: workspaceURL)
         worktreeName = origin.worktreeName
         branch = origin.branch
         projectID = project?.id
+        self.isMovedToChats = isMovedToChats
         additionalRoots = TaskProjectMove.additionalRoots(for: self, in: project)
     }
 

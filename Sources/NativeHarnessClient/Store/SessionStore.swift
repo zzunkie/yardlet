@@ -177,10 +177,10 @@ final class SessionStore {
 
     /// Record the folder accepted by the live Codex thread; keep concurrent edits to other task fields.
     func relocateWorkspace(id: UUID, to folder: URL, origin: WorkspaceGitOrigin,
-                           project: Project?, runtimeURL: URL) async throws -> SessionRecord? {
+                           project: Project?, isMovedToChats: Bool, runtimeURL: URL) async throws -> SessionRecord? {
         try await modify(id) {
-            $0.relocateWorkspace(to: folder, origin: origin, project: project)
-            $0.runtimeExecutableURL = runtimeURL
+            $0.relocateWorkspace(to: folder, origin: origin, project: project, isMovedToChats: isMovedToChats)
+            $0.runtimeExecutableURL = runtimeURL.standardizedFileURL
         }
     }
 
