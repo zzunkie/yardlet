@@ -376,7 +376,10 @@ loads automatically. The agent can still read files its permission mode allows.
 | Kimi Code | Refused. `--skills-dir` controls skill discovery. Complete instruction and memory isolation on ACP is unverified. |
 | Muse Code | Refused. The MSP host's workspace trust setting controls workspace skills and rules. Personal context isolation is unverified. |
 | Kiro CLI | Refused. The v3 ACP engine can use the CLI login. Isolation of personal instructions, memory and skills on that engine is unverified. |
-| Cursor Agent, OpenCode, Hermes Agent, Pi | Refused. Yardlet has no verified clean launch on their respective print, ACP or RPC transports. |
+| Cursor Agent | Refused. Its print CLI exposes mode and sandbox options. Isolation of rules, memory and skills with the signed-in account is unverified. |
+| OpenCode | Refused. Version 2.4.5 discovers the user's configuration. Its ACP command has no verified switch to exclude all personal context. |
+| Hermes Agent | Refused. Version 0.21.2's chat path honors `--ignore-rules`. Its ACP session constructs the agent without the corresponding context-file and memory exclusions. |
+| Pi | Refused. `PI_CODING_AGENT_DIR` also selects the credential store. Yardlet has no verified clean RPC launch using the selected account. |
 
 Yardlet rejects an unsupported harness before queuing or sending the prompt. It never substitutes another account,
 creates a temporary account home or copies credentials for a clean run.
