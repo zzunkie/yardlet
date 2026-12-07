@@ -1506,10 +1506,36 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { viewports.count == 2 }
         XCTAssertEqual(viewports.last, RemoteTabViewport(width: 1_920, height: 200, mobile: false), "within what a host takes")
 
+        try await Task.sleep(for: RemoteBrowserModel.panelRest)
+        browser.setPanelSize(width: 600, height: 800, scale: 2)
+        XCTAssertEqual(viewports.last, RemoteTabViewport(width: 600, height: 800, mobile: false), "a panel at rest asks at once")
+        var frame = RemoteEvent(.tabFrame)
+        frame.taskId = "task"
+        frame.tabId = "tab"
+        frame.frame = 1
+        frame.image = Data("x".utf8)
+        frame.viewportWidth = 600
+        frame.viewportHeight = 800
+        browser.receive(frame)
+        XCTAssertNil(browser.viewportNote)
+        browser.viewportMode = .desktop
+        XCTAssertEqual(viewports.last, RemoteTabViewport(width: 1_280, height: 1_707, mobile: false), "keeps the panel's shape")
+        XCTAssertEqual(browser.pictureSize.width, 1_200)
+        XCTAssertEqual(browser.viewportNote, RemoteTabViewportNote(RemoteTabViewport(width: 1_280, height: 1_707, mobile: false)))
+        frame.frame = 2
+        frame.viewportWidth = 1_280
+        frame.viewportHeight = 1_707
+        browser.receive(frame)
+        XCTAssertEqual(browser.pagePoint(x: 300, y: 400, drawnWidth: 600)?.x, 640)
+        try await waitUntil { browser.viewportNote == nil }
+        browser.viewportMode = .mobile
+        XCTAssertEqual(viewports.last, RemoteTabViewport(width: 390, height: 800, mobile: true), "a phone's width, not stretched")
+
+        let asked = viewports.count
         browser.setPanelSize(width: 800, height: 600, scale: 2)
         browser.hide()
         try await Task.sleep(for: RemoteBrowserModel.panelRest * 2)
-        XCTAssertEqual(viewports.count, 2, "a closed panel watches nothing")
+        XCTAssertEqual(viewports.count, asked, "a closed panel watches nothing")
     }
 
     func testRunsKeepTheHostsOrderThroughMovesAndRemovals() {

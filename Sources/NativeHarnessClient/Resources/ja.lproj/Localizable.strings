@@ -4445,3 +4445,7 @@
 "Duplicate sign-in" = "重複したログイン";
 "This sign-in is already listed. Remove the extra connection to keep its folder and tasks." = "このログインは登録済みです。余分な接続を一覧から削除しても、フォルダと既存のタスクは保持されます。";
 "Account identities could not be verified. Usage checks are paused." = "アカウントを識別できないため、使用量の確認を一時停止しました。";
+"Page Size" = "ページサイズ";
+"Auto Fit" = "自動調整";
+"Mobile" = "モバイル";
+"Desktop" = "デスクトップ";

@@ -1218,6 +1218,16 @@
         }
       }
     },
+    "Auto Fit": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 맞춤"
+          }
+        }
+      }
+    },
     "Auto-continue at usage limit": {
       "localizations": {
         "en": {
@@ -2720,6 +2730,16 @@
         }
       }
     },
+    "Desktop": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데스크톱"
+          }
+        }
+      }
+    },
     "Disable Yardlet instructions on %@?": {
       "localizations": {
         "en": {
@@ -3876,6 +3896,16 @@
         }
       }
     },
+    "Mobile": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모바일"
+          }
+        }
+      }
+    },
     "Model and Permissions": {
       "localizations": {
         "ko": {
@@ -4688,6 +4718,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yardlet"
+          }
+        }
+      }
+    },
+    "Page Size": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페이지 크기"
           }
         }
       }
