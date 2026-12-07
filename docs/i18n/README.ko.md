@@ -18,14 +18,16 @@ brew install --cask zzunkie/tap/yardlet
 
 [Mac용 다운로드 (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [웹사이트 (yardlet.app)](https://yardlet.app/ko/) · [릴리스](https://github.com/zzunkie/yardlet/releases/latest)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
-  <img alt="Yardlet의 Codex 작업 화면: 대화창 옆에 변경 사항, 풀 리퀘스트 검사 결과, 진행 상태, 설정이 함께 표시됩니다" src="../images/main-light.png">
-</picture>
+https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
 
 Yardlet은 Swift와 SwiftUI로 만든 네이티브 앱이며 웹 뷰를 쓰지 않습니다. 에이전트 CLI를 빼고, 첫 실행 뒤 대기 상태에서 53 MiB, 작업 열 개가 동시에 스트리밍할 때 214 MiB의 메모리를 씁니다(2026년 11월, macOS 15.6을 설치한 M1 Pro MacBook Pro에서 Yardlet 0.11.10으로 측정). 에이전트를 대신하거나 계정을 프록시하지 않고, 지금 쓰는 CLI를 로그인된 계정 그대로 실행합니다.
 
 결국 누구나 자기만의 에이전트 작업대를 갖추게 됩니다. Yardlet도 여러 에이전트와 계정을 매일 함께 쓰려고 만든 작업대에서 출발했고, 아직 자기 작업대가 없는 분들과 나누려고 공개했습니다.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
+  <img alt="Yardlet의 Codex 작업 화면: 대화창 옆에 변경 사항, 풀 리퀘스트 검사 결과, 진행 상태, 설정이 함께 표시됩니다" src="../images/main-light.png">
+</picture>
 
 ## 주요 기능
 

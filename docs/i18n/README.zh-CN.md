@@ -18,14 +18,16 @@ brew install --cask zzunkie/tap/yardlet
 
 [下载 Mac 版（Apple 芯片）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [官网（yardlet.app）](https://yardlet.app/zh-Hans/) · [发布版本](https://github.com/zzunkie/yardlet/releases/latest)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
-  <img alt="Yardlet 中的一个 Codex 任务：左侧为对话区域，右侧并行展示变更内容、Pull Request 检查、进度与设置" src="../images/main-light.png">
-</picture>
+https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
 
 Yardlet 使用 Swift 和 SwiftUI 编写，并非 Web View 套壳。首次启动静置时内存占用为 53 MiB，十个任务同时流式输出时为 214 MiB，不包含各代理 CLI 自身开销（于 2026 年 11 月在运行 macOS 15.6 的 M1 Pro MacBook Pro 上使用 Yardlet 0.11.10 测得）。它不会取代这些代理，也不代理你的账号：它直接启动你已在使用的 CLI，沿用你现有的登录态。
 
 用久了多个代理，大多数人最终都会想要一个自己的工作台。Yardlet 最初正是为了每天同时使用多个代理和多个账号而写，现在分享出来，给还没有趁手工具的人用。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
+  <img alt="Yardlet 中的一个 Codex 任务：左侧为对话区域，右侧并行展示变更内容、Pull Request 检查、进度与设置" src="../images/main-light.png">
+</picture>
 
 ## 主要功能
 

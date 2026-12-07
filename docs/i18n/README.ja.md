@@ -18,14 +18,16 @@ brew install --cask zzunkie/tap/yardlet
 
 [Mac 版をダウンロード（Apple シリコン）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [Web サイト（yardlet.app）](https://yardlet.app/ja/) · [リリース](https://github.com/zzunkie/yardlet/releases/latest)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
-  <img alt="Yardlet で開いている Codex タスクの画面。会話の横に、変更点、プルリクエストのチェック状況、進行状況、設定が表示されている" src="../images/main-light.png">
-</picture>
+https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
 
 Yardlet は Swift と SwiftUI で書いたネイティブアプリで、Web ビューではありません。メモリ使用量は初回起動後の待機時で 53 MiB、10 件のタスクを同時にストリーミングしている状態で 214 MiB です（各エージェント CLI 自体の分は除く。2026年11月、macOS 15.6 搭載の M1 Pro MacBook Pro 上の Yardlet 0.11.10 で計測）。エージェントを置き換えたりアカウントを中継したりせず、普段使っている CLI をサインイン済みのアカウントのまま起動します。
 
 いずれ多くの開発者が自分専用のエージェント作業環境を持つことになるはずです。Yardlet も複数のエージェントとアカウントを毎日使い分ける作業場として始まり、まだ自分の環境を持っていない人に向けて公開しています。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
+  <img alt="Yardlet で開いている Codex タスクの画面。会話の横に、変更点、プルリクエストのチェック状況、進行状況、設定が表示されている" src="../images/main-light.png">
+</picture>
 
 ## できること
 

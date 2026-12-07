@@ -18,14 +18,16 @@ brew install --cask zzunkie/tap/yardlet
 
 [Descargar para Mac (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [Sitio web (yardlet.app)](https://yardlet.app/es/) · [Versiones](https://github.com/zzunkie/yardlet/releases/latest)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
-  <img alt="Una tarea de Codex en Yardlet: la conversación, con los cambios, las comprobaciones del pull request, el progreso y los ajustes al lado" src="../images/main-light.png">
-</picture>
+https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
 
 Yardlet está escrito en Swift y SwiftUI; no es una vista web. Consume 53 MiB de memoria en reposo tras el primer arranque y 214 MiB con diez tareas en streaming a la vez, sin contar las CLI de los agentes (Yardlet 0.11.10 en un MacBook Pro con M1 Pro y macOS 15.6, noviembre de 2026). No sustituye a los agentes ni hace de proxy con sus cuentas: inicia la CLI que ya usas, con la cuenta en la que ya iniciaste sesión.
 
 La mayoría acabaremos montando nuestro propio banco de trabajo para agentes. Yardlet empezó así, pensado para trabajar a diario con varios agentes y cuentas, y se comparte para cualquiera que aún no tenga uno.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/main-dark.png">
+  <img alt="Una tarea de Codex en Yardlet: la conversación, con los cambios, las comprobaciones del pull request, el progreso y los ajustes al lado" src="../images/main-light.png">
+</picture>
 
 ## Qué hace
 
