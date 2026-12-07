@@ -203,11 +203,13 @@ enum VaultPageScripts {
         const codePattern = (...parts) => new RegExp(parts.map(p => p.source).join('|'), 'u');
         // What the field says it is: its name, id, placeholder, title and accessible name or labels, in words
         // (camelCase and separators split, lowercased), with a space at each end for whole-word tests.
-        const codeFieldWords = e => ' ' + [e.name, e.id, e.placeholder, e.title, e.getAttribute('aria-label')]
+        const fieldText = e => [e.name, e.id, e.placeholder, e.title, e.getAttribute('aria-label')]
           .concat((e.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => id && document.getElementById(id)))
           .concat(Array.from(e.labels || []))
-          .map(p => (p instanceof Element ? p.textContent : p) || '').join(' ')
-          .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+          .map(p => (p instanceof Element ? p.textContent : p) || '').join(' ');
+        const normalizedFieldWords = text => ' ' + text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+          .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+        const codeFieldWords = e => normalizedFieldWords(fieldText(e));
         // Names of a one-time code, as Chrome's password manager (`kOneTimePwdRe`) and Bitwarden (`TotpFieldNames`)
         // read them, and in other languages.
         const codeNames = codePattern(
@@ -248,6 +250,10 @@ enum VaultPageScripts {
           /2단계|인증|본인\s?확인|認証|2段階|ワンタイム|验证|驗證|認證/,
           /verificaci|verificação|vérification|bestätig|verifizier|verifica|подтвержд/);
         const codeNouns = /code|digit|코드|번호|자리|コード|番号|桁|码|碼|código|codice|код/u;
+        const codePrompt = text => {
+          const words = text.toLowerCase();
+          return codeAsking.test(words) && codeNouns.test(words.replace(/비밀번호|密码|密碼/g, ''));
+        };
         const codeAutocomplete = e => (e.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
         // A field in a form that takes a card: its security code is not a one-time code.
         const codeInCardForm = e => Array.from((e.form || e.closest('form') || document).querySelectorAll('input'))
@@ -263,8 +269,7 @@ enum VaultPageScripts {
               .filter(f => f !== e && !(e.maxLength === 1 && f.maxLength === 1));
             if (others.some(f => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0; })) return false;
             if ((area.textContent || '').length > 4000) return false;
-            const text = (area.innerText || '').toLowerCase();
-            if (codeAsking.test(text) && codeNouns.test(text)) return true;
+            if (codePrompt(area.innerText || '')) return true;
           }
           return false;
         };
@@ -282,11 +287,12 @@ enum VaultPageScripts {
           return { named, hinted: codeHints.test(words),
                    numeric: e.inputMode === 'numeric' || e.type === 'tel' || e.type === 'number' };
         };
-        const isCodeField = e => {
+        const takesCode = (e, asked) => {
           const s = codeSignals(e);
           return !!s && (s.sure || ((s.named || s.hinted || (e.maxLength > 0 && e.maxLength <= 10) || e.inputMode === 'numeric'
-            || codeAsked(e)) && !codeInCardForm(e)));
+            || asked(e)) && !codeInCardForm(e)));
         };
+        const isCodeField = e => takesCode(e, codeAsked);
         const looksLikeCodeField = e => {
           const s = codeSignals(e);
           return !!s && !e.disabled && !e.readOnly && (s.sure || ((s.named || (e.maxLength > 0 && e.maxLength <= 8 && s.numeric)
@@ -341,22 +347,88 @@ enum VaultPageScripts {
         const walletScope = e => (e && (e.form || e.closest('form'))) || null;
         """#
 
-    static let newPasswordTests = """
+    static let passwordFieldTests = codeFieldTests + "\n" + walletFieldTests + "\n" + #"""
+        const signInInputs = target => {
+          const form = (target instanceof HTMLInputElement && target.form) || target.closest('form');
+          const scope = target.closest('form, dialog, [role=dialog]') || form || target.getRootNode();
+          return Array.from(scope.querySelectorAll('input')).filter(e => e.form === form);
+        };
         const wasPassword = () => window.__yardletWasPassword || (window.__yardletWasPassword = new WeakSet());
-        const isPasswordField = e => e instanceof HTMLInputElement
-          && (e.type === 'password' || (wasPassword().has(e) && ['text', 'email', 'tel', ''].includes(e.type)));
+        const passwordWord = /\b(pass\s?(word|code)|passwd|pwd)\b|비밀번호|패스워드|암호|パスワード|密码|密碼/i;
+        const passwordLabel = new RegExp('^\\s*(?:' + passwordWord.source + ')\\s*(?:[:：]|$)', 'im');
+        const identityWord = /\b(?:user\s?name|e[- ]?mail|(?:user|login|member|account)(?:\s?id)?|otp|code)\b|아이디|회원번호|이메일|계정|사용자명|인증\s?코드|用户名|用戶名|邮箱|メール|ユーザー名/i;
+        const join = '\\s*(?:\\b(?:and|or)\\b|[,&/]|또는|혹은|및|와|과|이나|거나|或|和|または|と)\\s*(?:your\\s+)?';
+        const pair = (a, b) => '(?:' + a.source + ')' + join + '(?:' + b.source + ')';
+        const joinedFields = new RegExp(pair(identityWord, passwordWord) + '|' + pair(passwordWord, identityWord), 'i');
+        const passwordPrompt = line => passwordWord.test(line) && !joinedFields.test(line)
+          && !/forgot|reset|recover|잊으|재설정|찾기|忘记|忘記|忘れ/i.test(line)
+          && (passwordLabel.test(line) || /\b((re[- ]?)?enter|type|confirm|provide)\b|입력|入力|輸入|输入/i.test(line));
+        function* promptParts(node, preserveLines = false) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            yield preserveLines ? node.data : node.data.replace(/\s+/g, ' ');
+            return;
+          }
+          if (!(node instanceof Element) || node.matches('script, style, [hidden], [aria-hidden="true" i]')) return;
+          const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0'
+              || style.contentVisibility === 'hidden') return;
+          if (node.matches('a, [role=link]')) { yield '\uFFFC'; return; }
+          if (node.matches('br')) { yield '\n'; return; }
+          const block = !style.display.startsWith('inline') && style.display !== 'contents';
+          if (block) yield '\n';
+          const keepLines = /^(pre|break-spaces)/.test(style.whiteSpace);
+          for (const child of node.childNodes) yield* promptParts(child, keepLines);
+          if (block) yield '\n';
+        }
+        const singleFieldPrompt = (e, matches) => {
+          for (let area = e.parentElement; area && area !== document.documentElement; area = area.parentElement) {
+            if (area === document.body && area !== e.parentElement) break;
+            const fields = Array.from(area.querySelectorAll(codeOtherFields)).filter(walletShown);
+            if (fields.length !== 1 || fields[0] !== e) break;
+            let text = '';
+            for (const part of promptParts(area)) {
+              if (text.length + part.length > 4000) return false;
+              text += part;
+            }
+            if (text.split(/[\n\r.!?。！？]+/).some(matches)) return true;
+            if (area.matches('dialog, [role=dialog]') || (area.matches('form') && !area.closest('dialog, [role=dialog]'))) break;
+          }
+          return false;
+        };
+        const passwordToken = t => t === 'current-password' || t === 'new-password';
+        const passwordPurpose = e => {
+          const raw = fieldText(e), words = normalizedFieldWords(raw);
+          const tokens = codeAutocomplete(e), namedPassword = passwordWord.test(words);
+          const fieldNames = namedPassword ? words.replace(/\b(user|login|account)\b|계정(?!명)/g, ' ') : words;
+          if (joinedFields.test(raw) || joinedFields.test(words) || otherFieldNames.test(fieldNames)
+              || otherCodeNames.test(words) || codeCardNames.test(words)
+              || codeNames.test(words.replace(/\bpasscode\b/g, ''))
+              || /\b(code|pin|token|filter|lookup|comment|bio|message|(user|account|member|login)\s?id)\b|사용자명|회원번호|계정명|필터|코드|コード|用户名|用戶名|ユーザー名/.test(words)
+              || tokens.some(t => t === 'one-time-code' || (!passwordToken(t) && otherAutocomplete.test(t)))
+              || walletKind(e) || e.closest('[role=search], [role=searchbox]') || ['search', 'numeric', 'decimal'].includes(e.inputMode)) return false;
+          return namedPassword || tokens.some(passwordToken) || (e.type === 'text' && singleFieldPrompt(e, passwordPrompt));
+        };
+        const asksForPassword = e => e instanceof HTMLInputElement && ['text', 'email', 'tel', 'url'].includes(e.type)
+          && (codeAutocomplete(e).some(passwordToken) || passwordPurpose(e));
+        const isPasswordField = e => e instanceof HTMLInputElement && (e.type === 'password'
+          || (window.__yardletWasPassword?.has(e) && ['text', 'email', 'tel', ''].includes(e.type))
+          || (e.type === 'text' && ['disc', 'circle', 'square'].includes(getComputedStyle(e).webkitTextSecurity)
+              && passwordPurpose(e) && !takesCode(e, f => singleFieldPrompt(f, codePrompt))));
+        """#
+
+    static let newPasswordTests = passwordFieldTests + "\n" + """
         const passwordFieldsIn = scope => Array.from((scope || document).querySelectorAll('input')).filter(isPasswordField);
         const autocompleteOf = e => (e.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);
         const fieldWords = e => [e.name, e.id, e.placeholder, e.getAttribute('aria-label')]
           .concat(Array.from(e.labels || []).map(l => l.textContent)).join(' ');
         const isCurrentPassword = e => autocompleteOf(e).includes('current-password')
           || (!autocompleteOf(e).includes('new-password') && /current|old|existing|기존|현재/i.test(fieldWords(e)));
-        const passwordFieldsWith = e => passwordFieldsIn(e.form || e.closest('form') || document)
+        const passwordFieldsWith = e => signInInputs(e).filter(isPasswordField)
           .filter(f => f === e || (!f.disabled && !f.readOnly && f.getBoundingClientRect().width > 0));
         // Whether a field to type in (shown or holding a value) stands between the first and the last of the password fields.
         const standApart = passwords => {
           if (passwords.length < 2) return false;
-          const inputs = Array.from((passwords[0].form || passwords[0].closest('form') || document).querySelectorAll('input'));
+          const inputs = signInInputs(passwords[0]);
           const first = inputs.indexOf(passwords[0]), last = inputs.indexOf(passwords[passwords.length - 1]);
           return inputs.slice(first + 1, Math.max(first + 1, last)).some(f => !isPasswordField(f) && !f.disabled && !f.readOnly
             && ['text', 'email', 'tel', 'number', ''].includes(f.type) && (f.value || f.getBoundingClientRect().width > 0));
@@ -383,7 +455,6 @@ enum VaultPageScripts {
           window.__yardletVaultWatch = true;
           const send = message => { if (typeof window.__yardletVaultOffer === 'function') window.__yardletVaultOffer(JSON.stringify(message)); };
           \(newPasswordTests)
-          \(walletFieldTests)
           const typed = new WeakSet(), typedText = new WeakSet();
           const textTypes = ['text', 'email', 'tel', ''];
           let toldTyped = false;
@@ -466,7 +537,7 @@ enum VaultPageScripts {
             }
             if (!region || region === document.documentElement || region === document.body) return [];
             return Array.from(region.querySelectorAll('input')).filter(e => e !== user && e.value && e.value !== (user && user.value)
-                && !isPasswordField(e)
+                && !isPasswordField(e) && !asksForPassword(e)
                 && (typedText.has(e) || shown(e))
                 && e.value.length <= 200 && (textTypes.includes(e.type) || e.type === 'number') && !isCodeField(e)
                 && !otherCodeNames.test(codeFieldWords(e)) && !codeCardNames.test(codeFieldWords(e))
@@ -594,7 +665,7 @@ enum VaultPageScripts {
               for (const scope of [field.form || field.closest('form'), document]) {
                 if (!scope) continue;
                 for (const f of scope.querySelectorAll('input')) {
-                  if (f === field || isPasswordField(f) || wasPassword().has(f) || !named(f)) continue;
+                  if (f === field || isPasswordField(f) || window.__yardletWasPassword?.has(f) || !named(f)) continue;
                   const value = account(f.value);
                   if (value) return value;
                 }
@@ -607,7 +678,7 @@ enum VaultPageScripts {
               return '';
             };
             if (e.target instanceof HTMLInputElement && !e.target.value && strictVisible(e.target)
-                && !isCodeField(e.target) && !looksLikeCodeField(e.target)
+                && (isPasswordField(e.target) || (!isCodeField(e.target) && !looksLikeCodeField(e.target)))
                 && e.target.type !== 'search' && e.target.getAttribute('role') !== 'searchbox') {
               if (isPasswordField(e.target)) {
                 // A new-password field goes to the strong-password bar (`passwordFocus`, `isNew`), not the sign-in bar.
@@ -639,7 +710,6 @@ enum VaultPageScripts {
             if (isPasswordField(e.target)) send({ kind: 'passwordBlur', page: location.href });
           }, true);
 
-          \(codeFieldTests)
           const onScreen = r => r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
           const toldFields = new WeakSet(), seenGraphics = new WeakSet(), seenLinks = new Set();
           let codeField = null, qrLooks = 0, pending = 0;
@@ -683,7 +753,7 @@ enum VaultPageScripts {
     static func personTarget(codeOnly: Bool) -> String {
         """
         (() => {
-          \(codeFieldTests)
+          \(passwordFieldTests)
           \(usernameFieldTests)
           const visible = e => {
             if (!(e instanceof Element) || e.disabled || e.readOnly) return false;
@@ -704,7 +774,7 @@ enum VaultPageScripts {
             return isCodeField(focused) ? focused : inputs.find(looksLikeCodeField) || inputs.find(isCodeField) || null;
           }
           if (focused instanceof HTMLInputElement && visible(focused)) return focused;
-          return inputs.find(e => e.type === 'password')
+          return inputs.find(isPasswordField)
             || inputs.find(e => signInTextTypes.includes(e.type) && looksLikeUsername(e))
             || inputs.find(looksLikeCodeField) || null;
         })()
@@ -728,7 +798,7 @@ enum VaultPageScripts {
           const usernameP = /user|e\s?mail|login|account|아이디|이메일|계정/i;
           const nonAccountWallet = /^(cc-|street-address|address-|postal-code|country|organization|given-name|family-name|additional-name|nickname)/;
           const candidates = fields.slice(0, beforeIndex).reverse().filter(e => {
-            if (!tt.includes(e.type) || !e.value || isPasswordField(e)) return false;
+            if (!tt.includes(e.type) || !e.value || isPasswordField(e) || asksForPassword(e)) return false;
             const r = e.getBoundingClientRect();
             if (r.width <= 0 || r.height <= 0) return false;
             if (typeof e.checkVisibility === 'function') {
@@ -785,11 +855,13 @@ enum VaultPageScripts {
     static func personFieldKind(_ cdp: any BrowserAgentCDP, sites: [String]? = nil, timeout: Duration) async -> VaultPickerKind? {
         let kind = """
             function() {
-              \(codeFieldTests)
+              \(passwordFieldTests)
               \(usernameFieldTests)
               const target = this;
               if (!(target instanceof HTMLInputElement)) return '';
+              if (isPasswordField(target)) return 'signIn';
               if (looksLikeCodeField(target)) return 'code';
+              if (asksForPassword(target)) return '';
               const autocomplete = autocompleteOf(target);
               const visible = e => {
                 if (!(e instanceof Element) || e.disabled || e.readOnly) return false;
@@ -801,14 +873,12 @@ enum VaultPageScripts {
                 const s = getComputedStyle(e);
                 return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
               };
-              const scope = target.form || target.closest('form') || document;
               // A text/email field with a username-shaped name (Apple's `#account_name_text_field`) names a sign-in, even
               // when the page hides the password field for its next step. `looksLikeUsername` and `signInFieldWords`
               // share the helpers above, so this side sees the same field the person's fill does.
-              const signIn = target.type === 'password' || (window.__yardletWasPassword || new WeakSet()).has(target)
-                || target.type === 'email' || autocomplete.some(t => ['username', 'email', 'current-password'].includes(t))
+              const signIn = target.type === 'email' || autocomplete.some(t => ['username', 'email', 'current-password'].includes(t))
                 || (signInTextTypes.includes(target.type) && looksLikeUsername(target))
-                || (!isCodeField(target) && Array.from(scope.querySelectorAll('input[type=password]')).some(visible));
+                || (!isCodeField(target) && signInInputs(target).some(e => visible(e) && isPasswordField(e)));
               return signIn ? 'signIn' : '';
             }
             """
@@ -826,8 +896,8 @@ enum VaultPageScripts {
 
     static let personFillFunction = """
         function(username, password, code, origin, fields, secrets) {
-          \(codeFieldTests)
-          const kind = typeof code === 'string' && (looksLikeCodeField(this) || (isCodeField(this) && typeof password !== 'string'))
+          \(passwordFieldTests)
+          const kind = typeof code === 'string' && !isPasswordField(this) && (looksLikeCodeField(this) || (isCodeField(this) && typeof password !== 'string'))
             ? 'one_time_code' : 'login';
           return (\(BrowserAgentTools.fillFunction)).call(this, kind, username, password, code, origin, fields, secrets);
         }
@@ -836,8 +906,6 @@ enum VaultPageScripts {
     static let typedUsername = """
         (() => {
           \(newPasswordTests)
-          \(codeFieldTests)
-          \(walletFieldTests)
           \(usernameExtractionHelper)
           const fields = Array.from(document.querySelectorAll('input'));
           const pass = fields.filter(e => isPasswordField(e)).pop();
@@ -851,8 +919,8 @@ enum VaultPageScripts {
         (() => {
           \(newPasswordTests)
           const focused = document.activeElement;
-          if (focused instanceof HTMLInputElement && focused.type === 'password') return focused;
-          return Array.from(document.querySelectorAll('input[type=password]'))
+          if (isPasswordField(focused)) return focused;
+          return passwordFieldsIn(document)
             .find(e => newPasswordFields(e).length && e.getBoundingClientRect().width > 0) || null;
         })()
         """
@@ -860,12 +928,10 @@ enum VaultPageScripts {
     static let newPasswordContext = """
         function() {
           \(newPasswordTests)
-          \(codeFieldTests)
-          \(walletFieldTests)
           \(usernameExtractionHelper)
           const target = this;
-          if (!(target instanceof HTMLInputElement) || target.type !== 'password') return { isPassword: false };
-          const inputs = Array.from((target.form || target.closest('form') || document).querySelectorAll('input'));
+          if (!isPasswordField(target)) return { isPassword: false };
+          const inputs = signInInputs(target);
           const first = newPasswordFields(target)[0] || target;
           const user = bestUsernameField(inputs, inputs.indexOf(first));
           return { isPassword: true, rules: target.getAttribute('passwordrules') || '', minLength: target.minLength,
@@ -1347,10 +1413,9 @@ enum VaultPageScripts {
 
     private static let signInFieldScript = """
         (() => {
-          \(codeFieldTests)
-          const shownAsText = window.__yardletWasPassword;
-          const holds = root => Array.from(root.querySelectorAll('input')).some(e => e.type === 'password'
-              || (shownAsText && shownAsText.has(e)) || (looksLikeCodeField(e) && e.getBoundingClientRect().width > 0))
+          \(passwordFieldTests)
+          const holds = root => Array.from(root.querySelectorAll('input')).some(e => isPasswordField(e)
+              || (looksLikeCodeField(e) && e.getBoundingClientRect().width > 0))
             || Array.from(root.querySelectorAll('*')).some(e => e.shadowRoot && holds(e.shadowRoot));
           return holds(document);
         })()
@@ -1370,7 +1435,8 @@ enum VaultPageScripts {
         if (e && e.shadowRoot && e.shadowRoot.activeElement) { e = e.shadowRoot.activeElement; continue; } \
         if (e && (e.tagName === 'IFRAME' || e.tagName === 'FRAME')) { let d = null; try { d = e.contentDocument; } catch (_) {} \
         if (!d) return 'unknown'; e = d.activeElement; continue; } break; } \
-        return e && e.tagName === 'INPUT' && String(e.type).toLowerCase() === 'password' ? 'password' : 'other'; })()
+        return e && e.tagName === 'INPUT' && (e.type === 'password' || window.__yardletWasPassword?.has(e)
+          || ['disc', 'circle', 'square'].includes(getComputedStyle(e).webkitTextSecurity)) ? 'password' : 'other'; })()
         """
 
     static func typedUsername(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> String {
@@ -1957,6 +2023,7 @@ extension BrowserAgentTools {
         case "not enough code boxes": "The code boxes after \(ref) are fewer than the code's digits."
         case "moved": "The page went to another site before Yardlet could fill it; nothing was filled."
         case "left its document": "\(ref) left its document before Yardlet could fill it; nothing was filled. Call browser_snapshot again."
+        case "unprotected password field": "\(ref) asks for a password but is not a protected password field. Use browser_handoff so the person can enter it."
         case "not a password field": "\(ref) is not a password field."
         default: "The fill did not run on this page."
         }
@@ -1979,17 +2046,27 @@ extension BrowserAgentTools {
           };
           const textTypes = ['text', 'email', 'tel', 'url', ''];
           const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-          const put = (e, v) => {
+          const secret = [], values = [], kinds = [];
+          \(VaultPageScripts.newPasswordTests)
+          const put = (e, v, accepts) => {
             e.focus();
+            if (accepts && (!e.isConnected || e.ownerDocument !== document || !accepts(e))) return false;
             setter.call(e, v);
             e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText' }));
             e.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+          };
+          const putPassword = (e, v) => {
+            if (!put(e, v, isPasswordField)) return false;
+            (window.__yardletVaultPasswords ||= new Set()).add(v);
+            secret.push(e); values.push(v);
+            return true;
           };
           const isInput = e => e instanceof HTMLInputElement;
-          const secret = [], values = [], kinds = [];
           if (kind === 'login') {
-            const scope = (isInput(target) && target.form) || target.closest('form') || document;
-            const inputs = Array.from(scope.querySelectorAll('input')).filter(e => !e.disabled && !e.readOnly && visible(e));
+            \(VaultPageScripts.usernameFieldTests)
+            if (!isPasswordField(target) && asksForPassword(target)) return { error: 'unprotected password field' };
+            const inputs = signInInputs(target).filter(e => !e.disabled && !e.readOnly && visible(e));
             const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
             const labelOf = e => (Array.from(e.labels || []).map(l => l.textContent).join(' ') || e.getAttribute('aria-label')
               || e.placeholder || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
@@ -1999,14 +2076,15 @@ extension BrowserAgentTools {
             const secretFields = [];
             for (const f of Array.isArray(secrets) ? secrets : []) {
               const field = f && typeof f.value === 'string' && f.value
-                && inputs.find(e => e.type === 'password' && !secretFields.some(x => x.field === e) && isField(e, f));
+                && inputs.find(e => isPasswordField(e) && !secretFields.some(x => x.field === e) && isField(e, f));
               if (field) secretFields.push({ field, value: f.value });
             }
-            const free = e => isInput(e) && e.type === 'password' && !secretFields.some(x => x.field === e);
+            const free = e => isPasswordField(e) && !secretFields.some(x => x.field === e);
             const passwordField = free(target) ? target : inputs.find(free);
-            \(VaultPageScripts.usernameFieldTests)
+            const plainField = e => !isPasswordField(e) && !asksForPassword(e);
+            const userCandidate = e => isInput(e) && textTypes.includes(e.type) && plainField(e);
             let userField = null;
-            if (isInput(target) && target.type !== 'password' && textTypes.includes(target.type)) {
+            if (userCandidate(target)) {
               userField = target;
             } else {
               // A password field hidden for the next step (`visible` filtered it out) gives `inputs.indexOf` -1, and
@@ -2014,23 +2092,27 @@ extension BrowserAgentTools {
               // list whole and falls back to the shared `looksLikeUsername` helper (`e.type === 'email'` is its own
               // branch there, so an email field is picked without requiring `usernameWords` to match its name too).
               const passwordIndex = passwordField ? inputs.indexOf(passwordField) : -1;
-              userField = inputs.find(e => textTypes.includes(e.type) && autocompleteOf(e).includes('username'))
-                || (passwordIndex > 0 ? inputs.slice(0, passwordIndex).reverse().find(e => textTypes.includes(e.type)) : null)
-                || inputs.find(looksLikeUsername);
+              userField = inputs.find(e => userCandidate(e) && autocompleteOf(e).includes('username'))
+                || (passwordIndex > 0 ? inputs.slice(0, passwordIndex).reverse().find(userCandidate) : null)
+                || inputs.find(e => userCandidate(e) && looksLikeUsername(e));
             }
             if (!passwordField && !userField && !secretFields.length) return { error: 'no sign-in field' };
-            if (typeof password === 'string' && passwordField) { put(passwordField, password); secret.push(passwordField); values.push(password); kinds.push('password'); }
-            for (const x of secretFields) { put(x.field, x.value); secret.push(x.field); values.push(x.value); kinds.push('secret_field'); }
-            if (typeof username === 'string' && userField) { put(userField, username); kinds.push('username'); }
+            if (typeof password === 'string' && passwordField) {
+              if (!putPassword(passwordField, password)) return { error: 'unprotected password field' };
+              kinds.push('password');
+            }
+            for (const x of secretFields) {
+              if (putPassword(x.field, x.value)) kinds.push('secret_field');
+            }
+            if (typeof username === 'string' && userField && put(userField, username, userCandidate)) kinds.push('username');
             // The item's other fields (an account ID), each into the empty field of the same id, name or label.
             for (const f of Array.isArray(fields) ? fields : []) {
-              const field = inputs.find(e => e !== userField && (textTypes.includes(e.type) || e.type === 'number') && !e.value
+              const field = inputs.find(e => e !== userField && plainField(e) && (textTypes.includes(e.type) || e.type === 'number') && !e.value
                 && isField(e, f));
-              if (field && typeof f.value === 'string') { put(field, f.value); kinds.push('field'); }
+              if (field && typeof f.value === 'string' && put(field, f.value, plainField)) kinds.push('field');
             }
             if (!kinds.length) return { error: 'nothing to fill' };
           } else if (kind === 'one_time_code') {
-            \(VaultPageScripts.codeFieldTests)
             if (!isCodeField(target) || typeof code !== 'string') return { error: 'not a code field' };
             if (target.maxLength === 1) {
               const scope = target.form || target.closest('form') || document;
@@ -2044,12 +2126,13 @@ extension BrowserAgentTools {
             values.push(code);
             kinds.push('one_time_code');
           } else if (kind === 'new_password') {
-            \(VaultPageScripts.newPasswordTests)
-            if (!isInput(target) || target.type !== 'password' || typeof password !== 'string') return { error: 'not a password field' };
+            if (!isPasswordField(target) || typeof password !== 'string') return { error: 'not a password field' };
             const fields = newPasswordFields(target);
-            for (const e of fields.length ? fields : [target]) { put(e, password); secret.push(e); madePasswords().add(e); }
-            values.push(password);
-            kinds.push(fields.length > 1 ? 'new_password_and_confirmation' : 'new_password');
+            for (const e of fields.length ? fields : [target]) {
+              if (putPassword(e, password)) madePasswords().add(e);
+            }
+            if (!secret.length) return { error: 'unprotected password field' };
+            kinds.push(secret.length > 1 ? 'new_password_and_confirmation' : 'new_password');
           }
           window.__yardletVault = (window.__yardletVault || []).concat(secret);
           window.__yardletVaultSecrets = (window.__yardletVaultSecrets || []).concat(values);
@@ -2107,12 +2190,14 @@ extension BrowserAgentTools {
           const form = (this instanceof HTMLInputElement && this.form) || this.closest('form');
           if (!form) return 'no form';
           const button = Array.from(form.querySelectorAll('button, input[type=submit], input[type=image]'))
-            .find(b => (b.type || 'submit') === 'submit' && !b.disabled);
+            .find(b => b.form === form && (b.type || 'submit') === 'submit' && !b.disabled);
           const get = (type, name, e) => Object.getOwnPropertyDescriptor(type.prototype, name).get.call(e);
           const method = button && button.hasAttribute('formmethod') ? button.formMethod : get(HTMLFormElement, 'method', form);
-          const password = Array.from(get(HTMLFormElement, 'elements', form))
-            .some(e => e instanceof HTMLInputElement && e.type === 'password' && e.value);
-          if (method === 'get' && password) return 'address';
+          if (method === 'get') {
+            \(VaultPageScripts.passwordFieldTests)
+            if (Array.from(get(HTMLFormElement, 'elements', form)).some(e => e.value &&
+                (isPasswordField(e) || window.__yardletVaultPasswords?.has(e.value)))) return 'address';
+          }
           if (button) button.click(); else if (form.requestSubmit) form.requestSubmit(); else form.submit();
           return 'submitted';
         }
