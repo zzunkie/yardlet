@@ -1800,6 +1800,16 @@
         }
       }
     },
+    "Code from a text or authenticator": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문자나 인증 앱의 코드"
+          }
+        }
+      }
+    },
     "Command": {
       "localizations": {
         "ko": {
@@ -6570,6 +6580,16 @@
         }
       }
     },
+    "The code couldn't go into this page. Type it into the tab.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 페이지에 코드를 넣지 못했습니다. 탭에서 직접 입력하세요."
+          }
+        }
+      }
+    },
     "The connection or permission to change settings is no longer available.": {
       "localizations": {
         "en": {
@@ -6938,6 +6958,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 탭은 닫혔습니다."
+          }
+        }
+      }
+    },
+    "This tab no longer takes a code from here. Type it into the tab.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 탭은 이제 여기서 코드를 받지 않습니다. 탭에서 직접 입력하세요."
           }
         }
       }
@@ -7746,6 +7776,16 @@
         }
       }
     },
+    "Verification code for %@": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 인증 코드"
+          }
+        }
+      }
+    },
     "Version": {
       "localizations": {
         "ko": {
@@ -8100,6 +8140,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "참조 받는 사람은 최대 %lld명까지 입력할 수 있습니다."
+          }
+        }
+      }
+    },
+    "You can send it once the page shows": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페이지가 보이면 보낼 수 있습니다"
           }
         }
       }

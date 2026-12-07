@@ -141,6 +141,26 @@
         }
       }
     },
+    "Verification code needed": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인증 코드 필요"
+          }
+        }
+      }
+    },
+    "Verification code needed for %@": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 인증 코드 필요"
+          }
+        }
+      }
+    },
     "Waiting on a browser tab": {
       "localizations": {
         "ko": {

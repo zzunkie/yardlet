@@ -202,6 +202,10 @@ final class DemoBridge: RemoteBridge {
         await fixture.takeTabControl(taskID: taskID, tabID: tabID, permit: permit)
     }
 
+    func fillCode(taskID: String, requestID: String, tabID: String, code: String) async -> Result<String, RemoteError> {
+        await fixture.fillCode(taskID: taskID, requestID: requestID, tabID: tabID, code: code)
+    }
+
     static func local(_ setting: RemoteSetting) -> RemoteSetting {
         var setting = setting
         setting.name = word(setting.name)
