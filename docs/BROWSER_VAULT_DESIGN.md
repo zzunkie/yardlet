@@ -163,7 +163,8 @@ new snapshot and call again; the steps below run on the next call. With "Shared 
    the agent ran its own scripts asks the person whatever the step (section 5.3).
 3. **Field kind check:** Yardlet recognizes a password input even after the page toggles its type to show the password.
    A CSS-masked text input also qualifies when its attributes, label or a single-input prompt identify it as a password
-   and nothing identifies it as a username, search, code or wallet field. The same redaction and GET submission guards
+   and nothing identifies it as a username, search, code or wallet field. A prompt must ask for the password within one
+   sentence and have a single visible input. Help links and password recovery instructions do not count. The same redaction and GET submission guards
    apply. If a plain text field asks for a password, Yardlet leaves it empty and directs the agent to `browser_handoff`.
    Other saved secrets go only into matching password fields (section 17). A username goes only into a text or email
    field of the same form (`autocomplete=username` first), and TOTP only into a text, number or tel field that has

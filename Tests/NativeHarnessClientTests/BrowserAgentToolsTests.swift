@@ -1916,30 +1916,54 @@ final class BrowserAgentToolsTests: XCTestCase {
     func testVaultRequiresPasswordEvidenceIndependentOfMasking() async throws {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
         let result = try await view.callAsyncJavaScript("""
-            function probe(attributes, prompt = '', style = 'circle') {
-              document.body.innerHTML = '<section role="dialog">' + prompt + '<form><input ' + attributes + '></form></section>';
-              const field = document.querySelector('input');
+            function probe(attributes, prompt = '', style = 'circle', beside = '') {
+              document.body.innerHTML = '<section role="dialog">' + prompt + '<form><input data-target ' + attributes
+                + '>' + beside + '</form></section>';
+              const field = document.querySelector('[data-target]');
               field.style.webkitTextSecurity = style;
               const result = (\(BrowserAgentTools.fillFunction)).call(field, 'login', 'fixture-user', 'fixture-password');
               return [result.error || result.kinds.join(','), field.value].join('/');
             }
             const textFields = ['type=search', 'role=searchbox', 'name=search', 'name=bio',
-              'autocomplete=username', 'autocomplete=email', 'autocomplete=one-time-code', 'autocomplete=cc-number'];
+              'autocomplete=username', 'autocomplete=email', 'autocomplete=one-time-code', 'autocomplete=cc-number',
+              'name=username_password', 'name=email_password', 'name=search_password autocomplete=current-password',
+              'name=one_time_code_password', 'name=user_id autocomplete=current-password', 'aria-label="계정 또는 비밀번호"'];
             const negatives = textFields.map(attributes => probe(attributes, '<h2>Enter your password</h2>'));
-            negatives.push(probe(''), probe('', '<a>Forgot your password?</a>'));
-            return { negatives, marked: probe('autocomplete=current-password'),
+            negatives.push(probe(''), probe('', '<a>Forgot your password?</a>'),
+              probe('', '<h2>아이디 또는 비밀번호를 입력하세요</h2>'),
+              probe('', '<h2>Enter your email or password</h2>'),
+              probe('', '<p>Enter the one-time code.</p><p>Enter your password.</p>'),
+              probe('maxlength=6', '<h2>Enter your passcode</h2>'));
+            const reauth = '<p>계정 보안을 위해 비밀번호를 다시 입력해주세요.</p><a href="#">비밀번호 찾기</a>';
+            const auxiliary = '<input type="text" autocomplete="username" hidden>';
+            const protectedFields = ['name=user_password', 'name=account_password', 'name=login_password',
+              'placeholder="계정 비밀번호"', 'name=user_password autocomplete=current-password'].map(a => probe(a));
+            protectedFields.push(probe('', reauth), probe('', '<h2>Confirm your password to verify your account</h2>'),
+              probe('', '<p>재인증을 위해 비밀번호를 입력하세요</p>'), probe('', '<h2>Enter your password</h2>', 'disc', auxiliary));
+            const usernames = [probe('name=member_id', '<p>Enter your member ID</p>', 'none', '<a href="#">Forgot password?</a>'),
+              probe('', '<p>회원번호를 입력하세요</p>', 'none', '<a href="#">비밀번호를 잊으셨나요?</a>'),
+              probe('', '<p>Enter your member ID. Password support is available.</p>', 'none')];
+            return { negatives, protectedFields, usernames, marked: probe('autocomplete=current-password'),
               dialog: probe('', '<h2>비밀번호를 다시 입력하세요</h2>', 'square'),
-              mixed: probe('', '<h2>아이디 또는 비밀번호를 입력하세요</h2>'),
               plain: ['aria-label=密碼', 'placeholder=パスワード', 'name=passcode', 'autocomplete=new-password']
-                .map(attributes => probe(attributes, '', 'none')) };
+                .map(attributes => probe(attributes, '', 'none')).concat(probe('', reauth, 'none'), probe('name=user_password', '', 'none')) };
             """, arguments: [:], in: nil, contentWorld: .defaultClient)
         let values = try XCTUnwrap(result as? [String: Any])
         let negatives = try XCTUnwrap(values["negatives"] as? [String])
         XCTAssertFalse(negatives.contains { $0.contains("fixture-password") }, "\(negatives)")
         XCTAssertEqual(values["marked"] as? String, "password/fixture-password")
         XCTAssertEqual(values["dialog"] as? String, "password/fixture-password")
-        XCTAssertFalse(try XCTUnwrap(values["mixed"] as? String).contains("fixture-password"))
-        XCTAssertEqual(values["plain"] as? [String], Array(repeating: "unprotected password field/", count: 4))
+        for field in try XCTUnwrap(values["protectedFields"] as? [String]) {
+            XCTAssertEqual(field, "password/fixture-password")
+        }
+        XCTAssertEqual(values["usernames"] as? [String], Array(repeating: "username/fixture-user", count: 3))
+        let wroteHistory = try await view.callAsyncJavaScript("""
+            \(VaultPageScripts.passwordFieldTests)
+            isPasswordField(document.querySelector('input'));
+            return Object.hasOwn(window, '__yardletWasPassword');
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(wroteHistory as? Bool, false)
+        XCTAssertEqual(values["plain"] as? [String], Array(repeating: "unprotected password field/", count: 6))
     }
 
     func testPersonTargetAndFieldKindShareTheSameVisibleAndUsernameTests() async throws {
@@ -2152,7 +2176,7 @@ final class BrowserAgentToolsTests: XCTestCase {
                       "!ac.includes('one-time-code')",
                       "step: 'password', page: location.href, username }",
                       "['text', 'email', 'tel', 'hidden', ''].includes(f.type)",
-                      "isPasswordField(f) || wasPassword().has(f)",
+                      "isPasswordField(f) || window.__yardletWasPassword?.has(f)",
                       "[data-identifier], [data-email]"] {
             XCTAssertTrue(script.contains(check), "watchScript must include \(check)")
         }

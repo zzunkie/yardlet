@@ -282,11 +282,12 @@ enum VaultPageScripts {
           return { named, hinted: codeHints.test(words),
                    numeric: e.inputMode === 'numeric' || e.type === 'tel' || e.type === 'number' };
         };
-        const isCodeField = e => {
+        const takesCode = (e, asked) => {
           const s = codeSignals(e);
           return !!s && (s.sure || ((s.named || s.hinted || (e.maxLength > 0 && e.maxLength <= 10) || e.inputMode === 'numeric'
-            || codeAsked(e)) && !codeInCardForm(e)));
+            || asked(e)) && !codeInCardForm(e)));
         };
+        const isCodeField = e => takesCode(e, codeAsked);
         const looksLikeCodeField = e => {
           const s = codeSignals(e);
           return !!s && !e.disabled && !e.readOnly && (s.sure || ((s.named || (e.maxLength > 0 && e.maxLength <= 8 && s.numeric)
@@ -350,38 +351,47 @@ enum VaultPageScripts {
         const wasPassword = () => window.__yardletWasPassword || (window.__yardletWasPassword = new WeakSet());
         const passwordWord = /\b(pass\s?(word|code)|passwd|pwd)\b|비밀번호|패스워드|암호|パスワード|密码|密碼/i;
         const passwordLabel = new RegExp('^\\s*(?:' + passwordWord.source + ')\\s*(?:[:：]|$)', 'im');
-        const passwordPrompt = text => passwordLabel.test(text)
-          || (passwordWord.test(text) && /\b((re[- ]?)?enter|type|confirm|provide)\b|입력|入力|輸入|输入/i.test(text));
-        const otherWords = text => otherFieldNames.test(text) || otherCodeNames.test(text) || codeCardNames.test(text)
-          || codeNames.test(text.replace(/\bpasscode\b/g, '')) || codeHints.test(text)
-          || /\b(filter|lookup|comment|bio|message)\b|사용자명|사용자\s?이름|필터|찾기|用户名|用戶名|ユーザー名/.test(text);
-        const asksForPassword = e => {
-          if (!(e instanceof HTMLInputElement) || !['text', 'email', 'tel', 'url'].includes(e.type)) return false;
-          const words = codeFieldWords(e);
-          const tokens = codeAutocomplete(e);
-          if (tokens.includes('current-password') || tokens.includes('new-password')) return true;
-          if (!otherWords(words) && passwordWord.test(words)) return true;
-          if (e.type !== 'text' || otherWords(words) || walletKind(e) || e.getAttribute('role') === 'searchbox'
-              || tokens.some(t => otherAutocomplete.test(t) || t === 'one-time-code')) return false;
+        const identityWord = /\b(?:user\s?name|e[- ]?mail|(?:user|login|member|account)(?:\s?id)?|otp|code)\b|아이디|회원번호|이메일|계정|사용자명|인증\s?코드|用户名|用戶名|邮箱|メール|ユーザー名/i;
+        const join = '\\s*(?:\\b(?:and|or)\\b|[,&/]|또는|혹은|및|와|과|이나|거나|或|和|または|と)\\s*(?:your\\s+)?';
+        const pair = (a, b) => '(?:' + a.source + ')' + join + '(?:' + b.source + ')';
+        const joinedFields = new RegExp(pair(identityWord, passwordWord) + '|' + pair(passwordWord, identityWord), 'i');
+        const passwordPrompt = line => passwordWord.test(line) && !joinedFields.test(line)
+          && !/forgot|reset|recover|잊으|재설정|찾기|忘记|忘記|忘れ/i.test(line)
+          && (passwordLabel.test(line) || /\b((re[- ]?)?enter|type|confirm|provide)\b|입력|入力|輸入|输入/i.test(line));
+        const singleFieldPrompt = (e, matches) => {
           for (let area = e.parentElement; area && area !== document.documentElement; area = area.parentElement) {
             if (area === document.body && area !== e.parentElement) break;
-            if (area.querySelectorAll(codeOtherFields).length !== 1 || (area.textContent || '').length > 4000) break;
-            const text = area.innerText || '';
-            if (otherWords(' ' + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ')) break;
-            if (passwordPrompt(text)) return true;
+            const fields = Array.from(area.querySelectorAll(codeOtherFields)).filter(walletShown);
+            if (fields.length !== 1 || fields[0] !== e || (area.textContent || '').length > 4000) break;
+            let text = area.innerText || '';
+            for (const link of area.querySelectorAll('a, [role=link]')) {
+              const label = link.innerText?.trim();
+              if (label) text = text.replaceAll(label, '\n');
+            }
+            if (text.split(/[\n\r.!?。！？]+/).some(matches)) return true;
             if (area.matches('dialog, [role=dialog]') || (area.matches('form') && !area.closest('dialog, [role=dialog]'))) break;
           }
           return false;
         };
-        const isPasswordField = e => {
-          if (!(e instanceof HTMLInputElement)) return false;
-          if (e.type === 'password' || (wasPassword().has(e) && ['text', 'email', 'tel', ''].includes(e.type))) return true;
-          if (e.type !== 'text' || !['disc', 'circle', 'square'].includes(getComputedStyle(e).webkitTextSecurity)) return false;
-          const words = codeFieldWords(e);
-          return asksForPassword(e) && !otherWords(words) && !walletKind(e) && !isCodeField(e)
-            && !e.closest('[role=search], [role=searchbox]') && !['search', 'numeric', 'decimal'].includes(e.inputMode)
-            && !codeAutocomplete(e).some(t => t !== 'current-password' && t !== 'new-password' && otherAutocomplete.test(t));
+        const passwordToken = t => t === 'current-password' || t === 'new-password';
+        const passwordPurpose = e => {
+          const words = codeFieldWords(e), tokens = codeAutocomplete(e);
+          const marked = tokens.some(passwordToken) || passwordWord.test(words);
+          const fieldNames = marked ? words.replace(/\b(user|login|account)\b|계정(?!명)/g, ' ') : words;
+          if (joinedFields.test(words) || otherFieldNames.test(fieldNames) || otherCodeNames.test(words) || codeCardNames.test(words)
+              || codeNames.test(words.replace(/\bpasscode\b/g, ''))
+              || /\b(code|pin|token|filter|lookup|comment|bio|message|(user|account|member|login)\s?id)\b|사용자명|회원번호|계정명|필터|코드|コード|用户名|用戶名|ユーザー名/.test(words)
+              || tokens.some(t => t === 'one-time-code' || (!passwordToken(t) && otherAutocomplete.test(t)))
+              || walletKind(e) || e.closest('[role=search], [role=searchbox]') || ['search', 'numeric', 'decimal'].includes(e.inputMode)) return false;
+          return marked || (e.type === 'text' && singleFieldPrompt(e, passwordPrompt));
         };
+        const codePrompt = line => codeAsking.test(line.toLowerCase()) && codeNouns.test(line.toLowerCase().replace(/비밀번호|密码|密碼/g, ''));
+        const asksForPassword = e => e instanceof HTMLInputElement && ['text', 'email', 'tel', 'url'].includes(e.type)
+          && (codeAutocomplete(e).some(passwordToken) || passwordPurpose(e));
+        const isPasswordField = e => e instanceof HTMLInputElement && (e.type === 'password'
+          || (window.__yardletWasPassword?.has(e) && ['text', 'email', 'tel', ''].includes(e.type))
+          || (e.type === 'text' && ['disc', 'circle', 'square'].includes(getComputedStyle(e).webkitTextSecurity)
+              && passwordPurpose(e) && !takesCode(e, f => singleFieldPrompt(f, codePrompt))));
         """#
 
     static let newPasswordTests = passwordFieldTests + "\n" + """
@@ -633,7 +643,7 @@ enum VaultPageScripts {
               for (const scope of [field.form || field.closest('form'), document]) {
                 if (!scope) continue;
                 for (const f of scope.querySelectorAll('input')) {
-                  if (f === field || isPasswordField(f) || wasPassword().has(f) || !named(f)) continue;
+                  if (f === field || isPasswordField(f) || window.__yardletWasPassword?.has(f) || !named(f)) continue;
                   const value = account(f.value);
                   if (value) return value;
                 }
@@ -646,7 +656,7 @@ enum VaultPageScripts {
               return '';
             };
             if (e.target instanceof HTMLInputElement && !e.target.value && strictVisible(e.target)
-                && !isCodeField(e.target) && !looksLikeCodeField(e.target)
+                && (isPasswordField(e.target) || (!isCodeField(e.target) && !looksLikeCodeField(e.target)))
                 && e.target.type !== 'search' && e.target.getAttribute('role') !== 'searchbox') {
               if (isPasswordField(e.target)) {
                 // A new-password field goes to the strong-password bar (`passwordFocus`, `isNew`), not the sign-in bar.
