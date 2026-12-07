@@ -12,6 +12,7 @@ final class MacComputerUseHelper: ComputerUseDriving {
     private let helperURL: URL
     private var connection: ComputerUseHelperConnection?
     private var connecting: Task<ComputerUseHelperConnection, any Error>?
+    private var generation = 0
     private var nextID: UInt64 = 1
 
     init(helperURL: URL = Bundle.main.bundleURL.appending(path: bundlePath, directoryHint: .isDirectory)) {
@@ -23,27 +24,30 @@ final class MacComputerUseHelper: ComputerUseDriving {
         return apps
     }
 
-    func windows(of pid: Int32) async throws -> [ComputerUseWindow] {
-        guard case let .windows(windows) = try await send(.windows(pid: pid)) else { throw Self.unexpected }
+    func windows(of app: ComputerUseApp) async throws -> [ComputerUseWindow] {
+        guard case let .windows(windows) = try await send(.windows(pid: app.pid, bundleID: app.bundleID)) else {
+            throw Self.unexpected
+        }
         return windows
     }
 
-    func snapshot(of pid: Int32, window: UInt32, limit: Int) async throws -> ComputerUseTree {
-        guard case let .snapshot(tree) = try await send(.snapshot(pid: pid, window: window, limit: limit)) else {
-            throw Self.unexpected
-        }
+    func snapshot(of app: ComputerUseApp, window: UInt32, limit: Int) async throws -> ComputerUseTree {
+        let command = ComputerUseRequest.Command.snapshot(pid: app.pid, bundleID: app.bundleID, window: window,
+                                                          limit: limit)
+        guard case let .snapshot(tree) = try await send(command) else { throw Self.unexpected }
         return tree
     }
 
-    func screenshot(of pid: Int32, window: UInt32, longestEdge: Int,
+    func screenshot(of app: ComputerUseApp, window: UInt32, longestEdge: Int,
                     region: ComputerUseRect?) async throws -> ComputerUseCapture {
-        let command = ComputerUseRequest.Command.screenshot(pid: pid, window: window, longestEdge: longestEdge,
-                                                            region: region)
+        let command = ComputerUseRequest.Command.screenshot(pid: app.pid, bundleID: app.bundleID, window: window,
+                                                            longestEdge: longestEdge, region: region)
         guard case let .screenshot(capture) = try await send(command) else { throw Self.unexpected }
         return capture
     }
 
     func stop() {
+        generation += 1
         connecting?.cancel()
         connecting = nil
         connection?.end()
@@ -51,6 +55,7 @@ final class MacComputerUseHelper: ComputerUseDriving {
     }
 
     private static let unexpected = ComputerUseHelperFailure(.failed, "the helper gave an unexpected answer")
+    private static let stopped = ComputerUseHelperFailure(.unavailable, "Computer Use was turned off")
 
     private func send(_ command: ComputerUseRequest.Command) async throws -> ComputerUseResponse.Outcome {
         for attempt in 0..<2 {
@@ -61,7 +66,7 @@ final class MacComputerUseHelper: ComputerUseDriving {
                 let outcome = try await connection.send(ComputerUseRequest(id: id, command: command))
                 if case let .failed(failure) = outcome { throw failure }
                 return outcome
-            } catch ComputerUseHelperConnection.Ended.beforeAnswer where attempt == 0 {
+            } catch is ComputerUseHelperConnection.Ended where attempt == 0 {
                 if self.connection === connection { self.connection = nil }
                 continue
             } catch is ComputerUseHelperConnection.Ended {
@@ -75,14 +80,48 @@ final class MacComputerUseHelper: ComputerUseDriving {
     private func connected() async throws -> ComputerUseHelperConnection {
         if let connection, connection.isOpen { return connection }
         connection = nil
-        if let connecting { return try await connecting.value }
-        let helperURL = helperURL
-        let task = Task { @MainActor in try await Self.launch(helperURL) }
+        let started = generation
+        let task = connecting ?? Task { @MainActor [helperURL] in try await Self.launch(helperURL) }
         connecting = task
-        defer { connecting = nil }
-        let opened = try await task.value
+        let opened: ComputerUseHelperConnection
+        do {
+            opened = try await task.value
+        } catch {
+            if generation == started, connecting == task { connecting = nil }
+            throw error
+        }
+        if connecting == task { connecting = nil }
+        guard generation == started else {
+            opened.end()
+            throw Self.stopped
+        }
+        if let connection, connection.isOpen, connection !== opened {
+            opened.end()
+            return connection
+        }
         connection = opened
         return opened
+    }
+
+    static func helperRequirement() throws -> SecRequirement {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var information: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation),
+                                            &information) == errSecSuccess,
+              let information = information as? [String: Any],
+              let identifier = information[kSecCodeInfoIdentifier as String] as? String else {
+            throw ComputerUseHelperFailure(.unavailable, "Yardlet's own signature cannot be read")
+        }
+        let text = ComputerUseWire.requirement(identifier: identifier + ComputerUseWire.helperIdentifierSuffix,
+                                               team: information[kSecCodeInfoTeamIdentifier as String] as? String)
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else {
+            throw ComputerUseHelperFailure(.unavailable, "the helper's requirement cannot be made")
+        }
+        return requirement
     }
 
     private static func launch(_ helperURL: URL) async throws -> ComputerUseHelperConnection {
@@ -90,11 +129,11 @@ final class MacComputerUseHelper: ComputerUseDriving {
             .path(percentEncoded: false)) else {
             throw ComputerUseHelperFailure(.unavailable, "the helper is missing from this Yardlet; reinstall Yardlet")
         }
+        let requirement = try helperRequirement()
         var code: SecStaticCode?
-        var requirement: SecRequirement?
         guard SecStaticCodeCreateWithPath(helperURL as CFURL, [], &code) == errSecSuccess, let code,
-              SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement else {
-            throw ComputerUseHelperFailure(.unavailable, "the helper's signature cannot be read; reinstall Yardlet")
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else {
+            throw ComputerUseHelperFailure(.unavailable, "the helper's signature does not match Yardlet's; reinstall Yardlet")
         }
         let listener = try ComputerUseHelperListener()
         let configuration = NSWorkspace.OpenConfiguration()
@@ -111,14 +150,25 @@ final class MacComputerUseHelper: ComputerUseDriving {
             throw ComputerUseHelperFailure(.unavailable, "macOS did not open the helper: \(error.localizedDescription)")
         }
         let expected = running.processIdentifier
+        guard !Task.isCancelled else {
+            listener.close()
+            running.forceTerminate()
+            throw stopped
+        }
         let patience = connectPatience
-        let accepted = await Task.detached(priority: .userInitiated) {
-            listener.accept(from: expected, requirement: requirement, within: patience)
-        }.value
+        nonisolated(unsafe) let peerRequirement = requirement
+        let accepted = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                listener.accept(from: expected, requirement: peerRequirement, within: patience)
+            }.value
+        } onCancel: {
+            listener.cancel()
+        }
         listener.close()
-        guard let accepted else {
+        guard let accepted, !Task.isCancelled else {
+            if let accepted { Darwin.close(accepted) }
             if !running.isTerminated { running.forceTerminate() }
-            throw ComputerUseHelperFailure(.unavailable, "the helper did not connect to Yardlet")
+            throw Task.isCancelled ? stopped : ComputerUseHelperFailure(.unavailable, "the helper did not connect to Yardlet")
         }
         return ComputerUseHelperConnection(descriptor: accepted, process: expected)
     }
@@ -127,7 +177,9 @@ final class MacComputerUseHelper: ComputerUseDriving {
 final class ComputerUseHelperListener: @unchecked Sendable {
     let path: String
     private let folder: String
+    private let lock = NSLock()
     private var descriptor: Int32
+    private var cancelled = false
 
     init() throws {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
@@ -135,8 +187,8 @@ final class ComputerUseHelperListener: @unchecked Sendable {
             throw ComputerUseHelperFailure(.unavailable, "this Mac has no temporary folder for the helper")
         }
         let temporary = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        folder = "\(temporary)\(ComputerUseWire.helperName) \(getpid())-\(UInt32.random(in: 0...UInt32.max))"
-        path = folder + "/socket"
+        folder = "\(temporary)ycu-\(getpid())-\(String(UInt32.random(in: 0...UInt32.max), radix: 36))"
+        path = folder + "/s"
         guard mkdir(folder, 0o700) == 0 else {
             throw ComputerUseHelperFailure(.unavailable, "the helper's folder cannot be made")
         }
@@ -161,16 +213,21 @@ final class ComputerUseHelperListener: @unchecked Sendable {
         _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
     }
 
+    func cancel() {
+        lock.withLock { cancelled = true }
+    }
+
     func accept(from process: pid_t, requirement: SecRequirement, within patience: Duration) -> Int32? {
         let deadline = ContinuousClock.now + patience
         while ContinuousClock.now < deadline {
-            let left = deadline - ContinuousClock.now
-            var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-            let waited = poll(&ready, 1, Int32(max(1, left.components.seconds * 1_000
-                + left.components.attoseconds / 1_000_000_000_000_000)))
+            let (listening, stop) = lock.withLock { (descriptor, cancelled) }
+            guard !stop, listening >= 0, kill(process, 0) == 0 || errno == EPERM else { return nil }
+            var ready = pollfd(fd: listening, events: Int16(POLLIN), revents: 0)
+            let waited = poll(&ready, 1, 200)
             if waited < 0, errno == EINTR { continue }
-            guard waited > 0 else { return nil }
-            let connection = Darwin.accept(descriptor, nil, nil)
+            guard waited >= 0 else { return nil }
+            guard waited > 0 else { continue }
+            let connection = Darwin.accept(listening, nil, nil)
             guard connection >= 0 else { continue }
             _ = fcntl(connection, F_SETFD, FD_CLOEXEC)
             if Self.peer(connection) == process, Self.runs(requirement, connection) { return connection }
@@ -180,10 +237,12 @@ final class ComputerUseHelperListener: @unchecked Sendable {
     }
 
     func close() {
-        if descriptor >= 0 {
-            Darwin.close(descriptor)
+        let closing = lock.withLock { () -> Int32 in
+            let current = descriptor
             descriptor = -1
+            return current
         }
+        if closing >= 0 { Darwin.close(closing) }
         unlink(path)
         rmdir(folder)
     }
@@ -206,21 +265,19 @@ final class ComputerUseHelperListener: @unchecked Sendable {
 }
 
 final class ComputerUseHelperConnection: @unchecked Sendable {
-    enum Ended: Error {
-        case beforeAnswer
-        case timedOut
-    }
+    struct Ended: Error {}
 
     static let answerPatience: TimeInterval = 45
 
-    private let descriptor: Int32
+    private let reading: Int32
     private let process: pid_t
     private let lock = NSLock()
-    private var open = true
+    private var descriptor: Int32
     private var waiting: [UInt64: CheckedContinuation<ComputerUseResponse.Outcome, any Error>] = [:]
 
     init(descriptor: Int32, process: pid_t) {
         self.descriptor = descriptor
+        reading = descriptor
         self.process = process
         var on: Int32 = 1
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -230,44 +287,51 @@ final class ComputerUseHelperConnection: @unchecked Sendable {
     }
 
     var isOpen: Bool {
-        lock.withLock { open }
+        lock.withLock { descriptor >= 0 && !ending }
     }
+
+    private var ending = false
 
     func send(_ request: ComputerUseRequest) async throws -> ComputerUseResponse.Outcome {
         let body = try JSONEncoder().encode(request)
         return try await withCheckedThrowingContinuation { continuation in
             lock.lock()
-            guard open else {
+            guard descriptor >= 0, !ending else {
                 lock.unlock()
-                continuation.resume(throwing: Ended.beforeAnswer)
+                continuation.resume(throwing: Ended())
                 return
             }
             waiting[request.id] = continuation
-            let written = write(ComputerUseWire.frame(body))
+            let written = write(ComputerUseWire.frame(body), to: descriptor)
             lock.unlock()
             guard written else {
-                finish(request.id, with: .failure(Ended.beforeAnswer))
+                finish(request.id, with: .failure(Ended()))
                 return
             }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.answerPatience) { [weak self] in
-                self?.finish(request.id, with: .failure(ComputerUseHelperFailure(.timedOut, "the helper took too long")))
+                guard let self,
+                      finish(request.id, with: .failure(ComputerUseHelperFailure(.timedOut, "the helper took too long")))
+                else { return }
+                end()
             }
         }
     }
 
     func end() {
         lock.lock()
-        let wasOpen = open
-        if open, let body = try? JSONEncoder().encode(ComputerUseRequest(id: 0, command: .quit)) {
-            _ = write(ComputerUseWire.frame(body))
+        let wasOpen = descriptor >= 0 && !ending
+        if wasOpen {
+            ending = true
+            if let body = try? JSONEncoder().encode(ComputerUseRequest(id: 0, command: .quit)) {
+                _ = write(ComputerUseWire.frame(body), to: descriptor)
+            }
+            shutdown(descriptor, SHUT_RDWR)
         }
-        open = false
         let pending = waiting
         waiting = [:]
         lock.unlock()
-        pending.values.forEach { $0.resume(throwing: Ended.beforeAnswer) }
+        pending.values.forEach { $0.resume(throwing: Ended()) }
         guard wasOpen else { return }
-        shutdown(descriptor, SHUT_RDWR)
         let process = process
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
             if let helper = NSRunningApplication(processIdentifier: process), !helper.isTerminated,
@@ -277,7 +341,7 @@ final class ComputerUseHelperConnection: @unchecked Sendable {
         }
     }
 
-    private func write(_ data: Data) -> Bool {
+    private func write(_ data: Data, to descriptor: Int32) -> Bool {
         data.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
@@ -290,11 +354,13 @@ final class ComputerUseHelperConnection: @unchecked Sendable {
         }
     }
 
-    private func finish(_ id: UInt64, with result: Result<ComputerUseResponse.Outcome, any Error>) {
+    @discardableResult
+    private func finish(_ id: UInt64, with result: Result<ComputerUseResponse.Outcome, any Error>) -> Bool {
         lock.lock()
         let continuation = waiting.removeValue(forKey: id)
         lock.unlock()
         continuation?.resume(with: result)
+        return continuation != nil
     }
 
     private func readExactly(_ count: Int) -> Data? {
@@ -302,7 +368,7 @@ final class ComputerUseHelperConnection: @unchecked Sendable {
         var offset = 0
         let complete = data.withUnsafeMutableBytes { bytes -> Bool in
             while offset < count {
-                let got = Darwin.read(descriptor, bytes.baseAddress! + offset, count - offset)
+                let got = Darwin.read(reading, bytes.baseAddress! + offset, count - offset)
                 if got < 0, errno == EINTR { continue }
                 guard got > 0 else { return false }
                 offset += got
@@ -319,11 +385,12 @@ final class ComputerUseHelperConnection: @unchecked Sendable {
             finish(response.id, with: .success(response.outcome))
         }
         lock.lock()
-        open = false
+        let closing = descriptor
+        descriptor = -1
         let pending = waiting
         waiting = [:]
         lock.unlock()
-        Darwin.close(descriptor)
-        pending.values.forEach { $0.resume(throwing: Ended.beforeAnswer) }
+        if closing >= 0 { Darwin.close(closing) }
+        pending.values.forEach { $0.resume(throwing: Ended()) }
     }
 }

@@ -4,9 +4,9 @@ import YardletAgentTools
 @MainActor
 protocol ComputerUseDriving: AnyObject {
     func apps() async throws -> ComputerUseApps
-    func windows(of pid: Int32) async throws -> [ComputerUseWindow]
-    func snapshot(of pid: Int32, window: UInt32, limit: Int) async throws -> ComputerUseTree
-    func screenshot(of pid: Int32, window: UInt32, longestEdge: Int, region: ComputerUseRect?) async throws
+    func windows(of app: ComputerUseApp) async throws -> [ComputerUseWindow]
+    func snapshot(of app: ComputerUseApp, window: UInt32, limit: Int) async throws -> ComputerUseTree
+    func screenshot(of app: ComputerUseApp, window: UInt32, longestEdge: Int, region: ComputerUseRect?) async throws
         -> ComputerUseCapture
     func stop()
 }
@@ -141,20 +141,23 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
         var result: AgentToolResult
     }
 
-    private static func appKey(_ app: ComputerUseApp) -> String {
-        app.bundleID ?? app.name
+    static func appKey(_ app: ComputerUseApp) -> String {
+        app.bundleID.map { "bundle:\($0)" } ?? "name:\(app.name)"
     }
 
-    private static func appLabel(_ app: ComputerUseApp) -> String {
-        app.bundleID.map { "\(app.name) (\($0))" } ?? app.name
+    private func name(_ app: ComputerUseApp) -> String {
+        ComputerUseText.field(app.name, scrub: scrub) ?? app.bundleID ?? "the app"
+    }
+
+    private func appLabel(_ app: ComputerUseApp) -> String {
+        app.bundleID.map { "\(name(app)) (\($0))" } ?? name(app)
     }
 
     private func listApps(_ driver: any ComputerUseDriving, task: UUID) async throws -> AgentToolResult {
         let listing = try await driver.apps()
         var entries: [ToolJSON] = []
         for app in listing.apps.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
-            let name = ComputerUseText.field(app.name, scrub: scrub) ?? app.bundleID ?? "app"
-            var fields: [String: ToolJSON] = ["app": .string(name)]
+            var fields: [String: ToolJSON] = ["app": .string(name(app))]
             if let bundleID = app.bundleID { fields["bundleID"] = .string(bundleID) }
             let tier = ComputerUseAppPolicy.tier(of: app, ownIdentifier: ownIdentifier)
             let grant = approvals.grant(for: Self.appKey(app), in: task)
@@ -168,7 +171,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
                 if app.isHidden { fields["hidden"] = .bool(true) }
                 let using = app.isFrontmost && (listing.secondsSincePersonInput ?? .infinity) < Self.personUseWindow
                 fields["personUsing"] = .bool(using)
-                let windows = (try? await driver.windows(of: app.pid)) ?? []
+                let windows = (try? await driver.windows(of: app)) ?? []
                 fields["windows"] = .array(windows.map(windowJSON))
             case (.viewOnly, nil):
                 fields["access"] = .string("ask (view only)")
@@ -207,44 +210,75 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
             throw Refusal(result: .failure("app names the app: its name or bundle id from mac_apps.",
                                            .invalidArguments, retry: .withChanges))
         }
+        let (app, using) = try await runningApp(matching: query, driver)
+        let tier = try allowedTier(of: app)
+        if let grant = approvals.grant(for: Self.appKey(app), in: task) {
+            return Approved(app: app, grant: grant, personIsUsing: using)
+        }
+        let card = ComputerUseApprovalCard(appName: name(app), tier: tier)
+        guard let grant = ComputerUseApprovalCard.grant(for: await askPerson(card, task)), !Task.isCancelled else {
+            throw Refusal(result: .failure("The person did not allow this task to use \(name(app)), so nothing was "
+                + "read.", .refused, retry: .no))
+        }
+        guard isOn() else { throw Refusal(result: Self.featureOff) }
+        let allowed = tier.ceiling == .viewOnly ? ComputerUseGrant.viewOnly : grant
+        approvals.approve(Self.appKey(app), as: allowed, in: task)
+        let (current, stillUsing) = try await runningApp(matching: app, driver)
+        _ = try allowedTier(of: current)
+        return Approved(app: current, grant: allowed, personIsUsing: stillUsing)
+    }
+
+    private func allowedTier(of app: ComputerUseApp) throws -> ComputerUseAppTier {
+        let tier = ComputerUseAppPolicy.tier(of: app, ownIdentifier: ownIdentifier)
+        if case let .blocked(reason) = tier {
+            throw Refusal(result: .failure("Yardlet never lets agents see or use \(appLabel(app)): \(reason).",
+                                           .refused, retry: .no))
+        }
+        return tier
+    }
+
+    private func runningApp(matching query: String,
+                            _ driver: any ComputerUseDriving) async throws -> (ComputerUseApp, Bool) {
         let listing = try await driver.apps()
-        let apps = listing.apps
-        var matches = apps.filter { $0.bundleID?.caseInsensitiveCompare(query) == .orderedSame }
-        if matches.isEmpty { matches = apps.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame } }
+        var matches = listing.apps.filter { $0.bundleID?.caseInsensitiveCompare(query) == .orderedSame }
+        if matches.isEmpty {
+            matches = listing.apps.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        }
         guard let app = matches.first else {
             throw Refusal(result: .failure("No running app is named \(query). mac_apps lists them.", .notFound,
                                            retry: .withChanges, details: ["next": .string(ComputerUseToolCatalog.apps)]))
         }
-        guard matches.count == 1 || Set(matches.compactMap(\.bundleID)).count <= 1 else {
-            let names = matches.compactMap(\.bundleID).joined(separator: ", ")
+        guard matches.count == 1 || (matches.allSatisfy { $0.bundleID != nil }
+                                     && Set(matches.compactMap(\.bundleID)).count == 1) else {
+            let names = matches.map { $0.bundleID ?? "an app without a bundle id" }.joined(separator: ", ")
             throw Refusal(result: .failure("Several running apps are named \(query): \(names). Pass the bundle id.",
                                            .invalidArguments, retry: .withChanges))
         }
-        let tier = ComputerUseAppPolicy.tier(of: app, ownIdentifier: ownIdentifier)
-        if case let .blocked(reason) = tier {
-            throw Refusal(result: .failure("Yardlet never lets agents see or use \(Self.appLabel(app)): \(reason).",
-                                           .refused, retry: .no))
+        return (app, Self.personIsUsing(app, listing))
+    }
+
+    private func runningApp(matching app: ComputerUseApp,
+                            _ driver: any ComputerUseDriving) async throws -> (ComputerUseApp, Bool) {
+        let listing = try await driver.apps()
+        let key = Self.appKey(app)
+        let same = listing.apps.filter { Self.appKey($0) == key }
+        guard let current = same.first(where: { $0.pid == app.pid }) ?? same.first, app.bundleID != nil || same.count == 1
+        else {
+            throw Refusal(result: Self.result(for: ComputerUseHelperFailure(.appNotFound, "")))
         }
-        let using = app.isFrontmost && (listing.secondsSincePersonInput ?? .infinity) < Self.personUseWindow
-        if let grant = approvals.grant(for: Self.appKey(app), in: task) {
-            return Approved(app: app, grant: grant, personIsUsing: using)
-        }
-        let card = ComputerUseApprovalCard(appName: app.name, tier: tier)
-        guard let grant = ComputerUseApprovalCard.grant(for: await askPerson(card, task)), !Task.isCancelled else {
-            throw Refusal(result: .failure("The person did not allow this task to use \(app.name), so nothing was "
-                + "read.", .refused, retry: .no))
-        }
-        let allowed = tier.ceiling == .viewOnly ? ComputerUseGrant.viewOnly : grant
-        approvals.approve(Self.appKey(app), as: allowed, in: task)
-        return Approved(app: app, grant: allowed, personIsUsing: using)
+        return (current, Self.personIsUsing(current, listing))
+    }
+
+    private static func personIsUsing(_ app: ComputerUseApp, _ listing: ComputerUseApps) -> Bool {
+        app.isFrontmost && (listing.secondsSincePersonInput ?? .infinity) < personUseWindow
     }
 
     private func window(_ arguments: ToolJSON, of app: ComputerUseApp,
                         _ driver: any ComputerUseDriving) async throws -> ComputerUseWindow {
-        let windows = try await driver.windows(of: app.pid)
+        let windows = try await driver.windows(of: app)
         if let asked = Self.integer(arguments["window"]) {
             guard let window = windows.first(where: { Int64($0.id) == asked }) else {
-                throw Refusal(result: .failure("\(app.name) has no window \(asked). mac_apps lists its windows.",
+                throw Refusal(result: .failure("\(name(app)) has no window \(asked). mac_apps lists its windows.",
                                                .notFound, retry: .withChanges,
                                                details: ["next": .string(ComputerUseToolCatalog.apps)]))
             }
@@ -252,13 +286,13 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
         }
         guard let window = windows.first(where: \.isFocused) ?? windows.first(where: { !$0.isMinimized })
                 ?? windows.first else {
-            throw Refusal(result: .failure("\(app.name) has no window to read.", .notFound, retry: .later))
+            throw Refusal(result: .failure("\(name(app)) has no window to read.", .notFound, retry: .later))
         }
         return window
     }
 
     private func provenance(_ app: ComputerUseApp, _ window: ComputerUseWindow) -> String {
-        var line = "App: \(Self.appLabel(app)), window \(window.id)"
+        var line = "App: \(appLabel(app)), window \(window.id)"
         if let title = ComputerUseText.field(window.title, scrub: scrub) { line += " " + ComputerUseText.quoted(title) }
         return line + "."
     }
@@ -268,7 +302,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
         let approved = try await approvedApp(arguments, driver, task: task)
         let app = approved.app
         let window = try await window(arguments, of: app, driver)
-        let tree = try await driver.snapshot(of: app.pid, window: window.id, limit: Self.mostNodes)
+        let tree = try await driver.snapshot(of: app, window: window.id, limit: Self.mostNodes)
         let key = WindowKey(app: Self.appKey(app), window: window.id)
         var book = books[task]?[key] ?? ComputerUseRefBook()
         let scrub = scrub
@@ -306,7 +340,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
         if isTruncated || isCut {
             footer.append("The window has more than this snapshot shows; pass query to find an element.")
         }
-        if approved.personIsUsing { footer.append("The person is using \(app.name) right now.") }
+        if approved.personIsUsing { footer.append("The person is using \(name(app)) right now.") }
         return .text((header + [text.trimmingCharacters(in: .newlines)] + footer).joined(separator: "\n"))
     }
 
@@ -327,7 +361,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
             }
             region = ComputerUseRect(x: x, y: y, width: width, height: height)
         }
-        let capture = try await driver.screenshot(of: app.pid, window: window.id,
+        let capture = try await driver.screenshot(of: app, window: window.id,
                                                   longestEdge: ComputerUseToolCatalog.longestEdge, region: region)
         let perPixel = capture.source.width / Double(max(capture.pixelWidth, 1))
         var lines = [provenance(app, window)]
@@ -343,7 +377,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
             + "\(Self.factor(perPixel))) for image pixel (x, y), where (left, top) is "
             + "(\(Self.points(capture.source.x)), \(Self.points(capture.source.y))); the display has "
             + "\(Self.factor(capture.backingScale)) pixels per point.")
-        if approved.personIsUsing { lines.append("The person is using \(app.name) right now.") }
+        if approved.personIsUsing { lines.append("The person is using \(name(app)) right now.") }
         return AgentToolResult(content: [
             .image(data: capture.png.base64EncodedString(), mimeType: "image/png"),
             .text(lines.joined(separator: "\n"))
@@ -387,6 +421,8 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
                 + "Recording, then call again.", .refused, retry: .afterChecking)
         case .appNotFound:
             .failure("The app is no longer running. mac_apps lists the running apps.", .notFound, retry: .withChanges)
+        case .blocked:
+            .failure("Yardlet never lets agents see or use this app: \(failure.message).", .refused, retry: .no)
         case .windowNotFound:
             .failure("The window is gone. mac_apps lists the app's windows.", .notFound, retry: .withChanges)
         case .timedOut:

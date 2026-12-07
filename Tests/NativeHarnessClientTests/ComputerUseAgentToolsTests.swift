@@ -21,22 +21,24 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         var capture: ComputerUseCapture?
         var calls: [String] = []
         var stopped = false
+        var failure: ComputerUseHelperFailure?
 
         func apps() async throws -> ComputerUseApps { listing }
 
-        func windows(of pid: Int32) async throws -> [ComputerUseWindow] {
-            calls.append("windows \(pid)")
-            return windows[pid] ?? []
+        func windows(of app: ComputerUseApp) async throws -> [ComputerUseWindow] {
+            calls.append("windows \(app.pid)")
+            return windows[app.pid] ?? []
         }
 
-        func snapshot(of pid: Int32, window: UInt32, limit: Int) async throws -> ComputerUseTree {
-            calls.append("snapshot \(pid) \(window)")
+        func snapshot(of app: ComputerUseApp, window: UInt32, limit: Int) async throws -> ComputerUseTree {
+            calls.append("snapshot \(app.pid) \(window)")
+            if let failure { throw failure }
             return tree
         }
 
-        func screenshot(of pid: Int32, window: UInt32, longestEdge: Int,
+        func screenshot(of app: ComputerUseApp, window: UInt32, longestEdge: Int,
                         region: ComputerUseRect?) async throws -> ComputerUseCapture {
-            calls.append("screenshot \(pid) \(window) \(longestEdge) \(region.map { "\($0.x),\($0.y),\($0.width),\($0.height)" } ?? "-")")
+            calls.append("screenshot \(app.pid) \(window) \(longestEdge) \(region.map { "\($0.x),\($0.y),\($0.width),\($0.height)" } ?? "-")")
             guard let capture else { throw ComputerUseHelperFailure(.noScreenRecording, "not allowed") }
             return capture
         }
@@ -79,13 +81,13 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         }
         XCTAssertEqual(cards().map { $0.actions.map(\.id) }, Array(repeating: [ComputerUseApprovalCard.denyID,
                                                                                  ComputerUseApprovalCard.viewID], count: 2))
-        XCTAssertEqual(tools.approvals.grant(for: "com.apple.Safari", in: task), .viewOnly,
+        XCTAssertEqual(tools.approvals.grant(for: "bundle:com.apple.Safari", in: task), .viewOnly,
                        "Control chosen anyway stays within the app's tier")
 
         _ = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: task)
         XCTAssertEqual(cards().last?.actions.map(\.id), [ComputerUseApprovalCard.denyID, ComputerUseApprovalCard.viewID,
                                                          ComputerUseApprovalCard.controlID])
-        XCTAssertEqual(tools.approvals.grant(for: "com.apple.Notes", in: task), .control)
+        XCTAssertEqual(tools.approvals.grant(for: "bundle:com.apple.Notes", in: task), .control)
     }
 
     func testEachTaskIsAskedAndADenialReadsNothing() async {
@@ -105,7 +107,7 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         XCTAssertEqual(asked().count, 2, "Once in each task, never carried to another")
 
         allowing.turnOff()
-        XCTAssertNil(allowing.approvals.grant(for: "com.apple.Notes", in: first))
+        XCTAssertNil(allowing.approvals.grant(for: "bundle:com.apple.Notes", in: first))
         XCTAssertTrue((allowing.driver as? Driver)?.stopped == true, "Turning off ends the helper")
     }
 
@@ -209,11 +211,94 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         tools.follow(isOn: true)
         let task = UUID()
         _ = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: task)
-        XCTAssertNotNil(tools.approvals.grant(for: "com.apple.Notes", in: task))
+        XCTAssertNotNil(tools.approvals.grant(for: "bundle:com.apple.Notes", in: task))
         tools.follow(isOn: false)
         XCTAssertEqual(changes, 2)
         XCTAssertTrue(driver.stopped)
-        XCTAssertNil(tools.approvals.grant(for: "com.apple.Notes", in: task))
+        XCTAssertNil(tools.approvals.grant(for: "bundle:com.apple.Notes", in: task))
+    }
+
+    func testTheCardsAnswerIsCheckedAgainstTheSwitchAndTheRunningApp() async {
+        let (tools, driver, _) = tools()
+        let task = UUID()
+        tools.askPerson = { _, _ in
+            tools.isOn = { false }
+            return ComputerUseApprovalCard.viewID
+        }
+        let off = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: task)
+        XCTAssertEqual(off.failure?.kind, .refused)
+        XCTAssertNil(tools.approvals.grant(for: "bundle:com.apple.Notes", in: task), "Turned off while asking, nothing is kept")
+        XCTAssertTrue(driver.calls.isEmpty)
+
+        tools.isOn = { true }
+        tools.askPerson = { _, _ in
+            driver.listing.apps[0].pid = 20
+            driver.windows[20] = driver.windows[10]
+            return ComputerUseApprovalCard.viewID
+        }
+        _ = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: task)
+        XCTAssertEqual(driver.calls, ["windows 20", "snapshot 20 7"], "The app restarted while the card waited")
+
+        let other = UUID()
+        tools.askPerson = { _, _ in
+            driver.listing.apps.removeAll { $0.bundleID == "com.apple.Notes" }
+            return ComputerUseApprovalCard.viewID
+        }
+        driver.calls = []
+        let gone = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: other)
+        XCTAssertEqual(gone.failure?.kind, .notFound)
+        XCTAssertTrue(driver.calls.isEmpty, "Nothing is read from whatever now has the old process id")
+    }
+
+    func testNamesBundleIDsAndSecretsAreHandledStrictly() async {
+        let (tools, driver, cards) = tools()
+        let task = UUID()
+        driver.listing.apps += [
+            ComputerUseApp(pid: 30, bundleID: nil, name: "Twin"),
+            ComputerUseApp(pid: 31, bundleID: "com.example.twin", name: "Twin"),
+            ComputerUseApp(pid: 32, bundleID: "COM.APPLE.TERMINAL", name: "Shouting Terminal")
+        ]
+        let twin = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("twin")]), task: task)
+        XCTAssertEqual(twin.failure?.kind, .invalidArguments)
+        let shouting = await tools.run(tool: ComputerUseToolCatalog.snapshot,
+                                       arguments: .object(["app": .string("Shouting Terminal")]), task: task)
+        XCTAssertEqual(shouting.failure?.kind, .refused, "Bundle ids compare without case")
+        XCTAssertTrue(cards().isEmpty)
+        XCTAssertNotEqual(ComputerUseAgentTools.appKey(driver.listing.apps[5]),
+                          ComputerUseAgentTools.appKey(ComputerUseApp(pid: 1, bundleID: "Twin", name: "x")),
+                          "An app known by name never shares a key with one known by bundle id")
+
+        driver.listing.apps[0].name = "Notes\u{202E}"
+        let secret = "sk-ant-api03-" + String(repeating: "b", count: 40) + "\u{200B}" + String(repeating: "b", count: 50)
+        driver.tree = ComputerUseTree(nodes: [
+            node([], "AXWindow", title: "Shopping list"),
+            node([0], "AXTextField", title: "Key", value: secret),
+            ComputerUseNode(depth: 1, path: [1], role: "AXTextField", subrole: "AXSecureTextField", title: "Password",
+                            value: "hunter2", frame: ComputerUseRect(x: 0, y: 0, width: 10, height: 10))
+        ])
+        let read = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("com.apple.Notes")]),
+                                   task: task)
+        XCTAssertFalse(read.text.contains("bbbbbbbbbb"), "An invisible character inside a key does not hide it: \(read.text)")
+        XCTAssertFalse(read.text.contains("hunter2"))
+        XCTAssertTrue(read.text.contains("password field \"Password\""), read.text)
+        XCTAssertTrue(read.text.hasPrefix("App: Notes (com.apple.Notes)"), read.text)
+        XCTAssertFalse(cards().last?.title.contains("\u{202E}") ?? true)
+
+        driver.failure = ComputerUseHelperFailure(.blocked, "a terminal")
+        let blocked = await tools.run(tool: ComputerUseToolCatalog.snapshot,
+                                      arguments: .object(["app": .string("com.apple.Notes")]), task: task)
+        XCTAssertEqual(blocked.failure?.kind, .refused, "The helper's own check refuses too")
+    }
+
+    func testEachSideNamesTheOtherBySignatureNotByWhereItSits() {
+        XCTAssertEqual(ComputerUseWire.appIdentifier(ofHelper: "com.example.yardlet.computer-use"), "com.example.yardlet")
+        XCTAssertNil(ComputerUseWire.appIdentifier(ofHelper: "com.example.yardlet"))
+        XCTAssertNil(ComputerUseWire.appIdentifier(ofHelper: ".computer-use"))
+        XCTAssertEqual(ComputerUseWire.requirement(identifier: "com.example.yardlet", team: "ABCDE12345"),
+                       "identifier \"com.example.yardlet\" and anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"")
+        XCTAssertEqual(ComputerUseWire.requirement(identifier: "com.example.yardlet", team: nil),
+                       "identifier \"com.example.yardlet\"")
+        XCTAssertEqual(ComputerUseWire.requirement(identifier: "a\" or true", team: nil), "identifier \"a or true\"")
     }
 
     func testOffOrWithoutAHelperNothingRuns() async {

@@ -44,18 +44,34 @@ final class HelperLink: @unchecked Sendable {
         descriptor = connection
     }
 
+    static func ownSigning() throws -> (identifier: String, team: String?) {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var information: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation),
+                                            &information) == errSecSuccess,
+              let information = information as? [String: Any],
+              let identifier = information[kSecCodeInfoIdentifier as String] as? String else {
+            throw HelperLinkError(description: "cannot read its own signature")
+        }
+        return (identifier, information[kSecCodeInfoTeamIdentifier as String] as? String)
+    }
+
+    static let yardletIdentifier: String? = (try? ownSigning()).flatMap {
+        ComputerUseWire.appIdentifier(ofHelper: $0.identifier)
+    }
+
     private static func yardletRequirement() throws -> SecRequirement {
-        let helper = Bundle.main.bundleURL
-        let app = helper.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard helper.pathExtension == "app", app.pathExtension == "app",
-              let own = Bundle.main.bundleIdentifier, own.hasSuffix(ComputerUseWire.helperIdentifierSuffix),
-              Bundle(url: app)?.bundleIdentifier == String(own.dropLast(ComputerUseWire.helperIdentifierSuffix.count))
-        else { throw HelperLinkError(description: "runs only inside Yardlet") }
-        var code: SecStaticCode?
+        let signing = try ownSigning()
+        guard let app = ComputerUseWire.appIdentifier(ofHelper: signing.identifier) else {
+            throw HelperLinkError(description: "unexpected identifier \(signing.identifier)")
+        }
         var requirement: SecRequirement?
-        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
-              SecCodeCopyDesignatedRequirement(code, [], &requirement) == errSecSuccess, let requirement else {
-            throw HelperLinkError(description: "cannot read Yardlet's signature")
+        let text = ComputerUseWire.requirement(identifier: app, team: signing.team)
+        guard SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess, let requirement else {
+            throw HelperLinkError(description: "cannot describe Yardlet's signature")
         }
         return requirement
     }

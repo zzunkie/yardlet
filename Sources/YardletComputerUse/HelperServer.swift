@@ -48,11 +48,14 @@ final class HelperServer {
                 return .access(HelperAccess.current())
             case .apps:
                 return .apps(HelperApps.running())
-            case let .windows(pid):
+            case let .windows(pid, bundleID):
+                try HelperApps.check(pid, is: bundleID)
                 return .windows(try HelperApps.windows(of: pid))
-            case let .snapshot(pid, window, limit):
+            case let .snapshot(pid, bundleID, window, limit):
+                try HelperApps.check(pid, is: bundleID)
                 return .snapshot(try HelperAccessibility.tree(of: pid, window: window, limit: limit))
-            case let .screenshot(pid, window, longestEdge, region):
+            case let .screenshot(pid, bundleID, window, longestEdge, region):
+                try HelperApps.check(pid, is: bundleID)
                 return .screenshot(try await HelperCapture.capture(pid: pid, window: window, longestEdge: longestEdge,
                                                                    region: region))
             case .quit:

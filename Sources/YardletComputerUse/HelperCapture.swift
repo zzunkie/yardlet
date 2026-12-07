@@ -18,10 +18,14 @@ enum HelperCapture {
             throw ComputerUseHelperFailure(.failed, "the window is minimized or on another Space, so it has no picture")
         }
         let filter = SCContentFilter(desktopIndependentWindow: window)
-        let scale = Double(filter.pointPixelScale)
+        let scale = max(1, Double(filter.pointPixelScale))
         let frame = window.frame
-        let source = region.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-            ?? CGRect(origin: .zero, size: frame.size)
+        let whole = CGRect(origin: .zero, size: frame.size)
+        let source = region.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height).intersection(whole) }
+            ?? whole
+        guard !source.isNull, source.width >= 1, source.height >= 1 else {
+            throw ComputerUseHelperFailure(.failed, "the region lies outside the window")
+        }
         let native = CGSize(width: source.width * scale, height: source.height * scale)
         let shrink = min(1, Double(longestEdge) / max(native.width, native.height, 1))
         let configuration = SCStreamConfiguration()

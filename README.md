@@ -434,8 +434,9 @@ YARDLET_SIGNING_IDENTITY="Developer ID Application: <name> (<team>)" ./scripts/b
   Yardlet's own children.
 - Yardlet Computer Use (`Contents/Helpers/Yardlet Computer Use.app`) is signed with
   `<app identifier>.computer-use` as its identifier and no entitlements. Yardlet starts it through Launch
-  Services and accepts it over a local socket by its designated requirement; it accepts only the app it sits in,
-  by that app's ([COMPUTER_USE](docs/COMPUTER_USE.md), "The helper").
+  Services and accepts it over a local socket only with that identifier, signed by Yardlet's own team; the
+  helper accepts only the app identifier its own name carries, signed by its own team, wherever it sits
+  ([COMPUTER_USE](docs/COMPUTER_USE.md), "The helper").
 - The lid helper behind Settings › General › "Keep tasks working with the lid closed"
   (`Contents/Helpers/yardlet-lid-helper`, with its launchd property list in
   `Contents/Library/LaunchDaemons`) is signed with its label, `<app identifier>.lid-helper`, as its

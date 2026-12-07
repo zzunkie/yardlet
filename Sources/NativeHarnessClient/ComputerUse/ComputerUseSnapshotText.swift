@@ -23,7 +23,7 @@ enum ComputerUseText {
 
     static func field(_ text: String?, scrub: (String) -> String) -> String? {
         guard let text else { return nil }
-        let line = visible(scrub(text)).split(whereSeparator: \.isNewline).joined(separator: " ")
+        let line = scrub(visible(text)).split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return nil }
         return line.count > longestField ? String(line.prefix(longestField)) + "\u{2026}" : line
@@ -144,7 +144,8 @@ enum ComputerUseSnapshotText {
 
     static func describe(_ node: ComputerUseNode, name: String?, scrub: (String) -> String) -> String? {
         if let frame = node.frame, frame.width <= 0 || frame.height <= 0, !node.path.isEmpty { return nil }
-        let value = ComputerUseText.field(node.value, scrub: scrub)
+        let secret = node.role == "AXSecureTextField" || node.subrole == "AXSecureTextField"
+        let value = secret ? nil : ComputerUseText.field(node.value, scrub: scrub)
         let placeholder = ComputerUseText.field(node.placeholder, scrub: scrub)
         let actions = node.actions.filter { !quietActions.contains($0) }
         let interactive = interactiveRoles.contains(node.role)
@@ -153,7 +154,7 @@ enum ComputerUseSnapshotText {
         let shownValue = isText && name == nil ? nil : value
         guard node.path.isEmpty || interactive || shownName != nil || shownValue != nil || !actions.isEmpty
                 || node.isFocused || node.isSelected else { return nil }
-        var text = roleName(node.role)
+        var text = secret ? "password field" : roleName(node.role)
         if let shownName { text += " " + ComputerUseText.quoted(shownName) }
         if let shownValue { text += " value=" + ComputerUseText.quoted(shownValue) }
         if let placeholder, shownValue == nil { text += " placeholder=" + ComputerUseText.quoted(placeholder) }

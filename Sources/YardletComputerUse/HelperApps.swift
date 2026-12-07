@@ -24,6 +24,17 @@ enum HelperApps {
         return ComputerUseApps(apps: apps, secondsSincePersonInput: idle)
     }
 
+    static func check(_ pid: Int32, is bundleID: String?) throws {
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+              app.bundleIdentifier == bundleID else {
+            throw ComputerUseHelperFailure(.appNotFound, "the app is no longer running")
+        }
+        if let id = app.bundleIdentifier,
+           let reason = ComputerUseBlockedApps.reason(for: id, yardlet: HelperLink.yardletIdentifier) {
+            throw ComputerUseHelperFailure(.blocked, reason)
+        }
+    }
+
     static func windows(of pid: Int32) throws -> [ComputerUseWindow] {
         guard NSRunningApplication(processIdentifier: pid).map({ !$0.isTerminated }) == true else {
             throw ComputerUseHelperFailure(.appNotFound, "the app is not running")

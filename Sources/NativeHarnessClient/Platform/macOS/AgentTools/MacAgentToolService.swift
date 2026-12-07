@@ -226,6 +226,7 @@ final class MacAgentToolService: NativeSurfaceResource {
     func stop() {}
 
     func terminateForApplicationShutdown() {
+        computerUse.turnOff()
         connectors.finishSaving()
         listener?.stop()
         listener = nil

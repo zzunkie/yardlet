@@ -19,9 +19,17 @@ enum HelperAccessibility {
 
     static let attributes = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-        kAXValueAttribute, kAXPlaceholderValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
+        kAXPlaceholderValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
         kAXSelectedAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute
     ] as [String]
+
+    static let secureRoles: Set<String> = [kAXSecureTextFieldSubrole, "AXSecureTextField"]
+
+    static let valuelessRoles: Set<String> = [
+        "AXWindow", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXToolbar", "AXLayoutArea", "AXLayoutItem",
+        "AXList", "AXTable", "AXOutline", "AXBrowser", "AXGrid", "AXRow", "AXColumn", "AXCell", "AXTabGroup",
+        "AXRadioGroup", "AXMenuBar", "AXMenu", "AXSheet", "AXDrawer", "AXSplitter", "AXImage", "AXUnknown"
+    ]
 
     static let longLists: Set<String> = ["AXList", "AXTable", "AXOutline", "AXBrowser", "AXGrid", "AXRows"]
 
@@ -35,8 +43,9 @@ enum HelperAccessibility {
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
         let focused = element(app, kAXFocusedWindowAttribute)
         return elements(app, kAXWindowsAttribute).compactMap { window in
+            AXUIElementSetMessagingTimeout(window, messagingTimeout)
             guard let frame = frame(of: window) else { return nil }
-            return Window(element: window, title: string(window, kAXTitleAttribute), frame: frame,
+            return Window(element: window, title: capped(string(window, kAXTitleAttribute)), frame: frame,
                           isMinimized: bool(window, kAXMinimizedAttribute) ?? false,
                           isFocused: focused.map { CFEqual($0, window) } ?? false)
         }
@@ -80,15 +89,17 @@ enum HelperAccessibility {
                 return item
             }
             let role = value(kAXRoleAttribute) as? String ?? "AXUnknown"
-            let secret = [role, value(kAXSubroleAttribute) as? String].contains(kAXSecureTextFieldSubrole)
+            let subrole = value(kAXSubroleAttribute) as? String
+            let secret = secureRoles.contains(role) || subrole.map(secureRoles.contains) == true
+            let shown = secret || valuelessRoles.contains(role) ? nil : text(copy(element, kAXValueAttribute))
             var names: CFArray?
             let actions = AXUIElementCopyActionNames(element, &names) == .success ? (names as? [String] ?? []) : []
             nodes.append(ComputerUseNode(
-                depth: path.count, path: path, role: role, subrole: value(kAXSubroleAttribute) as? String,
-                identifier: value(kAXIdentifierAttribute) as? String, title: value(kAXTitleAttribute) as? String,
-                label: value(kAXDescriptionAttribute) as? String,
-                value: secret ? nil : text(value(kAXValueAttribute)),
-                placeholder: value(kAXPlaceholderValueAttribute) as? String, actions: actions,
+                depth: path.count, path: path, role: role, subrole: subrole,
+                identifier: capped(value(kAXIdentifierAttribute) as? String),
+                title: capped(value(kAXTitleAttribute) as? String),
+                label: capped(value(kAXDescriptionAttribute) as? String), value: shown,
+                placeholder: capped(value(kAXPlaceholderValueAttribute) as? String), actions: actions,
                 isEnabled: (value(kAXEnabledAttribute) as? Bool) ?? true,
                 isFocused: (value(kAXFocusedAttribute) as? Bool) ?? false,
                 isSelected: (value(kAXSelectedAttribute) as? Bool) ?? false,
@@ -112,11 +123,22 @@ enum HelperAccessibility {
         return ComputerUseTree(nodes: nodes, isTruncated: truncated, seconds: seconds)
     }
 
+    private static func capped(_ text: String?) -> String? {
+        guard let text else { return nil }
+        return text.count > ComputerUseWire.longestString ? String(text.prefix(ComputerUseWire.longestString)) : text
+    }
+
+    private static func copy(_ element: AXUIElement, _ name: String) -> AnyObject? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+
     private static func text(_ value: AnyObject?) -> String? {
         switch value {
-        case let string as String: string
+        case let string as String: capped(string)
         case let number as NSNumber: number.stringValue
-        case let url as URL: url.absoluteString
+        case let url as URL: capped(url.absoluteString)
         default: nil
         }
     }

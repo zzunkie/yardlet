@@ -6,6 +6,19 @@ package enum ComputerUseWire {
     package static let socketArgument = "--yardlet-socket"
     package static let idleLimit: Duration = .seconds(600)
     package static let maximumFrame = 64 << 20
+    package static let longestString = 8_192
+
+    package static func appIdentifier(ofHelper helper: String) -> String? {
+        guard helper.hasSuffix(helperIdentifierSuffix), helper.count > helperIdentifierSuffix.count else { return nil }
+        return String(helper.dropLast(helperIdentifierSuffix.count))
+    }
+
+    package static func requirement(identifier: String, team: String?) -> String {
+        let quoted = "\"" + identifier.replacingOccurrences(of: "\"", with: "") + "\""
+        guard let team, !team.isEmpty else { return "identifier \(quoted)" }
+        let unit = "\"" + team.replacingOccurrences(of: "\"", with: "") + "\""
+        return "identifier \(quoted) and anchor apple generic and certificate leaf[subject.OU] = \(unit)"
+    }
 
     package static func frame(_ body: Data) -> Data {
         var length = UInt32(body.count).bigEndian
@@ -173,6 +186,7 @@ package struct ComputerUseHelperFailure: Codable, Equatable, Error, Sendable {
         case noAccessibility
         case noScreenRecording
         case appNotFound
+        case blocked
         case windowNotFound
         case timedOut
         case unavailable
@@ -193,9 +207,9 @@ package struct ComputerUseRequest: Codable, Equatable, Sendable {
         case access
         case askForAccess(ComputerUseAccess.Kind)
         case apps
-        case windows(pid: Int32)
-        case snapshot(pid: Int32, window: UInt32, limit: Int)
-        case screenshot(pid: Int32, window: UInt32, longestEdge: Int, region: ComputerUseRect?)
+        case windows(pid: Int32, bundleID: String?)
+        case snapshot(pid: Int32, bundleID: String?, window: UInt32, limit: Int)
+        case screenshot(pid: Int32, bundleID: String?, window: UInt32, longestEdge: Int, region: ComputerUseRect?)
         case quit
     }
 

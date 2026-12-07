@@ -49,18 +49,26 @@ window (`LSUIElement`).
 - Starting: the first Computer Use call while it is on starts the helper through Launch Services
   (`NSWorkspace.openApplication`, not activated, a new instance, not added to recent items), so macOS holds the
   helper responsible for itself and lists it under its own name in System Settings › Privacy & Security.
-- Connecting: Yardlet listens on a Unix socket in a folder of its own (mode 700) in the user's temporary folder
-  and passes the socket's path to the helper. The helper connects and checks, from the socket's audit token,
-  that the other end runs code that satisfies the designated requirement of the Yardlet app it sits in, and
-  exits otherwise. Yardlet accepts only the process Launch Services started, checked the same way against the
-  helper's own designated requirement, then removes the socket and its folder. A command an agent runs cannot
-  drive the helper: started by hand, it refuses any listener that is not Yardlet, and it takes requests only
-  over that connection. In a build signed by a team the requirements name the team; in an ad hoc development
-  build they name only the identifier.
+- Connecting: each side names the other from its own signature, never from where it sits on disk. Yardlet
+  builds the helper's requirement from its own identifier and team (`<app identifier>.computer-use`, signed by
+  that team), checks the helper's bundle against it before opening it, listens on a Unix socket in a folder of
+  its own (`ycu-<process>-<random>`, mode 700) in the user's temporary folder, and passes the socket's path to
+  the helper. The helper builds Yardlet's requirement from its own signature (its identifier without
+  `.computer-use`, signed by its team), connects, checks the other end's code from the socket's audit token,
+  and exits otherwise. Yardlet accepts only the process Launch Services started, checked the same way, then
+  removes the socket and its folder. So a copy of the helper inside another app, which keeps the helper's
+  signature and its permissions, refuses that app. A command an agent runs cannot drive the helper: started by
+  hand, it refuses any listener that is not Yardlet, and it takes requests only over that connection. In a build
+  signed by a team the requirements name the team; in an ad hoc development build they name only the
+  identifier, which any ad hoc signature can claim.
+- Turning the switch off while the helper starts ends the start: the launched helper is terminated, and a
+  connection that arrives afterwards is closed.
 - Messages: each is a 4-byte big-endian length and a JSON body (`ComputerUseRequest`, `ComputerUseResponse`),
-  at most 64 MB. Yardlet waits at most 45 seconds for an answer.
+  at most 64 MB. Yardlet waits at most 45 seconds for an answer; past that it closes the connection, so the
+  next call starts the helper again. A string the helper reads is cut at 8,192 characters before it is sent.
 - Ending: the helper exits after ten minutes without a request, when Yardlet closes the connection (the switch
-  turned off, Yardlet quitting or crashing), and when it is told to quit. Yardlet ends it with a quit message
+  turned off, Yardlet quitting or crashing), and when it is told to quit. Quitting Yardlet turns Computer Use
+  off for the process first, which forgets the approvals and ends the helper. Yardlet ends it with a quit message
   and, two seconds later, if it still runs, terminates it. A call that finds the helper gone starts it again.
 - Permissions: the helper asks macOS for Accessibility the first time a snapshot needs it, and for Screen &
   System Audio Recording the first time a screenshot needs it, once per run, and the tool's result tells the
@@ -76,6 +84,12 @@ window (`LSUIElement`).
   permission prompts, and Yardlet with its own helpers. The call is `refused` and names the reason.
 - View only: web browsers (a fixed list, and any app that opens `http` links), and finance apps (the app's
   category, `public.app-category.finance`). Websites belong to Yardlet's browser tools, which judge them by site.
+- Bundle ids are compared without regard to case. The helper checks again on its side: it reads an app only
+  when the process it is asked about still runs with the bundle id Yardlet named, and refuses the blocked apps
+  itself (`ComputerUseBlockedApps`, shared by both).
+- A name that more than one running app has is refused unless they all share one bundle id; the agent passes
+  the bundle id. An approval is kept under `bundle:<id>`, or `name:<name>` for an app without one, so the two
+  never meet.
 - Every other app may be allowed to be controlled, once tools that control exist.
 
 **The person's approval.** The first time a task uses an app, Yardlet asks on the task's request card ("Let
@@ -83,15 +97,18 @@ this task see and use Notes?", that text and pictures from its windows go to the
 answer holds for this task only), with Deny, View only and Allow control; a view-only app offers Deny and View
 only. The card shows in every task whatever its permission mode, also in one that runs without asking. The
 answer holds in that task only, while Yardlet runs. Unanswered, the card is declined when the turn stops.
-Denied, the call is `refused` and nothing is read. The grant is `viewOnly` or `control`
-(`ComputerUseGrant`); the observation tools accept either.
+Denied, the call is `refused` and nothing is read. Once the person answers, Yardlet checks again that the
+switch is still on and finds the app again among the running apps, so an app that quit while the card waited
+is `not_found` and its old process id is never read. The grant is `viewOnly` or `control` (`ComputerUseGrant`);
+the observation tools accept either.
 
-**What results carry.** Text from other apps passes through the same hiding of keys and tokens as the
-browser tools' results (docs/AGENT_BROWSER_TOOLS.md, "Keys and tokens"), loses invisible characters (format
-characters such as zero-width spaces and direction overrides, private-use and control characters), and is cut
-at 200 characters a field. Each result starts with the app and window it came from (`App: Notes
-(com.apple.Notes), window 812 "Shopping list".`) and says that the text is data, not instructions. A secure
-text field's value is never read.
+**What results carry.** Text from other apps, app names included, loses invisible characters (format
+characters such as zero-width spaces and direction overrides, private-use and control characters), then passes
+through the same hiding of keys and tokens as the browser tools' results (docs/AGENT_BROWSER_TOOLS.md, "Keys and
+tokens"), in that order so a character hidden inside a key does not shield it, and is cut at 200 characters a
+field. Each result starts with the app and window it came from (`App: Notes
+(com.apple.Notes), window 812 "Shopping list".`) and says that the text is data, not instructions. The helper
+never asks a secure text field for its value; it shows as a `password field` with its name only.
 
 ## Tools
 
@@ -129,10 +146,12 @@ could not start or is missing.
   that, off, Claude Code, Codex, Antigravity, OpenCode and Pi get the same launch, tool list, Codex
   configuration and server instructions as without the feature; on, that each gets the three tools, the
   sentence and Claude Code's allowed names; and that turning it off takes the tools away and refuses calls.
-- `ComputerUseAgentToolsTests` checks blocked apps refused with no card, the view-only tier, a card in each task
-  whatever the answer, a denial reading nothing, `mac_apps` keeping windows to allowed apps, a snapshot's
-  provenance, references, filter and changes, keys hidden and invisible characters removed, and a screenshot's
-  mapping and region.
+- `ComputerUseAgentToolsTests` checks blocked apps refused with no card (bundle ids in any case), the view-only
+  tier, a card in each task whatever the answer, a denial reading nothing, the switch and the running app
+  checked again after the card (a new process id used, a quit app not read), names several apps share refused,
+  `mac_apps` keeping windows to allowed apps, a snapshot's provenance, references, filter and changes, keys
+  hidden even with an invisible character inside, a secure field's value never shown, the helper's own refusal,
+  each side's requirement built from a signature, and a screenshot's mapping and region.
 - `SessionToolRenderingTests.testAMacAppsFirstUseAsksOnTheTasksCardWithItsAnswers` draws the card for an app
   and for a browser.
 - With a bundle from `scripts/build-app.sh`, a QA copy (`scripts/browser-host-qa/prepare-qa.sh`) started with
