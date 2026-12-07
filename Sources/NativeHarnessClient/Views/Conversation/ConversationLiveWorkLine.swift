@@ -23,10 +23,7 @@ struct ConversationLiveWorkLine<Cell: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !isOpen, let completedSummary = live.completedSummary, !live.items.isEmpty {
-                Button {
-                    isOpen = true
-                    onToggle(true)
-                } label: {
+                Button(action: open) {
                     Text(completedSummary)
                         .font(.system(size: ConversationStatusLineFont.size * interfaceScale))
                         .foregroundStyle(.tertiary)
@@ -59,7 +56,17 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 }
             }
             if !isOpen, let preview = live.thinkingPreview {
-                LiveThinkingPreview(preview: preview)
+                if live.items.isEmpty {
+                    LiveThinkingPreview(preview: preview)
+                } else {
+                    Button(action: open) {
+                        LiveThinkingPreview(preview: preview)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .parityPointer()
+                    .accessibilityValue(L10n.string("Collapsed"))
+                }
             }
             if isOpen, !live.items.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -82,6 +89,11 @@ struct ConversationLiveWorkLine<Cell: View>: View {
         .onChange(of: ConversationWorkDisclosure.groupHasFailure(live.items)) { _, failed in
             if failed { isOpen = true }
         }
+    }
+
+    private func open() {
+        isOpen = true
+        onToggle(true)
     }
 
     private func label(isOpen: Bool) -> some View {

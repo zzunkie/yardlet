@@ -59,11 +59,17 @@ struct ConversationLiveWork: Equatable {
     var completedSummary: String? = nil
     var thinkingPreview: ThinkingPreview? = nil
 
+    var thoughtID: String? {
+        guard let last = items.last, ConversationWorkGrouping.showsThought(last),
+              activity == .thinking || Self.isStreamingThought(last) else { return nil }
+        return last.id
+    }
+
     static func make(_ turn: ConversationTurn, harness: HarnessKind, workspaceURL: URL?,
                      stepsBefore: Int = 0) -> ConversationLiveWork? {
         guard turn.status == .running else { return nil }
         let runs = ConversationWorkGrouping.runs(turn.work)
-        let live = liveRun(runs)
+        let live = liveRun(runs, keepsFinishedThought: keepsFinishedThought(turn))
         let steps = stepsBefore + turn.work.filter { ConversationWorkSummary.category(of: $0) != nil }.count
         let currentActivity = activity(turn, liveItems: live, harness: harness, workspaceURL: workspaceURL)
         return ConversationLiveWork(
@@ -71,23 +77,33 @@ struct ConversationLiveWork: Equatable {
             steps: steps,
             items: live,
             completedSummary: completedSummary(for: live, harness: harness),
-            thinkingPreview: thinkingPreview(turn, liveItems: live, activity: currentActivity)
+            thinkingPreview: thinkingPreview(liveItems: live, activity: currentActivity)
         )
     }
 
     static func listedRuns(_ turn: ConversationTurn) -> [ConversationWorkGrouping.Run] {
         let runs = ConversationWorkGrouping.runs(turn.work)
-        guard turn.status == .running, !liveRun(runs).isEmpty else { return runs }
+        guard turn.status == .running, !liveRun(runs, keepsFinishedThought: keepsFinishedThought(turn)).isEmpty
+        else { return runs }
         return Array(runs.dropLast())
     }
 
-    private static func liveRun(_ runs: [ConversationWorkGrouping.Run]) -> [ConversationItem] {
-        switch runs.last {
+    private static func keepsFinishedThought(_ turn: ConversationTurn) -> Bool {
+        turn.progress == .thinking && turn.requests.isEmpty && turn.answers.isEmpty
+    }
+
+    private static func liveRun(_ runs: [ConversationWorkGrouping.Run],
+                                keepsFinishedThought: Bool) -> [ConversationItem] {
+        func isLiveThought(_ item: ConversationItem?) -> Bool {
+            guard let item, ConversationWorkGrouping.showsThought(item) else { return false }
+            return isStreamingThought(item) || keepsFinishedThought
+        }
+        return switch runs.last {
         case let .single(item)? where item.phase == .running && ConversationWorkSummary.category(of: item) != nil:
             [item]
-        case let .single(item)? where isStreamingThought(item):
+        case let .single(item)? where isLiveThought(item):
             [item]
-        case let .group(items)? where items.contains(where: { $0.phase == .running }):
+        case let .group(items)? where items.contains(where: { $0.phase == .running }) || isLiveThought(items.last):
             items
         default:
             []
@@ -244,12 +260,11 @@ struct ConversationLiveWork: Equatable {
     }
 
     private static func thinkingPreview(
-        _ turn: ConversationTurn, liveItems: [ConversationItem], activity: Activity
+        liveItems: [ConversationItem], activity: Activity
     ) -> ThinkingPreview? {
         guard activity == .thinking else { return nil }
-        let candidate = liveItems.last(where: isStreamingThought)
-            ?? turn.work.last.flatMap { isStreamingThought($0) ? $0 : nil }
-        guard let candidate, let text = thoughtText(of: candidate) else { return nil }
+        guard let candidate = liveItems.last(where: ConversationWorkGrouping.showsThought),
+              let text = thoughtText(of: candidate) else { return nil }
         return ThinkingPreview(itemID: candidate.id, text: text)
     }
 

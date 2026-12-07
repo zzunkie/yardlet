@@ -1,7 +1,8 @@
 import Foundation
 
 enum ConversationWorkDisclosure {
-    static func lineStartsOpen(_ item: ConversationItem, choice: Bool? = nil) -> Bool {
+    static func lineStartsOpen(_ item: ConversationItem, choice: Bool? = nil, isLiveThought: Bool = false) -> Bool {
+        if isLiveThought { return item.phase == .failed || (choice ?? true) }
         if case let .tool(tool) = item.kind, tool.drawsView { return choice ?? true }
         return item.phase == .failed || choice == true
     }
