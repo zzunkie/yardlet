@@ -8,12 +8,13 @@ struct AntigravityAgentTurnFollower: Sendable {
     }
 
     private let store: AntigravityConversationStore
-    private let conversationID: String
+    let conversationID: String
     private let quietLimit: Duration
     var stepsWaitForApproval: Bool
     private var responseStep: Int64?
     private var callsWithoutResult: [String] = []
-    private var position: UInt64
+    private(set) var position: UInt64
+    let followsPrompt: Bool
     private var isAwake = false
     private var turnLines = Data()
     private var shown: [UUID: TranscriptEntryContent] = [:]
@@ -27,15 +28,18 @@ struct AntigravityAgentTurnFollower: Sendable {
         conversationID: String,
         redelivery: AntigravityRedelivery = AntigravityRedelivery(),
         quietLimit: Duration = Self.quietLimit,
-        stepsWaitForApproval: Bool = true
+        stepsWaitForApproval: Bool = true,
+        position: UInt64? = nil,
+        followsPrompt: Bool = false
     ) {
         self.store = store
         self.conversationID = conversationID
         self.quietLimit = quietLimit
         self.stepsWaitForApproval = stepsWaitForApproval
         self.redelivery = redelivery
+        self.followsPrompt = followsPrompt
         lastLine = .now
-        position = store.transcriptURL(conversationID: conversationID).flatMap(Self.size(of:)) ?? 0
+        self.position = position ?? store.transcriptURL(conversationID: conversationID).flatMap(Self.size(of:)) ?? 0
     }
 
     mutating func noteLiveStream(at now: ContinuousClock.Instant = .now) -> [HarnessEventPayload] {
@@ -46,18 +50,38 @@ struct AntigravityAgentTurnFollower: Sendable {
         return [.sessionStatusChanged(.running)]
     }
 
+    mutating func compactions() -> [HarnessEventPayload] {
+        newLines().compactMap { line in
+            guard let record = try? JSONDecoder().decode(JSONValue.self, from: line),
+                  record["type"]?.stringValue == "CHECKPOINT" else { return nil }
+            return .contextCompaction(AntigravityTranscriptParser.compaction(from: record))
+        }
+    }
+
     mutating func read(at now: ContinuousClock.Instant = .now) -> [HarnessEventPayload] {
+        guard !followsPrompt else { return compactions() }
         let lines = newLines()
         guard !lines.isEmpty else { return settleIfQuiet(at: now) }
         var atRest: Bool?
+        var outside: [HarnessEventPayload] = []
+        var live: [HarnessEventPayload] = []
         for line in lines {
             guard let record = try? JSONDecoder().decode(JSONValue.self, from: line),
                   let type = record["type"]?.stringValue else { continue }
             isAwake = isAwake || type == "SYSTEM_MESSAGE"
-            guard isAwake else { continue }
+            guard isAwake else {
+                if type == "CHECKPOINT" {
+                    outside.append(.contextCompaction(AntigravityTranscriptParser.compaction(from: record)))
+                }
+                continue
+            }
             turnLines.append(line)
             turnLines.append(0x0A)
-            guard type != "CHECKPOINT" else { continue }
+            guard type != "CHECKPOINT" else {
+                if streamsLive { live.append(.contextCompaction(AntigravityTranscriptParser.compaction(from: record))) }
+                atRest = atRest ?? false
+                continue
+            }
             let calls = record["tool_calls"]?.arrayValue ?? []
             if type == "PLANNER_RESPONSE" {
                 responseStep = record["step_index"]?.integerValue
@@ -67,9 +91,9 @@ struct AntigravityAgentTurnFollower: Sendable {
             }
             atRest = type == "PLANNER_RESPONSE" && calls.isEmpty
         }
-        guard let atRest else { return [] }
+        guard let atRest else { return outside }
         lastLine = now
-        var payloads: [HarnessEventPayload] = isRunning ? [] : [.sessionStatusChanged(.running)]
+        var payloads: [HarnessEventPayload] = outside + (isRunning ? [] : [.sessionStatusChanged(.running)]) + live
         isRunning = true
         if !streamsLive {
             for entry in AntigravityTranscriptParser.entries(conversationID: conversationID, jsonl: turnLines)
@@ -86,6 +110,8 @@ struct AntigravityAgentTurnFollower: Sendable {
                 case let .activity(activity, _):
                     if isNew { redelivery.expectToolCall() }
                     payloads.append(.activityCompleted(activity))
+                case let .compaction(compaction):
+                    if isNew { payloads.append(.contextCompaction(compaction)) }
                 default:
                     break
                 }

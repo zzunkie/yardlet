@@ -492,11 +492,26 @@ enum AntigravityTranscriptParser {
                     entries.append(TranscriptEntry(id: id("error"), createdAt: createdAt,
                                                    content: .error(message: message, recoverable: true)))
                 }
+            case "CHECKPOINT":
+                pendingToolEntryIndices = []
+                responseStep = nil
+                entries.append(TranscriptEntry(id: id("compaction"), createdAt: createdAt,
+                                               content: .compaction(compaction(from: record))))
             default:
                 continue
             }
         }
         return entries
+    }
+
+    static func compaction(from record: JSONValue) -> HarnessContextCompaction {
+        let input = record["input_tokens"]?.integerValue ?? 0
+        let cached = record["cache_read_tokens"]?.integerValue ?? 0
+        let before = input + cached > 0 ? UInt64(input + cached) : nil
+        guard record["status"]?.stringValue?.uppercased() == "ERROR" else {
+            return HarnessContextCompaction(phase: .completed, tokensBefore: before)
+        }
+        return HarnessContextCompaction(phase: .failed, tokensBefore: before, message: nonEmpty(record["error"]?.stringValue))
     }
 
     static func generatedImages(jsonl: Data) -> [AntigravityConversationStore.GeneratedImage] {

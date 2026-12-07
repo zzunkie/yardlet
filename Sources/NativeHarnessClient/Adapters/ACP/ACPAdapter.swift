@@ -339,7 +339,7 @@ actor ACPAdapter:
             )
         }
         replayingProviderSessionIDs.remove(session.providerSessionID)
-        stopFollowingAgentTurns(of: session.localSessionID)
+        followAgentTurns(of: session.localSessionID, duringPrompt: true)
         heldNotices.removeValue(forKey: session.localSessionID)
         assistantStreamByLocalSessionID.removeValue(forKey: session.localSessionID)
         discardSteers(of: session)
@@ -1125,13 +1125,20 @@ actor ACPAdapter:
         terminalActivityOrder[localSessionID] = order
     }
 
-    private func followAgentTurns(of localSessionID: UUID) {
+    private func followAgentTurns(of localSessionID: UUID, duringPrompt: Bool = false) {
+        agentTurnReadTasks.removeValue(forKey: localSessionID)?.cancel()
+        var previous = agentTurnFollowers.removeValue(forKey: localSessionID)
+        if let previous, !previous.followsPrompt { redeliveries[localSessionID] = previous.redelivery }
+        emitAgentTurnPayloads(previous?.compactions() ?? [], for: localSessionID)
         guard let conversationStore, let handle = handles[localSessionID] else { return }
         agentTurnFollowers[localSessionID] = AntigravityAgentTurnFollower(
             store: conversationStore,
             conversationID: handle.providerSessionID,
-            redelivery: redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
-            stepsWaitForApproval: (laneByLocalSessionID[localSessionID] ?? .standard).stepsWaitForApproval
+            redelivery: duringPrompt ? AntigravityRedelivery()
+                : redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
+            stepsWaitForApproval: (laneByLocalSessionID[localSessionID] ?? .standard).stepsWaitForApproval,
+            position: previous?.conversationID == handle.providerSessionID ? previous?.position : nil,
+            followsPrompt: duringPrompt
         )
         let interval = agentTurnReadInterval
         agentTurnReadTasks[localSessionID] = Task { [weak self] in
@@ -1158,11 +1165,6 @@ actor ACPAdapter:
             }
             emit(payload, for: localSessionID)
         }
-    }
-
-    private func stopFollowingAgentTurns(of localSessionID: UUID) {
-        agentTurnReadTasks.removeValue(forKey: localSessionID)?.cancel()
-        redeliveries[localSessionID] = agentTurnFollowers.removeValue(forKey: localSessionID)?.redelivery
     }
 
     func sendFollowUp(

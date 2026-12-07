@@ -1066,8 +1066,11 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   opens, and while it is visible whenever the size or time changes, the last 8 MiB is read. Records `{step_index, type,
   source, status, created_at, content?, thinking?, tool_calls?, error?, input_tokens?, …}`: `USER_INPUT` (the request
   is inside `<USER_REQUEST>`, and the CLI metadata after it is dropped), `PLANNER_RESPONSE` (thinking, tool calls
-  `{name, args}` and the answer), `GENERIC` ERROR (a failed call, step number = response step + 1 + call order) and
-  `SYSTEM_MESSAGE` (not shown). Tool output is not in the log.
+  `{name, args}` and the answer), `GENERIC` ERROR (a failed call, step number = response step + 1 + call order),
+  `CHECKPOINT` (a context compaction, automatic or `/compact`: `source` `SYSTEM`, `status` `DONE`, the summary that
+  replaces the history in `content`, and the summarizing request's `input_tokens`, `cache_read_tokens` and
+  `output_tokens`) and `SYSTEM_MESSAGE` (not shown). A `CHECKPOINT` shows as the shared compaction marker, with
+  `input_tokens + cache_read_tokens` as the size before; the log has no size after. Tool output is not in the log.
 - **Relation to the cache:** Yardlet's read cache (`~/.yardlet/transcripts/<task>.json`, including live output) is kept
   until the log has more requests. If the cache is empty (import, unarchive) or the log has more requests, the view
   switches to the log and then rereads it on every change. When the task attaches (a turn is sent), this state is
@@ -1088,6 +1091,11 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   approval and the turn only goes ready. The next prompt's stream repeats what the log showed; that is dropped
   (`AntigravityRedelivery`), texts by their words, which are the log's exactly, and tool calls by their order, since the
   log has no call IDs. A repeat that is not recognised shows twice rather than dropping the turn's own steps.
+- **Compaction while a task runs:** `agy acp` sends no update for a compaction; a `/compact` prompt ends with only
+  `usage_update` and `end_turn`. So the same follower also runs during a prompt, reading only `CHECKPOINT` lines, and
+  hands its place in the log to the follower between prompts and back, reading what is left at each change, so a
+  `CHECKPOINT` written while Yardlet is attached shows as a marker live as well as when the log is read back, and none
+  shows twice.
 - **Messages sent while a turn runs:** `agy acp` takes no message while a prompt runs, so by default one sent meanwhile
   waits in Yardlet's follow-up queue and starts the next turn ("Send when this turn ends"; Stop and send cancels the
   turn for it). Settings › General › "Send now in Antigravity tasks (experimental)" (`YardletAntigravityLiveSteer`, off by

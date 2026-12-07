@@ -1715,6 +1715,54 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(approving.read(at: start + .seconds(60)), [.sessionStatusChanged(.ready)])
     }
 
+    func testAntigravityCompactionIsShownOnceFromItsLogDuringAndBetweenPromptsAndWhenReadBack() async throws {
+        let log = try AntigravityLogFixture()
+        defer { log.remove() }
+        let transport = FakeACPTransport(exposesAntigravity: true)
+        let adapter = log.adapter(transport: transport)
+        let handle = try await adapter.createSession(log.sessionRequest)
+        let recorder = ACPPayloadRecorder()
+        let collector = Task { for await event in await adapter.events(for: handle) { await recorder.append(event.payload) } }
+        defer { collector.cancel() }
+        let compacted = HarnessEventPayload.contextCompaction(HarnessContextCompaction(phase: .completed, tokensBefore: 12559))
+        func compactions() async -> Int { await recorder.payloads.filter { $0 == compacted }.count }
+
+        try await adapter.send("/compact", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        try log.append(.checkpoint(3))
+        try await waitUntil { await compactions() == 1 }
+        await transport.completePrompt()
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+
+        try await adapter.send("Go on", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        try log.append(.checkpoint(5))
+        await transport.completePrompt()
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+        let ended = await recorder.payloads
+        XCTAssertEqual(ended.filter { $0 == compacted }.count, 2)
+        XCTAssertLessThan(try XCTUnwrap(ended.lastIndex(of: compacted)), try XCTUnwrap(ended.lastIndex(of: .turnCompleted)))
+
+        try log.append(.systemMessage(10), .checkpoint(11), .response(12, answer: "Still here."))
+        try await waitUntil {
+            let count = await compactions()
+            let last = await recorder.payloads.last
+            return count == 3 && last == .sessionStatusChanged(.ready)
+        }
+        let between = Array(await recorder.payloads.dropFirst(ended.count))
+        XCTAssertEqual(between, [.sessionStatusChanged(.running), compacted, .assistantMessageCompleted("Still here."),
+                                 .turnCompleted, .sessionStatusChanged(.ready)])
+        try await Task.sleep(for: .milliseconds(50))
+        let settled = await compactions()
+        XCTAssertEqual(settled, 3)
+
+        let read = try log.store.readTranscript(conversationID: log.conversationID)
+        let markers = read.entries.filter { if case .compaction = $0.content { true } else { false } }
+        XCTAssertEqual(markers.map(\.content), Array(repeating: .compaction(HarnessContextCompaction(
+            phase: .completed, tokensBefore: 12559)), count: 3))
+        await adapter.close(handle)
+    }
+
     func testAntigravityLiveStreamedAutonomousTurnIsNotDuplicatedOrLeakedIntoNextPrompt() async throws {
         let log = try AntigravityLogFixture()
         defer { log.remove() }
@@ -1826,6 +1874,7 @@ private struct AntigravityLogFixture {
         case response(Int, thinking: String? = nil, tools: [String] = [], answer: String? = nil)
         case tool(Int)
         case systemMessage(Int)
+        case checkpoint(Int)
 
         var json: JSONValue {
             switch self {
@@ -1842,6 +1891,13 @@ private struct AntigravityLogFixture {
             case let .systemMessage(step):
                 var record = Self.record(step, source: "SYSTEM", type: "SYSTEM_MESSAGE")
                 record["content"] = .string("<SYSTEM_MESSAGE>\n[Message] content=Done.\n</SYSTEM_MESSAGE>")
+                return .object(record)
+            case let .checkpoint(step):
+                var record = Self.record(step, source: "SYSTEM", type: "CHECKPOINT")
+                record["input_tokens"] = .integer(3098)
+                record["cache_read_tokens"] = .integer(9461)
+                record["output_tokens"] = .integer(766)
+                record["content"] = .string("# Resuming from a compaction")
                 return .object(record)
             }
         }
