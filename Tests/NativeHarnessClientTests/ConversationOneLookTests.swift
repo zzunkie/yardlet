@@ -141,8 +141,8 @@ final class ConversationOneLookTests: XCTestCase {
                 actions: actions)), L10n.format("%@ could not complete the request", HarnessKind.codex.displayName), false),
             ("claude-code-busy", AnyView(transcript(.claudeCode, failedEntries(transient: true), status: .failed,
                                                     actions: actions)),
-             L10n.format("%@ could not complete the request", HarnessKind.claudeCode.displayName), true),
-            ("claude-code-failed", AnyView(transcript(.claudeCode, failedEntries(transient: nil), status: .failed,
+             L10n.format("%@ is temporarily overloaded", HarnessKind.claudeCode.displayName), true),
+            ("claude-code-failed", AnyView(transcript(.claudeCode, failedEntries(transient: nil, message: "The request failed."), status: .failed,
                                                       actions: actions)),
              L10n.format("%@ could not complete the request", HarnessKind.claudeCode.displayName), true),
             ("claude-code-signed-out", AnyView(transcript(.claudeCode, failedEntries(

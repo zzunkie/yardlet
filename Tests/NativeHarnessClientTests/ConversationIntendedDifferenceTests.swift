@@ -225,7 +225,8 @@ final class ConversationIntendedDifferenceTests: XCTestCase {
             try XCTUnwrap(list.lastIndex(where: matches), list.joined(separator: "\n"))
         }
         let readCard: (String) -> Bool = { $0.contains("“Read") || $0.contains(L10n.string("Read a file")) }
-        let error: (String) -> Bool = { $0.contains("Internal server error") }
+        let summary = L10n.format("%@ returned a server error (HTTP %@). Try again in a moment.", HarnessKind.claudeCode.displayName, "500")
+        let error: (String) -> Bool = { $0.contains(summary) }
         XCTAssertLessThan(try position(new, readCard), try position(new, error))
     }
 
