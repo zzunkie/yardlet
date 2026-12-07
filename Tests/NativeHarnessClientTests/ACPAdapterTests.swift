@@ -1773,8 +1773,9 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(follower.read(), [
             .contextCompaction(HarnessContextCompaction(phase: .failed, tokensBefore: 12559)),
             .contextCompaction(HarnessContextCompaction(phase: .completed, tokensBefore: UInt64(Int64.max)))])
-        try log.append(.systemMessage(30))
         XCTAssertEqual(follower.noteLiveStream(), [.sessionStatusChanged(.running)])
+        try log.append(.systemMessage(30))
+        XCTAssertEqual(follower.read(), [])
         try log.append(.checkpoint(31))
         XCTAssertEqual(follower.read(), [compacted])
         _ = follower.stop()

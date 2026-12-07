@@ -76,6 +76,7 @@ struct AntigravityAgentTurnFollower: Sendable {
             isAwake = isAwake || type == "SYSTEM_MESSAGE"
             let inTurn = isAwake && (isRunning || atRest != nil)
             if type == "CHECKPOINT", !inTurn || streamsLive {
+                if inTurn { atRest = atRest ?? false }
                 if let compaction = AntigravityTranscriptParser.compaction(from: record) {
                     if inTurn { live.append(.contextCompaction(compaction)) } else { outside.append(.contextCompaction(compaction)) }
                 }
