@@ -926,7 +926,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case unsubscribeTask(taskID: String)
     case ping
     case sendMessage(taskID: String, text: String, images: [RemoteImage] = [], followUp: RemoteFollowUpMode? = nil,
-                     files: [String] = [])
+                     files: [String] = [], clientMessageID: String? = nil)
     case answerApproval(taskID: String, requestID: String, answer: RemoteApprovalAnswer, note: String? = nil)
     case stopTurn(taskID: String)
     case markRead(taskID: String)
@@ -1163,7 +1163,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case let .openOriginalConversation(id), let .taskAccounts(id, _): id
         case let .taskAction(id, _): id
         case .scheduledTaskOptions, .saveScheduledTask, .deleteScheduledTasks: nil
-        case let .subscribeTask(id, _), let .loadOlder(id, _), let .unsubscribeTask(id), let .sendMessage(id, _, _, _, _),
+        case let .subscribeTask(id, _), let .loadOlder(id, _), let .unsubscribeTask(id), let .sendMessage(id, _, _, _, _, _),
              let .answerApproval(id, _, _, _), let .stopTurn(id), let .markRead(id), let .answerQuestion(id, _, _),
              let .reviewPlan(id, _, _, _), let .itemDetail(id, _), let .actOnSuggestion(id, _, _, _),
              let .suggestionOptions(id, _, _, _, _, _, _), let .setPinned(id, _),
@@ -1315,6 +1315,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var choice: String?
         var values: [String: RemoteFormValue]?
         var files: [String]?
+        var clientMessageId: String?
         var uploadId: String?
         var name: String?
         var mediaType: String?
@@ -1407,7 +1408,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             ("command", wire.command, RemoteProtocol.maxProviderIDBytes),
             ("turnId", wire.turnId, RemoteProtocol.maxProviderIDBytes),
             ("tabId", wire.tabId, RemoteProtocol.maxOwnIDBytes), ("terminalId", wire.terminalId, RemoteProtocol.maxOwnIDBytes),
-            ("harness", wire.harness, RemoteProtocol.maxOwnIDBytes), ("targetId", wire.targetId, RemoteProtocol.maxProviderIDBytes)
+            ("harness", wire.harness, RemoteProtocol.maxOwnIDBytes), ("targetId", wire.targetId, RemoteProtocol.maxProviderIDBytes),
+            ("clientMessageId", wire.clientMessageId, RemoteProtocol.maxOwnIDBytes)
         ]
         if let long = identifiers.first(where: { ($0.value?.utf8.count ?? 0) > $0.limit }) {
             return fail(.badRequest, "\(long.name) is too long")
@@ -1441,7 +1443,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                     }
                     followUp = mode
                 }
-                request = .sendMessage(taskID: taskID, text: text, images: images, followUp: followUp, files: wire.files ?? [])
+                request = .sendMessage(taskID: taskID, text: text, images: images, followUp: followUp, files: wire.files ?? [],
+                                       clientMessageID: required(wire.clientMessageId))
             default:
                 guard let requestID = required(wire.requestId) else {
                     return fail(.badRequest, "Missing requestId")
@@ -1928,12 +1931,13 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         case let .loadOlder(taskID, cursor):
             wire.taskId = taskID
             wire.cursor = cursor
-        case let .sendMessage(taskID, text, images, followUp, files):
+        case let .sendMessage(taskID, text, images, followUp, files, clientMessageID):
             wire.taskId = taskID
             wire.text = text
             wire.images = Self.wire(images)
             wire.followUp = followUp?.rawValue
             wire.files = files.isEmpty ? nil : files
+            wire.clientMessageId = clientMessageID
         case let .answerApproval(taskID, requestID, answer, note):
             wire.taskId = taskID
             wire.requestId = requestID
@@ -2276,6 +2280,7 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var sessionSchedules: [RemoteSessionSchedule]?
     public var scheduledTasks: Bool?
     public var presence: Bool?
+    public var clientMessageIds: Bool?
     public var schedules: [RemoteSchedule]?
     public var reviewReading: Bool?
     public var reviewWriting: Bool?

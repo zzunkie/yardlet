@@ -372,6 +372,7 @@ public actor RemoteServer {
         public var windowLimits = RemoteConversationWindow.Limits()
         public var macKey: Data?
         public var uploadDirectory = RemoteUploadStore.defaultDirectory
+        public var sentMessagesFile: URL?
         public var tabFrameInterval: TimeInterval = 0.04
         public var tabFrameIdleInterval: TimeInterval = 2
         public var tabFrameAckTimeout: TimeInterval = RemoteProtocol.tabFrameAckTimeout
@@ -507,6 +508,8 @@ public actor RemoteServer {
     private var readBudgets: [String: RemoteRateBucket] = [:]
     var fileWritePermits: [UUID: [UUID: RemoteFileWritePermit]] = [:]
     private var auditedReads: [String: Date] = [:]
+    private var sentMessages: RemoteSentMessages
+    private var sendingMessages: [RemoteSentMessages.Key: Task<RemoteError?, Never>] = [:]
     static let readAuditWindow: TimeInterval = 60
 
     public init(
@@ -519,6 +522,8 @@ public actor RemoteServer {
         self.configuration = configuration
         macKey = configuration.macKey
         uploads = RemoteUploadStore(directory: configuration.uploadDirectory)
+        sentMessages = RemoteSentMessages(fileURL: configuration.sentMessagesFile
+            ?? devices.fileURL?.deletingLastPathComponent().appendingPathComponent("sent-messages.json"))
         self.bridge = bridge
         self.devices = devices
         self.audit = audit
@@ -595,6 +600,7 @@ public actor RemoteServer {
             if connection.deviceID != nil { RemoteLog.notice("Remote: \(Self.describe(connection)) connected") }
             publishStatus()
         }
+        if connection.isDraining, answersPingAtOnce(data, on: id) { return }
         connections[id]?.queue.append(data)
         connections[id]?.queuedBytes += data.count
         guard connections[id]?.isDraining == false else { return }
@@ -1223,6 +1229,42 @@ public actor RemoteServer {
         publishStatus()
     }
 
+    private func answersPingAtOnce(_ data: Data, on id: UUID) -> Bool {
+        guard data.count <= Self.maxPingBytes, let connection = connections[id] else { return false }
+        if let deviceID = connection.deviceID {
+            guard !removingDeviceIDs.contains(deviceID), !revokedDeviceIDs.contains(deviceID) else { return false }
+        } else if link?.connection == id, link?.request == nil {
+            return false
+        }
+        guard case let .success(envelope) = RemoteRequestEnvelope.decode(data), case .ping = envelope.request else { return false }
+        if admits(envelope, on: id) { pong(envelope.id, to: id) }
+        return true
+    }
+
+    static let maxPingBytes = 256
+
+    private func admits(_ envelope: RemoteRequestEnvelope, on id: UUID) -> Bool {
+        let request = envelope.request
+        guard isExpectedTerminalAcknowledgement(request, on: id)
+                || isExpectedTabFrameAcknowledgement(request, on: id)
+                || connections[id]?.limiter.admit(isCommand: request.isCommand, isTabTraffic: request.isTabTraffic,
+                                                 isTerminalTraffic: request.isTerminalTraffic, now: now()) == true else {
+            respond(.failure(envelope.id, RemoteError(.rateLimited)), to: id)
+            if let refused = connections[id]?.limiter.refusedInARow, refused >= RemoteRateLimiter.refusalsBeforeClosing {
+                close(id, .rateLimited)
+            }
+            return false
+        }
+        return true
+    }
+
+    private func pong(_ requestID: String, to id: UUID) {
+        var response = RemoteResponse(re: requestID)
+        response.pong = true
+        response.serverTime = RemoteJSON.milliseconds(now())
+        respond(response, to: id)
+    }
+
     private func drain(_ id: UUID) async {
         while let data = connections[id]?.queue.first {
             connections[id]?.queue.removeFirst()
@@ -1244,16 +1286,7 @@ public actor RemoteServer {
             envelope = value
         }
         let request = envelope.request
-        guard isExpectedTerminalAcknowledgement(request, on: id)
-                || isExpectedTabFrameAcknowledgement(request, on: id)
-                || connections[id]?.limiter.admit(isCommand: request.isCommand, isTabTraffic: request.isTabTraffic,
-                                                 isTerminalTraffic: request.isTerminalTraffic, now: now()) == true else {
-            respond(.failure(envelope.id, RemoteError(.rateLimited)), to: id)
-            if let refused = connections[id]?.limiter.refusedInARow, refused >= RemoteRateLimiter.refusalsBeforeClosing {
-                close(id, .rateLimited)
-            }
-            return
-        }
+        guard admits(envelope, on: id) else { return }
         if connection.deviceID == nil {
             if link?.connection == id, link?.request == nil {
                 if case let .revealLink(nonce) = request {
@@ -1263,10 +1296,7 @@ public actor RemoteServer {
                     close(id, .unauthenticated)
                 }
             } else if case .ping = request {
-                var response = RemoteResponse(re: envelope.id)
-                response.pong = true
-                response.serverTime = RemoteJSON.milliseconds(now())
-                respond(response, to: id)
+                pong(envelope.id, to: id)
             } else {
                 respond(.failure(envelope.id, RemoteError(.unauthenticated, "Waiting for approval")), to: id)
             }
@@ -2087,10 +2117,7 @@ public actor RemoteServer {
                 respond(.failure(envelope.id, error), to: id)
             }
         case .ping:
-            var response = RemoteResponse(re: envelope.id)
-            response.pong = true
-            response.serverTime = RemoteJSON.milliseconds(now())
-            respond(response, to: id)
+            pong(envelope.id, to: id)
         case .snapshot:
             await refreshTasks(force: true)
             var response = RemoteResponse(re: envelope.id)
@@ -2105,6 +2132,7 @@ public actor RemoteServer {
             response.workspaceFiles = response.taskFiles
             response.workspaceFileWrites = response.workspaceFiles == true && published?.workspaceFileWrites == true ? true : nil
             response.presence = true
+            response.clientMessageIds = true
             response.composerExtensions = published?.composerExtensions == true ? true : nil
             response.taskControls = published?.taskControls == true ? true : nil
             response.conversationBodies = published?.conversationBodies == true ? true : nil
@@ -2145,20 +2173,23 @@ public actor RemoteServer {
             connections[id]?.followsSettings.remove(taskID)
             respond(RemoteResponse(re: envelope.id), to: id)
             await updateWatched()
-        case let .sendMessage(taskID, text, images, followUp, ids):
-            await command(envelope.id, request: request, on: id) {
-                if let error = Self.validateMessage(text, images: images, hasFiles: !ids.isEmpty) { return error }
-                let files: [RemoteFile]
-                switch self.uploadedFiles(ids, on: id) {
-                case let .success(found): files = found
-                case let .failure(error): return error
-                }
-                let error = await self.bridge.perform(.sendMessage(taskID: taskID,
-                                                                   text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                                   images: images, followUp: followUp, files: files))
-                if error == nil { self.uploads.release(ids) } else { self.uploads.unclaim(ids, now: self.now()) }
-                return error
+        case let .sendMessage(taskID, text, images, followUp, ids, clientMessageID):
+            let key = clientMessageID.flatMap { message in
+                connection.deviceID.map { RemoteSentMessages.Key(device: $0, task: taskID, message: message) }
             }
+            if let key, sentMessages.contains(key, now: now()) {
+                return respondToResent(envelope.id, request: request, error: nil, on: id)
+            }
+            if let key, let sending = sendingMessages[key] {
+                return respondToResent(envelope.id, request: request, error: await sending.value, on: id)
+            }
+            let deviceID = connection.deviceID
+            let sending = Task {
+                await self.sendMessage(taskID: taskID, text: text, images: images, followUp: followUp, ids: ids, key: key,
+                                       from: deviceID)
+            }
+            if let key { sendingMessages[key] = sending }
+            await command(envelope.id, request: request, on: id) { await sending.value }
         case let .answerApproval(taskID, requestID, answer, note):
             await command(envelope.id, request: request, on: id) {
                 if (note?.count ?? 0) > RemoteProtocol.maxAnswerCharacters { return RemoteError(.tooLarge) }
@@ -2171,6 +2202,28 @@ public actor RemoteServer {
         case let .markRead(taskID):
             await command(envelope.id, request: request, on: id) { await self.bridge.perform(.markRead(taskID: taskID)) }
         }
+    }
+
+    private func sendMessage(taskID: String, text: String, images: [RemoteImage], followUp: RemoteFollowUpMode?,
+                             ids: [String], key: RemoteSentMessages.Key?, from deviceID: String?) async -> RemoteError? {
+        defer { if let key { sendingMessages[key] = nil } }
+        if let error = Self.validateMessage(text, images: images, hasFiles: !ids.isEmpty) { return error }
+        let files: [RemoteFile]
+        switch uploadedFiles(ids, from: deviceID) {
+        case let .success(found): files = found
+        case let .failure(error): return error
+        }
+        let error = await bridge.perform(.sendMessage(taskID: taskID, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                      images: images, followUp: followUp, files: files))
+        if error == nil { uploads.release(ids) } else { uploads.unclaim(ids, now: now()) }
+        if error == nil, let key { sentMessages.record(key, now: now()) }
+        return error
+    }
+
+    private func respondToResent(_ requestID: String, request: RemoteRequest, error: RemoteError?, on id: UUID) {
+        respond(error.map { .failure(requestID, $0) } ?? RemoteResponse(re: requestID), to: id)
+        audit?.record(device: connections[id]?.deviceID, type: request.type, task: request.taskID,
+                      result: error?.code.rawValue ?? "resent", reason: error?.reason?.rawValue, at: now())
     }
 
     private func command(
@@ -2261,8 +2314,12 @@ public actor RemoteServer {
     }
 
     private func uploadedFiles(_ ids: [String], on id: UUID) -> Result<[RemoteFile], RemoteError> {
+        uploadedFiles(ids, from: connections[id]?.deviceID)
+    }
+
+    private func uploadedFiles(_ ids: [String], from deviceID: String?) -> Result<[RemoteFile], RemoteError> {
         guard !ids.isEmpty else { return .success([]) }
-        guard let deviceID = connections[id]?.deviceID else { return .failure(RemoteError(.unauthenticated)) }
+        guard let deviceID else { return .failure(RemoteError(.unauthenticated)) }
         guard Set(ids.map { $0.uppercased() }).count == ids.count else {
             return .failure(RemoteError(.badRequest, "A file is named twice"))
         }

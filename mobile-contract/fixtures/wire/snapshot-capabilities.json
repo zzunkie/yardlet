@@ -4,6 +4,7 @@
     {
       "json": {
         "browserTabs": true,
+        "clientMessageIds": true,
         "conversationBodies": true,
         "followUp": "steer",
         "fullConversation": true,

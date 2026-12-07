@@ -2403,6 +2403,109 @@ final class RemoteServerTests: XCTestCase {
     }
 }
 
+extension RemoteServerTests {
+    func testAResentMessageRunsOnceUntilADayHasPassed() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-sent-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "sent-messages.json")
+        let clock = RemoteTestClock()
+        let devices = RemoteDeviceStore(fileURL: nil)
+        let key = Data(RemoteRandom.bytes(32))
+        func send(_ requestID: String, task: String = "A", message: String?, on harness: ServerHarness,
+                  phone: TestChannel) async throws -> RemoteResponse {
+            let request = RemoteRequest.sendMessage(taskID: task, text: "Run the tests", clientMessageID: message)
+            await harness.server.receive(RemoteRequestEnvelope(id: requestID, request: request).encoded(),
+                                         on: try XCTUnwrap(phone.id))
+            return try await phone.response(requestID)
+        }
+        func sentCount(_ harness: ServerHarness) async -> Int {
+            await harness.bridge.commands.filter { if case .sendMessage = $0 { true } else { false } }.count
+        }
+
+        let first = try await ServerHarness(clock: clock, devices: devices) { $0.sentMessagesFile = file }
+        let phone = try await first.authenticatedPhone(key: key)
+        let plain = try await send("s", message: nil, on: first, phone: phone)
+        XCTAssertNil(plain.clientMessageIds)
+        await first.server.receive(RemoteRequestEnvelope(id: "snap", request: .snapshot).encoded(), on: try XCTUnwrap(phone.id))
+        let advertised = try await phone.response("snap")
+        XCTAssertEqual(advertised.clientMessageIds, true)
+        let answer1 = try await send("1", message: "m1", on: first, phone: phone)
+        XCTAssertTrue(answer1.ok)
+        let answer2 = try await send("2", message: "m1", on: first, phone: phone)
+        XCTAssertTrue(answer2.ok)
+        let answer3 = try await send("3", task: "B", message: "m1", on: first, phone: phone)
+        XCTAssertTrue(answer3.ok)
+        let afterResend = await sentCount(first)
+        XCTAssertEqual(afterResend, 3)
+        XCTAssertEqual(first.audit.entries().filter { $0.type == "sendMessage" }.map(\.result), ["ok", "ok", "resent", "ok"])
+
+        await first.bridge.failNext(RemoteError(.busy))
+        let answer4 = try await send("4", message: "m2", on: first, phone: phone)
+        XCTAssertFalse(answer4.ok)
+        let answer5 = try await send("5", message: "m2", on: first, phone: phone)
+        XCTAssertTrue(answer5.ok)
+        let afterRetry = await sentCount(first)
+        XCTAssertEqual(afterRetry, 5)
+
+        let restarted = try await ServerHarness(clock: clock, devices: devices) { $0.sentMessagesFile = file }
+        let again = try await restarted.authenticatedPhone(key: key)
+        let answer6 = try await send("6", message: "m1", on: restarted, phone: again)
+        XCTAssertTrue(answer6.ok)
+        let afterRestart = await sentCount(restarted)
+        XCTAssertEqual(afterRestart, 0)
+        clock.advance(by: RemoteSentMessages.lifetime)
+        let answer7 = try await send("7", message: "m1", on: restarted, phone: again)
+        XCTAssertTrue(answer7.ok)
+        let afterADay = await sentCount(restarted)
+        XCTAssertEqual(afterADay, 1)
+        let saved = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(saved.contains("Run the tests"))
+    }
+
+    func testPingIsAnsweredOnceWhileAnEarlierRequestWaitsAndAResendWaitsForTheFirst() async throws {
+        let harness = try await ServerHarness()
+        let gate = PermissionPersistenceGate()
+        await gate.arm()
+        await harness.bridge.setPerformGate(gate)
+        await harness.bridge.failNext(RemoteError(.busy))
+        let key = Data(RemoteRandom.bytes(32))
+        let first = try await harness.authenticatedPhone(key: key)
+        let second = try await harness.authenticatedPhone(key: key)
+        let firstID = try XCTUnwrap(first.id)
+        let secondID = try XCTUnwrap(second.id)
+        let message = RemoteRequest.sendMessage(taskID: "A", text: "Run the tests", clientMessageID: "m1")
+        await harness.server.receive(RemoteRequestEnvelope(id: "first", request: message).encoded(), on: firstID)
+        try await waitUntil { await gate.isWaiting }
+        await harness.server.receive(RemoteRequestEnvelope(id: "resent", request: message).encoded(), on: secondID)
+        await harness.server.receive(RemoteRequestEnvelope(id: "ping", request: .ping).encoded(), on: secondID)
+        let pong = try await second.response("ping")
+        XCTAssertEqual(pong.pong, true)
+        let pings = (0..<40).map { "p\($0)" }
+        for ping in pings {
+            await harness.server.receive(RemoteRequestEnvelope(id: ping, request: .ping).encoded(), on: firstID)
+        }
+        XCTAssertFalse(first.isClosed)
+        XCTAssertTrue(first.responses.contains { $0.re == "p0" && $0.pong == true })
+        XCTAssertTrue(first.responses.contains { $0.re == "p39" && $0.error?.code == .rateLimited })
+        XCTAssertFalse(first.responses.contains { $0.re == "first" })
+        XCTAssertFalse(second.responses.contains { $0.re == "resent" })
+
+        await gate.release()
+        let refused = try await first.response("first")
+        XCTAssertEqual(refused.error?.code, .busy)
+        let waited = try await second.response("resent")
+        XCTAssertEqual(waited.error?.code, .busy)
+        await harness.server.receive(RemoteRequestEnvelope(id: "retry", request: message).encoded(), on: secondID)
+        let retried = try await second.response("retry")
+        XCTAssertTrue(retried.ok)
+        let sent = await harness.bridge.commands.filter { if case .sendMessage = $0 { true } else { false } }
+        XCTAssertEqual(sent.count, 2)
+        for ping in pings {
+            XCTAssertEqual(first.responses.filter { $0.re == ping }.count, 1, ping)
+        }
+    }
+}
+
 final class RemoteTestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current = Date(timeIntervalSince1970: 1_792_158_000)
@@ -2434,6 +2537,8 @@ final class TestChannel: RemoteChannel, @unchecked Sendable {
             self.decoded(RemoteEvent.self).first { $0.event == name && ($0.seq ?? 0) > seq }
         }
     }
+
+    var responses: [RemoteResponse] { decoded(RemoteResponse.self) }
 
     func events(_ name: RemoteEvent.Name) -> [RemoteEvent] {
         decoded(RemoteEvent.self).filter { $0.event == name }
@@ -2590,10 +2695,14 @@ actor FakeBridge: RemoteBridge {
         return .success(facts)
     }
     func setWatchedTasks(_ taskIDs: Set<String>) { watchedTasks = taskIDs }
-    func perform(_ command: RemoteCommand) -> RemoteError? {
+    private var performGate: PermissionPersistenceGate?
+    func setPerformGate(_ gate: PermissionPersistenceGate) { performGate = gate }
+    func perform(_ command: RemoteCommand) async -> RemoteError? {
+        let failure = nextFailure
+        nextFailure = nil
+        await performGate?.waitIfArmed()
         commands.append(command)
-        defer { nextFailure = nil }
-        return nextFailure
+        return failure
     }
 
     func saveScheduledTask(scheduleID: String?, definition: Data, settings: [String: String], confirmed: Bool) -> Result<String, RemoteError> {
