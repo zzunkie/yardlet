@@ -992,11 +992,11 @@ final class BrowserAgentTools {
         }
         let kind = try await call(page, ref: ref, element: element, function: """
             function() {
-              \(VaultPageScripts.codeFieldTests)
+              \(VaultPageScripts.passwordFieldTests)
               if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) {
                 if (this.readOnly || this.disabled) return 'readonly';
                 this.select();
-                return this.type === 'password' || looksLikeCodeField(this) ? 'signIn' : 'field';
+                return isPasswordField(this) || looksLikeCodeField(this) ? 'signIn' : 'field';
               }
               if (this.isContentEditable) {
                 const range = document.createRange();

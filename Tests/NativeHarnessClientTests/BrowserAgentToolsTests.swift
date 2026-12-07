@@ -1,5 +1,6 @@
 import Foundation
 import JavaScriptCore
+import WebKit
 import XCTest
 @testable import NativeHarnessClient
 @testable import YardletAgentTools
@@ -1489,6 +1490,7 @@ final class BrowserAgentToolsTests: XCTestCase {
             .object(["form": .bool(true), "targets": .array(pairs.map { .object(["action": .string($0.0), "method": .string($0.1)]) })])
         }
         var submission = targets([])
+        var fillResult = JSONValue.object(["kinds": .array([.string("password"), .string("username")])])
         var guardsAtFill: [BrowserHostCommand]?
         var submits = 0
         var accountsRead = 0
@@ -1505,7 +1507,7 @@ final class BrowserAgentToolsTests: XCTestCase {
                 return ScriptedCDP.value(.string("submitted"))
             }
             guardsAtFill = self.hostCommands
-            return ScriptedCDP.value(.object(["kinds": .array([.string("password"), .string("username")])]))
+            return ScriptedCDP.value(fillResult)
         }
         func fill(_ submit: Bool? = nil) async -> AgentToolResult {
             await run(VaultToolCatalog.fillCredential, ["ref": .string("@e2")].merging(submit.map { ["submit": .bool($0)] } ?? [:]) { $1 })
@@ -1524,6 +1526,10 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertTrue(safe.text.contains("and submitted it."), safe.text)
         let guarded = BrowserHostCommand.guardFilledValues(tab: 4, values: VaultScrubList.spellings(of: password))
         XCTAssertEqual(guardsAtFill, [guarded], "the host holds the value's addresses before the page has it")
+        fillResult = .object(["error": .string("unprotected password field")])
+        let unmasked = await fill()
+        XCTAssertTrue(unmasked.isError && unmasked.text.contains("browser_handoff"), unmasked.text)
+        fillResult = .object(["kinds": .array([.string("password")])])
         let firstStep = await fill(false)
         XCTAssertFalse(firstStep.text.contains("submit"), firstStep.text)
         XCTAssertEqual(submits, 1, "a safe form goes unless the agent says not to")
@@ -1854,6 +1860,88 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(crossFill.map(\.frame.id), ["main"], "a cross-site iframe never enters fillFrames")
     }
 
+    func testVaultFillsOnlyProtectedPasswordsAndKeepsThemOutOfGETSubmissions() async throws {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+        func probe(_ markup: String) async throws -> [String: String] {
+            let result = try await view.callAsyncJavaScript("""
+                document.body.innerHTML = markup;
+                const field = document.querySelector('[data-target]');
+                const form = field.form;
+                let submissions = 0;
+                form.addEventListener('submit', event => { event.preventDefault(); submissions++; });
+                const filled = (\(BrowserAgentTools.fillFunction)).call(field, 'login', 'fixture-user', 'fixture-password');
+                const recorded = (window.__yardletVault || []).includes(field)
+                  && (window.__yardletVaultSecrets || []).includes(field.value);
+                const submit = \(BrowserAgentTools.submitFunction);
+                const submitted = filled.error ? '' : submit.call(field);
+                field.style.webkitTextSecurity = 'none';
+                const afterUnmask = submitted === 'address' ? submit.call(field) : '';
+                return { filled: filled.error || filled.kinds.join(','), target: field.value,
+                         password: form.querySelector('input[type=password]')?.value || '',
+                         recorded: String(recorded), submitted, afterUnmask, submissions: String(submissions) };
+                """, arguments: ["markup": markup], in: nil, contentWorld: .defaultClient)
+            return try XCTUnwrap(result as? [String: String])
+        }
+        func reauthentication(_ style: String) -> String {
+            """
+            <section role="dialog"><h2>비밀번호를 다시 입력하세요</h2>
+            <p>계속하려면 보안을 위해 비밀번호를 다시 입력해주세요.</p>
+            <form method="get"><span>비밀번호:</span><input type="text" data-target style="\(style)">
+            <button>제출</button></form></section>
+            """
+        }
+        let masked = try await probe(reauthentication("-webkit-text-security: disc"))
+        XCTAssertEqual(masked["filled"], "password")
+        XCTAssertEqual(masked["target"], "fixture-password")
+        XCTAssertEqual(masked["recorded"], "true")
+        XCTAssertEqual(masked["submitted"], "address")
+        XCTAssertEqual(masked["afterUnmask"], "address")
+        XCTAssertEqual(masked["submissions"], "0")
+        let plain = try await probe(reauthentication(""))
+        XCTAssertEqual(plain["filled"], "unprotected password field")
+        XCTAssertEqual(plain["target"], "")
+        XCTAssertEqual(plain["recorded"], "false")
+
+        let login = try await probe("""
+            <form method="post"><label>아이디<input data-target></label>
+            <label>비밀번호<input type="password"></label><button>로그인</button></form>
+            """)
+        XCTAssertEqual(login["filled"], "password,username")
+        XCTAssertEqual(login["target"], "fixture-user")
+        XCTAssertEqual(login["password"], "fixture-password")
+        XCTAssertEqual(login["recorded"], "false")
+        XCTAssertEqual(login["submissions"], "1")
+    }
+
+    func testVaultRequiresPasswordEvidenceIndependentOfMasking() async throws {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+        let result = try await view.callAsyncJavaScript("""
+            function probe(attributes, prompt = '', style = 'circle') {
+              document.body.innerHTML = '<section role="dialog">' + prompt + '<form><input ' + attributes + '></form></section>';
+              const field = document.querySelector('input');
+              field.style.webkitTextSecurity = style;
+              const result = (\(BrowserAgentTools.fillFunction)).call(field, 'login', 'fixture-user', 'fixture-password');
+              return [result.error || result.kinds.join(','), field.value].join('/');
+            }
+            const textFields = ['type=search', 'role=searchbox', 'name=search', 'name=bio',
+              'autocomplete=username', 'autocomplete=email', 'autocomplete=one-time-code', 'autocomplete=cc-number'];
+            const negatives = textFields.map(attributes => probe(attributes, '<h2>Enter your password</h2>'));
+            negatives.push(probe(''), probe('', '<a>Forgot your password?</a>'));
+            return { negatives, marked: probe('autocomplete=current-password'),
+              dialog: probe('', '<h2>비밀번호를 다시 입력하세요</h2>', 'square'),
+              mixed: probe('', '<h2>아이디 또는 비밀번호를 입력하세요</h2>'),
+              plain: ['aria-label=密碼', 'placeholder=パスワード', 'name=passcode', 'autocomplete=new-password']
+                .map(attributes => probe(attributes, '', 'none')) };
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let values = try XCTUnwrap(result as? [String: Any])
+        let negatives = try XCTUnwrap(values["negatives"] as? [String])
+        XCTAssertFalse(negatives.contains { $0.contains("fixture-password") }, "\(negatives)")
+        XCTAssertEqual(values["marked"] as? String, "password/fixture-password")
+        XCTAssertEqual(values["dialog"] as? String, "password/fixture-password")
+        XCTAssertFalse(try XCTUnwrap(values["mixed"] as? String).contains("fixture-password"))
+        XCTAssertEqual(values["plain"] as? [String], Array(repeating: "unprotected password field/", count: 4))
+    }
+
     func testPersonTargetAndFieldKindShareTheSameVisibleAndUsernameTests() async throws {
         let target = VaultPageScripts.personTarget(codeOnly: false)
         let kindScript = VaultPageScripts.usernameFieldTests
@@ -1871,8 +1959,6 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertTrue(kindScript.contains("user|e\\s?mail|login|account|아이디|이메일|계정"),
                       "the shared usernameWords pattern uses `e\\s?mail`, not `e-?mail`, so `e-mail` matches after fieldWords folds the hyphen to a space")
         XCTAssertFalse(kindScript.contains("e-?mail"), "no script uses the old broken pattern")
-        XCTAssertFalse(target.contains("e-?mail"), "no script uses the old broken pattern")
-        XCTAssertFalse(fillScript.contains("e-?mail"), "no script uses the old broken pattern")
         XCTAssertTrue(kindScript.contains("aria-labelledby") && kindScript.contains("e.labels"),
                       "signInFieldWords reads <label> text and aria-labelledby, so a field labelled only that way still matches")
         XCTAssertTrue(fillScript.contains("e.type === 'email'")

@@ -933,8 +933,6 @@ final class VaultTests: XCTestCase {
             """)
 
         let scripts = VaultPageScripts.newPasswordTests
-            + "\n" + VaultPageScripts.codeFieldTests
-            + "\n" + VaultPageScripts.walletFieldTests
             + "\n" + VaultPageScripts.usernameExtractionHelper
 
         context.evaluateScript(scripts)

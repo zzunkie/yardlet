@@ -161,8 +161,11 @@ new snapshot and call again; the steps below run on the next call. With "Shared 
    origin, or a frame around it, changed while the person was asked.
 2. **Step check:** the step from section 6.1, the vault's lock state, and Touch ID if needed. A fill on a page where
    the agent ran its own scripts asks the person whatever the step (section 5.3).
-3. **Field kind check:** a password goes only into `input[type=password]`, and so does each of a sign-in's other secrets
-   (section 17), into the one of the same `id`, `name` or label. A username goes only into a text or email
+3. **Field kind check:** Yardlet recognizes a password input even after the page toggles its type to show the password.
+   A CSS-masked text input also qualifies when its attributes, label or a single-input prompt identify it as a password
+   and nothing identifies it as a username, search, code or wallet field. The same redaction and GET submission guards
+   apply. If a plain text field asks for a password, Yardlet leaves it empty and directs the agent to `browser_handoff`.
+   Other saved secrets go only into matching password fields (section 17). A username goes only into a text or email
    field of the same form (`autocomplete=username` first), and TOTP only into a text, number or tel field that has
    `autocomplete=one-time-code`, or that nothing marks as another field and that has a name or label meaning a code, a
    maximum length of 10 or less, numeric input, or a page asking for a code around it (section 14.3). A code split into
