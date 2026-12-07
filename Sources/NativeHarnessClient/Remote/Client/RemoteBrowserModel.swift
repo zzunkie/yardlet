@@ -218,7 +218,7 @@ final class RemoteBrowserModel {
         noteTask = Task { [weak self] in
             try? await Task.sleep(for: Self.noteSettle)
             guard !Task.isCancelled else { return }
-            self?.settleNote()
+            self?.viewportNote = nil
         }
     }
 

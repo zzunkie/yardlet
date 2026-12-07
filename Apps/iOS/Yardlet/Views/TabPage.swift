@@ -81,7 +81,8 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
 
     func show(_ picture: TaskBrowser.Picture?, of tabID: String?) {
         let size = picture.map { CGSize(width: $0.viewportWidth, height: $0.viewportHeight) } ?? viewport
-        if tabID != self.tabID {
+        let sameTab = tabID == self.tabID
+        if !sameTab {
             self.tabID = tabID
             tappedAt = nil
             lastTap = nil
@@ -89,7 +90,8 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
             scale = 1
             offset = .zero
         }
-        if picture?.image !== shown, shown != nil, picture != nil, size != viewport, !UIAccessibility.isReduceMotionEnabled {
+        if sameTab, picture?.image !== shown, shown != nil, picture != nil, size != viewport,
+           !UIAccessibility.isReduceMotionEnabled {
             fadeOutgoingPicture()
         }
         if size != viewport {

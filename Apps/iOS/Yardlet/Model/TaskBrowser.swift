@@ -183,6 +183,7 @@ final class TaskBrowser {
         scrollFlush = nil
         pendingScroll = nil
         resize?.cancel()
+        dropNote()
         answeredPrompt = nil
         takenTabID = nil
     }
@@ -234,7 +235,7 @@ final class TaskBrowser {
         noteTask = Task { [weak self] in
             try? await Task.sleep(for: Self.noteSettle)
             guard !Task.isCancelled else { return }
-            self?.settleNote()
+            self?.viewportNote = nil
         }
     }
 
@@ -354,7 +355,8 @@ final class TaskBrowser {
         guard let data else { return nil }
         return await Task.detached(priority: .userInitiated) {
             guard let image = UIImage(data: data) else { return nil }
-            return (image.preparingForDisplay() ?? image, image.cgImage.flatMap(edgeColor))
+            let prepared = image.preparingForDisplay() ?? image
+            return (prepared, (prepared.cgImage ?? image.cgImage).flatMap(edgeColor))
         }.value
     }
 

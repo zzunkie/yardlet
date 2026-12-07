@@ -396,6 +396,7 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
             self.pictureSize = viewportSize
             self.layoutPicture()
             CATransaction.commit()
+            guard self.edgeLayer.backgroundColor != edge else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(!motion || self.edgeLayer.backgroundColor == nil)
             CATransaction.setAnimationDuration(0.12)
@@ -409,7 +410,7 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         outgoing.contents = pageLayer.contents
         outgoing.contentsGravity = .resize
         outgoing.frame = pageLayer.frame
-        layer?.addSublayer(outgoing)
+        layer?.insertSublayer(outgoing, above: pageLayer)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
