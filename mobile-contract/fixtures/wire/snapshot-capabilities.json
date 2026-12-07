@@ -128,6 +128,9 @@
             "acceptsFiles": true,
             "acceptsImages": true,
             "attention": "waiting",
+            "codeField": {
+              "site": "github.com"
+            },
             "harness": "codex",
             "harnessName": "Codex",
             "id": "0F1E000B-0000-4000-8000-00000000000B",
@@ -299,6 +302,29 @@
         "title": "Run the migration tests"
       },
       "name": "attention",
+      "type": "RemoteEvent"
+    },
+    {
+      "json": {
+        "announces": true,
+        "codeField": {
+          "site": "github.com"
+        },
+        "event": "attention",
+        "harnessName": "Codex",
+        "indicator": "needsInput",
+        "pendingKind": "browserHandoff",
+        "pendingRequest": "input",
+        "previousState": "active",
+        "projectName": "website",
+        "requestId": "req-handoff",
+        "seq": 5,
+        "state": "waiting",
+        "summary": "github.com: Enter the verification code GitHub sent",
+        "taskId": "0F1E000B-0000-4000-8000-00000000000B",
+        "title": "Publish the release notes"
+      },
+      "name": "attention (code field)",
       "type": "RemoteEvent"
     },
     {

@@ -1031,6 +1031,10 @@ final class RemoteTabBridge {
         return (session, client)
     }
 
+    func tab(taskID: String, tabID: String) -> BrowserTab? {
+        try? watchedTab(taskID: taskID, tabID: tabID).get()
+    }
+
     private func watchedTab(taskID: String, tabID: String) -> Result<BrowserTab, RemoteError> {
         guard let (session, client) = resolve(taskID) else { return .failure(RemoteError(.notFound)) }
         guard let key = UUID(uuidString: tabID), let tab = client.tab(key: key, forSession: session), !tab.isClosed else {

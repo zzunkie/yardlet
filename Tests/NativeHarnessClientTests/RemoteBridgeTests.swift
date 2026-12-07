@@ -1665,6 +1665,116 @@ final class RemoteBridgeTests: XCTestCase {
         }
     }
 
+    func testACodeFromThePhoneFillsOnlyTheHandedPagesCodeFieldOnceAndStaysAwayFromTheAgent() async throws {
+        let folder = URL(filePath: "/tmp/remote-bridge-code", directoryHint: .isDirectory)
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+                                 title: "Publish the notes")
+        let model = try Self.model(sessions: [task], transcripts: [:])
+        let notes = VaultValueNotes()
+        model.agentTools = notes
+        let connection = AnsweringHostConnection()
+        let client = BrowserHostClient(idleGrace: .seconds(60), agentVisibleWindow: .milliseconds(20)) { connection }
+        let bridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { client }))
+        let docs = try client.openTab(forSession: task.id, url: "https://docs.github.com", viewport: .offscreenDefault)
+        let tab = try client.newTab(forSession: task.id, url: "https://github.com/sessions/two-factor",
+                                    viewport: .offscreenDefault, select: true)
+        var origin = "https://github.com"
+        var showsField = true
+        var takes = ["one_time_code"]
+        var filledValues: [String] = []
+        connection.answer = { method, params in
+            switch method {
+            case "Page.getFrameTree":
+                return #"{"frameTree":{"frame":{"id":"main","loaderId":"L1","url":"\#(origin)/sessions/two-factor","securityOrigin":"\#(origin)"}}}"#
+            case "Runtime.evaluate" where params["expression"]?.stringValue?.contains("some(e => looksLikeCodeField(e)") == true:
+                return #"{"result":{"type":"boolean","value":\#(showsField)}}"#
+            case "Runtime.evaluate" where params["expression"]?.stringValue?.contains("isCodeField(focused)") == true:
+                return showsField ? #"{"result":{"type":"object","objectId":"code-field"}}"# : #"{"result":{"type":"object","subtype":"null"}}"#
+            case "Runtime.callFunctionOn" where params["objectId"]?.stringValue == "code-field":
+                filledValues += params["arguments"]?.arrayValue?.compactMap { $0["value"]?.stringValue } ?? []
+                return #"{"result":{"type":"object","value":{"kinds":\#(RemoteJSON.string(takes))}}}"#
+            default:
+                return nil
+            }
+        }
+        let taskID = task.id.uuidString
+        let tabID = tab.key.uuidString
+        func handOver(code: BrowserHandoffCode?) -> String {
+            let handoff = tab.handOff(reason: "Enter the code GitHub sent").handoff
+            let notice = BrowserAgentTools.handoffNotice(handoff.id)
+            model.browserHandoffWaits[task.id] = [BrowserHandoffWait(notice: notice, tabKey: tab.key,
+                                                                     reason: "Enter the code GitHub sent", code: code)]
+            return notice
+        }
+        func fill(_ notice: String, tab: String? = nil, code: String = "QX7K9Z2") async -> Result<String, RemoteError> {
+            await bridge.fillCode(taskID: taskID, requestID: notice, tabID: tab ?? tabID, code: code)
+        }
+
+        var refusal: RemoteErrorCode?
+        let notice = handOver(code: BrowserHandoffCode(origin: "https://github.com", field: true))
+        XCTAssertEqual(bridge.snapshot().tasks.first?.codeField, RemoteHandoffCodeField(site: "github.com"))
+        let item = await bridge.conversation(of: taskID)?.turns.last?.items.last { $0.requestKind == "browserHandoff" }
+        XCTAssertEqual(item?.codeField, RemoteHandoffCodeField(site: "github.com"))
+        XCTAssertEqual(item?.title, "github.com")
+
+        refusal = await fill("yardlet-handoff-other").failure?.code
+        XCTAssertEqual(refusal, .requestNotFound)
+        refusal = await fill(notice, tab: docs.key.uuidString).failure?.code
+        XCTAssertEqual(refusal, .requestNotFound, "only the handed tab")
+        origin = "https://github-login.example"
+        refusal = await fill(notice).failure?.code
+        XCTAssertEqual(refusal, .notAllowed, "the page moved to another site")
+        origin = "https://github.com"
+        showsField = false
+        refusal = await fill(notice).failure?.code
+        XCTAssertEqual(refusal, .notAllowed, "no code field")
+        XCTAssertTrue(filledValues.isEmpty, "nothing reached the page")
+        XCTAssertNotNil(bridge.snapshot().tasks.first?.codeField, "a refusal before the page leaves the one code unused")
+        showsField = true
+
+        XCTAssertFalse(tab.vaultFills.holdShownDocument(in: []))
+        let filled = try await fill(notice).get()
+        XCTAssertEqual(filled, "https://github.com")
+        XCTAssertEqual(filledValues.filter { $0 == "QX7K9Z2" }.count, 1)
+        XCTAssertEqual(tab.handoff?.answer, .codeEntered(site: "github.com"))
+        XCTAssertNil(model.browserHandoffWaits[task.id], "the handoff is answered")
+        XCTAssertTrue(tab.vaultFills.holdShownDocument(in: []), "the agent's screenshots and scripts are refused on the page")
+        XCTAssertEqual(notes.values, ["QX7K9Z2"], "the code is scrubbed from the agent's results")
+        refusal = await fill(notice).failure?.code
+        XCTAssertEqual(refusal, .requestNotFound, "a handoff takes one code")
+        let after = await bridge.conversation(of: taskID)
+        XCTAssertFalse(RemoteJSON.string(bridge.snapshot().tasks).contains("QX7K"))
+        XCTAssertFalse(RemoteJSON.string(after?.turns.flatMap(\.items) ?? []).contains("QX7K"))
+        tab.endHandoff()
+
+        takes = []
+        let tried = handOver(code: BrowserHandoffCode(origin: "https://github.com", field: true))
+        let notTaken = await fill(tried, code: "48 29 13")
+        XCTAssertEqual(notTaken.failure?.code, .notAllowed)
+        XCTAssertFalse(notTaken.failure?.message.contains("482913") ?? true)
+        XCTAssertNil(tab.handoff?.answer, "the person can still answer the bar")
+        XCTAssertNil(bridge.snapshot().tasks.first?.codeField, "once tried, the handoff offers no code")
+        takes = ["one_time_code"]
+        refusal = await fill(tried).failure?.code
+        XCTAssertEqual(refusal, .notAllowed, "a second try needs a new handoff")
+        tab.endHandoff()
+
+        let late = handOver(code: BrowserHandoffCode(origin: "https://github.com", field: true,
+                                                     startedAt: .now - BrowserHandoffCode.lifetime - .seconds(1)))
+        XCTAssertNil(bridge.snapshot().tasks.first?.codeField)
+        refusal = await fill(late).failure?.code
+        XCTAssertEqual(refusal, .requestNotFound, "past 600 seconds")
+        tab.endHandoff()
+
+        let unbound = handOver(code: nil)
+        XCTAssertNil(bridge.snapshot().tasks.first?.codeField)
+        refusal = await fill(unbound).failure?.code
+        XCTAssertEqual(refusal, .requestNotFound, "a handoff the Mac recorded no page for")
+        tab.answerHandoff(.turnEnded)
+        refusal = await fill(unbound).failure?.code
+        XCTAssertEqual(refusal, .requestNotFound, "a handoff the turn ended")
+    }
+
     func testATasksBrowserTabsArePicturedAndDrivenAsThePanelsAre() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-browser", directoryHint: .isDirectory)
         let task = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
@@ -3276,6 +3386,23 @@ final class RemoteBridgeTests: XCTestCase {
 }
 
 @MainActor
+private extension Result {
+    var failure: Failure? {
+        if case let .failure(failure) = self { return failure }
+        return nil
+    }
+}
+
+@MainActor
+final class VaultValueNotes: AgentToolLaunchProviding {
+    private(set) var values: [String] = []
+
+    func agentToolServer(for localSessionID: UUID, workspaceRoots: [URL],
+                         connectorScope: ConnectorTaskScope?) -> AgentToolServerLaunch? { nil }
+    func releaseAgentTools(for localSessionID: UUID) {}
+    func noteVaultValues(_ values: [String?]) { self.values += values.compactMap { $0 } }
+}
+
 final class AnsweringHostConnection: BrowserHostConnection {
     var eventHandler: ((BrowserHostEvent) -> Void)?
     private(set) var sent: [BrowserHostCommand] = []
@@ -3288,6 +3415,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
     var refuses: Set<String> = []
     var copiedText: String?
     var screenshotData: Data?
+    var answer: ((_ method: String, _ params: JSONValue) -> String?)?
 
     func send(_ command: BrowserHostCommand) {
         sent.append(command)
@@ -3296,7 +3424,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
               let id = object["id"]?.integerValue, let method = object["method"]?.stringValue else { return }
         calls.append((method, object["params"] ?? .object([:])))
         onCall?(method)
-        let result: String = switch method {
+        let result: String = if let answered = answer?(method, object["params"] ?? .object([:])) { answered } else { switch method {
         case "Page.getLayoutMetrics":
             #"{"cssVisualViewport":{"clientWidth":\#(layout.width),"clientHeight":\#(layout.height),"pageX":0,"pageY":\#(layout.pageY)}}"#
         case "Runtime.evaluate" where object["params"]?["expression"]?.stringValue?.contains("activeElement") == true:
@@ -3314,7 +3442,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
             #"{"frameTree":{"frame":{"id":"main","loaderId":"L1","url":"https://github.com/login"}}}"#
         case "Page.getFrameTree": #"{"frameTree":{"frame":{}}}"#
         default: "{}"
-        }
+        } }
         let answer = refuses.contains(method) ? #"{"id":\#(id),"error":{"code":-32000,"message":"refused"}}"#
             : #"{"id":\#(id),"result":\#(result)}"#
         DispatchQueue.main.async { [weak self] in

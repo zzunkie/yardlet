@@ -2440,6 +2440,7 @@ final class TestChannel: RemoteChannel, @unchecked Sendable {
     }
 
     var sentBytes: Int { lock.withLock { texts.reduce(0) { $0 + $1.utf8.count } } }
+    var sentTexts: [String] { lock.withLock { texts } }
 
     func waitUntilClosed(_ code: RemoteCloseCode, timeout: TimeInterval = testWaitLimitSeconds) async throws {
         let closed = try await waitFor(timeout: timeout, "close") { self.lock.withLock { self.closeCode } }

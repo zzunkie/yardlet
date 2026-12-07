@@ -1382,6 +1382,44 @@ that does not know them ignores them.
   does not know which of the task's tabs it is.
 - It is pushed (§16) like any other wait.
 
+**A code typed on the phone.** When the handed tab shows a one-time code field, the person can type the code on the
+phone and the Mac puts it in, instead of opening the tab and typing into the page.
+
+- When `browser_handoff` hands a tab over, the Mac records the main frame's origin of the page it shows, and whether that
+  page shows a field the password manager's code test takes for a one-time code (docs/BROWSER_VAULT_DESIGN.md §14), with
+  or without the password manager on. Only an `https` page (or `localhost`) is recorded. While the handoff waits, its item,
+  the task in `snapshot` and `tasksChanged`, and the `attention` event and push that announce it carry
+  `"codeField": {"site": "github.com"}`: the host of that recorded origin, which the Mac checked, not what the page says
+  of itself. The item's `title` is then that host too. It is absent when the page showed no code field, the handoff has
+  taken its code, 600 seconds have passed since it began, or the Mac is older; a phone then offers only the tab. A
+  phone shows the field under the tab's picture and the agent's reason, and sends nothing before the picture is there,
+  so the person sees what the code is for (a sign-in, a payment, a change of password).
+- `{"id": "44", "type": "fillCode", "taskId": "4C1F…", "requestId": "…", "tabId": "9B21…", "code": "482913"}`: puts the
+  code in the code field of the handed tab and answers the handoff "done". A command. `requestId` is the handoff's,
+  `tabId` its tab. `code` loses its spaces and hyphens and must then be 4 to 10 ASCII letters or digits, at most 64
+  bytes before: anything else is `badRequest`, and a longer code is typed into the tab itself. It needs no permission of
+  its own (§15.28): the device can already type into that tab.
+- The Mac takes it only while that very handoff waits (not the password manager's ask to save a two-factor setup,
+  docs/BROWSER_VAULT_DESIGN.md §20), within 600 seconds of its start, and only on its tab: else `requestNotFound`. It
+  reads the tab's main frame again and refuses with `notAllowed` when its origin is not the one recorded (the page moved
+  to another site), or when the page shows no code field. It fills the main frame's own code field only, never a frame
+  of another site.
+- One code per handoff. A refusal above, before the code goes near the page, leaves the handoff's one code unused, so
+  the phone may send again once the page is right. Once the Mac starts putting the code in, the handoff takes no other
+  code, whether the page took it or not (`notAllowed` "The page took no code" when it did not, and `notAllowed` for any
+  later `fillCode`), and the phone offers the tab and the bar's Done and Decline. A second try needs a new handoff from
+  the agent. A `fillCode` the Mac is still working on makes another one `notAllowed`.
+- It goes in on the password manager's fill path (docs/BROWSER_VAULT_DESIGN.md §5.3), whether the password manager is on
+  or off: the page becomes a filled document, so the agent's screenshots and scripts are refused on it until it
+  navigates, and the code is scrubbed from every tool result for 30 minutes. The agent hears one line, "Entered
+  verification code from phone (github.com).", with a note that it does not see the value; a handoff that outlived the
+  turn tells the agent the same in a message. The page's own button is left to the agent, as after a password manager
+  fill.
+- The code never goes into a push, an event, a log, the audit log or an error. The audit log (§4.4) records the request
+  type, the device, the task and, when the code went in, the recorded origin.
+- A code the person types into the tab with `tabInput` instead is the page's own text: it marks the page as filled only
+  when the field is a password field and the password manager is on (§15.25), so the agent can read it there.
+
 ### 15.19 Every answer the Mac's card gives
 
 A phone answers a request with the same choices the Mac's card
@@ -2997,6 +3035,7 @@ device's push key, associated data the UTF-8 bytes of `yardlet-push/1`, over the
 - While a paired desktop says it is in use (`presence`, §18), attention pushes wait: the Mac keeps the latest change
   of each task and sends those, in the order they came, once no desktop is in use (it says so, or its connection
   ends). A request answered on the desktop meanwhile then withdraws rather than rings. Link requests are not held.
+- A handoff whose tab shows a code field (§15.18) carries `codeField` in its `attention` push, never a code.
 - A waiting link request (§15.11) is pushed too, urgent:
   `{"event": "linkRequest", "requestId", "name", "platform", "code", "expiresAt", "macName", "sentAt"}`.
 - `data.k` is the push key id, so a phone paired with several Macs knows which key opens it. `collapse` is

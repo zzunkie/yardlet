@@ -27,6 +27,34 @@ final class RemoteProtocolTests: XCTestCase {
         }
     }
 
+    func testFillCodeTakesFourToTenLettersOrDigitsAndNeverEchoesTheCode() throws {
+        func decode(_ code: String) -> Result<RemoteRequestEnvelope, RemoteRequestEnvelope.DecodingFailure> {
+            let json = RemoteJSON.string(["id": "44", "type": "fillCode", "taskId": "T", "requestId": "h", "tabId": "K",
+                                          "code": code])
+            return RemoteRequestEnvelope.decode(Data(json.utf8))
+        }
+        for (sent, kept) in [("482913", "482913"), (" 482-913 ", "482913"), ("AB12", "AB12"), ("G-48 29-13", "G482913"),
+                             ("abcdefghij", "abcdefghij")] {
+            let request = try decode(sent).get().request
+            XCTAssertEqual(request, .fillCode(taskID: "T", requestID: "h", tabID: "K", code: kept), sent)
+            XCTAssertTrue(request.isCommand)
+            XCTAssertNil(request.requiredPermission, "a device that types into the tab needs no other permission")
+            XCTAssertFalse(request.isTabTraffic)
+        }
+        for refused in ["123", "1 2 3", "12345678901", "4829!3", "48291３", "４８２９１３", "482\u{0}913", "",
+                        String(repeating: " ", count: 60) + "482913"] {
+            guard case let .failure(failure) = decode(refused) else { return XCTFail(refused) }
+            XCTAssertEqual(failure.error.code, .badRequest, refused)
+            if refused.count >= 4 { XCTAssertFalse(failure.error.message.contains(refused), refused) }
+        }
+        for json in [#"{"id":"1","type":"fillCode","taskId":"T","requestId":"h","code":"482913"}"#,
+                     #"{"id":"2","type":"fillCode","taskId":"T","tabId":"K","code":"482913"}"#,
+                     #"{"id":"3","type":"fillCode","taskId":"T","requestId":"h","tabId":"K"}"#] {
+            guard case let .failure(failure) = RemoteRequestEnvelope.decode(Data(json.utf8)) else { return XCTFail(json) }
+            XCTAssertEqual(failure.error.code, .badRequest, json)
+        }
+    }
+
     private static let fingerprint = String(repeating: "0f", count: 32)
 
     func testSubtaskStopAndAccountCancellationUseCommandRateLimits() {
@@ -76,6 +104,7 @@ final class RemoteProtocolTests: XCTestCase {
             .setAutoContinue(taskID: "T1", enabled: true),
             .actOnQueued(taskID: "T1", itemID: "queued:1", action: .stopAndSend),
             .answerHandoff(taskID: "T1", requestID: "h", answer: .decline),
+            .fillCode(taskID: "T1", requestID: "h", tabID: "K", code: "482913"),
             .chooseAnswer(taskID: "T1", requestID: "r", choice: "1"),
             .chooseAnswer(taskID: "T1", requestID: "r", choice: "0", note: "Not now",
                           values: ["repo": .text("acme/web"), "private": .flag(true), "count": .number(3), "teams": .list(["web"])]),

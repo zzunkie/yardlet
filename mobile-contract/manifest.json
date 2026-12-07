@@ -49,6 +49,8 @@
     { "id": "conversation.send", "area": "conversation", "requests": ["sendMessage", "uploadFile", "stopTurn", "actOnQueued"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.requests", "area": "conversation", "requests": ["answerApproval", "answerQuestion", "reviewPlan", "chooseAnswer", "answerHandoff"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
       "note": "An approval's answers are laid out as fixtures/projection/approval-answers.json says." },
+    { "id": "conversation.handoff_code", "area": "conversation", "requests": ["fillCode"], "ios": "missing", "android": "missing", "parity_required": true,
+      "tracking": "The Mac takes fillCode and marks a handed tab's code field (docs/REMOTE_PROTOCOL.md §15.18); each app adds the code sheet under the handed tab, with the system's one-time code autofill." },
     { "id": "conversation.next_steps", "area": "conversation", "requests": ["nextStep", "setAutoContinue"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.plan_limits", "area": "conversation", "requests": ["limitAccounts", "continueWithAccount", "cancelAccountMove"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.suggestions", "area": "conversation", "requests": ["actOnSuggestion", "suggestionOptions"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },

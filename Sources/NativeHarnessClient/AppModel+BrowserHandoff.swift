@@ -1,7 +1,8 @@
 import Foundation
+import YardletRemote
 
 extension AppModel: BrowserHandoffPresenting {
-    func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String) {
+    func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String, code: BrowserHandoffCode?) {
         if let tabKey {
             let workspace = taskWorkspaces.state(for: session)
             workspace.setPanels(TaskSurfaceNavigationProjection.showing(
@@ -9,7 +10,8 @@ extension AppModel: BrowserHandoffPresenting {
         }
         let title = store.sessions.first { $0.id == session }?.title ?? ""
         BrowserHandoffNotices.pending.insert(notice)
-        browserHandoffWaits[session, default: []].append(BrowserHandoffWait(notice: notice, tabKey: tabKey, reason: reason))
+        browserHandoffWaits[session, default: []].append(BrowserHandoffWait(notice: notice, tabKey: tabKey, reason: reason,
+                                                                            code: code))
         Task {
             guard (await systemNotificationCenter.authorization()).isDeliverable,
                   BrowserHandoffNotices.pending.contains(notice) else { return }
@@ -61,11 +63,15 @@ extension AppModel: BrowserHandoffPresenting {
 
     func handoffEndedAfterTurn(_ handoff: BrowserHandoff.ID, answer: BrowserHandoff.Answer, in tab: BrowserTab) {
         handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff))
-        guard answer == .done || answer == .declined, let session = tab.session,
+        let entered: String? = if case .codeEntered(let site) = answer { site } else { nil }
+        guard answer == .done || answer == .declined || entered != nil, let session = tab.session,
               let task = store.sessions.first(where: { $0.id == session }), task.status == .ready,
               !followUps.queue(for: session).contains(where: { $0.state != .failed }) else { return }
         let text: String
-        if answer == .done {
+        if let entered {
+            text = BrowserHandoffCode.enteredLine(entered) + " This was in the browser tab you handed them with browser_handoff, "
+                + "after your turn had ended. " + BrowserHandoffCode.enteredNote
+        } else if answer == .done {
             let address = tab.currentURL.flatMap { current -> String? in
                 guard !current.isEmpty else { return nil }
                 guard let client = browserWaitSource else { return current }
@@ -88,7 +94,43 @@ extension AppModel: BrowserHandoffPresenting {
     }
 
     func browserHandoffSite(_ wait: BrowserHandoffWait, in session: UUID) -> String? {
-        handoffTab(wait, in: session).flatMap { URL(string: $0.lastPageURL ?? "")?.host() }
+        if let field = wait.code?.remoteField { return field.site }
+        return handoffTab(wait, in: session).flatMap { URL(string: $0.lastPageURL ?? "")?.host() }
+    }
+
+    func fillHandoffCode(_ notice: String, tab: BrowserTab, code: String,
+                         in session: UUID) async -> Result<String, BrowserHandoffCodeRefusal> {
+        guard let code = RemoteOneTimeCode.normalized(code),
+              let wait = browserHandoffWaits[session]?.first(where: { $0.notice == notice }),
+              let binding = wait.code, binding.isLive(), tab.session == session, !tab.isClosed,
+              wait.tabKey.map({ $0 == tab.key }) ?? true,
+              let handoff = tab.handoff, handoff.answer == nil,
+              notice == BrowserAgentTools.handoffNotice(handoff.id) else { return .failure(.ended) }
+        guard !binding.claimed else { return .failure(.used) }
+        setHandoffCodeClaimed(true, notice, in: session)
+        func refuse(_ refusal: BrowserHandoffCodeRefusal) -> Result<String, BrowserHandoffCodeRefusal> {
+            setHandoffCodeClaimed(false, notice, in: session)
+            return .failure(refusal)
+        }
+        guard let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(5)) else {
+            return refuse(.ended)
+        }
+        guard frame.origin == binding.origin else { return refuse(.siteChanged) }
+        guard await VaultPageScripts.hasCodeField(tab.devTools, timeout: .seconds(5)) else { return refuse(.noCodeField) }
+        guard tab.handoff?.id == handoff.id, tab.handoff?.answer == nil,
+              browserHandoffWaits[session]?.contains(where: { $0.notice == notice }) == true else { return refuse(.ended) }
+        agentTools?.noteVaultValues([code])
+        guard await VaultPageScripts.fillCode(tab.devTools, frame: frame, fills: tab.vaultFills, code: code) else {
+            return .failure(.notFilled)
+        }
+        if tab.handoff?.id == handoff.id { tab.answerHandoff(.codeEntered(site: binding.site)) }
+        handoffEnded(notice: notice)
+        return .success(binding.origin)
+    }
+
+    private func setHandoffCodeClaimed(_ claimed: Bool, _ notice: String, in session: UUID) {
+        guard let index = browserHandoffWaits[session]?.firstIndex(where: { $0.notice == notice }) else { return }
+        browserHandoffWaits[session]?[index].code?.claimed = claimed
     }
 
     private func handoffTab(_ wait: BrowserHandoffWait, in session: UUID) -> BrowserTab? {
@@ -114,6 +156,7 @@ struct BrowserHandoffWait: Equatable, Sendable {
     let notice: String
     let tabKey: UUID?
     let reason: String
+    var code: BrowserHandoffCode?
 }
 
 @MainActor

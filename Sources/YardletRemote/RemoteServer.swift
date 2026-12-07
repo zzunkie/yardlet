@@ -143,6 +143,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError>
     func tabInput(taskID: String, tabID: String, input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError?
+    func fillCode(taskID: String, requestID: String, tabID: String, code: String) async -> Result<String, RemoteError>
     func announcesFinish(of taskID: String) async -> Bool
     func openTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                       output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError?
@@ -176,6 +177,9 @@ public protocol RemoteBridge: AnyObject, Sendable {
 }
 
 extension RemoteBridge {
+    public func fillCode(taskID: String, requestID: String, tabID: String, code: String) async -> Result<String, RemoteError> {
+        .failure(RemoteError(.unavailable))
+    }
     public func hostSettings() async -> Result<RemoteHostSettings, RemoteError> { .failure(RemoteError(.unavailable)) }
     public func setWatchesHostSettings(_ watching: Bool) async {}
     public func setHostSetting(setting: String, value: String, confirmed: Bool) async -> Result<RemoteHostSettings, RemoteError> { .failure(RemoteError(.unavailable)) }
@@ -1526,6 +1530,20 @@ public actor RemoteServer {
             await command(envelope.id, request: request, on: id) {
                 await self.bridge.perform(.answerHandoff(taskID: taskID, requestID: requestID, answer: answer))
             }
+        case let .fillCode(taskID, requestID, tabID, code):
+            let result = await bridge.fillCode(taskID: taskID, requestID: requestID, tabID: tabID, code: code)
+            switch result {
+            case let .success(origin):
+                tasksDirty = true
+                await refreshTasks(force: true)
+                respond(RemoteResponse(re: envelope.id), to: id)
+                audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID, result: "ok",
+                              origin: origin, at: now())
+            case let .failure(error):
+                respond(.failure(envelope.id, error), to: id)
+                audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID,
+                              result: error.code.rawValue, at: now())
+            }
         case let .chooseAnswer(taskID, requestID, choice, note, values):
             let mayElevate = self.mayElevate(on: id)
             await command(envelope.id, request: request, on: id) {
@@ -2577,6 +2595,7 @@ public actor RemoteServer {
             event.requestId = task.attention == .waiting ? request : nil
             event.summary = task.attention == .waiting ? new.requestSummaries[task.id] : nil
             event.pendingKind = task.attention == .waiting ? task.pendingKind : nil
+            event.codeField = task.attention == .waiting ? task.codeField : nil
             attention.append(event)
         }
         return (tasksEvent, attention)

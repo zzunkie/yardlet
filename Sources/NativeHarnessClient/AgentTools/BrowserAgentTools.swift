@@ -3,7 +3,7 @@ import YardletAgentTools
 
 @MainActor
 protocol BrowserHandoffPresenting: AnyObject {
-    func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String)
+    func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String, code: BrowserHandoffCode?)
     func handoffEnded(notice: String)
     func handoffWaitCeiling(for session: UUID) -> Duration
 }
@@ -1434,7 +1434,9 @@ final class BrowserAgentTools {
         if let sessionID {
             handoffNotices[sessionID, default: []].insert(notice)
             if started.isNew {
-                handoffs?.handoffStarted(session: sessionID, tabKey: page.tabKey, reason: started.handoff.reason, notice: notice)
+                let code = await BrowserHandoffCode.probe(page.cdp)
+                handoffs?.handoffStarted(session: sessionID, tabKey: page.tabKey, reason: started.handoff.reason, notice: notice,
+                                         code: code)
             }
         }
         let start = ContinuousClock.now
@@ -1475,6 +1477,9 @@ final class BrowserAgentTools {
             case .turnEnded?:
                 end()
                 return .text("The task's turn ended before the person answered; the tab is no longer handed to them.")
+            case .codeEntered(let site)?:
+                end()
+                return .text(BrowserHandoffCode.enteredLine(site) + " " + BrowserHandoffCode.enteredNote)
             case nil:
                 break
             }

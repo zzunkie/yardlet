@@ -2240,6 +2240,7 @@ struct BrowserHandoff: Equatable, Sendable, Identifiable {
         case declined
         case personSentMessage
         case turnEnded
+        case codeEntered(site: String)
     }
 
     let id: UUID

@@ -161,6 +161,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                 snapshot.tasks[index].pendingRequest = .input
                 snapshot.tasks[index].indicator = .needsInput
                 snapshot.tasks[index].pendingKind = "browserHandoff"
+                snapshot.tasks[index].codeField = wait.code?.remoteField
                 snapshot.tasks[index].pendingSummary = summary
                 snapshot.newestRequestIDs[snapshot.tasks[index].id] = wait.notice
                 snapshot.requestSummaries[snapshot.tasks[index].id] = summary
@@ -504,6 +505,15 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     func listedSession(_ id: UUID) -> SessionRecord? {
         model?.sidebarSessions.first { $0.id == id }
+    }
+
+    func fillCode(taskID: String, requestID: String, tabID: String, code: String) async -> Result<String, RemoteError> {
+        guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
+        guard let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
+        guard let tab = browser.tab(taskID: taskID, tabID: tabID) else {
+            return .failure(BrowserHandoffCodeRefusal.ended.remote)
+        }
+        return await model.fillHandoffCode(requestID, tab: tab, code: code, in: session.id).mapError(\.remote)
     }
 
     func perform(_ command: RemoteCommand) async -> RemoteError? {

@@ -1307,13 +1307,29 @@ enum VaultPageScripts {
                               username: String?, password: String?, code: String?, fields: [VaultFormField]? = nil,
                               secretFields: [VaultFormField]? = nil, codeOnly: Bool = false,
                               timeout: Duration = .seconds(10)) async -> Bool {
+        await filledKinds(cdp, frame: frame, sites: sites, codeSites: codeSites, fills: fills, username: username,
+                          password: password, code: code, fields: fields, secretFields: secretFields, codeOnly: codeOnly,
+                          timeout: timeout) != nil
+    }
+
+    static func fillCode(_ cdp: any BrowserAgentCDP, frame: (id: String, loaderID: String, origin: String),
+                         fills: BrowserVaultFills, code: String, timeout: Duration = .seconds(10)) async -> Bool {
+        await filledKinds(cdp, frame: frame, fills: fills, username: nil, password: nil, code: code, codeOnly: true,
+                          timeout: timeout)?.contains("one_time_code") == true
+    }
+
+    private static func filledKinds(_ cdp: any BrowserAgentCDP, frame: (id: String, loaderID: String, origin: String),
+                                    sites: [String]? = nil, codeSites: [String]? = nil, fills: BrowserVaultFills,
+                                    username: String?, password: String?, code: String?, fields: [VaultFormField]? = nil,
+                                    secretFields: [VaultFormField]? = nil, codeOnly: Bool,
+                                    timeout: Duration) async -> [String]? {
         func takesCode(_ frame: VaultFillFrame) -> Bool {
             frame.isMain || codeSites.map { VaultSite.matches($0, origins: [frame.frame.origin] + frame.framedBy) } ?? true
         }
         guard let frames = try? await fillFrames(cdp, sites: sites, timeout: timeout).filter({ !codeOnly || takesCode($0) }),
               frames.first?.pageLoaderID == frame.loaderID,
               let field = await personField(cdp, in: frames, target: personTarget(codeOnly: codeOnly), timeout: timeout),
-              (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return false }
+              (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
         let code = takesCode(field.frame) ? code : nil
         let values: [String?] = codeOnly ? [nil, nil, code] : [username, password, code]
         let secretFields = codeOnly ? nil : secretFields
@@ -1329,13 +1345,13 @@ enum VaultPageScripts {
             "returnByValue": .bool(true)
         ], session: field.frame.frame.session, timeout: timeout)
         let kinds = filled?["result"]?["value"]?["kinds"]?.arrayValue?.compactMap(\.stringValue)
-        guard secret else { return kinds != nil }
+        guard secret else { return kinds }
         if let kinds, !kinds.contains(where: VaultPageScripts.secretKinds.contains) {
             fills.withdraw(record)
         } else if let now = try? await mainFrame(cdp, timeout: timeout), now.loaderID != frame.loaderID {
             fills.record(BrowserAgentVaultFill(loaderID: now.loaderID, eventMark: record.eventMark))
         }
-        return kinds != nil
+        return kinds
     }
 
     static func spellings(ofSetupKey key: Data) -> [String] {
@@ -1676,7 +1692,7 @@ extension BrowserAgentTools {
         if asked.isNew {
             handoffNotices[sessionID, default: []].insert(notice)
             handoffs?.handoffStarted(session: sessionID, tabKey: page.tabKey, reason: L10n.format(
-                "Save the two-factor code the agent set up for %@, so that it can fill its codes.", host), notice: notice)
+                "Save the two-factor code the agent set up for %@, so that it can fill its codes.", host), notice: notice, code: nil)
         }
         let timeout = min(Self.handoffDefaultWait, handoffs?.handoffWaitCeiling(for: sessionID) ?? .seconds(25 * 60))
         let start = ContinuousClock.now
