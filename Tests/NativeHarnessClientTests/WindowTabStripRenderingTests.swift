@@ -249,6 +249,40 @@ final class WindowTabStripRenderingTests: XCTestCase {
         XCTAssertEqual(presses, 1, "a focused pane is not watched")
     }
 
+    func testPinnedTabsDrawAsMarksOnTheLeftWithoutACloseButton() throws {
+        let directory = try WindowlessRender.directory(Self.folder)
+        let fixture = try makeFixture()
+        let splits = fixture.model.splits
+        splits.activate(.session(fixture.running.id))
+        splits.openInNewTab(.session(fixture.left.id))
+        splits.openInNewTab(.session(fixture.right.id))
+        splits.togglePinTab(.session(fixture.right.id))
+        XCTAssertEqual(splits.tabs, [.session(fixture.right.id), .session(fixture.running.id), .session(fixture.left.id)])
+
+        for appearance in WindowlessRender.Appearance.allCases {
+            let host = WindowlessRender.Host(window(fixture.model, appearance), size: Self.size, appearance: appearance)
+            for (shown, name) in [(fixture.right, "pinned-shown"), (fixture.running, "pinned-beside")] {
+                splits.selectTab(.session(shown.id))
+                host.settle(passes: 20, interval: 0.03)
+                try WindowlessRender.writePNG(host.capture().bitmap,
+                                              to: directory.appending(path: "\(name)-\(appearance.suffix).png"))
+                let labels = Set(host.accessibilityElements().map(\.label))
+                XCTAssertTrue(labels.contains("Render check"), "the pinned tab keeps its name for VoiceOver")
+                XCTAssertFalse(labels.contains(L10n.format("Close tab %@", "Render check")),
+                               "a pinned tab has no close button")
+                XCTAssertTrue(labels.contains("Check split view"))
+            }
+            host.close()
+        }
+        splits.togglePinTab(.session(fixture.right.id))
+        let host = WindowlessRender.Host(window(fixture.model, .light), size: Self.size, appearance: .light)
+        splits.selectTab(.session(fixture.right.id))
+        host.settle(passes: 20, interval: 0.03)
+        try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "unpinned-light.png"))
+        XCTAssertTrue(host.accessibilityElements().map(\.label).contains(L10n.format("Close tab %@", "Render check")))
+        host.close()
+    }
+
     func testTabsShareTheWidthAndTheShownTabKeepsItsTitleWhenNarrow() {
         XCTAssertEqual(WindowTabMetrics.widths(count: 2, available: 1000).shown, WindowTabMetrics.tabMaxWidth)
         XCTAssertEqual(WindowTabMetrics.widths(count: 5, available: 900).other,

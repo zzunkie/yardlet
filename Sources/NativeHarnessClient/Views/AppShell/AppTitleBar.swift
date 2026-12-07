@@ -72,6 +72,10 @@ struct TitleBarTabs {
     let onCloseOthers: (WindowItem) -> Void
     let onNewTab: () -> Void
     var onOpenTask: (UUID, WindowItem?) -> Void = { _, _ in }
+    var onCloseToRight: ((WindowItem) -> Void)? = nil
+    var onTogglePin: ((WindowItem) -> Void)? = nil
+    var onReopenClosed: (() -> Void)? = nil
+    var canReopenClosed = false
 }
 
 struct IntegratedTitleBar: View {

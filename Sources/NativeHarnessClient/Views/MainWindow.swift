@@ -718,7 +718,11 @@ struct MainWindow: View {
                 onClose: closeTab,
                 onCloseOthers: { model.splits.closeOtherTabs(than: $0) },
                 onNewTab: newTab,
-                onOpenTask: openInOwnTab
+                onOpenTask: openInOwnTab,
+                onCloseToRight: { model.splits.closeTabs(toTheRightOf: $0) },
+                onTogglePin: { model.splits.togglePinTab($0) },
+                onReopenClosed: reopenClosedTab,
+                canReopenClosed: model.splits.canReopenClosedTab
             ),
             windowLead: isSidebarVisible ? nil : AnyView(TitleBarSidebarPart(
                 isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
@@ -1015,6 +1019,14 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
+    private func reopenClosedTab() {
+        sidebarSection = .tasks
+        shellFocusBookmark = nil
+        closeStandIns()
+        model.splits.reopenClosedTab()
+        focusCurrentContent()
+    }
+
     private func newTab() {
         sidebarSection = .tasks
         shellFocusBookmark = nil
@@ -1025,7 +1037,8 @@ struct MainWindow: View {
 
     private var windowTabs: [WindowTab] {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
-                                 details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs)
+                                 details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
+                                 pinned: model.splits.pinnedTabs)
     }
 
     private func placeDroppedTask(_ sessionID: UUID, beside paneID: UUID?, direction: SplitDirection) {
@@ -1171,12 +1184,7 @@ struct MainWindow: View {
                 closeTab: { closeTab() },
                 selectNextTab: { selectTab(offset: 1) },
                 selectPreviousTab: { selectTab(offset: -1) },
-                reopenClosedTab: {
-                    sidebarSection = .tasks
-                    shellFocusBookmark = nil
-                    model.splits.reopenClosedTab()
-                    focusCurrentContent()
-                }
+                reopenClosedTab: reopenClosedTab
             )
         )
     }
