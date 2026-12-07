@@ -1972,7 +1972,7 @@ final class BrowserTab {
                                           retryAfter: Duration) -> BrowserMemorySaver.Candidate? {
         guard session != nil, !isShown, let hiddenSince, restore == .none, !isDiscarded, !isDiscardAsked, !isClosed else { return nil }
         let isProtected = isLoading || emulationChanges != nil || holdsLayout || crash != nil || openFailure != nil || unresponsive != nil
-            || vaultSetupAsk != nil || isClosing || handoff != nil || isInAgentTurn || hasChromiumWindow || hadPersonEdits
+            || vaultSetupAsk != nil || isClosing || handoff != nil || isInAgentTurn || hasChromiumWindow || hasDevToolsWindow || hadPersonEdits
             || permissionPrompt != nil || externalAppQuestion != nil || closeQuestion != nil || javaScriptDialog != nil
             || fileDialog != nil || !activeDownloads.isEmpty || !BrowserMemorySaver.canReopen(currentURL)
             || currentURL.map { client?.carriesFilledValue($0) == true } == true
@@ -1997,6 +1997,7 @@ final class BrowserTab {
         lastViewFrameAt = nil
         isDiscarded = true
         isShown = false
+        hasDevToolsWindow = false
     }
 
     fileprivate func takePendingAddress() -> String? {
@@ -2024,6 +2025,7 @@ final class BrowserTab {
 
     fileprivate func markClosed() {
         isClosed = true
+        hasDevToolsWindow = false
         if handoff?.outlivedTurn == true { answerHandoff(.turnEnded) }
         devTools.close()
     }
@@ -2196,6 +2198,7 @@ final class BrowserTab {
             closeQuestion = nil
             javaScriptDialog = nil
             fileDialog = nil
+            hasDevToolsWindow = false
             devTools.close()
         case .hidden:
             invalidateSurfaceSequence()

@@ -1144,7 +1144,7 @@ final class BrowserAgentTools {
                 throw BrowserAgentToolError("browser_wait_for needs text, textGone, selector, networkIdle, or time.")
             }
             let capped = min(seconds, 30)
-            try? await Task.sleep(for: .milliseconds(Int(capped * 1000)))
+            try await Task.sleep(for: .milliseconds(Int(capped * 1000)))
             return .text("Waited \(Self.format(capped)) seconds.")
         }
         var network: BrowserNetworkLog?
@@ -1184,7 +1184,8 @@ final class BrowserAgentTools {
                                       selector: matched ? nil : selector, visible: visible,
                                       network: idle ? nil : network, after: timeout, text: reading?.text, on: page)
             }
-            try? await Task.sleep(for: pollInterval)
+            try Task.checkCancellation()
+            try await Task.sleep(for: pollInterval)
         }
     }
 
@@ -1644,6 +1645,7 @@ final class BrowserAgentTools {
                 || request.url.range(of: filter, options: .caseInsensitive) != nil
                 || request.resourceType.range(of: filter, options: .caseInsensitive) != nil)
         }
+        let total = log.count
         if arguments["clear"]?.boolValue == true { log.clear() }
         let scope = sinceNavigation ? "since the page's latest navigation" : "recorded for this tab"
         let matching = filter.isEmpty ? "" : " matching “\(filter)”"
@@ -1655,7 +1657,7 @@ final class BrowserAgentTools {
         let lines = await resultScrub.texts(shown.map(Self.describe)).map {
             $0.count > 600 ? String($0.prefix(600)) + "…" : $0
         }
-        let header = "\(shown.count) \(requests(shown.count)) \(scope) (of the latest \(log.count) recorded, at most "
+        let header = "\(shown.count) \(requests(shown.count)) \(scope) (of the latest \(total) recorded, at most "
             + "\(BrowserNetworkLog.capacity)):"
         return .text(([header] + lines).joined(separator: "\n"))
     }

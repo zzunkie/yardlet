@@ -175,6 +175,17 @@ final class BrowserHostDevToolsQA {
         let agentRead = await evaluate(tab, "document.title")
         check("Pop out: the agent's DevTools calls still reach the tab", agentRead == "DevTools QA", agentRead ?? "none")
 
+        if let popped, let firstKey = BrowserPopOutWindows.shownKey(in: workspace) {
+            let added = workspace.openBrowserTab()
+            let followed = await waitUntil(.seconds(10)) { added != nil && popped.key == added && popped.tab != nil }
+            workspace.setPanels(TaskSurfaceNavigationProjection.showing("files", in: workspace.panels))
+            if let added { workspace.closeSidePanelTabs([TaskSurfaceNavigationProjection.browserTabID(added)]) }
+            let back = await waitUntil(.seconds(10)) { popped.key == firstKey && popped.tab === tab }
+            check("Pop out: the window follows a new tab, and a closed tab while the side panel shows Files returns it to the "
+                  + "remaining tab", followed && back, "followed \(followed), back \(back), key \(popped.key == firstKey)")
+            workspace.setPanels(TaskSurfaceNavigationProjection.showing(TaskSurfaceNavigationProjection.browserTabID(firstKey),
+                                                                        in: workspace.panels))
+        }
         if let popped {
             popped.toggleDevTools()
             let open = await waitUntil(.seconds(15)) { tab.hasDevToolsWindow }

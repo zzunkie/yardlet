@@ -167,8 +167,8 @@ extension BrowserHostPaneController {
         Task { await VaultPageScripts.installWatch(tab.devTools) }
     }
 
-    func releaseVault(_ tab: BrowserTab) {
-        if let watch = vaultWatch, watch.tab == tab.id {
+    func releaseVault(_ tab: BrowserTab, owns: Bool = true) {
+        if owns, let watch = vaultWatch, watch.tab == tab.id {
             tab.devTools.onVaultBinding = nil
             tab.devTools.onFrameAttached = nil
         }

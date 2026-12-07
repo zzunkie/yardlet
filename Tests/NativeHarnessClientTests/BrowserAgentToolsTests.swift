@@ -1205,6 +1205,8 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://example.com/a@b?password="), "https://example.com/a@b?password=")
         XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://example.com/#section"), "https://example.com/#section")
         XCTAssertEqual(BrowserNetworkLog.scrubbedURL("data:text/plain,hello"), "data:text/plain,hello")
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://idp.example.com/sso?SAMLResponse=abc&SAMLRequest=def&RelayState=x"),
+                       "https://idp.example.com/sso?SAMLResponse=[hidden]&SAMLRequest=[hidden]&RelayState=x")
     }
 
     func testTheNetworkLogKeepsTheLatest200RequestsWithTheirOutcomeAndDuration() {
@@ -1279,6 +1281,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(none.text, "No requests matching “websocket” since the page's latest navigation.")
         let everything = await run(AgentToolCatalog.networkRequests, ["sinceNavigation": .bool(false), "clear": .bool(true)])
         XCTAssertTrue(everything.text.contains("GET https://example.com/old.js → finished, Script, 10 ms"), everything.text)
+        XCTAssertFalse(everything.text.contains("of the latest 0 recorded"), "clear empties the record after counting it: \(everything.text)")
         let cleared = await run(AgentToolCatalog.networkRequests, ["sinceNavigation": .bool(false)])
         XCTAssertTrue(cleared.text.hasPrefix("No requests recorded for this tab."), cleared.text)
     }
@@ -1332,6 +1335,13 @@ final class BrowserAgentToolsTests: XCTestCase {
                       busy.text)
         XCTAssertTrue(busy.text.contains("1 XHR or fetch request is still in flight: https://example.com/poll?token=[hidden]."),
                       busy.text)
+
+        let started = ContinuousClock.now
+        let cancelled = Task { await self.run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(60)]) }
+        await Task.yield()
+        cancelled.cancel()
+        _ = await cancelled.value
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5), "A cancelled wait stops instead of polling until its timeout")
 
         let waiting = Task { await self.run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true)]) }
         await Task.yield()

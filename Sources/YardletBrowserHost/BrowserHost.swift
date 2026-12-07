@@ -401,7 +401,7 @@ final class BrowserHost {
     static let shutdownDeadline = 10.0
 
     static func devToolsWindows() -> [(tab: Int, window: NSWindow)] {
-        let capacity = 64
+        let capacity = 256
         var tabs = [Int32](repeating: 0, count: capacity)
         var views = [UnsafeMutableRawPointer?](repeating: nil, count: capacity)
         let count = Int(yardlet_cef_dev_tools_views(&tabs, &views, Int32(capacity)))

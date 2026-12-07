@@ -43,9 +43,13 @@ final class ChromiumWindows {
         self.timer = timer
     }
 
+    private var seenDevTools: Set<Int> = []
+
     private var shown: [NSWindow] {
-        let devTools = Set(devTools().map(\.window.windowNumber))
-        return NSApp.windows.filter { $0.isVisible && !devTools.contains($0.windowNumber) }
+        let windows = NSApp.windows
+        seenDevTools.formUnion(devTools().map(\.window.windowNumber))
+        seenDevTools.formIntersection(windows.map(\.windowNumber))
+        return windows.filter { $0.isVisible && !seenDevTools.contains($0.windowNumber) }
     }
 
     private var shownDevTools: [NSWindow] {
@@ -217,7 +221,8 @@ final class ChromiumWindows {
     func present(_ placements: [Int: Placement]) {
         self.placements = placements
         arrange(shown, raising: true)
-        if NSApp.isActive { placements.isEmpty ? giveActivationBack() : focus() }
+        guard NSApp.isActive else { return }
+        if !placements.isEmpty { focus() } else if shownDevTools.isEmpty { giveActivationBack() }
     }
 
     private func arrange(_ windows: [NSWindow], raising: Bool) {

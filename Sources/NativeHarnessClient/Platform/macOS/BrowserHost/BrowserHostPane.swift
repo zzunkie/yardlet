@@ -169,7 +169,7 @@ final class BrowserHostPaneController {
     private func followPanel(_ follow: UUID) {
         guard panelFollow == follow else { return }
         let shown = withObservationTracking {
-            TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID)
+            BrowserPopOutWindows.shownKey(in: workspace)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followPanel(follow) }
         }
@@ -265,7 +265,7 @@ final class BrowserHostPaneController {
         showHold(false)
         emulation = nil
         handoff = nil
-        releaseVault(tab)
+        releaseVault(tab, owns: owns)
         isPanelOccluded = false
         view?.tabID = nil
         view?.sendCommand = nil

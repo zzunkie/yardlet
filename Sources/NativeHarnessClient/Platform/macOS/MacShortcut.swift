@@ -322,8 +322,6 @@ extension MacShortcut {
                 (event.keyCode == 50 || event.unmodified == key)
         case .leaveBash:
             return flags.subtracting([.function, .numericPad, .capsLock]) == required && event.keyCode == 51
-        case .browserDevTools:
-            return flags.subtracting([.function, .numericPad, .capsLock]) == required && event.unmodified == key
         case .browserEscape, .cancelDrag:
             return event.keyCode == 53
         case .attachSelection:

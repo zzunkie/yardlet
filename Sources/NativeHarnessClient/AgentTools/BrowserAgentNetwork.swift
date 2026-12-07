@@ -166,10 +166,10 @@ final class BrowserNetworkLog {
     nonisolated static let hiddenValue = "[hidden]"
 
     nonisolated private static let secretFragments = [
-        "token", "secret", "passw", "auth", "session", "signature", "credential", "apikey", "private"
+        "token", "secret", "passw", "auth", "session", "signature", "credential", "apikey", "private", "saml"
     ]
     nonisolated private static let secretWords: Set<String> = [
-        "key", "code", "sig", "pwd", "pass", "jwt", "otp", "sid", "ticket", "assertion", "saml"
+        "key", "code", "sig", "pwd", "pass", "jwt", "otp", "sid", "ticket", "assertion"
     ]
 
     nonisolated static func isSecretName(_ name: String) -> Bool {
