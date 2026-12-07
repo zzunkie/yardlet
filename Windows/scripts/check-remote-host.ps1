@@ -208,6 +208,9 @@ function Copy-PairingLink([string] $previous, [switch] $showing) {
     $shown = @(Read-Events | Where-Object { $_ -eq 'remote host pairing shown' }).Count
     $copied = @(Read-Events | Where-Object { $_ -eq 'remote host link copied' }).Count
     $pair = 'Pair' + [char]0x2026
+    if (@(Read-Events | Where-Object { $_ -eq 'remote host paired confirmation shown' }).Count -gt 0 -and (Find-Named $main 'Done')) {
+        $null = Invoke-Named $main 'Done'
+    }
     if (-not (Wait-For { Invoke-Named $main $pair } 10)) { Finish 'no Pair button' }
     if (-not (Wait-For { @(Read-Events | Where-Object { $_ -eq 'remote host pairing shown' }).Count -gt $shown } 15)) { Finish 'no pairing shown' }
     Start-Sleep -Seconds 1
