@@ -4542,8 +4542,14 @@
 "Keep Editing" = "Keep Editing";
 "What you wrote will not be sent." = "What you wrote will not be sent.";
 "Where did you get stuck, or what bothered you?" = "Where did you get stuck, or what bothered you?";
-"Keep the note under %@ characters." = "Keep the note under %@ characters.";
-"Add an email for a reply" = "Add an email for a reply";
+"Use %@ characters or fewer for your note." = "Use %@ characters or fewer for your note.";
+"Email for a reply (optional)" = "Email for a reply (optional)";
+"Leave blank to send anonymously without a reply." = "Leave blank to send anonymously without a reply.";
+"Include error summary" = "Include error summary";
+"%@ is temporarily overloaded" = "%@ is temporarily overloaded";
+"%@ returned an overloaded error (HTTP 529). Try again in a moment." = "%@ returned an overloaded error (HTTP 529). Try again in a moment.";
+"%@ server error" = "%@ server error";
+"%@ returned a server error (HTTP %@). Try again in a moment." = "%@ returned a server error (HTTP %@). Try again in a moment.";
 "Enter an email address, or leave it empty." = "Enter an email address, or leave it empty.";
 "Sent privately to the Yardlet team, with:" = "Sent privately to the Yardlet team, with:";
 "Conversations, file paths, accounts, logs and screenshots are not included." = "Conversations, file paths, accounts, logs and screenshots are not included.";

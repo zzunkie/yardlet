@@ -25,7 +25,9 @@ The contract is [the remote protocol](../docs/REMOTE_PROTOCOL.md), §14 (relay, 
 
 `POST /v1/feedback` takes one submission from the app's Feedback window, which the person writes and sends
 themselves, and forwards it once by email to the team's inbox through Cloudflare's `send_email` binding. Nothing
-of it is stored or logged: the mail is the only copy.
+of it is stored or logged: the mail is the only copy. For a problem report, the app can append the redacted
+summary shown in the window to the message. Turning off “Include error summary” sends only the person's note.
+Both the note and the optional summary count toward the message limit.
 
 ```
 Content-Type: application/json      (anything else: 415)

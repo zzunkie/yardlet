@@ -30,15 +30,17 @@ struct PrivateFeedbackContext: Equatable, Sendable {
     var macOS: String?
     var harness: String?
     var failure: Failure?
+    private(set) var errorSummary: String?
 
     static func feedback(surface: Surface, app: String = currentApp) -> Self {
         Self(kind: .feedback, surface: surface, app: app)
     }
 
     static func problem(surface: Surface, harness: HarnessKind?, failure: Failure,
-                        app: String = currentApp, macOS: String = currentMacOS) -> Self {
+                        message: String? = nil, app: String = currentApp, macOS: String = currentMacOS) -> Self {
         Self(kind: .problem, surface: surface, app: app, macOS: macOS, harness: harness?.displayName,
-             failure: Failure(kind: failure.kind, code: failure.code.flatMap(safeCode)))
+             failure: Failure(kind: failure.kind, code: failure.code.flatMap(safeCode) ?? errorCode(in: message)),
+             errorSummary: message.flatMap(PrivateFeedbackErrorSummary.redact))
     }
 
     var includedLines: [(label: String, value: String)] {
@@ -50,11 +52,6 @@ struct PrivateFeedbackContext: Equatable, Sendable {
             lines.append((L10n.string("Error"), [failure.kind, failure.code].compactMap { $0 }.joined(separator: " · ")))
         }
         return lines
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.kind == rhs.kind && lhs.surface == rhs.surface && lhs.app == rhs.app && lhs.macOS == rhs.macOS
-            && lhs.harness == rhs.harness && lhs.failure == rhs.failure
     }
 
     static var currentApp: String {
@@ -80,14 +77,14 @@ struct PrivateFeedbackContext: Equatable, Sendable {
                 if case let .integer(number) = candidate, let code = safeCode(String(number)) { return code }
             }
         }
-        let pattern = #"(?i)\b(?:api error|status(?: code)?|http)\W{0,3}([1-5][0-9]{2})\b"#
-        guard let match = message.range(of: pattern, options: .regularExpression) else { return nil }
-        return message[match].range(of: #"[1-5][0-9]{2}$"#, options: .regularExpression).map { String(message[match][$0]) }
+        return ProviderHTTPStatus.code(in: message)
     }
 
     static func safeCode(_ text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespaces)
-        return text.range(of: #"^[A-Za-z0-9_.\-]{1,60}$"#, options: .regularExpression) != nil ? text : nil
+        guard text.range(of: #"^[A-Za-z0-9_.\-]{1,60}$"#, options: .regularExpression) != nil,
+              PrivateFeedbackErrorSummary.redact(text) == text else { return nil }
+        return text
     }
 }
 
@@ -205,7 +202,7 @@ final class PrivateFeedbackForm {
 
     let context: PrivateFeedbackContext
     var message = ""
-    var addsEmail = false
+    var includesErrorSummary = true
     var email = ""
     var confirmsDiscard = false
     private(set) var state = State.editing
@@ -232,14 +229,19 @@ final class PrivateFeedbackForm {
     }
 
     var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isTooLong: Bool { trimmedMessage.count > PrivateFeedbackSubmission.maximumMessageLength }
+    private var summarySuffix: String {
+        guard includesErrorSummary, let summary = context.errorSummary else { return "" }
+        return "\n\nError summary:\n\(summary)"
+    }
+    var messageLimit: Int { PrivateFeedbackSubmission.maximumMessageLength - summarySuffix.count }
+    var isTooLong: Bool { trimmedMessage.count > messageLimit }
     var emailIsValid: Bool {
-        !addsEmail || trimmedEmail.isEmpty
+        trimmedEmail.isEmpty
             || (trimmedEmail.count <= 254 && trimmedEmail.unicodeScalars.allSatisfy { (0x21...0x7E).contains($0.value) }
-                && trimmedEmail.range(of: #"^[^@]+@[^@]+\.[^@]+$"#, options: .regularExpression) != nil)
+                && trimmedEmail.range(of: #"^[^\s@<>()\[\]\\,;:"]+@[^\s@<>()\[\]\\,;:"]+\.[^\s@<>()\[\]\\,;:".]+$"#, options: .regularExpression) != nil)
     }
     var canSend: Bool { !trimmedMessage.isEmpty && !isTooLong && emailIsValid && state != .sending && state != .sent }
-    var hasUnsentNote: Bool { state != .sent && (!trimmedMessage.isEmpty || (addsEmail && !trimmedEmail.isEmpty)) }
+    var hasUnsentNote: Bool { state != .sent && (!trimmedMessage.isEmpty || !trimmedEmail.isEmpty) }
 
     func startSending() {
         guard canSend else { return }
@@ -262,8 +264,8 @@ final class PrivateFeedbackForm {
 
     func send() async {
         guard canSend else { return }
-        let replyTo = addsEmail && !trimmedEmail.isEmpty ? trimmedEmail : nil
-        var submission = PrivateFeedbackSubmission(id: UUID(), context: context, message: trimmedMessage, replyTo: replyTo)
+        var submission = PrivateFeedbackSubmission(id: UUID(), context: context, message: trimmedMessage + summarySuffix,
+                                                   replyTo: trimmedEmail.isEmpty ? nil : trimmedEmail)
         if let lastAttempt, lastAttempt.message == submission.message, lastAttempt.replyTo == submission.replyTo {
             submission.id = lastAttempt.id
         }

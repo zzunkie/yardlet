@@ -29,7 +29,7 @@ struct YardletAccountSettingsView: View {
                 }
                 if let error = service.accountError {
                     SendProblemReportLink(surface: .settings, failure: .init(
-                        kind: "yardletSignIn", code: service.accountErrorCode ?? PrivateFeedbackContext.errorCode(in: error)))
+                        kind: "yardletSignIn", code: service.accountErrorCode), message: error)
                 }
                 if service.account != nil, service.isEnabled {
                     Text(L10n.string("Macs signed in to this account can connect to this Mac."))

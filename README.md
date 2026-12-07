@@ -167,8 +167,9 @@ update checks by Yardlet version and architecture, and downloads through `dl.yar
 architecture. The counts hold no IP address, device, account, room or message
 ([relay/README.md](relay/README.md#what-is-counted)). Feedback you write and send from the app goes
 privately to the Yardlet team by email, with what the window shows it will include (the app version and
-screen, and for a problem report the macOS version, agent and error code) and the reply address if you
-give one; the relay forwards it, keeps no copy and stores no IP address
+screen, and for a problem report the macOS version, agent and error code). You can review the redacted
+error summary and choose whether to include it. To receive a reply, enter your email address.
+The relay forwards the report, keeps no copy and stores no IP address
 ([relay/README.md](relay/README.md#feedback)).
 
 When Yardlet's main thread stays busy for more than 250 ms, it writes the time and the stack (function names only) to
