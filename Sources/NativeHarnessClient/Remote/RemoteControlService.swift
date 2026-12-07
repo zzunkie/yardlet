@@ -42,6 +42,9 @@ final class RemoteControlService {
     private(set) var pairedDeviceToConfirm: String?
     @ObservationIgnored private var lastPairedDeviceID: String?
     @ObservationIgnored private var pairingGeneration = 0
+    @ObservationIgnored private var pendingDeactivations = 0
+    @ObservationIgnored private var pendingStatus: RemoteServer.Status?
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
     private(set) var magicDNSName: String?
     private(set) var interfaceAddresses: [RemoteInterfaceAddress] = []
     private(set) var account: RemoteAccountClient.Account?
@@ -390,7 +393,7 @@ final class RemoteControlService {
             await server.start()
             guard started, !Task.isCancelled else { return }
             await server.setStatusHandler { [weak self] status in
-                Task { @MainActor in await self?.apply(status) }
+                Task { @MainActor in self?.receive(status) }
             }
             guard started, !Task.isCancelled else { return }
             await reloadDevices()
@@ -712,6 +715,7 @@ final class RemoteControlService {
 
     private func deactivate(reason: String) {
         forgetPairedDevice()
+        pendingDeactivations += 1
         let previousActivation = activation
         activation?.cancel()
         activation = nil
@@ -728,6 +732,8 @@ final class RemoteControlService {
             await previous?.value
             await previousActivation?.value
             await server.shutdown(reason: reason)
+            pendingDeactivations -= 1
+            pairingGeneration += 1
         }
     }
 
@@ -801,15 +807,27 @@ final class RemoteControlService {
         }
     }
 
-    private func apply(_ status: RemoteServer.Status) async {
-        connectedDeviceIDs = status.connectedDeviceIDs
-        connectedPaths = status.connectedPaths
-        linkRequest = status.linkRequest
-        if status.pairing == nil, pairing != nil { pairing = nil }
+    private func receive(_ status: RemoteServer.Status) {
+        pendingStatus = status
+        guard statusTask == nil else { return }
+        statusTask = Task { @MainActor [weak self] in
+            while let service = self, service.pendingStatus != nil {
+                service.pendingStatus = nil
+                await service.applyLatestStatus()
+            }
+            self?.statusTask = nil
+        }
+    }
+
+    private func applyLatestStatus() async {
         let generation = pairingGeneration
         await reloadDevices()
         let latest = await server.status
-        guard started, isEnabled, generation == pairingGeneration else { return }
+        connectedDeviceIDs = latest.connectedDeviceIDs
+        connectedPaths = latest.connectedPaths
+        linkRequest = latest.linkRequest
+        guard started, isEnabled, pendingDeactivations == 0, generation == pairingGeneration else { return }
+        if latest.pairing == nil, pairing != nil { pairing = nil }
         guard let id = latest.pairedDeviceID else {
             pairedDeviceName = nil
             pairedDeviceToConfirm = nil

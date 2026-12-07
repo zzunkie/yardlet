@@ -95,6 +95,11 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         XCTAssertNil(service.pairedDeviceToConfirm)
         XCTAssertNil(service.pairedDeviceName)
         try await phone.waitUntilClosed(.unavailable)
+        service.setEnabled(true)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(service.pairedDeviceToConfirm, "Turning Remote off and on again does not bring back the confirmation")
+        XCTAssertNil(service.pairedDeviceName)
+        service.setEnabled(false)
     }
 
     func testDevicePermissionsDrawInBothAppearances() async throws {
