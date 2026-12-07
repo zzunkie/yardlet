@@ -342,6 +342,47 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         XCTAssertFalse(tab.isAgentHolding, "the hold ends with the agent's turn, before its emulation is undone")
     }
 
+    func testAHandoffRecordsItsPagesOriginAndCodeFieldAndAPhonesCodeEndsItInOneLine() async throws {
+        final class Started: BrowserHandoffPresenting {
+            var codes: [BrowserHandoffCode?] = []
+            func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String, code: BrowserHandoffCode?) {
+                codes.append(code)
+            }
+            func handoffEnded(notice: String) {}
+            func handoffWaitCeiling(for session: UUID) -> Duration { .seconds(600) }
+        }
+        var origin = "https://github.com"
+        connection.answer = { _, method in
+            switch method {
+            case "Page.getFrameTree":
+                .object(["frameTree": .object(["frame": .object(["id": .string("main"), "loaderId": .string("L1"), "securityOrigin": .string(origin),
+                                                                  "url": .string(origin + "/sessions/two-factor")])])])
+            case "Page.createIsolatedWorld": .object(["executionContextId": .integer(7)])
+            case "Runtime.evaluate": .object(["result": .object(["type": .string("boolean"), "value": .bool(true)])])
+            default: .object([:])
+            }
+        }
+        let started = Started()
+        tools.handoffs = started
+        _ = try tabs.page(for: task, tabID: nil)
+        let tab = try XCTUnwrap(client.tab(forSession: task))
+        let call = Task { await run(AgentToolCatalog.handoff, ["reason": .string("Enter the code GitHub sent.")]) }
+        try await waitUntil { started.codes.count == 1 }
+        XCTAssertEqual(started.codes.first??.origin, "https://github.com")
+        XCTAssertEqual(started.codes.first??.field, true)
+        tab.answerHandoff(.codeEntered(site: "github.com"))
+        let said = text(await call.value)
+        XCTAssertTrue(said.hasPrefix("Entered verification code from phone (github.com). "), said)
+        XCTAssertTrue(said.contains("not shown to you"), said)
+        tab.endHandoff()
+
+        origin = "http://github.example"
+        let plain = Task { await run(AgentToolCatalog.handoff, ["reason": .string("Enter the code."), "timeout": .integer(0)]) }
+        try await waitUntil { started.codes.count == 2 }
+        XCTAssertNil(started.codes.last ?? nil, "a page not over https takes no code from the phone")
+        _ = await plain.value
+    }
+
     func testAHandoffEndsWhenThePersonSendsAMessageInstead() async throws {
         connection.answersDevTools = true
         _ = try tabs.page(for: task, tabID: nil)

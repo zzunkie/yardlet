@@ -1860,6 +1860,38 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(crossFill.map(\.frame.id), ["main"], "a cross-site iframe never enters fillFrames")
     }
 
+    func testACodeFromThePhoneTargetsOnlyAShownOneTimeCodeField() async throws {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+        func target(_ markup: String) async throws -> (target: String, shows: Bool) {
+            let result = try await view.callAsyncJavaScript("""
+                document.body.innerHTML = markup;
+                const focused = document.querySelector('[data-focus]');
+                if (focused) focused.focus();
+                const found = \(VaultPageScripts.remoteCodeTarget);
+                return [found ? found.id : 'none', String(\(VaultPageScripts.showsCodeField))];
+                """, arguments: ["markup": markup], in: nil, contentWorld: .defaultClient)
+            let values = try XCTUnwrap(result as? [String])
+            return (values[0], values[1] == "true")
+        }
+        let code = #"<label>Verification code<input id="otp" autocomplete="one-time-code" inputmode="numeric"></label>"#
+        let shown = try await target(code)
+        XCTAssertEqual(shown.target, "otp")
+        XCTAssertTrue(shown.shows)
+        let readOnly = try await target(#"<input id="otp" autocomplete="one-time-code" readonly data-focus>"#)
+        XCTAssertEqual(readOnly.target, "none")
+        XCTAssertFalse(readOnly.shows)
+        for hidden in ["opacity: 0", "width: 0; height: 0; padding: 0; border: 0", "visibility: hidden"] {
+            let result = try await target(#"<input id="otp" autocomplete="one-time-code" style="\#(hidden)">"#)
+            XCTAssertEqual(result.target, "none", hidden)
+            XCTAssertFalse(result.shows, hidden)
+        }
+        let otherFocused = try await target(#"<input id="reference" maxlength="10" data-focus>"# + code)
+        XCTAssertEqual(otherFocused.target, "otp", "a focused field that only might take a code is passed over")
+        let otherAlone = try await target(#"<input id="reference" maxlength="10" data-focus>"#)
+        XCTAssertEqual(otherAlone.target, "none")
+        XCTAssertFalse(otherAlone.shows)
+    }
+
     func testVaultFillsOnlyProtectedPasswordsAndKeepsThemOutOfGETSubmissions() async throws {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
         func probe(_ markup: String) async throws -> [String: String] {

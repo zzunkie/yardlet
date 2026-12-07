@@ -95,6 +95,7 @@ enum RemoteConversationProjection {
         item.detail = RemoteText.short(wait.reason, RemoteText.requestDetailLimit)
         item.options = [RemoteHandoffAnswer.done.rawValue, RemoteHandoffAnswer.decline.rawValue]
         item.tabId = wait.tabKey?.uuidString
+        item.codeField = wait.code?.remoteField
         conversation.turns[last].items.append(item)
         return conversation
     }

@@ -269,6 +269,45 @@ final class RemoteFixtureTests: XCTestCase {
         } catch is TestChannel.TimedOut {}
     }
 
+    func testACodeTypedOnThePhoneGoesToTheHandoffAndOnlyItsSiteIsAudited() async throws {
+        typealias ID = RemoteFixtureBridge.ID
+        let fixture = RemoteFixtureBridge()
+        defer { try? FileManager.default.removeItem(at: fixture.filesFolder) }
+        let clock = RemoteTestClock()
+        let harness = try await ServerHarness(clock: clock, serving: fixture)
+        let phone = try await harness.authenticatedPhone()
+        var sent = 0
+        func ask(_ type: String, _ fields: String = "") async throws -> RemoteResponse {
+            sent += 1
+            clock.advance(by: 1)
+            await harness.send(#"{"id":"r\#(sent)","type":"\#(type)"\#(fields)}"#, on: phone)
+            return try await phone.response("r\(sent)")
+        }
+        func fill(tab: String, code: String) async throws -> RemoteResponse {
+            try await ask("fillCode", #","taskId":"\#(ID.handoff)","requestId":"handoff_fixture_1","tabId":"\#(tab)","code":"\#(code)""#)
+        }
+
+        let snapshot = try await ask("snapshot")
+        let waiting = try XCTUnwrap(snapshot.tasks?.first { $0.id == ID.handoff })
+        XCTAssertEqual(waiting.codeField, RemoteHandoffCodeField(site: "github.com"))
+        let shortCode = try await fill(tab: RemoteFixtureTabs.signInTab, code: "4-8")
+        XCTAssertEqual(shortCode.error?.code, .badRequest)
+        let otherTab = try await fill(tab: RemoteFixtureTabs.docsTab, code: "QX7K-9Z2")
+        XCTAssertEqual(otherTab.error?.code, .requestNotFound)
+        let filled = try await fill(tab: RemoteFixtureTabs.signInTab, code: "QX7K-9Z2")
+        XCTAssertTrue(filled.ok)
+        let again = try await fill(tab: RemoteFixtureTabs.signInTab, code: "QX7K9Z2")
+        XCTAssertEqual(again.error?.code, .requestNotFound, "a handoff takes one code")
+
+        let audit = harness.audit.entries().filter { $0.type == "fillCode" }
+        XCTAssertEqual(audit.map(\.result), ["requestNotFound", "ok", "requestNotFound"], "a request refused as malformed is not audited")
+        XCTAssertEqual(audit.map(\.origin), [nil, "https://github.com", nil])
+        XCTAssertTrue(audit.allSatisfy { $0.task == ID.handoff && $0.device != nil && $0.input == nil })
+        let written = try String(contentsOf: harness.auditURL, encoding: .utf8)
+        XCTAssertFalse(written.contains("QX7K"), "the code is never written to the audit log")
+        XCTAssertFalse(phone.sentTexts.contains { $0.contains("QX7K") }, "nothing the Mac sends back carries the code")
+    }
+
     func testATasksFilesOpenThroughTheServer() async throws {
         typealias ID = RemoteFixtureBridge.ID
         let fixture = RemoteFixtureBridge()

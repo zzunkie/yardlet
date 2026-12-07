@@ -146,12 +146,14 @@ protocol AgentToolLaunchProviding: AnyObject {
     func releaseAgentTools(for localSessionID: UUID)
     func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool)
     func scrubBrowserText(_ text: String) -> String
+    func noteVaultValues(_ values: [String?])
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool
 }
 
 extension AgentToolLaunchProviding {
     func taskTurnEnded(_ localSessionID: UUID, keepsBrowserHandoffs: Bool) {}
     func scrubBrowserText(_ text: String) -> String { VaultSetupText.scrub(CredentialText.scrub(text)) }
+    func noteVaultValues(_ values: [String?]) {}
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool { true }
 }
 

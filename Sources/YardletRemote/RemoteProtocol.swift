@@ -189,6 +189,7 @@ public struct RemoteTask: Codable, Equatable, Sendable {
     public var completed: Bool?
     public var pendingSummary: String?
     public var pendingKind: String?
+    public var codeField: RemoteHandoffCodeField?
     public var acceptsImages: Bool?
     public var steers: Bool?
     public var pullRequest: RemoteTaskPullRequest?
@@ -418,6 +419,7 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     public var choices: [RemoteChoice]?
     public var formFields: [RemoteFormField]?
     public var tabId: String?
+    public var codeField: RemoteHandoffCodeField?
 
     public var explanation: String?
     public var steps: [RemotePlanStep]?
@@ -683,6 +685,26 @@ public enum RemoteHandoffAnswer: String, Codable, Sendable {
     case decline
 }
 
+public struct RemoteHandoffCodeField: Codable, Equatable, Sendable {
+    public var site: String
+
+    public init(site: String) {
+        self.site = site
+    }
+}
+
+public enum RemoteOneTimeCode {
+    public static let lengths = 4...10
+
+    public static func normalized(_ text: String) -> String? {
+        guard text.utf8.count <= 64 else { return nil }
+        let code = text.filter { $0 != " " && $0 != "-" }
+        guard lengths.contains(code.count),
+              code.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) }) else { return nil }
+        return code
+    }
+}
+
 public struct RemoteImage: Equatable, Sendable {
     public var type: String
     public var data: Data
@@ -920,6 +942,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case setAutoContinue(taskID: String, enabled: Bool)
     case actOnQueued(taskID: String, itemID: String, action: RemoteQueuedAction)
     case answerHandoff(taskID: String, requestID: String, answer: RemoteHandoffAnswer)
+    case fillCode(taskID: String, requestID: String, tabID: String, code: String)
     case chooseAnswer(taskID: String, requestID: String, choice: String, note: String? = nil,
                       values: [String: RemoteFormValue] = [:])
     case uploadFile(RemoteUploadPart)
@@ -1036,6 +1059,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .setAutoContinue: "setAutoContinue"
         case .actOnQueued: "actOnQueued"
         case .answerHandoff: "answerHandoff"
+        case .fillCode: "fillCode"
         case .chooseAnswer: "chooseAnswer"
         case .uploadFile: "uploadFile"
         case .registerPush: "registerPush"
@@ -1121,7 +1145,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .calendar, .mail, .mailCalendarV2: .mailCalendar
         case .snapshot, .subscribeTask, .loadOlder, .unsubscribeTask, .ping, .sendMessage,
              .stopTurn, .markRead, .answerQuestion, .reviewPlan, .createTask, .newTaskOptions, .limitAccounts,
-             .continueWithAccount, .setAutoContinue, .actOnQueued, .answerHandoff, .chooseAnswer, .uploadFile, .registerPush,
+             .continueWithAccount, .setAutoContinue, .actOnQueued, .answerHandoff, .fillCode, .chooseAnswer, .uploadFile, .registerPush,
              .unregisterPush, .forgetDevice, .itemDetail, .actOnSuggestion, .suggestionOptions, .setPinned, .archiveTask,
              .answerLink, .revealLink, .scheduledTasks, .runScheduledTask, .setScheduledTaskEnabled, .taskOutputs, .readFile, .presence,
              .taskSettings, .setTaskSetting, .composerCommands, .runComposerCommand, .editMessage, .forkTask, .watchTab,
@@ -1144,7 +1168,7 @@ public enum RemoteRequest: Equatable, Sendable {
              let .reviewPlan(id, _, _, _), let .itemDetail(id, _), let .actOnSuggestion(id, _, _, _),
              let .suggestionOptions(id, _, _, _, _, _, _), let .setPinned(id, _),
              let .archiveTask(id), let .limitAccounts(id), let .continueWithAccount(id, _), let .setAutoContinue(id, _),
-             let .actOnQueued(id, _, _), let .answerHandoff(id, _, _), let .chooseAnswer(id, _, _, _, _),
+             let .actOnQueued(id, _, _), let .answerHandoff(id, _, _), let .fillCode(id, _, _, _), let .chooseAnswer(id, _, _, _, _),
              let .readReview(id, _), let .writeReview(id, _, _), let .workspaceFiles(id), let .taskOutputs(id), let .readFile(id, _, _),
              let .writeFile(id, _, _, _), let .taskSettings(id, _, _), let .setTaskSetting(id, _, _, _),
              let .composerState(id), let .composerAction(id, _, _, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _),
@@ -1219,7 +1243,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .setHostSetting, .saveHostInstructions, .hostCLIUpdate: true
         case .sendMessage, .answerApproval, .stopTurn, .markRead, .answerQuestion, .reviewPlan, .createTask,
              .actOnSuggestion, .setPinned, .archiveTask, .answerLink, .continueWithAccount, .setAutoContinue, .actOnQueued,
-             .answerHandoff, .chooseAnswer, .runScheduledTask, .setScheduledTaskEnabled, .setTaskSetting, .runComposerCommand,
+             .answerHandoff, .fillCode, .chooseAnswer, .runScheduledTask, .setScheduledTaskEnabled, .setTaskSetting, .runComposerCommand,
              .composerAction, .editMessage, .forkTask, .railAction: true
         default: false
         }
@@ -1317,6 +1341,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var turnId: String?
         var detail: String?
         var tabId: String?
+        var code: String?
         var maxWidth: Int?
         var maxHeight: Int?
         var frame: Int?
@@ -1493,6 +1518,15 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                 return fail(.badRequest, "answer must be done or decline")
             }
             request = .answerHandoff(taskID: taskID, requestID: requestID, answer: answer)
+        case "fillCode":
+            guard let taskID = required(wire.taskId), let requestID = required(wire.requestId),
+                  let tabID = required(wire.tabId), let text = wire.code else {
+                return fail(.badRequest, "Missing taskId, requestId, tabId or code")
+            }
+            guard let code = RemoteOneTimeCode.normalized(text) else {
+                return fail(.badRequest, "code must be 4 to 10 letters or digits")
+            }
+            request = .fillCode(taskID: taskID, requestID: requestID, tabID: tabID, code: code)
         case "chooseAnswer":
             guard let taskID = required(wire.taskId), let requestID = required(wire.requestId),
                   let choice = required(wire.choice) else { return fail(.badRequest, "Missing taskId, requestId or choice") }
@@ -1955,6 +1989,11 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.taskId = taskID
             wire.requestId = requestID
             wire.answer = answer.rawValue
+        case let .fillCode(taskID, requestID, tabID, code):
+            wire.taskId = taskID
+            wire.requestId = requestID
+            wire.tabId = tabID
+            wire.code = code
         case let .chooseAnswer(taskID, requestID, choice, note, values):
             wire.taskId = taskID
             wire.requestId = requestID
@@ -2615,6 +2654,7 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
     public var requestId: String?
     public var summary: String?
     public var pendingKind: String?
+    public var codeField: RemoteHandoffCodeField?
     public var announces: Bool?
 
     public var changes: [RemoteChange]?

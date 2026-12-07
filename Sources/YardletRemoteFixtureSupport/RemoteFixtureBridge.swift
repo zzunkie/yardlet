@@ -152,6 +152,20 @@ public actor RemoteFixtureBridge: RemoteBridge {
         filesWrittenAt = now.addingTimeInterval(-6 * 60)
     }
 
+    public func fillCode(taskID: String, requestID: String, tabID: String, code: String) -> Result<String, RemoteError> {
+        guard let item = pendingItem(taskID, requestID) else {
+            return .failure(tasks[taskID] == nil ? RemoteError(.notFound) : RemoteError(.requestNotFound))
+        }
+        guard item.requestKind == "browserHandoff", item.tabId == tabID else {
+            return .failure(RemoteError(.requestNotFound, "The handoff is no longer waiting for a code"))
+        }
+        guard item.codeField != nil else { return .failure(RemoteError(.notAllowed, "The page shows no code field")) }
+        browserChanged()
+        resolve(taskID, item: item, status: "answered",
+                reply: "Thanks, the code went in and the session is signed in. The release notes are published at github.com/acme/web/releases.")
+        return .success("https://github.com")
+    }
+
     public func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) {
         self.handler = handler
         if scripts[ID.streaming] == nil, timers[ID.streaming] == nil { later(ID.streaming, after: 0) { await $0.streamRelease() } }
@@ -172,6 +186,7 @@ public actor RemoteFixtureBridge: RemoteBridge {
             summaries[entry.task.id] = summary
             listed[index].task.pendingSummary = summary
             listed[index].task.pendingKind = item?.requestKind
+            listed[index].task.codeField = item?.codeField
         }
         var snapshot = RemoteSnapshot(projects: projects, tasks: listed.map(\.task), newestRequestIDs: requests,
                               requestSummaries: summaries,
@@ -1929,6 +1944,7 @@ public actor RemoteFixtureBridge: RemoteBridge {
         item.detail = "Sign in to GitHub so I can publish the release notes."
         item.options = [RemoteHandoffAnswer.done.rawValue, RemoteHandoffAnswer.decline.rawValue]
         item.tabId = RemoteFixtureTabs.signInTab
+        item.codeField = RemoteHandoffCodeField(site: "github.com")
         return item
     }
 
