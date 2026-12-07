@@ -41,6 +41,7 @@ final class RemoteControlService {
     private(set) var pairedDeviceName: String?
     private(set) var pairedDeviceToConfirm: String?
     @ObservationIgnored private var lastPairedDeviceID: String?
+    @ObservationIgnored private var pairingGeneration = 0
     private(set) var magicDNSName: String?
     private(set) var interfaceAddresses: [RemoteInterfaceAddress] = []
     private(set) var account: RemoteAccountClient.Account?
@@ -480,9 +481,7 @@ final class RemoteControlService {
         guard let identity = await ensureIdentity(), pairingRequestID == requestID, !Task.isCancelled else { return }
         let ticket = await server.openPairing()
         guard pairingRequestID == requestID, !Task.isCancelled else { return }
-        pairedDeviceName = nil
-        pairedDeviceToConfirm = nil
-        lastPairedDeviceID = nil
+        forgetPairedDevice()
         let relay = relayClient?.relayInfo
         pairing = Pairing(expiresAt: ticket.expiresAt, url: RemoteSecurePairingURL(
             macKey: identity.noise.publicKey, secret: ticket.secret, name: macName, hosts: directHosts,
@@ -527,6 +526,9 @@ final class RemoteControlService {
     }
 
     func setPermission(_ permission: RemoteDevicePermission, allowed: Bool, for device: RemoteDevice) async {
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
+        accessEdits[device.id] = nil
+        pendingFullAccess[device.id] = nil
         let key = RemotePermissionKey(deviceID: device.id, permission: permission)
         let edit = UUID()
         permissionEdits[key] = edit
@@ -551,6 +553,7 @@ final class RemoteControlService {
     private(set) var pendingFullAccess: [String: Bool] = [:]
 
     func setFullAccess(_ allowed: Bool, for device: RemoteDevice) async {
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
         let keys = RemoteDevicePermission.allCases.map { RemotePermissionKey(deviceID: device.id, permission: $0) }
         let edit = UUID()
         accessEdits[device.id] = edit
@@ -593,12 +596,15 @@ final class RemoteControlService {
     func confirmPairedAccess(full: Bool) async {
         guard let id = pairedDeviceToConfirm else { return }
         pairedDeviceToConfirm = nil
-        guard full, let device = devices.first(where: { $0.id == id }) else { return }
-        await setFullAccess(true, for: device)
+        guard let device = devices.first(where: { $0.id == id }) else { return }
+        let tier = shownPermissions(for: device).tier
+        guard tier != (full ? .full : .basic) else { return }
+        await setFullAccess(full, for: device)
     }
 
     func remove(_ device: RemoteDevice) async {
         guard removingDeviceIDs.insert(device.id).inserted else { return }
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
         defer { removingDeviceIDs.remove(device.id) }
         do {
             try await server.revoke(device.id)
@@ -622,6 +628,7 @@ final class RemoteControlService {
         activation?.cancel()
         activation = nil
         pairingRequestID = nil
+        forgetPairedDevice()
         refreshAwake()
         await previousActivation?.value
         await deactivation?.value
@@ -696,7 +703,15 @@ final class RemoteControlService {
         }
     }
 
+    private func forgetPairedDevice() {
+        pairingGeneration += 1
+        pairedDeviceName = nil
+        pairedDeviceToConfirm = nil
+        lastPairedDeviceID = nil
+    }
+
     private func deactivate(reason: String) {
+        forgetPairedDevice()
         let previousActivation = activation
         activation?.cancel()
         activation = nil
@@ -791,7 +806,9 @@ final class RemoteControlService {
         connectedPaths = status.connectedPaths
         linkRequest = status.linkRequest
         if status.pairing == nil, pairing != nil { pairing = nil }
+        let generation = pairingGeneration
         await reloadDevices()
+        guard generation == pairingGeneration else { return }
         if let id = status.pairedDeviceID {
             pairedDeviceName = devices.first { $0.id == id }?.name
             if id != lastPairedDeviceID {

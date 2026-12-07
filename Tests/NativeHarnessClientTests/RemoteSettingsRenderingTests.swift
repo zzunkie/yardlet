@@ -92,6 +92,8 @@ final class RemoteSettingsRenderingTests: XCTestCase {
 
         service.setEnabled(false)
         XCTAssertFalse(service.isKeepingAwake)
+        XCTAssertNil(service.pairedDeviceToConfirm)
+        XCTAssertNil(service.pairedDeviceName)
         try await phone.waitUntilClosed(.unavailable)
     }
 

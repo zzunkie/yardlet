@@ -383,6 +383,7 @@ public actor RemoteDeviceStore {
                     if persistedPermissions[id]?[permission] == true { recoveryDenials.insert(key) }
                 }
             }
+            if desired[id]?.fullAccess == false { permissions.fullAccess = false }
             if devices[index].permissions != nil || permissions != RemoteDevicePermissions() {
                 devices[index].permissions = permissions
             }
@@ -432,6 +433,7 @@ public actor RemoteDeviceStore {
             for permission in RemoteDevicePermission.allCases where beforeCommit[updated[index].id]?[permission] != true {
                 updated[index].permissions?[permission] = false
             }
+            if beforeCommit[updated[index].id]?.fullAccess != true { updated[index].permissions?.fullAccess = false }
         }
         do { try Self.writeChecked(updated, to: fileURL) }
         catch {

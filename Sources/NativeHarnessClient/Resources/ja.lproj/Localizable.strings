@@ -4466,3 +4466,5 @@
 "Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "ターミナル、ファイルの変更、設定、メールとカレンダーも使えます。今後追加される機能も含みます。";
 "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "メッセージ、タスク、ファイルの閲覧、ブラウザタブのみ使えます。ターミナル、ファイルの変更、設定、メールは使えません。";
 "Some features are turned off." = "一部の機能がオフになっています。";
+"Every feature below is on. Features added later stay off." = "以下の機能はすべてオンです。今後追加される機能はオフのままです。";
+"Restrict features for %@" = "%@ の機能を制限";

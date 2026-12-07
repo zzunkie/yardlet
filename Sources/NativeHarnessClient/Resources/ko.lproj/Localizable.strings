@@ -4466,3 +4466,5 @@
 "Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "터미널, 파일 변경, 설정, 메일과 캘린더까지 쓸 수 있습니다. 나중에 추가되는 기능도 포함합니다.";
 "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "메시지, 작업, 파일 읽기, 브라우저 탭만 쓸 수 있습니다. 터미널, 파일 변경, 설정, 메일은 쓸 수 없습니다.";
 "Some features are turned off." = "일부 기능이 꺼져 있습니다.";
+"Every feature below is on. Features added later stay off." = "아래 기능은 모두 켜져 있습니다. 나중에 추가되는 기능은 꺼진 채로 둡니다.";
+"Restrict features for %@" = "%@의 기능 제한";

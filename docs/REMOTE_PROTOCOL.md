@@ -2300,7 +2300,11 @@ features…" clears `fullAccess` and keeps the others on, which Settings shows a
 before this field, even with all four flags true, is not read as Full access. Changing the level runs through the
 same intents, save, fence and recovery record as one permission does: Basic denies all of them at once, and Full
 access takes effect only after its save succeeds and only for the permissions whose intent it still holds.
-The audit records `permission.fullAccess`.
+A single-permission edit made while Full access is saving takes that permission over and drops `fullAccess` from
+the intent before the commit, so the device keeps the four permissions it was given and nothing added later; the
+write rechecks `fullAccess` with the four flags before committing. The audit records `permission.fullAccess`, or one
+entry per permission when only some of them were granted this way. Turning Remote off forgets which device the
+last QR code paired.
 
 A device registered from this Mac's own pairing QR code is offered Full access in the "paired" confirmation that
 replaces the code, under the device's name; it gets it only when the person there confirms with Done, and leaving

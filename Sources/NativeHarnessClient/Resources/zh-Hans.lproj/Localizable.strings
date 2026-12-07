@@ -4466,3 +4466,5 @@
 "Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "还可使用终端、文件更改、设置以及邮件和日历，包括以后新增的功能。";
 "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "仅可使用消息、任务、读取文件和浏览器标签页。不能使用终端、文件更改、设置或邮件。";
 "Some features are turned off." = "部分功能已关闭。";
+"Every feature below is on. Features added later stay off." = "以下功能均已开启。以后新增的功能保持关闭。";
+"Restrict features for %@" = "限制 %@ 的功能";

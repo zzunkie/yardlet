@@ -194,6 +194,7 @@ struct RemoteSettingsView: View {
                     Task { await service.confirmPairedAccess(full: full) }
                 }
                 .controlSize(.small)
+                .disabled(service.removingDeviceIDs.contains(device.id))
             }
             .padding(.leading, Self.confirmationIconWidth + 12)
         }
@@ -220,6 +221,13 @@ struct RemoteSettingsView: View {
         case .basic: L10n.string("Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail.")
         case .restricted: L10n.string("Some features are turned off.")
         }
+    }
+
+    static func accessDetail(_ permissions: RemoteDevicePermissions) -> String {
+        if permissions.tier == .restricted, RemoteDevicePermission.allCases.allSatisfy({ permissions[$0] }) {
+            return L10n.string("Every feature below is on. Features added later stay off.")
+        }
+        return accessDetail(permissions.tier)
     }
 
     static let phoneAppPage = URL(string: "https://yardlet.app/#phone")!
@@ -341,7 +349,8 @@ struct RemoteSettingsView: View {
     }
 
     private func deviceAccess(_ device: RemoteDevice) -> some View {
-        let tier = service.shownPermissions(for: device).tier
+        let shown = service.shownPermissions(for: device)
+        let tier = shown.tier
         let isOpen = restrictedDevices.contains(device.id)
         return VStack(alignment: .leading, spacing: 8) {
             accessPicker(selection: Binding(
@@ -351,7 +360,7 @@ struct RemoteSettingsView: View {
                     Task { await service.setFullAccess(picked == .full, for: device) }
                 }), name: device.name)
             .disabled(service.removingDeviceIDs.contains(device.id))
-            Text(Self.accessDetail(tier))
+            Text(Self.accessDetail(shown))
                 .font(SettingsMetrics.detailFont)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -420,6 +420,36 @@ final class RemoteServerTests: XCTestCase {
         await harness.server.shutdown(reason: "test")
     }
 
+    func testASingleEditDuringAFullAccessSaveLeavesNoFullAccessOnDisk() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-full-race-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "devices.json")
+        let device = RemoteDevice(name: "Phone", publicKey: RemoteEncoding.base64url(Data(RemoteRandom.bytes(32))),
+                                  createdAt: Date())
+        let gate = PermissionPersistenceGate()
+        let store = RemoteDeviceStore(fileURL: file, devices: [device], beforePermissionWrite: { await gate.waitIfArmed() })
+        let harness = try await ServerHarness(devices: store)
+        await gate.arm()
+        let full = Task { try await harness.server.setFullAccess(true, for: device.id) }
+        try await waitUntil { await gate.isWaiting }
+        let single = Task { try await harness.server.setPermission(.terminal, allowed: true, for: device.id) }
+        try await Task.sleep(for: .milliseconds(50))
+        await gate.release()
+        try await full.value
+        try await single.value
+
+        let shown = await harness.server.devicesForSettings().first?.permissions
+        XCTAssertEqual(shown, RemoteDevicePermissions(terminal: true, fileWrites: true, settings: true, mailCalendar: true))
+        XCTAssertEqual(shown?.tier, .restricted)
+        let saved = await RemoteDeviceStore(fileURL: file).device(device.id)
+        XCTAssertNotEqual(saved?.permissions?.tier, .full, "A restart must not find full access")
+        let types = harness.audit.entries().map(\.type)
+        XCTAssertFalse(types.contains("permission.fullAccess"), types.description)
+        XCTAssertTrue(types.contains("permission.fileWrites"), types.description)
+        XCTAssertTrue(types.contains("permission.terminal"), types.description)
+        await harness.server.shutdown(reason: "test")
+    }
+
     func testFailedRegistrationResetRecoversBeforeOldDiskGrantsAfterRestart() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "permission-recovery-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

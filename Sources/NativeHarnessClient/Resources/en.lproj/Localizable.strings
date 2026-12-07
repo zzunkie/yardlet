@@ -4673,3 +4673,5 @@
 "Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "Adds the terminal, file changes, settings, and mail and calendar, including features added later.";
 "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail.";
 "Some features are turned off." = "Some features are turned off.";
+"Every feature below is on. Features added later stay off." = "Every feature below is on. Features added later stay off.";
+"Restrict features for %@" = "Restrict features for %@";
