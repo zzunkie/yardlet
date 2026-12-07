@@ -234,8 +234,8 @@ final class RemoteSettingsPane {
         }
         pairingPanel.children.append(choice.panel)
         pairingPanel.children.append(detail)
-        let done = SettingsGroup.button(L10n.string("Done")) { [weak self, weak full = choice.full] in
-            guard let self, let full else { return }
+        let done = SettingsGroup.button(L10n.string("Done")) { [weak self, full = choice.full] in
+            guard let self else { return }
             let isFull = full.isChecked == true
             self.pairedChoiceIsFull = isFull
             Task { await self.service.confirmPairedAccess(full: isFull) }
@@ -402,8 +402,8 @@ final class RemoteSettingsPane {
             restrict.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
             restrict.content = L10n.string("Restrict features…")
             try? AutomationProperties.setName(restrict, L10n.format("Restrict features for %@", device.name))
-            restrict.click.addHandler { [weak self, weak features] _, _ in
-                guard let self, let features else { return }
+            restrict.click.addHandler { [weak self, features] _, _ in
+                guard let self else { return }
                 let open = !self.restrictedDevices.contains(device.id)
                 if open { self.restrictedDevices.insert(device.id) } else { self.restrictedDevices.remove(device.id) }
                 features.visibility = open ? .visible : .collapsed
