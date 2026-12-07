@@ -1226,9 +1226,14 @@ public actor RemoteServer {
     }
 
     private func answersPingAtOnce(_ data: Data, on id: UUID) -> Bool {
-        guard data.count <= Self.maxPingBytes, case let .success(envelope) = RemoteRequestEnvelope.decode(data),
-              case .ping = envelope.request, admits(envelope, on: id) else { return false }
-        pong(envelope.id, to: id)
+        guard data.count <= Self.maxPingBytes, let connection = connections[id] else { return false }
+        if let deviceID = connection.deviceID {
+            guard !removingDeviceIDs.contains(deviceID), !revokedDeviceIDs.contains(deviceID) else { return false }
+        } else if link?.connection == id, link?.request == nil {
+            return false
+        }
+        guard case let .success(envelope) = RemoteRequestEnvelope.decode(data), case .ping = envelope.request else { return false }
+        if admits(envelope, on: id) { pong(envelope.id, to: id) }
         return true
     }
 
@@ -2159,12 +2164,13 @@ public actor RemoteServer {
             if let key, let sending = sendingMessages[key] {
                 return respondToResent(envelope.id, request: request, error: await sending.value, on: id)
             }
+            let deviceID = connection.deviceID
             let sending = Task {
-                await self.sendMessage(taskID: taskID, text: text, images: images, followUp: followUp, ids: ids, key: key, on: id)
+                await self.sendMessage(taskID: taskID, text: text, images: images, followUp: followUp, ids: ids, key: key,
+                                       from: deviceID)
             }
             if let key { sendingMessages[key] = sending }
             await command(envelope.id, request: request, on: id) { await sending.value }
-            if let key { sendingMessages[key] = nil }
         case let .answerApproval(taskID, requestID, answer, note):
             await command(envelope.id, request: request, on: id) {
                 if (note?.count ?? 0) > RemoteProtocol.maxAnswerCharacters { return RemoteError(.tooLarge) }
@@ -2180,10 +2186,11 @@ public actor RemoteServer {
     }
 
     private func sendMessage(taskID: String, text: String, images: [RemoteImage], followUp: RemoteFollowUpMode?,
-                             ids: [String], key: RemoteSentMessages.Key?, on id: UUID) async -> RemoteError? {
+                             ids: [String], key: RemoteSentMessages.Key?, from deviceID: String?) async -> RemoteError? {
+        defer { if let key { sendingMessages[key] = nil } }
         if let error = Self.validateMessage(text, images: images, hasFiles: !ids.isEmpty) { return error }
         let files: [RemoteFile]
-        switch uploadedFiles(ids, on: id) {
+        switch uploadedFiles(ids, from: deviceID) {
         case let .success(found): files = found
         case let .failure(error): return error
         }
@@ -2197,7 +2204,7 @@ public actor RemoteServer {
     private func respondToResent(_ requestID: String, request: RemoteRequest, error: RemoteError?, on id: UUID) {
         respond(error.map { .failure(requestID, $0) } ?? RemoteResponse(re: requestID), to: id)
         audit?.record(device: connections[id]?.deviceID, type: request.type, task: request.taskID,
-                      result: error?.code.rawValue ?? "resent", at: now())
+                      result: error?.code.rawValue ?? "resent", reason: error?.reason?.rawValue, at: now())
     }
 
     private func command(
@@ -2288,8 +2295,12 @@ public actor RemoteServer {
     }
 
     private func uploadedFiles(_ ids: [String], on id: UUID) -> Result<[RemoteFile], RemoteError> {
+        uploadedFiles(ids, from: connections[id]?.deviceID)
+    }
+
+    private func uploadedFiles(_ ids: [String], from deviceID: String?) -> Result<[RemoteFile], RemoteError> {
         guard !ids.isEmpty else { return .success([]) }
-        guard let deviceID = connections[id]?.deviceID else { return .failure(RemoteError(.unauthenticated)) }
+        guard let deviceID else { return .failure(RemoteError(.unauthenticated)) }
         guard Set(ids.map { $0.uppercased() }).count == ids.count else {
             return .failure(RemoteError(.badRequest, "A file is named twice"))
         }

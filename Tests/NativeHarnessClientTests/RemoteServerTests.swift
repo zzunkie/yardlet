@@ -2454,33 +2454,47 @@ extension RemoteServerTests {
         XCTAssertFalse(saved.contains("Run the tests"))
     }
 
-    func testPingIsAnsweredWhileAnEarlierRequestWaitsAndAResendWaitsForTheFirst() async throws {
+    func testPingIsAnsweredOnceWhileAnEarlierRequestWaitsAndAResendWaitsForTheFirst() async throws {
         let harness = try await ServerHarness()
         let gate = PermissionPersistenceGate()
         await gate.arm()
         await harness.bridge.setPerformGate(gate)
-        let phone = try await harness.authenticatedPhone()
-        let id = try XCTUnwrap(phone.id)
+        await harness.bridge.failNext(RemoteError(.busy))
+        let key = Data(RemoteRandom.bytes(32))
+        let first = try await harness.authenticatedPhone(key: key)
+        let second = try await harness.authenticatedPhone(key: key)
+        let firstID = try XCTUnwrap(first.id)
+        let secondID = try XCTUnwrap(second.id)
         let message = RemoteRequest.sendMessage(taskID: "A", text: "Run the tests", clientMessageID: "m1")
-        await harness.server.receive(RemoteRequestEnvelope(id: "first", request: message).encoded(), on: id)
+        await harness.server.receive(RemoteRequestEnvelope(id: "first", request: message).encoded(), on: firstID)
         try await waitUntil { await gate.isWaiting }
-        await harness.server.receive(RemoteRequestEnvelope(id: "resent", request: message).encoded(), on: id)
-        await harness.server.receive(RemoteRequestEnvelope(id: "ping", request: .ping).encoded(), on: id)
-        let pong = try await phone.response("ping")
+        await harness.server.receive(RemoteRequestEnvelope(id: "resent", request: message).encoded(), on: secondID)
+        await harness.server.receive(RemoteRequestEnvelope(id: "ping", request: .ping).encoded(), on: secondID)
+        let pong = try await second.response("ping")
         XCTAssertEqual(pong.pong, true)
-        XCTAssertThrowsError(try decodedResponse("first", on: phone))
-        await gate.release()
-        let answer8 = try await phone.response("first")
-        XCTAssertTrue(answer8.ok)
-        let answer9 = try await phone.response("resent")
-        XCTAssertTrue(answer9.ok)
-        let sent = await harness.bridge.commands.filter { if case .sendMessage = $0 { true } else { false } }
-        XCTAssertEqual(sent.count, 1)
-    }
+        let pings = (0..<40).map { "p\($0)" }
+        for ping in pings {
+            await harness.server.receive(RemoteRequestEnvelope(id: ping, request: .ping).encoded(), on: firstID)
+        }
+        XCTAssertFalse(first.isClosed)
+        XCTAssertTrue(first.responses.contains { $0.re == "p0" && $0.pong == true })
+        XCTAssertTrue(first.responses.contains { $0.re == "p39" && $0.error?.code == .rateLimited })
+        XCTAssertFalse(first.responses.contains { $0.re == "first" })
+        XCTAssertFalse(second.responses.contains { $0.re == "resent" })
 
-    private func decodedResponse(_ id: String, on phone: TestChannel) throws -> RemoteResponse {
-        guard let response = phone.responses.first(where: { $0.re == id }) else { throw TestChannel.TimedOut(description: id) }
-        return response
+        await gate.release()
+        let refused = try await first.response("first")
+        XCTAssertEqual(refused.error?.code, .busy)
+        let waited = try await second.response("resent")
+        XCTAssertEqual(waited.error?.code, .busy)
+        await harness.server.receive(RemoteRequestEnvelope(id: "retry", request: message).encoded(), on: secondID)
+        let retried = try await second.response("retry")
+        XCTAssertTrue(retried.ok)
+        let sent = await harness.bridge.commands.filter { if case .sendMessage = $0 { true } else { false } }
+        XCTAssertEqual(sent.count, 2)
+        for ping in pings {
+            XCTAssertEqual(first.responses.filter { $0.re == ping }.count, 1, ping)
+        }
     }
 }
 
