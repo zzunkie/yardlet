@@ -490,7 +490,7 @@ final class TaskBrowser {
     }
 
     func fillCode(_ text: String) -> Bool {
-        guard let taskID, let tabID, let requestID = watchedTab?.requestId, !spentCodes.contains(requestID),
+        guard let taskID, let tabID, let requestID = watchedTab?.requestId, !requestID.isEmpty, !spentCodes.contains(requestID),
               MobileHandoffCode.canSend(text, pageShown: isPageShown, connected: isConnected(), sending: isSendingCode),
               let code = RemoteOneTimeCode.normalized(text) else { return false }
         flushScroll()

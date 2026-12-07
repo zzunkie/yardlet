@@ -48,9 +48,10 @@ struct BrowserView: View {
     private var isWide: Bool { verticalSizeClass == .compact }
     private var leaves: Bool { session.hasSnapshot && (!browser.isOffered || session.task(taskID) == nil) }
     private var codeSite: String? { MobileHandoffCode.site(task: session.task(taskID), tab: tab, spent: browser.spentCodes) }
+    private var codeHandoff: [String]? { codeSite.map { [tab?.requestId ?? "", $0] } }
     private var canSendCode: Bool {
         MobileHandoffCode.canSend(code, pageShown: browser.isPageShown, connected: session.isConnected,
-                                  sending: browser.isSendingCode)
+                                  sending: browser.isSendingCode || isAnswering)
     }
 
     var body: some View {
@@ -74,7 +75,11 @@ struct BrowserView: View {
             .toolbar { toolbar }
         }
         .onAppear { browser.show(taskID, tabID: tabID) }
-        .onDisappear { browser.hide() }
+        .onDisappear {
+            code = ""
+            isCodeFocused = false
+            browser.hide()
+        }
         .onChange(of: tab?.tabId) { typing.clear() }
         .onChange(of: tab.map(RemoteTabKeyboard.init)) { old, new in
             switch RemoteTabKeyboard.change(from: old, to: new) {
@@ -91,11 +96,9 @@ struct BrowserView: View {
         .onChange(of: browser.isAgentHolding) { _, held in
             if held { typing.discard() }
         }
-        .onChange(of: codeSite) { _, site in
-            if site == nil {
-                code = ""
-                isCodeFocused = false
-            }
+        .onChange(of: codeHandoff) {
+            code = ""
+            isCodeFocused = false
         }
         .onChange(of: isCodeFocused) { _, focused in
             if focused { typing.endTyping() }
@@ -253,12 +256,12 @@ struct BrowserView: View {
                     .prominentButton()
             }
             .controlSize(.small)
-            .disabled(isAnswering || !session.isConnected)
+            .disabled(isAnswering || browser.isSendingCode || !session.isConnected)
         }
     }
 
     private func answerHandoff(_ tab: RemoteBrowserTab, _ answer: RemoteHandoffAnswer) {
-        guard let requestID = tab.requestId else { return }
+        guard !isAnswering, !browser.isSendingCode, let requestID = tab.requestId else { return }
         typing.commit()
         isAnswering = true
         Task {
@@ -512,7 +515,7 @@ struct BrowserView: View {
     }
 
     private func sendCode() {
-        guard browser.fillCode(code) else { return }
+        guard !isAnswering, browser.fillCode(code) else { return }
         code = ""
         isCodeFocused = false
     }
