@@ -2866,6 +2866,8 @@
 "Copy URL" = "Copy URL";
 "Open in External Browser" = "Open in External Browser";
 "Close Tabs to the Right" = "Close Tabs to the Right";
+"Pin Tab" = "Pin Tab";
+"Unpin Tab" = "Unpin Tab";
 "Tab limit reached. Close a tab to open a new one." = "Tab limit reached. Close a tab to open a new one.";
 "Faster" = "Faster";
 "Smarter" = "Smarter";

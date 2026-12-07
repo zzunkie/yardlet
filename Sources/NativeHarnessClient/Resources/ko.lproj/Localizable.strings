@@ -2756,6 +2756,8 @@
 "Copy URL" = "URL 복사";
 "Open in External Browser" = "외부 브라우저에서 열기";
 "Close Tabs to the Right" = "오른쪽 탭 닫기";
+"Pin Tab" = "탭 고정";
+"Unpin Tab" = "탭 고정 해제";
 "Tab limit reached. Close a tab to open a new one." = "탭을 더 열 수 없습니다. 탭을 하나 닫고 다시 여세요.";
 "Faster" = "더 빠르게";
 "Smarter" = "더 스마트하게";

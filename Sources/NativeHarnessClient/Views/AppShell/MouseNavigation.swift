@@ -73,3 +73,64 @@ final class MouseNavigationMonitorView: NSView {
         return sequence(first: hit, next: \.superview).contains { $0 is any MouseHistoryNavigating }
     }
 }
+
+struct MiddleClickMonitor: NSViewRepresentable {
+    var action: (() -> Void)?
+
+    func makeNSView(context: Context) -> MiddleClickMonitorView {
+        let view = MiddleClickMonitorView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ view: MiddleClickMonitorView, context: Context) {
+        view.action = action
+    }
+
+    static func dismantleNSView(_ view: MiddleClickMonitorView, coordinator: ()) {
+        view.stopMonitoring()
+    }
+}
+
+final class MiddleClickMonitorView: NSView {
+    var action: (() -> Void)?
+    private var monitor: Any?
+    private var pressedInside = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stopMonitoring()
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
+            guard let self, self.handle(event) else { return event }
+            return nil
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    func handle(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window else { return false }
+        return handle(event.type, button: event.buttonNumber, at: event.locationInWindow)
+    }
+
+    func handle(_ type: NSEvent.EventType, button: Int, at locationInWindow: NSPoint) -> Bool {
+        guard button == 2, bounds.contains(convert(locationInWindow, from: nil)) else {
+            if type == .otherMouseUp { pressedInside = false }
+            return false
+        }
+        if type == .otherMouseDown {
+            pressedInside = true
+            return true
+        }
+        defer { pressedInside = false }
+        guard pressedInside, let action else { return pressedInside }
+        action()
+        return true
+    }
+}

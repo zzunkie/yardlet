@@ -2231,12 +2231,13 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         history.noteVisit(.session(guide.id), from: .session(gone))
         XCTAssertEqual(history.goBack(from: .session(guide.id), isVisitable: { $0 != .session(gone) }), .session(parser.id))
         history.noteVisit(.session(parser.id), from: .session(guide.id))
-        XCTAssertEqual(history.backItems, [], "Showing what Back chose is no new visit")
-        XCTAssertEqual(history.forwardItems, [.session(guide.id)])
+        XCTAssertEqual(history.histories[.session(parser.id)],
+                       WindowTabHistory(backItems: [], forwardItems: [.session(guide.id)]),
+                       "Showing what Back chose is no new visit")
         XCTAssertEqual(history.goForward(from: .session(parser.id), isVisitable: { _ in true }), .session(guide.id))
         history.noteVisit(.session(guide.id), from: .session(parser.id))
         history.noteVisit(.home, from: .session(guide.id))
-        XCTAssertEqual(history.forwardItems, [], "A new visit ends the forward list")
+        XCTAssertEqual(history.histories[.home]?.forwardItems, [], "A new visit ends the forward list")
 
         model.select(.task(parser.id.uuidString))
         try await waitUntil { model.conversations[parser.id.uuidString]?.isLoaded == true }
@@ -2250,7 +2251,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         }
         let tabbed = RemoteHostShell()
         tabbed.tabs = [.session(parser.id), .session(guide.id)]
-        tabbed.noteVisit(.session(parser.id), from: .session(guide.id))
+        tabbed.noteVisit(.session(parser.id), from: .home)
         try await render("remote-history-tabs", size: size, titled: true, title: model.name) {
             RemoteHostView(model: model, directory: hosts, shell: tabbed)
         } check: { elements in

@@ -74,7 +74,7 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(store.tabs, [.session(a), .session(c)])
         XCTAssertEqual(store.selection, .session(c))
         store.reopenClosedTab()
-        XCTAssertEqual(store.tabs, [.session(a), .session(c), .session(b)])
+        XCTAssertEqual(store.tabs, [.session(a), .session(b), .session(c)], "a reopened tab returns to where it was")
         XCTAssertEqual(store.selection, .session(b))
         XCTAssertFalse(store.canReopenClosedTab)
 
@@ -95,20 +95,19 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(store.selection, .session(a))
     }
 
-    func testBackAndForwardStepThroughWhatTheWindowShowed() {
+    func testBackAndForwardStepThroughWhatOneTabShowed() {
         let store = readyStore()
         let a = UUID(), b = UUID(), c = UUID()
         XCTAssertFalse(store.canGoBack)
         store.activate(.session(a))
         store.activate(.session(b))
-        store.openInNewTab(.session(c))
+        store.activate(.session(c))
 
         store.goBack()
         XCTAssertEqual(store.selection, .session(b))
-        XCTAssertEqual(store.tabs, [.session(b), .session(c)], "going back moves to the tab that shows it")
         store.goBack()
         XCTAssertEqual(store.selection, .session(a))
-        XCTAssertEqual(store.tabs, [.session(a), .session(c)], "an item without a tab shows in the active one")
+        XCTAssertEqual(store.tabs, [.session(a)])
         store.goForward()
         XCTAssertEqual(store.selection, .session(b))
 
@@ -116,10 +115,195 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertFalse(store.canGoForward)
         store.removeSession(b)
         store.goBack()
-        XCTAssertEqual(store.selection, .session(a))
+        XCTAssertEqual(store.selection, .session(a), "an archived task is passed over")
         store.goBack()
         XCTAssertEqual(store.selection, .home, "the first thing shown")
         XCTAssertFalse(store.canGoBack)
+    }
+
+    func testEachTabKeepsItsOwnBackAndForward() {
+        let store = readyStore()
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID(), e = UUID()
+        store.activate(.session(a))
+        store.activate(.session(b))
+        store.openInNewTab(.session(c))
+        XCTAssertFalse(store.canGoBack, "a new tab starts without history")
+        store.activate(.session(d))
+        XCTAssertEqual(store.tabs, [.session(b), .session(d)])
+
+        store.activate(.session(b))
+        XCTAssertEqual(store.selection, .session(b), "a row open in another tab moves to that tab")
+        XCTAssertEqual(store.tabs, [.session(b), .session(d)])
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a))
+        XCTAssertEqual(store.tabs, [.session(a), .session(d)], "back stays inside the active tab")
+        store.goForward()
+        XCTAssertEqual(store.tabs, [.session(b), .session(d)])
+        XCTAssertFalse(store.canGoForward)
+
+        store.selectTab(.session(d))
+        store.goBack()
+        XCTAssertEqual(store.tabs, [.session(b), .session(c)])
+        XCTAssertFalse(store.canGoBack, "the second tab's history holds only what it showed")
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(d))
+
+        store.selectTab(.session(b))
+        store.activate(.session(e))
+        store.selectTab(.session(d))
+        store.activate(.session(b))
+        XCTAssertEqual(store.tabs, [.session(e), .session(b)])
+        store.selectTab(.session(e))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a), "an item open in another tab is passed over")
+        XCTAssertEqual(store.tabs, [.session(a), .session(b)])
+    }
+
+    func testReopeningATabRestoresItsPlaceAndHistory() {
+        let store = readyStore()
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        store.activate(.session(a))
+        store.activate(.session(b))
+        store.openInNewTab(.session(c))
+        store.openInNewTab(.session(d))
+        XCTAssertEqual(store.tabs, [.session(b), .session(c), .session(d)])
+
+        store.selectTab(.session(b))
+        store.closeTab()
+        XCTAssertEqual(store.tabs, [.session(c), .session(d)])
+        XCTAssertEqual(store.selection, .session(c))
+        XCTAssertFalse(store.canGoBack)
+
+        store.reopenClosedTab()
+        XCTAssertEqual(store.tabs, [.session(b), .session(c), .session(d)])
+        XCTAssertEqual(store.selection, .session(b))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a))
+        XCTAssertEqual(store.tabs, [.session(a), .session(c), .session(d)])
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(b))
+
+        store.selectTab(.session(d))
+        store.closeTabs(toTheRightOf: .session(b))
+        XCTAssertEqual(store.tabs, [.session(b)])
+        XCTAssertEqual(store.selection, .session(b), "closing the shown tab shows the tab the command came from")
+        store.reopenClosedTab()
+        store.reopenClosedTab()
+        XCTAssertEqual(store.tabs, [.session(b), .session(c), .session(d)])
+        XCTAssertFalse(store.canReopenClosedTab)
+
+        for _ in 0..<25 {
+            store.openInNewTab(.session(UUID()))
+            store.closeTab()
+        }
+        var reopened = 0
+        while store.canReopenClosedTab {
+            store.reopenClosedTab()
+            reopened += 1
+        }
+        XCTAssertEqual(reopened, ClosedWindowTab.limit)
+    }
+
+    func testPinnedTabsStayLeftAndCloseCommandsPassThemBy() throws {
+        let repository = InMemorySplitRepository()
+        let store = readyStore(repository)
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        store.activate(.session(a))
+        store.openInNewTab(.session(b))
+        store.openInNewTab(.session(c))
+        store.openInNewTab(.session(d))
+
+        store.togglePinTab(.session(c))
+        XCTAssertEqual(store.tabs, [.session(c), .session(a), .session(b), .session(d)])
+        XCTAssertEqual(store.pinnedTabs, [.session(c)])
+        XCTAssertFalse(store.canClose(.session(c)))
+        XCTAssertFalse(store.canCloseTabs(toTheRightOf: .session(d)))
+
+        store.closeTabs(toTheRightOf: .session(a))
+        XCTAssertEqual(store.tabs, [.session(c), .session(a)])
+        XCTAssertEqual(store.selection, .session(a))
+        store.closeOtherTabs(than: .session(a))
+        XCTAssertEqual(store.tabs, [.session(c), .session(a)])
+        XCTAssertFalse(store.canCloseOtherTabs(than: .session(a)))
+
+        store.selectTab(.session(c))
+        XCTAssertTrue(store.canCloseTab, "⌘W stays the tab's key and does not close the window")
+        store.closeTab()
+        XCTAssertEqual(store.tabs, [.session(c), .session(a)])
+        store.moveTab(.session(a), before: .session(c))
+        XCTAssertEqual(store.tabs, [.session(c), .session(a)], "an unpinned tab does not move ahead of a pinned one")
+        store.activate(.session(b))
+        XCTAssertEqual(store.tabs, [.session(b), .session(a)])
+        XCTAssertTrue(store.isPinned(.session(b)), "a pinned tab keeps its pin when it shows another task")
+
+        store.persistNow()
+        XCTAssertEqual(repository.load()?.pinnedTabs, [.session(b)])
+        let relaunched = SplitStore(repository: repository)
+        relaunched.restore(knownSessionIDs: [a, b], fallbackSessionID: nil)
+        XCTAssertEqual(relaunched.tabs, [.session(b), .session(a)])
+        XCTAssertEqual(relaunched.pinnedTabs, [.session(b)])
+
+        relaunched.togglePinTab(.session(b))
+        XCTAssertTrue(relaunched.pinnedTabs.isEmpty)
+        relaunched.selectTab(.session(a))
+        relaunched.closeOtherTabs()
+        XCTAssertEqual(relaunched.tabs, [.session(a)])
+        relaunched.persistNow()
+        XCTAssertNil(repository.load()?.pinnedTabs)
+    }
+
+    func testTheRemoteWindowKeepsBackAndForwardPerTab() {
+        let shell = RemoteHostShell()
+        let a = WindowItem.session(UUID()), c = WindowItem.session(UUID()), d = WindowItem.session(UUID())
+        let any: (WindowItem) -> Bool = { _ in true }
+        shell.noteVisit(a, from: .home)
+        XCTAssertTrue(shell.canGoBack(from: a, isVisitable: any))
+
+        shell.tabs = [a, c]
+        shell.switchingTab(to: c)
+        shell.noteVisit(c, from: a)
+        XCTAssertFalse(shell.canGoBack(from: c, isVisitable: any), "a new tab starts without history")
+        shell.follow(d, from: c)
+        shell.noteVisit(d, from: c)
+        XCTAssertEqual(shell.tabs, [a, d])
+        shell.noteVisit(a, from: d)
+        XCTAssertEqual(shell.histories[a]?.backItems, [.home], "moving to another tab leaves both histories")
+        XCTAssertEqual(shell.histories[d]?.backItems, [c])
+        XCTAssertNil(shell.goBack(from: d, isVisitable: { $0 != c }))
+
+        shell.closeTabs([a])
+        XCTAssertEqual(shell.tabs, [d])
+        XCTAssertNil(shell.histories[a])
+        XCTAssertEqual(shell.reopenClosedTab(shown: d), a)
+        XCTAssertEqual(shell.tabs, [a, d])
+        XCTAssertEqual(shell.histories[a]?.backItems, [.home])
+        XCTAssertFalse(shell.canReopenClosedTab)
+    }
+
+    func testAMiddleClickClosesTheTabUnderThePointer() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: .borderless,
+                              backing: .buffered, defer: true)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        window.contentView = content
+        let tab = MiddleClickMonitorView(frame: NSRect(x: 100, y: 0, width: 100, height: 30))
+        content.addSubview(tab)
+        var closed = 0
+        tab.action = { closed += 1 }
+
+        XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))
+        XCTAssertTrue(tab.handle(.otherMouseUp, button: 2, at: NSPoint(x: 150, y: 15)))
+        XCTAssertEqual(closed, 1)
+        XCTAssertFalse(tab.handle(.otherMouseUp, button: 2, at: NSPoint(x: 150, y: 15)), "an up without a down")
+        XCTAssertFalse(tab.handle(.otherMouseDown, button: 3, at: NSPoint(x: 150, y: 15)), "Back stays Back")
+        XCTAssertFalse(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 300, y: 15)))
+        XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))
+        XCTAssertFalse(tab.handle(.otherMouseUp, button: 2, at: NSPoint(x: 300, y: 15)), "released off the tab")
+        XCTAssertEqual(closed, 1)
+
+        tab.action = nil
+        XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))
+        XCTAssertTrue(tab.handle(.otherMouseUp, button: 2, at: NSPoint(x: 150, y: 15)), "a pinned tab takes the click")
+        XCTAssertEqual(closed, 1)
     }
 
     func testTheMouseBackButtonIsThePagesOverABrowserAndTheWindowsElsewhere() throws {
@@ -261,6 +445,7 @@ final class WindowTabsTests: XCTestCase {
         let older = Data(#"{"version":1,"splits":[],"selection":{"kind":"session","id":"\#(a.uuidString)"}}"#.utf8)
         let snapshot = try JSONDecoder().decode(SplitSnapshot.self, from: older)
         XCTAssertNil(snapshot.tabs)
+        XCTAssertNil(snapshot.pinnedTabs)
         let fromOlder = SplitStore(repository: InMemorySplitRepository(snapshot: snapshot))
         fromOlder.restore(knownSessionIDs: [a], fallbackSessionID: nil)
         XCTAssertEqual(fromOlder.tabs, [.session(a)])

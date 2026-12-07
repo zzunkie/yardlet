@@ -2756,6 +2756,8 @@
 "Copy URL" = "复制 URL";
 "Open in External Browser" = "在外部浏览器中打开";
 "Close Tabs to the Right" = "关闭右侧标签页";
+"Pin Tab" = "固定标签页";
+"Unpin Tab" = "取消固定标签页";
 "Tab limit reached. Close a tab to open a new one." = "已达到标签页数量上限。请先关闭一个标签页再打开新标签页。";
 "Faster" = "更快";
 "Smarter" = "更强";

@@ -21,7 +21,9 @@ struct WindowTabBar<SelectedTitle: View>: View {
             HStack(spacing: 0) {
                 WindowTabStrip(tabs: tabs.tabs, selection: tabs.selection, onSelect: tabs.onSelect,
                                onClose: tabs.onClose, onCloseOthers: tabs.onCloseOthers, onNewTab: tabs.onNewTab,
-                               onOpenTask: tabs.onOpenTask, selectedTitle: selectedTitle)
+                               onOpenTask: tabs.onOpenTask, onCloseToRight: tabs.onCloseToRight,
+                               onTogglePin: tabs.onTogglePin, onReopenClosed: tabs.onReopenClosed,
+                               canReopenClosed: tabs.canReopenClosed, selectedTitle: selectedTitle)
                     .layoutPriority(1)
                 WindowDragRegion().frame(minWidth: 24, maxWidth: .infinity)
             }
@@ -47,6 +49,10 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     let onCloseOthers: (WindowItem) -> Void
     let onNewTab: () -> Void
     var onOpenTask: (UUID, WindowItem?) -> Void = { _, _ in }
+    var onCloseToRight: ((WindowItem) -> Void)? = nil
+    var onTogglePin: ((WindowItem) -> Void)? = nil
+    var onReopenClosed: (() -> Void)? = nil
+    var canReopenClosed = false
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
     @Environment(\.windowDrag) private var drag
@@ -58,21 +64,22 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     var body: some View {
         HStack(spacing: 4) {
             GeometryReader { proxy in
-                let widths = WindowTabMetrics.widths(count: tabs.count, available: proxy.size.width)
+                let pinnedCount = tabs.filter(\.isPinned).count
+                let widths = WindowTabMetrics.widths(count: tabs.count - pinnedCount,
+                                                     available: proxy.size.width - CGFloat(pinnedCount) * WindowTabMetrics.pinnedWidth)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: WindowTabMetrics.spacing) {
                         ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                             let isSelected = tab.id == selection
-                            let width = isSelected ? widths.shown : widths.other
+                            let width = tab.isPinned ? WindowTabMetrics.pinnedWidth : (isSelected ? widths.shown : widths.other)
                             WindowTabButton(
                                 tab: tab,
                                 isSelected: isSelected,
-                                canClose: tabs.count > 1,
-                                showsTitle: isSelected || width >= WindowTabMetrics.titledWidth,
+                                menu: menu(for: index),
+                                showsTitle: !tab.isPinned && (isSelected || width >= WindowTabMetrics.titledWidth),
                                 showsDivider: index > 0 && !isSelected && tabs[index - 1].id != selection,
                                 onSelect: { onSelect(tab.id) },
                                 onClose: { onClose(tab.id) },
-                                onCloseOthers: { onCloseOthers(tab.id) },
                                 selectedTitle: selectedTitle
                             )
                             .frame(width: width)
@@ -98,7 +105,8 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                     .animation(.easeOut(duration: 0.15), value: slideGap)
                 }
             }
-            .frame(maxWidth: WindowTabMetrics.idealWidth(count: tabs.count))
+            .frame(maxWidth: WindowTabMetrics.idealWidth(count: tabs.count - tabs.filter(\.isPinned).count)
+                       + CGFloat(tabs.filter(\.isPinned).count) * WindowTabMetrics.pinnedWidth)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 if stripFrame != frame { stripFrame = frame }
             }
@@ -118,6 +126,22 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     }
 
     private var orderedFrames: [CGRect] { tabs.compactMap { tabFrames[$0.id] } }
+
+    private func menu(for index: Int) -> WindowTabMenu {
+        let tab = tabs[index]
+        let canClose = tabs.count > 1 && !tab.isPinned
+        return WindowTabMenu(
+            close: canClose ? { onClose(tab.id) } : nil,
+            closeOthers: tabs.contains { $0.id != tab.id && !$0.isPinned } ? { onCloseOthers(tab.id) } : nil,
+            closeToRight: onCloseToRight.flatMap { action in
+                tabs[(index + 1)...].contains { !$0.isPinned } ? { action(tab.id) } : nil
+            },
+            togglePin: onTogglePin.map { action in { action(tab.id) } },
+            reopenClosed: onReopenClosed,
+            canReopenClosed: canReopenClosed,
+            isPinned: tab.isPinned
+        )
+    }
 
     private func register() {
         let frames = orderedFrames
@@ -168,6 +192,7 @@ enum WindowTabMetrics {
     static let newTabWidth: CGFloat = 34
     static let markWidth: CGFloat = 36
     static let titledWidth: CGFloat = 90
+    static let pinnedWidth: CGFloat = 40
 
     static func widths(count: Int, available: CGFloat) -> (shown: CGFloat, other: CGFloat) {
         guard count > 0 else { return (tabMaxWidth, tabMaxWidth) }
@@ -184,24 +209,40 @@ enum WindowTabMetrics {
     }
 }
 
+struct WindowTabMenu {
+    var close: (() -> Void)?
+    var closeOthers: (() -> Void)?
+    var closeToRight: (() -> Void)?
+    var togglePin: (() -> Void)?
+    var reopenClosed: (() -> Void)?
+    var canReopenClosed = false
+    var isPinned = false
+}
+
 private struct WindowTabButton<SelectedTitle: View>: View {
     let tab: WindowTab
     let isSelected: Bool
-    let canClose: Bool
+    let menu: WindowTabMenu
     var showsTitle = true
     var showsDivider = false
     let onSelect: () -> Void
     let onClose: () -> Void
-    let onCloseOthers: () -> Void
     @ViewBuilder let selectedTitle: () -> SelectedTitle
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    private var showsClose: Bool { canClose && (isHovering || isSelected) && showsTitle }
+    private var showsClose: Bool { menu.close != nil && (isHovering || isSelected) && showsTitle }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            if isSelected {
+            if isSelected, tab.isPinned {
+                mark.frame(width: 16, height: 16).allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background { TabDragHandle().help(helpText) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(.isSelected)
+            } else if isSelected {
                 HStack(spacing: 7) {
                     mark.frame(width: 16, height: 16).allowsHitTesting(false)
                     selectedTitle()
@@ -254,9 +295,19 @@ private struct WindowTabButton<SelectedTitle: View>: View {
         .frame(height: WindowTabMetrics.tabHeight)
         .background { WindowTabGround(isSelected: isSelected, isHovering: isHovering, showsDivider: showsDivider) }
         .onHover { isHovering = $0 }
+        .background(MiddleClickMonitor(action: menu.close))
         .contextMenu {
-            Button(L10n.string("Close tab"), action: onClose).disabled(!canClose)
-            Button(L10n.string("Close Other Tabs"), action: onCloseOthers).disabled(!canClose)
+            if let togglePin = menu.togglePin {
+                Button(L10n.string(menu.isPinned ? "Unpin Tab" : "Pin Tab"), action: togglePin)
+                Divider()
+            }
+            Button(L10n.string("Close tab")) { menu.close?() }.disabled(menu.close == nil)
+            Button(L10n.string("Close Other Tabs")) { menu.closeOthers?() }.disabled(menu.closeOthers == nil)
+            Button(L10n.string("Close Tabs to the Right")) { menu.closeToRight?() }.disabled(menu.closeToRight == nil)
+            if let reopenClosed = menu.reopenClosed {
+                Divider()
+                Button(L10n.string("Reopen Closed Tab"), action: reopenClosed).disabled(!menu.canReopenClosed)
+            }
         }
         .windowDraggable(.windowTab(tab.id), preview: preview)
     }

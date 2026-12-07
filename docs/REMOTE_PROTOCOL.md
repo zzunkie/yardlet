@@ -3066,8 +3066,8 @@ chooses Connect), and each paired host opens in a window of its own. The host li
   terminal (⌘J), Find in the conversation), File › Search Tasks and Commands (⌘K) opens the local palette with the
   host's tasks and the commands this window carries out through the host (what acts on this Mac alone, such as
   importing conversations or Show in Finder, is left out), and it has the local
-  window's tabs (New Tab, Close Tab, Reopen Closed Tab, the next and previous tab, a row's Open in New Tab, ⌃1–⌃9 for the
-  pinned rows). Its home lists the host's projects with what their tasks need, as the local home does, and a task's
+  window's tabs (New Tab, Close Tab, Close Tabs to the Right, Reopen Closed Tab, the next and previous tab, a row's Open in
+  New Tab, ⌃1–⌃9 for the pinned rows, each tab's own Back and Forward; tabs are not pinned here). Its home lists the host's projects with what their tasks need, as the local home does, and a task's
   session rail is the local rail: where the task runs (its project and harness; the folder stays the host's), its
   settings (§15.23), chosen there through the host, and its outputs (§15.22). The home also reads the host's
   cached answer lines, latest-turn times and completed status (§15.34). A task lays out as the local task does,

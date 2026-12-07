@@ -2756,6 +2756,8 @@
 "Copy URL" = "URL をコピー";
 "Open in External Browser" = "外部ブラウザで開く";
 "Close Tabs to the Right" = "右側のタブを閉じる";
+"Pin Tab" = "タブを固定";
+"Unpin Tab" = "タブの固定を解除";
 "Tab limit reached. Close a tab to open a new one." = "タブの上限に達しました。新しいタブを開くには、いずれかのタブを閉じてください。";
 "Faster" = "より高速";
 "Smarter" = "より高性能";

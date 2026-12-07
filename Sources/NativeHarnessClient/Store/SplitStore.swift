@@ -6,18 +6,20 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
     var splits: [SplitGroup] = []
     var selection: WindowItem?
     var tabs: [WindowItem]?
+    var pinnedTabs: [WindowItem]?
     var savedAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case version, splits, selection, tabs, savedAt
+        case version, splits, selection, tabs, pinnedTabs, savedAt
     }
 
     init(version: Int = 1, splits: [SplitGroup] = [], selection: WindowItem? = nil, tabs: [WindowItem]? = nil,
-         savedAt: Date? = nil) {
+         pinnedTabs: [WindowItem]? = nil, savedAt: Date? = nil) {
         self.version = version
         self.splits = splits
         self.selection = selection
         self.tabs = tabs
+        self.pinnedTabs = pinnedTabs
         self.savedAt = savedAt
     }
 
@@ -27,6 +29,7 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
         splits = try container.decodeIfPresent([SplitGroup].self, forKey: .splits) ?? []
         selection = try container.decodeIfPresent(WindowItem.self, forKey: .selection)
         tabs = try container.decodeIfPresent([WindowItem].self, forKey: .tabs)
+        pinnedTabs = try container.decodeIfPresent([WindowItem].self, forKey: .pinnedTabs)
         savedAt = try container.decodeIfPresent(Date.self, forKey: .savedAt)
     }
 }
@@ -151,12 +154,60 @@ enum LegacyDeskMigration {
     }
 }
 
+struct WindowTabHistory: Equatable {
+    var backItems: [WindowItem] = []
+    var forwardItems: [WindowItem] = []
+
+    mutating func noteVisit(from old: WindowItem) {
+        backItems.append(old)
+        if backItems.count > SplitStore.historyLimit { backItems.removeFirst(backItems.count - SplitStore.historyLimit) }
+        forwardItems.removeAll()
+    }
+
+    mutating func step(forward: Bool, from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
+        while let item = forward ? forwardItems.popLast() : backItems.popLast() {
+            guard isVisitable(item) else { continue }
+            if forward { backItems.append(shown) } else { forwardItems.append(shown) }
+            return item
+        }
+        return nil
+    }
+}
+
+struct WindowTabSlot: Equatable {
+    let id: UUID
+    var item: WindowItem
+    var isPinned = false
+    var history = WindowTabHistory()
+
+    init(id: UUID = UUID(), item: WindowItem, isPinned: Bool = false, history: WindowTabHistory = WindowTabHistory()) {
+        self.id = id
+        self.item = item
+        self.isPinned = isPinned
+        self.history = history
+    }
+}
+
+struct ClosedWindowTab: Equatable {
+    var slot: WindowTabSlot
+    var index: Int
+
+    static let limit = 20
+
+    static func remember(_ closed: [ClosedWindowTab], in list: inout [ClosedWindowTab]) {
+        let items = Set(closed.map(\.slot.item))
+        list.removeAll { items.contains($0.slot.item) }
+        list.append(contentsOf: closed)
+        if list.count > limit { list.removeFirst(list.count - limit) }
+    }
+}
+
 @MainActor
 @Observable
 final class SplitStore {
     private(set) var splits: [SplitGroup]
     private(set) var selection: WindowItem
-    private(set) var tabs: [WindowItem]
+    private(set) var slots: [WindowTabSlot]
     private var maximizedPaneID: UUID?
 
     @ObservationIgnored private let repository: any SplitRepository
@@ -165,16 +216,16 @@ final class SplitStore {
     @ObservationIgnored private var hasSavedSelection: Bool
     @ObservationIgnored private var isReady = false
     @ObservationIgnored var onFocusedSessionChange: ((UUID?) -> Void)?
-    @ObservationIgnored private var tabbedSelection: WindowItem
+    @ObservationIgnored private var activeSlotID: UUID
+    @ObservationIgnored private var visitedSlotID: UUID
+    @ObservationIgnored private var isStepping = false
     @ObservationIgnored private var endedSplits: [UUID: WindowItem] = [:]
     @ObservationIgnored private var removedSessionIDs: Set<UUID> = []
-    @ObservationIgnored private var closedTabs: [WindowItem] = []
-    private var backItems: [WindowItem] = []
-    private var forwardItems: [WindowItem] = []
+    @ObservationIgnored private var closedTabs: [ClosedWindowTab] = []
     @ObservationIgnored private var visitedSelection: WindowItem
     @ObservationIgnored private let now: () -> Date
 
-    static let historyLimit = 50
+    nonisolated static let historyLimit = 50
 
     static let relaunchWindow: TimeInterval = 5 * 60
 
@@ -188,8 +239,12 @@ final class SplitStore {
         let shown: WindowItem = isLater ? .home : saved
         self.selection = shown
         visitedSelection = shown
-        tabs = snapshot.tabs ?? [saved]
-        tabbedSelection = saved
+        let pinned = Set(snapshot.pinnedTabs ?? [])
+        let restored = (snapshot.tabs ?? [saved]).map { WindowTabSlot(item: $0, isPinned: pinned.contains($0)) }
+        slots = restored
+        let active = restored.first { $0.item == saved }?.id ?? UUID()
+        activeSlotID = active
+        visitedSlotID = active
         hasSavedSelection = snapshot.selection != nil
         publishedSessionID = nil
         publishedSessionID = focusedSessionID
@@ -231,11 +286,35 @@ final class SplitStore {
         maximizedPaneID = maximizedPane == nil ? split.focusedPaneID : nil
     }
 
+    var tabs: [WindowItem] { slots.map(\.item) }
+    var pinnedTabs: Set<WindowItem> { Set(slots.filter(\.isPinned).map(\.item)) }
     var activeTabIndex: Int { tabs.firstIndex(of: selection) ?? 0 }
-    var canCloseTab: Bool { tabs.count > 1 }
-    var canReopenClosedTab: Bool { closedTabs.contains { resolved($0) != nil } }
-    var canGoBack: Bool { backItems.contains(where: isVisitable) }
-    var canGoForward: Bool { forwardItems.contains(where: isVisitable) }
+    var canCloseTab: Bool { slots.count > 1 }
+    var canReopenClosedTab: Bool { closedTabs.contains { resolved($0.slot.item) != nil } }
+    var canGoBack: Bool { activeSlot?.history.backItems.contains(where: isVisitable) ?? false }
+    var canGoForward: Bool { activeSlot?.history.forwardItems.contains(where: isVisitable) ?? false }
+
+    func isPinned(_ item: WindowItem) -> Bool {
+        slots.contains { $0.item == item && $0.isPinned }
+    }
+
+    func canClose(_ item: WindowItem) -> Bool {
+        slots.count > 1 && slots.contains { $0.item == item && !$0.isPinned }
+    }
+
+    func canCloseTabs(toTheRightOf item: WindowItem) -> Bool {
+        guard let index = tabs.firstIndex(of: item) else { return false }
+        return slots[(index + 1)...].contains { !$0.isPinned }
+    }
+
+    func canCloseOtherTabs(than item: WindowItem) -> Bool {
+        slots.contains { $0.item != item && !$0.isPinned }
+    }
+
+    private var activeSlot: WindowTabSlot? { slots.first { $0.id == activeSlotID } }
+    private var activeSlotIndex: Int? { slots.firstIndex { $0.id == activeSlotID } }
+
+    private func slotID(of item: WindowItem) -> UUID? { slots.first { $0.item == item }?.id }
 
     func adopt(selection fallback: UUID?, knownSessionIDs: Set<UUID>, isFinal: Bool) {
         defer { publishedSessionID = focusedSessionID }
@@ -247,6 +326,7 @@ final class SplitStore {
         isReady = true
         reconcileTabs()
         visitedSelection = selection
+        visitedSlotID = activeSlotID
     }
 
     func restore(knownSessionIDs: Set<UUID>, fallbackSessionID: UUID?) {
@@ -302,17 +382,20 @@ final class SplitStore {
     func openInNewTab(_ item: WindowItem) {
         if case let .session(id) = item { removedSessionIDs.remove(id) }
         guard let target = resolved(item) else { return }
-        if !tabs.contains(target) {
-            tabs.insert(target, at: activeTabIndex + 1)
+        if let existing = slotID(of: target) {
+            activeSlotID = existing
+        } else {
+            let slot = WindowTabSlot(item: target)
+            slots.insert(slot, at: min(activeTabIndex + 1, slots.count))
+            activeSlotID = slot.id
         }
-        tabbedSelection = target
         activate(item, fillsEmptyPane: false)
     }
 
     func selectTab(_ item: WindowItem) {
-        guard tabs.contains(item), item != selection else { return }
+        guard let id = slotID(of: item), item != selection else { return }
         selection = item
-        tabbedSelection = item
+        activeSlotID = id
         changed()
     }
 
@@ -324,104 +407,131 @@ final class SplitStore {
 
     func closeTab(_ item: WindowItem? = nil) {
         let item = item ?? selection
-        guard tabs.count > 1, let index = tabs.firstIndex(of: item) else { return }
-        tabs.remove(at: index)
-        closedTabs.removeAll { $0 == item }
-        closedTabs.append(item)
-        if closedTabs.count > 20 { closedTabs.removeFirst() }
-        if item == selection {
-            selection = tabs[min(index, tabs.count - 1)]
-            tabbedSelection = selection
-        }
-        changed()
+        guard canClose(item), let index = tabs.firstIndex(of: item) else { return }
+        close(where: { index == $0 })
     }
 
     func closeOtherTabs(than item: WindowItem? = nil) {
         let kept = item ?? selection
-        guard tabs.contains(kept) else { return }
-        for other in tabs where other != kept {
-            closedTabs.removeAll { $0 == other }
-            closedTabs.append(other)
+        guard let keptIndex = tabs.firstIndex(of: kept) else { return }
+        close(where: { $0 != keptIndex }, selecting: kept)
+    }
+
+    func closeTabs(toTheRightOf item: WindowItem) {
+        guard let index = tabs.firstIndex(of: item) else { return }
+        close(where: { $0 > index }, selecting: item)
+    }
+
+    private func close(where shouldClose: (Int) -> Bool, selecting preferred: WindowItem? = nil) {
+        let closing = slots.indices.filter { shouldClose($0) && !slots[$0].isPinned }
+        guard !closing.isEmpty, closing.count < slots.count else { return }
+        let activeIndex = activeSlotIndex
+        ClosedWindowTab.remember(closing.map { ClosedWindowTab(slot: slots[$0], index: $0) }, in: &closedTabs)
+        let removed = Set(closing)
+        let remaining = slots.indices.filter { !removed.contains($0) }
+        if let activeIndex, removed.contains(activeIndex) {
+            let next = preferred.flatMap { item in remaining.first { slots[$0].item == item } }
+                ?? remaining.first { $0 > activeIndex } ?? remaining.last { $0 < activeIndex } ?? remaining[0]
+            activeSlotID = slots[next].id
+            selection = slots[next].item
         }
-        if closedTabs.count > 20 { closedTabs.removeFirst(closedTabs.count - 20) }
-        tabs = [kept]
-        selection = kept
-        tabbedSelection = kept
+        slots = remaining.map { slots[$0] }
         changed()
     }
 
     func moveTab(_ item: WindowItem, before: WindowItem?) {
         guard item != before, let from = tabs.firstIndex(of: item) else { return }
-        var moved = tabs
-        moved.remove(at: from)
-        moved.insert(item, at: before.flatMap { moved.firstIndex(of: $0) } ?? moved.endIndex)
-        guard moved != tabs else { return }
-        tabs = moved
+        var moved = slots
+        let slot = moved.remove(at: from)
+        moved.insert(slot, at: before.flatMap { target in moved.firstIndex { $0.item == target } } ?? moved.endIndex)
+        moved = Self.pinnedFirst(moved)
+        guard moved != slots else { return }
+        slots = moved
         schedulePersist()
+    }
+
+    func togglePinTab(_ item: WindowItem) {
+        guard let index = tabs.firstIndex(of: item) else { return }
+        var slot = slots.remove(at: index)
+        slot.isPinned.toggle()
+        let pinnedCount = slots.filter(\.isPinned).count
+        slots.insert(slot, at: pinnedCount)
+        schedulePersist()
+    }
+
+    private static func pinnedFirst(_ slots: [WindowTabSlot]) -> [WindowTabSlot] {
+        slots.filter(\.isPinned) + slots.filter { !$0.isPinned }
     }
 
     func openInOwnTab(_ sessionID: UUID, before: WindowItem?) {
         removedSessionIDs.remove(sessionID)
         detach(sessionID)
         let item = WindowItem.session(sessionID)
-        let current = tabs.compactMap(resolved)
-        var anchor = before.flatMap(resolved)
-        if anchor == item, let index = current.firstIndex(of: item) {
-            anchor = current[(index + 1)...].first { $0 != item }
+        var current: [WindowTabSlot] = []
+        for var slot in slots {
+            guard let shown = resolved(slot.item), !current.contains(where: { $0.item == shown }) else { continue }
+            slot.item = shown
+            current.append(slot)
         }
-        var items: [WindowItem] = []
-        for tab in current where tab != item && !items.contains(tab) { items.append(tab) }
-        items.insert(item, at: anchor.flatMap { items.firstIndex(of: $0) } ?? items.endIndex)
-        tabs = items
+        var anchor = before.flatMap(resolved)
+        if anchor == item, let index = current.firstIndex(where: { $0.item == item }) {
+            anchor = current[(index + 1)...].first { $0.item != item }?.item
+        }
+        let moving = current.first { $0.item == item } ?? WindowTabSlot(item: item)
+        current.removeAll { $0.item == item }
+        current.insert(moving, at: anchor.flatMap { shown in current.firstIndex { $0.item == shown } } ?? current.endIndex)
+        slots = Self.pinnedFirst(current)
         selection = item
-        tabbedSelection = item
+        activeSlotID = moving.id
         changed()
     }
 
     func reopenClosedTab() {
-        while let item = closedTabs.popLast() {
-            guard let target = resolved(item) else { continue }
-            if !tabs.contains(target) { tabs.insert(target, at: activeTabIndex + 1) }
+        while let closed = closedTabs.popLast() {
+            guard let target = resolved(closed.slot.item) else { continue }
+            if let existing = slotID(of: target) {
+                activeSlotID = existing
+            } else {
+                var slot = closed.slot
+                slot.item = target
+                let pinnedCount = slots.filter(\.isPinned).count
+                let index = slot.isPinned ? min(closed.index, pinnedCount) : min(max(closed.index, pinnedCount), slots.count)
+                slots.insert(slot, at: index)
+                activeSlotID = slot.id
+            }
             selection = target
-            tabbedSelection = target
             return changed()
         }
     }
 
-    func goBack() {
-        guard let target = popVisitable(\.backItems) else { return }
-        forwardItems.append(selection)
-        show(visited: target)
-    }
+    func goBack() { step(forward: false) }
 
-    func goForward() {
-        guard let target = popVisitable(\.forwardItems) else { return }
-        backItems.append(selection)
-        show(visited: target)
-    }
+    func goForward() { step(forward: true) }
 
-    private func popVisitable(_ list: ReferenceWritableKeyPath<SplitStore, [WindowItem]>) -> WindowItem? {
-        while let item = self[keyPath: list].popLast() {
-            if isVisitable(item), let target = resolved(item) { return target }
-        }
-        return nil
-    }
-
-    private func show(visited target: WindowItem) {
-        visitedSelection = target
+    private func step(forward: Bool) {
+        guard let index = activeSlotIndex else { return }
+        var history = slots[index].history
+        let target = history.step(forward: forward, from: selection, isVisitable: isVisitable).flatMap(resolved)
+        slots[index].history = history
+        guard let target else { return }
+        isStepping = true
         activate(target, fillsEmptyPane: false)
     }
 
     private func isVisitable(_ item: WindowItem) -> Bool {
-        resolved(item).map { $0 != selection } ?? false
+        guard let target = resolved(item), target != selection else { return false }
+        return !slots.contains { $0.id != activeSlotID && $0.item == target }
     }
 
     private func recordVisit() {
-        defer { visitedSelection = selection }
-        guard isReady, selection != visitedSelection else { return }
-        backItems.append(visitedSelection)
-        if backItems.count > Self.historyLimit { backItems.removeFirst() }
-        forwardItems.removeAll()
+        defer {
+            visitedSelection = selection
+            visitedSlotID = activeSlotID
+            isStepping = false
+        }
+        guard isReady, !isStepping, selection != visitedSelection, activeSlotID == visitedSlotID,
+              let index = activeSlotIndex else { return }
+        slots[index].history.noteVisit(from: visitedSelection)
     }
 
     func split(_ direction: SplitDirection, placing sessionID: UUID? = nil, pinned: Bool = false) {
@@ -556,10 +666,11 @@ final class SplitStore {
 
     func removeSession(_ id: UUID) {
         removedSessionIDs.insert(id)
-        if selection == .session(id), let index = tabs.firstIndex(of: selection), tabs.count > 1 {
-            tabs.remove(at: index)
-            selection = tabs[min(index, tabs.count - 1)]
-            tabbedSelection = selection
+        if selection == .session(id), let index = activeSlotIndex, slots.count > 1 {
+            slots.remove(at: index)
+            let next = slots[min(index, slots.count - 1)]
+            selection = next.item
+            activeSlotID = next.id
         }
         for split in splits where split.pane(hosting: id) != nil {
             mutateSplit(split.id) { $0.removeSession(id) }
@@ -575,7 +686,9 @@ final class SplitStore {
     func persistNow() {
         pendingSave?.cancel()
         pendingSave = nil
-        repository.save(SplitSnapshot(splits: splits, selection: selection, tabs: tabs, savedAt: now()))
+        let pinned = slots.filter(\.isPinned).map(\.item)
+        repository.save(SplitSnapshot(splits: splits, selection: selection, tabs: tabs,
+                                      pinnedTabs: pinned.isEmpty ? nil : pinned, savedAt: now()))
     }
 
     private func item(showing sessionID: UUID) -> WindowItem {
@@ -618,8 +731,8 @@ final class SplitStore {
         if let maximizedPaneID, activeSplit?.focusedPaneID != maximizedPaneID || (activeSplit?.panes.count ?? 0) <= 1 {
             self.maximizedPaneID = nil
         }
-        recordVisit()
         reconcileTabs()
+        recordVisit()
         schedulePersist()
         publishFocusedSession()
     }
@@ -637,24 +750,34 @@ final class SplitStore {
     }
 
     private func reconcileTabs() {
-        let activeIndex = tabs.firstIndex(of: tabbedSelection)
-        var items: [WindowItem?] = tabs.map(resolved)
+        var working = slots
+        let activeIndex = working.firstIndex { $0.id == activeSlotID }
+        var items: [WindowItem?] = working.map { resolved($0.item) }
         if !items.contains(selection) {
-            if let activeIndex { items[activeIndex] = selection } else { items.append(selection) }
+            if let activeIndex {
+                items[activeIndex] = selection
+            } else {
+                working.append(WindowTabSlot(item: selection))
+                items.append(selection)
+            }
         }
         var seen: Set<WindowItem> = [selection]
         let keptActive = activeIndex.flatMap { items[$0] == selection ? $0 : nil } ?? items.firstIndex { $0 == selection }
-        var result: [WindowItem] = []
+        var result: [WindowTabSlot] = []
         for (index, item) in items.enumerated() {
             guard let item else { continue }
+            var slot = working[index]
+            slot.item = item
             if item == selection {
-                if index == keptActive { result.append(item) }
+                if index == keptActive { result.append(slot) }
             } else if seen.insert(item).inserted {
-                result.append(item)
+                result.append(slot)
             }
         }
-        tabs = result.isEmpty ? [selection] : result
-        tabbedSelection = selection
+        if result.isEmpty { result = [WindowTabSlot(item: selection)] }
+        result = Self.pinnedFirst(result)
+        if result != slots { slots = result }
+        activeSlotID = result.first { $0.item == selection }?.id ?? activeSlotID
         endedSplits.removeAll()
     }
 
