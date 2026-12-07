@@ -66,7 +66,17 @@ final class RemoteBrowserModel {
     @ObservationIgnored private var selectionRevision = 0
     @ObservationIgnored private var watchRevision = 0
     @ObservationIgnored private var panelResize: Task<Void, Never>?
+    @ObservationIgnored private var panel: (width: Double, height: Double, scale: Double)?
+    @ObservationIgnored private var sizedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var noteSettled = false
+    @ObservationIgnored private var noteTask: Task<Void, Never>?
+    private(set) var viewportNote: RemoteTabViewportNote?
+    var viewportMode: RemoteTabViewportMode = .auto {
+        didSet { if viewportMode != oldValue { applySize(switched: true) } }
+    }
     nonisolated static let panelRest: Duration = .milliseconds(200)
+    nonisolated static let noteSettle: Duration = .seconds(2)
+    nonisolated static let noteLinger: Duration = .milliseconds(800)
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
 
@@ -111,6 +121,7 @@ final class RemoteBrowserModel {
             self.tabID = nil
             isListed = false
             frame = nil
+            dropNote()
         }
         self.taskID = taskID
         refusal = nil
@@ -128,6 +139,7 @@ final class RemoteBrowserModel {
         frame = nil
         isListed = false
         panelResize?.cancel()
+        dropNote()
         followList(ending: taskID)
     }
 
@@ -166,21 +178,65 @@ final class RemoteBrowserModel {
 
     func setPanelSize(width: Double, height: Double, scale: Double) {
         guard width.isFinite, height.isFinite, scale.isFinite, width >= 1, height >= 1, scale > 0 else { return }
-        func within(_ value: Double, _ range: ClosedRange<Int>) -> Int { min(max(Int(value.rounded()), range.lowerBound), range.upperBound) }
-        let viewport = RemoteTabViewport(width: within(width, RemoteProtocol.tabViewportWidths),
-                                         height: within(height, RemoteProtocol.tabViewportHeights), mobile: false)
-        let picture = (width: within(width * scale, 320...RemoteProtocol.maxTabFrameSide),
-                       height: within(height * scale, 320...RemoteProtocol.maxTabFrameSide))
-        guard viewport != self.viewport || picture != pictureSize else { return }
-        self.viewport = viewport
+        panel = (width, height, scale)
+        applySize(switched: false)
+    }
+
+    private func applySize(switched: Bool) {
+        guard let panel, let sized = viewportMode.sized(width: panel.width, height: panel.height, scale: panel.scale,
+                                                       autoMobile: false) else { return }
+        let picture = (width: max(sized.maxWidth, 320), height: max(sized.maxHeight, 320))
+        if frame != nil, viewport != nil, switched || sized.viewport != viewport { note(sized.viewport) }
+        guard sized.viewport != viewport || picture != pictureSize else { return }
+        let clock = ContinuousClock()
+        let quiet = switched || sizedAt.map { clock.now - $0 >= Self.panelRest } ?? true
+        sizedAt = clock.now
+        viewport = sized.viewport
         pictureSize = picture
         panelResize?.cancel()
         guard taskID != nil else { return }
+        if quiet {
+            watch(tabID)
+            return
+        }
         panelResize = Task { [weak self] in
             try? await Task.sleep(for: Self.panelRest)
             guard !Task.isCancelled, let self else { return }
             self.watch(self.tabID)
         }
+    }
+
+    private func note(_ viewport: RemoteTabViewport) {
+        let note = RemoteTabViewportNote(viewport)
+        viewportNote = note
+        noteSettled = false
+        noteTask?.cancel()
+        if let frame, note.isShown(viewportWidth: frame.viewportWidth, viewportHeight: frame.viewportHeight) {
+            settleNote()
+            return
+        }
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.noteSettle)
+            guard !Task.isCancelled else { return }
+            self?.settleNote()
+        }
+    }
+
+    private func settleNote() {
+        guard viewportNote != nil, !noteSettled else { return }
+        noteSettled = true
+        noteTask?.cancel()
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.noteLinger)
+            guard !Task.isCancelled else { return }
+            self?.viewportNote = nil
+        }
+    }
+
+    private func dropNote() {
+        noteTask?.cancel()
+        noteTask = nil
+        if viewportNote != nil { viewportNote = nil }
     }
 
     private func watch(_ tabID: String?) {
@@ -223,6 +279,8 @@ final class RemoteBrowserModel {
             guard event.tabId == tabID, let number = event.frame, let image = event.image else { return }
             frame = Frame(number: number, image: image, width: event.width ?? 0, height: event.height ?? 0,
                           viewportWidth: event.viewportWidth ?? 0, viewportHeight: event.viewportHeight ?? 0)
+            if let note = viewportNote, let frame,
+               note.isShown(viewportWidth: frame.viewportWidth, viewportHeight: frame.viewportHeight) { settleNote() }
         case .browserTabsChanged:
             tabs = event.tabs ?? []
             if let tabID, !tabs.contains(where: { $0.tabId == tabID }) {

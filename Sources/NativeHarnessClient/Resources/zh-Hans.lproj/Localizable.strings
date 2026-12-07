@@ -4445,3 +4445,7 @@
 "Duplicate sign-in" = "重复登录";
 "This sign-in is already listed. Remove the extra connection to keep its folder and tasks." = "此登录已在列表中。移除多余的连接后，文件夹和现有任务仍会保留。";
 "Account identities could not be verified. Usage checks are paused." = "无法核实账户身份，已暂停用量检查。";
+"Page Size" = "页面尺寸";
+"Auto Fit" = "自动适应";
+"Mobile" = "移动版";
+"Desktop" = "桌面版";

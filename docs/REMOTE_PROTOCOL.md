@@ -2063,7 +2063,20 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     preview of the browser screen (Android `FLAG_SECURE`).
   - Send `viewport`: the browser screen's size in CSS pixels (on Android, its size in dp, which Chrome on the phone
     would use), with `mobile` true; send it again with the new size when the phone turns. `maxWidth` and `maxHeight`
-    are the same screen in pixels.
+    are the same screen in pixels. The page's size is a choice on the client, not a field of its own: Auto Fit (the
+    default) is the screen as above; Mobile is 390 wide with `mobile` true and Desktop 1,280 wide with `mobile` false,
+    each as tall as keeps the screen's shape when the page is fitted to its width (a page wider than the screen is
+    drawn smaller, one narrower stands centered at its own size), height within the range above. `maxWidth` and
+    `maxHeight` stay the screen's pixels the page covers. Any host takes these sizes, so the choice needs nothing new
+    from it; the iPhone app keeps it until the browser screen's model goes, and offers it in the browser's More menu.
+  - A size that changes after a quiet spell (the phone turned, a split view snapped) is sent at once, so the host lays
+    the page out at the new size while the screen's own animation runs; changes that follow within 200 ms are a size
+    on the move and wait until it rests 200 ms. Until a frame at the new size comes, the last frame stays fitted to
+    the screen, the space it leaves is filled with the page's edge color over the screen's background, and taps map
+    through that frame's own `viewportWidth`, so they land where they look. The first frame at a new size replaces the
+    last with a crossfade of about 120 ms (none under Reduce Motion). While a size change or a change of choice is
+    under way, a pill names the size asked for and how the page is drawn (`390 × 844 · Mobile`); it fades about
+    0.8 s after a frame at that size comes (within 2 pixels), or 2 s after the change when none does.
   - Watch only while the browser screen is on screen, `unwatchTab` when it leaves, and `watchTab` again after
     reconnecting. A frame arrives about a tenth of a second after the page changes on the same network; through the
     relay, each frame waits for the acknowledgement of the one before it (with `framesInFlight` 2, of the one before
@@ -3108,8 +3121,10 @@ chooses Connect), and each paired host opens in a window of its own. The host li
   `tabCopy`, ⌘C and ⌘X, and Edit › Copy and Cut, copy the page's selection onto
   it, and what the page copies after the panel's click or key lands there too; secure keyboard entry is on while the
   page's password field has the keyboard). The
-  page lays out at the panel's size (`viewport`, never as a phone), and follows the panel once it rests 200 ms at a new
-  size; from a host advertising `tabFramesInFlight` the window asks for two frames in flight. From a host advertising `tabLists`, the window follows the list of the
+  page lays out at the panel's size (`viewport`, never as a phone in Auto Fit), and follows the panel at once after a
+  quiet spell (the side panel opening or the sidebar toggling) and otherwise once it rests 200 ms at a new size; the
+  toolbar's Page Size menu chooses Auto Fit, Mobile or Desktop as the phone's More menu does, with the same frame
+  handling, edge fill, crossfade and pill; from a host advertising `tabFramesInFlight` the window asks for two frames in flight. From a host advertising `tabLists`, the window follows the list of the
   task it shows (`listOnly`) whenever its panel shows none of the task's tabs, so the host's tabs are the panel's tabs
   from the start, as the local task's engine tabs are its panel's: the title bar's side-panel button and ⌘4 reopen
   them as they reopen the local task's tabs, the host's front tab first. A file page the task's conversation names

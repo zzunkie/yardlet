@@ -70,6 +70,17 @@ struct RemoteBrowserPanel: View {
                 .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
                 .overlay { RoundedRectangle(cornerRadius: 7).stroke(ParityTheme.separator) }
                 .help(tab?.url ?? "")
+            ParityHeaderMenu(systemName: browser.viewportMode.systemImage, help: L10n.string("Page Size")) {
+                Picker(L10n.string("Page Size"), selection: Binding(get: { browser.viewportMode },
+                                                                    set: { browser.viewportMode = $0 })) {
+                    ForEach(RemoteTabViewportMode.allCases, id: \.self) { mode in
+                        Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            .accessibilityValue(browser.viewportMode.title)
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
@@ -137,6 +148,7 @@ struct RemoteBrowserPanel: View {
             ZStack {
                 RemoteBrowserPage(browser: browser, hostName: model.name)
                 if browser.frame == nil { ProgressView().controlSize(.small) }
+                RemoteViewportHUD(note: browser.viewportNote)
                 if browser.isAgentHolding {
                     BrowserAgentHoldOverlay(heldPresses: browser.heldPresses) { browser.takeControl() }
                         .disabled(!model.isConnected)
@@ -160,6 +172,53 @@ struct RemoteBrowserPanel: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension RemoteTabViewportMode {
+    var title: String {
+        switch self {
+        case .auto: L10n.string("Auto Fit")
+        case .mobile: L10n.string("Mobile")
+        case .desktop: L10n.string("Desktop")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .auto: "arrow.up.left.and.arrow.down.right"
+        case .mobile: "iphone"
+        case .desktop: "desktopcomputer"
+        }
+    }
+}
+
+private struct RemoteViewportHUD: View {
+    let note: RemoteTabViewportNote?
+    @State private var shown: RemoteTabViewportNote?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack {
+            if let shown {
+                Text(verbatim: "\(shown.width) × \(shown.height) · "
+                     + (shown.mobile ? L10n.string("Mobile") : L10n.string("Desktop")))
+                    .font(.callout.weight(.medium).monospacedDigit())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule(style: .continuous))
+                    .overlay { Capsule(style: .continuous).strokeBorder(ParityTheme.separator) }
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.top, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: note, initial: true) { _, note in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: note == nil ? 0.25 : 0.12)) { shown = note }
+        }
     }
 }
 
@@ -257,6 +316,7 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
     var secureInput: any BrowserSecureInputSystem = BrowserSecureInput.system
 
     private let pageLayer = CALayer()
+    private let edgeLayer = CALayer()
     private let composing = NSTextField(labelWithString: "")
     private var requestedFrame: Int?
     private var decodeOrder: UInt64 = 0
@@ -274,7 +334,9 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
+        layer?.addSublayer(edgeLayer)
         layer?.addSublayer(pageLayer)
+        edgeLayer.opacity = 0.55
         pageLayer.contentsGravity = .resize
         pageLayer.magnificationFilter = .linear
         pageLayer.minificationFilter = .trilinear
@@ -307,6 +369,7 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
             appliedDecodeOrder = decodeOrder
             requestedFrame = nil
             pageLayer.contents = nil
+            edgeLayer.backgroundColor = nil
             pictureSize = .zero
             return
         }
@@ -319,26 +382,71 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
         let viewportSize = CGSize(width: frame.viewportWidth, height: frame.viewportHeight)
         let frameNumber = frame.number
         decodeTask = Task { [weak self] in
-            let image = await Self.decodeImage(data)
+            let decoded = await Self.decodeImage(data)
             guard !Task.isCancelled, let self, order > self.appliedDecodeOrder,
                   self.requestedFrame == frameNumber else { return }
             self.appliedDecodeOrder = order
-            guard let image else { return }
+            guard let (image, edge) = decoded else { return }
+            let resized = self.pageLayer.contents != nil && self.pictureSize != .zero && self.pictureSize != viewportSize
+            let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            if resized, motion { self.fadeOutgoingPicture() }
             self.pageLayer.contents = image
             self.pictureSize = viewportSize
             self.layoutPicture()
             CATransaction.commit()
+            CATransaction.begin()
+            CATransaction.setDisableActions(!motion || self.edgeLayer.backgroundColor == nil)
+            CATransaction.setAnimationDuration(0.12)
+            self.edgeLayer.backgroundColor = edge
+            CATransaction.commit()
         }
     }
 
-    nonisolated private static func decodeImage(_ data: Data) async -> CGImage? {
-        let worker = Task.detached(priority: .userInitiated) { () -> CGImage? in
+    private func fadeOutgoingPicture() {
+        let outgoing = CALayer()
+        outgoing.contents = pageLayer.contents
+        outgoing.contentsGravity = .resize
+        outgoing.frame = pageLayer.frame
+        layer?.addSublayer(outgoing)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.12
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        outgoing.opacity = 0
+        CATransaction.setCompletionBlock { outgoing.removeFromSuperlayer() }
+        outgoing.add(fade, forKey: "opacity")
+    }
+
+    nonisolated static func edgeColor(of image: CGImage) -> CGColor? {
+        let side = 8
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        var sum = (red: 0, green: 0, blue: 0, count: 0)
+        for y in 0..<side {
+            for x in 0..<side where (x == 0 || x == side - 1) && y >= side / 2 || y == side - 1 {
+                let pixel = (y * side + x) * 4
+                sum = (sum.red + Int(data[pixel]), sum.green + Int(data[pixel + 1]), sum.blue + Int(data[pixel + 2]), sum.count + 1)
+            }
+        }
+        let count = CGFloat(sum.count) * 255
+        return CGColor(srgbRed: CGFloat(sum.red) / count, green: CGFloat(sum.green) / count, blue: CGFloat(sum.blue) / count,
+                       alpha: 1)
+    }
+
+    nonisolated private static func decodeImage(_ data: Data) async -> (CGImage, CGColor?)? {
+        let worker = Task.detached(priority: .userInitiated) { () -> (CGImage, CGColor?)? in
             guard !Task.isCancelled,
                   let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             let options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
-            return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+            guard let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return (image, edgeColor(of: image))
         }
         return await withTaskCancellationHandler {
             await worker.value
@@ -375,6 +483,7 @@ final class RemoteBrowserPageView: NSView, @preconcurrency NSTextInputClient, NS
 
     private func layoutPicture() {
         pageLayer.frame = pictureRect
+        edgeLayer.frame = bounds
     }
 
     private func pagePoint(_ point: NSPoint) -> (x: Double, y: Double)? {

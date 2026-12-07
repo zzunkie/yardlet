@@ -2031,6 +2031,14 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(narrow.maxHeight, 2_532)
         let tablet = try XCTUnwrap(RemoteTabViewport.fitted(width: 768, height: 1_024, scale: 2))
         XCTAssertEqual(tablet.viewport, RemoteTabViewport(width: 768, height: 1_024, mobile: false))
+        let desktop = try XCTUnwrap(RemoteTabViewportMode.desktop.sized(width: 390, height: 844, scale: 3, autoMobile: nil))
+        XCTAssertEqual(desktop.viewport, RemoteTabViewport(width: 1_280, height: 2_560, mobile: false))
+        XCTAssertEqual([desktop.maxWidth, desktop.maxHeight], [1_170, 2_532])
+        let mobile = try XCTUnwrap(RemoteTabViewportMode.mobile.sized(width: 1_024, height: 768, scale: 2, autoMobile: nil))
+        XCTAssertEqual(mobile.viewport, RemoteTabViewport(width: 390, height: 768, mobile: true))
+        XCTAssertEqual([mobile.maxWidth, mobile.maxHeight], [780, 1_536])
+        XCTAssertEqual(RemoteTabViewportMode.auto.sized(width: 390, height: 844, scale: 3, autoMobile: nil)?.viewport,
+                       narrow.viewport)
     }
 
     func testWatchingAgainDoesNotSpeedUpTheLooks() async throws {

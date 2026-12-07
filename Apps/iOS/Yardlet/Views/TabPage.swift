@@ -89,6 +89,9 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
             scale = 1
             offset = .zero
         }
+        if picture?.image !== shown, shown != nil, picture != nil, size != viewport, !UIAccessibility.isReduceMotionEnabled {
+            fadeOutgoingPicture()
+        }
         if size != viewport {
             viewport = size
             scale = 1
@@ -98,7 +101,25 @@ final class TabPageView: UIView, UIGestureRecognizerDelegate {
             shown = picture?.image
             imageView.image = shown
         }
+        let edge = picture?.edge?.withAlphaComponent(0.55)
+        if edge != backgroundColor {
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled || backgroundColor == nil ? 0 : 0.12) {
+                self.backgroundColor = edge
+            }
+        }
         setNeedsLayout()
+    }
+
+    private func fadeOutgoingPicture() {
+        let outgoing = UIImageView(image: shown)
+        outgoing.contentMode = .scaleToFill
+        outgoing.frame = imageView.frame
+        insertSubview(outgoing, aboveSubview: imageView)
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.curveEaseOut]) {
+            outgoing.alpha = 0
+        } completion: { _ in
+            outgoing.removeFromSuperview()
+        }
     }
 
     override func layoutSubviews() {

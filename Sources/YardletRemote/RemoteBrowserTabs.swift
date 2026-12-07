@@ -46,6 +46,45 @@ public struct RemoteTabViewport: Codable, Hashable, Sendable {
     }
 }
 
+public enum RemoteTabViewportMode: String, CaseIterable, Sendable {
+    case auto
+    case mobile
+    case desktop
+
+    public static let mobileWidth = 390
+    public static let desktopWidth = 1_280
+
+    public func sized(width: Double, height: Double, scale: Double, autoMobile: Bool?)
+        -> (viewport: RemoteTabViewport, maxWidth: Int, maxHeight: Int)? {
+        guard width.isFinite, height.isFinite, scale.isFinite, width >= 1, height >= 1, scale > 0 else { return nil }
+        let target: (width: Int, mobile: Bool)
+        switch self {
+        case .auto: return RemoteTabViewport.fitted(width: width, height: height, scale: scale, mobile: autoMobile)
+        case .mobile: target = (Self.mobileWidth, true)
+        case .desktop: target = (Self.desktopWidth, false)
+        }
+        let fit = min(1, width / Double(target.width))
+        return RemoteTabViewport.fitted(width: Double(target.width), height: height / fit, scale: scale * fit,
+                                        mobile: target.mobile)
+    }
+}
+
+public struct RemoteTabViewportNote: Equatable, Sendable {
+    public var width: Int
+    public var height: Int
+    public var mobile: Bool
+
+    public init(_ viewport: RemoteTabViewport) {
+        width = viewport.width
+        height = viewport.height
+        mobile = viewport.mobile ?? (viewport.width < 768)
+    }
+
+    public func isShown(viewportWidth: Double, viewportHeight: Double) -> Bool {
+        abs(viewportWidth - Double(width)) <= 2 && abs(viewportHeight - Double(height)) <= 2
+    }
+}
+
 public final class RemoteTabPermit: @unchecked Sendable {
     private let lock = NSLock()
     private var valid = true

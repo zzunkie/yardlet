@@ -343,6 +343,7 @@ struct BrowserView: View {
                 if browser.picture == nil && scenePhase == .active {
                     ProgressView()
                 }
+                ViewportHUD(note: browser.viewportNote)
                 if browser.isAgentHolding {
                     AgentHoldOverlay(heldPresses: browser.heldPresses, covered: max(0, pageBottom - barTop)) {
                         browser.takeControl()
@@ -356,9 +357,7 @@ struct BrowserView: View {
         .overlay(alignment: .top) { CommandErrorBanner(session: session).padding(.top, 8) }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             pageBottom = frame.maxY
-            if let size = TaskBrowser.Size(width: frame.width, height: frame.height, scale: displayScale) {
-                browser.setSize(size)
-            }
+            browser.setGeometry(width: frame.width, height: frame.height, scale: displayScale)
         }
     }
 
@@ -407,6 +406,14 @@ struct BrowserView: View {
                 .accessibilityLabel(isTyping ? "Hide Keyboard" : "Show Keyboard")
                 .disabled(browser.isAgentHolding)
                 Menu {
+                    Picker(selection: Binding(get: { browser.viewportMode }, set: { browser.viewportMode = $0 })) {
+                        ForEach(RemoteTabViewportMode.allCases, id: \.self) { mode in
+                            Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                        }
+                    } label: {
+                        Label("Page Size", systemImage: browser.viewportMode.systemImage)
+                    }
+                    .pickerStyle(.menu)
                     Toggle(isOn: $isDragging) {
                         Label("Drag mode", systemImage: "hand.draw")
                     }
@@ -462,6 +469,53 @@ struct BrowserView: View {
             .padding(.vertical, 8)
         }
         .background(YardletPalette.surfaceContainerLow)
+    }
+}
+
+extension RemoteTabViewportMode {
+    var title: String {
+        switch self {
+        case .auto: String(localized: "Auto Fit")
+        case .mobile: String(localized: "Mobile")
+        case .desktop: String(localized: "Desktop")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .auto: "arrow.up.left.and.arrow.down.right"
+        case .mobile: "iphone"
+        case .desktop: "desktopcomputer"
+        }
+    }
+}
+
+private struct ViewportHUD: View {
+    let note: RemoteTabViewportNote?
+    @State private var shown: RemoteTabViewportNote?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack {
+            if let shown {
+                Text(verbatim: "\(shown.width) × \(shown.height) · "
+                     + (shown.mobile ? String(localized: "Mobile") : String(localized: "Desktop")))
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .padding(.horizontal, YardletMetrics.spacingMD)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule(style: .continuous))
+                    .overlay { Capsule(style: .continuous).strokeBorder(YardletPalette.outlineVariant, lineWidth: 0.5) }
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.top, YardletMetrics.spacingMD)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: note, initial: true) { _, note in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: note == nil ? 0.25 : 0.12)) { shown = note }
+        }
     }
 }
 

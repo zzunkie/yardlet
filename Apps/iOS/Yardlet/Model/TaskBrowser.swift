@@ -11,6 +11,7 @@ final class TaskBrowser {
         let tabID: String
         let viewportWidth: Double
         let viewportHeight: Double
+        let edge: UIColor?
     }
 
     struct Size: Equatable {
@@ -18,8 +19,8 @@ final class TaskBrowser {
         var maxWidth: Int
         var maxHeight: Int
 
-        init?(width: Double, height: Double, scale: Double) {
-            guard let fitted = RemoteTabViewport.fitted(width: width, height: height, scale: scale) else { return nil }
+        init?(width: Double, height: Double, scale: Double, mode: RemoteTabViewportMode = .auto) {
+            guard let fitted = mode.sized(width: width, height: height, scale: scale, autoMobile: nil) else { return nil }
             viewport = fitted.viewport
             maxWidth = fitted.maxWidth
             maxHeight = fitted.maxHeight
@@ -68,8 +69,18 @@ final class TaskBrowser {
     @ObservationIgnored private var connection = 0
     @ObservationIgnored private var framesArrived = 0
     @ObservationIgnored private var frameShown = 0
+    @ObservationIgnored private var geometry: (width: Double, height: Double, scale: Double)?
+    @ObservationIgnored private var sizedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var noteSettled = false
+    @ObservationIgnored private var noteTask: Task<Void, Never>?
+    private(set) var viewportNote: RemoteTabViewportNote?
+    var viewportMode: RemoteTabViewportMode = .auto {
+        didSet { if viewportMode != oldValue { applySize(switched: true) } }
+    }
 
     nonisolated static let resizeRest: Duration = .milliseconds(200)
+    nonisolated static let noteSettle: Duration = .seconds(2)
+    nonisolated static let noteLinger: Duration = .milliseconds(800)
     nonisolated static let scrollInterval: Duration = .milliseconds(100)
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
@@ -122,6 +133,7 @@ final class TaskBrowser {
             isUnavailable = false
             answeredPrompt = nil
             prefersWaiting = tabID == nil
+            dropNote()
         }
         refusal = nil
         watch(tabID ?? self.tabID)
@@ -138,6 +150,7 @@ final class TaskBrowser {
         refusal = nil
         answeredPrompt = nil
         resize?.cancel()
+        dropNote()
         scrollFlush?.cancel()
         scrollFlush = nil
         pendingScroll = nil
@@ -180,16 +193,66 @@ final class TaskBrowser {
         watch(tabID)
     }
 
-    func setSize(_ size: Size) {
+    func setGeometry(width: Double, height: Double, scale: Double) {
+        guard width.isFinite, height.isFinite, scale.isFinite, width >= 1, height >= 1, scale > 0 else { return }
+        geometry = (width, height, scale)
+        applySize(switched: false)
+    }
+
+    private func applySize(switched: Bool) {
+        guard let geometry,
+              let size = Size(width: geometry.width, height: geometry.height, scale: geometry.scale, mode: viewportMode)
+        else { return }
+        if picture != nil, let shown = self.size, switched || size.viewport != shown.viewport { note(size.viewport) }
         guard size != self.size else { return }
+        let clock = ContinuousClock()
+        let quiet = switched || sizedAt.map { clock.now - $0 >= Self.resizeRest } ?? true
+        sizedAt = clock.now
         self.size = size
         resize?.cancel()
         guard taskID != nil else { return }
+        if quiet {
+            watch(tabID)
+            return
+        }
         resize = Task { [weak self] in
             try? await Task.sleep(for: Self.resizeRest)
             guard !Task.isCancelled, let self, self.taskID != nil else { return }
             self.watch(self.tabID)
         }
+    }
+
+    private func note(_ viewport: RemoteTabViewport) {
+        let note = RemoteTabViewportNote(viewport)
+        viewportNote = note
+        noteSettled = false
+        noteTask?.cancel()
+        if let picture, note.isShown(viewportWidth: picture.viewportWidth, viewportHeight: picture.viewportHeight) {
+            settleNote()
+            return
+        }
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.noteSettle)
+            guard !Task.isCancelled else { return }
+            self?.settleNote()
+        }
+    }
+
+    private func settleNote() {
+        guard viewportNote != nil, !noteSettled else { return }
+        noteSettled = true
+        noteTask?.cancel()
+        noteTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.noteLinger)
+            guard !Task.isCancelled else { return }
+            self?.viewportNote = nil
+        }
+    }
+
+    private func dropNote() {
+        noteTask?.cancel()
+        noteTask = nil
+        if viewportNote != nil { viewportNote = nil }
     }
 
     private func followList(ending: String?) {
@@ -271,24 +334,48 @@ final class TaskBrowser {
         let order = framesArrived
         let data = event.image
         Task { [weak self] in
-            let image = await Self.decode(data)
+            let decoded = await Self.decode(data)
             guard let self, self.connection == connection else { return }
             self.send(.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number))
             guard order > self.frameShown, let taskID = self.taskID, event.taskId == taskID, let tabID = self.tabID,
                   event.tabId == tabID, let viewportWidth = event.viewportWidth, let viewportHeight = event.viewportHeight,
                   viewportWidth > 0, viewportHeight > 0,
-                  let image else { return }
+                  let decoded else { return }
             self.frameShown = order
-            self.picture = Picture(image: image, tabID: tabID, viewportWidth: viewportWidth, viewportHeight: viewportHeight)
+            self.picture = Picture(image: decoded.image, tabID: tabID, viewportWidth: viewportWidth,
+                                   viewportHeight: viewportHeight, edge: decoded.edge)
+            if let note = self.viewportNote, note.isShown(viewportWidth: viewportWidth, viewportHeight: viewportHeight) {
+                self.settleNote()
+            }
         }
     }
 
-    nonisolated private static func decode(_ data: Data?) async -> UIImage? {
+    nonisolated private static func decode(_ data: Data?) async -> (image: UIImage, edge: UIColor?)? {
         guard let data else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            let image = UIImage(data: data)
-            return image?.preparingForDisplay() ?? image
+            guard let image = UIImage(data: data) else { return nil }
+            return (image.preparingForDisplay() ?? image, image.cgImage.flatMap(edgeColor))
         }.value
+    }
+
+    nonisolated static func edgeColor(of image: CGImage) -> UIColor? {
+        let side = 8
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        var sum = (red: 0, green: 0, blue: 0, count: 0)
+        for y in 0..<side {
+            for x in 0..<side where (x == 0 || x == side - 1) && y >= side / 2 || y == side - 1 {
+                let pixel = (y * side + x) * 4
+                sum = (sum.red + Int(data[pixel]), sum.green + Int(data[pixel + 1]), sum.blue + Int(data[pixel + 2]), sum.count + 1)
+            }
+        }
+        let count = CGFloat(sum.count) * 255
+        return UIColor(red: CGFloat(sum.red) / count, green: CGFloat(sum.green) / count, blue: CGFloat(sum.blue) / count,
+                       alpha: 1)
     }
 
     private func tabsChanged(_ event: RemoteEvent) {
