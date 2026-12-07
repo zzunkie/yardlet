@@ -481,7 +481,7 @@ final class TaskSuggestionTests: XCTestCase {
 
         await model.doTaskSuggestionHere(chip, in: source.id)
         let prompts = await adapter.prompts
-        XCTAssertEqual(prompts, [L10n.format("Do this task here: “%@”", "Remove the dead retry flag")])
+        XCTAssertEqual(prompts, ["Do this task here: “Remove the dead retry flag”"])
         XCTAssertEqual(model.taskSuggestions.resolution(of: chip.id, in: source.id)?.outcome, .sentHere)
         XCTAssertEqual(model.store.sessions.count, 1, "No other task")
         let answer = TaskSuggestionToolCall.respond(
@@ -492,14 +492,14 @@ final class TaskSuggestionTests: XCTestCase {
 
         var untitled = suggestion(startsInNewWorktree: false)
         untitled.title = nil
-        XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled),
-                       L10n.format("Do this task here: “%@”", untitled.tldr ?? ""))
+        untitled.tldr = "재시도 옵션 정리"
+        XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled), "Do this task here: “재시도 옵션 정리”")
         untitled.tldr = nil
         untitled.prompt = "\n  Rename the “retry” flag\nand its call sites"
-        XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled), L10n.format("Do this task here: “%@”", "Rename the 'retry' flag"))
+        XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled), "Do this task here: “Rename the 'retry' flag”")
         untitled.title = String(repeating: "a", count: 240)
         XCTAssertEqual(TaskSuggestionHereMessage.text(for: untitled),
-                       L10n.format("Do this task here: “%@”", String(repeating: "a", count: 199) + "\u{2026}"))
+                       "Do this task here: “" + String(repeating: "a", count: 199) + "…”")
     }
 
     func testThePlaceArgumentsAreCheckedAsTheClaudeAppChecksCwd() throws {

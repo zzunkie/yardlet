@@ -1701,7 +1701,7 @@ final class SessionToolTests: XCTestCase {
         let note = try XCTUnwrap(first)
         XCTAssertEqual(note.senderID, lateRun.id.uuidString,
                        "The first one's end was in the answer of the wait_tasks call that waited for it, and is not told again")
-        XCTAssertEqual(note.senderName, L10n.format("%@ agent", "Claude Code"))
+        XCTAssertEqual(note.senderName, "Claude Code agent")
         XCTAssertTrue(note.body.hasPrefix("Ended (completed). Its id is \(lateRun.id.uuidString)."), note.body)
         XCTAssertTrue(note.body.hasSuffix("The link step takes 4 minutes."), note.body)
 
@@ -1711,12 +1711,11 @@ final class SessionToolTests: XCTestCase {
         await fixture.adapter.emit(.sessionStatusChanged(.running), for: gone.id)
         await fixture.adapter.endEvents(for: gone.id)
         try await waitUntil { await told().count == 2 }
-        XCTAssertEqual(gone.state, .failed(L10n.format("Connection to %@ ended.", "Claude Code")))
+        XCTAssertEqual(gone.state, .failed("Connection to Claude Code ended."))
         let last = await told().last
         let failed = try XCTUnwrap(last)
         XCTAssertEqual(failed.senderID, gone.id.uuidString)
-        XCTAssertTrue(failed.body.hasPrefix("Ended (failed: \(L10n.format("Connection to %@ ended.", "Claude Code")))."),
-                      failed.body)
+        XCTAssertTrue(failed.body.hasPrefix("Ended (failed: Connection to Claude Code ended.)."), failed.body)
 
         _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": "Migrate", "background": true],
                        from: fixture.caller)

@@ -493,7 +493,6 @@
 "Enter a localhost URL above. The WebKit process starts only after you open an address." = "上に localhost URL を入力してください。WebKit プロセスはアドレスを開いた後にのみ起動します。";
 "Preview unavailable" = "プレビューを利用できません";
 "Try again" = "再試行";
-"Claude retry message" = "再試行";
 "Enter a valid preview address." = "有効なプレビューアドレスを入力してください。";
 "Only HTTP and HTTPS addresses are supported." = "HTTP および HTTPS アドレスのみサポートされています。";
 "Addresses containing credentials are not allowed." = "認証情報を含むアドレスは許可されていません。";
@@ -1973,7 +1972,6 @@
 "Starts in %@" = "%@ で開始";
 "As a subtask of ‘%@’" = "「%@」のサブタスクとして";
 "The task it would start under is no longer open in Yardlet." = "開始先として指定された親タスクは Yardlet で開かれていません。";
-"Do this task here: “%@”" = "このタスクをここで実行: 「%@」";
 "Recent" = "最近";
 "More" = "その他";
 "Quit %@" = "%@ を終了";

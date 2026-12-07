@@ -782,12 +782,12 @@ import XCTest
             await transport.sentValues.dropFirst(beforeRetry).compactMap { $0["message"]?["content"]?.stringValue }
         }
         var sent = await retried()
-        XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
+        XCTAssertEqual(sent, ["Try again"])
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "Keep my draft")
         try await waitUntil { model.store.sessions.first?.status == .running }
         await model.retryTurn("latest", in: task)
         sent = await retried()
-        XCTAssertEqual(sent, [RestartContinuation.claudeRetry])
+        XCTAssertEqual(sent, ["Try again"])
 
         await transport.emit(try json(#"""
         {"type":"result","subtype":"success","is_error":true,"api_error_status":400,"terminal_reason":"api_error",
@@ -799,7 +799,7 @@ import XCTest
         }
         await model.retryTurn("latest", in: task)
         sent = await retried()
-        XCTAssertEqual(sent, [RestartContinuation.claudeRetry, RestartContinuation.claudeRetry])
+        XCTAssertEqual(sent, ["Try again", "Try again"])
         XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "Keep my draft")
     }
 

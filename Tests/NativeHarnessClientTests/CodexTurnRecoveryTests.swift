@@ -133,7 +133,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
                 XCTAssertEqual(starts.first?.params["turnTrigger"], .string("capacity_retry_manual"))
             } else {
                 XCTAssertEqual(starts.first?.params["input"]?.arrayValue?.first?["text"],
-                               .string(RestartContinuation.claudeRetry))
+                               .string("Try again"))
                 XCTAssertNil(starts.first?.params["turnTrigger"])
             }
             await model.shutdown()

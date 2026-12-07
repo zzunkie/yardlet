@@ -493,7 +493,6 @@
 "Enter a localhost URL above. The WebKit process starts only after you open an address." = "위에 localhost URL을 입력하세요. 주소를 연 뒤에만 WebKit 프로세스가 시작됩니다.";
 "Preview unavailable" = "미리보기를 사용할 수 없음";
 "Try again" = "다시 시도";
-"Claude retry message" = "다시 시도해 주세요";
 "Enter a valid preview address." = "올바른 미리보기 주소를 입력하세요.";
 "Only HTTP and HTTPS addresses are supported." = "HTTP와 HTTPS 주소만 지원합니다.";
 "Addresses containing credentials are not allowed." = "자격 증명이 포함된 주소는 허용하지 않습니다.";
@@ -1973,7 +1972,6 @@
 "Starts in %@" = "%@에서 시작";
 "As a subtask of ‘%@’" = "‘%@’의 하위 작업으로";
 "The task it would start under is no longer open in Yardlet." = "하위 작업으로 둘 작업이 Yardlet에 더는 열려 있지 않습니다.";
-"Do this task here: “%@”" = "이 작업을 여기에서 진행해 주세요: “%@”";
 "Recent" = "최근";
 "More" = "더 보기";
 "Quit %@" = "%@ 종료";
