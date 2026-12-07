@@ -3179,6 +3179,8 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(scans.count, scansAtLaunch + 1)
         XCTAssertEqual(claudeChoices().count, 3)
         try await waitUntil { signals.changes.dropFirst(signalsBefore).contains { $0 == .hostAccounts } }
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(false)
+        await model.shutdown()
     }
 
     func testAPairedPhoneKeepsTheMacAwakeWhileATaskWaitsOnAnApproval() {

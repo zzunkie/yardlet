@@ -30,6 +30,9 @@ final class RuntimeSelectionStore {
     @ObservationIgnored private var discoveredAt: ContinuousClock.Instant?
     @ObservationIgnored private var isDiscovering = false
     @ObservationIgnored private var discoversAgain = false
+    @ObservationIgnored private var discoveringSelections: [HarnessKind: URL]?
+    @ObservationIgnored private var discoveryGeneration = 0
+    @ObservationIgnored private var appliedDiscoveryGeneration = 0
     private let discoveryInterval: Duration
 
     private struct Found: Equatable {
@@ -195,7 +198,7 @@ final class RuntimeSelectionStore {
 
     private func discoverInstalls() {
         guard !isDiscovering else {
-            discoversAgain = true
+            if discoveringSelections != selectedURLs { discoversAgain = true }
             return
         }
         isDiscovering = true
@@ -212,12 +215,25 @@ final class RuntimeSelectionStore {
     }
 
     private func discoverNow() async -> [HarnessKind: Discovery] {
-        let found = await Self.discover(selections: selectedURLs, candidates: candidates)
+        discoveryGeneration += 1
+        let generation = discoveryGeneration, selections = selectedURLs
+        discoveringSelections = selections
+        let found = await Self.discover(selections: selections, candidates: candidates)
+        guard generation > appliedDiscoveryGeneration else { return found }
+        appliedDiscoveryGeneration = generation
         discoveredAt = .now
         for (harness, discovery) in found where discoveries[harness] != discovery {
             discoveries[harness] = discovery
         }
         return found
+    }
+
+    private func selectAutomatically(_ url: URL, for harness: HarnessKind) {
+        selectedURLs[harness] = url
+        guard var discovery = discoveries[harness], discovery.candidates.contains(url) else { return }
+        discovery.selection = url
+        discovery.installs = [url] + discovery.candidates.filter { $0 != url }
+        if discoveries[harness] != discovery { discoveries[harness] = discovery }
     }
 
     @concurrent private static func discover(
@@ -301,7 +317,7 @@ final class RuntimeSelectionStore {
             } else if isChosen {
                 if newerInstalls[harness] != nil { newerInstalls[harness] = nil }
             } else if let only = installs.first, selectedURLs[harness] != only {
-                selectedURLs[harness] = only
+                selectAutomatically(only, for: harness)
             }
         }
         lookAtNewSelections()
@@ -325,7 +341,7 @@ final class RuntimeSelectionStore {
                 }
                 if newerInstalls[harness] != newer { newerInstalls[harness] = newer }
             } else if let newest = Self.newest(of: lookup.installs, version: { read[$0] }), selectedURLs[harness] != newest {
-                selectedURLs[harness] = newest
+                selectAutomatically(newest, for: harness)
             }
         }
         lookAtNewSelections()
