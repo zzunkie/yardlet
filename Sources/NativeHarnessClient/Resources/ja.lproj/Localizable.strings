@@ -4451,3 +4451,11 @@
 "Auto Fit" = "自動調整";
 "Mobile" = "モバイル";
 "Desktop" = "デスクトップ";
+"Inspect Element" = "要素を検証";
+"Open Developer Tools" = "デベロッパーツールを開く";
+"Close Developer Tools" = "デベロッパーツールを閉じる";
+"Developer tools" = "デベロッパーツール";
+"Open in Separate Window" = "別ウインドウで開く";
+"Dock Back into Panel" = "パネルに戻す";
+"This browser is open in a separate window." = "このブラウザは別のウインドウで開いています。";
+"Show Window" = "ウインドウを表示";

@@ -211,6 +211,7 @@ final class TaskWorkspaceState {
     var files: WorkspaceFilesState { fileTabs.explorer }
     private(set) var browserTabs: TaskBrowserTabs
     @ObservationIgnored var browserLink: BrowserPanelLink?
+    var isBrowserPoppedOut = false
     var browserClient: BrowserHostClient? { browserLink?.client }
     var terminalStartRequested = false
     @ObservationIgnored private var terminalTabs: [NativeTerminalSession] = []

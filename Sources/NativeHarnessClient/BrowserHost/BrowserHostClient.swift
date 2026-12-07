@@ -1212,6 +1212,7 @@ final class BrowserTab {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var zoomPercent = 100
+    private(set) var hasDevToolsWindow = false
     var unresponsive: BrowserTabUnresponsiveness? {
         if hangReported, waitedUntil.map({ ContinuousClock.now >= $0 }) ?? true { return .hangMonitor }
         return unanswered.map { .unanswered(method: $0) }
@@ -2053,6 +2054,8 @@ final class BrowserTab {
             }
         case .zoomLevel(_, let percent):
             zoomPercent = percent
+        case .devToolsWindow(_, let isOpen):
+            hasDevToolsWindow = isOpen
         case .title(_, let title):
             let title = client?.carriesFilledValue(title) == true ? "" : title
             if title != self.title { noteChangeWhileHidden() }

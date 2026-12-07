@@ -215,6 +215,11 @@ drop.addEventListener('drop', e => {
 </script>
 </html>'''
 
+DEVTOOLS = '''<!doctype html><meta charset="utf-8"><title>DevTools QA</title><style>body{margin:0;font:18px -apple-system}
+section{height:700px;padding:20px;border-bottom:1px solid #ccc}section:nth-child(odd){background:#eef4ff}</style>
+<section><h1 id="title">Inspect me</h1><input id="field" placeholder="type here"></section>
+<section><p>Second screen</p></section><section><p>Third screen</p></section><section><p>Fourth screen</p></section>'''
+
 EVERYDAY = '''<!doctype html><meta charset="utf-8"><title>Everyday</title><style>body{margin:0;font:20px -apple-system}
 #link{display:block;width:300px;height:60px;line-height:60px}#img{display:block;width:100px;height:100px}</style>
 <a id="link" href="/second?everyday">Next page</a>
@@ -1733,6 +1738,8 @@ class Handler(BaseHTTPRequestHandler):
             headers = {'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="%s"' % name}
         elif self.path.startswith('/second'):
             payload = SECOND.encode()
+        elif self.path.startswith('/devtools'):
+            payload = DEVTOOLS.encode()
         elif self.path.startswith('/everyday'):
             payload = EVERYDAY.encode()
         elif self.path.startswith('/animation'):

@@ -738,14 +738,25 @@ struct TaskDetail: View {
 
     @ViewBuilder
     private func browserTabPane(_ key: UUID) -> some View {
-        if let client = workspaceState.browserClient {
+        if workspaceState.isBrowserPoppedOut, workspaceState.browserClient != nil {
+            BrowserPoppedOutPlaceholder(
+                session: session.id, workspace: workspaceState, workspaceURL: session.workspaceURL,
+                onClose: { closeSidePanelTab(TaskSurfaceNavigationProjection.browserTabID(key)) })
+        } else if let client = workspaceState.browserClient {
             BrowserHostPane(
                 session: session.id, key: key, workspace: workspaceState, client: client,
                 workspaceURL: session.workspaceURL,
                 onNewTab: openNewBrowserTab,
                 onCloseTab: { closeSidePanelTab(TaskSurfaceNavigationProjection.browserTabID($0)) },
                 onShowTab: { showSidePanelTab(TaskSurfaceNavigationProjection.browserTabID($0)) },
-                onPickElement: { composerDraft.browserComments.append($0) }
+                onPickElement: { composerDraft.browserComments.append($0) },
+                onPopOut: { [session, workspaceState, composerDraft] style in
+                    BrowserPopOutWindows.shared.popOut(
+                        BrowserPopOutRequest(session: session.id, workspace: workspaceState, client: client,
+                                             workspaceURL: session.workspaceURL, title: session.title,
+                                             onPickElement: { composerDraft.browserComments.append($0) }),
+                        style: style, from: NSApp.keyWindow)
+                }
             )
             .id(session.id)
         } else {

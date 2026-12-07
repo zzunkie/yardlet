@@ -27,6 +27,11 @@ struct BrowserChromiumWindowPlacement: Codable, Equatable, Sendable {
     var above: Int?
 }
 
+struct BrowserPoint: Codable, Equatable, Sendable {
+    var x: Double
+    var y: Double
+}
+
 struct BrowserRect: Codable, Equatable, Sendable {
     var x: Double
     var y: Double
@@ -367,6 +372,8 @@ enum BrowserHostCommand: Codable, Equatable, Sendable {
     case permissionResult(tab: BrowserTabID, prompt: Int, result: BrowserPermissionResult)
     case accessibility(tab: BrowserTabID, isEnabled: Bool)
     case devTools(tab: BrowserTabID, message: String)
+    case showDevTools(tab: BrowserTabID, inspect: BrowserPoint?, over: BrowserRect?)
+    case closeDevTools(tab: BrowserTabID)
     case unresponsive(tab: BrowserTabID, action: BrowserUnresponsiveAction)
     case prepareDemotion(tab: BrowserTabID, urgent: Bool, allowAgentForm: Bool)
     case releaseBrowser(tab: BrowserTabID)
@@ -435,6 +442,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
     case accessibilityLocations(tab: BrowserTabID, changes: [BrowserAccessibilityLocation])
     case scrollOffset(tab: BrowserTabID, x: Double, y: Double)
     case devTools(tab: BrowserTabID, message: String)
+    case devToolsWindow(tab: BrowserTabID, isOpen: Bool)
     case hidden(tab: BrowserTabID)
     case closed(tab: BrowserTabID)
     case failed(message: String, tab: BrowserTabID? = nil, limit: Int? = nil)
@@ -456,7 +464,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
              .findResult(let tab, _), .dragOperation(let tab, _), .passwordField(let tab, _), .editableField(let tab, _, _), .pageCrashed(let tab, _, _, _), .responsiveness(let tab, _),
              .demotionReady(let tab), .browserReleased(let tab), .discarded(let tab), .discardRefused(let tab, _),
              .accessibilityTree(let tab, _), .accessibilityLocations(let tab, _), .scrollOffset(let tab, _, _),
-             .devTools(let tab, _), .hidden(let tab), .closed(let tab):
+             .devTools(let tab, _), .devToolsWindow(let tab, _), .hidden(let tab), .closed(let tab):
             tab
         }
     }

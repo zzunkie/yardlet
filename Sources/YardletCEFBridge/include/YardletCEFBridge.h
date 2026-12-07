@@ -53,7 +53,8 @@ typedef enum {
     YardletCEFEventNavigationRequest = 32,
     YardletCEFEventEditableField = 33,
     YardletCEFEventStatusMessage = 34,
-    YardletCEFEventZoom = 35
+    YardletCEFEventZoom = 35,
+    YardletCEFEventDevToolsWindow = 36
 } YardletCEFEvent;
 
 enum {
@@ -220,6 +221,10 @@ void yardlet_cef_drag(int tab, int phase, int x, int y, const char *const *files
                       uint32_t operations, uint32_t modifiers);
 
 int yardlet_cef_send_devtools_message(int tab, const char *message, size_t length);
+int yardlet_cef_show_dev_tools(int tab, int inspect, int x, int y);
+void yardlet_cef_close_dev_tools(int tab);
+int yardlet_cef_has_dev_tools(int tab);
+int yardlet_cef_dev_tools_views(int *tabs, void **views, int capacity);
 
 int yardlet_cef_guard_filled_values(int tab, const char *const *values, int count);
 

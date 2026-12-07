@@ -31,6 +31,7 @@ extension TaskWorkspaceState {
         guard let link = browserLink else { return }
         if let observer = link.observer { link.client.removeTabsObserver(observer, forSession: link.session) }
         browserLink = nil
+        isBrowserPoppedOut = false
     }
 
     func rememberSavedBrowserTabs() {

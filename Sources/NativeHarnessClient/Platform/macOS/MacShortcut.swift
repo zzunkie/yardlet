@@ -14,7 +14,7 @@ enum MacShortcut: Hashable, Identifiable {
     case browserNew, browserClose, browserReopen, browserNext, browserPrevious, browserCopy, browserCut
     case browserPaste, browserSelectAll, browserUndo, browserRedo, browserZoomIn, browserZoomOut
     case browserReset, browserFind, browserAddress, browserReload, browserBack, browserForward
-    case browserFindNext, browserFindPrevious, browserHardReload, browserPrint
+    case browserFindNext, browserFindPrevious, browserHardReload, browserPrint, browserDevTools
     case browserEscape
     case simulatorHome, simulatorLock, simulatorClose
     case imageCopy, imagePrevious, imageNext, imageClose, imageZoomIn, imageZoomOut, imageFit, markupUndo
@@ -62,7 +62,8 @@ enum MacShortcut: Hashable, Identifiable {
         .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserCopy,
         .browserCut, .browserPaste, .browserSelectAll, .browserUndo, .browserRedo, .browserZoomIn,
         .browserZoomOut, .browserReset, .browserFind, .browserAddress, .browserReload, .browserBack,
-        .browserForward, .browserFindNext, .browserFindPrevious, .browserHardReload, .browserPrint, .browserEscape,
+        .browserForward, .browserFindNext, .browserFindPrevious, .browserHardReload, .browserPrint, .browserDevTools,
+        .browserEscape,
         .simulatorHome, .simulatorLock, .simulatorClose, .imageCopy,
         .imagePrevious, .imageNext, .imageClose, .imageZoomIn, .imageZoomOut, .imageFit, .markupUndo,
         .sendMail, .palettePrevious, .paletteNext, .paletteChoose, .paletteClose,
@@ -150,6 +151,7 @@ enum MacShortcut: Hashable, Identifiable {
         case .browserFindNext: .init("Browser", "Find next", "g", .command)
         case .browserFindPrevious: .init("Browser", "Find previous", "g", [.command, .shift])
         case .browserHardReload: .init("Browser", "Reload ignoring cache", "r", [.command, .shift])
+        case .browserDevTools: .init("Browser", "Developer tools", "i", [.command, .option])
         case .browserPrint: .init("Browser", "Print", "p", .command)
         case .browserEscape: .init("Browser", "Dismiss browser overlay", .escape, [])
         case .simulatorHome: .init("Simulator", "Home", "h", [.command, .shift])
@@ -320,6 +322,8 @@ extension MacShortcut {
                 (event.keyCode == 50 || event.unmodified == key)
         case .leaveBash:
             return flags.subtracting([.function, .numericPad, .capsLock]) == required && event.keyCode == 51
+        case .browserDevTools:
+            return flags.subtracting([.function, .numericPad, .capsLock]) == required && event.unmodified == key
         case .browserEscape, .cancelDrag:
             return event.keyCode == 53
         case .attachSelection:
@@ -371,12 +375,12 @@ extension MacShortcut {
         .browserNew, .browserReopen, .browserClose, .browserCopy, .browserCut, .browserPaste, .browserSelectAll,
         .browserUndo, .browserRedo, .browserZoomIn, .browserZoomOut, .browserReset, .browserFind,
         .browserFindNext, .browserFindPrevious, .browserAddress, .browserHardReload, .browserReload, .browserPrint,
-        .browserBack, .browserForward
+        .browserBack, .browserForward, .browserDevTools
     ]
 
     static let browserPanelCommands: [Self] = browserPageCommands.filter {
         [.browserNew, .browserReopen, .browserClose, .browserFind, .browserFindNext, .browserFindPrevious, .browserAddress,
-         .browserHardReload, .browserReload, .browserPrint].contains($0)
+         .browserHardReload, .browserReload, .browserPrint, .browserDevTools].contains($0)
     }
 }
 

@@ -308,7 +308,7 @@ final class MacShortcutPreferences: Sendable {
             case .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserCopy,
                  .browserCut, .browserPaste, .browserSelectAll, .browserUndo, .browserRedo, .browserZoomIn,
                  .browserZoomOut, .browserReset, .browserFind, .browserAddress, .browserReload, .browserBack,
-                 .browserFindNext, .browserFindPrevious, .browserHardReload, .browserPrint,
+                 .browserFindNext, .browserFindPrevious, .browserHardReload, .browserPrint, .browserDevTools,
                  .browserForward, .browserTab, .browserEscape, .imageZoomIn, .imageZoomOut, .imageFit,
                  .imageClose, .imagePrevious, .imageNext, .terminalAlternate, .cancelDrag:
                 return other.matchesDefault(chord.event)

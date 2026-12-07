@@ -17,7 +17,7 @@ extension BrowserAccessibilitySource {
 }
 
 enum BrowserPanelShortcut: Equatable {
-    case find, findNext, findPrevious, focusAddress, reload, reloadIgnoringCache, print, back, forward
+    case find, findNext, findPrevious, focusAddress, reload, reloadIgnoringCache, print, back, forward, devTools
     case newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case selectTab(Int)
 }
@@ -38,6 +38,7 @@ struct BrowserPanelMenuItems {
     var leading: [BrowserPanelMenuItem] = []
     var following: [BrowserPanelMenuItem] = []
     var trailing: [BrowserPanelMenuItem] = []
+    var last: [BrowserPanelMenuItem] = []
 }
 
 enum BrowserPageMenuAction: Equatable {
@@ -827,6 +828,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         case .browserAddress: onShortcut?(.focusAddress)
         case .browserReload: onShortcut?(.reload)
         case .browserHardReload: onShortcut?(.reloadIgnoringCache)
+        case .browserDevTools: onShortcut?(.devTools)
         case .browserPrint: onShortcut?(.print)
         case .browserBack: onShortcut?(.back)
         case .browserForward: onShortcut?(.forward)
@@ -960,6 +962,8 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
         add(extras.following, to: menu)
         separate(menu)
         add(extras.trailing, to: menu)
+        separate(menu)
+        add(extras.last, to: menu)
         if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
         guard !menu.items.isEmpty else {
             sendCommand?(.contextMenuResult(tab: tabID, menu: contextMenu.id, commandID: nil))

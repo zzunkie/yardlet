@@ -915,6 +915,8 @@ extension BrowserHostPaneController {
     func contextMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
         var items = pageMenuItems(for: menu)
         items.trailing = vaultMenuItems(on: menu) + loginImportMenuItems()
+        let point = BrowserPoint(x: menu.x, y: menu.y)
+        items.last = [BrowserPanelMenuItem(L10n.string("Inspect Element")) { [weak self] in self?.openDevTools(inspecting: point) }]
         return items
     }
 
