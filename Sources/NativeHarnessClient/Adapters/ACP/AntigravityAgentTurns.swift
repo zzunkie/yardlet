@@ -8,12 +8,13 @@ struct AntigravityAgentTurnFollower: Sendable {
     }
 
     private let store: AntigravityConversationStore
-    private let conversationID: String
+    let conversationID: String
     private let quietLimit: Duration
     var stepsWaitForApproval: Bool
     private var responseStep: Int64?
     private var callsWithoutResult: [String] = []
-    private var position: UInt64
+    private(set) var place: AntigravityLogPlace
+    let followsPrompt: Bool
     private var isAwake = false
     private var turnLines = Data()
     private var shown: [UUID: TranscriptEntryContent] = [:]
@@ -27,15 +28,21 @@ struct AntigravityAgentTurnFollower: Sendable {
         conversationID: String,
         redelivery: AntigravityRedelivery = AntigravityRedelivery(),
         quietLimit: Duration = Self.quietLimit,
-        stepsWaitForApproval: Bool = true
+        stepsWaitForApproval: Bool = true,
+        place: AntigravityLogPlace? = nil,
+        followsPrompt: Bool = false
     ) {
         self.store = store
         self.conversationID = conversationID
         self.quietLimit = quietLimit
         self.stepsWaitForApproval = stepsWaitForApproval
         self.redelivery = redelivery
+        self.followsPrompt = followsPrompt
         lastLine = .now
-        position = store.transcriptURL(conversationID: conversationID).flatMap(Self.size(of:)) ?? 0
+        self.place = place ?? {
+            let url = store.transcriptURL(conversationID: conversationID)
+            return AntigravityLogPlace(url: url, offset: url.flatMap(Self.size(of:)) ?? 0)
+        }()
     }
 
     mutating func noteLiveStream(at now: ContinuousClock.Instant = .now) -> [HarnessEventPayload] {
@@ -46,18 +53,42 @@ struct AntigravityAgentTurnFollower: Sendable {
         return [.sessionStatusChanged(.running)]
     }
 
+    mutating func compactions() -> [HarnessEventPayload] {
+        let marker = Data("CHECKPOINT".utf8)
+        return newLines().compactMap { line in
+            guard line.range(of: marker) != nil,
+                  let record = try? JSONDecoder().decode(JSONValue.self, from: line),
+                  record["type"]?.stringValue == "CHECKPOINT" else { return nil }
+            return AntigravityTranscriptParser.compaction(from: record).map(HarnessEventPayload.contextCompaction)
+        }
+    }
+
     mutating func read(at now: ContinuousClock.Instant = .now) -> [HarnessEventPayload] {
+        guard !followsPrompt else { return compactions() }
         let lines = newLines()
         guard !lines.isEmpty else { return settleIfQuiet(at: now) }
         var atRest: Bool?
+        var outside: [HarnessEventPayload] = []
+        var live: [HarnessEventPayload] = []
         for line in lines {
             guard let record = try? JSONDecoder().decode(JSONValue.self, from: line),
                   let type = record["type"]?.stringValue else { continue }
             isAwake = isAwake || type == "SYSTEM_MESSAGE"
+            let inTurn = isAwake && (isRunning || atRest != nil)
+            if type == "CHECKPOINT", !inTurn || streamsLive {
+                if inTurn { atRest = atRest ?? false }
+                if let compaction = AntigravityTranscriptParser.compaction(from: record) {
+                    if inTurn { live.append(.contextCompaction(compaction)) } else { outside.append(.contextCompaction(compaction)) }
+                }
+                continue
+            }
             guard isAwake else { continue }
             turnLines.append(line)
             turnLines.append(0x0A)
-            guard type != "CHECKPOINT" else { continue }
+            guard type != "CHECKPOINT" else {
+                atRest = atRest ?? false
+                continue
+            }
             let calls = record["tool_calls"]?.arrayValue ?? []
             if type == "PLANNER_RESPONSE" {
                 responseStep = record["step_index"]?.integerValue
@@ -67,9 +98,9 @@ struct AntigravityAgentTurnFollower: Sendable {
             }
             atRest = type == "PLANNER_RESPONSE" && calls.isEmpty
         }
-        guard let atRest else { return [] }
+        guard let atRest else { return outside }
         lastLine = now
-        var payloads: [HarnessEventPayload] = isRunning ? [] : [.sessionStatusChanged(.running)]
+        var payloads: [HarnessEventPayload] = outside + (isRunning ? [] : [.sessionStatusChanged(.running)]) + live
         isRunning = true
         if !streamsLive {
             for entry in AntigravityTranscriptParser.entries(conversationID: conversationID, jsonl: turnLines)
@@ -86,6 +117,8 @@ struct AntigravityAgentTurnFollower: Sendable {
                 case let .activity(activity, _):
                     if isNew { redelivery.expectToolCall() }
                     payloads.append(.activityCompleted(activity))
+                case let .compaction(compaction):
+                    if isNew { payloads.append(.contextCompaction(compaction)) }
                 default:
                     break
                 }
@@ -125,14 +158,20 @@ struct AntigravityAgentTurnFollower: Sendable {
 
     private mutating func newLines() -> [Data] {
         guard let url = store.transcriptURL(conversationID: conversationID),
-              let size = Self.size(of: url), size > position,
-              let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+              let size = Self.size(of: url) else { return [] }
+        if place.url == nil {
+            place = AntigravityLogPlace(url: url, offset: 0)
+        } else if place.url != url || size < place.offset {
+            place = AntigravityLogPlace(url: url, offset: size)
+            return []
+        }
+        guard size > place.offset, let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
-        guard (try? handle.seek(toOffset: position)) != nil,
+        guard (try? handle.seek(toOffset: place.offset)) != nil,
               let data = try? handle.readToEnd(),
               let end = data.lastIndex(of: 0x0A) else { return [] }
         let whole = data[..<end]
-        position += UInt64(whole.count + 1)
+        place.offset += UInt64(whole.count + 1)
         return whole.split(separator: 0x0A, omittingEmptySubsequences: true).map { Data($0) }
     }
 
@@ -140,6 +179,11 @@ struct AntigravityAgentTurnFollower: Sendable {
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
         return (attributes?[.size] as? NSNumber)?.uint64Value
     }
+}
+
+struct AntigravityLogPlace: Equatable, Sendable {
+    var url: URL?
+    var offset: UInt64
 }
 
 struct AntigravityRedelivery: Equatable, Sendable {

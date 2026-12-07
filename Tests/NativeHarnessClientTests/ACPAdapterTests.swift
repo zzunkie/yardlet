@@ -1715,6 +1715,76 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(approving.read(at: start + .seconds(60)), [.sessionStatusChanged(.ready)])
     }
 
+    func testAntigravityCompactionIsShownOnceFromItsLogDuringAndBetweenPromptsAndWhenReadBack() async throws {
+        let log = try AntigravityLogFixture()
+        defer { log.remove() }
+        let transport = FakeACPTransport(exposesAntigravity: true)
+        let adapter = log.adapter(transport: transport)
+        let handle = try await adapter.createSession(log.sessionRequest)
+        let recorder = ACPPayloadRecorder()
+        let collector = Task { for await event in await adapter.events(for: handle) { await recorder.append(event.payload) } }
+        defer { collector.cancel() }
+        let compacted = HarnessEventPayload.contextCompaction(HarnessContextCompaction(phase: .completed, tokensBefore: 12559))
+        func compactions() async -> Int { await recorder.payloads.filter { $0 == compacted }.count }
+
+        try await adapter.send("/compact", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        try log.append(.checkpoint(3))
+        try await waitUntil { await compactions() == 1 }
+        await transport.completePrompt()
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+
+        try await adapter.send("Go on", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        try log.append(.checkpoint(5))
+        await transport.completePrompt()
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+        let ended = await recorder.payloads
+        XCTAssertEqual(ended.filter { $0 == compacted }.count, 2)
+        XCTAssertLessThan(try XCTUnwrap(ended.lastIndex(of: compacted)), try XCTUnwrap(ended.lastIndex(of: .turnCompleted)))
+
+        try log.append(.systemMessage(10), .checkpoint(11), .response(12, answer: "Still here."))
+        try await waitUntil {
+            let count = await compactions()
+            let last = await recorder.payloads.last
+            return count == 3 && last == .sessionStatusChanged(.ready)
+        }
+        let between = Array(await recorder.payloads.dropFirst(ended.count))
+        XCTAssertEqual(between, [.sessionStatusChanged(.running), compacted, .assistantMessageCompleted("Still here."),
+                                 .turnCompleted, .sessionStatusChanged(.ready)])
+        try await Task.sleep(for: .milliseconds(50))
+        let settled = await compactions()
+        XCTAssertEqual(settled, 3)
+
+        let read = try log.store.readTranscript(conversationID: log.conversationID)
+        let markers = read.entries.filter { if case .compaction = $0.content { true } else { false } }
+        XCTAssertEqual(markers.map(\.content), Array(repeating: .compaction(HarnessContextCompaction(
+            phase: .completed, tokensBefore: 12559)), count: 3))
+        await adapter.close(handle)
+
+        var follower = AntigravityAgentTurnFollower(store: log.store, conversationID: log.conversationID)
+        try log.append(.systemMessage(20), .response(21, answer: "Done."))
+        XCTAssertEqual(follower.read(), [.sessionStatusChanged(.running), .assistantMessageCompleted("Done."),
+                                         .turnCompleted, .sessionStatusChanged(.ready)])
+        try log.append(.checkpoint(22))
+        XCTAssertEqual(follower.read(), [compacted])
+        try log.append(.checkpoint(23, status: "RUNNING"), .checkpoint(24, status: "ERROR"),
+                       .checkpoint(25, input: -5, cached: .max))
+        XCTAssertEqual(follower.read(), [
+            .contextCompaction(HarnessContextCompaction(phase: .failed, tokensBefore: 12559)),
+            .contextCompaction(HarnessContextCompaction(phase: .completed, tokensBefore: UInt64(Int64.max)))])
+        XCTAssertEqual(follower.noteLiveStream(), [.sessionStatusChanged(.running)])
+        try log.append(.systemMessage(30))
+        XCTAssertEqual(follower.read(), [])
+        try log.append(.checkpoint(31))
+        XCTAssertEqual(follower.read(), [compacted])
+        _ = follower.stop()
+        try log.truncate()
+        XCTAssertEqual(follower.read(), [])
+        try log.append(.checkpoint(1))
+        XCTAssertEqual(follower.read(), [compacted])
+    }
+
     func testAntigravityLiveStreamedAutonomousTurnIsNotDuplicatedOrLeakedIntoNextPrompt() async throws {
         let log = try AntigravityLogFixture()
         defer { log.remove() }
@@ -1826,6 +1896,7 @@ private struct AntigravityLogFixture {
         case response(Int, thinking: String? = nil, tools: [String] = [], answer: String? = nil)
         case tool(Int)
         case systemMessage(Int)
+        case checkpoint(Int, status: String = "DONE", input: Int64 = 3098, cached: Int64 = 9461)
 
         var json: JSONValue {
             switch self {
@@ -1842,6 +1913,14 @@ private struct AntigravityLogFixture {
             case let .systemMessage(step):
                 var record = Self.record(step, source: "SYSTEM", type: "SYSTEM_MESSAGE")
                 record["content"] = .string("<SYSTEM_MESSAGE>\n[Message] content=Done.\n</SYSTEM_MESSAGE>")
+                return .object(record)
+            case let .checkpoint(step, status, input, cached):
+                var record = Self.record(step, source: "SYSTEM", type: "CHECKPOINT")
+                record["status"] = .string(status)
+                record["input_tokens"] = .integer(input)
+                record["cache_read_tokens"] = .integer(cached)
+                record["output_tokens"] = .integer(766)
+                record["content"] = .string("# Resuming from a compaction")
                 return .object(record)
             }
         }
@@ -1893,6 +1972,8 @@ private struct AntigravityLogFixture {
         update(["sessionUpdate": .string("agent_message_chunk"),
                 "content": .object(["type": .string("text"), "text": .string(text)])])
     }
+
+    func truncate() throws { try Data().write(to: logURL) }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
