@@ -52,6 +52,7 @@ final class BrowserDevToolsClient {
     private var evictedNonFileFrameCount = 0
     private(set) var evictedFileFramesOverflowMark: Int?
     private(set) var frameSessions: [BrowserFrameSession] = []
+    let network = BrowserNetworkLog()
     var mainFrameID: String? {
         didSet {
             guard let mainFrameID, !activePendingNavigations.isEmpty else { return }
@@ -164,6 +165,11 @@ final class BrowserDevToolsClient {
                 return
             }
             guard session == nil else { return }
+            if method.hasPrefix("Network.") {
+                network.receive(method, params, mainFrame: mainFrameID)
+                return
+            }
+            if method == "Page.frameNavigated" { network.receive(method, params, mainFrame: mainFrameID) }
             let mark = eventCount
             events.append((method, params))
             recordLifecycleState(method, params, mark: mark)

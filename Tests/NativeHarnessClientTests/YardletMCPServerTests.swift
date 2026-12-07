@@ -59,7 +59,7 @@ final class YardletMCPServerTests: XCTestCase {
         XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue }, [
             "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
             "browser_scroll", "browser_select_option", "browser_wait_for", "browser_screenshot",
-            "browser_console_messages", "browser_evaluate", "browser_handle_dialog", "browser_file_upload", "browser_resize",
+            "browser_console_messages", "browser_network_requests", "browser_evaluate", "browser_handle_dialog", "browser_file_upload", "browser_resize",
             "browser_handoff",
             "browser_batch", "browser_tab_list", "browser_tab_new", "browser_tab_select", "browser_tab_close",
             "spawn_task", "dismiss_task",
@@ -278,8 +278,8 @@ final class YardletMCPServerTests: XCTestCase {
         }
         XCTAssertEqual(ids.sorted(), [1, 2, 3])
         let list = replies.first { $0["id"] == .integer(2) }
-        XCTAssertEqual(list?["result"]?["tools"]?.arrayValue?.count, 45,
-                       "20 browser tools, the 2 task suggestion tools, the 15 session tools, the 2 settings tools and the 6 "
+        XCTAssertEqual(list?["result"]?["tools"]?.arrayValue?.count, 46,
+                       "21 browser tools, the 2 task suggestion tools, the 15 session tools, the 2 settings tools and the 6 "
                        + "scheduled-task tools")
         let call = replies.first { $0["id"] == .integer(3) }
         XCTAssertEqual(call?["result"]?["isError"], .bool(true))

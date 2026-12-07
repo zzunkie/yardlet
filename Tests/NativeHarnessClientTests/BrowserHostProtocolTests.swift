@@ -351,6 +351,13 @@ final class BrowserHostClientTests: XCTestCase {
                        "evicted subframe file:// navigation is preserved for shownFiles()")
         XCTAssertEqual(devTools.lastMainNavigation?.loaded, true)
 
+        let beforeNetwork = devTools.eventCount
+        for index in 0..<300 {
+            devTools.receive(#"{"method":"Network.requestWillBeSent","params":{"requestId":"r\#(index)","type":"Fetch","request":{"method":"GET","url":"https://a.test/\#(index)"}}}"#)
+        }
+        XCTAssertEqual(devTools.eventCount, beforeNetwork, "network events go to the network log, not the shared event log")
+        XCTAssertEqual(devTools.networkLog?.requests(sinceNavigation: false).count, BrowserNetworkLog.capacity)
+
         devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main","url":"https://a.test/dashboard"}}"#)
         let pendingStartMark = devTools.eventCount - 1
         for index in 0..<200 {

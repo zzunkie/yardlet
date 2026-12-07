@@ -42,6 +42,7 @@ package enum AgentToolCatalog {
     package static let waitFor = "browser_wait_for"
     package static let screenshot = "browser_screenshot"
     package static let consoleMessages = "browser_console_messages"
+    package static let networkRequests = "browser_network_requests"
     package static let evaluate = "browser_evaluate"
     package static let handleDialog = "browser_handle_dialog"
     package static let fileUpload = "browser_file_upload"
@@ -53,7 +54,7 @@ package enum AgentToolCatalog {
     package static let tabSelect = "browser_tab_select"
     package static let tabClose = "browser_tab_close"
     package static let unaskedTools: [String] = [
-        tabList, snapshot, screenshot, consoleMessages, waitFor, scroll, resize, tabNew
+        tabList, snapshot, screenshot, consoleMessages, networkRequests, waitFor, scroll, resize, tabNew
     ]
     package static let tabToolNames: Set<String> = [tabList, tabNew, tabSelect, tabClose]
 
@@ -256,16 +257,22 @@ package enum AgentToolCatalog {
         AgentToolDefinition(
             name: waitFor,
             title: "Wait for",
-            description: "Wait until text appears on the page, until text disappears, or for a number of "
-                + "seconds (at most 30). Text matches a part of the visible text (innerText) of the page and of its "
-                + "frames from the same origin, ignoring case and runs of spaces, checked every 200 ms; a frame from "
-                + "another origin is not read (browser_snapshot reads it). When the time runs out, the result says what "
-                + "the page shows.",
+            description: "Wait until text appears on the page, until text disappears, until a CSS selector matches "
+                + "(and, with visible, is rendered), until the page's XHR and fetch requests have settled, or for a "
+                + "number of seconds (at most 30). Given several, it waits for all of them. Text matches a part of the "
+                + "visible text (innerText) of the page and of its frames from the same origin, ignoring case and runs of "
+                + "spaces, checked every 200 ms; a frame from another origin is not read (browser_snapshot reads it). When "
+                + "the time runs out, the result says what is still missing and what the page shows.",
             inputSchema: pageInput([
                 "text": property("string", "Text to wait for, as a part of the page's visible text."),
                 "textGone": property("string", "Text to wait to disappear from the page's visible text."),
-                "time": property("number", "Seconds to wait when no text is given."),
-                "timeout": property("number", "Seconds to wait for text before failing. Defaults to 10, at most 60.")
+                "selector": property("string", "A CSS selector to wait for, matched with document.querySelector in the "
+                    + "top frame."),
+                "visible": property("boolean", "With selector, also wait until the element has a box and is not hidden "
+                    + "by display or visibility."),
+                "networkIdle": property("boolean", "Wait until no XHR or fetch request of the tab is in flight for 500 ms."),
+                "time": property("number", "Seconds to wait when nothing else is given."),
+                "timeout": property("number", "Seconds to wait before failing. Defaults to 10, at most 60.")
             ]),
             readOnly: true
         ),
@@ -291,6 +298,23 @@ package enum AgentToolCatalog {
             description: "List console messages and uncaught errors the page produced since the tab opened.",
             inputSchema: pageInput([
                 "onlyErrors": property("boolean", "Return only errors.")
+            ]),
+            readOnly: true
+        ),
+        AgentToolDefinition(
+            name: networkRequests,
+            title: "Network requests",
+            description: "List the tab's network requests: method, address, HTTP status or failure, resource type and "
+                + "time taken, newest last. Requests are recorded from the first browser tool call on the tab, the latest "
+                + "200, without headers or bodies, and secret-looking values in addresses are hidden. By default only "
+                + "the requests since the page's latest navigation.",
+            inputSchema: pageInput([
+                "filter": property("string", "Only requests whose address or resource type (such as fetch, xhr, script, "
+                    + "document) contains this text, ignoring case."),
+                "failedOnly": property("boolean", "Only requests that failed or got an HTTP status of 400 or more."),
+                "sinceNavigation": property("boolean", "Only the requests since the page's latest navigation. Defaults "
+                    + "to true; false lists all recorded requests."),
+                "clear": property("boolean", "Forget the recorded requests after listing them.")
             ]),
             readOnly: true
         ),
@@ -390,7 +414,7 @@ package enum AgentToolCatalog {
                                 "type": .string("string"),
                                 "enum": .array([
                                     navigate, snapshot, click, type, pressKey, scroll, selectOption, waitFor,
-                                    screenshot, consoleMessages, evaluate, handleDialog, fileUpload, resize,
+                                    screenshot, consoleMessages, networkRequests, evaluate, handleDialog, fileUpload, resize,
                                     tabList, tabNew, tabSelect, tabClose
                                 ].map { .string($0) })
                             ]),

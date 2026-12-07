@@ -22,9 +22,10 @@ package enum AntigravityCompactTools {
         AgentToolCatalog.pressKey: "Press a key or shortcut in the focused element (e.g. Enter, Escape, Tab, Shift+Tab, Meta+a).",
         AgentToolCatalog.scroll: "Scroll by CSS pixels at a point (page center default) or scroll ref into view. Returns new scroll position.",
         AgentToolCatalog.selectOption: "Select option(s) in a <select> element by value or visible label.",
-        AgentToolCatalog.waitFor: "Wait for visible text (case/space-insensitive, same-origin frames only; use browser_snapshot for cross-origin) to appear or disappear, or wait seconds (max 30).",
+        AgentToolCatalog.waitFor: "Wait for visible text (case/space-insensitive, same-origin frames only; use browser_snapshot for cross-origin) to appear or disappear, a CSS selector to match (optionally visible), XHR/fetch to settle, or wait seconds (max 30).",
         AgentToolCatalog.screenshot: "Capture visible page, full page, or one ref as an image to inspect layout. Use browser_snapshot for text/refs. Prefer ref capture over fullPage to save tokens.",
         AgentToolCatalog.consoleMessages: "List console messages and uncaught errors since the tab opened.",
+        AgentToolCatalog.networkRequests: "List the tab's network requests (method, address with secrets hidden, status or failure, type, ms), latest 200, since the latest navigation by default. No headers or bodies.",
         AgentToolCatalog.evaluate: "Run one JS function in the page and return JSON (e.g. \"() => document.title\", or \"(el) => el.textContent\" with ref). Awaits promises up to 15s.",
         AgentToolCatalog.handleDialog: "Answer open JS dialog (alert/confirm/prompt/beforeunload). accept=false also dismisses permission prompts; only the user can allow them.",
         AgentToolCatalog.fileUpload: "Supply files from this task's project folders to an open file chooser (empty paths cancels); waits up to 2s if opening.",
@@ -114,8 +115,17 @@ package enum AntigravityCompactTools {
         AgentToolCatalog.waitFor: [
             "text": "Visible text to wait for.",
             "textGone": "Visible text to wait to disappear.",
-            "time": "Seconds to wait if no text.",
+            "selector": "CSS selector to wait for (top frame).",
+            "visible": "With selector, also require it rendered.",
+            "networkIdle": "Wait until no XHR/fetch in flight for 500 ms.",
+            "time": "Seconds to wait if nothing else given.",
             "timeout": "Timeout seconds (default 10, max 60)."
+        ],
+        AgentToolCatalog.networkRequests: [
+            "filter": "Case-insensitive substring of address or resource type.",
+            "failedOnly": "Only failures and HTTP status >= 400.",
+            "sinceNavigation": "Default true; false lists all recorded.",
+            "clear": "Forget recorded requests after listing."
         ],
         AgentToolCatalog.screenshot: [
             "fullPage": "Capture full scrollable page.",

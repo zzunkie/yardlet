@@ -109,7 +109,7 @@ final class AgentToolInjectionTests: XCTestCase {
             providerSessionID: "s", workspaceURL: workspace, resumesExistingSession: true, chromeIntegration: true,
             agentToolConfigPath: file.path(percentEncoded: false)
         ))
-        XCTAssertEqual(Array(with.suffix(43)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
+        XCTAssertEqual(Array(with.suffix(44)), ["--chrome", "--allowedTools", "mcp__yardlet__spawn_task",
                                                "mcp__yardlet__dismiss_task", "mcp__yardlet__list_tasks",
                                                "mcp__yardlet__read_task", "mcp__yardlet__send_message_to_task",
                                                "mcp__yardlet__wait_tasks", "mcp__yardlet__create_task",
@@ -127,7 +127,8 @@ final class AgentToolInjectionTests: XCTestCase {
                                                "mcp__yardlet__simulator_screenshot", "mcp__yardlet__simulator_snapshot",
                                                "mcp__yardlet__browser_tab_list", "mcp__yardlet__browser_snapshot",
                                                "mcp__yardlet__browser_screenshot",
-                                               "mcp__yardlet__browser_console_messages", "mcp__yardlet__browser_wait_for",
+                                               "mcp__yardlet__browser_console_messages",
+                                               "mcp__yardlet__browser_network_requests", "mcp__yardlet__browser_wait_for",
                                                "mcp__yardlet__browser_scroll", "mcp__yardlet__browser_resize",
                                                "mcp__yardlet__browser_tab_new", "mcp__yardlet__browser_navigate",
                                                "--mcp-config", file.path(percentEncoded: false)],
