@@ -424,7 +424,11 @@ public actor RemoteDeviceStore {
                 fence.insert(RemotePermissionKey(deviceID: device.id, permission: permission))
             }
         }
-        let hasNewGrants = fence.contains { desired[$0.deviceID]?[$0.permission] == true }
+        let grantsFullAccess = updated.contains { device in
+            device.permissions?.fullAccess == true
+                && devices.first(where: { $0.id == device.id })?.permissions?.fullAccess != true
+        }
+        let hasNewGrants = grantsFullAccess || fence.contains { desired[$0.deviceID]?[$0.permission] == true }
         let fenced = writeRecovery(fence)
         if hasNewGrants && !fenced { return result(false) }
         beforePermissionCommit?()

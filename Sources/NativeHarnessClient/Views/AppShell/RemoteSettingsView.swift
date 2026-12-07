@@ -378,6 +378,7 @@ struct RemoteSettingsView: View {
                 .padding(.top, 6)
             } label: {
                 Text(L10n.string("Restrict features…")).font(SettingsMetrics.detailFont)
+                    .accessibilityLabel(L10n.format("Restrict features for %@", device.name))
             }
         }
     }

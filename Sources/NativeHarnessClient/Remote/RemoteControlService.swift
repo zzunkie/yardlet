@@ -808,13 +808,18 @@ final class RemoteControlService {
         if status.pairing == nil, pairing != nil { pairing = nil }
         let generation = pairingGeneration
         await reloadDevices()
-        guard generation == pairingGeneration else { return }
-        if let id = status.pairedDeviceID {
-            pairedDeviceName = devices.first { $0.id == id }?.name
-            if id != lastPairedDeviceID {
-                lastPairedDeviceID = id
-                pairedDeviceToConfirm = id
-            }
+        let latest = await server.status
+        guard started, isEnabled, generation == pairingGeneration else { return }
+        guard let id = latest.pairedDeviceID else {
+            pairedDeviceName = nil
+            pairedDeviceToConfirm = nil
+            lastPairedDeviceID = nil
+            return
+        }
+        pairedDeviceName = devices.first { $0.id == id }?.name
+        if id != lastPairedDeviceID {
+            lastPairedDeviceID = id
+            pairedDeviceToConfirm = id
         }
     }
 }

@@ -454,7 +454,7 @@ public actor RemoteServer {
     var terminalInputAudits: [RemoteTerminalInputAuditKey: RemoteTerminalInputAudit] = [:]
     private var pairing: RemotePairingTicket?
     private let permissionSnapshot = RemotePermissionSnapshot()
-    private var desiredPermissions: [String: RemoteDevicePermissions] = [:]
+    private(set) var desiredPermissions: [String: RemoteDevicePermissions] = [:]
     private var effectivePermissions: [String: RemoteDevicePermissions] = [:]
     private var permissionDeviceIDsByKey: [String: String] = [:]
     private var permissionIntents: [RemotePermissionKey: UUID] = [:]

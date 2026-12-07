@@ -433,7 +433,7 @@ final class RemoteServerTests: XCTestCase {
         let full = Task { try await harness.server.setFullAccess(true, for: device.id) }
         try await waitUntil { await gate.isWaiting }
         let single = Task { try await harness.server.setPermission(.terminal, allowed: true, for: device.id) }
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitUntil { await harness.server.desiredPermissions[device.id]?.fullAccess == false }
         await gate.release()
         try await full.value
         try await single.value
@@ -447,6 +447,28 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertFalse(types.contains("permission.fullAccess"), types.description)
         XCTAssertTrue(types.contains("permission.fileWrites"), types.description)
         XCTAssertTrue(types.contains("permission.terminal"), types.description)
+        await harness.server.shutdown(reason: "test")
+    }
+
+    func testRaisingFourGrantsToFullAccessNeedsTheRecoveryRecord() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-full-fence-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "devices.json")
+        let device = RemoteDevice(name: "Phone", publicKey: RemoteEncoding.base64url(Data(RemoteRandom.bytes(32))),
+                                  createdAt: Date(),
+                                  permissions: RemoteDevicePermissions(terminal: true, fileWrites: true, settings: true,
+                                                                       mailCalendar: true))
+        let harness = try await ServerHarness(devices: RemoteDeviceStore(fileURL: file, devices: [device]))
+        try await harness.server.setPermission(.terminal, allowed: true, for: device.id)
+        let journal = folder.appending(path: "permission-denials.json")
+        try? FileManager.default.removeItem(at: journal)
+        try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: true)
+        do {
+            try await harness.server.setFullAccess(true, for: device.id)
+            XCTFail("Full access must not be saved without its recovery record")
+        } catch {}
+        let saved = await RemoteDeviceStore(fileURL: file).device(device.id)
+        XCTAssertNotEqual(saved?.permissions?.fullAccess, true)
         await harness.server.shutdown(reason: "test")
     }
 
