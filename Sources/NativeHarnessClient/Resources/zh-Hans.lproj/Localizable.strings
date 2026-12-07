@@ -2048,8 +2048,8 @@
 "Sign in to this harness on %@ first." = "请先在 %@ 上登录此引擎。";
 "%@ doesn't offer this harness now." = "%@ 当前未提供此引擎。";
 "That choice isn't offered on %@ now." = "%@ 当前未提供该选项。";
-"To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@." = "若要从此处使用此功能，请在 %@ 的“设置”›“远程连接”›“已配对设备”中为此设备允许“终端”。";
-"To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@." = "若要从此处更改文件，请在 %@ 的“设置”›“远程连接”›“已配对设备”中为此设备允许“写入文件”。";
+"To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "若要从此处使用此功能，请在 %@ 的“设置”›“远程连接”›“已配对设备”中为此设备允许“完全访问”。";
+"To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "若要从此处更改文件，请在 %@ 的“设置”›“远程连接”›“已配对设备”中为此设备允许“完全访问”。";
 "That account can't be used on %@ now." = "该账户当前无法在 %@ 上使用。";
 "This harness doesn't take these pictures or files." = "此引擎不支持接收这些图片或文件。";
 "%@ didn't accept the connection." = "%@ 未接受连接。";
@@ -3875,11 +3875,11 @@
 "Turn off “Hide keys and tokens” on the Mac itself." = "请在该 Mac 本机上关闭“隐藏密钥和令牌”。";
 "Allow Yardlet in the background in System Settings on the Mac itself." = "请在该 Mac 本机的“系统设置”中允许 Yardlet 在后台运行。";
 "Sign in, add, remove, or share accounts on %@." = "在 %@ 上登录、添加、移除或共享账户。";
-"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上登录、添加、移除或共享账户。要从此处选择账户或更改设置，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“更改设置”。";
+"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上登录、添加、移除或共享账户。要从此处选择账户或更改设置，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“完全访问”。";
 "Sign in or connect providers on %@." = "在 %@ 上登录或连接提供商。";
-"Sign in or connect providers on %@. To choose runtimes from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上登录或连接提供商。要从此处选择运行时，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“更改设置”。";
+"Sign in or connect providers on %@. To choose runtimes from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上登录或连接提供商。要从此处选择运行时，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“完全访问”。";
 "Connect services, sign in, or edit connectors on %@." = "在 %@ 上连接服务、登录或编辑连接器。";
-"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上连接服务、登录或编辑连接器。要从此处开启或关闭连接器，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“更改设置”。";
+"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "在 %@ 上连接服务、登录或编辑连接器。要从此处开启或关闭连接器，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“完全访问”。";
 "Yardlet Account" = "Yardlet 账户";
 "Harness Accounts" = "引擎账户";
 "Integrations" = "集成";
@@ -4276,7 +4276,7 @@
 "Mail and Calendar" = "邮件与日历";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "使用此 Mac 上的账号读写邮件、查看日历并回复邀请。";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "使用此电脑上的账号读写邮件、查看日历并回复邀请。";
-"To read mail and calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on %@." = "要从此处读取邮件和日历，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为该设备允许“邮件与日历”。";
+"To read mail and calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "要从此处读取邮件和日历，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为该设备允许“完全访问”。";
 "Sign in to this account again in %@'s Settings › Connectors." = "请在 %@ 的“设置 › 连接器”中重新登录此账号。";
 "The calendar's answer could not be read." = "无法读取日历响应。";
 "The mailbox's answer could not be read." = "无法读取邮箱响应。";
@@ -4308,7 +4308,7 @@
 "The service signed in to a different account. Reconnect and choose the original account." = "该服务登录了其他账户。请重新连接并选择原来的账户。";
 "This connector is already connecting. Try again when it finishes." = "此连接器正在连接中。请在完成后重试。";
 "This service needs an OAuth app. Enter its client ID and try again." = "此服务需要 OAuth 应用。请输入其客户端 ID 后重试。";
-"To connect services or turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "要从此处连接服务或开启/关闭连接器，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“更改设置”。";
+"To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "要从此处连接服务或开启/关闭连接器，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“完全访问”。";
 "Token header (optional)" = "令牌请求头（可选）";
 "Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client." = "如果主机已配置 GitHub 应用，则使用该应用；否则请选择访问令牌或您自己的 OAuth 客户端。";
 "Your own OAuth app" = "您自己的 OAuth 应用";
@@ -4459,3 +4459,12 @@
 "Dock Back into Panel" = "放回面板";
 "This browser is open in a separate window." = "此浏览器已在单独的窗口中打开。";
 "Show Window" = "显示窗口";
+"Basic" = "基本";
+"Restrict features…" = "限制功能…";
+"Access for %@" = "%@ 的访问权限";
+"Paired. Choose what this device can do." = "已配对。请选择此设备可以做什么。";
+"Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "还可使用终端、文件更改、设置以及邮件和日历，包括以后新增的功能。";
+"Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "仅可使用消息、任务、读取文件和浏览器标签页。不能使用终端、文件更改、设置或邮件。";
+"Some features are turned off." = "部分功能已关闭。";
+"Every feature below is on. Features added later stay off." = "以下功能均已开启。以后新增的功能保持关闭。";
+"Restrict features for %@" = "限制 %@ 的功能";

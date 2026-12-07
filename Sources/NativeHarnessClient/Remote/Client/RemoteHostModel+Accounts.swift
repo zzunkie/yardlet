@@ -11,7 +11,7 @@ extension RemoteHostModel {
             return L10n.format("Sign in, add, remove, or share accounts on %@.", name)
         }
         return L10n.format(
-            "Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.",
+            "Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@.",
             name, name
         )
     }
@@ -21,7 +21,7 @@ extension RemoteHostModel {
             return L10n.format("Sign in or connect providers on %@.", name)
         }
         return L10n.format(
-            "Sign in or connect providers on %@. To choose runtimes from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.",
+            "Sign in or connect providers on %@. To choose runtimes from here, allow full access for this device in Settings › Remote › Paired devices on %@.",
             name, name
         )
     }
@@ -32,14 +32,14 @@ extension RemoteHostModel {
                 return L10n.format("Connect services on %@ and sign in with this computer's browser.", name)
             }
             return L10n.format(
-                "To connect services or turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.", name
+                "To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@.", name
             )
         }
         if canEditHostSettings {
             return L10n.format("Connect services, sign in, or edit connectors on %@.", name)
         }
         return L10n.format(
-            "Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.",
+            "Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@.",
             name, name
         )
     }

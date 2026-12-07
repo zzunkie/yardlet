@@ -66,6 +66,17 @@ final class RemoteSettingsRenderingTests: XCTestCase {
             targetKey: identity.noise.publicKey, expectsReply: true)
         XCTAssertEqual(tablet.reply.paired, true)
         try await waitUntil { service.pairing == nil && service.pairedDeviceName == "Galaxy Tab" }
+        let tabID = try XCTUnwrap(service.devices.first { $0.name == "Galaxy Tab" }?.id)
+        XCTAssertEqual(service.pairedDeviceToConfirm, tabID)
+        XCTAssertEqual(service.devices.first { $0.id == tabID }?.permissions?.tier ?? .basic, .basic,
+                       "Pairing alone grants nothing until the confirmation")
+        try render("remote-paired-confirm", service: service, in: directory, size: size)
+        let confirmLabels = elements(service, size: size).map(\.label)
+        XCTAssertTrue(confirmLabels.contains(L10n.format("Access for %@", "Galaxy Tab")), confirmLabels.description)
+        XCTAssertTrue(confirmLabels.contains(L10n.string("Done")), confirmLabels.description)
+        await service.confirmPairedAccess(full: true)
+        XCTAssertNil(service.pairedDeviceToConfirm)
+        XCTAssertEqual(service.devices.first { $0.id == tabID }?.permissions?.tier, .full)
 
         await service.server.setAcceptsLinks(true)
         let (linking, code, _) = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
@@ -75,11 +86,20 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         _ = try await linking.event(.linked)
         try await waitUntil { service.linkRequest == nil && service.devices.count == 4 }
         XCTAssertEqual(service.devices.map(\.name), ["MacBook Air", "Pixel 9", "Galaxy Tab", "Pixel 10"])
+        XCTAssertEqual(service.devices.last?.permissions?.tier ?? .basic, .basic, "A device linked by code starts at Basic")
+        XCTAssertNil(service.pairedDeviceToConfirm)
         try render("remote-paired", service: service, in: directory, size: size)
 
         service.setEnabled(false)
         XCTAssertFalse(service.isKeepingAwake)
+        XCTAssertNil(service.pairedDeviceToConfirm)
+        XCTAssertNil(service.pairedDeviceName)
         try await phone.waitUntilClosed(.unavailable)
+        service.setEnabled(true)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(service.pairedDeviceToConfirm, "Turning Remote off and on again does not bring back the confirmation")
+        XCTAssertNil(service.pairedDeviceName)
+        service.setEnabled(false)
     }
 
     func testDevicePermissionsDrawInBothAppearances() async throws {
@@ -90,12 +110,18 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("remote-qa")
         let size = NSSize(width: 820, height: 820)
         try render("remote-permissions-off", service: service, in: directory, size: size)
-        await service.setPermission(.terminal, allowed: true, for: device)
+        let basicLabels = elements(service, size: size).map(\.label)
+        XCTAssertTrue(basicLabels.contains(L10n.format("Access for %@", device.name)), basicLabels.description)
+        XCTAssertFalse(basicLabels.contains(L10n.format("%@ for %@", L10n.string("Terminal"), device.name)),
+                       "The four switches stay folded under Restrict features")
+        await service.setFullAccess(true, for: device)
         XCTAssertNil(service.permissionError)
-        XCTAssertEqual(service.devices.first?.permissions?.terminal, true)
-        try render("remote-permissions-terminal", service: service, in: directory, size: size)
-        let labels = elements(service, size: size).map(\.label)
-        XCTAssertTrue(labels.contains(L10n.format("%@ for %@", L10n.string("Terminal"), device.name)))
+        XCTAssertEqual(service.devices.first?.permissions?.tier, .full)
+        try render("remote-permissions-full", service: service, in: directory, size: size)
+        await service.setPermission(.terminal, allowed: false, for: device)
+        XCTAssertEqual(service.devices.first?.permissions,
+                       RemoteDevicePermissions(fileWrites: true, settings: true, mailCalendar: true))
+        try render("remote-permissions-restricted", service: service, in: directory, size: size)
     }
 
     func testPermissionDenialStaysOffWhenSavingFailsAndCanRetry() async throws {

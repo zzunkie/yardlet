@@ -1156,7 +1156,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         model.setTaskSetting(guideID, id: ClaudeLaunchOption.permissionMode, value: ClaudePermissionMode.bypassPermissions,
                              confirmed: true)
         let needsTerminal = L10n.format(
-            "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@.", model.name)
+            "To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@.", model.name)
         try await waitUntil { model.commandError == needsTerminal }
         try await render("remote-controls-needs-terminal", size: size, titled: true, title: model.name) {
             RemoteHostView(model: model, directory: hosts)

@@ -39,6 +39,12 @@ final class RemoteControlService {
     private(set) var linkRequest: RemoteLinkRequest?
     private(set) var pairing: Pairing?
     private(set) var pairedDeviceName: String?
+    private(set) var pairedDeviceToConfirm: String?
+    @ObservationIgnored private var lastPairedDeviceID: String?
+    @ObservationIgnored private var pairingGeneration = 0
+    @ObservationIgnored private var pendingDeactivations = 0
+    @ObservationIgnored private var pendingStatus: RemoteServer.Status?
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
     private(set) var magicDNSName: String?
     private(set) var interfaceAddresses: [RemoteInterfaceAddress] = []
     private(set) var account: RemoteAccountClient.Account?
@@ -387,7 +393,7 @@ final class RemoteControlService {
             await server.start()
             guard started, !Task.isCancelled else { return }
             await server.setStatusHandler { [weak self] status in
-                Task { @MainActor in await self?.apply(status) }
+                Task { @MainActor in self?.receive(status) }
             }
             guard started, !Task.isCancelled else { return }
             await reloadDevices()
@@ -478,7 +484,7 @@ final class RemoteControlService {
         guard let identity = await ensureIdentity(), pairingRequestID == requestID, !Task.isCancelled else { return }
         let ticket = await server.openPairing()
         guard pairingRequestID == requestID, !Task.isCancelled else { return }
-        pairedDeviceName = nil
+        forgetPairedDevice()
         let relay = relayClient?.relayInfo
         pairing = Pairing(expiresAt: ticket.expiresAt, url: RemoteSecurePairingURL(
             macKey: identity.noise.publicKey, secret: ticket.secret, name: macName, hosts: directHosts,
@@ -523,6 +529,9 @@ final class RemoteControlService {
     }
 
     func setPermission(_ permission: RemoteDevicePermission, allowed: Bool, for device: RemoteDevice) async {
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
+        accessEdits[device.id] = nil
+        pendingFullAccess[device.id] = nil
         let key = RemotePermissionKey(deviceID: device.id, permission: permission)
         let edit = UUID()
         permissionEdits[key] = edit
@@ -543,8 +552,62 @@ final class RemoteControlService {
         }
     }
 
+    private var accessEdits: [String: UUID] = [:]
+    private(set) var pendingFullAccess: [String: Bool] = [:]
+
+    func setFullAccess(_ allowed: Bool, for device: RemoteDevice) async {
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
+        let keys = RemoteDevicePermission.allCases.map { RemotePermissionKey(deviceID: device.id, permission: $0) }
+        let edit = UUID()
+        accessEdits[device.id] = edit
+        pendingFullAccess[device.id] = allowed
+        for key in keys {
+            permissionEdits[key] = edit
+            pendingPermissionValues[key] = allowed
+        }
+        updatingDevicePermissions[device.id, default: []].formUnion(RemoteDevicePermission.allCases)
+        do {
+            try await server.setFullAccess(allowed, for: device.id)
+            if accessEdits[device.id] == edit { permissionSaveError = nil }
+        } catch {
+            if accessEdits[device.id] == edit { permissionSaveError = L10n.string("Could not save device permissions. Try again.") }
+        }
+        await reloadDevices()
+        if accessEdits[device.id] == edit {
+            accessEdits[device.id] = nil
+            pendingFullAccess[device.id] = nil
+        }
+        for key in keys where permissionEdits[key] == edit {
+            permissionEdits[key] = nil
+            pendingPermissionValues[key] = nil
+            updatingDevicePermissions[device.id]?.remove(key.permission)
+        }
+        if updatingDevicePermissions[device.id]?.isEmpty == true { updatingDevicePermissions[device.id] = nil }
+    }
+
+    func shownPermissions(for device: RemoteDevice) -> RemoteDevicePermissions {
+        var shown = device.permissions ?? RemoteDevicePermissions()
+        if let full = pendingFullAccess[device.id] { shown = full ? .full : RemoteDevicePermissions() }
+        for permission in RemoteDevicePermission.allCases {
+            if let value = pendingPermissionValues[RemotePermissionKey(deviceID: device.id, permission: permission)] {
+                shown[permission] = value
+            }
+        }
+        return shown
+    }
+
+    func confirmPairedAccess(full: Bool) async {
+        guard let id = pairedDeviceToConfirm else { return }
+        pairedDeviceToConfirm = nil
+        guard let device = devices.first(where: { $0.id == id }) else { return }
+        let tier = shownPermissions(for: device).tier
+        guard tier != (full ? .full : .basic) else { return }
+        await setFullAccess(full, for: device)
+    }
+
     func remove(_ device: RemoteDevice) async {
         guard removingDeviceIDs.insert(device.id).inserted else { return }
+        if pairedDeviceToConfirm == device.id { pairedDeviceToConfirm = nil }
         defer { removingDeviceIDs.remove(device.id) }
         do {
             try await server.revoke(device.id)
@@ -568,6 +631,7 @@ final class RemoteControlService {
         activation?.cancel()
         activation = nil
         pairingRequestID = nil
+        forgetPairedDevice()
         refreshAwake()
         await previousActivation?.value
         await deactivation?.value
@@ -642,7 +706,16 @@ final class RemoteControlService {
         }
     }
 
+    private func forgetPairedDevice() {
+        pairingGeneration += 1
+        pairedDeviceName = nil
+        pairedDeviceToConfirm = nil
+        lastPairedDeviceID = nil
+    }
+
     private func deactivate(reason: String) {
+        forgetPairedDevice()
+        pendingDeactivations += 1
         let previousActivation = activation
         activation?.cancel()
         activation = nil
@@ -659,6 +732,8 @@ final class RemoteControlService {
             await previous?.value
             await previousActivation?.value
             await server.shutdown(reason: reason)
+            pendingDeactivations -= 1
+            pairingGeneration += 1
         }
     }
 
@@ -732,14 +807,37 @@ final class RemoteControlService {
         }
     }
 
-    private func apply(_ status: RemoteServer.Status) async {
-        connectedDeviceIDs = status.connectedDeviceIDs
-        connectedPaths = status.connectedPaths
-        linkRequest = status.linkRequest
-        if status.pairing == nil, pairing != nil { pairing = nil }
+    private func receive(_ status: RemoteServer.Status) {
+        pendingStatus = status
+        guard statusTask == nil else { return }
+        statusTask = Task { @MainActor [weak self] in
+            while let service = self, service.pendingStatus != nil {
+                service.pendingStatus = nil
+                await service.applyLatestStatus()
+            }
+            self?.statusTask = nil
+        }
+    }
+
+    private func applyLatestStatus() async {
+        let generation = pairingGeneration
         await reloadDevices()
-        if let id = status.pairedDeviceID {
-            pairedDeviceName = devices.first { $0.id == id }?.name
+        let latest = await server.status
+        connectedDeviceIDs = latest.connectedDeviceIDs
+        connectedPaths = latest.connectedPaths
+        linkRequest = latest.linkRequest
+        guard started, isEnabled, pendingDeactivations == 0, generation == pairingGeneration else { return }
+        if latest.pairing == nil, pairing != nil { pairing = nil }
+        guard let id = latest.pairedDeviceID else {
+            pairedDeviceName = nil
+            pairedDeviceToConfirm = nil
+            lastPairedDeviceID = nil
+            return
+        }
+        pairedDeviceName = devices.first { $0.id == id }?.name
+        if id != lastPairedDeviceID {
+            lastPairedDeviceID = id
+            pairedDeviceToConfirm = id
         }
     }
 }

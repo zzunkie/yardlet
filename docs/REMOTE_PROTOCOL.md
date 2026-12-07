@@ -768,7 +768,7 @@ code and asks one to link:
 
 A signed-in desktop client can include an optional `accountGrant` alongside `link` and `linkCommit`.
 The host redeems it with its own account token and room, using the initiator key authenticated by Noise (§14.4).
-Success returns the usual successful enrollment in message 2, with the same initial device permissions as QR pairing.
+Success returns the usual successful enrollment in message 2. The device starts at Basic (§15.28): unlike QR pairing at the Mac, nobody is offered Full access for it.
 A failed check refuses the connection. Older hosts ignore the field and show the number for an existing device
 to approve. When the relay lacks grant support the client uses the number flow directly. As with QR pairing,
 an enrolled device reconnects with its own key until removed in Settings › Remote.
@@ -1339,7 +1339,7 @@ that does not know them ignores them.
   `confirmed: true` only when every shown value with `confirm` was accepted on the phone with that value, and drops an
   acceptance when the harness, the project or that setting's value changes
   (`mobile-contract/fixtures/projection/setting-confirmation.json`). A device without its Terminal permission is
-  refused with reason `terminal`, worded as the permission to allow in Settings › Remote › Paired devices.
+  refused with reason `terminal`, worded as allowing full access for this device in Settings › Remote › Paired devices.
 
 ### 15.17 Plan limits
 
@@ -2213,7 +2213,7 @@ device, `writeReview.` and the action, the task and the result, never a path, di
 
 The desktop's remote pane offers Stage all, Unstage all and Discard changes as the local pane does, asks the local
 Review's confirmation before Discard, and reads the Review again after a change. A refusal is shown above the diff;
-without the permission it says to allow Write files for this device in the host's Settings › Remote. Against a host
+without the permission it says to allow full access for this device in the host's Settings › Remote. Against a host
 without `reviewWriting` the actions stay dimmed and say to update Yardlet on the host. Phones ignore the flag.
 
 ### 15.27 Workspace files
@@ -2284,20 +2284,39 @@ the result and its reason, never the path, the file's name, its contents or its 
 
 A client offers Save as the local panel does. Against a host without `workspaceFileWrites` (an older Yardlet), Save
 says to update Yardlet on the host and sends nothing; with it but without the permission, the panel says to allow
-Write files for this device in the host's Settings › Remote › Paired devices. Either way the edit stays until it is
+full access for this device in the host's Settings › Remote › Paired devices. Either way the edit stays until it is
 saved or discarded.
 
 ### 15.28 Per-device permissions
 
 The host's saved device entry may carry `permissions: {"terminal": false, "fileWrites": false,
-"settings": false, "mailCalendar": false}`. An absent object or absent member means false. Existing pairings retain their keys,
-identity and history; pairing a new device does not grant any of these permissions. Old clients need no changes.
+"settings": false, "mailCalendar": false, "fullAccess": true}`. An absent object or absent member means false. Existing pairings retain their keys,
+identity and history; a new registration starts with none of these permissions. Old clients need no changes.
+
+Settings shows each device at one of two levels. Full access (`fullAccess: true`) grants every permission in this
+section, including any added later; the host also writes each named flag as true, so an older host reading the file
+grants the same four. Basic grants none of them. Turning one permission off under the device's folded "Restrict
+features…" clears `fullAccess` and keeps the others on, which Settings shows as neither level. A saved entry from
+before this field, even with all four flags true, is not read as Full access. Changing the level runs through the
+same intents, save, fence and recovery record as one permission does: Basic denies all of them at once, and Full
+access takes effect only after its save succeeds and only for the permissions whose intent it still holds.
+A single-permission edit made while Full access is saving takes that permission over and drops `fullAccess` from
+the intent before the commit, so the device keeps the four permissions it was given and nothing added later; the
+write rechecks `fullAccess` with the four flags before committing. The audit records `permission.fullAccess`, or one
+entry per permission when only some of them were granted this way. Turning Remote off forgets which device the
+last QR code paired.
+
+A device registered from this Mac's own pairing QR code is offered Full access in the "paired" confirmation that
+replaces the code, under the device's name; it gets it only when the person there confirms with Done, and leaving
+the confirmation or choosing Basic keeps Basic. The host keeps which device that code paired only in memory, and a
+new code clears it. A registration through an account or a link request (§12.1) starts at Basic. The
+confirmation and Settings ask for nothing beyond being at the Mac.
 
 Only the person at this Mac can change them, in Settings › Remote › Paired devices. There is no remote request
 for editing device permissions or managing another device. Every request declares its required permission centrally;
 new kinds must explicitly extend that declaration. The server actor owns the live permission map and checks it
 without a suspension or disk lookup. Neither a handshake snapshot nor the persistence store authorizes requests.
-Granting one permission does not grant the others.
+Granting one permission does not grant the others; only Full access grants several at once.
 
 A denial or fresh-registration reset changes that map and cancels resource permits in the same actor turn. A single
 writer saves the latest complete intended permission map, coalescing changes made while an earlier save waits.
@@ -2330,7 +2349,8 @@ responds with `internal` and closes affected connections transiently; the retain
 regaining denied permissions. A removal being saved returns `unavailable` to other connections.
 
 Audits contain the device ID, operation and outcome, never a device name, credential, command, file contents or
-settings value. Permission changes use `permission.terminal` (or `.fileWrites` or `.settings`) and `allowed`,
+settings value. Permission changes use `permission.terminal` (or `.fileWrites`, `.settings`, `.mailCalendar` or
+`.fullAccess`) and `allowed`,
 `notAllowed` or `failed`; registration resets use `permissionReset`, recovery retries `permissionRecovery`, and
 removal `revoke`. Repeated `watchTab` entries are coalesced for sixty seconds per device, task and result. Permission
 refusals are coalesced per device, request type and result, independent of the unvalidated task ID. A permission

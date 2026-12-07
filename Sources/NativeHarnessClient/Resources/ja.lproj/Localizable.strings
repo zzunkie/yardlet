@@ -2048,8 +2048,8 @@
 "Sign in to this harness on %@ first." = "先に %@ でこのハーネスにサインインしてください。";
 "%@ doesn't offer this harness now." = "%@ では現在このハーネスを利用できません。";
 "That choice isn't offered on %@ now." = "その選択肢は現在 %@ では利用できません。";
-"To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@." = "ここから使用するには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「ターミナル」を許可してください。";
-"To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@." = "ここからファイルを変更するには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「ファイルの書き込み」を許可してください。";
+"To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "ここから使用するには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「フルアクセス」を許可してください。";
+"To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "ここからファイルを変更するには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「フルアクセス」を許可してください。";
 "That account can't be used on %@ now." = "そのアカウントは現在 %@ で使用できません。";
 "This harness doesn't take these pictures or files." = "このハーネスはこれらの画像やファイルに対応していません。";
 "%@ didn't accept the connection." = "%@ が接続を受け入れませんでした。";
@@ -3875,11 +3875,11 @@
 "Turn off “Hide keys and tokens” on the Mac itself." = "その Mac 本体で「キーとトークンを非表示」をオフにしてください。";
 "Allow Yardlet in the background in System Settings on the Mac itself." = "その Mac 本体の「システム設定」で Yardlet のバックグラウンド実行を許可してください。";
 "Sign in, add, remove, or share accounts on %@." = "アカウントへのサインイン、追加、削除、共有は %@ で行ってください。";
-"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "アカウントへのサインイン、追加、削除、共有は %@ で行ってください。ここからアカウントを選択したり設定を変更したりするには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「設定を変更」を許可してください。";
+"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "アカウントへのサインイン、追加、削除、共有は %@ で行ってください。ここからアカウントを選択したり設定を変更したりするには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「フルアクセス」を許可してください。";
 "Sign in or connect providers on %@." = "プロバイダへのサインインや接続は %@ で行ってください。";
-"Sign in or connect providers on %@. To choose runtimes from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "プロバイダへのサインインや接続は %@ で行ってください。ここからランタイムを選択するには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「設定を変更」を許可してください。";
+"Sign in or connect providers on %@. To choose runtimes from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "プロバイダへのサインインや接続は %@ で行ってください。ここからランタイムを選択するには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「フルアクセス」を許可してください。";
 "Connect services, sign in, or edit connectors on %@." = "サービスの接続、サインイン、コネクタの編集は %@ で行ってください。";
-"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "サービスの接続、サインイン、コネクタの編集は %@ で行ってください。ここからコネクタをオンまたはオフにするには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「設定を変更」を許可してください。";
+"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "サービスの接続、サインイン、コネクタの編集は %@ で行ってください。ここからコネクタをオンまたはオフにするには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスに「フルアクセス」を許可してください。";
 "Yardlet Account" = "Yardlet アカウント";
 "Harness Accounts" = "ハーネスアカウント";
 "Integrations" = "インテグレーション";
@@ -4276,7 +4276,7 @@
 "Mail and Calendar" = "メールとカレンダー";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "この Mac のアカウントを使って、メールの読み取りと送信、カレンダーの読み取りと招待への返信を行います。";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "このコンピュータのアカウントを使って、メールの読み取りと送信、カレンダーの読み取りと招待への返信を行います。";
-"To read mail and calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on %@." = "ここからメールとカレンダーを読み取るには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスの「メールとカレンダー」を許可してください。";
+"To read mail and calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "ここからメールとカレンダーを読み取るには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」でこのデバイスの「フルアクセス」を許可してください。";
 "Sign in to this account again in %@'s Settings › Connectors." = "%@ の「設定 › コネクタ」でこのアカウントにもう一度サインインしてください。";
 "The calendar's answer could not be read." = "カレンダーからの応答を読み取れませんでした。";
 "The mailbox's answer could not be read." = "メールボックスからの応答を読み取れませんでした。";
@@ -4308,7 +4308,7 @@
 "The service signed in to a different account. Reconnect and choose the original account." = "別のアカウントでサービスにサインインされました。再接続して、元のアカウントを選択してください。";
 "This connector is already connecting. Try again when it finishes." = "このコネクタはすでに接続中です。完了してからもう一度お試しください。";
 "This service needs an OAuth app. Enter its client ID and try again." = "このサービスには OAuth アプリが必要です。クライアント ID を入力して、もう一度お試しください。";
-"To connect services or turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "ここからサービスを接続したりコネクタをオン／オフにしたりするには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「設定の変更」を許可してください。";
+"To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "ここからサービスを接続したりコネクタをオン／オフにしたりするには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「フルアクセス」を許可してください。";
 "Token header (optional)" = "トークンヘッダー（任意）";
 "Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client." = "構成されている場合はホストの GitHub アプリを使用します。構成されていない場合は、アクセストークンまたは独自の OAuth クライアントを選択してください。";
 "Your own OAuth app" = "独自の OAuth アプリ";
@@ -4459,3 +4459,12 @@
 "Dock Back into Panel" = "パネルに戻す";
 "This browser is open in a separate window." = "このブラウザは別のウインドウで開いています。";
 "Show Window" = "ウインドウを表示";
+"Basic" = "基本";
+"Restrict features…" = "機能を制限…";
+"Access for %@" = "%@ のアクセス";
+"Paired. Choose what this device can do." = "ペアリングしました。このデバイスでできることを選んでください。";
+"Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "ターミナル、ファイルの変更、設定、メールとカレンダーも使えます。今後追加される機能も含みます。";
+"Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "メッセージ、タスク、ファイルの閲覧、ブラウザタブのみ使えます。ターミナル、ファイルの変更、設定、メールは使えません。";
+"Some features are turned off." = "一部の機能がオフになっています。";
+"Every feature below is on. Features added later stay off." = "以下の機能はすべてオンです。今後追加される機能はオフのままです。";
+"Restrict features for %@" = "%@ の機能を制限";

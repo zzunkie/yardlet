@@ -23,6 +23,11 @@ final class RemoteSettingsPane {
     private var copiedNote: TextBlock?
     private var shownDevices: [String]?
     private var permissionSwitches: [RemotePermissionKey: ToggleSwitch] = [:]
+    private var accessControls: [String: (full: RadioButton, basic: RadioButton, detail: TextBlock)] = [:]
+    private var restrictedDevices: Set<String> = []
+    private var pairedChoiceIsFull = true
+    private var confirmingDeviceID: String?
+    private var syncingAccess = false
     private var loggedReach: String?
 
     init(service: RemoteControlService) {
@@ -56,11 +61,11 @@ final class RemoteSettingsPane {
 
     private func follow() {
         let state = withObservationTracking {
-            (service.isEnabled, service.reach, service.pairing, service.pairedDeviceName, deviceRows())
+            (service.isEnabled, service.reach, service.pairing, service.pairedDeviceName, deviceRows(), confirmation())
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        let (isEnabled, reach, pairing, pairedName, devices) = state
+        let (isEnabled, reach, pairing, pairedName, devices, confirming) = state
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
         reachLine.text = reachText
@@ -71,13 +76,24 @@ final class RemoteSettingsPane {
             log.write("remote host reach: \(reachText)")
         }
         showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: reach.direct || reach.relay == .connected,
-                    pairedName: pairedName)
+                    pairedName: pairedName, confirming: confirming)
         showDevices(devices)
     }
 
-    private func showPairing(_ pairing: RemoteControlService.Pairing?, visible: Bool, canPair: Bool, pairedName: String?) {
+    private func confirmation() -> RemoteDevice? {
+        guard let id = service.pairedDeviceToConfirm else { return nil }
+        return service.devices.first { $0.id == id }
+    }
+
+    private func showPairing(_ pairing: RemoteControlService.Pairing?, visible: Bool, canPair: Bool, pairedName: String?,
+                             confirming: RemoteDevice?) {
         pairingCard.visibility = visible ? .visible : .collapsed
         guard visible else { return }
+        if pairing == nil, let confirming {
+            showConfirmation(confirming)
+            return
+        }
+        confirmingDeviceID = nil
         if let pairing, pairing == shownPairing { return }
         shownPairing = pairing
         countdownTask?.cancel()
@@ -196,14 +212,89 @@ final class RemoteSettingsPane {
         return box
     }
 
+    private func showConfirmation(_ device: RemoteDevice) {
+        if confirmingDeviceID == device.id, shownPairing == nil, pairingPanel.children.size > 0 { return }
+        if confirmingDeviceID != device.id { pairedChoiceIsFull = true }
+        confirmingDeviceID = device.id
+        shownPairing = nil
+        countdownTask?.cancel()
+        countdown = nil
+        copiedNote = nil
+        pairingPanel.children.clear()
+        let name = SettingsGroup.text(device.name, isTitle: true)
+        name.fontSize = 20
+        name.fontWeight = UWP.FontWeight(weight: 600)
+        pairingPanel.children.append(name)
+        pairingPanel.children.append(SettingsGroup.text(L10n.string("Paired. Choose what this device can do.")))
+        let detail = SettingsGroup.text(Self.accessDetail(pairedChoiceIsFull ? .full : .basic))
+        let choice = accessChoice(group: "paired-" + device.id, name: device.name, isFull: pairedChoiceIsFull,
+                                  isBasic: !pairedChoiceIsFull) { [weak self] full in
+            self?.pairedChoiceIsFull = full
+            detail.text = Self.accessDetail(full ? .full : .basic)
+        }
+        pairingPanel.children.append(choice.panel)
+        pairingPanel.children.append(detail)
+        let done = SettingsGroup.button(L10n.string("Done")) { [weak self, full = choice.full] in
+            guard let self else { return }
+            let isFull = full.isChecked == true
+            self.pairedChoiceIsFull = isFull
+            Task { await self.service.confirmPairedAccess(full: isFull) }
+        }
+        done.isEnabled = !service.removingDeviceIDs.contains(device.id)
+        done.horizontalAlignment = .right
+        pairingPanel.children.append(done)
+        log.write("remote host paired confirmation shown")
+    }
+
+    private func accessChoice(group: String, name: String, isFull: Bool, isBasic: Bool,
+                              pick: @escaping @MainActor (Bool) -> Void) -> (panel: StackPanel, full: RadioButton, basic: RadioButton) {
+        let panel = StackPanel()
+        panel.orientation = .horizontal
+        panel.spacing = 16
+        try? AutomationProperties.setName(panel, L10n.format("Access for %@", name))
+        let full = RadioButton()
+        full.content = L10n.string("Full access")
+        full.groupName = group
+        full.isChecked = isFull
+        full.checked.addHandler { [weak self] _, _ in
+            guard self?.syncingAccess == false else { return }
+            pick(true)
+        }
+        let basic = RadioButton()
+        basic.content = L10n.string("Basic")
+        basic.groupName = group
+        basic.isChecked = isBasic
+        basic.checked.addHandler { [weak self] _, _ in
+            guard self?.syncingAccess == false else { return }
+            pick(false)
+        }
+        panel.children.append(full)
+        panel.children.append(basic)
+        return (panel, full, basic)
+    }
+
+    private static func accessDetail(_ permissions: RemoteDevicePermissions) -> String {
+        if permissions.tier == .restricted, RemoteDevicePermission.allCases.allSatisfy({ permissions[$0] }) {
+            return L10n.string("Every feature below is on. Features added later stay off.")
+        }
+        return accessDetail(permissions.tier)
+    }
+
+    private static func accessDetail(_ tier: RemoteDevicePermissions.Tier) -> String {
+        switch tier {
+        case .full: L10n.string("Adds the terminal, file changes, settings, and mail and calendar, including features added later.")
+        case .basic: L10n.string("Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail.")
+        case .restricted: L10n.string("Some features are turned off.")
+        }
+    }
+
     private func deviceRows() -> [DeviceRow] {
-        service.devices.map { device in
-            DeviceRow(device: device, detail: deviceDetail(device),
-                      permissions: RemoteDevicePermission.allCases.map { permission in
-                          let key = RemotePermissionKey(deviceID: device.id, permission: permission)
-                          return service.pendingPermissionValues[key] ?? device.permissions?[permission] ?? false
-                      },
-                      removing: service.removingDeviceIDs.contains(device.id))
+        service.devices.map { device -> DeviceRow in
+            let shown = service.shownPermissions(for: device)
+            return DeviceRow(device: device, detail: deviceDetail(device),
+                             permissions: RemoteDevicePermission.allCases.map { shown[$0] }, tier: shown.tier,
+                             accessText: Self.accessDetail(shown),
+                             removing: service.removingDeviceIDs.contains(device.id))
         } + [DeviceRow(errors: [service.removalError, service.permissionError].compactMap { $0 },
                        canRetry: service.canRetryPermissionChange && service.updatingDevicePermissions.isEmpty)]
     }
@@ -212,14 +303,19 @@ final class RemoteSettingsPane {
         var device: RemoteDevice?
         var detail = ""
         var permissions: [Bool] = []
+        var tier = RemoteDevicePermissions.Tier.basic
+        var accessText = ""
         var removing = false
         var errors: [String] = []
         var canRetry = false
 
-        init(device: RemoteDevice, detail: String, permissions: [Bool], removing: Bool) {
+        init(device: RemoteDevice, detail: String, permissions: [Bool], tier: RemoteDevicePermissions.Tier,
+             accessText: String, removing: Bool) {
             self.device = device
             self.detail = detail
             self.permissions = permissions
+            self.tier = tier
+            self.accessText = accessText
             self.removing = removing
         }
 
@@ -241,11 +337,19 @@ final class RemoteSettingsPane {
                     let toggle = permissionSwitches[RemotePermissionKey(deviceID: device.id, permission: permission)]
                     if toggle?.isOn != isOn { toggle?.isOn = isOn }
                 }
+                if let access = accessControls[device.id] {
+                    syncingAccess = true
+                    access.full.isChecked = row.tier == .full
+                    access.basic.isChecked = row.tier == .basic
+                    syncingAccess = false
+                    access.detail.text = row.accessText
+                }
             }
             return
         }
         shownDevices = layout
         permissionSwitches = [:]
+        accessControls = [:]
         devicesPanel.children.clear()
         devicesPanel.children.append(SettingsGroup.groupTitle(L10n.string("Paired devices")))
         let group = SettingsGroup()
@@ -275,9 +379,37 @@ final class RemoteSettingsPane {
             let content = StackPanel()
             content.spacing = 12
             content.children.append(header)
-            for (permission, isOn) in zip(RemoteDevicePermission.allCases, row.permissions) {
-                content.children.append(permissionRow(permission, isOn: isOn, device: device, enabled: !row.removing))
+            let detail = SettingsGroup.text(row.accessText)
+            let choice = accessChoice(group: "access-" + device.id, name: device.name, isFull: row.tier == .full,
+                                      isBasic: row.tier == .basic) { [weak self] full in
+                guard let self, let current = self.service.devices.first(where: { $0.id == device.id }) else { return }
+                let tier = self.service.shownPermissions(for: current).tier
+                guard tier != (full ? .full : .basic) else { return }
+                Task { await self.service.setFullAccess(full, for: device) }
             }
+            choice.full.isEnabled = !row.removing
+            choice.basic.isEnabled = !row.removing
+            accessControls[device.id] = (choice.full, choice.basic, detail)
+            content.children.append(choice.panel)
+            content.children.append(detail)
+            let features = StackPanel()
+            features.spacing = 12
+            for (permission, isOn) in zip(RemoteDevicePermission.allCases, row.permissions) {
+                features.children.append(permissionRow(permission, isOn: isOn, device: device, enabled: !row.removing))
+            }
+            features.visibility = restrictedDevices.contains(device.id) ? .visible : .collapsed
+            let restrict = HyperlinkButton()
+            restrict.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+            restrict.content = L10n.string("Restrict features…")
+            try? AutomationProperties.setName(restrict, L10n.format("Restrict features for %@", device.name))
+            restrict.click.addHandler { [weak self, features] _, _ in
+                guard let self else { return }
+                let open = !self.restrictedDevices.contains(device.id)
+                if open { self.restrictedDevices.insert(device.id) } else { self.restrictedDevices.remove(device.id) }
+                features.visibility = open ? .visible : .collapsed
+            }
+            content.children.append(restrict)
+            content.children.append(features)
             group.append(content)
         }
         log.write("remote host devices: \(devices.map(\.name).joined(separator: ", "))")
@@ -291,9 +423,8 @@ final class RemoteSettingsPane {
         toggle.isEnabled = enabled
         toggle.toggled.addHandler { [weak self, weak toggle] _, _ in
             guard let self, let toggle else { return }
-            let key = RemotePermissionKey(deviceID: device.id, permission: permission)
-            let current = self.service.pendingPermissionValues[key]
-                ?? self.service.devices.first { $0.id == device.id }?.permissions?[permission] ?? false
+            let current = self.service.devices.first { $0.id == device.id }
+                .map { self.service.shownPermissions(for: $0)[permission] } ?? false
             guard toggle.isOn != current else { return }
             Task { await self.service.setPermission(permission, allowed: toggle.isOn, for: device) }
         }

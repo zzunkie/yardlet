@@ -16,6 +16,7 @@ final class PhoneModel {
     private(set) var isPairing = false
     var pairingError: String?
     var linkToConfirm: RemoteSecurePairingURL?
+    var suggestsAppLock = false
     var taskToOpen: String?
     var browserToOpen: String?
     let lock = AppLock()
@@ -137,7 +138,7 @@ final class PhoneModel {
             store.save(host)
             hosts = store.all()
             show(host)
-            requestNotificationPermission()
+            requestNotificationPermission(thenSuggestAppLock: true)
         } catch let failure as RemoteClientSocket.Failure {
             pairingError = Self.pairingMessage(failure)
         } catch {
@@ -199,7 +200,7 @@ final class PhoneModel {
             hosts = store.all()
             accountLink = nil
             show(host)
-            requestNotificationPermission()
+            requestNotificationPermission(thenSuggestAppLock: true)
             return true
         } catch is CancellationError {
             accountLink = nil
@@ -330,11 +331,18 @@ final class PhoneModel {
         }
     }
 
-    func requestNotificationPermission() {
+    func requestNotificationPermission(thenSuggestAppLock: Bool = false) {
         Task {
             let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             if granted && !isDemo { UIApplication.shared.registerForRemoteNotifications() }
+            if thenSuggestAppLock { suggestAppLockOnce() }
         }
+    }
+
+    private func suggestAppLockOnce() {
+        guard !isDemo, !lock.isEnabled, lock.isAvailable, !UserDefaults.standard.bool(forKey: "appLockSuggested") else { return }
+        UserDefaults.standard.set(true, forKey: "appLockSuggested")
+        suggestsAppLock = true
     }
 
     func registeredForPush(token: Data) {

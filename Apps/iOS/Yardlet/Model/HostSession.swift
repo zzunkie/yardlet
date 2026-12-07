@@ -1033,9 +1033,9 @@ final class HostSession: Identifiable {
         case .setting: String(localized: "\(host) doesn't take this setting now.")
         case .confirmation: String(localized: "Confirm this choice on \(host).")
         case .terminal:
-            String(localized: "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on \(host).")
+            String(localized: "To use this from here, allow full access for this device in Settings › Remote › Paired devices on \(host).")
         case .fileWrites:
-            String(localized: "To change files from here, allow Write files for this device in Settings › Remote › Paired devices on \(host).")
+            String(localized: "To change files from here, allow full access for this device in Settings › Remote › Paired devices on \(host).")
         case .fileChanged: String(localized: "The file changed on \(host). Open it again.")
         case .account: String(localized: "\(host) can't move this task to that account now.")
         case .worktree: String(localized: "This project isn't in a Git repository, so it can't start in a new worktree.")
@@ -1050,7 +1050,7 @@ final class HostSession: Identifiable {
         case .running: String(localized: "This can be done once the turn ends.")
         case .hostOnly: String(localized: "Do this on \(host).")
         case .mailCalendar:
-            String(localized: "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on \(host).")
+            String(localized: "To use Mail and Calendar from here, allow full access for this device in Settings › Remote › Paired devices on \(host).")
         case .failed, .form: nil
         }
     }

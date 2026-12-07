@@ -147,43 +147,95 @@ public enum RemoteDevicePermission: String, Codable, CaseIterable, Hashable, Sen
 }
 
 public struct RemoteDevicePermissions: Codable, Equatable, Sendable {
-    public var terminal: Bool
-    public var fileWrites: Bool
-    public var settings: Bool
-    public var mailCalendar: Bool
+    public enum Tier: Equatable, Sendable { case full, basic, restricted }
+
+    public var fullAccess: Bool {
+        didSet { if fullAccess { granted = Set(RemoteDevicePermission.allCases) } }
+    }
+    private var granted: Set<RemoteDevicePermission>
 
     public init(terminal: Bool = false, fileWrites: Bool = false, settings: Bool = false, mailCalendar: Bool = false) {
+        fullAccess = false
+        granted = []
         self.terminal = terminal
         self.fileWrites = fileWrites
         self.settings = settings
         self.mailCalendar = mailCalendar
     }
 
-    private enum CodingKeys: String, CodingKey { case terminal, fileWrites, settings, mailCalendar }
+    public static var full: RemoteDevicePermissions {
+        var permissions = RemoteDevicePermissions()
+        permissions.fullAccess = true
+        return permissions
+    }
+
+    public var tier: Tier {
+        if fullAccess { return .full }
+        return granted.isEmpty ? .basic : .restricted
+    }
+
+    public var terminal: Bool {
+        get { self[.terminal] }
+        set { self[.terminal] = newValue }
+    }
+
+    public var fileWrites: Bool {
+        get { self[.fileWrites] }
+        set { self[.fileWrites] = newValue }
+    }
+
+    public var settings: Bool {
+        get { self[.settings] }
+        set { self[.settings] = newValue }
+    }
+
+    public var mailCalendar: Bool {
+        get { self[.mailCalendar] }
+        set { self[.mailCalendar] = newValue }
+    }
+
+    private enum CodingKeys: String, CodingKey { case terminal, fileWrites, settings, mailCalendar, fullAccess }
+
+    private static func key(_ permission: RemoteDevicePermission) -> CodingKeys {
+        switch permission {
+        case .terminal: .terminal
+        case .fileWrites: .fileWrites
+        case .settings: .settings
+        case .mailCalendar: .mailCalendar
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        terminal = try values.decodeIfPresent(Bool.self, forKey: .terminal) ?? false
-        fileWrites = try values.decodeIfPresent(Bool.self, forKey: .fileWrites) ?? false
-        settings = try values.decodeIfPresent(Bool.self, forKey: .settings) ?? false
-        mailCalendar = try values.decodeIfPresent(Bool.self, forKey: .mailCalendar) ?? false
+        fullAccess = false
+        granted = []
+        for permission in RemoteDevicePermission.allCases
+        where try values.decodeIfPresent(Bool.self, forKey: Self.key(permission)) == true {
+            granted.insert(permission)
+        }
+        if try values.decodeIfPresent(Bool.self, forKey: .fullAccess) == true {
+            fullAccess = true
+            granted = Set(RemoteDevicePermission.allCases)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        for permission in RemoteDevicePermission.allCases {
+            try values.encode(self[permission], forKey: Self.key(permission))
+        }
+        if fullAccess { try values.encode(true, forKey: .fullAccess) }
     }
 
     public subscript(_ permission: RemoteDevicePermission) -> Bool {
-        get {
-            switch permission {
-            case .terminal: terminal
-            case .fileWrites: fileWrites
-            case .settings: settings
-            case .mailCalendar: mailCalendar
-            }
-        }
+        get { fullAccess || granted.contains(permission) }
         set {
-            switch permission {
-            case .terminal: terminal = newValue
-            case .fileWrites: fileWrites = newValue
-            case .settings: settings = newValue
-            case .mailCalendar: mailCalendar = newValue
+            guard newValue != self[permission] else { return }
+            if newValue {
+                granted.insert(permission)
+            } else {
+                fullAccess = false
+                granted.remove(permission)
             }
         }
     }
@@ -331,6 +383,7 @@ public actor RemoteDeviceStore {
                     if persistedPermissions[id]?[permission] == true { recoveryDenials.insert(key) }
                 }
             }
+            if desired[id]?.fullAccess == false { permissions.fullAccess = false }
             if devices[index].permissions != nil || permissions != RemoteDevicePermissions() {
                 devices[index].permissions = permissions
             }
@@ -371,7 +424,11 @@ public actor RemoteDeviceStore {
                 fence.insert(RemotePermissionKey(deviceID: device.id, permission: permission))
             }
         }
-        let hasNewGrants = fence.contains { desired[$0.deviceID]?[$0.permission] == true }
+        let grantsFullAccess = updated.contains { device in
+            device.permissions?.fullAccess == true
+                && devices.first(where: { $0.id == device.id })?.permissions?.fullAccess != true
+        }
+        let hasNewGrants = grantsFullAccess || fence.contains { desired[$0.deviceID]?[$0.permission] == true }
         let fenced = writeRecovery(fence)
         if hasNewGrants && !fenced { return result(false) }
         beforePermissionCommit?()
@@ -380,6 +437,7 @@ public actor RemoteDeviceStore {
             for permission in RemoteDevicePermission.allCases where beforeCommit[updated[index].id]?[permission] != true {
                 updated[index].permissions?[permission] = false
             }
+            if beforeCommit[updated[index].id]?.fullAccess != true { updated[index].permissions?.fullAccess = false }
         }
         do { try Self.writeChecked(updated, to: fileURL) }
         catch {

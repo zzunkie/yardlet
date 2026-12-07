@@ -4288,6 +4288,16 @@
         }
       }
     },
+    "Not Now": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에"
+          }
+        }
+      }
+    },
     "Not Set Up": {
       "localizations": {
         "ko": {
@@ -6872,6 +6882,16 @@
         }
       }
     },
+    "This phone can now use your Mac. App Lock asks for Face ID or your passcode each time you open Yardlet, so someone holding your phone can't.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이제 이 휴대폰으로 Mac을 쓸 수 있습니다. 앱 잠금을 켜면 Yardlet을 열 때마다 Face ID나 암호를 확인하므로, 휴대폰을 손에 든 다른 사람은 열 수 없습니다."
+          }
+        }
+      }
+    },
     "This phone stops following its tasks, and the Mac forgets this phone. Pair again to connect.": {
       "localizations": {
         "ko": {
@@ -7038,44 +7058,44 @@
         }
       }
     },
-    "To add connectors or turn them on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.": {
+    "To add connectors or turn them on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To add connectors or turn them on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@."
+            "value": "To add connectors or turn them on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기에서 커넥터를 추가하거나 켜고 끄려면 %@의 설정 › 원격 › 페어링된 기기에서 이 기기의 설정 변경을 허용하세요."
+            "value": "여기서 커넥터를 추가하거나 켜고 끄려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요."
           }
         }
       }
     },
-    "To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.": {
+    "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@.": {
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기서 파일을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “파일 쓰기”를 허용하세요."
+            "value": "여기서 파일을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요."
           }
         }
       }
     },
-    "To change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.": {
+    "To change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@."
+            "value": "To change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기에서 설정을 바꾸려면 %@의 설정 › 원격 › 페어링된 기기에서 이 기기의 설정 변경을 허용하세요."
+            "value": "여기서 설정을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요."
           }
         }
       }
@@ -7090,22 +7110,22 @@
         }
       }
     },
-    "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on %@.": {
+    "To use Mail and Calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@.": {
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기에서 메일과 캘린더를 사용하려면 %@의 설정 › 원격 › 페어링된 기기에서 이 기기의 메일 및 캘린더 권한을 허용하세요."
+            "value": "여기서 메일과 캘린더를 쓰려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요."
           }
         }
       }
     },
-    "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@.": {
+    "To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@.": {
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기서 쓰려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “터미널”을 허용하세요."
+            "value": "여기서 쓰려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요."
           }
         }
       }
@@ -7286,6 +7306,16 @@
         }
       }
     },
+    "Turn On": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜기"
+          }
+        }
+      }
+    },
     "Turn On Notifications": {
       "localizations": {
         "ko": {
@@ -7322,6 +7352,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "앱 잠금 켜기"
+          }
+        }
+      }
+    },
+    "Turn on App Lock?": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 잠금을 켤까요?"
           }
         }
       }

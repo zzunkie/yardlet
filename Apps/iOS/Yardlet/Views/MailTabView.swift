@@ -544,7 +544,7 @@ struct MailTabView: View {
         }
         if let state = store.v2State {
             if !state.permitted {
-                return String(localized: "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on \(session.name).")
+                return String(localized: "To use Mail and Calendar from here, allow full access for this device in Settings › Remote › Paired devices on \(session.name).")
             }
             if !state.mailEnabled {
                 return String(localized: "Turn on Mail in Yardlet on \(session.name) to view your inbox here.")

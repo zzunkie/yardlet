@@ -266,7 +266,7 @@ struct ConnectorsView: View {
                     Text("Read-only access")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(YardletPalette.onSurface)
-                    Text("To add connectors or turn them on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on \(session.name).")
+                    Text("To add connectors or turn them on or off from here, allow full access for this device in Settings › Remote › Paired devices on \(session.name).")
                         .font(.footnote)
                         .foregroundStyle(YardletPalette.onSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
