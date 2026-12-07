@@ -68,6 +68,7 @@ final class BrowserAgentPage {
     var agentOpens: (String) -> Void = { _ in }
     var agentActs: () -> Void = {}
     var agentActFailed: () -> Void = {}
+    var showsCue: (BrowserAgentCue) -> Void = { _ in }
     var emulation: () -> BrowserViewportEmulation? = { nil }
     var holdsLayout: ((Double, Double) async throws -> Void)?
     var releasesLayout: (() async -> Void)?
@@ -106,6 +107,13 @@ final class BrowserAgentPage {
     private(set) var frameOwners: [String: BrowserAgentSnapshot.Ref] = [:]
     private(set) var snapshotCount = 0
     private(set) var snapshotEventMark = 0
+    var lastSnapshot: KeptSnapshot?
+
+    struct KeptSnapshot: Equatable {
+        var key: String
+        var lines: [String]
+        var number: Int
+    }
     var domainsEnabled = false
 
     private(set) var dialog: BrowserJavaScriptDialog?

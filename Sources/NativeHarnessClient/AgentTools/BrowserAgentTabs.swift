@@ -236,6 +236,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         page.agentActs = { [weak tab] in tab?.noteAgentInput() }
         page.agentOpens = { [weak tab] in tab?.noteAgentOpened($0) }
         page.agentActFailed = { [weak tab] in tab?.undoAgentInput() }
+        page.showsCue = { [weak tab] in tab?.showAgentCue($0) }
         page.openFailure = { [weak tab] in tab?.openFailure }
         page.viewport = { [weak tab] in tab?.viewport }
         page.askForFrame = { [weak tab] in tab?.askForFrame() }

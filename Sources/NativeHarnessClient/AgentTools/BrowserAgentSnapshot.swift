@@ -152,6 +152,118 @@ enum BrowserAgentSnapshot {
                             shownCount: emittedMatches, isTruncated: outputTruncated || sourceTruncated)
     }
 
+    static func interactive(_ text: String) -> String {
+        var output: [String] = []
+        var kept: [Int] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("… ") {
+                output.append(String(line))
+                continue
+            }
+            let body = line.drop { $0 == " " }
+            guard body.hasPrefix("- "), !body.hasPrefix("- text:"), reference(in: line) != nil else { continue }
+            let depth = lineDepth(String(line))
+            while let last = kept.last, last >= depth { kept.removeLast() }
+            output.append(String(repeating: "  ", count: kept.count) + body)
+            kept.append(depth)
+        }
+        return output.joined(separator: "\n")
+    }
+
+    private static let unmarkedRoles: Set<String> = partRoles.union(["heading", "Iframe", "scrollbar"])
+
+    static func isMarkable(_ role: String) -> Bool { !unmarkedRoles.contains(role) }
+
+    static func target(of line: Substring) -> (role: String, name: String?)? {
+        var rest = line.drop { $0 == " " }
+        guard rest.hasPrefix("- ") else { return nil }
+        rest = rest.dropFirst(2)
+        let role = rest.prefix { $0 != " " && $0 != ":" }
+        guard !role.isEmpty else { return nil }
+        rest = rest.dropFirst(role.count)
+        guard rest.hasPrefix(" \"") else { return (String(role), nil) }
+        var name = ""
+        var escaped = false
+        for character in rest.dropFirst(2) {
+            if escaped {
+                name.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                return (String(role), name)
+            } else {
+                name.append(character)
+            }
+        }
+        return (String(role), name)
+    }
+
+    static func quotedName(_ text: String) -> String { quoted(text) }
+
+    static func reference(in line: Substring) -> Substring? {
+        guard let start = line.range(of: " [ref=@e") else { return nil }
+        let rest = line[start.upperBound...]
+        guard let end = rest.firstIndex(of: "]") else { return nil }
+        return line[line.index(start.lowerBound, offsetBy: 6)..<end]
+    }
+
+    struct Difference: Equatable {
+        var text: String
+        var added: Int
+        var removed: Int
+        var changed: Int
+    }
+
+    static func difference(from old: [String], to new: [String], maximumLength: Int = 60_000) -> Difference {
+        let changes = new.difference(from: old)
+        var removedAt: [Int: String] = [:]
+        var insertedAt: [Int: String] = [:]
+        for change in changes {
+            switch change {
+            case let .remove(offset, line, _): removedAt[offset] = line
+            case let .insert(offset, line, _): insertedAt[offset] = line
+            }
+        }
+        let insertedRefs = Set(insertedAt.values.compactMap { reference(in: Substring($0)).map(String.init) })
+        let removedRefs = Set(removedAt.values.compactMap { reference(in: Substring($0)).map(String.init) })
+        let changedRefs = insertedRefs.intersection(removedRefs)
+        var lines: [String] = []
+        var added = 0, removed = 0, changed = 0
+        var oldIndex = 0, newIndex = 0
+        while oldIndex < old.count || newIndex < new.count {
+            if let line = removedAt[oldIndex] {
+                oldIndex += 1
+                if let ref = reference(in: Substring(line)), changedRefs.contains(String(ref)) { continue }
+                lines.append("- " + line)
+                removed += 1
+            } else if let line = insertedAt[newIndex] {
+                newIndex += 1
+                if let ref = reference(in: Substring(line)), changedRefs.contains(String(ref)) {
+                    lines.append("~ " + line)
+                    changed += 1
+                } else {
+                    lines.append("+ " + line)
+                    added += 1
+                }
+            } else {
+                oldIndex += 1
+                newIndex += 1
+            }
+        }
+        return Difference(text: capped(lines.joined(separator: "\n"), maximumLength: maximumLength,
+                                       note: "… The changes are larger than one snapshot; the rest was left out. "
+                                           + "browser_snapshot without diff reads the whole page."),
+                          added: added, removed: removed, changed: changed)
+    }
+
+    static func capped(_ text: String, maximumLength: Int, note: String) -> String {
+        guard text.count > maximumLength else { return text }
+        let cut = text.prefix(maximumLength)
+        let whole = cut.lastIndex(of: "\n").map { cut[..<$0] } ?? cut
+        return whole + "\n" + note
+    }
+
     private static func lineDepth(_ line: String) -> Int {
         var spaces = 0
         for byte in line.utf8 {
@@ -185,13 +297,14 @@ enum BrowserAgentSnapshot {
         render(frames: [Frame(nodes: nodes)], maximumLength: maximumLength)
     }
 
-    static func render(frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [],
+    static func render(frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [], offscreen: Set<Ref> = [],
                        scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:], nextNumber: Int = 1) -> Result {
         guard let main = frames.first else {
             return Result(text: "(The page has no readable content.)", refs: [:], isTruncated: false, nextNumber: nextNumber, isEmpty: true)
         }
         var renderer = Renderer(frames: frames, maximumLength: maximumLength,
-                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, scrub: scrub)
+                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, offscreen: offscreen,
+                                scrub: scrub)
         renderer.named = named
         renderer.nextNumber = nextNumber
         renderer.lines = renderer.visitFrame(0, depth: 0)
@@ -206,14 +319,16 @@ enum BrowserAgentSnapshot {
     }
 
     static func render(_ scope: Ref, in frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [],
-                       scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:], nextNumber: Int = 1) -> Result? {
+                       offscreen: Set<Ref> = [], scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:],
+                       nextNumber: Int = 1) -> Result? {
         guard let main = frames.first,
               let frame = frames.indices.first(where: { frames[$0].session == scope.session && frames[$0].holds(scope.node) }),
               let id = frames[frame].nodes.first(where: { $0["backendDOMNodeId"]?.integerValue == Int64(scope.node) })?["nodeId"]?
                 .stringValue
         else { return nil }
         var renderer = Renderer(frames: frames, maximumLength: maximumLength,
-                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, scrub: scrub)
+                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, offscreen: offscreen,
+                                scrub: scrub)
         renderer.named = named
         renderer.nextNumber = nextNumber
         renderer.lines = renderer.visit(id, in: frame, depth: 0, parentName: "")
@@ -232,6 +347,7 @@ enum BrowserAgentSnapshot {
         let maximumLength: Int
         let pageOrigin: String?
         let hidden: Set<Ref>
+        let offscreen: Set<Ref>
         let scrub: (String) -> String
         var lines: [String] = []
         var refs: [String: Ref] = [:]
@@ -243,9 +359,11 @@ enum BrowserAgentSnapshot {
         var nesting = 0
         static let maximumNesting = 256
 
-        init(frames: [Frame], maximumLength: Int, pageOrigin: String?, hidden: Set<Ref>, scrub: @escaping (String) -> String) {
+        init(frames: [Frame], maximumLength: Int, pageOrigin: String?, hidden: Set<Ref>, offscreen: Set<Ref>,
+             scrub: @escaping (String) -> String) {
             self.frames = frames
             self.hidden = hidden
+            self.offscreen = offscreen
             self.scrub = scrub
             byID = frames.map { frame in
                 var map: [String: JSONValue] = [:]
@@ -294,6 +412,10 @@ enum BrowserAgentSnapshot {
             }
             nesting += 1
             defer { nesting -= 1 }
+            if !offscreen.isEmpty, let backend = node["backendDOMNodeId"]?.integerValue.map(Int.init),
+               offscreen.contains(Ref(node: backend, session: frames[frame].session)) {
+                return []
+            }
             let role = node["role"]?["value"]?.stringValue ?? ""
             var name = BrowserAgentSnapshot.clean(scrub(node["name"]?["value"]?.stringValue ?? ""))
             let children = node["childIds"]?.arrayValue?.compactMap(\.stringValue) ?? []

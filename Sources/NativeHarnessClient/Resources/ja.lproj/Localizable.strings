@@ -4477,3 +4477,11 @@
 "Web browsers and finance apps can only be viewed." = "Web ブラウザと金融アプリは表示のみ許可できます。";
 "View only" = "表示のみ許可";
 "Allow control" = "操作も許可";
+"Clicking…" = "クリック中…";
+"Typing…" = "入力中…";
+"Pressing a key…" = "キーを押しています…";
+"Scrolling…" = "スクロール中…";
+"Opening a page…" = "ページを開いています…";
+"Choosing an option…" = "項目を選択中…";
+"Choosing a file…" = "ファイルを選択中…";
+"Filling in…" = "入力欄を埋めています…";

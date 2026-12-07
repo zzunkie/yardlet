@@ -251,12 +251,14 @@ final class BrowserHostPaneController {
             tab.panel = nil
             tab.eventHandler = nil
             tab.onAgentActivity = nil
+            tab.onAgentCue = nil
             tab.onEmulationChange = nil
             tab.onHandoffChange = nil
             tab.onVaultSetupAskChange = nil
             tab.onHoldChange = nil
         }
         stopAccessibility(sendingDisable: owns)
+        view?.agentCursor?.hide()
         if let view {
             MacBrowserHost.shared.stopShowingFrames(of: tab.id, in: view.frameDisplay)
             MacBrowserHost.shared.panelStopsShowing(tab.id, in: view)
@@ -312,6 +314,10 @@ final class BrowserHostPaneController {
         popupsAllowed = tab.popupsAllowed
         tab.eventHandler = { [weak self] event in self?.handle(event) }
         tab.onAgentActivity = { [weak self] in self?.agentUsedBrowser() }
+        tab.onAgentCue = { [weak self, weak tab] cue in
+            guard let self, let tab, self.tab === tab else { return }
+            self.view?.showAgentCue(cue, zoom: Double(self.zoomPercent) / 100)
+        }
         tab.onEmulationChange = { [weak self, weak tab] in
             guard let self, let tab, self.tab === tab else { return }
             self.showEmulation(of: tab)

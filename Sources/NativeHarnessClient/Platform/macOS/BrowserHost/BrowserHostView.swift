@@ -156,7 +156,11 @@ enum BrowserContextMenuEntry: Equatable {
 @MainActor
 final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHistoryNavigating {
     var tabID: BrowserTabID? {
-        didSet { if tabID != oldValue { isPasswordFieldFocused = false } }
+        didSet {
+            guard tabID != oldValue else { return }
+            isPasswordFieldFocused = false
+            agentCursor?.hide()
+        }
     }
     var sendCommand: ((BrowserHostCommand) -> Void)?
     var surfaceProvider: ((UInt64) -> IOSurfaceRef?)?
@@ -203,6 +207,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     private var passedCommand = false
 
     private var menuCommand: Int?
+    private(set) var agentCursor: BrowserAgentCursorOverlay?
 
     var isPasswordFieldFocused = false {
         didSet { if isPasswordFieldFocused != oldValue { updateSecureInput() } }
@@ -236,6 +241,25 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    func showAgentCue(_ cue: BrowserAgentCue?, zoom: Double = 1) {
+        guard let cue else {
+            agentCursor?.yield()
+            return
+        }
+        guard !isHiddenOrHasHiddenAncestor, window != nil, bounds.width > 1, bounds.height > 1 else { return }
+        let overlay = agentCursor ?? {
+            let made = BrowserAgentCursorOverlay()
+            layer?.addSublayer(made.layer)
+            agentCursor = made
+            return made
+        }()
+        let point = cue.x.flatMap { x in
+            cue.y.map { y in viewRect(NSRect(x: x * zoom, y: y * zoom, width: 0, height: 0)).origin }
+        }
+        overlay.show(cue.action, at: point, in: bounds, appearance: effectiveAppearance,
+                     scale: window?.backingScaleFactor ?? 2)
+    }
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
@@ -573,6 +597,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     override func otherMouseDragged(with event: NSEvent) { sendMouse(.move, nil, event) }
 
     override func scrollWheel(with event: NSEvent) {
+        agentCursor?.yield()
         guard let tabID else { return }
         let point = pagePoint(convert(event.locationInWindow, from: nil))
         var deltaX = event.scrollingDeltaX
@@ -604,6 +629,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
 
     private func sendMouse(_ kind: BrowserMouseInput.Kind, _ button: BrowserMouseButton?, _ event: NSEvent) {
+        if kind != .leave { agentCursor?.yield() }
         guard let tabID else { return }
         let point = pagePoint(convert(event.locationInWindow, from: nil))
         if kind == .down, emulatedSize != nil, let size = emulatedSize,
@@ -709,6 +735,7 @@ final class BrowserHostView: NSView, @preconcurrency NSTextInputClient, MouseHis
     }
 
     override func keyDown(with event: NSEvent) {
+        agentCursor?.yield()
         if MacShortcut.browserEscape.matches(MacShortcutEvent(event), in: shortcutPreferences), !hasMarkedText(), onEscape?() == true { return }
         if !hasMarkedText(), !shortcutPreferences.snapshot.overrides.isEmpty,
            performPageShortcut(event, customizedOnly: true) { return }
