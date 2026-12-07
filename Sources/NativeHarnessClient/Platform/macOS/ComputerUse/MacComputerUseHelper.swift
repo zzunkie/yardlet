@@ -58,7 +58,9 @@ final class MacComputerUseHelper: ComputerUseDriving {
     private static let stopped = ComputerUseHelperFailure(.unavailable, "Computer Use was turned off")
 
     private func send(_ command: ComputerUseRequest.Command) async throws -> ComputerUseResponse.Outcome {
+        let started = generation
         for attempt in 0..<2 {
+            guard generation == started else { throw Self.stopped }
             let connection = try await connected()
             let id = nextID
             nextID += 1
@@ -66,12 +68,10 @@ final class MacComputerUseHelper: ComputerUseDriving {
                 let outcome = try await connection.send(ComputerUseRequest(id: id, command: command))
                 if case let .failed(failure) = outcome { throw failure }
                 return outcome
-            } catch is ComputerUseHelperConnection.Ended where attempt == 0 {
-                if self.connection === connection { self.connection = nil }
-                continue
             } catch is ComputerUseHelperConnection.Ended {
                 if self.connection === connection { self.connection = nil }
-                throw ComputerUseHelperFailure(.unavailable, "the helper ended")
+                guard generation == started else { throw Self.stopped }
+                guard attempt == 0 else { throw ComputerUseHelperFailure(.unavailable, "the helper ended") }
             }
         }
         throw ComputerUseHelperFailure(.unavailable, "the helper ended")

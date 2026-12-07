@@ -80,6 +80,11 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
     func run(tool: String, arguments: ToolJSON, task: UUID) async -> AgentToolResult {
         guard isOn() else { return Self.featureOff }
         guard let driver else { return Self.unavailable }
+        return await Self.$startedEra.withValue(era) { await run(tool, arguments, driver, task: task) }
+    }
+
+    private func run(_ tool: String, _ arguments: ToolJSON, _ driver: any ComputerUseDriving,
+                     task: UUID) async -> AgentToolResult {
         do {
             switch tool {
             case ComputerUseToolCatalog.apps: return try await listApps(driver, task: task)
@@ -130,6 +135,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
     }
 
     func turnOff() {
+        era += 1
         approvals.removeAll()
         books = [:]
         snapshots = [:]
@@ -139,6 +145,13 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
 
     private struct Refusal: Error {
         var result: AgentToolResult
+    }
+
+    @TaskLocal private static var startedEra: Int?
+    private var era = 0
+
+    private func stillOn() throws {
+        guard isOn(), Self.startedEra.map({ $0 == era }) ?? true else { throw Refusal(result: Self.featureOff) }
     }
 
     static func appKey(_ app: ComputerUseApp) -> String {
@@ -154,6 +167,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
     }
 
     private func listApps(_ driver: any ComputerUseDriving, task: UUID) async throws -> AgentToolResult {
+        try stillOn()
         let listing = try await driver.apps()
         var entries: [ToolJSON] = []
         for app in listing.apps.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
@@ -171,6 +185,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
                 if app.isHidden { fields["hidden"] = .bool(true) }
                 let using = app.isFrontmost && (listing.secondsSincePersonInput ?? .infinity) < Self.personUseWindow
                 fields["personUsing"] = .bool(using)
+                try stillOn()
                 let windows = (try? await driver.windows(of: app)) ?? []
                 fields["windows"] = .array(windows.map(windowJSON))
             case (.viewOnly, nil):
@@ -220,7 +235,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
             throw Refusal(result: .failure("The person did not allow this task to use \(name(app)), so nothing was "
                 + "read.", .refused, retry: .no))
         }
-        guard isOn() else { throw Refusal(result: Self.featureOff) }
+        try stillOn()
         let allowed = tier.ceiling == .viewOnly ? ComputerUseGrant.viewOnly : grant
         approvals.approve(Self.appKey(app), as: allowed, in: task)
         let (current, stillUsing) = try await runningApp(matching: app, driver)
@@ -239,6 +254,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
 
     private func runningApp(matching query: String,
                             _ driver: any ComputerUseDriving) async throws -> (ComputerUseApp, Bool) {
+        try stillOn()
         let listing = try await driver.apps()
         var matches = listing.apps.filter { $0.bundleID?.caseInsensitiveCompare(query) == .orderedSame }
         if matches.isEmpty {
@@ -259,6 +275,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
 
     private func runningApp(matching app: ComputerUseApp,
                             _ driver: any ComputerUseDriving) async throws -> (ComputerUseApp, Bool) {
+        try stillOn()
         let listing = try await driver.apps()
         let key = Self.appKey(app)
         let same = listing.apps.filter { Self.appKey($0) == key }
@@ -275,6 +292,7 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
 
     private func window(_ arguments: ToolJSON, of app: ComputerUseApp,
                         _ driver: any ComputerUseDriving) async throws -> ComputerUseWindow {
+        try stillOn()
         let windows = try await driver.windows(of: app)
         if let asked = Self.integer(arguments["window"]) {
             guard let window = windows.first(where: { Int64($0.id) == asked }) else {
@@ -302,7 +320,9 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
         let approved = try await approvedApp(arguments, driver, task: task)
         let app = approved.app
         let window = try await window(arguments, of: app, driver)
+        try stillOn()
         let tree = try await driver.snapshot(of: app, window: window.id, limit: Self.mostNodes)
+        try stillOn()
         let key = WindowKey(app: Self.appKey(app), window: window.id)
         var book = books[task]?[key] ?? ComputerUseRefBook()
         let scrub = scrub
@@ -361,8 +381,10 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
             }
             region = ComputerUseRect(x: x, y: y, width: width, height: height)
         }
+        try stillOn()
         let capture = try await driver.screenshot(of: app, window: window.id,
                                                   longestEdge: ComputerUseToolCatalog.longestEdge, region: region)
+        try stillOn()
         let perPixel = capture.source.width / Double(max(capture.pixelWidth, 1))
         var lines = [provenance(app, window)]
         let size = "\(capture.pixelWidth)×\(capture.pixelHeight) pixels"

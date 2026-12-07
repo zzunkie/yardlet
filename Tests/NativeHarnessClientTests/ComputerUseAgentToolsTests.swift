@@ -22,11 +22,14 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         var calls: [String] = []
         var stopped = false
         var failure: ComputerUseHelperFailure?
+        var onWindows: () -> Void = {}
+        var onScreenshot: () -> Void = {}
 
         func apps() async throws -> ComputerUseApps { listing }
 
         func windows(of app: ComputerUseApp) async throws -> [ComputerUseWindow] {
             calls.append("windows \(app.pid)")
+            onWindows()
             return windows[app.pid] ?? []
         }
 
@@ -39,6 +42,7 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         func screenshot(of app: ComputerUseApp, window: UInt32, longestEdge: Int,
                         region: ComputerUseRect?) async throws -> ComputerUseCapture {
             calls.append("screenshot \(app.pid) \(window) \(longestEdge) \(region.map { "\($0.x),\($0.y),\($0.width),\($0.height)" } ?? "-")")
+            onScreenshot()
             guard let capture else { throw ComputerUseHelperFailure(.noScreenRecording, "not allowed") }
             return capture
         }
@@ -248,6 +252,35 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         let gone = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: other)
         XCTAssertEqual(gone.failure?.kind, .notFound)
         XCTAssertTrue(driver.calls.isEmpty, "Nothing is read from whatever now has the old process id")
+    }
+
+    func testTurningOffBetweenTwoCallsToTheHelperStopsTheNextOne() async {
+        let (tools, driver, _) = tools()
+        let task = UUID()
+        driver.onWindows = { tools.turnOff() }
+        let snapshot = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]),
+                                       task: task)
+        XCTAssertEqual(snapshot.failure?.kind, .refused)
+        XCTAssertEqual(driver.calls, ["windows 10"], "Nothing is read once the switch is off")
+
+        driver.onWindows = {}
+        tools.approvals.approve("bundle:com.apple.Notes", as: .viewOnly, in: task)
+        tools.approvals.approve("bundle:com.example.Trader", as: .viewOnly, in: task)
+        driver.calls = []
+        driver.onWindows = { tools.isOn = { false } }
+        let listed = await tools.run(tool: ComputerUseToolCatalog.apps, arguments: .object([:]), task: task)
+        XCTAssertEqual(listed.failure?.kind, .refused)
+        XCTAssertEqual(driver.calls.count, 1, "The list stops at the first app once the switch is off")
+
+        tools.isOn = { true }
+        driver.onWindows = {}
+        driver.capture = ComputerUseCapture(png: Data([1]), pixelWidth: 2, pixelHeight: 2,
+                                            window: ComputerUseRect(x: 0, y: 0, width: 1, height: 1),
+                                            source: ComputerUseRect(x: 0, y: 0, width: 1, height: 1), backingScale: 2)
+        driver.onScreenshot = { tools.isOn = { false } }
+        let shot = await tools.run(tool: ComputerUseToolCatalog.screenshot, arguments: .object(["app": .string("Notes")]), task: task)
+        XCTAssertEqual(shot.failure?.kind, .refused, "A picture that arrives after the switch turned off is dropped")
+        XCTAssertFalse(shot.content.contains { if case .image = $0 { true } else { false } })
     }
 
     func testNamesBundleIDsAndSecretsAreHandledStrictly() async {

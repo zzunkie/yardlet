@@ -61,8 +61,9 @@ window (`LSUIElement`).
   hand, it refuses any listener that is not Yardlet, and it takes requests only over that connection. In a build
   signed by a team the requirements name the team; in an ad hoc development build they name only the
   identifier, which any ad hoc signature can claim.
-- Turning the switch off while the helper starts ends the start: the launched helper is terminated, and a
-  connection that arrives afterwards is closed.
+- Turning the switch off, or quitting Yardlet, while a call runs ends it: the helper is not started again for it,
+  its next request to the helper is not sent, and an answer that arrives afterwards is dropped. While the
+  helper starts, the launched helper is terminated and a connection that arrives afterwards is closed.
 - Messages: each is a 4-byte big-endian length and a JSON body (`ComputerUseRequest`, `ComputerUseResponse`),
   at most 64 MB. Yardlet waits at most 45 seconds for an answer; past that it closes the connection, so the
   next call starts the helper again. A string the helper reads is cut at 8,192 characters before it is sent.
