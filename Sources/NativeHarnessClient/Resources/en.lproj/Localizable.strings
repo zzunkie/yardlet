@@ -4675,3 +4675,12 @@
 "Some features are turned off." = "Some features are turned off.";
 "Every feature below is on. Features added later stay off." = "Every feature below is on. Features added later stay off.";
 "Restrict features for %@" = "Restrict features for %@";
+
+/* Computer Use */
+"Computer Use" = "Computer Use";
+"Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume.";
+"Let this task see and use %@?" = "Let this task see and use %@?";
+"Text and pictures from its windows are sent to the model's provider." = "Text and pictures from its windows are sent to the model's provider.";
+"Web browsers and finance apps can only be viewed." = "Web browsers and finance apps can only be viewed.";
+"View only" = "View only";
+"Allow control" = "Allow control";

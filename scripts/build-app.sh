@@ -110,6 +110,7 @@ swift_build --product yardlet-mcp
 swift_build --product yardlet-lid-helper
 swift_build --product YardletSimulatorHost
 swift_build --product YardletAgentHost
+swift_build --product YardletComputerUse
 if [[ -n "$CEF_DIR" ]]; then
     swift_build --product YardletCEFHelper
     swift_build --product YardletBrowserHost
@@ -287,6 +288,16 @@ cp "$RESOURCES_DIR/AppIcon.icns" "$AGENT_HOST_APP/Contents/Resources/AppIcon.icn
 for localization in "$PROJECT_ROOT/Packaging/AgentHost"/*.lproj(N); do
     /usr/bin/ditto "$localization" "$AGENT_HOST_APP/Contents/Resources/${localization:t}"
 done
+COMPUTER_USE_APP="$HELPERS_DIR/Yardlet Computer Use.app"
+rm -rf "$COMPUTER_USE_APP"
+mkdir -p "$COMPUTER_USE_APP/Contents/MacOS" "$COMPUTER_USE_APP/Contents/Resources"
+install_executable YardletComputerUse "$COMPUTER_USE_APP/Contents/MacOS/Yardlet Computer Use"
+sed -e "s|@BUNDLE_IDENTIFIER@|$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$CONTENTS_DIR/Info.plist").computer-use|g" \
+    -e "s|@SHORT_VERSION@|$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$CONTENTS_DIR/Info.plist")|g" \
+    -e "s|@BUNDLE_VERSION@|$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$CONTENTS_DIR/Info.plist")|g" \
+    "$PROJECT_ROOT/Packaging/ComputerUse/Info.plist" > "$COMPUTER_USE_APP/Contents/Info.plist"
+/usr/bin/plutil -lint -s "$COMPUTER_USE_APP/Contents/Info.plist"
+cp "$RESOURCES_DIR/AppIcon.icns" "$COMPUTER_USE_APP/Contents/Resources/AppIcon.icns"
 
 if [[ -e "$FRAMEWORKS_DIR" ]]; then
     [[ ! -L "$FRAMEWORKS_DIR" ]]

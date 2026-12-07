@@ -27,6 +27,7 @@ targets, and `YARDLET_WINDOWS_TESTS=1` for the Windows tests.
 | `YardletSurfacePort`, `YardletCEFAccessibility` | IOSurface hand-off between the browser host and the app; CEF accessibility output in the host contract's shape | Mac only; `YardletCEFAccessibility` is Foundation only so tests run without CEF |
 | `YardletSimulatorHost`, `YardletSimulatorHostProtocol` | The helper that shows and drives iOS simulators, and the typed protocol Yardlet speaks to it | Mac only ([SIMULATOR](SIMULATOR.md)) |
 | `YardletAgentHost` | Yardlet Agents, the helper that starts agents so macOS asks for their privacy permissions as Yardlet Agents rather than as Yardlet (`Platform/macOS/AgentLaunch.swift` decides how) | Mac only ([README › Permissions](../README.md#permissions)) |
+| `YardletComputerUse` | Yardlet Computer Use, the helper that reads other apps' windows for agents and holds the macOS permissions that needs | Mac only ([COMPUTER_USE](COMPUTER_USE.md)) |
 | `YardletLidSleep`, `YardletLidHelper` | The lid helper's state, its XPC interface and the privileged helper | Mac only ([SLEEP_PREVENTION](SLEEP_PREVENTION.md)) |
 | `CSQLite` | SQLite: the system library on macOS and Linux, `winsqlite3` on Windows (`Sources/CSQLiteWindows`) | |
 | `Apps/iOS/` | The iPhone remote, a SwiftUI app built with Xcode on `YardletRemote` | [Apps/iOS/README.md](../Apps/iOS/README.md) |

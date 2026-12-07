@@ -4468,3 +4468,12 @@
 "Some features are turned off." = "一部の機能がオフになっています。";
 "Every feature below is on. Features added later stay off." = "以下の機能はすべてオンです。今後追加される機能はオフのままです。";
 "Restrict features for %@" = "%@ の機能を制限";
+
+/* Computer Use */
+"Computer Use" = "コンピュータ操作";
+"Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "各タスクで許可したこの Mac のアプリのウインドウをエージェントが見られるようにします。別のヘルパー Yardlet Computer Use がこれを行います。設定の変更は次回タスクの開始時または再開時から適用されます。";
+"Let this task see and use %@?" = "このタスクに %@ の表示と使用を許可しますか？";
+"Text and pictures from its windows are sent to the model's provider." = "このアプリのウインドウのテキストと画像はモデルのプロバイダに送信されます。";
+"Web browsers and finance apps can only be viewed." = "Web ブラウザと金融アプリは表示のみ許可できます。";
+"View only" = "表示のみ許可";
+"Allow control" = "操作も許可";

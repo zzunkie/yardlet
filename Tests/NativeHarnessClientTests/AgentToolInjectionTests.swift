@@ -814,6 +814,89 @@ final class AgentToolInjectionTests: XCTestCase {
         }
     }
 
+    @MainActor
+    private final class StubComputerUse: ComputerUseToolHandling {
+        var computerUseSwitchIsOn = false
+        var calls: [String] = []
+
+        func callComputerUseTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+            calls.append(name)
+            return .text("mac \(name)")
+        }
+    }
+
+    func testComputerUseOffLeavesEveryHarnessesServerAsItWasAndOnAddsOnlyItsOwnTools() async throws {
+        let computerUse = StubComputerUse()
+        let without = broker()
+        let off = broker()
+        off.computerUse = computerUse
+        for broker in [without, off] { broker.codeModeSetting = { .off } }
+        let names = ComputerUseToolCatalog.tools.map(\.name)
+        XCTAssertTrue(Set(names).isDisjoint(with: AgentToolServerLaunch.claudeAllowedToolNames))
+        XCTAssertTrue(Set(names).isDisjoint(with: AgentToolHarnessApproval.askedByHarness),
+                      "Codex's per-session config stays byte for byte as it was")
+
+        func served(_ broker: AgentToolBroker, _ harness: HarnessKind) async throws
+            -> (launch: AgentToolServerLaunch, tools: [ToolJSON], task: UUID) {
+            let task = UUID()
+            let launch = try XCTUnwrap(broker.agentToolServer(
+                for: task, workspaceRoots: [], connectorScope: ConnectorTaskScope(harness: harness, nativeServers: [])))
+            let token = try XCTUnwrap(launch.environment[AgentToolEnvironment.token])
+            let list = try XCTUnwrapAsync(await broker.list(AgentToolCall(
+                token: token, session: task.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod)))
+            return (launch, list.tools, task)
+        }
+        func comparable(_ launch: AgentToolServerLaunch) -> AgentToolServerLaunch {
+            var launch = launch
+            launch.environment[AgentToolEnvironment.token] = nil
+            launch.environment[AgentToolEnvironment.session] = nil
+            return launch
+        }
+        func instructions(_ launch: AgentToolServerLaunch) -> String {
+            AgentToolCatalog.serverInstructions(services: AgentToolEnvironment.services(in: launch.environment),
+                                                codeMode: AgentToolEnvironment.codeMode(in: launch.environment),
+                                                computerUse: AgentToolEnvironment.computerUse(in: launch.environment))
+        }
+
+        for harness in [HarnessKind.claudeCode, .codex, .antigravityCLI, .openCode, .pi] {
+            let before = try await served(without, harness)
+            let after = try await served(off, harness)
+            XCTAssertEqual(comparable(after.launch), comparable(before.launch), harness.rawValue)
+            XCTAssertEqual(after.launch.codexConfig["mcp_servers"]?["yardlet"]?["tools"],
+                           before.launch.codexConfig["mcp_servers"]?["yardlet"]?["tools"], harness.rawValue)
+            XCTAssertEqual(after.tools, before.tools, harness.rawValue)
+            XCTAssertEqual(instructions(after.launch), instructions(before.launch), harness.rawValue)
+            XCTAssertEqual(instructions(after.launch), AgentToolCatalog.serverInstructions(services: []))
+        }
+
+        computerUse.computerUseSwitchIsOn = true
+        for harness in [HarnessKind.claudeCode, .codex, .antigravityCLI, .openCode, .pi] {
+            let on = try await served(off, harness)
+            XCTAssertEqual(on.launch.environment[AgentToolEnvironment.computerUseHint], "1")
+            XCTAssertTrue(instructions(on.launch).hasSuffix(" " + ComputerUseToolCatalog.instructions))
+            XCTAssertEqual(on.launch.additionalClaudeAllowedToolNames.suffix(3), names[...],
+                           "The card guards what they see, as the simulator's read-only tools")
+            let listed = on.tools.filter { names.contains($0["name"]?.stringValue ?? "") }
+            XCTAssertEqual(listed.compactMap { $0["name"]?.stringValue }, names, harness.rawValue)
+            XCTAssertTrue(listed.allSatisfy { $0["annotations"]?["readOnlyHint"] == .bool(true) })
+        }
+
+        let task = try await served(off, .claudeCode)
+        let token = try XCTUnwrap(task.launch.environment[AgentToolEnvironment.token])
+        let called = await off.handle(AgentToolCall(token: token, session: task.task.uuidString,
+                                                    tool: ComputerUseToolCatalog.apps, arguments: .object([:])))
+        XCTAssertEqual(called.text, "mac mac_apps")
+
+        computerUse.computerUseSwitchIsOn = false
+        let refused = await off.handle(AgentToolCall(token: token, session: task.task.uuidString,
+                                                     tool: ComputerUseToolCatalog.apps, arguments: .object([:])))
+        XCTAssertEqual(refused.failure?.kind, .refused)
+        XCTAssertEqual(computerUse.calls, [ComputerUseToolCatalog.apps], "Turned off, nothing reaches the helper")
+        let afterOff = try XCTUnwrapAsync(await off.list(AgentToolCall(
+            token: token, session: task.task.uuidString, tool: "", arguments: .object([:]), method: AgentToolCall.listMethod)))
+        XCTAssertFalse(afterOff.tools.contains { names.contains($0["name"]?.stringValue ?? "") })
+    }
+
     func testAntigravityCompactToolSurfaceFitsEagerBudgetAndPreservesFullSchemasForOtherHarnesses() async throws {
         let broker = broker()
         let suggestions = StubSuggestionHandler()

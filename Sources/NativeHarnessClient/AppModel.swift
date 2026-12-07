@@ -267,6 +267,10 @@ final class AppModel {
     @ObservationIgnored var followedSimulatorPreference: Bool?
     @ObservationIgnored var endSimulatorScreens: @MainActor () -> Void = {}
     @ObservationIgnored lazy var simulatorTools: SimulatorAgentTools = makeSimulatorTools()
+    @ObservationIgnored lazy var computerUseTools: ComputerUseAgentTools = makeComputerUseTools()
+    @ObservationIgnored var computerUsePreferenceObserver: (any NSObjectProtocol)?
+    @ObservationIgnored var followedComputerUsePreference: Bool?
+    @ObservationIgnored var computerUseToolsChanged: @MainActor () -> Void = {}
     var simulatorInstalls = SimulatorInstalls()
     @ObservationIgnored var askToRemoveSimulatorInstalls: @MainActor ([SimulatorInstalledItem]) async -> Bool = { _ in false }
     @ObservationIgnored var reportSimulatorRemovalFailures: @MainActor ([(SimulatorInstalledItem, String)]) -> Void = { _ in }
@@ -2960,6 +2964,7 @@ final class AppModel {
             composerDrafts.remove(for: session.id)
             simulators.taskRemoved(session.id)
             simulatorTools.taskRemoved(session.id)
+            computerUseTools.taskRemoved(session.id)
             pullRequestDetails.forget(session.id)
             withdrawApprovalNotifications(for: session.id)
             eventsBySessionID.removeValue(forKey: session.id)
