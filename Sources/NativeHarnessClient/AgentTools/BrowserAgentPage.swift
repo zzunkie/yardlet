@@ -148,6 +148,7 @@ final class BrowserAgentPage {
     func clearRefs() {
         refs = [:]
         refNames = [:]
+        lastSnapshot = nil
         if snapshotCount > 0 { refsEndedByNavigation = true }
     }
 

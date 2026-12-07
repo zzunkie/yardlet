@@ -15,7 +15,8 @@ enum BrowserScreenshotMarks {
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                                      bitmapInfo: format == "jpeg" ? CGImageAlphaInfo.noneSkipLast.rawValue
+                                        : CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let width = CGFloat(picture.width), height = CGFloat(picture.height)
         let scale = cssWidth > 0 ? width / CGFloat(cssWidth) : 1
         context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
@@ -27,18 +28,19 @@ enum BrowserScreenshotMarks {
             CGRect(x: mark.box.x * scale, y: mark.box.y * scale, width: mark.box.width * scale,
                    height: mark.box.height * scale).integral.intersection(canvas)
         }
-        for (index, box) in boxes.enumerated() where !box.isNull {
+        for (index, box) in boxes.enumerated() where !box.isNull && !box.isEmpty {
             let color = Self.color(index)
             context.setFillColor(color.copy(alpha: 0.12) ?? color)
             context.fill(box)
             context.setStrokeColor(color.copy(alpha: 0.95) ?? color)
             context.setLineWidth(line)
-            context.stroke(box.insetBy(dx: line / 2, dy: line / 2))
+            let inset = box.insetBy(dx: line / 2, dy: line / 2)
+            context.stroke(!inset.isNull && !inset.isEmpty ? inset : box)
         }
         let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, 11 * scale, nil)
             ?? CTFontCreateWithName("Helvetica-Bold" as CFString, 11 * scale, nil)
         let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
-        for (index, box) in boxes.enumerated() where !box.isNull {
+        for (index, box) in boxes.enumerated() where !box.isNull && !box.isEmpty {
             let text = NSAttributedString(string: marks[index].label, attributes: [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): white
@@ -54,7 +56,8 @@ enum BrowserScreenshotMarks {
             origin.y = min(max(0, origin.y), max(0, height - size.height))
             let badge = CGRect(origin: origin, size: size)
             let color = Self.color(index)
-            context.addPath(CGPath(roundedRect: badge, cornerWidth: 3 * scale, cornerHeight: 3 * scale, transform: nil))
+            let corner = max(0, min(3 * scale, badge.width / 2, badge.height / 2))
+            context.addPath(CGPath(roundedRect: badge, cornerWidth: corner, cornerHeight: corner, transform: nil))
             context.setFillColor(color)
             context.fillPath()
             context.saveGState()

@@ -855,12 +855,12 @@ final class BrowserAgentTools {
         if let selector { scope = try await selectorElement(selector, on: page) }
         let scopeName = scopeRef ?? selector.map { "the element matching \"\($0)\"" }
         let layout = viewportOnly ? try await readLayout(page, owners: read.owners) : nil
-        let offscreen = layout?.offscreen ?? []
+        let viewport = layout.map { BrowserAgentSnapshot.Viewport(offscreen: $0.offscreen, boxed: Set($0.boxes.keys)) }
         let names = page.referenceNames()
         let scrub: (String) -> String = { [unowned self] in VaultSetupText.scrub(self.scrub($0)) }
         let renderLimit = query == nil && !interactiveOnly ? 60_000 : BrowserAgentSnapshot.searchMaximumRenderLength
         var rendered = BrowserAgentSnapshot.render(frames: read.frames, maximumLength: renderLimit,
-                                                   hidden: hidden, offscreen: offscreen, scrub: scrub, named: names.named,
+                                                   hidden: hidden, viewport: viewport, scrub: scrub, named: names.named,
                                                    nextNumber: names.next)
         var part = ""
         var sourceTruncated = rendered.isTruncated
@@ -869,7 +869,7 @@ final class BrowserAgentTools {
             var named = names.named
             for (name, element) in rendered.refs { named[element] = name }
             guard let scoped = BrowserAgentSnapshot.render(scope, in: read.frames, maximumLength: renderLimit,
-                                                           hidden: hidden, offscreen: offscreen, scrub: scrub, named: named,
+                                                           hidden: hidden, viewport: viewport, scrub: scrub, named: named,
                                                            nextNumber: rendered.nextNumber) else {
                 if let scopeRef {
                     throw BrowserAgentToolError("\(scopeRef) has left the page since snapshot \(page.snapshotCount) of "
@@ -885,7 +885,7 @@ final class BrowserAgentTools {
             sourceTruncated = scoped.isTruncated
             isEmptyContent = scoped.isEmpty
             rendered.text = scoped.isEmpty
-                ? (offscreen.contains(scope) ? "(\(scopeName) is outside the viewport now.)"
+                ? (layout?.offscreen.contains(scope) == true ? "(\(scopeName) is outside the viewport now.)"
                     : "(\(scopeName) shows nothing readable now: it may be hidden or empty.)")
                 : scoped.text
             part = ", only \(scopeName) and what it holds"
@@ -898,9 +898,7 @@ final class BrowserAgentTools {
                 isEmptyContent = kept.isEmpty
                 rendered.text = kept.isEmpty
                     ? "(No interactive elements" + (viewportOnly ? " in the viewport" : "") + ".)"
-                    : query == nil ? BrowserAgentSnapshot.capped(kept, maximumLength: 60_000, note: "… The page has more "
-                        + "interactive elements than one snapshot holds; the rest was left out. Scroll and use viewportOnly, "
-                        + "or read a part with ref.") : kept
+                    : query == nil ? Self.cappedInteractive(kept) : kept
             }
         }
         if let query {
@@ -917,30 +915,37 @@ final class BrowserAgentTools {
             }
         }
         let previous = page.lastSnapshot
-        let navigated = page.navigatedSinceSnapshot
+        let navigated = page.navigatedSinceSnapshot || page.refsEndedByNavigation
         page.replaceRefs(rendered.refs, frameOwners: read.owners, eventMark: mark, nextNumber: rendered.nextNumber)
         let key = Self.snapshotKey(scope: scope, interactiveOnly: interactiveOnly, viewportOnly: viewportOnly)
         let lines = rendered.text.components(separatedBy: "\n")
         page.lastSnapshot = query == nil ? BrowserAgentPage.KeptSnapshot(key: key, lines: lines, number: page.snapshotCount) : nil
         if wantsDiff {
-            if let previous, !navigated, previous.key == key, previous.number == page.snapshotCount - 1 {
+            let earlier = page.snapshotCount - 1
+            if earlier == 0 {
+                part += ", in full: there is no earlier snapshot of this tab to compare"
+            } else if navigated {
+                part += ", in full: the page navigated since snapshot \(earlier)"
+            } else if let previous, previous.number == earlier, previous.key == key {
                 let difference = BrowserAgentSnapshot.difference(from: previous.lines, to: lines)
-                part += ", changes since snapshot \(previous.number)"
-                rendered.text = difference.text.isEmpty ? "(Nothing changed since snapshot \(previous.number).)"
+                part += ", changes since snapshot \(earlier)"
+                rendered.text = difference.text.isEmpty ? "(Nothing changed since snapshot \(earlier).)"
                     : "\(difference.added) added, \(difference.removed) removed, \(difference.changed) changed "
                         + "(+ added, - removed, ~ changed):\n" + difference.text
-            } else if let previous, navigated || previous.number != page.snapshotCount - 1 {
-                part += navigated ? ", in full: the page navigated since snapshot \(page.snapshotCount - 1)"
-                    : ", in full: snapshot \(page.snapshotCount - 1) was not kept for comparing"
-            } else if previous != nil {
-                part += ", in full: snapshot \(page.snapshotCount - 1) read another part or with other options"
+            } else if let previous, previous.number == earlier {
+                part += ", in full: snapshot \(earlier) read another part or with other options"
             } else {
-                part += ", in full: there is no earlier snapshot of this tab to compare"
+                part += ", in full: snapshot \(earlier) was a search, which is not kept for comparing"
             }
         }
         let location = try await pageLocation(page)
         return .text("Page URL: \(location.url)\nPage title: \(location.title)\nSnapshot \(page.snapshotCount) of tabId \"\(page.tabID)\""
             + "\(part)\n\n\(rendered.text)")
+    }
+
+    private static func cappedInteractive(_ text: String) -> String {
+        BrowserAgentSnapshot.capped(text, maximumLength: 60_000, note: "… The page has more interactive elements than one "
+            + "snapshot holds; the rest was left out. Scroll and use viewportOnly, or read a part with ref.")
     }
 
     private static func snapshotKey(scope: BrowserAgentSnapshot.Ref?, interactiveOnly: Bool, viewportOnly: Bool) -> String {
@@ -972,23 +977,24 @@ final class BrowserAgentTools {
     }
 
     private func selectorElement(_ selector: String, on page: BrowserAgentPage) async throws -> BrowserAgentSnapshot.Ref {
-        let literal = (try? JSONEncoder().encode(selector)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
-        let found = try await send(page, "Runtime.evaluate", [
-            "expression": .string("document.querySelector(\(literal))"), "objectGroup": .string("yardlet-snapshot-selector")
-        ])
-        defer { Task { _ = try? await self.send(page, "Runtime.releaseObjectGroup", ["objectGroup": .string("yardlet-snapshot-selector")]) } }
-        if let details = found["exceptionDetails"] {
-            let message = details["exception"]?["description"]?.stringValue ?? details["text"]?.stringValue ?? "invalid selector"
-            throw BrowserAgentToolError("browser_snapshot selector \"\(selector)\" is not a valid CSS selector: "
-                + "\(message.components(separatedBy: "\n").first ?? message)",
-                AgentToolFailure(.invalidArguments, retry: .withChanges))
+        let document = try await send(page, "DOM.getDocument", ["depth": .integer(0)])
+        guard let root = document["root"]?["nodeId"]?.integerValue else {
+            throw BrowserAgentToolError("The page has no document to search for \"\(selector)\" yet.",
+                                        AgentToolFailure(.notFound, retry: .later))
         }
-        guard found["result"]?["subtype"]?.stringValue == "node", let object = found["result"]?["objectId"]?.stringValue else {
+        let found: JSONValue
+        do {
+            found = try await send(page, "DOM.querySelector", ["nodeId": .integer(root), "selector": .string(selector)])
+        } catch let error as BrowserAgentToolError where error.message.hasPrefix("The browser refused DOM.querySelector") {
+            throw BrowserAgentToolError("browser_snapshot selector \"\(selector)\" is not a valid CSS selector.",
+                                        AgentToolFailure(.invalidArguments, retry: .withChanges))
+        }
+        guard let node = found["nodeId"]?.integerValue, node != 0 else {
             throw BrowserAgentToolError("No element on the page matches \"\(selector)\" (the selector reads the top frame "
                 + "only). browser_snapshot with query finds text in every frame.",
                 AgentToolFailure(.notFound, retry: .withChanges, details: ["selector": .string(selector)]))
         }
-        let described = try await send(page, "DOM.describeNode", ["objectId": .string(object)])
+        let described = try await send(page, "DOM.describeNode", ["nodeId": .integer(node)])
         guard let backend = described["node"]?["backendNodeId"]?.integerValue else {
             throw BrowserAgentToolError("No element on the page matches \"\(selector)\".",
                                         AgentToolFailure(.notFound, retry: .withChanges))
@@ -1551,6 +1557,15 @@ final class BrowserAgentTools {
                     + "manager and then fills its first code, without showing you the key.")
             }
         }
+        var marked = 0
+        if let marking {
+            page.replaceRefs(marking.refs, frameOwners: marking.owners, eventMark: marking.eventMark,
+                             nextNumber: marking.nextNumber)
+            page.lastSnapshot = BrowserAgentPage.KeptSnapshot(
+                key: Self.snapshotKey(scope: nil, interactiveOnly: true, viewportOnly: false), lines: marking.lines,
+                number: page.snapshotCount)
+            marked = page.snapshotCount
+        }
         let location = try? await pageLocation(page)
         var text = "Screenshot of \(location?.url ?? "the page"), \(Self.format(clip.width))×\(Self.format(clip.height)) CSS pixels."
         if pageHeight > clip.height { text += " The page is \(Self.format(pageHeight)) CSS pixels tall; this is its top." }
@@ -1565,7 +1580,7 @@ final class BrowserAgentTools {
                 drawn = nil
             }
             if let drawn { picture = drawn.base64EncodedString() }
-            text += "\n" + Self.legend(marking.marks, names: marking.names, snapshot: marking.snapshot, tabID: page.tabID,
+            text += "\n" + Self.legend(marking.marks, names: marking.names, snapshot: marked, tabID: page.tabID,
                                        drawn: drawn != nil, dropped: marking.dropped)
         }
         return AgentToolResult(content: [.image(data: picture, mimeType: "image/\(format)"), .text(text)])
@@ -1573,8 +1588,18 @@ final class BrowserAgentTools {
 
     static let maximumMarks = 150
 
-    private func annotationMarks(on page: BrowserAgentPage, in clip: BrowserAgentBox) async throws
-        -> (marks: [BrowserAgentMark], names: [String], snapshot: Int, dropped: Int) {
+    struct Marking {
+        var marks: [BrowserAgentMark]
+        var names: [String]
+        var dropped: Int
+        var refs: [String: BrowserAgentSnapshot.Ref]
+        var owners: [String: BrowserAgentSnapshot.Ref]
+        var eventMark: Int
+        var nextNumber: Int
+        var lines: [String]
+    }
+
+    private func annotationMarks(on page: BrowserAgentPage, in clip: BrowserAgentBox) async throws -> Marking {
         let mark = page.cdp.eventLogMark
         guard let hidden = await vaultSecretNodes(on: page) else {
             throw BrowserAgentToolError("This page holds a password or code, and Yardlet could not tell which parts of it "
@@ -1587,30 +1612,26 @@ final class BrowserAgentTools {
         let rendered = BrowserAgentSnapshot.render(frames: read.frames, maximumLength: BrowserAgentSnapshot.searchMaximumRenderLength,
                                                    hidden: hidden, scrub: scrub, named: names.named, nextNumber: names.next)
         let layout = try await readLayout(page, owners: read.owners, shown: clip)
-        page.replaceRefs(rendered.refs, frameOwners: read.owners, eventMark: mark, nextNumber: rendered.nextNumber)
         let interactive = BrowserAgentSnapshot.interactive(rendered.text)
-        page.lastSnapshot = BrowserAgentPage.KeptSnapshot(
-            key: Self.snapshotKey(scope: nil, interactiveOnly: true, viewportOnly: false),
-            lines: interactive.isEmpty ? ["(No interactive elements.)"] : interactive.components(separatedBy: "\n"),
-            number: page.snapshotCount)
-        var marks: [BrowserAgentMark] = []
-        var described: [String] = []
-        var dropped = 0
+        var marking = Marking(marks: [], names: [], dropped: 0, refs: rendered.refs, owners: read.owners, eventMark: mark,
+                              nextNumber: rendered.nextNumber,
+                              lines: interactive.isEmpty ? ["(No interactive elements.)"]
+                                  : Self.cappedInteractive(interactive).components(separatedBy: "\n"))
         for line in interactive.split(separator: "\n") {
             guard let ref = BrowserAgentSnapshot.reference(in: line), let target = BrowserAgentSnapshot.target(of: line),
                   BrowserAgentSnapshot.isMarkable(target.role), let element = rendered.refs[String(ref)],
                   let box = layout.boxes[element] else { continue }
             let shown = box.intersection(clip)
             guard !shown.isNone, shown.width >= 2, shown.height >= 2 else { continue }
-            guard marks.count < Self.maximumMarks else {
-                dropped += 1
+            guard marking.marks.count < Self.maximumMarks else {
+                marking.dropped += 1
                 continue
             }
-            marks.append(BrowserAgentMark(label: String(ref), box: shown.moved(-clip.x, -clip.y)))
+            marking.marks.append(BrowserAgentMark(label: String(ref), box: shown.moved(-clip.x, -clip.y)))
             let name = target.name.map { " " + BrowserAgentSnapshot.quotedName(String($0.prefix(80))) } ?? ""
-            described.append("\(ref) \(target.role)\(name)")
+            marking.names.append("\(ref) \(target.role)\(name)")
         }
-        return (marks, described, page.snapshotCount, dropped)
+        return marking
     }
 
     private static func legend(_ marks: [BrowserAgentMark], names: [String], snapshot: Int, tabID: BrowserTabID, drawn: Bool,

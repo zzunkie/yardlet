@@ -4,9 +4,9 @@ import QuartzCore
 @MainActor
 final class BrowserAgentCursorOverlay {
     let layer = CALayer()
-    private let pointer = CAShapeLayer()
-    private let ripple = CAShapeLayer()
-    private let badge = CALayer()
+    let pointer = CAShapeLayer()
+    let ripple = CAShapeLayer()
+    let badge = CALayer()
     private let label = CATextLayer()
     private var spot: CGPoint?
     private var hiding: Task<Void, Never>?
@@ -108,7 +108,7 @@ final class BrowserAgentCursorOverlay {
             spot = target
             if action == .click { pulse(at: target, still: still, delay: still || from == target ? 0 : 0.28) }
         }
-        place(Self.text(for: action), near: spot, in: bounds, still: still || !wasHidden)
+        place(Self.text(for: action), near: spot, in: bounds, still: still || wasHidden)
         if wasHidden, !still { fadeIn() }
         CATransaction.commit()
         hiding = Task { [weak self, lingers] in
@@ -135,6 +135,7 @@ final class BrowserAgentCursorOverlay {
         ripple.opacity = 0
         spot = nil
         pointer.isHidden = true
+        badge.frame = .zero
         CATransaction.commit()
     }
 
@@ -175,7 +176,6 @@ final class BrowserAgentCursorOverlay {
         let group = CAAnimationGroup()
         group.duration = still ? 0.4 : 0.5
         group.beginTime = CACurrentMediaTime() + delay
-        group.fillMode = .backwards
         if still {
             group.animations = [fade]
         } else {

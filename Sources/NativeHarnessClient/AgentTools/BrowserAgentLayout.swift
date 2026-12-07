@@ -67,6 +67,7 @@ struct BrowserAgentLayout: Equatable {
         let unit = devicePixels.isFinite && devicePixels > 0 ? devicePixels : 1
         func scroll(_ document: JSONValue, _ axis: String) -> Double { (document[axis]?.doubleValue ?? 0) / unit }
         var placed: [Int: (dx: Double, dy: Double, shown: BrowserAgentBox)] = [:]
+        var seenOnScreen: Set<BrowserAgentSnapshot.Ref> = []
         let top = documents[0]
         placed[0] = frameContent.map {
             ($0.x - scroll(top, "scrollOffsetX"), $0.y - scroll(top, "scrollOffsetY"), shown)
@@ -98,8 +99,14 @@ struct BrowserAgentLayout: Equatable {
                       let box = Self.box(bounds[position], unit) else { continue }
                 let element = BrowserAgentSnapshot.Ref(node: backend, session: session)
                 let onPage = box.moved(place.dx, place.dy)
-                if boxes[element] == nil { boxes[element] = onPage }
-                if !onPage.meets(place.shown) { offscreen.insert(element) }
+                if onPage.meets(place.shown) {
+                    if boxes[element].map({ !$0.meets(place.shown) }) ?? true { boxes[element] = onPage }
+                    offscreen.remove(element)
+                    seenOnScreen.insert(element)
+                } else {
+                    if boxes[element] == nil { boxes[element] = onPage }
+                    if !seenOnScreen.contains(element) { offscreen.insert(element) }
+                }
                 let child = children[nodeIndex].flatMap { documents.indices.contains($0) ? $0 : nil }
                 guard child != nil || owners.contains(element) else { continue }
                 let client = inner.indices.contains(position) ? Self.box(inner[position], unit) : nil
