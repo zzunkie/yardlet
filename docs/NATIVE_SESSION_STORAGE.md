@@ -253,6 +253,9 @@ replaces its runtime while Yardlet runs (the Claude app deletes the previous ver
 file each time, so whatever starts a CLI or asks it something uses it; what reads the runtime often on the main thread
 (the screens, the remote's snapshot) reads the one last found (`knownURL`), which a new selection, discovery and each
 `selectedURL` update, and which is looked at again away from the main thread at most every five seconds while it is read.
+The installs offered as choices (`discoveredInstalls`, `automaticURL`) are likewise the ones last found: the search
+directories are scanned away from the main thread when the selection changes, when `findNewest` runs (Settings ›
+CLI Updates and the remote host settings), and at most every thirty seconds while the list is read.
 
 A task runs on its harness's current runtime each time its runtime starts (`AppModel.runtime(of:)`): the one the person
 chose in Settings › Harnesses, or else the newest install found, as the Claude app and the Codex app open every

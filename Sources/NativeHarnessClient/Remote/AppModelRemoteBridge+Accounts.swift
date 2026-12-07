@@ -311,7 +311,7 @@ extension AppModelRemoteBridge {
 
     private func remoteHarnessRuntime(for descriptor: HarnessDescriptor, in model: AppModel) -> RemoteHarnessRuntime {
         let selections = model.runtimeSelections
-        let selectedURL = selections.selectedURL(for: descriptor.id)
+        let selectedURL = selections.knownURL(for: descriptor.id)
         let automaticURL = selections.automaticURL(for: descriptor.id)
         let isExplicit = selections.isChosen(descriptor.id)
         let installs = selections.discoveredInstalls(for: descriptor.id)

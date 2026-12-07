@@ -276,6 +276,30 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         )
     }
 
+    func testAnEarlierScanThatEndsLateKeepsTheLaterScansInstalls() async throws {
+        let root = try temporaryFolder("nhc-late-scan")
+        let first = try versionScript(root.appending(path: "a/claude"), "2.1.80")
+        let second = try versionScript(root.appending(path: "b/claude"), "2.1.90")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        defaults.set(first.path(percentEncoded: false), forKey: "runtime.claude-code.executablePath")
+        let scans = HeldScan(first)
+        let store = RuntimeSelectionStore(defaults: defaults, candidates: { scans.urls(for: $0) },
+                                          versions: RuntimeVersionCache(defaults: defaults))
+
+        XCTAssertEqual(store.discoveredInstalls(for: .claudeCode), [])
+        try await waitUntil { scans.isHolding }
+        scans.add(second)
+        await store.findNewest()
+        let both = [first, second].map(\.standardizedFileURL)
+        XCTAssertEqual(store.discoveredInstalls(for: .claudeCode), both)
+
+        scans.release()
+        try await waitUntil { scans.wasReleased }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(store.discoveredInstalls(for: .claudeCode), both)
+        XCTAssertEqual(scans.count, 2)
+    }
+
     private func temporaryFolder(_ name: String) throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appending(path: "\(name)-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -300,4 +324,34 @@ private final class ReadLog: @unchecked Sendable {
     func add(_ url: URL) { lock.withLock { all.append(url.standardizedFileURL) } }
     var urls: [URL] { lock.withLock { all } }
     var count: Int { urls.count }
+}
+
+private final class HeldScan: @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = DispatchSemaphore(value: 0)
+    private var claude: [URL]
+    private var calls = 0
+    private var holding = false
+    private var released = false
+
+    init(_ url: URL) { claude = [url] }
+    func add(_ url: URL) { lock.withLock { claude.append(url) } }
+    var isHolding: Bool { lock.withLock { holding } }
+    var wasReleased: Bool { lock.withLock { released } }
+    var count: Int { lock.withLock { calls } }
+
+    func release() { gate.signal() }
+
+    func urls(for harness: HarnessKind) -> [URL] {
+        guard harness == .claudeCode else { return [] }
+        let (call, urls) = lock.withLock {
+            calls += 1
+            return (calls, claude)
+        }
+        guard call == 1 else { return urls }
+        lock.withLock { holding = true }
+        gate.wait()
+        lock.withLock { released = true }
+        return urls
+    }
 }
