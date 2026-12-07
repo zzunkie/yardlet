@@ -49,7 +49,7 @@ struct ComputerUseApprovalCard: Equatable {
 }
 
 @MainActor
-final class ComputerUseAgentTools {
+final class ComputerUseAgentTools: ComputerUseToolHandling {
     static let personUseWindow: Double = 30
     static let mostNodes = 3_000
 
@@ -70,6 +70,9 @@ final class ComputerUseAgentTools {
         var lines: [ComputerUseSnapshotLine]
     }
 
+    var toolsChanged: @MainActor () -> Void = {}
+    private var preferenceObserver: (any NSObjectProtocol)?
+    private var followed: Bool?
     private var books: [UUID: [WindowKey: ComputerUseRefBook]] = [:]
     private var snapshots: [UUID: [WindowKey: Snapshot]] = [:]
     private var snapshotCount: [UUID: Int] = [:]
@@ -91,6 +94,32 @@ final class ComputerUseAgentTools {
         } catch {
             return .failure("Yardlet Computer Use failed: \(error.localizedDescription)", .unreachable, retry: .later)
         }
+    }
+
+    var computerUseSwitchIsOn: Bool { isOn() }
+
+    func callComputerUseTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        await run(tool: name, arguments: arguments, task: callerID)
+    }
+
+    func followPreference(in defaults: UserDefaults) {
+        guard preferenceObserver == nil else { return }
+        nonisolated(unsafe) let watched = defaults
+        preferenceObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.follow(isOn: ComputerUsePreference.isOn(in: watched)) }
+        }
+        follow(isOn: ComputerUsePreference.isOn(in: defaults))
+    }
+
+    func follow(isOn: Bool) {
+        guard isOn != followed else { return }
+        let wasFollowed = followed != nil
+        followed = isOn
+        guard wasFollowed else { return }
+        if !isOn { turnOff() }
+        toolsChanged()
     }
 
     func taskRemoved(_ task: UUID) {

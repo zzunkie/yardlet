@@ -49,6 +49,7 @@ protocol SimulatorToolHandling: AnyObject {
 protocol ComputerUseToolHandling: AnyObject {
     var computerUseSwitchIsOn: Bool { get }
     func callComputerUseTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult
+    func taskRemoved(_ task: UUID)
 }
 
 @MainActor
@@ -260,6 +261,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         browserToolsByTask.removeValue(forKey: localSessionID)
         simulatorToolsByTask.removeValue(forKey: localSessionID)
         computerUseByTask.removeValue(forKey: localSessionID)
+        computerUse?.taskRemoved(localSessionID)
         connectorScopes.removeValue(forKey: localSessionID)
         claudeAllowedConnectorTools.removeValue(forKey: localSessionID)
         approvedReadServices.removeValue(forKey: localSessionID)

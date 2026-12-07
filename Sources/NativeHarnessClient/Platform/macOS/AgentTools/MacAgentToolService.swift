@@ -11,6 +11,7 @@ final class MacAgentToolService: NativeSurfaceResource {
     let tabs: BrowserAgentTabs
     let connectors: ConnectorCenter
     let vault: VaultCenter
+    let computerUse = ComputerUseAgentTools()
     private let directory: URL
     private var listener: UnixSocketListener?
     private var sharesTerminal = true
@@ -119,6 +120,10 @@ final class MacAgentToolService: NativeSurfaceResource {
         Self.preparation = .made
         connectors = ConnectorCenter(environment: connectorEnvironment, saved: saved?.connectors)
         broker.connectors = connectors
+        computerUse.driver = MacComputerUseHelper()
+        computerUse.scrub = { [weak broker = self.broker] in broker?.scrubPageText($0) ?? CredentialText.scrub($0) }
+        computerUse.toolsChanged = { [weak broker = self.broker] in broker?.toolsMayHaveChanged() }
+        broker.computerUse = computerUse
         broker.renderWidget = { code in
             let appearance = WidgetSnapshotRenderer.appAppearance()
             return await WidgetSnapshotRenderer().render(code, isDark: appearance.isDark, background: appearance.background)

@@ -823,6 +823,8 @@ final class AgentToolInjectionTests: XCTestCase {
             calls.append(name)
             return .text("mac \(name)")
         }
+
+        func taskRemoved(_ task: UUID) {}
     }
 
     func testComputerUseOffLeavesEveryHarnessesServerAsItWasAndOnAddsOnlyItsOwnTools() async throws {

@@ -91,8 +91,6 @@ extension AppModel {
             model.simulatorTools.drivers[.iOS] = MacIOSSimulatorDriver(screens: MacSimulatorScreens.shared)
             model.simulatorTools.drivers[.android] = MacAndroidEmulatorDriver(screens: MacSimulatorScreens.shared)
             model.simulatorTools.scrub = { MacAgentToolService.shared.broker.scrubPageText($0) }
-            model.computerUseTools.driver = MacComputerUseHelper()
-            model.computerUseTools.scrub = { MacAgentToolService.shared.broker.scrubPageText($0) }
             wireSimulatorInstalls(to: model)
             model.coordinationLog.fileURL = storageRootURL.appending(path: "logs/task-coordination.log")
             model.followRuntimeChoices()

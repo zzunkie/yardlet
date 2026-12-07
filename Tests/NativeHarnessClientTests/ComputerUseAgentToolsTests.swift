@@ -200,6 +200,22 @@ final class ComputerUseAgentToolsTests: XCTestCase {
         XCTAssertTrue(missing.text.contains("Screen & System Audio Recording"))
     }
 
+    func testTurningTheSwitchOffEndsTheHelperAndForgetsApprovals() async {
+        let (tools, driver, _) = tools()
+        var changes = 0
+        tools.toolsChanged = { changes += 1 }
+        tools.follow(isOn: false)
+        XCTAssertEqual(changes, 0, "Reading the switch at launch changes no task's tools")
+        tools.follow(isOn: true)
+        let task = UUID()
+        _ = await tools.run(tool: ComputerUseToolCatalog.snapshot, arguments: .object(["app": .string("Notes")]), task: task)
+        XCTAssertNotNil(tools.approvals.grant(for: "com.apple.Notes", in: task))
+        tools.follow(isOn: false)
+        XCTAssertEqual(changes, 2)
+        XCTAssertTrue(driver.stopped)
+        XCTAssertNil(tools.approvals.grant(for: "com.apple.Notes", in: task))
+    }
+
     func testOffOrWithoutAHelperNothingRuns() async {
         let (tools, driver, cards) = tools()
         tools.isOn = { false }
