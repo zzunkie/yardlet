@@ -8,18 +8,28 @@ struct BrowserHandoffCode: Equatable, Sendable {
         + "the tab over again."
 
     let origin: String
-    var field: Bool
+    let field: Bool
     let startedAt: ContinuousClock.Instant
     var claimed = false
 
     init?(origin: String, field: Bool, startedAt: ContinuousClock.Instant = .now) {
-        guard VaultSite.suggestion(for: origin) != nil else { return nil }
+        guard let origin = Self.boundOrigin(origin) else { return nil }
         self.origin = origin
         self.field = field
         self.startedAt = startedAt
     }
 
     var site: String { VaultSite.host(of: origin) }
+
+    static func boundOrigin(_ address: String) -> String? {
+        guard let origin = VaultSite.origin(of: address), let url = URL(string: origin),
+              let host = url.host(percentEncoded: false) else { return nil }
+        switch url.scheme {
+        case "https": return origin
+        case "http": return ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host) ? origin : nil
+        default: return nil
+        }
+    }
 
     func isLive(at now: ContinuousClock.Instant = .now) -> Bool {
         now - startedAt < Self.lifetime

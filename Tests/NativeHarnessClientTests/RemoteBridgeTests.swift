@@ -1686,9 +1686,9 @@ final class RemoteBridgeTests: XCTestCase {
             switch method {
             case "Page.getFrameTree":
                 return #"{"frameTree":{"frame":{"id":"main","loaderId":"L1","url":"\#(origin)/sessions/two-factor","securityOrigin":"\#(origin)"}}}"#
-            case "Runtime.evaluate" where params["expression"]?.stringValue?.contains("some(e => looksLikeCodeField(e)") == true:
+            case "Runtime.evaluate" where params["expression"]?.stringValue == VaultPageScripts.showsCodeField:
                 return #"{"result":{"type":"boolean","value":\#(showsField)}}"#
-            case "Runtime.evaluate" where params["expression"]?.stringValue?.contains("isCodeField(focused)") == true:
+            case "Runtime.evaluate" where params["expression"]?.stringValue == VaultPageScripts.remoteCodeTarget:
                 return showsField ? #"{"result":{"type":"object","objectId":"code-field"}}"# : #"{"result":{"type":"object","subtype":"null"}}"#
             case "Runtime.callFunctionOn" where params["objectId"]?.stringValue == "code-field":
                 filledValues += params["arguments"]?.arrayValue?.compactMap { $0["value"]?.stringValue } ?? []
@@ -1733,8 +1733,11 @@ final class RemoteBridgeTests: XCTestCase {
         showsField = true
 
         XCTAssertFalse(tab.vaultFills.holdShownDocument(in: []))
-        let filled = try await fill(notice).get()
-        XCTAssertEqual(filled, "https://github.com")
+        async let first = fill(notice)
+        async let second = fill(notice)
+        let both = await [first, second]
+        XCTAssertEqual(both.compactMap { try? $0.get() }, ["https://github.com"], "two codes at once: one goes in")
+        XCTAssertEqual(both.compactMap(\.failure?.code), [.notAllowed])
         XCTAssertEqual(filledValues.filter { $0 == "QX7K9Z2" }.count, 1)
         XCTAssertEqual(tab.handoff?.answer, .codeEntered(site: "github.com"))
         XCTAssertNil(model.browserHandoffWaits[task.id], "the handoff is answered")
@@ -1765,6 +1768,12 @@ final class RemoteBridgeTests: XCTestCase {
         refusal = await fill(late).failure?.code
         XCTAssertEqual(refusal, .requestNotFound, "past 600 seconds")
         tab.endHandoff()
+
+        XCTAssertNil(BrowserHandoffCode(origin: "file://localhost/Users/me/otp.html", field: true))
+        XCTAssertNil(BrowserHandoffCode(origin: "ftp://localhost", field: true))
+        XCTAssertNil(BrowserHandoffCode(origin: "http://github.com", field: true))
+        XCTAssertEqual(BrowserHandoffCode(origin: "http://localhost:3000", field: true)?.site, "localhost")
+        XCTAssertEqual(BrowserHandoffCode(origin: "HTTPS://GitHub.com", field: true)?.origin, "https://github.com")
 
         let unbound = handOver(code: nil)
         XCTAssertNil(bridge.snapshot().tasks.first?.codeField)

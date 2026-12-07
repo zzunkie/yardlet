@@ -115,9 +115,9 @@ extension AppModel: BrowserHandoffPresenting {
         guard let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(5)) else {
             return refuse(.ended)
         }
-        guard frame.origin == binding.origin else { return refuse(.siteChanged) }
+        guard BrowserHandoffCode.boundOrigin(frame.origin) == binding.origin else { return refuse(.siteChanged) }
         guard await VaultPageScripts.hasCodeField(tab.devTools, timeout: .seconds(5)) else { return refuse(.noCodeField) }
-        guard tab.handoff?.id == handoff.id, tab.handoff?.answer == nil,
+        guard binding.isLive(), !tab.isClosed, tab.session == session, tab.handoff?.id == handoff.id, tab.handoff?.answer == nil,
               browserHandoffWaits[session]?.contains(where: { $0.notice == notice }) == true else { return refuse(.ended) }
         agentTools?.noteVaultValues([code])
         guard await VaultPageScripts.fillCode(tab.devTools, frame: frame, fills: tab.vaultFills, code: code) else {

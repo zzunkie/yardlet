@@ -293,14 +293,14 @@ final class RemoteFixtureTests: XCTestCase {
         let shortCode = try await fill(tab: RemoteFixtureTabs.signInTab, code: "4-8")
         XCTAssertEqual(shortCode.error?.code, .badRequest)
         let otherTab = try await fill(tab: RemoteFixtureTabs.docsTab, code: "QX7K-9Z2")
-        XCTAssertEqual(otherTab.error?.code, .notAllowed)
+        XCTAssertEqual(otherTab.error?.code, .requestNotFound)
         let filled = try await fill(tab: RemoteFixtureTabs.signInTab, code: "QX7K-9Z2")
         XCTAssertTrue(filled.ok)
         let again = try await fill(tab: RemoteFixtureTabs.signInTab, code: "QX7K9Z2")
         XCTAssertEqual(again.error?.code, .requestNotFound, "a handoff takes one code")
 
         let audit = harness.audit.entries().filter { $0.type == "fillCode" }
-        XCTAssertEqual(audit.map(\.result), ["notAllowed", "ok", "requestNotFound"], "a request refused as malformed is not audited")
+        XCTAssertEqual(audit.map(\.result), ["requestNotFound", "ok", "requestNotFound"], "a request refused as malformed is not audited")
         XCTAssertEqual(audit.map(\.origin), [nil, "https://github.com", nil])
         XCTAssertTrue(audit.allSatisfy { $0.task == ID.handoff && $0.device != nil && $0.input == nil })
         let written = try String(contentsOf: harness.auditURL, encoding: .utf8)

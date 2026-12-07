@@ -1531,17 +1531,18 @@ public actor RemoteServer {
                 await self.bridge.perform(.answerHandoff(taskID: taskID, requestID: requestID, answer: answer))
             }
         case let .fillCode(taskID, requestID, tabID, code):
+            let requestingDevice = connections[id]?.deviceID
             let result = await bridge.fillCode(taskID: taskID, requestID: requestID, tabID: tabID, code: code)
             switch result {
             case let .success(origin):
                 tasksDirty = true
                 await refreshTasks(force: true)
                 respond(RemoteResponse(re: envelope.id), to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID, result: "ok",
+                audit?.record(device: requestingDevice, type: request.type, task: taskID, result: "ok",
                               origin: origin, at: now())
             case let .failure(error):
                 respond(.failure(envelope.id, error), to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID,
+                audit?.record(device: requestingDevice, type: request.type, task: taskID,
                               result: error.code.rawValue, at: now())
             }
         case let .chooseAnswer(taskID, requestID, choice, note, values):

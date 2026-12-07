@@ -1435,8 +1435,11 @@ final class BrowserAgentTools {
             handoffNotices[sessionID, default: []].insert(notice)
             if started.isNew {
                 let code = await BrowserHandoffCode.probe(page.cdp)
-                handoffs?.handoffStarted(session: sessionID, tabKey: page.tabKey, reason: started.handoff.reason, notice: notice,
-                                         code: code)
+                if !page.isClosed(), let current = page.handoff(), current.id == started.handoff.id, current.answer == nil,
+                   handoffNotices[sessionID]?.contains(notice) == true {
+                    handoffs?.handoffStarted(session: sessionID, tabKey: page.tabKey, reason: current.reason, notice: notice,
+                                             code: code)
+                }
             }
         }
         let start = ContinuousClock.now

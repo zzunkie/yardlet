@@ -156,9 +156,10 @@ public actor RemoteFixtureBridge: RemoteBridge {
         guard let item = pendingItem(taskID, requestID) else {
             return .failure(tasks[taskID] == nil ? RemoteError(.notFound) : RemoteError(.requestNotFound))
         }
-        guard item.requestKind == "browserHandoff", item.codeField != nil, item.tabId == tabID else {
-            return .failure(RemoteError(.notAllowed, "The page shows no code field"))
+        guard item.requestKind == "browserHandoff", item.tabId == tabID else {
+            return .failure(RemoteError(.requestNotFound, "The handoff is no longer waiting for a code"))
         }
+        guard item.codeField != nil else { return .failure(RemoteError(.notAllowed, "The page shows no code field")) }
         browserChanged()
         resolve(taskID, item: item, status: "answered",
                 reply: "Thanks, the code went in and the session is signed in. The release notes are published at github.com/acme/web/releases.")

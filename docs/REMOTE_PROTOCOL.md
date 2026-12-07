@@ -1387,7 +1387,7 @@ phone and the Mac puts it in, instead of opening the tab and typing into the pag
 
 - When `browser_handoff` hands a tab over, the Mac records the main frame's origin of the page it shows, and whether that
   page shows a field the password manager's code test takes for a one-time code (docs/BROWSER_VAULT_DESIGN.md §14), with
-  or without the password manager on. Only an `https` page (or `localhost`) is recorded. While the handoff waits, its item,
+  or without the password manager on. Only an `https` page, or an `http` page on `localhost`, is recorded. While the handoff waits, its item,
   the task in `snapshot` and `tasksChanged`, and the `attention` event and push that announce it carry
   `"codeField": {"site": "github.com"}`: the host of that recorded origin, which the Mac checked, not what the page says
   of itself. The item's `title` is then that host too. It is absent when the page showed no code field, the handoff has
@@ -1403,7 +1403,8 @@ phone and the Mac puts it in, instead of opening the tab and typing into the pag
   docs/BROWSER_VAULT_DESIGN.md §20), within 600 seconds of its start, and only on its tab: else `requestNotFound`. It
   reads the tab's main frame again and refuses with `notAllowed` when its origin is not the one recorded (the page moved
   to another site), or when the page shows no code field. It fills the main frame's own code field only, never a frame
-  of another site.
+  of another site: one shown on screen, neither disabled nor read-only, that the strict test takes for a one-time code
+  field (the field with the keyboard only when it is such a field), never a field that merely might take a code.
 - One code per handoff. A refusal above, before the code goes near the page, leaves the handoff's one code unused, so
   the phone may send again once the page is right. Once the Mac starts putting the code in, the handoff takes no other
   code, whether the page took it or not (`notAllowed` "The page took no code" when it did not, and `notAllowed` for any
