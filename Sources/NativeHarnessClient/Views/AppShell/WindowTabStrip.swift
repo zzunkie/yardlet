@@ -198,7 +198,10 @@ enum WindowTabMetrics {
         guard count > 0 else { return (tabMaxWidth, tabMaxWidth) }
         let room = available - inset * 2 - CGFloat(count - 1) * spacing
         let even = room / CGFloat(count)
-        if even >= tabMinWidth || count == 1 { return (min(tabMaxWidth, max(even, tabMinWidth)), min(tabMaxWidth, even)) }
+        if even >= tabMinWidth || count == 1 {
+            let width = min(tabMaxWidth, max(even, tabMinWidth))
+            return (width, width)
+        }
         let others = CGFloat(count - 1)
         let other = max(markWidth, min(tabMinWidth, (room - shownMinWidth) / others))
         return (min(tabMaxWidth, max(shownFloor, room - others * other)), other)

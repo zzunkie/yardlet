@@ -604,7 +604,7 @@ struct RemoteHostView: View {
             selection: windowSelection, onSelect: selectTab, onClose: closeTab, onCloseOthers: closeOtherTabs,
             onNewTab: newTab, onOpenTask: { id, before in openInNewTab(.session(id), before: before) },
             onCloseToRight: closeTabs(toTheRightOf:), onReopenClosed: reopenClosedTab,
-            canReopenClosed: shell.canReopenClosedTab)
+            canReopenClosed: shell.canReopenClosedTab(from: windowSelection, isVisitable: isVisitable))
     }
 
     private func newTab() { openInNewTab(.home, before: nil) }
@@ -644,7 +644,7 @@ struct RemoteHostView: View {
     }
 
     private func reopenClosedTab() {
-        guard let item = shell.reopenClosedTab(shown: windowSelection) else { return }
+        guard let item = shell.reopenClosedTab(shown: windowSelection, isVisitable: isVisitable) else { return }
         activate(item)
     }
 
@@ -667,7 +667,7 @@ struct RemoteHostView: View {
         }
         commands.activate = activate
         commands.tabs.canCloseTab = tabStrip != nil
-        commands.tabs.canReopenClosedTab = shell.canReopenClosedTab
+        commands.tabs.canReopenClosedTab = shell.canReopenClosedTab(from: windowSelection, isVisitable: isVisitable)
         commands.tabs.newTab = newTab
         commands.tabs.closeTab = { closeTab(windowSelection) }
         commands.tabs.selectNextTab = { selectTab(by: 1) }
@@ -871,7 +871,9 @@ final class RemoteHostShell {
     @ObservationIgnored private var stepping: WindowItem?
     @ObservationIgnored private var switching: WindowItem?
 
-    var canReopenClosedTab: Bool { !closedTabs.isEmpty }
+    func canReopenClosedTab(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
+        closedTabs.contains { $0.slot.item != shown && isVisitable($0.slot.item) }
+    }
 
     func switchingTab(to item: WindowItem) { switching = item }
 
@@ -934,16 +936,19 @@ final class RemoteHostShell {
         for item in items { histories[item] = nil }
     }
 
-    func reopenClosedTab(shown: WindowItem) -> WindowItem? {
-        guard let closed = closedTabs.popLast() else { return nil }
-        let item = closed.slot.item
-        if tabs.isEmpty { tabs = [shown] }
-        if !tabs.contains(item) {
-            tabs.insert(item, at: min(closed.index, tabs.count))
-            histories[item] = closed.slot.history
+    func reopenClosedTab(shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
+        while let closed = closedTabs.popLast() {
+            let item = closed.slot.item
+            guard item != shown, isVisitable(item) else { continue }
+            if !tabs.contains(item) {
+                if tabs.isEmpty { tabs = [shown] }
+                tabs.insert(item, at: min(closed.index, tabs.count))
+                histories[item] = closed.slot.history
+            }
+            switching = item
+            return item
         }
-        if item != shown { switching = item }
-        return item
+        return nil
     }
 }
 

@@ -1022,6 +1022,7 @@ struct MainWindow: View {
     private func reopenClosedTab() {
         sidebarSection = .tasks
         shellFocusBookmark = nil
+        closeStandIns()
         model.splits.reopenClosedTab()
         focusCurrentContent()
     }

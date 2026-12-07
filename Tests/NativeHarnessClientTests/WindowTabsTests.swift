@@ -204,6 +204,30 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(reopened, ClosedWindowTab.limit)
     }
 
+    func testAReopenedTabStaysRightOfTabsPinnedSinceItClosed() {
+        let store = readyStore()
+        let a = UUID(), b = UUID(), c = UUID()
+        store.activate(.session(a))
+        store.openInNewTab(.session(b))
+        store.openInNewTab(.session(c))
+        store.closeTab(.session(a))
+        store.togglePinTab(.session(c))
+        XCTAssertEqual(store.tabs, [.session(c), .session(b)])
+
+        store.reopenClosedTab()
+        XCTAssertEqual(store.tabs, [.session(c), .session(a), .session(b)])
+        XCTAssertFalse(store.isPinned(.session(a)))
+    }
+
+    func testAnUnpinnedTabBesidePinnedOnesKeepsItsWidthInANarrowStrip() {
+        for available: CGFloat in [-40, 0, WindowTabMetrics.inset * 2, 60] {
+            let widths = WindowTabMetrics.widths(count: 1, available: available)
+            XCTAssertEqual(widths.other, WindowTabMetrics.tabMinWidth, "\(available)")
+            XCTAssertEqual(widths.shown, WindowTabMetrics.tabMinWidth, "\(available)")
+        }
+        XCTAssertEqual(WindowTabMetrics.widths(count: 1, available: 1000).other, WindowTabMetrics.tabMaxWidth)
+    }
+
     func testPinnedTabsStayLeftAndCloseCommandsPassThemBy() throws {
         let repository = InMemorySplitRepository()
         let store = readyStore(repository)
@@ -274,20 +298,53 @@ final class WindowTabsTests: XCTestCase {
         shell.closeTabs([a])
         XCTAssertEqual(shell.tabs, [d])
         XCTAssertNil(shell.histories[a])
-        XCTAssertEqual(shell.reopenClosedTab(shown: d), a)
+        XCTAssertEqual(shell.reopenClosedTab(shown: d, isVisitable: any), a)
         XCTAssertEqual(shell.tabs, [a, d])
         XCTAssertEqual(shell.histories[a]?.backItems, [.home])
-        XCTAssertFalse(shell.canReopenClosedTab)
+        XCTAssertFalse(shell.canReopenClosedTab(from: a, isVisitable: any))
+    }
+
+    func testTheRemoteWindowReopensOnlyATaskTheHostStillHas() {
+        let shell = RemoteHostShell()
+        let a = WindowItem.session(UUID()), b = WindowItem.session(UUID()), gone = WindowItem.session(UUID())
+        let known: (WindowItem) -> Bool = { $0 != gone }
+        shell.tabs = [a, b, gone]
+        shell.closeTabs([b])
+        shell.closeTabs([gone])
+        shell.tabs = []
+        XCTAssertTrue(shell.canReopenClosedTab(from: a, isVisitable: known))
+        XCTAssertEqual(shell.reopenClosedTab(shown: a, isVisitable: known), b, "an archived task is passed over")
+        XCTAssertEqual(shell.tabs, [a, b])
+        XCTAssertFalse(shell.canReopenClosedTab(from: b, isVisitable: known))
+        XCTAssertNil(shell.reopenClosedTab(shown: b, isVisitable: known))
+        XCTAssertEqual(shell.tabs, [a, b])
+
+        let single = RemoteHostShell()
+        single.tabs = [a, b]
+        single.closeTabs([a])
+        single.tabs = []
+        XCTAssertFalse(single.canReopenClosedTab(from: a, isVisitable: known), "the shown task is no tab to reopen")
+        XCTAssertNil(single.reopenClosedTab(shown: a, isVisitable: known))
+        XCTAssertEqual(single.tabs, [], "one tab stays without a strip")
     }
 
     func testAMiddleClickClosesTheTabUnderThePointer() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: .borderless,
-                              backing: .buffered, defer: true)
+                              backing: .buffered, defer: false)
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
         window.contentView = content
+        let strip = NSClipView(frame: NSRect(x: 0, y: 0, width: 250, height: 100))
+        content.addSubview(strip)
         let tab = MiddleClickMonitorView(frame: NSRect(x: 100, y: 0, width: 100, height: 30))
-        content.addSubview(tab)
+        strip.addSubview(tab)
+        let hidden = MiddleClickMonitorView(frame: NSRect(x: 200, y: 0, width: 100, height: 30))
+        strip.addSubview(hidden)
+        defer {
+            tab.removeFromSuperview()
+            hidden.removeFromSuperview()
+        }
         var closed = 0
+        hidden.action = { closed += 100 }
         tab.action = { closed += 1 }
 
         XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))
@@ -299,6 +356,15 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))
         XCTAssertFalse(tab.handle(.otherMouseUp, button: 2, at: NSPoint(x: 300, y: 15)), "released off the tab")
         XCTAssertEqual(closed, 1)
+
+        XCTAssertTrue(hidden.handle(.otherMouseDown, button: 2, at: NSPoint(x: 225, y: 15)))
+        XCTAssertTrue(hidden.handle(.otherMouseUp, button: 2, at: NSPoint(x: 225, y: 15)))
+        XCTAssertEqual(closed, 101, "the part of a tab the strip shows")
+        XCTAssertFalse(hidden.handle(.otherMouseDown, button: 2, at: NSPoint(x: 275, y: 15)),
+                       "a tab scrolled out of the strip is not closed")
+        hidden.isHidden = true
+        XCTAssertFalse(hidden.handle(.otherMouseDown, button: 2, at: NSPoint(x: 225, y: 15)))
+        closed = 1
 
         tab.action = nil
         XCTAssertTrue(tab.handle(.otherMouseDown, button: 2, at: NSPoint(x: 150, y: 15)))

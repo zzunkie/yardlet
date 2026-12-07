@@ -120,7 +120,8 @@ final class MiddleClickMonitorView: NSView {
     }
 
     func handle(_ type: NSEvent.EventType, button: Int, at locationInWindow: NSPoint) -> Bool {
-        guard button == 2, bounds.contains(convert(locationInWindow, from: nil)) else {
+        guard button == 2, !isHiddenOrHasHiddenAncestor,
+              bounds.intersection(visibleRect).contains(convert(locationInWindow, from: nil)) else {
             if type == .otherMouseUp { pressedInside = false }
             return false
         }
