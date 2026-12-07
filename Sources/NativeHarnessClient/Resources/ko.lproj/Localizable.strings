@@ -4337,8 +4337,14 @@
 "Keep Editing" = "계속 쓰기";
 "What you wrote will not be sent." = "작성한 글은 보내지 않습니다.";
 "Where did you get stuck, or what bothered you?" = "어디에서 막혔거나 무엇이 불편했나요?";
-"Keep the note under %@ characters." = "%@자 이내로 써 주세요.";
-"Add an email for a reply" = "답장을 받을 이메일 추가";
+"Use %@ characters or fewer for your note." = "본문을 %@자 이내로 줄여 주세요.";
+"Email for a reply (optional)" = "답변 받을 이메일 (선택)";
+"Leave blank to send anonymously without a reply." = "비워 두면 익명으로 전송되어 답변을 드릴 수 없습니다.";
+"Include error summary" = "오류 요약 함께 보내기";
+"%@ is temporarily overloaded" = "%@가 일시적으로 과부하 상태입니다";
+"%@ returned an overloaded error (HTTP 529). Try again in a moment." = "%@ 서버가 과부하(HTTP 529)를 반환했습니다. 잠시 후 다시 시도하세요.";
+"%@ server error" = "%@ 서버 오류";
+"%@ returned a server error (HTTP %@). Try again in a moment." = "%@ 서버가 오류(HTTP %@)를 반환했습니다. 잠시 후 다시 시도하세요.";
 "Enter an email address, or leave it empty." = "이메일 주소를 입력하거나 비워 두세요.";
 "Sent privately to the Yardlet team, with:" = "Yardlet 팀에 비공개로 전달되며, 다음 정보가 함께 갑니다:";
 "Conversations, file paths, accounts, logs and screenshots are not included." = "대화 내용, 파일 경로, 계정, 로그, 스크린샷은 포함하지 않습니다.";

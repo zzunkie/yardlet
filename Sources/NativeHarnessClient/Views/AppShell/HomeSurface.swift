@@ -780,7 +780,7 @@ private struct NewTaskComposer: View {
                     if let sendFeedback {
                         Button(L10n.string("Send problem report")) {
                             sendFeedback(.problem(surface: .home, harness: draft.harness, failure: .init(
-                                kind: "taskStart", code: PrivateFeedbackContext.errorCode(in: draft.creationError))))
+                                kind: "taskStart"), message: draft.creationError))
                         }
                         .buttonStyle(.borderless)
                         .foregroundStyle(ParityTheme.accentText)

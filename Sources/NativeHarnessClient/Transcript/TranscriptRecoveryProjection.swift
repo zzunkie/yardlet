@@ -3,8 +3,13 @@ import Foundation
 enum TranscriptRecoveryProjection {
     static func errorCardTitle(_ title: String?, message: String, harness: HarnessKind) -> String {
         if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) { return AccountAuthState.paymentRequired.displayName }
-        return title ?? (ProviderSignIn.asksToSignIn(message) ? L10n.format("%@ isn't signed in", harness.displayName)
-            : L10n.format("%@ could not complete the request", harness.displayName))
+        if let title { return title }
+        if ProviderSignIn.asksToSignIn(message) { return L10n.format("%@ isn't signed in", harness.displayName) }
+        switch ProviderHTTPStatus.serverError(in: message) {
+        case "529": return L10n.format("%@ is temporarily overloaded", harness.displayName)
+        case .some: return L10n.format("%@ server error", harness.displayName)
+        case nil: return L10n.format("%@ could not complete the request", harness.displayName)
+        }
     }
 
     static func offersRetry(_ content: TranscriptEntryContent, harness: HarnessKind) -> Bool {
@@ -16,7 +21,12 @@ enum TranscriptRecoveryProjection {
         if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
             return L10n.string("After paying or renewing your subscription, you can retry this request.")
         }
-        return ProviderSignIn.asksToSignIn(message) ? ProviderSignIn.nextStep : errorSummary(message)
+        if ProviderSignIn.asksToSignIn(message) { return ProviderSignIn.nextStep }
+        switch ProviderHTTPStatus.serverError(in: message) {
+        case "529": return L10n.format("%@ returned an overloaded error (HTTP 529). Try again in a moment.", harness.displayName)
+        case let code?: return L10n.format("%@ returned a server error (HTTP %@). Try again in a moment.", harness.displayName, code)
+        case nil: return errorSummary(message)
+        }
     }
 
     static func errorSummary(_ message: String) -> String {

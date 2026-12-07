@@ -50,7 +50,7 @@ struct AccountList: View {
             if let error = store.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 SendProblemReportLink(surface: feedbackSurface, failure: .init(
-                    kind: "accountCheck", code: PrivateFeedbackContext.errorCode(in: error)))
+                    kind: "accountCheck"), message: error)
             }
             if let empty = AccountListProjection.emptyText(mode, choices: choices, search: search) {
                 Text(empty).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

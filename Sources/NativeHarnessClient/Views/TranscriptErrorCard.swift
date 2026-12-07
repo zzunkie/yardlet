@@ -135,6 +135,6 @@ struct TranscriptErrorCard: View {
     private var problemContext: PrivateFeedbackContext {
         let kind = asksToSignIn ? "signIn" : recoverable ? "actionFailed" : "sessionFailed"
         return .problem(surface: feedbackSurface, harness: harness,
-                        failure: .init(kind: kind, code: PrivateFeedbackContext.errorCode(in: message)))
+                        failure: .init(kind: kind), message: message)
     }
 }

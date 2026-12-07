@@ -1040,7 +1040,8 @@ struct RemoteHostFooter: View {
     private var feedbackContext: PrivateFeedbackContext {
         switch model.connection {
         case .unreachable:
-            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "unreachable"))
+            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "unreachable"),
+                     message: model.connectionFailure)
         case .removed:
             .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "removed"))
         case .connecting, .connected, .stopped:

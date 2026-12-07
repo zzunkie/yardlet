@@ -4337,8 +4337,14 @@
 "Keep Editing" = "編集を続ける";
 "What you wrote will not be sent." = "書いた内容は送信されません。";
 "Where did you get stuck, or what bothered you?" = "どこで困りましたか？何が不便でしたか？";
-"Keep the note under %@ characters." = "%@ 文字以内で入力してください。";
-"Add an email for a reply" = "返信用のメールアドレスを追加";
+"Use %@ characters or fewer for your note." = "本文は %@ 文字以内で入力してください。";
+"Email for a reply (optional)" = "返信先メールアドレス（任意）";
+"Leave blank to send anonymously without a reply." = "空欄のまま送信すると匿名になり、返信は届きません。";
+"Include error summary" = "エラーの概要を含める";
+"%@ is temporarily overloaded" = "%@ は一時的に過負荷状態です";
+"%@ returned an overloaded error (HTTP 529). Try again in a moment." = "%@ が過負荷エラー（HTTP 529）を返しました。少し待ってからもう一度お試しください。";
+"%@ server error" = "%@ のサーバーエラー";
+"%@ returned a server error (HTTP %@). Try again in a moment." = "%@ がサーバーエラー（HTTP %@）を返しました。少し待ってからもう一度お試しください。";
 "Enter an email address, or leave it empty." = "メールアドレスを入力するか、空欄のままにしてください。";
 "Sent privately to the Yardlet team, with:" = "Yardlet チームに非公開で届きます。一緒に送られる情報:";
 "Conversations, file paths, accounts, logs and screenshots are not included." = "会話、ファイルパス、アカウント、ログ、スクリーンショットは含まれません。";

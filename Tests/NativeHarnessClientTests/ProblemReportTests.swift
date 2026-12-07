@@ -88,6 +88,7 @@ import XCTest
                 XCTAssertEqual(sent.first?.harness, HarnessKind.codex.displayName)
                 XCTAssertEqual(sent.first?.failure, .init(kind: "actionFailed", code: nil))
                 XCTAssertEqual(sent.first?.surface, .localTask)
+                XCTAssertEqual(sent.first?.errorSummary, message)
                 XCTAssertNotNil(sent.first?.macOS)
             }
         }
