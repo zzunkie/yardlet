@@ -167,8 +167,8 @@ extension BrowserHostPaneController {
         Task { await VaultPageScripts.installWatch(tab.devTools) }
     }
 
-    func releaseVault(_ tab: BrowserTab) {
-        if let watch = vaultWatch, watch.tab == tab.id {
+    func releaseVault(_ tab: BrowserTab, owns: Bool = true) {
+        if owns, let watch = vaultWatch, watch.tab == tab.id {
             tab.devTools.onVaultBinding = nil
             tab.devTools.onFrameAttached = nil
         }
@@ -915,6 +915,8 @@ extension BrowserHostPaneController {
     func contextMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
         var items = pageMenuItems(for: menu)
         items.trailing = vaultMenuItems(on: menu) + loginImportMenuItems()
+        let point = BrowserPoint(x: menu.x, y: menu.y)
+        items.last = [BrowserPanelMenuItem(L10n.string("Inspect Element")) { [weak self] in self?.openDevTools(inspecting: point) }]
         return items
     }
 

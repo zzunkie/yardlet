@@ -4451,3 +4451,11 @@
 "Auto Fit" = "自动适应";
 "Mobile" = "移动版";
 "Desktop" = "桌面版";
+"Inspect Element" = "检查元素";
+"Open Developer Tools" = "打开开发者工具";
+"Close Developer Tools" = "关闭开发者工具";
+"Developer tools" = "开发者工具";
+"Open in Separate Window" = "在单独窗口中打开";
+"Dock Back into Panel" = "放回面板";
+"This browser is open in a separate window." = "此浏览器已在单独的窗口中打开。";
+"Show Window" = "显示窗口";

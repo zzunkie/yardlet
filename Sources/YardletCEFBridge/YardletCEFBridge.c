@@ -159,6 +159,9 @@ static BrowserSlot g_browsers[kMaximumBrowsers];
 static int g_browser_limit = kMaximumBrowsers;
 enum { kWaitingForProfile = -2, kPopupPending = -3 };
 static void release_media_prompts(int tab);
+static void close_orphan_dev_tools(int tab);
+static int devtools_window_open_or_opening(int tab);
+static void prepare_devtools_windows(void);
 static int g_next_popup_tab = 1 << 30;
 
 static void turn_off_preference(cef_request_context_t *context, const char *name) {
@@ -1233,7 +1236,7 @@ static void CEF_CALLBACK life_span_on_before_close(cef_life_span_handler_t *self
     (void)self;
     BrowserSlot *slot = slot_for_browser(browser);
     int tab = slot ? slot->tab : -1;
-    if (tab >= 0) { release_media_prompts(tab); clear_blocked_popups(tab); }
+    if (tab >= 0) { release_media_prompts(tab); clear_blocked_popups(tab); close_orphan_dev_tools(tab); }
     if (slot) {
         int context = slot->contextHandle;
         YARDLET_RELEASE(slot->devtoolsRegistration);
@@ -2481,6 +2484,7 @@ static void prepare_handlers(void) {
     g_devtools_observer.on_dev_tools_message = devtools_on_message;
 
     prepare_slot_clients();
+    prepare_devtools_windows();
 }
 
 int yardlet_cef_load(const char *framework_binary_path, char *error, size_t error_capacity) {
@@ -2733,6 +2737,10 @@ void yardlet_cef_close_browser(int tab) {
     if (host == NULL) return;
     if (slot) slot->closing = 1;
     int leave = slot ? slot->leaveDialog : 0;
+    if (devtools_window_open_or_opening(tab)) {
+        host->close_dev_tools(host);
+        close_orphan_dev_tools(tab);
+    }
     host->close_browser(host, 1);
     YARDLET_RELEASE(host);
     if (leave) yardlet_cef_jsdialog_result(leave, 1, "");
@@ -2831,7 +2839,7 @@ int yardlet_cef_open_browser_count(void) {
     for (int index = 0; index < kMaximumBrowsers; index++) {
         if (g_browsers[index].inUse && g_browsers[index].identifier != kPopupPending) count++;
     }
-    return count;
+    return count + yardlet_cef_dev_tools_views(NULL, NULL, 0);
 }
 
 typedef struct {
@@ -3487,6 +3495,254 @@ int yardlet_cef_send_devtools_message(int tab, const char *message, size_t lengt
     int sent = host->send_dev_tools_message(host, message, length);
     YARDLET_RELEASE(host);
     return sent;
+}
+
+typedef struct {
+    cef_client_t client;
+    cef_life_span_handler_t lifeSpan;
+    cef_display_handler_t display;
+    cef_request_handler_t request;
+    int inUse;
+    int tab;
+    int closing;
+    cef_browser_t *browser;
+} DevToolsWindow;
+
+static DevToolsWindow g_devtools_windows[kMaximumBrowsers];
+
+static DevToolsWindow *devtools_window_of_handler(cef_life_span_handler_t *handler) {
+    return (DevToolsWindow *)((char *)handler - offsetof(DevToolsWindow, lifeSpan));
+}
+
+static DevToolsWindow *devtools_window_of_client(cef_client_t *client) {
+    return (DevToolsWindow *)((char *)client - offsetof(DevToolsWindow, client));
+}
+
+static cef_life_span_handler_t *CEF_CALLBACK devtools_get_life_span_handler(cef_client_t *self) {
+    DevToolsWindow *window = devtools_window_of_client(self);
+    return &window->lifeSpan;
+}
+
+static cef_display_handler_t *CEF_CALLBACK devtools_get_display_handler(cef_client_t *self) {
+    DevToolsWindow *window = devtools_window_of_client(self);
+    return &window->display;
+}
+
+static cef_request_handler_t *CEF_CALLBACK devtools_get_request_handler(cef_client_t *self) {
+    DevToolsWindow *window = devtools_window_of_client(self);
+    return &window->request;
+}
+
+static int devtools_url_is_allowed(const cef_string_t *url) {
+    if (url == NULL || url->str == NULL) return 0;
+    char *text = copy_string(url);
+    int allowed = strncasecmp(text, "devtools:", 9) == 0 || strncasecmp(text, "blob:", 5) == 0
+        || strncasecmp(text, "data:", 5) == 0 || strcasecmp(text, "about:blank") == 0;
+    free(text);
+    return allowed;
+}
+
+static int CEF_CALLBACK devtools_on_before_browse(cef_request_handler_t *self, cef_browser_t *browser,
+                                                  cef_frame_t *frame, cef_request_t *request,
+                                                  int user_gesture, int is_redirect) {
+    (void)self; (void)user_gesture; (void)is_redirect;
+    cef_string_userfree_t url = request ? request->get_url(request) : NULL;
+    int cancel = !devtools_url_is_allowed(url);
+    if (url) p_cef_string_userfree_utf16_free(url);
+    YARDLET_RELEASE(request);
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+    return cancel;
+}
+
+static int CEF_CALLBACK devtools_on_open_urlfrom_tab(cef_request_handler_t *self, cef_browser_t *browser,
+                                                     cef_frame_t *frame, const cef_string_t *target_url,
+                                                     cef_window_open_disposition_t disposition, int user_gesture) {
+    (void)self; (void)target_url; (void)disposition; (void)user_gesture;
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+    return 1;
+}
+
+static void CEF_CALLBACK devtools_on_title_change(cef_display_handler_t *self, cef_browser_t *browser,
+                                                  const cef_string_t *title) {
+    DevToolsWindow *window = (DevToolsWindow *)((char *)self - offsetof(DevToolsWindow, display));
+    YARDLET_RELEASE(browser);
+    emit(window->tab, YardletCEFEventDevToolsWindow, title, NULL, 2);
+}
+
+static int CEF_CALLBACK devtools_on_before_popup(
+    cef_life_span_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, int popup_id,
+    const cef_string_t *target_url, const cef_string_t *target_frame_name,
+    cef_window_open_disposition_t target_disposition, int user_gesture,
+    const cef_popup_features_t *popupFeatures, cef_window_info_t *windowInfo, cef_client_t **client,
+    cef_browser_settings_t *settings, cef_dictionary_value_t **extra_info, int *no_javascript_access) {
+    (void)self; (void)popup_id; (void)target_url; (void)target_frame_name; (void)target_disposition;
+    (void)user_gesture; (void)popupFeatures; (void)windowInfo; (void)client; (void)settings; (void)extra_info;
+    (void)no_javascript_access;
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+    return 1;
+}
+
+static void CEF_CALLBACK devtools_on_after_created(cef_life_span_handler_t *self, cef_browser_t *browser) {
+    DevToolsWindow *window = devtools_window_of_handler(self);
+    if (window->browser == NULL) {
+        window->browser = browser;
+    } else {
+        YARDLET_RELEASE(browser);
+    }
+    emit(window->tab, YardletCEFEventDevToolsWindow, NULL, NULL, 1);
+    if (window->closing || slot_for_tab(window->tab) == NULL) {
+        cef_browser_host_t *own = window->browser->get_host(window->browser);
+        if (own) {
+            own->close_browser(own, 1);
+            YARDLET_RELEASE(own);
+        }
+    }
+}
+
+static int CEF_CALLBACK devtools_do_close(cef_life_span_handler_t *self, cef_browser_t *browser) {
+    (void)self;
+    YARDLET_RELEASE(browser);
+    return 0;
+}
+
+static void CEF_CALLBACK devtools_on_before_close(cef_life_span_handler_t *self, cef_browser_t *browser) {
+    DevToolsWindow *window = devtools_window_of_handler(self);
+    int tab = window->tab;
+    int same = window->browser && browser
+        && window->browser->get_identifier(window->browser) == browser->get_identifier(browser);
+    if (same || window->browser == NULL) {
+        YARDLET_RELEASE(window->browser);
+        window->browser = NULL;
+        window->closing = 0;
+        window->inUse = 0;
+    }
+    YARDLET_RELEASE(browser);
+    emit(tab, YardletCEFEventDevToolsWindow, NULL, NULL, 0);
+}
+
+static void prepare_devtools_window(DevToolsWindow *window) {
+    window->inUse = 0;
+    window->tab = -1;
+    window->closing = 0;
+    window->browser = NULL;
+    memset(&window->client, 0, sizeof(window->client));
+    init_base(&window->client.base, sizeof(window->client));
+    window->client.get_life_span_handler = devtools_get_life_span_handler;
+    window->client.get_display_handler = devtools_get_display_handler;
+    memset(&window->display, 0, sizeof(window->display));
+    init_base(&window->display.base, sizeof(window->display));
+    window->display.on_title_change = devtools_on_title_change;
+    window->client.get_request_handler = devtools_get_request_handler;
+    memset(&window->request, 0, sizeof(window->request));
+    init_base(&window->request.base, sizeof(window->request));
+    window->request.on_before_browse = devtools_on_before_browse;
+    window->request.on_open_urlfrom_tab = devtools_on_open_urlfrom_tab;
+    memset(&window->lifeSpan, 0, sizeof(window->lifeSpan));
+    init_base(&window->lifeSpan.base, sizeof(window->lifeSpan));
+    window->lifeSpan.on_before_popup = devtools_on_before_popup;
+    window->lifeSpan.on_after_created = devtools_on_after_created;
+    window->lifeSpan.do_close = devtools_do_close;
+    window->lifeSpan.on_before_close = devtools_on_before_close;
+}
+
+static DevToolsWindow *devtools_window_for_tab(int tab) {
+    for (int index = 0; index < kMaximumBrowsers; index++) {
+        if (g_devtools_windows[index].inUse && g_devtools_windows[index].tab == tab) return &g_devtools_windows[index];
+    }
+    return NULL;
+}
+
+int yardlet_cef_show_dev_tools(int tab, int inspect, int x, int y) {
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (host == NULL) return 0;
+    DevToolsWindow *window = devtools_window_for_tab(tab);
+    for (int index = 0; window == NULL && index < kMaximumBrowsers; index++) {
+        if (!g_devtools_windows[index].inUse) window = &g_devtools_windows[index];
+    }
+    if (window == NULL || (window->inUse && window->closing)) {
+        YARDLET_RELEASE(host);
+        return 0;
+    }
+    if (!window->inUse) {
+        window->inUse = 1;
+        window->tab = tab;
+        window->closing = 0;
+        window->browser = NULL;
+    }
+    cef_window_info_t window_info;
+    memset(&window_info, 0, sizeof(window_info));
+    window_info.size = sizeof(window_info);
+    window_info.bounds.width = 1100;
+    window_info.bounds.height = 760;
+    window_info.hidden = 1;
+    window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+    cef_browser_settings_t settings;
+    memset(&settings, 0, sizeof(settings));
+    settings.size = sizeof(settings);
+    cef_point_t point = {x, y};
+    host->show_dev_tools(host, &window_info, &window->client, &settings, inspect ? &point : NULL);
+    YARDLET_RELEASE(host);
+    return 1;
+}
+
+void yardlet_cef_close_dev_tools(int tab) {
+    DevToolsWindow *window = devtools_window_for_tab(tab);
+    if (window) window->closing = 1;
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (host) {
+        host->close_dev_tools(host);
+        YARDLET_RELEASE(host);
+    } else if (window) {
+        close_orphan_dev_tools(tab);
+    }
+}
+
+static void close_orphan_dev_tools(int tab) {
+    DevToolsWindow *window = devtools_window_for_tab(tab);
+    if (window == NULL) return;
+    window->closing = 1;
+    if (window->browser == NULL) return;
+    cef_browser_host_t *own = window->browser->get_host(window->browser);
+    if (own == NULL) return;
+    own->close_browser(own, 1);
+    YARDLET_RELEASE(own);
+}
+
+static int devtools_window_open_or_opening(int tab) {
+    return devtools_window_for_tab(tab) != NULL;
+}
+
+static void prepare_devtools_windows(void) {
+    for (int index = 0; index < kMaximumBrowsers; index++) prepare_devtools_window(&g_devtools_windows[index]);
+}
+
+int yardlet_cef_has_dev_tools(int tab) {
+    DevToolsWindow *window = devtools_window_for_tab(tab);
+    return window && window->browser ? 1 : 0;
+}
+
+int yardlet_cef_dev_tools_views(int *tabs, void **views, int capacity) {
+    int count = 0;
+    for (int index = 0; index < kMaximumBrowsers && (tabs == NULL || count < capacity); index++) {
+        DevToolsWindow *window = &g_devtools_windows[index];
+        if (!window->inUse || window->browser == NULL) continue;
+        if (tabs == NULL) {
+            count++;
+            continue;
+        }
+        cef_browser_host_t *host = window->browser->get_host(window->browser);
+        if (host == NULL) continue;
+        void *view = host->get_window_handle(host);
+        YARDLET_RELEASE(host);
+        if (view == NULL) continue;
+        tabs[count] = window->tab;
+        views[count] = view;
+        count++;
+    }
+    return count;
 }
 
 static int CEF_CALLBACK audio_get_audio_parameters(cef_audio_handler_t *self, cef_browser_t *browser,

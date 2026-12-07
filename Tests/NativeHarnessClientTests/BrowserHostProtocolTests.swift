@@ -112,6 +112,11 @@ final class BrowserHostProtocolTests: XCTestCase {
         ])), #"{"presentChromiumWindows":{"placements":[{"above":3,"frame":{"height":200,"width":300,"x":10,"y":20},"window":7},{"above":3,"window":8}]}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.closeChromiumWindows(tabs: [4])), #"{"closeChromiumWindows":{"tabs":[4]}}"#)
         XCTAssertEqual(try json(BrowserHostCommand.closeChromiumWindows(tabs: nil)), #"{"closeChromiumWindows":{}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.showDevTools(tab: 2, inspect: BrowserPoint(x: 40, y: 120),
+                                                                over: BrowserRect(x: 10, y: 20, width: 300, height: 200))),
+                       #"{"showDevTools":{"inspect":{"x":40,"y":120},"over":{"height":200,"width":300,"x":10,"y":20},"tab":2}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.showDevTools(tab: 2, inspect: nil, over: nil)), #"{"showDevTools":{"tab":2}}"#)
+        XCTAssertEqual(try json(BrowserHostCommand.closeDevTools(tab: 2)), #"{"closeDevTools":{"tab":2}}"#)
     }
 
     func testEventsDecodeFromHostJSON() throws {
@@ -142,6 +147,9 @@ final class BrowserHostProtocolTests: XCTestCase {
                        .statusText(tab: 1, text: "https://a.test/next"))
         XCTAssertEqual(try decode(#"{"statusText":{"tab":1}}"#), .statusText(tab: 1, text: nil))
         XCTAssertEqual(try decode(#"{"zoomLevel":{"tab":1,"percent":110}}"#), .zoomLevel(tab: 1, percent: 110))
+        let devTools = try decode(#"{"devToolsWindow":{"tab":4,"isOpen":true}}"#)
+        XCTAssertEqual(devTools, .devToolsWindow(tab: 4, isOpen: true))
+        XCTAssertEqual(devTools.tab, 4, "a DevTools window's change goes to the tab it inspects")
         XCTAssertNil(try decode(#"{"terminated":{"reason":"signal 9"}}"#).tab)
         XCTAssertEqual(try decode(#"{"newWindow":{"tab":3,"url":"https://a.test/","background":true,"userGesture":true}}"#),
                        .newWindow(tab: 3, url: "https://a.test/", background: true, userGesture: true))
@@ -342,6 +350,13 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(page.shownFiles(), ["file:///tmp/secret.txt"],
                        "evicted subframe file:// navigation is preserved for shownFiles()")
         XCTAssertEqual(devTools.lastMainNavigation?.loaded, true)
+
+        let beforeNetwork = devTools.eventCount
+        for index in 0..<300 {
+            devTools.receive(#"{"method":"Network.requestWillBeSent","params":{"requestId":"r\#(index)","type":"Fetch","request":{"method":"GET","url":"https://a.test/\#(index)"}}}"#)
+        }
+        XCTAssertEqual(devTools.eventCount, beforeNetwork, "network events go to the network log, not the shared event log")
+        XCTAssertEqual(devTools.networkLog?.requests(sinceNavigation: false).count, BrowserNetworkLog.capacity)
 
         devTools.receive(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"main","url":"https://a.test/dashboard"}}"#)
         let pendingStartMark = devTools.eventCount - 1

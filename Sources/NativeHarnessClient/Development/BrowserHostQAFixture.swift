@@ -60,6 +60,10 @@ enum BrowserHostQAFixture {
             Task { @MainActor in await BrowserHostMemorySaverQA(output: output, base: base).run() }
             return
         }
+        if argument("ui-fixture-browser-check-only") == "devtools-popout" {
+            Task { @MainActor in await BrowserHostDevToolsQA(output: output, base: base, panelSession: session).run() }
+            return
+        }
         if argument("ui-fixture-browser-check-only") == "everyday" {
             Task { @MainActor in await BrowserHostEverydayQA(output: output, base: base, panelSession: session).run() }
             return

@@ -85,6 +85,7 @@ final class BrowserHostPaneController {
     private(set) var findResult: BrowserFindResult?
     private(set) var statusText: String?
     private(set) var zoomPercent = 100
+    private(set) var hasDevToolsWindow = false
     private(set) var downloads: [BrowserDownload] = []
     @ObservationIgnored private(set) var tab: BrowserTab?
     @ObservationIgnored private var tabsObserver: UUID?
@@ -168,7 +169,7 @@ final class BrowserHostPaneController {
     private func followPanel(_ follow: UUID) {
         guard panelFollow == follow else { return }
         let shown = withObservationTracking {
-            TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID)
+            BrowserPopOutWindows.shownKey(in: workspace)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followPanel(follow) }
         }
@@ -229,6 +230,7 @@ final class BrowserHostPaneController {
         self.tab = nil
         title = ""
         isLoading = false
+        hasDevToolsWindow = false
         permissionPrompt = nil
         externalAppQuestion = nil
         blockedPopupRequests = []
@@ -263,7 +265,7 @@ final class BrowserHostPaneController {
         showHold(false)
         emulation = nil
         handoff = nil
-        releaseVault(tab)
+        releaseVault(tab, owns: owns)
         isPanelOccluded = false
         view?.tabID = nil
         view?.sendCommand = nil
@@ -302,6 +304,7 @@ final class BrowserHostPaneController {
         canGoBack = tab.canGoBack
         canGoForward = tab.canGoForward
         zoomPercent = tab.zoomPercent
+        hasDevToolsWindow = tab.hasDevToolsWindow
         statusText = nil
         permissionPrompt = tab.permissionPrompt
         externalAppQuestion = tab.externalAppQuestion
@@ -621,6 +624,24 @@ final class BrowserHostPaneController {
         tab.send(.navigation(tab: tab.id, action: action))
     }
 
+    func toggleDevTools() {
+        guard let tab else { return }
+        if tab.hasDevToolsWindow { closeDevTools() } else { openDevTools(inspecting: nil) }
+    }
+
+    func openDevTools(inspecting point: BrowserPoint?) {
+        guard let tab, tab.openFailure == nil, tab.pendingAddress == nil else { return }
+        let over = view?.window.map { window in
+            BrowserRect(x: window.frame.minX, y: window.frame.minY, width: window.frame.width, height: window.frame.height)
+        }
+        tab.send(.showDevTools(tab: tab.id, inspect: point, over: over))
+    }
+
+    func closeDevTools() {
+        guard let tab else { return }
+        tab.send(.closeDevTools(tab: tab.id))
+    }
+
     func printPage() {
         guard let tab else { return }
         tab.notePersonInput()
@@ -687,6 +708,7 @@ final class BrowserHostPaneController {
         case .findPrevious: findAgain(backward: true)
         case .reloadIgnoringCache: navigate(.reloadIgnoringCache)
         case .print: printPage()
+        case .devTools: toggleDevTools()
         case .focusAddress: isEditingAddress = true
         case .reload: navigate(.reload)
         case .back: navigate(.back)
@@ -801,6 +823,8 @@ final class BrowserHostPaneController {
 
     private func handle(_ event: BrowserHostEvent) {
         switch event {
+        case .devToolsWindow(_, let isOpen):
+            hasDevToolsWindow = isOpen
         case .frame(_, let frame):
             view?.show(frame)
         case .popup(_, let rect):
@@ -1126,18 +1150,27 @@ struct BrowserHostPane: View {
     let onCloseTab: (UUID) -> Void
     let onShowTab: (UUID) -> Void
     let onPickElement: ((BrowserComment) -> Void)?
+    let onPopOut: ((BrowserPopOutStyle) -> Void)?
+    let onDock: (() -> Void)?
     @State private var controller: BrowserHostPaneController
     @FocusState private var isAddressFocused: Bool
     @FocusState private var isFindFocused: Bool
     @ObservedObject private var vault = MacAgentToolService.shared.vault
     @AppStorage(BrowserPageSuggestionPreference.key) private var suggestsPages = true
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.yardletColorTheme) private var colorTheme
+    @Environment(\.yardletCodeFont) private var codeFont
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var startPageRevision = 0
 
     init(session: UUID, key: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, workspaceURL: URL,
          onNewTab: @escaping () -> Void, onCloseTab: @escaping (UUID) -> Void, onShowTab: @escaping (UUID) -> Void,
-         onPickElement: ((BrowserComment) -> Void)? = nil) {
+         onPickElement: ((BrowserComment) -> Void)? = nil, onPopOut: ((BrowserPopOutStyle) -> Void)? = nil,
+         onDock: (() -> Void)? = nil) {
         self.workspaceURL = workspaceURL
+        self.onPopOut = onPopOut
+        self.onDock = onDock
         self.onNewTab = onNewTab
         self.onCloseTab = onCloseTab
         self.onShowTab = onShowTab
@@ -1160,6 +1193,7 @@ struct BrowserHostPane: View {
                 status: statusText,
                 statusTint: controller.errorMessage == nil && !controller.isUnresponsive && controller.crash == nil
                     ? .secondary : .red,
+                showsPanelControls: onDock == nil,
                 onClose: { onCloseTab(controller.key) }
             ) {
                 if controller.isVaultFilling {
@@ -1180,6 +1214,13 @@ struct BrowserHostPane: View {
                     ParityIconButton(systemName: "arrow.up.forward.app", help: L10n.string("Open externally")) {
                         controller.openExternally()
                     }
+                }
+                if let onDock {
+                    ParityIconButton(systemName: "rectangle.righthalf.inset.filled", help: L10n.string("Dock Back into Panel"),
+                                     action: onDock)
+                } else if onPopOut != nil {
+                    ParityIconButton(systemName: "macwindow.on.rectangle", help: L10n.string("Open in Separate Window"),
+                                     action: popOut)
                 }
             }
             toolbar
@@ -1292,8 +1333,22 @@ struct BrowserHostPane: View {
         }
     }
 
+    private func popOut() {
+        onPopOut?(BrowserPopOutStyle(interfaceScale: interfaceScale, colorTheme: colorTheme, codeFont: codeFont,
+                                     dynamicTypeSize: dynamicTypeSize, openSettings: openSettings))
+    }
+
     private var settingsMenu: some View {
         ParityHeaderMenu(systemName: "ellipsis", help: L10n.string("Browser settings")) {
+            Button(controller.hasDevToolsWindow ? L10n.string("Close Developer Tools") : L10n.string("Open Developer Tools")) {
+                controller.toggleDevTools()
+            }
+            if let onDock {
+                Button(L10n.string("Dock Back into Panel"), action: onDock)
+            } else if onPopOut != nil {
+                Button(L10n.string("Open in Separate Window"), action: popOut)
+            }
+            Divider()
             Menu(L10n.string("Viewport")) {
                 Picker(L10n.string("Viewport"), selection: viewportSelection) {
                     Text(viewportTitle(L10n.string("Responsive"), id: "responsive")).tag("responsive")

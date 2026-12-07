@@ -21,6 +21,7 @@ final class ScriptedCDP: BrowserAgentCDP {
         waiting.forEach { $0.resume() }
     }
     var frameSessions: [BrowserFrameSession] = []
+    var networkLog: BrowserNetworkLog?
     var sessionResponder: (@MainActor (_ session: String, _ method: String, _ params: [String: JSONValue]) throws -> JSONValue)?
     var pageURL = "https://example.com/"
     var pageTitle = "Example Domain"
@@ -1177,6 +1178,177 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(gone.text, "\"Spinner\" is gone.")
         let nothing = await run(AgentToolCatalog.waitFor, [:])
         XCTAssertTrue(nothing.isError)
+    }
+
+    private static func sent(_ id: String, _ url: String, type: String, at time: Double, method: String = "GET",
+                             frame: String = "main", redirect: Int? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = [
+            "requestId": .string(id), "loaderId": .string(type == "Document" ? id : "doc"), "frameId": .string(frame),
+            "type": .string(type), "timestamp": .number(time),
+            "request": .object(["method": .string(method), "url": .string(url)])
+        ]
+        if let redirect { fields["redirectResponse"] = .object(["status": .integer(Int64(redirect))]) }
+        return .object(fields)
+    }
+
+    private static func feed(_ log: BrowserNetworkLog, _ events: [(String, [String: JSONValue])]) {
+        for (method, params) in events { log.receive(method, .object(params), mainFrame: "main") }
+    }
+
+    func testNetworkAddressesLoseCredentialsAndSecretLookingValues() {
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL(
+            "https://ada:hunter2@api.example.com/v1/items?token=abc123&q=shoes&api_key=K1&X-Amz-Signature=ff&accessToken=t"
+                + "&keyword=red&zipcode=12345&code=4/0Ab&sessionId=s1#access_token=t1&page=2"),
+            "https://api.example.com/v1/items?token=[hidden]&q=shoes&api_key=[hidden]&X-Amz-Signature=[hidden]"
+                + "&accessToken=[hidden]&keyword=red&zipcode=12345&code=[hidden]&sessionId=[hidden]"
+                + "#access_token=[hidden]&page=2")
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://example.com/a@b?password="), "https://example.com/a@b?password=")
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://example.com/#section"), "https://example.com/#section")
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL("data:text/plain,hello"), "data:text/plain,hello")
+        XCTAssertEqual(BrowserNetworkLog.scrubbedURL("https://idp.example.com/sso?SAMLResponse=abc&SAMLRequest=def&RelayState=x"),
+                       "https://idp.example.com/sso?SAMLResponse=[hidden]&SAMLRequest=[hidden]&RelayState=x")
+    }
+
+    func testTheNetworkLogKeepsTheLatest200RequestsWithTheirOutcomeAndDuration() {
+        let log = BrowserNetworkLog()
+        for index in 0..<250 {
+            Self.feed(log, [("Network.requestWillBeSent", Self.sent("r\(index)", "https://example.com/\(index)", type: "Fetch",
+                                                                   at: Double(index)).objectValue ?? [:])])
+        }
+        let kept = log.requests(sinceNavigation: false)
+        XCTAssertEqual(kept.count, BrowserNetworkLog.capacity)
+        XCTAssertEqual(kept.first?.url, "https://example.com/50")
+        XCTAssertEqual(log.inFlightCount, 250, "Requests still in flight count for idleness even past the buffer")
+        Self.feed(log, [
+            ("Network.loadingFinished", ["requestId": .string("r3"), "timestamp": .number(10)]),
+            ("Network.responseReceived", ["requestId": .string("r249"), "type": .string("Fetch"),
+                                          "response": .object(["status": .integer(503)])]),
+            ("Network.loadingFinished", ["requestId": .string("r249"), "timestamp": .number(249.125)])
+        ])
+        XCTAssertEqual(log.requests(sinceNavigation: false).count, BrowserNetworkLog.capacity)
+        let last = log.requests(sinceNavigation: false).last
+        XCTAssertEqual(last?.status, 503)
+        XCTAssertEqual(last?.duration, 125)
+        XCTAssertEqual(last?.failed, true)
+        XCTAssertEqual(log.inFlightCount, 248)
+    }
+
+    func testNetworkRequestsListsTheRequestsSinceTheLatestNavigationAndFilters() async throws {
+        let log = BrowserNetworkLog()
+        cdp.networkLog = log
+        Self.feed(log, [
+            ("Network.requestWillBeSent", Self.sent("old", "https://example.com/old.js", type: "Script", at: 1).objectValue!),
+            ("Network.loadingFinished", ["requestId": .string("old"), "timestamp": .number(1.01)]),
+            ("Network.requestWillBeSent", Self.sent("nav", "http://example.com/", type: "Document", at: 2).objectValue!),
+            ("Network.requestWillBeSent", Self.sent("nav", "https://example.com/?session=abc", type: "Document", at: 2.1,
+                                                    redirect: 301).objectValue!),
+            ("Network.responseReceived", ["requestId": .string("nav"), "type": .string("Document"),
+                                          "response": .object(["status": .integer(200)])]),
+            ("Network.loadingFinished", ["requestId": .string("nav"), "timestamp": .number(2.3)]),
+            ("Page.frameNavigated", ["frame": .object(["id": .string("main"), "loaderId": .string("nav"),
+                                                       "url": .string("https://example.com/")])]),
+            ("Network.requestWillBeSent", Self.sent("api", "https://api.example.com/items", type: "Fetch", at: 3,
+                                                    method: "POST").objectValue!),
+            ("Network.responseReceived", ["requestId": .string("api"), "type": .string("Fetch"),
+                                          "response": .object(["status": .integer(500)])]),
+            ("Network.loadingFinished", ["requestId": .string("api"), "timestamp": .number(3.042)]),
+            ("Network.requestWillBeSent", Self.sent("ad", "https://ads.example.net/a.js", type: "Script", at: 4).objectValue!),
+            ("Network.loadingFailed", ["requestId": .string("ad"), "timestamp": .number(4.003), "type": .string("Script"),
+                                       "errorText": .string("net::ERR_BLOCKED_BY_CLIENT"), "blockedReason": .string("inspector")]),
+            ("Network.requestWillBeSent", Self.sent("logo", "https://example.com/logo.png", type: "Image", at: 5).objectValue!),
+            ("Network.requestServedFromCache", ["requestId": .string("logo")])
+        ])
+
+        let all = await run(AgentToolCatalog.networkRequests)
+        XCTAssertFalse(all.isError, all.text)
+        XCTAssertEqual(all.text, """
+            5 requests since the page's latest navigation (of the latest 6 recorded, at most 200):
+            GET http://example.com/ → 301, Document, 100 ms
+            GET https://example.com/?session=[hidden] → 200, Document, 200 ms
+            POST https://api.example.com/items → 500, Fetch, 42 ms
+            GET https://ads.example.net/a.js → failed: net::ERR_BLOCKED_BY_CLIENT (blocked: inspector), Script, 3 ms
+            GET https://example.com/logo.png → pending, Image, from cache
+            """)
+        XCTAssertTrue(cdp.methods.contains("Network.enable"), "Tracking starts when the tools first use the tab")
+
+        let failed = await run(AgentToolCatalog.networkRequests, ["failedOnly": .bool(true)])
+        XCTAssertTrue(failed.text.hasPrefix("2 failed requests since"), failed.text)
+        let failedFetches = await run(AgentToolCatalog.networkRequests, ["failedOnly": .bool(true), "filter": .string("api.")])
+        XCTAssertTrue(failedFetches.text.hasPrefix("1 failed request matching “api.” since"), failedFetches.text)
+        let fetches = await run(AgentToolCatalog.networkRequests, ["filter": .string("FETCH")])
+        XCTAssertTrue(fetches.text.contains("POST https://api.example.com/items") && !fetches.text.contains("logo"), fetches.text)
+        let none = await run(AgentToolCatalog.networkRequests, ["filter": .string("websocket")])
+        XCTAssertEqual(none.text, "No requests matching “websocket” since the page's latest navigation.")
+        let everything = await run(AgentToolCatalog.networkRequests, ["sinceNavigation": .bool(false), "clear": .bool(true)])
+        XCTAssertTrue(everything.text.contains("GET https://example.com/old.js → finished, Script, 10 ms"), everything.text)
+        XCTAssertFalse(everything.text.contains("of the latest 0 recorded"), "clear empties the record after counting it: \(everything.text)")
+        let cleared = await run(AgentToolCatalog.networkRequests, ["sinceNavigation": .bool(false)])
+        XCTAssertTrue(cleared.text.hasPrefix("No requests recorded for this tab."), cleared.text)
+    }
+
+    func testWaitForASelectorChecksItsMatchAndVisibilityAndRejectsABadOne() async {
+        var answers: [JSONValue] = [.object(["found": .bool(false)]), .object(["found": .bool(true), "visible": .bool(false)]),
+                                    .object(["found": .bool(true), "visible": .bool(true)])]
+        cdp.responders["Runtime.evaluate"] = { params in
+            guard params["expression"]?.stringValue?.hasPrefix("(\(BrowserAgentTools.selectorFunction))") == true else {
+                return ScriptedCDP.value(.array([.string("https://example.com/"), .string("Example"), .string("complete")]))
+            }
+            return ScriptedCDP.value(answers.count > 1 ? answers.removeFirst() : answers[0])
+        }
+        let shown = await run(AgentToolCatalog.waitFor, ["selector": .string("#results li[data-x=\"1\"]"), "visible": .bool(true)])
+        XCTAssertEqual(shown.text, "\"#results li[data-x=\"1\"]\" is visible.")
+        let expression = cdp.params(of: "Runtime.evaluate").last?["expression"]?.stringValue ?? ""
+        XCTAssertTrue(expression.hasSuffix(##"("#results li[data-x=\"1\"]", true)"##), expression)
+
+        answers = [.object(["found": .bool(false)])]
+        let missing = await run(AgentToolCatalog.waitFor, ["selector": .string(".done"), "timeout": .number(0.1)])
+        XCTAssertTrue(missing.text.hasPrefix("Waited 0.1 seconds for an element matching “.done” to be on the page; it did not."),
+                      missing.text)
+        XCTAssertEqual(missing.failure?.kind, .timedOut)
+
+        answers = [.object(["invalid": .string("'##' is not a valid selector.")])]
+        let invalid = await run(AgentToolCatalog.waitFor, ["selector": .string("##")])
+        XCTAssertEqual(invalid.failure?.kind, .invalidArguments)
+        XCTAssertTrue(invalid.text.hasPrefix("“##” is not a valid CSS selector: '##' is not a valid selector."), invalid.text)
+        let blank = await run(AgentToolCatalog.waitFor, ["selector": .string("  ")])
+        XCTAssertEqual(blank.failure?.kind, .invalidArguments)
+        let visibleAlone = await run(AgentToolCatalog.waitFor, ["visible": .bool(true)])
+        XCTAssertEqual(visibleAlone.failure?.kind, .invalidArguments)
+    }
+
+    func testWaitForNetworkIdleWaitsForXHRAndFetchToSettleForTheQuietWindow() async {
+        let log = BrowserNetworkLog()
+        cdp.networkLog = log
+        tools.networkQuietWindow = .milliseconds(30)
+        Self.feed(log, [
+            ("Network.requestWillBeSent", Self.sent("img", "https://example.com/a.png", type: "Image", at: 1).objectValue!),
+            ("Network.requestWillBeSent", Self.sent("poll", "https://example.com/poll?token=abc", type: "XHR", at: 1).objectValue!),
+            ("Network.requestWillBeSent", Self.sent("stream", "https://example.com/events", type: "Fetch", at: 1).objectValue!),
+            ("Network.responseReceived", ["requestId": .string("stream"), "type": .string("Fetch"),
+                                          "response": .object(["status": .number(200)])])
+        ])
+        XCTAssertEqual(log.inFlightCount, 1, "A response whose body the page never reads, or a stream, does not keep the network busy")
+        XCTAssertNil(log.idleSince)
+        let busy = await run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(0.05)])
+        XCTAssertEqual(busy.failure?.kind, .timedOut)
+        XCTAssertTrue(busy.text.contains("for the network to go idle (no XHR or fetch request in flight for 30 ms); it did not."),
+                      busy.text)
+        XCTAssertTrue(busy.text.contains("1 XHR or fetch request is still in flight: https://example.com/poll?token=[hidden]."),
+                      busy.text)
+
+        let started = ContinuousClock.now
+        let cancelled = Task { await self.run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(60)]) }
+        await Task.yield()
+        cancelled.cancel()
+        _ = await cancelled.value
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5), "A cancelled wait stops instead of polling until its timeout")
+
+        let waiting = Task { await self.run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true)]) }
+        await Task.yield()
+        Self.feed(log, [("Network.loadingFinished", ["requestId": .string("poll"), "timestamp": .number(2)])])
+        XCTAssertEqual(log.inFlightCount, 0, "An image does not keep the network busy")
+        let idle = await waiting.value
+        XCTAssertEqual(idle.text, "The network is idle.")
     }
 
     func testScreenshotIsAnImageAtOneImagePixelPerCSSPixel() async throws {

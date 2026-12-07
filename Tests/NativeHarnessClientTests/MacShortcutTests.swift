@@ -63,6 +63,16 @@ final class MacShortcutTests: XCTestCase {
         XCTAssertEqual(match("g", [.command, .shift]), .browserFindPrevious)
         XCTAssertEqual(match("r", [.command, .shift]), .browserHardReload, "Shift-Command-R reloads ignoring the cache")
         XCTAssertEqual(match("p", .command), .browserPrint)
+        for (flags, unmodified) in [(NSEvent.ModifierFlags([.command, .option]), "i"), ([.command, .option], "ㅑ"),
+                                     ([.command, .option, .capsLock], "I")] {
+            let devTools = MacShortcutEvent(flags: flags, keyCode: 34, character: "i", unmodified: unmodified)
+            XCTAssertEqual(MacShortcut.browserPageCommands.first { $0.matches(devTools) }, .browserDevTools,
+                           "Option-Command-I opens DevTools with \(unmodified) under the key")
+            XCTAssertEqual(MacShortcut.browserPanelCommands.first { $0.matches(devTools) }, .browserDevTools)
+        }
+        XCTAssertNil(MacShortcut.browserPageCommands.first {
+            $0.matches(MacShortcutEvent(flags: [.command, .option, .shift], keyCode: 34, character: "i", unmodified: "I"))
+        })
         XCTAssertEqual(MacShortcut.browserPanelCommands.first { $0.matches(.init(flags: .command, keyCode: 0, character: "w",
                                                                                      unmodified: "w")) }, .browserClose)
         XCTAssertNil(MacShortcut.browserPanelCommands.first { $0.matches(.init(flags: .command, keyCode: 0, character: "c",

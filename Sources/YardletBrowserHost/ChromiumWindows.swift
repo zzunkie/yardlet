@@ -10,7 +10,10 @@ final class ChromiumWindows {
 
     private let send: ([String: Any]) -> Void
     private let setHidden: (Int, Bool) -> Void
+    private let devTools: () -> [(tab: Int, window: NSWindow)]
     private var isShowing = false
+    private var isPresenting = false
+    private var devToolsFrames: [Int: CGRect] = [:]
     private var told: [String] = []
     private var observers: [any NSObjectProtocol] = []
     private var timer: Timer?
@@ -19,9 +22,11 @@ final class ChromiumWindows {
     private var placements: [Int: Placement] = [:]
     private var waitingFrom: [Int: CGRect] = [:]
 
-    init(send: @escaping ([String: Any]) -> Void, setHidden: @escaping (Int, Bool) -> Void) {
+    init(send: @escaping ([String: Any]) -> Void, setHidden: @escaping (Int, Bool) -> Void,
+         devTools: @escaping () -> [(tab: Int, window: NSWindow)] = { [] }) {
         self.send = send
         self.setHidden = setHidden
+        self.devTools = devTools
         let center = NotificationCenter.default
         for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeMainNotification,
                      NSWindow.willCloseNotification] {
@@ -38,8 +43,83 @@ final class ChromiumWindows {
         self.timer = timer
     }
 
+    private var seenDevTools: Set<Int> = []
+
     private var shown: [NSWindow] {
-        NSApp.windows.filter(\.isVisible)
+        let windows = NSApp.windows
+        seenDevTools.formUnion(devTools().map(\.window.windowNumber))
+        seenDevTools.formIntersection(windows.map(\.windowNumber))
+        return windows.filter { $0.isVisible && !seenDevTools.contains($0.windowNumber) }
+    }
+
+    private var shownDevTools: [NSWindow] {
+        devTools().map(\.window).filter(\.isVisible)
+    }
+
+    func showDevTools(of tab: Int, over frame: CGRect?) {
+        if let frame { devToolsFrames[tab] = frame }
+        guard let window = devTools().first(where: { $0.tab == tab })?.window else { return }
+        let target = devToolsFrames.removeValue(forKey: tab)
+        if !window.isVisible {
+            if isQABackground {
+                let screens = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+                window.setFrameOrigin(NSPoint(x: screens.minX - window.frame.width - 4000,
+                                              y: screens.minY - window.frame.height - 4000))
+                window.alphaValue = 0
+            } else {
+                window.setFrame(Self.devToolsFrame(of: Self.devToolsSize, over: target ?? NSScreen.main?.visibleFrame ?? window.frame),
+                                display: false)
+            }
+            if window.title.isEmpty { window.title = Self.devToolsTitle("") }
+            window.collectionBehavior.insert(.fullScreenAuxiliary)
+            window.tabbingMode = .disallowed
+        }
+        if !isQABackground {
+            NSApp.setActivationPolicy(.accessory)
+            NSApp.activate()
+        }
+        window.makeKeyAndOrderFront(nil)
+        update()
+#if DEBUG
+        MainRunLoop.after(3) { [weak window] in
+            guard let window else { return }
+            HostLog.write("devtools window tab=\(tab) title=\(window.title) visible=\(window.isVisible) size=\(window.frame.size)")
+        }
+#endif
+    }
+
+    static let devToolsSize = CGSize(width: 1100, height: 760)
+
+    static func devToolsTitle(_ page: String) -> String {
+        let trimmed = page.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "DevTools" }
+        return trimmed.hasPrefix("DevTools") ? trimmed : "DevTools - \(trimmed)"
+    }
+
+    func setDevToolsTitle(_ title: String, of tab: Int) {
+        guard let window = devTools().first(where: { $0.tab == tab })?.window else { return }
+        window.title = Self.devToolsTitle(title)
+#if DEBUG
+        HostLog.write("devtools window tab=\(tab) title=\(window.title) visible=\(window.isVisible) size=\(window.frame.size)")
+#endif
+    }
+
+    func devToolsClosed(of tab: Int) {
+        devToolsFrames[tab] = nil
+        MainRunLoop.perform { [weak self] in self?.update() }
+    }
+
+    static func devToolsFrame(of size: CGSize, over frame: CGRect) -> CGRect {
+        var rect = CGRect(origin: .zero, size: size)
+        if let screen = NSScreen.screens.first(where: { $0.frame.intersects(frame) }) ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            rect.size.width = min(size.width, visible.width)
+            rect.size.height = min(size.height, visible.height)
+            rect.origin = NSPoint(x: frame.midX - rect.width / 2, y: frame.midY - rect.height / 2)
+            rect.origin.x = min(max(rect.minX, visible.minX), visible.maxX - rect.width)
+            rect.origin.y = min(max(rect.minY, visible.minY), visible.maxY - rect.height)
+        }
+        return rect
     }
 
     private let isQABackground = ProcessInfo.processInfo.environment["YARDLET_QA_BACKGROUND"] == "1"
@@ -121,12 +201,16 @@ final class ChromiumWindows {
             told = description
             send(["chromiumWindow": window])
         }
-        guard showing != isShowing else { return }
-        isShowing = showing
-        told = showing ? description : []
-        send(["chromiumWindow": window])
+        if showing != isShowing {
+            isShowing = showing
+            told = showing ? description : []
+            send(["chromiumWindow": window])
+        }
+        let presenting = showing || !shownDevTools.isEmpty
+        guard presenting != isPresenting else { return }
+        isPresenting = presenting
         if isQABackground { return }
-        if showing {
+        if presenting {
             NSApp.setActivationPolicy(.accessory)
         } else {
             giveActivationBack()
@@ -137,7 +221,8 @@ final class ChromiumWindows {
     func present(_ placements: [Int: Placement]) {
         self.placements = placements
         arrange(shown, raising: true)
-        if NSApp.isActive { placements.isEmpty ? giveActivationBack() : focus() }
+        guard NSApp.isActive else { return }
+        if !placements.isEmpty { focus() } else if shownDevTools.isEmpty { giveActivationBack() }
     }
 
     private func arrange(_ windows: [NSWindow], raising: Bool) {

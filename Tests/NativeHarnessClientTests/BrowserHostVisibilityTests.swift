@@ -240,19 +240,24 @@ final class BrowserHostVisibilityTests: XCTestCase {
             connection.eventHandler?(.address(tab: tab.id, url: address))
             return tab
         }
-        var protected = Set([try XCTUnwrap(tabs[0].currentURL)])
+        let protected = Set([try XCTUnwrap(tabs[0].currentURL)])
         client.carriesFilledValue = { protected.contains($0) }
         func probes() -> [BrowserTabID] {
             connection.sent.compactMap { if case .prepareDemotion(let id, _, _) = $0 { id } else { nil } }
         }
         for tab in tabs { client.detachPanel(from: tab) }
         XCTAssertEqual(probes(), [tabs[1].id])
-        protected.insert(try XCTUnwrap(tabs[1].currentURL))
+        connection.eventHandler?(.devToolsWindow(tab: tabs[1].id, isOpen: true))
+        XCTAssertTrue(tabs[1].hasDevToolsWindow)
         connection.eventHandler?(.demotionReady(tab: tabs[1].id))
         XCTAssertEqual(probes(), [tabs[1].id, tabs[2].id])
         connection.eventHandler?(.demotionReady(tab: tabs[2].id))
-        XCTAssertEqual(tabs.compactMap { $0.pendingAddress == nil ? nil : $0.id }, [tabs[2].id])
+        XCTAssertEqual(tabs.compactMap { $0.pendingAddress == nil ? nil : $0.id }, [tabs[2].id],
+                       "a tab with an open DevTools window keeps its browser")
         XCTAssertEqual(probes().count, 2)
+        XCTAssertFalse(connection.sent.contains(.releaseBrowser(tab: tabs[1].id)))
+        connection.eventHandler?(.closed(tab: tabs[1].id))
+        XCTAssertFalse(tabs[1].hasDevToolsWindow, "a closed tab no longer has a DevTools window")
     }
 
     func testFinishedScheduledRunChecksOnlyIdleAgentTabsAndRechecksUseBeforeRelease() async throws {

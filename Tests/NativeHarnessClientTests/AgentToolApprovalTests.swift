@@ -681,7 +681,8 @@ final class AgentToolApprovalTests: XCTestCase {
     func testReadingAndViewingATabGoUnaskedEverywhere() async throws {
         let unasked = Set(AgentToolCatalog.unaskedTools)
         XCTAssertEqual(unasked, [AgentToolCatalog.tabList, AgentToolCatalog.snapshot, AgentToolCatalog.screenshot,
-                                 AgentToolCatalog.consoleMessages, AgentToolCatalog.waitFor, AgentToolCatalog.scroll,
+                                 AgentToolCatalog.consoleMessages, AgentToolCatalog.networkRequests,
+                                 AgentToolCatalog.waitFor, AgentToolCatalog.scroll,
                                  AgentToolCatalog.resize, AgentToolCatalog.tabNew])
         for tool in unasked.union([AgentToolCatalog.navigate]) {
             XCTAssertTrue(AgentToolServerLaunch.claudeAllowedTools.contains("mcp__yardlet__\(tool)"), tool)

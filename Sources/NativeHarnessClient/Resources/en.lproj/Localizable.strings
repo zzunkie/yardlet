@@ -4658,3 +4658,11 @@
 "Auto Fit" = "Auto Fit";
 "Mobile" = "Mobile";
 "Desktop" = "Desktop";
+"Inspect Element" = "Inspect Element";
+"Open Developer Tools" = "Open Developer Tools";
+"Close Developer Tools" = "Close Developer Tools";
+"Developer tools" = "Developer tools";
+"Open in Separate Window" = "Open in Separate Window";
+"Dock Back into Panel" = "Dock Back into Panel";
+"This browser is open in a separate window." = "This browser is open in a separate window.";
+"Show Window" = "Show Window";

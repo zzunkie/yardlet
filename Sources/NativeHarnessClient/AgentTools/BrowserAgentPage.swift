@@ -13,6 +13,7 @@ protocol BrowserAgentCDP: AnyObject {
     func pendingNavigation() -> (index: Int, url: String)?
     var frameSessions: [BrowserFrameSession] { get }
     var mainFrameID: String? { get set }
+    var networkLog: BrowserNetworkLog? { get }
     func attachFrames() async throws
 }
 
@@ -37,12 +38,14 @@ extension BrowserAgentCDP {
         return log[offset...]
     }
     var frameSessions: [BrowserFrameSession] { [] }
+    var networkLog: BrowserNetworkLog? { nil }
     func attachFrames() async throws {}
 }
 
 extension BrowserDevToolsClient: BrowserAgentCDP {
     var eventLog: [(method: String, params: JSONValue)] { events }
     var eventLogStartMark: Int { eventBaseOffset }
+    var networkLog: BrowserNetworkLog? { network }
 
     func send(_ method: String, _ params: [String: JSONValue], timeout: Duration) async throws -> JSONValue {
         try await send(method, params, session: nil, timeout: timeout)

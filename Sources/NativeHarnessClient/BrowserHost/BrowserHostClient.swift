@@ -1212,6 +1212,7 @@ final class BrowserTab {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var zoomPercent = 100
+    private(set) var hasDevToolsWindow = false
     var unresponsive: BrowserTabUnresponsiveness? {
         if hangReported, waitedUntil.map({ ContinuousClock.now >= $0 }) ?? true { return .hangMonitor }
         return unanswered.map { .unanswered(method: $0) }
@@ -1971,7 +1972,7 @@ final class BrowserTab {
                                           retryAfter: Duration) -> BrowserMemorySaver.Candidate? {
         guard session != nil, !isShown, let hiddenSince, restore == .none, !isDiscarded, !isDiscardAsked, !isClosed else { return nil }
         let isProtected = isLoading || emulationChanges != nil || holdsLayout || crash != nil || openFailure != nil || unresponsive != nil
-            || vaultSetupAsk != nil || isClosing || handoff != nil || isInAgentTurn || hasChromiumWindow || hadPersonEdits
+            || vaultSetupAsk != nil || isClosing || handoff != nil || isInAgentTurn || hasChromiumWindow || hasDevToolsWindow || hadPersonEdits
             || permissionPrompt != nil || externalAppQuestion != nil || closeQuestion != nil || javaScriptDialog != nil
             || fileDialog != nil || !activeDownloads.isEmpty || !BrowserMemorySaver.canReopen(currentURL)
             || currentURL.map { client?.carriesFilledValue($0) == true } == true
@@ -1996,6 +1997,7 @@ final class BrowserTab {
         lastViewFrameAt = nil
         isDiscarded = true
         isShown = false
+        hasDevToolsWindow = false
     }
 
     fileprivate func takePendingAddress() -> String? {
@@ -2023,6 +2025,7 @@ final class BrowserTab {
 
     fileprivate func markClosed() {
         isClosed = true
+        hasDevToolsWindow = false
         if handoff?.outlivedTurn == true { answerHandoff(.turnEnded) }
         devTools.close()
     }
@@ -2053,6 +2056,8 @@ final class BrowserTab {
             }
         case .zoomLevel(_, let percent):
             zoomPercent = percent
+        case .devToolsWindow(_, let isOpen):
+            hasDevToolsWindow = isOpen
         case .title(_, let title):
             let title = client?.carriesFilledValue(title) == true ? "" : title
             if title != self.title { noteChangeWhileHidden() }
@@ -2193,6 +2198,7 @@ final class BrowserTab {
             closeQuestion = nil
             javaScriptDialog = nil
             fileDialog = nil
+            hasDevToolsWindow = false
             devTools.close()
         case .hidden:
             invalidateSurfaceSequence()

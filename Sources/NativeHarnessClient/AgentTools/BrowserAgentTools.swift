@@ -88,7 +88,8 @@ final class BrowserAgentTools {
     var handoffNotices: [UUID: Set<String>] = [:]
 
     private static let usableDuringDialog: Set<String> = [
-        AgentToolCatalog.handleDialog, AgentToolCatalog.fileUpload, AgentToolCatalog.consoleMessages
+        AgentToolCatalog.handleDialog, AgentToolCatalog.fileUpload, AgentToolCatalog.consoleMessages,
+        AgentToolCatalog.networkRequests
     ]
     private static let inputTools: [String: String] = [
         AgentToolCatalog.click: "click", AgentToolCatalog.type: "typing", AgentToolCatalog.pressKey: "key press",
@@ -659,6 +660,7 @@ final class BrowserAgentTools {
         case AgentToolCatalog.waitFor: try await waitFor(arguments, on: page)
         case AgentToolCatalog.screenshot: try await screenshot(arguments, on: page)
         case AgentToolCatalog.consoleMessages: await consoleMessages(arguments, on: page)
+        case AgentToolCatalog.networkRequests: try await networkRequests(arguments, on: page)
         case AgentToolCatalog.evaluate: try await evaluate(arguments, on: page, sessionID: sessionID)
         case AgentToolCatalog.handleDialog: try handleDialog(arguments, on: page, sessionID: sessionID)
         case AgentToolCatalog.fileUpload: try await fileUpload(arguments, on: page)
@@ -672,6 +674,11 @@ final class BrowserAgentTools {
         guard !page.domainsEnabled else { return }
         for domain in ["Page", "Runtime", "Log"] {
             _ = try await send(page, "\(domain).enable")
+        }
+        if page.cdp.networkLog != nil {
+            _ = try? await send(page, "Network.enable", [
+                "maxTotalBufferSize": .integer(0), "maxResourceBufferSize": .integer(0), "maxPostDataSize": .integer(0)
+            ])
         }
         try? await page.cdp.attachFrames()
         let mark = page.cdp.eventLogMark
@@ -1121,33 +1128,97 @@ final class BrowserAgentTools {
     private func waitFor(_ arguments: JSONValue, on page: BrowserAgentPage) async throws -> AgentToolResult {
         let appears = arguments["text"]?.stringValue
         let disappears = arguments["textGone"]?.stringValue
-        guard appears != nil || disappears != nil else {
+        let selector = arguments["selector"]?.stringValue
+        let visible = arguments["visible"]?.boolValue == true
+        let networkIdle = arguments["networkIdle"]?.boolValue == true
+        if let selector, selector.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw BrowserAgentToolError("browser_wait_for's selector is empty; give a CSS selector such as \"#results li\".",
+                                        AgentToolFailure(.invalidArguments, retry: .withChanges))
+        }
+        if visible, selector == nil {
+            throw BrowserAgentToolError("browser_wait_for's visible applies to a selector; give one.",
+                                        AgentToolFailure(.invalidArguments, retry: .withChanges))
+        }
+        guard appears != nil || disappears != nil || selector != nil || networkIdle else {
             guard let seconds = arguments["time"]?.doubleValue, seconds >= 0 else {
-                throw BrowserAgentToolError("browser_wait_for needs text, textGone, or time.")
+                throw BrowserAgentToolError("browser_wait_for needs text, textGone, selector, networkIdle, or time.")
             }
             let capped = min(seconds, 30)
-            try? await Task.sleep(for: .milliseconds(Int(capped * 1000)))
+            try await Task.sleep(for: .milliseconds(Int(capped * 1000)))
             return .text("Waited \(Self.format(capped)) seconds.")
+        }
+        var network: BrowserNetworkLog?
+        if networkIdle {
+            guard let log = page.cdp.networkLog else {
+                throw BrowserAgentToolError("This browser does not record the tab's network requests, so it cannot wait for "
+                    + "the network to go idle.")
+            }
+            network = log
         }
         let timeout = min(max(arguments["timeout"]?.doubleValue ?? 10, 0), 60)
         let deadline = ContinuousClock.now + .milliseconds(Int(timeout * 1000))
         let wanted = [appears, disappears].compactMap { $0 }
         var reading: PageTextReading?
         while true {
-            let read = try await readPageText(page, showing: wanted, after: reading)
-            reading = read
-            let appeared = appears == nil || read.shown.first == true
-            let gone = disappears == nil || read.shown.last == false
-            if appeared && gone {
-                let parts = [appears.map { "\"\($0)\" appeared" }, disappears.map { "\"\($0)\" is gone" }].compactMap { $0 }
-                return .text(parts.joined(separator: " and ") + ".")
+            var appeared = true, gone = true
+            if !wanted.isEmpty {
+                let read = try await readPageText(page, showing: wanted, after: reading)
+                reading = read
+                appeared = appears == nil || read.shown.first == true
+                gone = disappears == nil || read.shown.last == false
+            }
+            var matched = true
+            if let selector { matched = try await selectorMatches(selector, visible: visible, on: page) }
+            let idle = network.map(networkIsIdle) ?? true
+            if appeared && gone && matched && idle {
+                let parts = [
+                    appears.map { "\"\($0)\" appeared" }, disappears.map { "\"\($0)\" is gone" },
+                    selector.map { "\"\($0)\" \(visible ? "is visible" : "is on the page")" },
+                    networkIdle ? "the network is idle" : nil
+                ].compactMap { $0 }
+                return .text(parts.joined(separator: " and ").prefix(1).uppercased()
+                    + parts.joined(separator: " and ").dropFirst() + ".")
             }
             guard ContinuousClock.now < deadline else {
-                throw await unmetWait(appears: appeared ? nil : appears, disappears: gone ? nil : disappears, after: timeout,
-                                      text: read.text, on: page)
+                throw await unmetWait(appears: appeared ? nil : appears, disappears: gone ? nil : disappears,
+                                      selector: matched ? nil : selector, visible: visible,
+                                      network: idle ? nil : network, after: timeout, text: reading?.text, on: page)
             }
-            try? await Task.sleep(for: pollInterval)
+            try Task.checkCancellation()
+            try await Task.sleep(for: pollInterval)
         }
+    }
+
+    var networkQuietWindow: Duration = .milliseconds(500)
+
+    private func networkIsIdle(_ log: BrowserNetworkLog) -> Bool {
+        guard log.inFlightCount == 0, let since = log.idleSince else { return false }
+        return ContinuousClock.now - since >= networkQuietWindow
+    }
+
+    static let selectorFunction = """
+        (selector, visible) => {
+          let element;
+          try { element = document.querySelector(selector); } catch (error) { return { invalid: String(error && error.message || error) }; }
+          if (!element) return { found: false };
+          if (!visible) return { found: true, visible: true };
+          const box = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          const shown = box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.visibility !== 'collapse'
+            && style.display !== 'none'
+            && (typeof element.checkVisibility !== 'function' || element.checkVisibility({ visibilityProperty: true }));
+          return { found: true, visible: shown };
+        }
+        """
+
+    private func selectorMatches(_ selector: String, visible: Bool, on page: BrowserAgentPage) async throws -> Bool {
+        let literal = (try? JSONEncoder().encode(selector)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+        let value = try await evaluateValue(page, "(\(Self.selectorFunction))(\(literal), \(visible))")
+        if let invalid = value["invalid"]?.stringValue {
+            throw BrowserAgentToolError("“\(selector)” is not a valid CSS selector: \(invalid)",
+                                        AgentToolFailure(.invalidArguments, retry: .withChanges))
+        }
+        return value["found"]?.boolValue == true && value["visible"]?.boolValue == true
     }
 
     static let pageTextFunction = """
@@ -1211,29 +1282,31 @@ final class BrowserAgentTools {
         return wanted.isEmpty || pageText.range(of: wanted, options: .caseInsensitive) != nil
     }
 
-    private func unmetWait(appears: String?, disappears: String?, after timeout: Double, text: String,
+    private func unmetWait(appears: String?, disappears: String?, selector: String? = nil, visible: Bool = false,
+                           network: BrowserNetworkLog? = nil, after timeout: Double, text: String?,
                            on page: BrowserAgentPage) async -> BrowserAgentToolError {
-        let wanted = [appears.map { "“\($0)” to appear" }, disappears.map { "“\($0)” to disappear" }].compactMap { $0 }
-        var lines = ["Waited \(Self.format(timeout)) seconds for \(wanted.joined(separator: " and ")) in \(Self.pageTextRule); "
-            + (wanted.count > 1 ? "neither happened." : "it did not.")]
+        let textWanted = [appears.map { "“\($0)” to appear" }, disappears.map { "“\($0)” to disappear" }].compactMap { $0 }
+        let wanted = (textWanted.isEmpty ? [] : [textWanted.joined(separator: " and ") + " in \(Self.pageTextRule)"])
+            + [selector.map { "an element matching “\($0)”" + (visible ? " to be visible" : " to be on the page") },
+               network.map { _ in "the network to go idle (no XHR or fetch request in flight for "
+                + "\(Int(networkQuietWindow / .milliseconds(1))) ms)" }]
+                .compactMap { $0 }
+        let count = textWanted.count + (selector == nil ? 0 : 1) + (network == nil ? 0 : 1)
+        var lines = ["Waited \(Self.format(timeout)) seconds for \(wanted.joined(separator: " and ")); "
+            + (count == 1 ? "it did not." : count == 2 ? "neither happened." : "none of them happened.")]
+        if let network {
+            let urls = network.inFlightURLs
+            lines.append("\(urls.count) XHR or fetch request" + (urls.count == 1 ? " is" : "s are") + " still in flight"
+                + (urls.isEmpty ? "." : ": " + urls.prefix(5).joined(separator: ", ") + (urls.count > 5 ? ", …" : "") + "."))
+        }
         var loaded = true
         if let state = try? await evaluateValue(page, "[location.href, document.title, document.readyState]").arrayValue?
             .compactMap(\.stringValue), state.count == 3 {
             loaded = state[2] == "complete"
             lines.append("The page is at \(state[0]) (“\(state[1])”)" + (loaded ? " and has loaded." : ", still loading."))
         }
-        let shown = await resultScrub.text(text)
-        if vaultObservationRefusal(page, AgentToolCatalog.waitFor) != nil {
-            lines.append("The page holds a password or code, so its text is not shown here.")
-        } else if let disappears, let range = shown.range(of: Self.collapsed(disappears), options: .caseInsensitive) {
-            let start = shown.index(range.lowerBound, offsetBy: -150, limitedBy: shown.startIndex) ?? shown.startIndex
-            let end = shown.index(range.upperBound, offsetBy: 150, limitedBy: shown.endIndex) ?? shown.endIndex
-            lines.append("It is still in the page's text: “\(start == shown.startIndex ? "" : "…")\(shown[start..<end])"
-                + "\(end == shown.endIndex ? "" : "…")”")
-        } else {
-            lines.append(shown.isEmpty ? "The page shows no text."
-                : shown.count > 1_000 ? "Its text now, the first 1,000 of \(shown.count) characters: “\(shown.prefix(1_000))…”"
-                : "Its text now: “\(shown)”")
+        if let text {
+            await describeText(text, disappears: disappears, on: page, into: &lines)
         }
         if let appears {
             for session in page.cdp.frameSessions.prefix(10) {
@@ -1249,6 +1322,23 @@ final class BrowserAgentTools {
         }
         return BrowserAgentToolError(lines.joined(separator: "\n"), AgentToolFailure(.timedOut, retry: loaded ? .withChanges : .later,
             details: ["seconds": .number(timeout), "loaded": .bool(loaded)]))
+    }
+
+    private func describeText(_ text: String, disappears: String?, on page: BrowserAgentPage,
+                              into lines: inout [String]) async {
+        let shown = await resultScrub.text(text)
+        if vaultObservationRefusal(page, AgentToolCatalog.waitFor) != nil {
+            lines.append("The page holds a password or code, so its text is not shown here.")
+        } else if let disappears, let range = shown.range(of: Self.collapsed(disappears), options: .caseInsensitive) {
+            let start = shown.index(range.lowerBound, offsetBy: -150, limitedBy: shown.startIndex) ?? shown.startIndex
+            let end = shown.index(range.upperBound, offsetBy: 150, limitedBy: shown.endIndex) ?? shown.endIndex
+            lines.append("It is still in the page's text: “\(start == shown.startIndex ? "" : "…")\(shown[start..<end])"
+                + "\(end == shown.endIndex ? "" : "…")”")
+        } else {
+            lines.append(shown.isEmpty ? "The page shows no text."
+                : shown.count > 1_000 ? "Its text now, the first 1,000 of \(shown.count) characters: “\(shown.prefix(1_000))…”"
+                : "Its text now: “\(shown)”")
+        }
     }
 
     private func screenshot(_ arguments: JSONValue, on page: BrowserAgentPage) async throws -> AgentToolResult {
@@ -1548,6 +1638,51 @@ final class BrowserAgentTools {
         let recent = await resultScrub.texts(Array(lines.suffix(200))).map { $0.count > 2_000 ? String($0.prefix(2_000)) + "…" : $0 }
         let header = lines.count > recent.count ? "Last \(recent.count) of \(lines.count) messages:\n" : ""
         return .text(header + recent.joined(separator: "\n") + note)
+    }
+
+    private func networkRequests(_ arguments: JSONValue, on page: BrowserAgentPage) async throws -> AgentToolResult {
+        guard let log = page.cdp.networkLog else {
+            throw BrowserAgentToolError("This browser does not record the tab's network requests.")
+        }
+        let sinceNavigation = arguments["sinceNavigation"]?.boolValue ?? true
+        let failedOnly = arguments["failedOnly"]?.boolValue == true
+        let filter = arguments["filter"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let recorded = log.requests(sinceNavigation: sinceNavigation)
+        let shown = recorded.filter { request in
+            (!failedOnly || request.failed) && (filter.isEmpty
+                || request.url.range(of: filter, options: .caseInsensitive) != nil
+                || request.resourceType.range(of: filter, options: .caseInsensitive) != nil)
+        }
+        let total = log.count
+        if arguments["clear"]?.boolValue == true { log.clear() }
+        let scope = sinceNavigation ? "since the page's latest navigation" : "recorded for this tab"
+        let matching = filter.isEmpty ? "" : " matching “\(filter)”"
+        func requests(_ count: Int) -> String { (failedOnly ? "failed " : "") + (count == 1 ? "request" : "requests") + matching }
+        guard !shown.isEmpty else {
+            return .text("No \(requests(0)) \(scope)." + (recorded.isEmpty && !sinceNavigation ? " Requests are recorded "
+                + "from the first browser tool call on this tab, the latest \(BrowserNetworkLog.capacity)." : ""))
+        }
+        let lines = await resultScrub.texts(shown.map(Self.describe)).map {
+            $0.count > 600 ? String($0.prefix(600)) + "…" : $0
+        }
+        let header = "\(shown.count) \(requests(shown.count)) \(scope) (of the latest \(total) recorded, at most "
+            + "\(BrowserNetworkLog.capacity)):"
+        return .text(([header] + lines).joined(separator: "\n"))
+    }
+
+    nonisolated static func describe(_ request: BrowserNetworkLog.Request) -> String {
+        let outcome: String
+        if let failure = request.failure {
+            outcome = "failed: \(failure)"
+        } else if let status = request.status {
+            outcome = String(status)
+        } else {
+            outcome = request.finished ? "finished" : "pending"
+        }
+        var line = "\(request.method) \(request.url) → \(outcome), \(request.resourceType)"
+        if request.fromCache { line += ", from cache" }
+        if let duration = request.duration { line += ", \(Int(duration.rounded())) ms" }
+        return line
     }
 
     private func evaluate(_ arguments: JSONValue, on page: BrowserAgentPage, sessionID: UUID?) async throws -> AgentToolResult {

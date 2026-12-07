@@ -4451,3 +4451,11 @@
 "Auto Fit" = "자동 맞춤";
 "Mobile" = "모바일";
 "Desktop" = "데스크톱";
+"Inspect Element" = "요소 검사";
+"Open Developer Tools" = "개발자 도구 열기";
+"Close Developer Tools" = "개발자 도구 닫기";
+"Developer tools" = "개발자 도구";
+"Open in Separate Window" = "별도 창으로 열기";
+"Dock Back into Panel" = "패널로 되돌리기";
+"This browser is open in a separate window." = "이 브라우저는 별도 창에서 열려 있습니다.";
+"Show Window" = "창 보기";

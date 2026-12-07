@@ -57,7 +57,8 @@ final class BrowserHost {
         send(["ready": ["processID": Int(ProcessInfo.processInfo.processIdentifier), "engine": engine,
                         "acceleratedPaint": arguments.acceleratedPaint]])
         chromiumWindows = ChromiumWindows(send: { [weak self] in self?.send($0) },
-                                          setHidden: { yardlet_cef_set_hidden(Int32($0), $1 ? 1 : 0) })
+                                          setHidden: { yardlet_cef_set_hidden(Int32($0), $1 ? 1 : 0) },
+                                          devTools: Self.devToolsWindows)
         watchResponsiveness()
         let queued = queuedCommands
         queuedCommands = []
@@ -337,6 +338,20 @@ final class BrowserHost {
                 placements[window] = ChromiumWindows.Placement(frame: frame, above: placement["above"] as? Int)
             }
             chromiumWindows?.present(placements)
+        case "showDevTools":
+            let inspect = fields["inspect"] as? [String: Any]
+            let over = (fields["over"] as? [String: Any]).map {
+                CGRect(x: number($0["x"]), y: number($0["y"]), width: number($0["width"]), height: number($0["height"]))
+            }
+            guard openTabs.contains(tab), waitingTabs[tab] == nil,
+                  yardlet_cef_show_dev_tools(Int32(tab), inspect == nil ? 0 : 1, Int32(number(inspect?["x"])),
+                                             Int32(number(inspect?["y"]))) == 1 else {
+                return send(["devToolsWindow": ["tab": tab, "isOpen": false]])
+            }
+            HostLog.write("devtools shown tab=\(tab) inspect=\(inspect != nil)")
+            chromiumWindows?.showDevTools(of: tab, over: over)
+        case "closeDevTools":
+            yardlet_cef_close_dev_tools(Int32(tab))
         case "closeChromiumWindows":
             chromiumWindows?.close(tabs: (fields["tabs"] as? [Int]).map(Set.init))
         case "shutdown":
@@ -384,6 +399,18 @@ final class BrowserHost {
     }
 
     static let shutdownDeadline = 10.0
+
+    static func devToolsWindows() -> [(tab: Int, window: NSWindow)] {
+        let capacity = 256
+        var tabs = [Int32](repeating: 0, count: capacity)
+        var views = [UnsafeMutableRawPointer?](repeating: nil, count: capacity)
+        let count = Int(yardlet_cef_dev_tools_views(&tabs, &views, Int32(capacity)))
+        return (0..<count).compactMap { index in
+            guard let view = views[index],
+                  let window = Unmanaged<NSView>.fromOpaque(view).takeUnretainedValue().window else { return nil }
+            return (Int(tabs[index]), window)
+        }
+    }
 
     func shutdown() {
         guard !isShuttingDown else { return }
@@ -622,6 +649,16 @@ final class BrowserHost {
             var fields: [String: Any] = ["tab": tab]
             if let text, !text.isEmpty { fields["text"] = text }
             send(["statusText": fields])
+        case YardletCEFEventDevToolsWindow.rawValue:
+            if value == 2 { return chromiumWindows?.setDevToolsTitle(text ?? "", of: tab) ?? () }
+            HostLog.write("devtools \(value != 0 ? "opened" : "closed") tab=\(tab)")
+            if value != 0 {
+                MainRunLoop.perform { [weak self] in self?.chromiumWindows?.showDevTools(of: tab, over: nil) }
+            } else {
+                chromiumWindows?.devToolsClosed(of: tab)
+                if isShuttingDown, yardlet_cef_open_browser_count() == 0 { quitMessageLoop() }
+            }
+            send(["devToolsWindow": ["tab": tab, "isOpen": value != 0]])
         case YardletCEFEventZoom.rawValue:
             send(["zoomLevel": ["tab": tab, "percent": Int(value)]])
         case YardletCEFEventTooltip.rawValue:
