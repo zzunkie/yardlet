@@ -26,10 +26,21 @@ final class RuntimeSelectionStore {
     @ObservationIgnored private var lookedAgainAt = ContinuousClock.now
     @ObservationIgnored private var isLookingAgain = false
     private let lookAgainInterval: Duration
+    private var discoveries: [HarnessKind: Discovery] = [:]
+    @ObservationIgnored private var discoveredAt: ContinuousClock.Instant?
+    @ObservationIgnored private var isDiscovering = false
+    @ObservationIgnored private var discoversAgain = false
+    private let discoveryInterval: Duration
 
     private struct Found: Equatable {
         var selection: URL
         var runtime: URL?
+    }
+
+    private struct Discovery: Equatable, Sendable {
+        var selection: URL?
+        var installs: [URL]
+        var candidates: [URL]
     }
 
     init(
@@ -38,10 +49,12 @@ final class RuntimeSelectionStore {
         loadsPersistedSelections: Bool = true,
         candidates: @escaping @Sendable (HarnessKind) -> [URL] = { RuntimeSelectionStore.defaultCandidates(for: $0) },
         versions: RuntimeVersionCache? = nil,
-        lookAgainInterval: Duration = .seconds(5)
+        lookAgainInterval: Duration = .seconds(5),
+        discoveryInterval: Duration = .seconds(30)
     ) {
         self.defaults = defaults
         self.lookAgainInterval = lookAgainInterval
+        self.discoveryInterval = discoveryInterval
         self.discoversRuntimes = discoversRuntimes
         self.candidates = candidates
         let versions = versions ?? RuntimeVersionCache(defaults: defaults)
@@ -51,6 +64,7 @@ final class RuntimeSelectionStore {
         }
         var selections: [HarnessKind: URL] = [:]
         var chosen: Set<HarnessKind> = []
+        var discoveries: [HarnessKind: Discovery] = [:]
         for harness in HarnessCatalog.builtIns.map(\.id) {
             if loadsPersistedSelections,
                let path = defaults.string(forKey: Self.key(for: harness)) {
@@ -70,13 +84,22 @@ final class RuntimeSelectionStore {
                 }
                 defaults.removeObject(forKey: Self.key(for: harness))
             }
-            if discoversRuntimes,
-               let newest = Self.newest(of: Self.installs(candidates(harness), for: harness), version: versions.cachedVersion(of:)) {
-                selections[harness] = newest
+            if discoversRuntimes {
+                let installs = Self.installs(candidates(harness), for: harness)
+                if let newest = Self.newest(of: installs, version: versions.cachedVersion(of:)) {
+                    selections[harness] = newest
+                }
+                discoveries[harness] = Discovery(
+                    selection: selections[harness],
+                    installs: Self.installs((selections[harness].map { [$0] } ?? []) + installs, for: harness),
+                    candidates: installs
+                )
             }
         }
         self.selectedURLs = selections
         self.chosen = chosen
+        self.discoveries = discoveries
+        if discoveries.count == HarnessCatalog.builtIns.count { discoveredAt = .now }
         lookAtNewSelections()
     }
 
@@ -150,12 +173,69 @@ final class RuntimeSelectionStore {
     }
 
     func discoveredInstalls(for harness: HarnessKind) -> [URL] {
+        discovery(for: harness)?.installs ?? []
+    }
+
+    func automaticURL(for harness: HarnessKind) -> URL? {
+        discovery(for: harness).flatMap { Self.newest(of: $0.candidates, version: versions.cachedVersion(of:)) }
+    }
+
+    func installsOnDisk(for harness: HarnessKind) -> [URL] {
         let current = selectedURL(for: harness).map { [$0] } ?? []
         return Self.installs(current + candidates(harness), for: harness)
     }
 
-    func automaticURL(for harness: HarnessKind) -> URL? {
-        Self.newest(of: Self.installs(candidates(harness), for: harness), version: versions.cachedVersion(of:))
+    private func discovery(for harness: HarnessKind) -> Discovery? {
+        let entry = discoveries[harness]
+        if entry?.selection != selectedURLs[harness] || discoveredAt.map({ ContinuousClock.now - $0 >= discoveryInterval }) ?? true {
+            discoverInstalls()
+        }
+        return entry
+    }
+
+    private func discoverInstalls() {
+        guard !isDiscovering else {
+            discoversAgain = true
+            return
+        }
+        isDiscovering = true
+        Task { [weak self] in
+            while let self {
+                discoversAgain = false
+                _ = await discoverNow()
+                guard discoversAgain else {
+                    isDiscovering = false
+                    return
+                }
+            }
+        }
+    }
+
+    private func discoverNow() async -> [HarnessKind: Discovery] {
+        let found = await Self.discover(selections: selectedURLs, candidates: candidates)
+        discoveredAt = .now
+        for (harness, discovery) in found where discoveries[harness] != discovery {
+            discoveries[harness] = discovery
+        }
+        return found
+    }
+
+    @concurrent private static func discover(
+        selections: [HarnessKind: URL],
+        candidates: @Sendable (HarnessKind) -> [URL]
+    ) async -> [HarnessKind: Discovery] {
+        var found: [HarnessKind: Discovery] = [:]
+        for harness in HarnessCatalog.builtIns.map(\.id) {
+            let installs = installs(candidates(harness), for: harness)
+            let selection = selections[harness]
+            let current = selection.flatMap { runtime(selecting: $0, for: harness) }
+            found[harness] = Discovery(
+                selection: selection,
+                installs: Self.installs((current.map { [$0] } ?? []) + installs, for: harness),
+                candidates: installs
+            )
+        }
+        return found
     }
 
     func selectAutomatic(for harness: HarnessKind) {
@@ -206,13 +286,15 @@ final class RuntimeSelectionStore {
     func findNewest() async {
         guard discoversRuntimes else { return }
         await LoginShellPath.ready()
+        let found = await discoverNow()
         var lookups: [HarnessKind: (installs: [URL], chosen: Bool)] = [:]
         for harness in HarnessCatalog.builtIns.map(\.id) {
+            guard let discovery = found[harness] else { continue }
             let isChosen = chosen.contains(harness)
-            var installs = Self.installs(candidates(harness), for: harness)
+            var installs = discovery.candidates
             if isChosen {
-                guard let selected = selectedURL(for: harness) else { continue }
-                installs = Self.installs([selected] + installs, for: harness)
+                guard discovery.selection == selectedURLs[harness], selectedURL(for: harness) != nil else { continue }
+                installs = discovery.installs
             }
             if installs.count > 1 {
                 lookups[harness] = (installs, isChosen)

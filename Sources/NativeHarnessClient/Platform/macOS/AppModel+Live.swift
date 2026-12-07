@@ -45,7 +45,7 @@ extension AppModel {
             let runtimeVersions = RuntimeVersionCache(defaults: defaults)
             let runtimeSelections = RuntimeSelectionStore(defaults: defaults, versions: runtimeVersions)
             let antigravitySchemaCopies: AntigravitySchemaCopies? = QABackground.isOn ? nil : .live.counting(
-                runtimeSelections.discoveredInstalls(for: .antigravityCLI).flatMap {
+                runtimeSelections.installsOnDisk(for: .antigravityCLI).flatMap {
                     [$0, CLIRuntimeOverrides.shared.executable(for: .antigravityCLI, requested: $0)]
                 })
             antigravitySchemaCopies?.sweep()

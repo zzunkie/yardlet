@@ -3043,7 +3043,7 @@ final class RemoteBridgeTests: XCTestCase {
         let bridge = AppModelRemoteBridge(model: model)
         let signals = SignalRecorder()
         bridge.setChangeHandler { signals.record($0) }
-        await bridge.setWatchingHostAccounts(true)
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(true)
         XCTAssertTrue(bridge.snapshot().hostAccounts)
 
         let initial = try await bridge.hostAccounts(refreshHarnesses: []).get()
@@ -3113,7 +3113,7 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertFalse(ClaudeAIConnectorPreference.isEnabled(in: defaults))
         XCTAssertFalse(claudeAIOff.claudeAIConnectors)
 
-        await bridge.setWatchingHostAccounts(false)
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(false)
         await model.shutdown()
     }
 
@@ -3141,6 +3141,44 @@ final class RemoteBridgeTests: XCTestCase {
             guard ContinuousClock.now < deadline else { return XCTFail("Condition not met in time", file: file, line: line) }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    func testHostAccountsReadDiscoveredRuntimesWithoutScanningAndShowAFreshScan() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "remote-runtime-scan-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appending(path: "claude"), second = root.appending(path: "claude-next")
+        for url in [first, second] {
+            try Data("#!/bin/sh\necho 2.1.80\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path(percentEncoded: false))
+        }
+        let scans = CandidateScans(first)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteRuntimeScan")))
+        let runtimeSelections = RuntimeSelectionStore(defaults: defaults, candidates: { scans.urls(for: $0) })
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()), runtimeSelections: runtimeSelections,
+                             preferences: defaults, restoresIndexOnLaunch: false)
+        let bridge = AppModelRemoteBridge(model: model)
+        let signals = SignalRecorder()
+        bridge.setChangeHandler { signals.record($0) }
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(true)
+        let scansAtLaunch = scans.count
+        func claudeChoices() -> [String] {
+            bridge.hostAccountsState(in: model).harnesses.first { $0.harness == "claude-code" }?.choices.map(\.label) ?? []
+        }
+
+        for _ in 0..<20 {
+            _ = try await bridge.hostAccounts(refreshHarnesses: []).get()
+            bridge.hostAccountsMayHaveChanged()
+        }
+        XCTAssertEqual(scans.count, scansAtLaunch)
+        XCTAssertEqual(claudeChoices().count, 2)
+
+        let signalsBefore = signals.changes.count
+        scans.add(second)
+        await runtimeSelections.findNewest()
+        XCTAssertEqual(scans.count, scansAtLaunch + 1)
+        XCTAssertEqual(claudeChoices().count, 3)
+        try await waitUntil { signals.changes.dropFirst(signalsBefore).contains { $0 == .hostAccounts } }
     }
 
     func testAPairedPhoneKeepsTheMacAwakeWhileATaskWaitsOnAnApproval() {
@@ -3334,6 +3372,23 @@ final class RecordingExternalApps: BrowserExternalApps {
     private(set) var opened: [URL] = []
     func appName(for url: URL) -> String? { "Mail" }
     func open(_ url: URL) { opened.append(url) }
+}
+
+private final class CandidateScans: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claude: [URL]
+    private var scanned = 0
+
+    init(_ url: URL) { claude = [url] }
+    func add(_ url: URL) { lock.withLock { claude.append(url) } }
+    func urls(for harness: HarnessKind) -> [URL] {
+        guard harness == .claudeCode else { return [] }
+        return lock.withLock {
+            scanned += 1
+            return claude
+        }
+    }
+    var count: Int { lock.withLock { scanned } }
 }
 
 final class SignalRecorder: @unchecked Sendable {
