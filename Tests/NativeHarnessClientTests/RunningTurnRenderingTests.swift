@@ -118,6 +118,17 @@ final class RunningTurnRenderingTests: XCTestCase {
             XCTAssertEqual(finishedThought?.thinkingPreview?.text, "Run the tests next.")
             XCTAssertEqual(ConversationLiveWork.listedRuns(turn).count, 2)
         }
+        turn.work = [read, answer, read, ran, thought]
+        turn.answers = [item("final", .answer(text: "The parser", isStreaming: true), .running)]
+        XCTAssertEqual(ConversationLiveWork.make(turn, harness: .claudeCode, workspaceURL: nil)?.items, [],
+                       "A finished thought stays above the answer once the answer starts")
+        XCTAssertEqual(ConversationLiveWork.listedRuns(turn).count, 3)
+        turn.answers = []
+        turn.work = [read, thought, test]
+        XCTAssertNil(ConversationLiveWork.make(turn, harness: .claudeCode, workspaceURL: nil)?.thoughtID,
+                     "An earlier thought does not open while a later call runs")
+        let blank = item("blank", .reasoning(summary: " ", detail: "\n", isStreaming: false), .completed)
+        XCTAssertFalse(ConversationWorkGrouping.showsThought(blank))
         XCTAssertTrue(ConversationWorkDisclosure.lineStartsOpen(thought, isLiveThought: true))
         XCTAssertFalse(ConversationWorkDisclosure.lineStartsOpen(thought, choice: false, isLiveThought: true))
         XCTAssertFalse(ConversationWorkDisclosure.lineStartsOpen(thought))

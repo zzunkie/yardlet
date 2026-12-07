@@ -22,8 +22,8 @@ enum ConversationWorkGrouping {
     }
 
     static func showsThought(_ item: ConversationItem) -> Bool {
-        guard case let .reasoning(summary, detail, isStreaming) = item.kind else { return false }
-        return isStreaming || summary?.isEmpty == false || detail?.isEmpty == false
+        guard case let .reasoning(_, _, isStreaming) = item.kind else { return false }
+        return isStreaming || ConversationLiveWork.thoughtText(of: item) != nil
     }
 
     static func runs(_ items: [ConversationItem]) -> [Run] {
