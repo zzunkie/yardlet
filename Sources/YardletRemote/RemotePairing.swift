@@ -229,7 +229,7 @@ public actor RemoteDeviceStore {
         var devices: [StoredDevice]
     }
 
-    private let fileURL: URL?
+    let fileURL: URL?
     private let recoveryFileURL: URL?
     private let beforePermissionCommit: (@Sendable () -> Void)?
     private let beforePermissionWrite: (@Sendable () async -> Void)?

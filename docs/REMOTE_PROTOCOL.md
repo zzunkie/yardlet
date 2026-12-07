@@ -193,6 +193,11 @@ badge read (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`).
 {"re": "6", "ok": true, "pong": true, "serverTime": 1792158000000}
 ```
 
+The Mac answers a connection's requests one at a time, in the order they came, except `ping`: a `ping` (at most 256
+bytes) that arrives while an earlier request is still being answered, such as a `subscribeTask` reading a long
+conversation or a `loadOlder` waiting on the provider, is answered at once. A phone may therefore treat a missing
+`pong` as a dead connection however slow its other requests are.
+
 ### 4.4 Commands
 
 Commands act through the same paths as the Mac's own controls. Every command is written to the Mac's
@@ -224,6 +229,15 @@ means the Mac accepted the command; what happens next arrives as events.
   message goes first, so a turn that takes a message while it runs reads it with that answer; one that
   does not (Antigravity) has it when the turn ends.
 - `text`: trimmed; 1–32,000 characters. Plain text only, no attachments.
+- `clientMessageId` (optional, at most 64 bytes): an ID the phone makes for the message, the same each time it sends
+  that message again. A Mac whose snapshot carries `clientMessageIds: true` sends a message once per device, task and
+  ID: the same ID again, while the first is still being sent or within 24 hours after it went, gets the first one's
+  answer (`ok: true` once it went) and sends nothing. A message the Mac refused is not remembered, so sending it again
+  tries again. The Mac keeps the IDs of the messages it sent, with their device and task but not their text, in
+  `sent-messages.json` beside its paired devices (mode 0600) and forgets each after 24 hours, so a message sent again
+  after the Mac restarts is caught too. The audit log records a message caught this way with the result `resent`. An
+  older Mac ignores the field and sends every copy, so a phone resends a message to it only when it knows the first did
+  not arrive.
 - Errors: `emptyMessage`, `tooLarge`, `unsupportedCommand` (the first word is a slash command such as
   `/clear` or `/model` — commands stay on the Mac, but for those `runComposerCommand` runs, §15.23), `busy` (the Mac is editing a message in this task,
   reason `editing`; switching its account or otherwise changing the task, `changing`; or another app holds the
@@ -518,7 +532,7 @@ The provider's notices beside the turn (a model reroute, a warning) and context 
   bucket of their own instead: a burst of 60, then 30 per second. A matching `tabFrameAck` for a frame the
   connection's watch is awaiting is exempt, as the terminal acknowledgement is; invalid, duplicate and foreign
   acknowledgements still consume the tab bucket.
-- IDs a request carries: `taskId`, `projectId`, `scheduleId`, `accountId` and `tabId` at most 64 bytes; `requestId`,
+- IDs a request carries: `taskId`, `projectId`, `scheduleId`, `accountId`, `tabId` and `clientMessageId` at most 64 bytes; `requestId`,
   `itemId`, `suggestionId` and `choice` at most 256. A longer one is `badRequest`.
 - The Mac sends no message over 8 MiB (§13.2): a response that would be larger is answered `tooLarge` instead.
 - A connection whose phone leaves more than 32 MiB of the Mac's messages untaken is closed, with what was waiting:

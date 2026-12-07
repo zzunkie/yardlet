@@ -110,7 +110,8 @@ the host listens, its name and its relay are its own command's options, not sett
 The data folder is `$XDG_DATA_HOME/yardlet`, else `~/.local/share/yardlet`, readable by the person alone (0700):
 
 - the task index, transcripts, drafts, projects and schedules, as the Mac keeps them in `~/.yardlet`;
-- `remote/`: the paired devices (`devices.json`), the audit log (`audit.log`) and the host's remote keys
+- `remote/`: the paired devices (`devices.json`), the IDs of messages phones sent in the last day
+  (`sent-messages.json`), the audit log (`audit.log`) and the host's remote keys
   (`identity.json`, 0600, or the marker of keys in the keyring, below), in the Mac's formats;
 - `host.lock` and `host.sock`, while a host runs.
 
