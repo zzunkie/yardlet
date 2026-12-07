@@ -203,11 +203,13 @@ enum VaultPageScripts {
         const codePattern = (...parts) => new RegExp(parts.map(p => p.source).join('|'), 'u');
         // What the field says it is: its name, id, placeholder, title and accessible name or labels, in words
         // (camelCase and separators split, lowercased), with a space at each end for whole-word tests.
-        const codeFieldWords = e => ' ' + [e.name, e.id, e.placeholder, e.title, e.getAttribute('aria-label')]
+        const fieldText = e => [e.name, e.id, e.placeholder, e.title, e.getAttribute('aria-label')]
           .concat((e.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => id && document.getElementById(id)))
           .concat(Array.from(e.labels || []))
-          .map(p => (p instanceof Element ? p.textContent : p) || '').join(' ')
-          .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+          .map(p => (p instanceof Element ? p.textContent : p) || '').join(' ');
+        const normalizedFieldWords = text => ' ' + text.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+          .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+        const codeFieldWords = e => normalizedFieldWords(fieldText(e));
         // Names of a one-time code, as Chrome's password manager (`kOneTimePwdRe`) and Bitwarden (`TotpFieldNames`)
         // read them, and in other languages.
         const codeNames = codePattern(
@@ -248,6 +250,10 @@ enum VaultPageScripts {
           /2단계|인증|본인\s?확인|認証|2段階|ワンタイム|验证|驗證|認證/,
           /verificaci|verificação|vérification|bestätig|verifizier|verifica|подтвержд/);
         const codeNouns = /code|digit|코드|번호|자리|コード|番号|桁|码|碼|código|codice|код/u;
+        const codePrompt = text => {
+          const words = text.toLowerCase();
+          return codeAsking.test(words) && codeNouns.test(words.replace(/비밀번호|密码|密碼/g, ''));
+        };
         const codeAutocomplete = e => (e.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
         // A field in a form that takes a card: its security code is not a one-time code.
         const codeInCardForm = e => Array.from((e.form || e.closest('form') || document).querySelectorAll('input'))
@@ -263,8 +269,7 @@ enum VaultPageScripts {
               .filter(f => f !== e && !(e.maxLength === 1 && f.maxLength === 1));
             if (others.some(f => { const r = f.getBoundingClientRect(); return r.width > 0 && r.height > 0; })) return false;
             if ((area.textContent || '').length > 4000) return false;
-            const text = (area.innerText || '').toLowerCase();
-            if (codeAsking.test(text) && codeNouns.test(text)) return true;
+            if (codePrompt(area.innerText || '')) return true;
           }
           return false;
         };
@@ -358,15 +363,32 @@ enum VaultPageScripts {
         const passwordPrompt = line => passwordWord.test(line) && !joinedFields.test(line)
           && !/forgot|reset|recover|잊으|재설정|찾기|忘记|忘記|忘れ/i.test(line)
           && (passwordLabel.test(line) || /\b((re[- ]?)?enter|type|confirm|provide)\b|입력|入力|輸入|输入/i.test(line));
+        function* promptParts(node, preserveLines = false) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            yield preserveLines ? node.data : node.data.replace(/\s+/g, ' ');
+            return;
+          }
+          if (!(node instanceof Element) || node.matches('script, style, [hidden], [aria-hidden="true" i]')) return;
+          const style = getComputedStyle(node);
+          if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0'
+              || style.contentVisibility === 'hidden') return;
+          if (node.matches('a, [role=link]')) { yield '\uFFFC'; return; }
+          if (node.matches('br')) { yield '\n'; return; }
+          const block = !style.display.startsWith('inline') && style.display !== 'contents';
+          if (block) yield '\n';
+          const keepLines = /^(pre|break-spaces)/.test(style.whiteSpace);
+          for (const child of node.childNodes) yield* promptParts(child, keepLines);
+          if (block) yield '\n';
+        }
         const singleFieldPrompt = (e, matches) => {
           for (let area = e.parentElement; area && area !== document.documentElement; area = area.parentElement) {
             if (area === document.body && area !== e.parentElement) break;
             const fields = Array.from(area.querySelectorAll(codeOtherFields)).filter(walletShown);
-            if (fields.length !== 1 || fields[0] !== e || (area.textContent || '').length > 4000) break;
-            let text = area.innerText || '';
-            for (const link of area.querySelectorAll('a, [role=link]')) {
-              const label = link.innerText?.trim();
-              if (label) text = text.replaceAll(label, '\n');
+            if (fields.length !== 1 || fields[0] !== e) break;
+            let text = '';
+            for (const part of promptParts(area)) {
+              if (text.length + part.length > 4000) return false;
+              text += part;
             }
             if (text.split(/[\n\r.!?。！？]+/).some(matches)) return true;
             if (area.matches('dialog, [role=dialog]') || (area.matches('form') && !area.closest('dialog, [role=dialog]'))) break;
@@ -375,17 +397,17 @@ enum VaultPageScripts {
         };
         const passwordToken = t => t === 'current-password' || t === 'new-password';
         const passwordPurpose = e => {
-          const words = codeFieldWords(e), tokens = codeAutocomplete(e);
-          const marked = tokens.some(passwordToken) || passwordWord.test(words);
-          const fieldNames = marked ? words.replace(/\b(user|login|account)\b|계정(?!명)/g, ' ') : words;
-          if (joinedFields.test(words) || otherFieldNames.test(fieldNames) || otherCodeNames.test(words) || codeCardNames.test(words)
+          const raw = fieldText(e), words = normalizedFieldWords(raw);
+          const tokens = codeAutocomplete(e), namedPassword = passwordWord.test(words);
+          const fieldNames = namedPassword ? words.replace(/\b(user|login|account)\b|계정(?!명)/g, ' ') : words;
+          if (joinedFields.test(raw) || joinedFields.test(words) || otherFieldNames.test(fieldNames)
+              || otherCodeNames.test(words) || codeCardNames.test(words)
               || codeNames.test(words.replace(/\bpasscode\b/g, ''))
               || /\b(code|pin|token|filter|lookup|comment|bio|message|(user|account|member|login)\s?id)\b|사용자명|회원번호|계정명|필터|코드|コード|用户名|用戶名|ユーザー名/.test(words)
               || tokens.some(t => t === 'one-time-code' || (!passwordToken(t) && otherAutocomplete.test(t)))
               || walletKind(e) || e.closest('[role=search], [role=searchbox]') || ['search', 'numeric', 'decimal'].includes(e.inputMode)) return false;
-          return marked || (e.type === 'text' && singleFieldPrompt(e, passwordPrompt));
+          return namedPassword || tokens.some(passwordToken) || (e.type === 'text' && singleFieldPrompt(e, passwordPrompt));
         };
-        const codePrompt = line => codeAsking.test(line.toLowerCase()) && codeNouns.test(line.toLowerCase().replace(/비밀번호|密码|密碼/g, ''));
         const asksForPassword = e => e instanceof HTMLInputElement && ['text', 'email', 'tel', 'url'].includes(e.type)
           && (codeAutocomplete(e).some(passwordToken) || passwordPurpose(e));
         const isPasswordField = e => e instanceof HTMLInputElement && (e.type === 'password'

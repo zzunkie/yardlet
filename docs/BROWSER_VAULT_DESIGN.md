@@ -164,12 +164,14 @@ new snapshot and call again; the steps below run on the next call. With "Shared 
 3. **Field kind check:** Yardlet recognizes a password input even after the page toggles its type to show the password.
    A CSS-masked text input also qualifies when its attributes, label or a single-input prompt identify it as a password
    and nothing identifies it as a username, search, code or wallet field. A prompt must ask for the password within one
-   sentence and have a single visible input. Help links and password recovery instructions do not count. The same redaction and GET submission guards
-   apply. If a plain text field asks for a password, Yardlet leaves it empty and directs the agent to `browser_handoff`.
+   sentence and have a single visible input. Yardlet reads the visible instruction around the field, ignoring link text,
+   hidden content and password recovery instructions. The same redaction and GET submission guards apply. If a plain text field
+   asks for a password, Yardlet leaves it empty and directs the agent to `browser_handoff`.
    Other saved secrets go only into matching password fields (section 17). A username goes only into a text or email
    field of the same form (`autocomplete=username` first), and TOTP only into a text, number or tel field that has
    `autocomplete=one-time-code`, or that nothing marks as another field and that has a name or label meaning a code, a
-   maximum length of 10 or less, numeric input, or a page asking for a code around it (section 14.3). A code split into
+   maximum length of 10 or less, numeric input, or a page asking for a code around it (section 14.3). In Korean and Chinese
+   prompts, the code check looks for code or number words outside the word for “password”. A code split into
    one-character fields is spread over the consecutive fields. This blocks injection that tries to put the password into
    a public text field on the same site (a comment, a bio).
 4. **Destination check:** before a password or a code goes in, the field's form must send its fields only to the

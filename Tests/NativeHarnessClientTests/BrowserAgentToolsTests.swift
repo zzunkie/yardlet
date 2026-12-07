@@ -1927,22 +1927,35 @@ final class BrowserAgentToolsTests: XCTestCase {
             const textFields = ['type=search', 'role=searchbox', 'name=search', 'name=bio',
               'autocomplete=username', 'autocomplete=email', 'autocomplete=one-time-code', 'autocomplete=cc-number',
               'name=username_password', 'name=email_password', 'name=search_password autocomplete=current-password',
-              'name=one_time_code_password', 'name=user_id autocomplete=current-password', 'aria-label="계정 또는 비밀번호"'];
+              'name=one_time_code_password', 'name=user_id autocomplete=current-password', 'aria-label="계정 또는 비밀번호"',
+              'name=account autocomplete=current-password', 'placeholder="계정/비밀번호"', 'aria-label="Account/Password"',
+              'aria-label="Account,Password"', 'placeholder="account & password"'];
             const negatives = textFields.map(attributes => probe(attributes, '<h2>Enter your password</h2>'));
             negatives.push(probe(''), probe('', '<a>Forgot your password?</a>'),
               probe('', '<h2>아이디 또는 비밀번호를 입력하세요</h2>'),
               probe('', '<h2>Enter your email or password</h2>'),
               probe('', '<p>Enter the one-time code.</p><p>Enter your password.</p>'),
-              probe('maxlength=6', '<h2>Enter your passcode</h2>'));
+              probe('maxlength=6', '<h2>Enter your passcode</h2>'),
+              probe('id=selector', '<label for="selector">account/password</label>'),
+              probe('aria-labelledby=label', '<span id=label>계정,비밀번호</span>'));
             const reauth = '<p>계정 보안을 위해 비밀번호를 다시 입력해주세요.</p><a href="#">비밀번호 찾기</a>';
             const auxiliary = '<input type="text" autocomplete="username" hidden>';
             const protectedFields = ['name=user_password', 'name=account_password', 'name=login_password',
               'placeholder="계정 비밀번호"', 'name=user_password autocomplete=current-password'].map(a => probe(a));
             protectedFields.push(probe('', reauth), probe('', '<h2>Confirm your password to verify your account</h2>'),
-              probe('', '<p>재인증을 위해 비밀번호를 입력하세요</p>'), probe('', '<h2>Enter your password</h2>', 'disc', auxiliary));
+              probe('', '<p>재인증을 위해 비밀번호를 입력하세요</p>'), probe('', '<h2>Enter your password</h2>', 'disc', auxiliary),
+              probe('', '<h2>Enter your password</h2><p>Forgot your <a href="#">password</a>?</p>'),
+              probe('', '<h2>비밀번호를 입력하세요</h2><p><a href="#">비밀번호</a>를 잊으셨나요?</p>'),
+              probe('', '<h2>Confirm your password</h2><span role="link">i</span>'),
+              probe('', '<h2>Enter your password</h2><span hidden>' + 'x'.repeat(4100) + '</span>'));
             const usernames = [probe('name=member_id', '<p>Enter your member ID</p>', 'none', '<a href="#">Forgot password?</a>'),
               probe('', '<p>회원번호를 입력하세요</p>', 'none', '<a href="#">비밀번호를 잊으셨나요?</a>'),
-              probe('', '<p>Enter your member ID. Password support is available.</p>', 'none')];
+              probe('', '<p>Enter your member ID. Password support is available.</p>', 'none'),
+              probe('', '<p>Enter your member ID</p><p><a href="#">Reset</a> password</p>', 'none'),
+              probe('', '<p>Enter your member ID</p><p>Forgot <a href="#">your</a> password?</p>', 'none'),
+              probe('', '<p>Enter your member ID</p><span hidden>Enter your password</span>', 'none'),
+              probe('', '<p>Enter your member ID</p><div style="opacity:0"><b>Enter your password</b></div>', 'none'),
+              probe('', '<p>Enter your member ID</p><script type="text/plain">Enter your password</script>', 'none')];
             return { negatives, protectedFields, usernames, marked: probe('autocomplete=current-password'),
               dialog: probe('', '<h2>비밀번호를 다시 입력하세요</h2>', 'square'),
               plain: ['aria-label=密碼', 'placeholder=パスワード', 'name=passcode', 'autocomplete=new-password']
@@ -1956,7 +1969,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         for field in try XCTUnwrap(values["protectedFields"] as? [String]) {
             XCTAssertEqual(field, "password/fixture-password")
         }
-        XCTAssertEqual(values["usernames"] as? [String], Array(repeating: "username/fixture-user", count: 3))
+        XCTAssertEqual(values["usernames"] as? [String], Array(repeating: "username/fixture-user", count: 8))
         let wroteHistory = try await view.callAsyncJavaScript("""
             \(VaultPageScripts.passwordFieldTests)
             isPasswordField(document.querySelector('input'));
@@ -1964,6 +1977,25 @@ final class BrowserAgentToolsTests: XCTestCase {
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(wroteHistory as? Bool, false)
         XCTAssertEqual(values["plain"] as? [String], Array(repeating: "unprotected password field/", count: 6))
+    }
+
+    func testVaultCodeFieldsDistinguishLocalizedPasswordsFromOneTimeCodes() async throws {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+        let result = try await view.callAsyncJavaScript("""
+            \(VaultPageScripts.codeFieldTests)
+            function check(prompt) {
+              document.body.innerHTML = '<form><p></p><input></form>';
+              document.querySelector('p').textContent = prompt;
+              const field = document.querySelector('input');
+              const kinds = [isCodeField(field), looksLikeCodeField(field)];
+              (\(VaultPageScripts.personFillFunction)).call(field, 'fixture-user', 'fixture-password', '123456');
+              return [...kinds, field.value === '123456'];
+            }
+            return ['재인증을 위해 비밀번호를 입력하세요', '请验证您的密码', '請驗證您的密碼',
+                    '발급된 인증번호를 입력하세요', '请输入验证码', '請輸入驗證碼'].map(check);
+            """, arguments: [:], in: nil, contentWorld: .defaultClient)
+        let checks = try XCTUnwrap(result as? [[Bool]])
+        XCTAssertEqual(checks, Array(repeating: [false, false, false], count: 3) + Array(repeating: [true, true, true], count: 3))
     }
 
     func testPersonTargetAndFieldKindShareTheSameVisibleAndUsernameTests() async throws {
