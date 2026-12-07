@@ -495,8 +495,8 @@ enum AntigravityTranscriptParser {
             case "CHECKPOINT":
                 pendingToolEntryIndices = []
                 responseStep = nil
-                entries.append(TranscriptEntry(id: id("compaction"), createdAt: createdAt,
-                                               content: .compaction(compaction(from: record))))
+                guard let compaction = compaction(from: record) else { continue }
+                entries.append(TranscriptEntry(id: id("compaction"), createdAt: createdAt, content: .compaction(compaction)))
             default:
                 continue
             }
@@ -504,14 +504,20 @@ enum AntigravityTranscriptParser {
         return entries
     }
 
-    static func compaction(from record: JSONValue) -> HarnessContextCompaction {
-        let input = record["input_tokens"]?.integerValue ?? 0
-        let cached = record["cache_read_tokens"]?.integerValue ?? 0
-        let before = input + cached > 0 ? UInt64(input + cached) : nil
-        guard record["status"]?.stringValue?.uppercased() == "ERROR" else {
-            return HarnessContextCompaction(phase: .completed, tokensBefore: before)
+    static func compaction(from record: JSONValue) -> HarnessContextCompaction? {
+        let counts = ["input_tokens", "cache_read_tokens"].compactMap { key in
+            record[key]?.integerValue.flatMap { $0 > 0 ? UInt64($0) : nil }
         }
-        return HarnessContextCompaction(phase: .failed, tokensBefore: before, message: nonEmpty(record["error"]?.stringValue))
+        let before = counts.isEmpty ? nil : counts.reduce(0, +)
+        switch record["status"]?.stringValue?.uppercased() {
+        case "DONE":
+            return HarnessContextCompaction(phase: .completed, tokensBefore: before)
+        case "ERROR":
+            return HarnessContextCompaction(phase: .failed, tokensBefore: before,
+                                            message: nonEmpty(record["error"]?.stringValue))
+        default:
+            return nil
+        }
     }
 
     static func generatedImages(jsonl: Data) -> [AntigravityConversationStore.GeneratedImage] {

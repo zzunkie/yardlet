@@ -1761,6 +1761,27 @@ final class ACPAdapterTests: XCTestCase {
         XCTAssertEqual(markers.map(\.content), Array(repeating: .compaction(HarnessContextCompaction(
             phase: .completed, tokensBefore: 12559)), count: 3))
         await adapter.close(handle)
+
+        var follower = AntigravityAgentTurnFollower(store: log.store, conversationID: log.conversationID)
+        try log.append(.systemMessage(20), .response(21, answer: "Done."))
+        XCTAssertEqual(follower.read(), [.sessionStatusChanged(.running), .assistantMessageCompleted("Done."),
+                                         .turnCompleted, .sessionStatusChanged(.ready)])
+        try log.append(.checkpoint(22))
+        XCTAssertEqual(follower.read(), [compacted])
+        try log.append(.checkpoint(23, status: "RUNNING"), .checkpoint(24, status: "ERROR"),
+                       .checkpoint(25, input: -5, cached: .max))
+        XCTAssertEqual(follower.read(), [
+            .contextCompaction(HarnessContextCompaction(phase: .failed, tokensBefore: 12559)),
+            .contextCompaction(HarnessContextCompaction(phase: .completed, tokensBefore: UInt64(Int64.max)))])
+        try log.append(.systemMessage(30))
+        XCTAssertEqual(follower.noteLiveStream(), [.sessionStatusChanged(.running)])
+        try log.append(.checkpoint(31))
+        XCTAssertEqual(follower.read(), [compacted])
+        _ = follower.stop()
+        try log.truncate()
+        XCTAssertEqual(follower.read(), [])
+        try log.append(.checkpoint(1))
+        XCTAssertEqual(follower.read(), [compacted])
     }
 
     func testAntigravityLiveStreamedAutonomousTurnIsNotDuplicatedOrLeakedIntoNextPrompt() async throws {
@@ -1874,7 +1895,7 @@ private struct AntigravityLogFixture {
         case response(Int, thinking: String? = nil, tools: [String] = [], answer: String? = nil)
         case tool(Int)
         case systemMessage(Int)
-        case checkpoint(Int)
+        case checkpoint(Int, status: String = "DONE", input: Int64 = 3098, cached: Int64 = 9461)
 
         var json: JSONValue {
             switch self {
@@ -1892,10 +1913,11 @@ private struct AntigravityLogFixture {
                 var record = Self.record(step, source: "SYSTEM", type: "SYSTEM_MESSAGE")
                 record["content"] = .string("<SYSTEM_MESSAGE>\n[Message] content=Done.\n</SYSTEM_MESSAGE>")
                 return .object(record)
-            case let .checkpoint(step):
+            case let .checkpoint(step, status, input, cached):
                 var record = Self.record(step, source: "SYSTEM", type: "CHECKPOINT")
-                record["input_tokens"] = .integer(3098)
-                record["cache_read_tokens"] = .integer(9461)
+                record["status"] = .string(status)
+                record["input_tokens"] = .integer(input)
+                record["cache_read_tokens"] = .integer(cached)
                 record["output_tokens"] = .integer(766)
                 record["content"] = .string("# Resuming from a compaction")
                 return .object(record)
@@ -1949,6 +1971,8 @@ private struct AntigravityLogFixture {
         update(["sessionUpdate": .string("agent_message_chunk"),
                 "content": .object(["type": .string("text"), "text": .string(text)])])
     }
+
+    func truncate() throws { try Data().write(to: logURL) }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
 }

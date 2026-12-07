@@ -1069,8 +1069,9 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   `{name, args}` and the answer), `GENERIC` ERROR (a failed call, step number = response step + 1 + call order),
   `CHECKPOINT` (a context compaction, automatic or `/compact`: `source` `SYSTEM`, `status` `DONE`, the summary that
   replaces the history in `content`, and the summarizing request's `input_tokens`, `cache_read_tokens` and
-  `output_tokens`) and `SYSTEM_MESSAGE` (not shown). A `CHECKPOINT` shows as the shared compaction marker, with
-  `input_tokens + cache_read_tokens` as the size before; the log has no size after. Tool output is not in the log.
+  `output_tokens`) and `SYSTEM_MESSAGE` (not shown). A `CHECKPOINT` shows as the shared compaction marker, completed
+  for `DONE` and failed for `ERROR` (other states are skipped), with `input_tokens + cache_read_tokens` as the size
+  before; the log has no size after. Tool output is not in the log.
 - **Relation to the cache:** Yardlet's read cache (`~/.yardlet/transcripts/<task>.json`, including live output) is kept
   until the log has more requests. If the cache is empty (import, unarchive) or the log has more requests, the view
   switches to the log and then rereads it on every change. When the task attaches (a turn is sent), this state is
@@ -1095,7 +1096,8 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   `usage_update` and `end_turn`. So the same follower also runs during a prompt, reading only `CHECKPOINT` lines, and
   hands its place in the log to the follower between prompts and back, reading what is left at each change, so a
   `CHECKPOINT` written while Yardlet is attached shows as a marker live as well as when the log is read back, and none
-  shows twice.
+  shows twice. One outside an agent's own turn shows without marking the task running. When the log file the
+  follower reads changes or shrinks, it goes on from the new file's end rather than reading it again.
 - **Messages sent while a turn runs:** `agy acp` takes no message while a prompt runs, so by default one sent meanwhile
   waits in Yardlet's follow-up queue and starts the next turn ("Send when this turn ends"; Stop and send cancels the
   turn for it). Settings › General › "Send now in Antigravity tasks (experimental)" (`YardletAntigravityLiveSteer`, off by

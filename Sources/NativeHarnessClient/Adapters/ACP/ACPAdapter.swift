@@ -1137,7 +1137,7 @@ actor ACPAdapter:
             redelivery: duringPrompt ? AntigravityRedelivery()
                 : redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
             stepsWaitForApproval: (laneByLocalSessionID[localSessionID] ?? .standard).stepsWaitForApproval,
-            position: previous?.conversationID == handle.providerSessionID ? previous?.position : nil,
+            place: previous?.conversationID == handle.providerSessionID ? previous?.place : nil,
             followsPrompt: duringPrompt
         )
         let interval = agentTurnReadInterval
