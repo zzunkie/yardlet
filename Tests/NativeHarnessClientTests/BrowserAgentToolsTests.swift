@@ -1,5 +1,6 @@
 import Foundation
 import JavaScriptCore
+import Synchronization
 import WebKit
 import XCTest
 @testable import NativeHarnessClient
@@ -748,6 +749,248 @@ final class BrowserAgentToolsTests: XCTestCase {
             + "current references.")
         XCTAssertEqual(gone.failure?.kind, .notFound)
         XCTAssertEqual(page.snapshotCount, 3, "a part that cannot be read is no snapshot")
+    }
+
+    private static func layoutSnapshot(_ boxes: [Int64: [Double]], scroll: Double = 0) -> JSONValue {
+        let ids = Array(boxes.keys).sorted()
+        return .object(["documents": .array([.object([
+            "scrollOffsetX": .number(0), "scrollOffsetY": .number(scroll),
+            "nodes": .object(["backendNodeId": .array(ids.map { .integer($0) })]),
+            "layout": .object([
+                "nodeIndex": .array(ids.indices.map { .integer(Int64($0)) }),
+                "bounds": .array(ids.map { .array(boxes[$0]!.map { .number($0) }) })
+            ])
+        ])]), "strings": .array([])])
+    }
+
+    func testSnapshotTrimsToInteractiveElementsAndReturnsOnlyWhatChanged() async throws {
+        _ = await loadSnapshot()
+        let trimmed = await run(AgentToolCatalog.snapshot, ["interactiveOnly": .bool(true)])
+        XCTAssertEqual(trimmed.text, """
+            Page URL: https://example.com/
+            Page title: Example Domain
+            Snapshot 2 of tabId "4", interactive elements only
+
+            - heading "Welcome" [level=1] [ref=@e1]
+            - textbox "Name" [required] [ref=@e2]: "Ada"
+            - button "Send" [ref=@e3]
+            - link "Docs" [url=/docs] [ref=@e4]
+            """)
+        let same = await run(AgentToolCatalog.snapshot, ["interactiveOnly": .bool(true), "diff": .bool(true)])
+        XCTAssertTrue(same.text.hasSuffix("Snapshot 3 of tabId \"4\", interactive elements only, changes since snapshot 2\n\n"
+            + "(Nothing changed since snapshot 2.)"), same.text)
+
+        let tree = cdp.responders["Accessibility.getFullAXTree"]!
+        cdp.responders["Accessibility.getFullAXTree"] = { params in
+            let nodes = (try tree(params)["nodes"]?.arrayValue ?? []).compactMap { node -> JSONValue? in
+                switch node["nodeId"]?.stringValue {
+                case "9": return nil
+                case "4":
+                    guard case .object(var fields) = node else { return node }
+                    fields["value"] = .object(["type": .string("string"), "value": .string("Grace")])
+                    return .object(fields)
+                case "1":
+                    guard case .object(var fields) = node else { return node }
+                    fields["childIds"] = .array(["2", "3", "7", "11", "10"].map { .string($0) })
+                    return .object(fields)
+                default: return node
+                }
+            } + [.object(["nodeId": .string("11"), "parentId": .string("1"), "role": .object(["value": .string("checkbox")]),
+                          "name": .object(["value": .string("Remember me")]), "childIds": .array([]),
+                          "properties": .array([]), "backendDOMNodeId": .integer(16)])]
+            return .object(["nodes": .array(nodes)])
+        }
+        let changed = await run(AgentToolCatalog.snapshot, ["interactiveOnly": .bool(true), "diff": .bool(true)])
+        XCTAssertTrue(changed.text.hasSuffix("""
+            changes since snapshot 3
+
+            1 added, 1 removed, 1 changed (+ added, - removed, ~ changed):
+            ~ - textbox "Name" [required] [ref=@e2]: "Grace"
+            - - link "Docs" [url=/docs] [ref=@e4]
+            + - checkbox "Remember me" [ref=@e5]
+            """), changed.text)
+        let otherOptions = await run(AgentToolCatalog.snapshot, ["diff": .bool(true)])
+        XCTAssertTrue(otherOptions.text.contains("in full: snapshot 4 read another part or with other options\n\n- heading"),
+                      otherOptions.text)
+        cdp.eventLog.append(("Page.frameNavigated", .object(["frame": .object(["id": .string("F"), "url": .string("https://example.com/next")])])))
+        let navigated = await run(AgentToolCatalog.snapshot, ["diff": .bool(true)])
+        XCTAssertTrue(navigated.text.contains("in full: the page navigated since snapshot 5\n\n- heading"), navigated.text)
+
+        let both = await run(AgentToolCatalog.snapshot, ["ref": .string("@e2"), "selector": .string("#form")])
+        XCTAssertEqual(both.failure?.kind, .invalidArguments)
+        let diffQuery = await run(AgentToolCatalog.snapshot, ["diff": .bool(true), "query": .string("Send")])
+        XCTAssertEqual(diffQuery.failure?.kind, .invalidArguments)
+        XCTAssertEqual(page.snapshotCount, 6)
+
+        cdp.responders["DOM.getDocument"] = { _ in .object(["root": .object(["nodeId": .integer(1)])]) }
+        cdp.responders["DOM.querySelector"] = { params in
+            switch params["selector"]?.stringValue {
+            case "#form": return .object(["nodeId": .integer(42)])
+            case "#gone": return .object(["nodeId": .integer(0)])
+            default:
+                throw BrowserDevToolsError.protocolError("DOM.querySelector",
+                                                         .object(["code": .integer(-32000), "message": .string("DOM Error while querying")]))
+            }
+        }
+        cdp.responders["DOM.describeNode"] = { params in
+            XCTAssertEqual(params["nodeId"], .integer(42))
+            return .object(["node": .object(["backendNodeId": .integer(11)])])
+        }
+        let part = await run(AgentToolCatalog.snapshot, ["selector": .string("#form")])
+        XCTAssertTrue(part.text.hasSuffix("""
+            Snapshot 7 of tabId "4", only the element matching "#form" and what it holds
+
+            - textbox "Name" [required] [ref=@e7]: "Grace"
+            - button "Send" [ref=@e8]
+            """), part.text)
+        let missing = await run(AgentToolCatalog.snapshot, ["selector": .string("#gone")])
+        XCTAssertEqual(missing.failure?.kind, .notFound)
+        let invalid = await run(AgentToolCatalog.snapshot, ["selector": .string("[")])
+        XCTAssertEqual(invalid.failure?.kind, .invalidArguments)
+
+        _ = await run(AgentToolCatalog.snapshot, ["query": .string("Send")])
+        let afterSearch = await run(AgentToolCatalog.snapshot, ["diff": .bool(true)])
+        XCTAssertTrue(afterSearch.text.contains("in full: snapshot 8 was a search, which is not kept for comparing"),
+                      afterSearch.text)
+        page.clearRefs()
+        let afterClear = await run(AgentToolCatalog.snapshot, ["diff": .bool(true)])
+        XCTAssertTrue(afterClear.text.contains("in full: the page navigated since snapshot 9"), afterClear.text)
+    }
+
+    func testReferencesComeFromALinesAttributesAndViewportKeepsWhatShows() throws {
+        XCTAssertEqual(BrowserAgentSnapshot.reference(in: #"  - button "Pay [ref=@e1]" [ref=@e5]"#), "@e5")
+        XCTAssertEqual(BrowserAgentSnapshot.reference(in: #"- button "a \" [ref=@e1]" [pressed] [ref=@e5]: "[ref=@e2]""#), "@e5")
+        XCTAssertNil(BrowserAgentSnapshot.reference(in: #"- text: "Pay [ref=@e1]""#))
+        XCTAssertNil(BrowserAgentSnapshot.reference(in: #"- paragraph: "[ref=@e1]""#))
+        XCTAssertNil(BrowserAgentSnapshot.reference(in: #"- button "Pay" [ref=@ex]"#))
+        XCTAssertEqual(BrowserAgentSnapshot.interactive(#"- paragraph "Note [ref=@e1]""#), "")
+
+        func node(_ id: String, _ role: String, _ name: String = "", parent: String? = nil, children: [String] = [],
+                  backend: Int64, url: String? = nil) -> JSONValue {
+            var fields: [String: JSONValue] = [
+                "nodeId": .string(id), "role": .object(["value": .string(role)]), "name": .object(["value": .string(name)]),
+                "childIds": .array(children.map { .string($0) }),
+                "properties": .array(url.map { [.object(["name": .string("url"), "value": .object(["value": .string($0)])])] } ?? [])
+            ]
+            if let parent { fields["parentId"] = .string(parent) }
+            fields["backendDOMNodeId"] = .integer(backend)
+            return .object(fields)
+        }
+        let frame = BrowserAgentSnapshot.Frame(nodes: [
+            node("1", "RootWebArea", "Page", children: ["2", "6"], backend: 1, url: "https://shop.test/"),
+            node("2", "main", "Content", parent: "1", children: ["3", "4"], backend: 2),
+            node("3", "link", "Pay", parent: "2", backend: 3, url: "https://shop.test/x] [ref=@e1"),
+            node("4", "paragraph", parent: "2", children: ["5"], backend: 4),
+            node("5", "StaticText", "Far below", parent: "4", backend: 5),
+            node("6", "dialog", "Old", parent: "1", children: ["7"], backend: 6),
+            node("7", "button", "Close", parent: "6", backend: 7)
+        ])
+        let all: Set<BrowserAgentSnapshot.Ref> = [.init(node: 2), .init(node: 3), .init(node: 6), .init(node: 7)]
+        let rendered = BrowserAgentSnapshot.render(frames: [frame], viewport: .init(
+            offscreen: [.init(node: 2), .init(node: 6), .init(node: 7)], boxed: all))
+        XCTAssertEqual(rendered.text, """
+            - main "Content" [ref=@e1]
+              - link "Pay" [url=/x%5D %5Bref=@e1] [ref=@e2]
+            """, "a container off the viewport stays for what shows in it; what has no box follows its container")
+        XCTAssertEqual(BrowserAgentSnapshot.reference(in: Substring(rendered.text.components(separatedBy: "\n")[1])), "@e2")
+        XCTAssertNil(rendered.refs["@e3"], "a container left out gives back its reference")
+
+        var wrapped = BrowserAgentLayout()
+        wrapped.add(.object(["documents": .array([.object([
+            "nodes": .object(["backendNodeId": .array([.integer(9)])]),
+            "layout": .object(["nodeIndex": .array([.integer(0), .integer(0)]),
+                               "bounds": .array([.array([0, 90, 50, 20].map { .number($0) }),
+                                                 .array([0, 110, 30, 20].map { .number($0) })])])
+        ])])]), session: nil, shown: BrowserAgentBox(x: 0, y: 100, width: 800, height: 600))
+        XCTAssertEqual(wrapped.offscreen, [], "a link that wraps shows when one of its lines does")
+        XCTAssertEqual(wrapped.boxes[.init(node: 9)], BrowserAgentBox(x: 0, y: 90, width: 50, height: 20))
+        var below = BrowserAgentLayout()
+        below.add(.object(["documents": .array([.object([
+            "nodes": .object(["backendNodeId": .array([.integer(9)])]),
+            "layout": .object(["nodeIndex": .array([.integer(0), .integer(0)]),
+                               "bounds": .array([.array([0, 700, 50, 20].map { .number($0) }),
+                                                 .array([0, 650, 30, 20].map { .number($0) })])])
+        ])])]), session: nil, shown: BrowserAgentBox(x: 0, y: 0, width: 800, height: 680))
+        XCTAssertEqual(below.offscreen, [])
+        XCTAssertEqual(below.boxes[.init(node: 9)], BrowserAgentBox(x: 0, y: 650, width: 30, height: 20),
+                       "the box kept is a piece that shows")
+    }
+
+    func testViewportSnapshotAndAnnotatedScreenshotUseOneLayoutRead() async throws {
+        _ = await loadSnapshot()
+        cdp.responders["Page.getLayoutMetrics"] = { _ in
+            let viewport: JSONValue = .object(["clientWidth": .number(1280), "clientHeight": .number(800),
+                                               "pageX": .number(0), "pageY": .number(100)])
+            return .object(["cssLayoutViewport": viewport, "cssVisualViewport": viewport])
+        }
+        cdp.responders["DOMSnapshot.captureSnapshot"] = { _ in
+            Self.layoutSnapshot([1: [0, 0, 1280, 3000], 10: [10, 110, 400, 40], 20: [10, 110, 120, 40],
+                                 11: [10, 150, 600, 40], 12: [10, 150, 200, 30], 13: [220, 150, 80, 30],
+                                 14: [10, 1200, 600, 20], 22: [10, 1200, 100, 20], 15: [10, 1300, 60, 20]])
+        }
+        let shown = await run(AgentToolCatalog.snapshot, ["viewportOnly": .bool(true)])
+        XCTAssertTrue(shown.text.hasSuffix("""
+            Snapshot 2 of tabId "4", only what the viewport shows
+
+            - heading "Welcome" [level=1] [ref=@e1]
+            - textbox "Name" [required] [ref=@e2]: "Ada"
+            - button "Send" [ref=@e3]
+            """), shown.text)
+        XCTAssertEqual(cdp.methods.filter { $0 == "DOMSnapshot.captureSnapshot" }.count, 1)
+
+        let drawn = Mutex<[BrowserAgentMark]>([])
+        tools.marksPicture = { _, format, marks, width in
+            XCTAssertEqual(format, "png")
+            XCTAssertEqual(width, 1280)
+            drawn.withLock { $0 = marks }
+            return Data("marked".utf8)
+        }
+        let refsBefore = page.refs
+        cdp.responders["Page.captureScreenshot"] = { _ in
+            throw BrowserDevToolsError.protocolError("Page.captureScreenshot", .object(["message": .string("Unable to capture")]))
+        }
+        let failed = await run(AgentToolCatalog.screenshot, ["annotate": .bool(true)])
+        XCTAssertTrue(failed.isError, failed.text)
+        XCTAssertEqual(page.snapshotCount, 2, "a picture that was not taken leaves the references as they were")
+        XCTAssertEqual(page.refs, refsBefore)
+        cdp.responders["Page.captureScreenshot"] = { _ in .object(["data": .string("iVBORw0KGgo=")]) }
+        let marked = await run(AgentToolCatalog.screenshot, ["annotate": .bool(true)])
+        XCTAssertFalse(marked.isError, marked.text)
+        XCTAssertEqual(marked.content.first, .image(data: Data("marked".utf8).base64EncodedString(), mimeType: "image/png"))
+        XCTAssertEqual(drawn.withLock { $0 }, [
+            BrowserAgentMark(label: "@e2", box: BrowserAgentBox(x: 10, y: 50, width: 200, height: 30)),
+            BrowserAgentMark(label: "@e3", box: BrowserAgentBox(x: 220, y: 50, width: 80, height: 30))
+        ], "boxes sit where the picture shows them, and headings and elements off the picture are not marked")
+        XCTAssertTrue(marked.text.hasSuffix("""
+            which this screenshot took:
+            @e2 textbox "Name"
+            @e3 button "Send"
+            """), marked.text)
+        XCTAssertEqual(page.snapshotCount, 3)
+        XCTAssertEqual(page.refs["@e4"], .init(node: 15))
+
+        var frames = BrowserAgentLayout()
+        frames.add(.object(["documents": .array([
+            .object(["scrollOffsetX": .number(0), "scrollOffsetY": .number(1800),
+                     "nodes": .object(["backendNodeId": .array([.integer(4)]),
+                                       "contentDocumentIndex": .object(["index": .array([.integer(0)]),
+                                                                        "value": .array([.integer(1)])])]),
+                     "layout": .object(["nodeIndex": .array([.integer(0)]),
+                                        "bounds": .array([.array([600, 2200, 620, 420].map { .number($0) })]),
+                                        "clientRects": .array([.array([10, 10, 600, 400].map { .number($0) })])])]),
+            .object(["scrollOffsetX": .number(0), "scrollOffsetY": .number(80),
+                     "nodes": .object(["backendNodeId": .array([.integer(8), .integer(9)])]),
+                     "layout": .object(["nodeIndex": .array([.integer(0), .integer(1)]),
+                                        "bounds": .array([.array([40, 1000, 92, 42].map { .number($0) }),
+                                                          .array([40, 120, 92, 42].map { .number($0) })])])])
+        ])]), session: nil, shown: BrowserAgentBox(x: 0, y: 900, width: 800, height: 513),
+                   devicePixels: BrowserAgentLayout.devicePixels(in: .object([
+                       "layoutViewport": .object(["clientWidth": .number(1600)]),
+                       "cssLayoutViewport": .object(["clientWidth": .number(800)])
+                   ])))
+        XCTAssertEqual(frames.boxes[.init(node: 9)], BrowserAgentBox(x: 325, y: 1125, width: 46, height: 21),
+                       "boxes come in device pixels; an element of a frame sits at the frame's content box, less the frame's own scrolling")
+        XCTAssertEqual(frames.offscreen, [.init(node: 8)], "the frame shows only the part of it the page's viewport shows")
     }
 
     func testSnapshotQueryFindsMatchesAcrossFramesAndPastDisplayCapWithUsableRefs() async throws {

@@ -16,14 +16,14 @@ package enum AntigravityCompactTools {
 
     private static let toolDescriptions: [String: String] = [
         AgentToolCatalog.navigate: "Load a URL in the browser tab and wait for load (http/https/file/data/about; bare host gets https). Returns URL and title.",
-        AgentToolCatalog.snapshot: "Read page accessibility tree (frames included) with element refs like @e3 for actions and landmarks/forms/dialogs/tables. Refs stay valid until element disappears or page navigates. Pass ref for a subtree or query to return only matching lines with ancestor refs. Never show refs or tab ids to the user; name elements by label or text, tabs by site or title.",
+        AgentToolCatalog.snapshot: "Read page accessibility tree (frames included) with element refs like @e3 for actions and landmarks/forms/dialogs/tables. Refs stay valid until element disappears or page navigates. Pass ref or selector for a subtree, query to return only matching lines with ancestor refs, interactiveOnly/viewportOnly to trim, diff for changes since the last snapshot. Never show refs or tab ids to the user; name elements by label or text, tabs by site or title.",
         AgentToolCatalog.click: "Click an element by snapshot ref or visible-page CSS pixel coordinates (x, y). Trusted mouse input.",
         AgentToolCatalog.type: "Replace text of an editable element via trusted keyboard input; optionally press Enter.",
         AgentToolCatalog.pressKey: "Press a key or shortcut in the focused element (e.g. Enter, Escape, Tab, Shift+Tab, Meta+a).",
         AgentToolCatalog.scroll: "Scroll by CSS pixels at a point (page center default) or scroll ref into view. Returns new scroll position.",
         AgentToolCatalog.selectOption: "Select option(s) in a <select> element by value or visible label.",
         AgentToolCatalog.waitFor: "Wait for visible text (case/space-insensitive, same-origin frames only; use browser_snapshot for cross-origin) to appear or disappear, a CSS selector to match (optionally visible), XHR/fetch to settle, or wait seconds (max 30).",
-        AgentToolCatalog.screenshot: "Capture visible page, full page, or one ref as an image to inspect layout. Use browser_snapshot for text/refs. Prefer ref capture over fullPage to save tokens.",
+        AgentToolCatalog.screenshot: "Capture visible page, full page, or one ref as an image to inspect layout. Use browser_snapshot for text/refs. Prefer ref capture over fullPage to save tokens. annotate draws @eN boxes on the picture only.",
         AgentToolCatalog.consoleMessages: "List console messages and uncaught errors since the tab opened.",
         AgentToolCatalog.networkRequests: "List the tab's network requests (method, address with secrets hidden, status or failure, type, ms), latest 200, since the latest navigation by default. No headers or bodies.",
         AgentToolCatalog.evaluate: "Run one JS function in the page and return JSON (e.g. \"() => document.title\", or \"(el) => el.textContent\" with ref). Awaits promises up to 15s.",
@@ -98,7 +98,11 @@ package enum AntigravityCompactTools {
         AgentToolCatalog.snapshot: [
             "ref": "Read only this element subtree (ref from latest browser_snapshot). Omit for full page.",
             "query": "Case-insensitive text filter returning matching lines, ancestor containers and nearby lines with @eN refs.",
-            "maxResults": "Max matches when query is set (default 20, max 100)."
+            "maxResults": "Max matches when query is set (default 20, max 100).",
+            "selector": "CSS selector of one top-frame element to read (not with ref).",
+            "interactiveOnly": "Only actionable elements and their landmarks.",
+            "viewportOnly": "Only what the visible viewport shows.",
+            "diff": "Only lines added/removed/changed since the previous same-scope snapshot (not with query)."
         ],
         AgentToolCatalog.click: [
             "x": "CSS pixel X when no ref.",
@@ -129,7 +133,8 @@ package enum AntigravityCompactTools {
         ],
         AgentToolCatalog.screenshot: [
             "fullPage": "Capture full scrollable page.",
-            "format": "png (default) or jpeg."
+            "format": "png (default) or jpeg.",
+            "annotate": "Draw actionable elements' boxes and @eN refs on the picture (new snapshot)."
         ],
         AgentToolCatalog.handleDialog: [
             "accept": "OK (true) or Cancel/dismiss (false; permission prompts only dismiss).",

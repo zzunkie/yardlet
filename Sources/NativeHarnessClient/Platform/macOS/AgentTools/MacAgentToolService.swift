@@ -81,6 +81,11 @@ final class MacAgentToolService: NativeSurfaceResource {
                 VaultQRCodeReader.setups(in: VaultQRCodeReader.messages(in: image)).setups
             }.value
         }
+        tools.marksPicture = { image, format, marks, width in
+            await Task.detached(priority: .userInitiated) {
+                BrowserScreenshotMarks.draw(image, format: format, marks: marks, cssWidth: width)
+            }.value
+        }
         tools.clipboardIsConcealed = { VaultClipboard.holdsConcealed() }
         tools.takesOwnProfile = { session, host, how in
             MacBrowserHost.isAvailable && MacBrowserHost.shared.takeOwnProfile(for: session, site: host, how: how)

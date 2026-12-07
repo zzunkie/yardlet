@@ -152,6 +152,150 @@ enum BrowserAgentSnapshot {
                             shownCount: emittedMatches, isTruncated: outputTruncated || sourceTruncated)
     }
 
+    static func interactive(_ text: String) -> String {
+        var output: [String] = []
+        var kept: [Int] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("… ") {
+                output.append(String(line))
+                continue
+            }
+            let body = line.drop { $0 == " " }
+            guard body.hasPrefix("- "), !body.hasPrefix("- text:"), reference(in: line) != nil else { continue }
+            let depth = lineDepth(String(line))
+            while let last = kept.last, last >= depth { kept.removeLast() }
+            output.append(String(repeating: "  ", count: kept.count) + body)
+            kept.append(depth)
+        }
+        return output.joined(separator: "\n")
+    }
+
+    private static let unmarkedRoles: Set<String> = partRoles.union(["heading", "Iframe", "scrollbar"])
+
+    static func isMarkable(_ role: String) -> Bool { !unmarkedRoles.contains(role) }
+
+    static func target(of line: Substring) -> (role: String, name: String?)? {
+        var rest = line.drop { $0 == " " }
+        guard rest.hasPrefix("- ") else { return nil }
+        rest = rest.dropFirst(2)
+        let role = rest.prefix { $0 != " " && $0 != ":" }
+        guard !role.isEmpty else { return nil }
+        rest = rest.dropFirst(role.count)
+        guard rest.hasPrefix(" \"") else { return (String(role), nil) }
+        var name = ""
+        var escaped = false
+        for character in rest.dropFirst(2) {
+            if escaped {
+                name.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                return (String(role), name)
+            } else {
+                name.append(character)
+            }
+        }
+        return (String(role), name)
+    }
+
+    static func quotedName(_ text: String) -> String { quoted(text) }
+
+    static func reference(in line: Substring) -> Substring? {
+        guard let head = attributes(of: line) else { return nil }
+        var rest = head
+        while rest.hasPrefix(" [") {
+            rest = rest.dropFirst(2)
+            guard let end = rest.firstIndex(of: "]") else { return nil }
+            let token = rest[..<end]
+            rest = rest[rest.index(after: end)...]
+            guard token.hasPrefix("ref=@e") else { continue }
+            let number = token.dropFirst(6)
+            if !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber }) { return token.dropFirst(4) }
+        }
+        return nil
+    }
+
+    private static func attributes(of line: Substring) -> Substring? {
+        var rest = line.drop { $0 == " " }
+        guard rest.hasPrefix("- ") else { return nil }
+        rest = rest.dropFirst(2)
+        let role = rest.prefix { $0 != " " && $0 != ":" }
+        guard !role.isEmpty else { return nil }
+        rest = rest.dropFirst(role.count)
+        guard rest.hasPrefix(" \"") else { return rest }
+        var index = rest.index(rest.startIndex, offsetBy: 2)
+        var escaped = false
+        while index < rest.endIndex {
+            let character = rest[index]
+            index = rest.index(after: index)
+            if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                return rest[index...]
+            }
+        }
+        return nil
+    }
+
+    struct Difference: Equatable {
+        var text: String
+        var added: Int
+        var removed: Int
+        var changed: Int
+    }
+
+    static func difference(from old: [String], to new: [String], maximumLength: Int = 60_000) -> Difference {
+        let changes = new.difference(from: old)
+        var removedAt: [Int: String] = [:]
+        var insertedAt: [Int: String] = [:]
+        for change in changes {
+            switch change {
+            case let .remove(offset, line, _): removedAt[offset] = line
+            case let .insert(offset, line, _): insertedAt[offset] = line
+            }
+        }
+        let insertedRefs = Set(insertedAt.values.compactMap { reference(in: Substring($0)).map(String.init) })
+        let removedRefs = Set(removedAt.values.compactMap { reference(in: Substring($0)).map(String.init) })
+        let changedRefs = insertedRefs.intersection(removedRefs)
+        var lines: [String] = []
+        var added = 0, removed = 0, changed = 0
+        var oldIndex = 0, newIndex = 0
+        while oldIndex < old.count || newIndex < new.count {
+            if let line = removedAt[oldIndex] {
+                oldIndex += 1
+                if let ref = reference(in: Substring(line)), changedRefs.contains(String(ref)) { continue }
+                lines.append("- " + line)
+                removed += 1
+            } else if let line = insertedAt[newIndex] {
+                newIndex += 1
+                if let ref = reference(in: Substring(line)), changedRefs.contains(String(ref)) {
+                    lines.append("~ " + line)
+                    changed += 1
+                } else {
+                    lines.append("+ " + line)
+                    added += 1
+                }
+            } else {
+                oldIndex += 1
+                newIndex += 1
+            }
+        }
+        return Difference(text: capped(lines.joined(separator: "\n"), maximumLength: maximumLength,
+                                       note: "… The changes are larger than one snapshot; the rest was left out. "
+                                           + "browser_snapshot without diff reads the whole page."),
+                          added: added, removed: removed, changed: changed)
+    }
+
+    static func capped(_ text: String, maximumLength: Int, note: String) -> String {
+        guard text.count > maximumLength else { return text }
+        let cut = text.prefix(maximumLength)
+        let whole = cut.lastIndex(of: "\n").map { cut[..<$0] } ?? cut
+        return whole + "\n" + note
+    }
+
     private static func lineDepth(_ line: String) -> Int {
         var spaces = 0
         for byte in line.utf8 {
@@ -185,16 +329,22 @@ enum BrowserAgentSnapshot {
         render(frames: [Frame(nodes: nodes)], maximumLength: maximumLength)
     }
 
-    static func render(frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [],
+    struct Viewport: Equatable {
+        var offscreen: Set<Ref>
+        var boxed: Set<Ref>
+    }
+
+    static func render(frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [], viewport: Viewport? = nil,
                        scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:], nextNumber: Int = 1) -> Result {
         guard let main = frames.first else {
             return Result(text: "(The page has no readable content.)", refs: [:], isTruncated: false, nextNumber: nextNumber, isEmpty: true)
         }
         var renderer = Renderer(frames: frames, maximumLength: maximumLength,
-                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, scrub: scrub)
+                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, viewport: viewport,
+                                scrub: scrub)
         renderer.named = named
         renderer.nextNumber = nextNumber
-        renderer.lines = renderer.visitFrame(0, depth: 0)
+        renderer.lines = renderer.visitFrame(0, depth: 0, parentOffscreen: false)
         var text = renderer.lines.joined(separator: "\n")
         if renderer.isTruncated {
             text += "\n… The page is larger than one snapshot; the rest was left out. Scroll, or read a part "
@@ -206,17 +356,19 @@ enum BrowserAgentSnapshot {
     }
 
     static func render(_ scope: Ref, in frames: [Frame], maximumLength: Int = 60_000, hidden: Set<Ref> = [],
-                       scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:], nextNumber: Int = 1) -> Result? {
+                       viewport: Viewport? = nil, scrub: @escaping (String) -> String = { $0 }, named: [Ref: String] = [:],
+                       nextNumber: Int = 1) -> Result? {
         guard let main = frames.first,
               let frame = frames.indices.first(where: { frames[$0].session == scope.session && frames[$0].holds(scope.node) }),
               let id = frames[frame].nodes.first(where: { $0["backendDOMNodeId"]?.integerValue == Int64(scope.node) })?["nodeId"]?
                 .stringValue
         else { return nil }
         var renderer = Renderer(frames: frames, maximumLength: maximumLength,
-                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, scrub: scrub)
+                                pageOrigin: rootURL(of: main.nodes).flatMap(origin(of:)), hidden: hidden, viewport: viewport,
+                                scrub: scrub)
         renderer.named = named
         renderer.nextNumber = nextNumber
-        renderer.lines = renderer.visit(id, in: frame, depth: 0, parentName: "")
+        renderer.lines = renderer.visit(id, in: frame, depth: 0, parentName: "", parentOffscreen: false)
         var text = renderer.lines.joined(separator: "\n")
         if renderer.isTruncated {
             text += "\n… This part is larger than one snapshot; the rest was left out. Read a smaller part by the reference "
@@ -232,6 +384,7 @@ enum BrowserAgentSnapshot {
         let maximumLength: Int
         let pageOrigin: String?
         let hidden: Set<Ref>
+        let viewport: Viewport?
         let scrub: (String) -> String
         var lines: [String] = []
         var refs: [String: Ref] = [:]
@@ -243,9 +396,11 @@ enum BrowserAgentSnapshot {
         var nesting = 0
         static let maximumNesting = 256
 
-        init(frames: [Frame], maximumLength: Int, pageOrigin: String?, hidden: Set<Ref>, scrub: @escaping (String) -> String) {
+        init(frames: [Frame], maximumLength: Int, pageOrigin: String?, hidden: Set<Ref>, viewport: Viewport?,
+             scrub: @escaping (String) -> String) {
             self.frames = frames
             self.hidden = hidden
+            self.viewport = viewport
             self.scrub = scrub
             byID = frames.map { frame in
                 var map: [String: JSONValue] = [:]
@@ -279,14 +434,21 @@ enum BrowserAgentSnapshot {
             return ref
         }
 
-        mutating func visitFrame(_ index: Int, depth: Int) -> [String] {
+        mutating func visitFrame(_ index: Int, depth: Int, parentOffscreen: Bool) -> [String] {
             let nodes = frames[index].nodes
             guard let root = nodes.first(where: { $0["parentId"] == nil }) ?? nodes.first,
                   let rootID = root["nodeId"]?.stringValue else { return [] }
-            return visit(rootID, in: index, depth: depth, parentName: "")
+            return visit(rootID, in: index, depth: depth, parentName: "", parentOffscreen: parentOffscreen)
         }
 
-        mutating func visit(_ id: String, in frame: Int, depth: Int, parentName: String) -> [String] {
+        private func isOffscreen(_ node: JSONValue, in frame: Int, parentOffscreen: Bool) -> Bool {
+            guard let viewport else { return false }
+            guard let backend = node["backendDOMNodeId"]?.integerValue.map(Int.init) else { return parentOffscreen }
+            let element = Ref(node: backend, session: frames[frame].session)
+            return viewport.boxed.contains(element) ? viewport.offscreen.contains(element) : parentOffscreen
+        }
+
+        mutating func visit(_ id: String, in frame: Int, depth: Int, parentName: String, parentOffscreen: Bool) -> [String] {
             guard !isTruncated, let node = byID[frame][id] else { return [] }
             guard nesting < Self.maximumNesting else {
                 isTruncated = true
@@ -294,12 +456,14 @@ enum BrowserAgentSnapshot {
             }
             nesting += 1
             defer { nesting -= 1 }
+            let off = isOffscreen(node, in: frame, parentOffscreen: parentOffscreen)
             let role = node["role"]?["value"]?.stringValue ?? ""
             var name = BrowserAgentSnapshot.clean(scrub(node["name"]?["value"]?.stringValue ?? ""))
             let children = node["childIds"]?.arrayValue?.compactMap(\.stringValue) ?? []
             let properties = BrowserAgentSnapshot.properties(of: node)
             if let backend = node["backendDOMNodeId"]?.integerValue.map(Int.init),
                hidden.contains(Ref(node: backend, session: frames[frame].session)) {
+                if off { return [] }
                 let actionable = actionableRoles.contains(role) || properties["focusable"] == "true"
                     || properties["editable"] != nil
                 guard actionable else { return emit(["\(indent(depth))- text: <redacted>"]) }
@@ -310,7 +474,7 @@ enum BrowserAgentSnapshot {
 
             if role == "InlineTextBox" || role == "ListMarker" { return [] }
             if role == "StaticText" {
-                guard !name.isEmpty, name != parentName, name.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
+                guard !off, !name.isEmpty, name != parentName, name.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
                 return emit(["\(indent(depth))- text: \(BrowserAgentSnapshot.quoted(name))"])
             }
             let actionable = actionableRoles.contains(role) || properties["focusable"] == "true"
@@ -321,7 +485,8 @@ enum BrowserAgentSnapshot {
             let isTransparent = transparentRoles.contains(role) && name.isEmpty && properties["focusable"] != "true"
             if isIgnored || isTransparent || role == "RootWebArea" || role.isEmpty {
                 return children.flatMap {
-                    visit($0, in: frame, depth: depth, parentName: role == "RootWebArea" ? name : parentName)
+                    visit($0, in: frame, depth: depth, parentName: role == "RootWebArea" ? name : parentName,
+                          parentOffscreen: off)
                 }
             }
 
@@ -336,7 +501,9 @@ enum BrowserAgentSnapshot {
             }
             if role == "link", let rawURL = properties["url"], !rawURL.isEmpty {
                 let url = scrub(shortened(rawURL))
-                line += " [url=\(String(url.prefix(200)))]"
+                let bracketless = String(url.prefix(200)).replacingOccurrences(of: "[", with: "%5B")
+                    .replacingOccurrences(of: "]", with: "%5D")
+                line += " [url=\(bracketless)]"
             }
             let held = backend.flatMap { frames[frame].children[$0] }
             if let held, let url = rootURL(of: frames[held].nodes), let origin = BrowserAgentSnapshot.origin(of: url),
@@ -344,32 +511,44 @@ enum BrowserAgentSnapshot {
                 line += " [origin=\(origin)]"
             }
             let marked = line.contains("[")
-            var part: (ref: String, element: Ref, isNew: Bool)?
+            var given: (ref: String, element: Ref, isNew: Bool)?
             if let backend, actionable || (partRoles.contains(role) && (role != "region" || !name.isEmpty)) {
                 let element = Ref(node: backend, session: frames[frame].session)
                 let isNew = named[element] == nil
                 let ref = reference(for: element)
                 line += " [ref=\(ref)]"
-                if !actionable { part = (ref, element, isNew) }
+                given = (ref, element, isNew)
             }
+            let part = actionable ? nil : given
             let value = BrowserAgentSnapshot.redactingMasked(BrowserAgentSnapshot.clean(scrub(node["value"]?["value"]?.stringValue
                 ?? node["value"]?["value"]?.integerValue.map(String.init) ?? "")))
             if valueRoles.contains(role), !value.isEmpty {
+                if off {
+                    if let given { withdraw(given.ref, of: given.element, isNew: given.isNew) }
+                    return []
+                }
                 return emit([line + ": " + BrowserAgentSnapshot.quoted(value)])
-                    + children.flatMap { visit($0, in: frame, depth: depth + 1, parentName: value) }
+                    + children.flatMap { visit($0, in: frame, depth: depth + 1, parentName: value, parentOffscreen: off) }
                         .filter { !$0.hasPrefix(indent(depth + 1) + "- text:") }
             }
             guard let head = emit([line]).first else { return [] }
-            var childLines = children.flatMap { visit($0, in: frame, depth: depth + 1, parentName: name) }
+            var childLines = children.flatMap {
+                visit($0, in: frame, depth: depth + 1, parentName: name, parentOffscreen: off)
+            }
             if let held, !placed.contains(held) {
                 placed.insert(held)
-                childLines += visitFrame(held, depth: depth + 1)
+                childLines += visitFrame(held, depth: depth + 1, parentOffscreen: off)
             }
             if namedByContents, actionable, !name.isEmpty {
-                childLines = childLines.filter { $0.contains("[ref=") }
+                childLines = childLines.filter { BrowserAgentSnapshot.reference(in: Substring($0)) != nil }
             }
             let textPrefix = indent(depth + 1) + "- text: "
             childLines = BrowserAgentSnapshot.joiningText(childLines, prefix: textPrefix)
+            if off, childLines.isEmpty {
+                unemit(head)
+                if let given { withdraw(given.ref, of: given.element, isNew: given.isNew) }
+                return []
+            }
             if childLines.isEmpty {
                 if name.isEmpty, value.isEmpty, !marked, !actionable {
                     unemit(head)

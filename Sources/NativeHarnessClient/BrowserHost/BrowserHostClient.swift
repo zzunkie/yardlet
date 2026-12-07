@@ -1324,7 +1324,10 @@ final class BrowserTab {
     fileprivate var releaseAfterScheduledRun = false
     private var activeDownloads: Set<Int> = []
     fileprivate var isInAgentTurn = false {
-        didSet { client?.holdChanged(self) }
+        didSet {
+            client?.holdChanged(self)
+            if oldValue, !isInAgentTurn { onAgentCue?(nil) }
+        }
     }
     fileprivate(set) var isAgentHolding = false
     fileprivate var heldSince: ContinuousClock.Instant?
@@ -1335,6 +1338,7 @@ final class BrowserTab {
     weak var panel: AnyObject?
     var eventHandler: ((BrowserHostEvent) -> Void)?
     var onAgentActivity: (() -> Void)?
+    var onAgentCue: ((BrowserAgentCue?) -> Void)?
     private var observers: [UUID: (BrowserHostEvent) -> Void] = [:]
     private(set) lazy var devTools: BrowserDevToolsClient = {
         let devTools = BrowserDevToolsClient { [weak self] message in
@@ -1491,6 +1495,7 @@ final class BrowserTab {
         lastPersonInput = now
         lastPersonUse = now
         agentOpened = nil
+        onAgentCue?(nil)
         if remote { lastRemoteInput = now }
         if edits { hadPersonEdits = true }
         tellDownloads()
@@ -1535,6 +1540,10 @@ final class BrowserTab {
     func isAgentOpenedFile(_ address: String) -> Bool {
         guard let agentOpenedFile else { return false }
         return BrowserAgentWorkspaceFile.realPath(ofFileAddress: address) == agentOpenedFile
+    }
+
+    func showAgentCue(_ cue: BrowserAgentCue) {
+        onAgentCue?(cue)
     }
 
     func noteAgentInput() {

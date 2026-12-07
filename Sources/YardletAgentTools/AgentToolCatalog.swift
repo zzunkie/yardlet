@@ -168,12 +168,24 @@ package enum AgentToolCatalog {
                 + "ends them all. With ref, it returns only that element and what it holds, with the same references, "
                 + "which costs far fewer tokens than the whole page when only that part matters or changed. With query, "
                 + "it searches the full page (or ref subtree) across frames and past the length cap and returns only "
-                + "matching lines with their ancestor containers and nearby lines, using the same references. References "
-                + "are the tools' own and the user never sees them: name an element to the user by its label or text, and "
-                + "a tab by its site or page title, never by its tab id.",
+                + "matching lines with their ancestor containers and nearby lines, using the same references. To spend "
+                + "fewer tokens: interactiveOnly keeps only elements you can act on and the landmarks that hold them, "
+                + "viewportOnly keeps only what the visible part of the page shows, selector reads one element's part "
+                + "like ref, and diff returns only the lines added, removed or changed since the tab's previous snapshot "
+                + "(the whole snapshot after a navigation, or when the previous one read another part or other options). "
+                + "References are the tools' own and the user never sees them: name an element to the user by its label "
+                + "or text, and a tab by its site or page title, never by its tab id.",
             inputSchema: pageInput([
                 "ref": property("string", "Read only this element and what it holds: a reference from the tab's latest "
                     + "browser_snapshot, such as @e3. Omit to read the whole page."),
+                "selector": property("string", "Read only the first element in the top frame that matches this CSS "
+                    + "selector, and what it holds, as ref does. Not with ref."),
+                "interactiveOnly": property("boolean", "Keep only elements you can act on, with the landmarks, forms, "
+                    + "dialogs and headings around them. Defaults to false."),
+                "viewportOnly": property("boolean", "Keep only what the visible part of the page shows now. Defaults to "
+                    + "false."),
+                "diff": property("boolean", "Return only the lines added (+), removed (-) or changed (~) since this tab's "
+                    + "previous snapshot with the same ref, selector and options. Not with query. Defaults to false."),
                 "query": property("string", "Case-insensitive text to find in the accessibility tree; returns only "
                     + "matching lines, their ancestor containers and nearby context, with the same @eN references."),
                 "maxResults": .object([
@@ -285,11 +297,15 @@ package enum AgentToolCatalog {
                 + "screen, and the references the other tools need. An image costs tokens by its area in pixels, and a "
                 + "model may scale a large one down until small text cannot be read, so when only part of the page "
                 + "matters, capture that element with ref rather than the full page. jpeg makes a smaller file than png, "
-                + "at the same token cost.",
+                + "at the same token cost. With annotate, Yardlet draws a box and its reference, such as @e3, on the "
+                + "picture over each element you can act on, and lists them; the page itself is not changed.",
             inputSchema: pageInput([
                 "ref": refProperty,
                 "fullPage": property("boolean", "Capture the whole scrollable page."),
-                "format": enumeration(["png", "jpeg"], "Image format. Defaults to png.")
+                "format": enumeration(["png", "jpeg"], "Image format. Defaults to png."),
+                "annotate": property("boolean", "Draw each element you can act on with its box and reference on the "
+                    + "picture, and list them. This takes a new snapshot, whose references the other tools use. Defaults "
+                    + "to false.")
             ]),
             readOnly: true
         ),

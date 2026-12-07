@@ -4477,3 +4477,11 @@
 "Web browsers and finance apps can only be viewed." = "网页浏览器和金融应用只能查看。";
 "View only" = "仅允许查看";
 "Allow control" = "允许操作";
+"Clicking…" = "正在点击…";
+"Typing…" = "正在输入…";
+"Pressing a key…" = "正在按键…";
+"Scrolling…" = "正在滚动…";
+"Opening a page…" = "正在打开页面…";
+"Choosing an option…" = "正在选择选项…";
+"Choosing a file…" = "正在选择文件…";
+"Filling in…" = "正在填写…";
