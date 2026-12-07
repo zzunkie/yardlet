@@ -493,7 +493,6 @@
 "Enter a localhost URL above. The WebKit process starts only after you open an address." = "Enter a localhost URL above. The WebKit process starts only after you open an address.";
 "Preview unavailable" = "Preview unavailable";
 "Try again" = "Try again";
-"Claude retry message" = "Try again";
 "Enter a valid preview address." = "Enter a valid preview address.";
 "Only HTTP and HTTPS addresses are supported." = "Only HTTP and HTTPS addresses are supported.";
 "Addresses containing credentials are not allowed." = "Addresses containing credentials are not allowed.";
@@ -2053,7 +2052,6 @@
 "Starts in %@" = "Starts in %@";
 "As a subtask of ‘%@’" = "As a subtask of ‘%@’";
 "The task it would start under is no longer open in Yardlet." = "The task it would start under is no longer open in Yardlet.";
-"Do this task here: “%@”" = "Do this task here: “%@”";
 /* The menu bar item and the activity view shortcut. Codex app wording (tray menu, Settings › General › Show in menu bar, togglePriorityFilter). */
 "Recent" = "Recent";
 "More" = "More";

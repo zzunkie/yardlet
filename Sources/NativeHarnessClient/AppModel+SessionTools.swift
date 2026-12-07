@@ -1928,8 +1928,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     func notifyCaller(of id: UUID, hostTaskID: UUID) async {
         guard let host = store.sessions.first(where: { $0.id == hostTaskID }) else { return }
         let outcome = sessionToolOutcome(of: id)
-        let name = outcome.kind == "agent"
-            ? L10n.format("%@ agent", outcome.title ?? "") : (outcome.title ?? "")
+        let name = outcome.kind == "agent" ? outcome.title.map { "\($0) agent" } : outcome.title
         let body = "Ended (\(outcome.state)). Its id is \(id.uuidString)."
             + (outcome.answer.map { "\n\n" + $0 } ?? "")
         _ = await deliverTaskMessage(TaskMessage(senderID: id.uuidString, senderName: name, body: body), to: host)

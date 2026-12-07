@@ -341,8 +341,10 @@ injected as text context. `HarnessNewSessionConfiguring` explicitly prepares a n
 native ID only when the stored planned ID does not exist yet. If a stored child exists, it resumes with its own ID, and a
 damaged or replaced file is not swapped for an empty conversation. Ordinary resume does not use this new-session path.
 
-**Codex Retry** is a native empty continuation without a copy of the original input. The original provider ID, scope,
-account, draft and retained history stay, and Yardlet reads the new latest turn to reject duplicate or late actions.
+**Retry on a failed turn.** Codex retries capacity and connection errors with an empty continuation and the corresponding
+native trigger. Other retryable failures in Codex and transcript-based tasks send `Try again` in every app language.
+The original provider ID, scope, account, draft and retained history stay, and Yardlet checks the latest turn to reject
+duplicate or late actions.
 
 **Editing Claude messages with native images.** Only text and base64 images from the active chain are restored into the
 shared draft. The original image's MIME type and decoded bytes are stored as an immutable data URL and passed over YHP as
@@ -960,9 +962,9 @@ keeps only what happened after that, next to the task.
   account (`connection_binding`) and `provider_options` (model, effort and permissions, without next-message
   suggestions) of the task that became its parent, and gets a new provider session ID and storage scope like any other
   new task. A task created from the draft of "Options" is the same as any other new task.
-- **Do it here:** sends one message from the person ("Do this task here: “title”") to the suggesting task through the
-  same path as the composer. That message stays in the harness history as the person's message (the Claude app does the
-  same).
+- **Do it here:** sends `Do this task here: “title”` to the suggesting task through the same path as the composer.
+  The instruction is in English in every app language and quotes the suggestion in its original language. The
+  harness records it as the person's message.
 - Nothing is written to harness history or Claude app files. The Claude app's `backgroundTaskSuggestions` and
   `resolvedBackgroundTaskSuggestions` are not read.
 

@@ -3,6 +3,21 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class LocalizationTests: XCTestCase {
+    #if os(macOS)
+    func testRetrySendsEnglishWithAKoreanInterface() async {
+        if CommandLine.arguments.contains("(ko)") {
+            XCTAssertEqual(L10n.string("Retry"), "다시 시도")
+            XCTAssertEqual(RestartContinuation.claudeRetry, "Try again")
+            return
+        }
+        let selector = "\(NSStringFromClass(Self.self))/\(#function.dropLast(2))"
+        let result = await CLIProcess.run(CLICommand(executable: URL(filePath: "/usr/bin/xcrun"),
+            arguments: ["xctest", "-AppleLanguages", "(ko)", "-XCTest", selector, Bundle(for: Self.self).bundlePath],
+            timeout: .seconds(30)))
+        XCTAssertEqual(result.exitCode, 0, result.stdout + result.stderr)
+    }
+    #endif
+
     func testEnglishAndKoreanShellStringsLoadFromModuleResources() {
         XCTAssertEqual(L10n.string("New task", languageCode: "en"), "New task")
         XCTAssertEqual(L10n.string("New task", languageCode: "ko"), "새 작업")

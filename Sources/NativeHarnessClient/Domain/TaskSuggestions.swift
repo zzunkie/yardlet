@@ -254,7 +254,7 @@ enum TaskSuggestionHereMessage {
         let name = [cleaned(suggestion.title), cleaned(suggestion.tldr)].first { !$0.isEmpty }
             ?? suggestion.prompt.split(separator: "\n", maxSplits: 20, omittingEmptySubsequences: false)
                 .prefix(20).map { cleaned(String($0)) }.first { !$0.isEmpty } ?? ""
-        return L10n.format("Do this task here: “%@”", name)
+        return "Do this task here: “\(name)”"
     }
 }
 

@@ -493,7 +493,6 @@
 "Enter a localhost URL above. The WebKit process starts only after you open an address." = "在上方输入 localhost URL。仅在打开地址后才会启动 WebKit 进程。";
 "Preview unavailable" = "预览不可用";
 "Try again" = "重试";
-"Claude retry message" = "重试";
 "Enter a valid preview address." = "请输入有效的预览地址。";
 "Only HTTP and HTTPS addresses are supported." = "仅支持 HTTP 和 HTTPS 地址。";
 "Addresses containing credentials are not allowed." = "不允许使用包含凭据的地址。";
@@ -1973,7 +1972,6 @@
 "Starts in %@" = "在 %@ 中启动";
 "As a subtask of ‘%@’" = "作为“%@”的子任务";
 "The task it would start under is no longer open in Yardlet." = "原本要在其下启动的任务在 Yardlet 中已不再打开。";
-"Do this task here: “%@”" = "在此处执行此任务：“%@”";
 "Recent" = "最近";
 "More" = "更多";
 "Quit %@" = "退出 %@";

@@ -369,7 +369,7 @@ extension AppModel {
         }
         await registry.invalidate(adapter)
         finishAgentRun(run, state: .failed(run.lastError
-            ?? L10n.format("Connection to %@ ended.", run.harness.displayName)))
+            ?? "Connection to \(run.harness.displayName) ended."))
     }
 
     func respondToAgentRun(_ run: AgentRun, requestID: String, action: PermissionRequestAction?,

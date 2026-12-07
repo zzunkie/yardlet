@@ -330,6 +330,7 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertNil(frame["uuid"], "Not a queued follow-up")
         XCTAssertNil(frame["priority"])
 
+        XCTAssertEqual(RestartContinuation.claudeRetry, "Try again")
         XCTAssertEqual(ClaudeProtocol.restartContinuation(sessionID: "s1", after: .connection)["message"]?["content"]?
             .stringValue, "Try again")
         XCTAssertEqual(ClaudeProtocol.restartContinuation(sessionID: "s1", after: .sleep)["message"]?["content"]?
