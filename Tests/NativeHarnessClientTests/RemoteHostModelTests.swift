@@ -519,7 +519,7 @@ final class RemoteHostModelTests: XCTestCase {
         }
         await remote.save(in: clientWorkspace)
         XCTAssertEqual(remote.saveError, L10n.format(
-            "To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.", client.name))
+            "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@.", client.name))
         XCTAssertTrue(remote.isDirty)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
         try render("not-allowed")
@@ -561,7 +561,7 @@ final class RemoteHostModelTests: XCTestCase {
         await remote.save(in: clientWorkspace)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "edited on the host\n")
         XCTAssertEqual(remote.saveError, L10n.format(
-            "To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.", client.name))
+            "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@.", client.name))
 
         let outside = await client.response(to: .readFile(taskID: session.id.uuidString, path: "../outside.txt", offset: 0))
         XCTAssertEqual(outside.error?.code, .notFound)

@@ -358,6 +358,68 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertNotEqual(unchanged?.permissions?.terminal, true)
     }
 
+    func testFullAccessGrantsEveryPermissionNarrowsAndResetsOnPairing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-full-access-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "devices.json")
+        let key = Data(RemoteRandom.bytes(32))
+        let device = RemoteDevice(name: "Phone", publicKey: RemoteEncoding.base64url(key), createdAt: Date())
+        let harness = try await ServerHarness(devices: RemoteDeviceStore(fileURL: file, devices: [device]))
+        let channel = TestChannel()
+        guard case let .accepted(id, _) = await harness.server.acceptHandshake(
+            RemoteHandshakeHello(name: "Phone"), publicKey: key, channel: channel, path: .local) else {
+            return XCTFail("The paired device should connect")
+        }
+        channel.id = id
+        await harness.send(#"{"id":"proof","type":"ping"}"#, on: channel)
+        _ = try await channel.response("proof")
+
+        try await harness.server.setFullAccess(true, for: device.id)
+        for permission in RemoteDevicePermission.allCases {
+            let refused = await harness.server.permissionError(permission, on: id)
+            XCTAssertNil(refused, "\(permission)")
+        }
+        let saved = await RemoteDeviceStore(fileURL: file).device(device.id)
+        XCTAssertEqual(saved?.permissions?.tier, .full)
+        let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        let rawPermissions = (raw?["devices"] as? [[String: Any]])?.first?["permissions"] as? [String: Bool]
+        XCTAssertEqual(rawPermissions, ["terminal": true, "fileWrites": true, "settings": true, "mailCalendar": true,
+                                        "fullAccess": true], "Older hosts read the same four grants")
+
+        try await harness.server.setPermission(.terminal, allowed: false, for: device.id)
+        let narrowed = await harness.server.devicesForSettings().first?.permissions
+        XCTAssertEqual(narrowed, RemoteDevicePermissions(fileWrites: true, settings: true, mailCalendar: true))
+        XCTAssertEqual(narrowed?.tier, .restricted)
+        let terminal = await harness.server.permissionError(.terminal, on: id)
+        XCTAssertEqual(terminal?.code, .notAllowed)
+
+        try await harness.server.setFullAccess(true, for: device.id)
+        try await harness.server.setFullAccess(false, for: device.id)
+        for permission in RemoteDevicePermission.allCases {
+            let refused = await harness.server.permissionError(permission, on: id)
+            XCTAssertEqual(refused?.code, .notAllowed, "\(permission)")
+        }
+        let basic = await RemoteDeviceStore(fileURL: file).device(device.id)
+        XCTAssertEqual(basic?.permissions?.tier, .basic)
+        XCTAssertEqual(harness.audit.entries().filter { $0.type == "permission.fullAccess" }.map(\.result),
+                       ["allowed", "allowed", "notAllowed"])
+
+        try await harness.server.setFullAccess(true, for: device.id)
+        let ticket = await harness.server.openPairing()
+        guard case .accepted = await harness.server.acceptHandshake(
+            RemoteHandshakeHello(name: "Phone", pair: RemoteEncoding.base64url(ticket.secret)),
+            publicKey: key, channel: TestChannel(), path: .local) else {
+            return XCTFail("Pairing again should succeed")
+        }
+        let repaired = await harness.server.devicesForSettings().first?.permissions
+        XCTAssertEqual(repaired?.tier, .basic, "Pairing again clears full access")
+
+        let legacy = try JSONDecoder().decode(RemoteDevicePermissions.self, from: Data(
+            #"{"terminal":true,"fileWrites":true,"settings":true,"mailCalendar":true}"#.utf8))
+        XCTAssertEqual(legacy.tier, .restricted, "Four saved grants are not read as full access")
+        await harness.server.shutdown(reason: "test")
+    }
+
     func testFailedRegistrationResetRecoversBeforeOldDiskGrantsAfterRestart() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "permission-recovery-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

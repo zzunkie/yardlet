@@ -271,7 +271,7 @@ extension RemoteHostModelTests {
         let reviewed = try await remote.load(workspaceURL: hostRoot, target: .unstaged)
         XCTAssertEqual(reviewed.files.map(\.path), ["README.md", "notes.txt"])
 
-        let notAllowed = L10n.format("To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.",
+        let notAllowed = L10n.format("To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@.",
                                      client.name)
         do {
             try await remote.mutate(.stage, workspaceURL: hostRoot, expected: reviewed)

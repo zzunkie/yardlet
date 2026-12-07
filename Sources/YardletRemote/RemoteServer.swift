@@ -998,6 +998,64 @@ public actor RemoteServer {
                       result: allowed ? "allowed" : "notAllowed", at: now())
     }
 
+    public func setFullAccess(_ allowed: Bool, for deviceID: String) async throws {
+        await ensurePermissionsLoaded()
+        guard !isRegisteringDevice(deviceID) else { throw RemoteError(.notAllowed) }
+        if effectivePermissions[deviceID] == nil, let device = await devices.device(deviceID),
+           !revokedDeviceIDs.contains(deviceID), !removingDeviceIDs.contains(deviceID) {
+            effectivePermissions[deviceID] = RemoteDevicePermissions()
+            permissionDeviceIDsByKey[device.publicKey] = deviceID
+        }
+        guard effectivePermissions[deviceID] != nil, !revokedDeviceIDs.contains(deviceID),
+              !removingDeviceIDs.contains(deviceID), !isRegisteringDevice(deviceID) else { throw RemoteError(.notAllowed) }
+        let keys = RemoteDevicePermission.allCases.map { RemotePermissionKey(deviceID: deviceID, permission: $0) }
+        let intent = UUID()
+        for key in keys { permissionIntents[key] = intent }
+        let requested = allowed ? RemoteDevicePermissions.full : RemoteDevicePermissions()
+        desiredPermissions[deviceID] = requested
+        permissionSnapshot.replace(desiredPermissions)
+        clearPermissionRefusals(deviceID)
+        if !allowed {
+            effectivePermissions[deviceID] = requested
+            notifyPermissionsChanged(deviceID, permissions: requested)
+        }
+        let saved = await enqueuePermissionWrite(.save).value
+        let owned = keys.filter { permissionIntents[$0] == intent }
+        for key in owned { permissionIntents[key] = nil }
+        guard !owned.isEmpty, effectivePermissions[deviceID] != nil, !revokedDeviceIDs.contains(deviceID),
+              !removingDeviceIDs.contains(deviceID), !isRegisteringDevice(deviceID) else {
+            throw RemoteError(.notAllowed)
+        }
+        guard saved.succeeded else {
+            if allowed {
+                let kept = effectivePermissions[deviceID] ?? RemoteDevicePermissions()
+                if owned.count == keys.count {
+                    desiredPermissions[deviceID] = kept
+                } else {
+                    for key in owned { desiredPermissions[deviceID]?[key.permission] = kept[key.permission] }
+                }
+                permissionSnapshot.replace(desiredPermissions)
+                clearPermissionRefusals(deviceID)
+                notifyPermissionsChanged(deviceID, permissions: kept)
+                _ = await enqueuePermissionWrite(.save).value
+            }
+            audit?.record(device: deviceID, type: "permission.fullAccess", task: nil, result: "failed", at: now())
+            throw RemoteError(.unavailable, "The device permission could not be saved")
+        }
+        if allowed {
+            if owned.count == keys.count {
+                effectivePermissions[deviceID] = requested
+            } else {
+                for key in owned { effectivePermissions[deviceID]?[key.permission] = true }
+            }
+            clearPermissionRefusals(deviceID)
+            notifyPermissionsChanged(deviceID, permissions: effectivePermissions[deviceID] ?? RemoteDevicePermissions())
+        }
+        guard owned.count == keys.count else { throw RemoteError(.notAllowed) }
+        audit?.record(device: deviceID, type: "permission.fullAccess", task: nil,
+                      result: allowed ? "allowed" : "notAllowed", at: now())
+    }
+
     @discardableResult
     public func addPermissionsChangedHandler(_ handler: @escaping @Sendable (String, RemoteDevicePermissions) -> Void) -> UUID {
         let token = UUID()

@@ -1234,7 +1234,7 @@ private struct MailCalendarPlaceholderView: View {
         case (.checking, _):
             String(localized: "Checking Mail and Calendar access on \(session.name)…")
         case (.notPermitted, _):
-            String(localized: "To use Mail and Calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on \(session.name).")
+            String(localized: "To use Mail and Calendar from here, allow full access for this device in Settings › Remote › Paired devices on \(session.name).")
         case (.noService, .mail):
             String(localized: "Connect a mail account in Yardlet on \(session.name) to view your inbox here.")
         case (.noService, .calendar):

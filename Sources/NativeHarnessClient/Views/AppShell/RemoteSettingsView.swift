@@ -8,6 +8,8 @@ struct RemoteSettingsView: View {
     let service: RemoteControlService
     @State private var deviceToRemove: RemoteDevice?
     @State private var copiedLink: URL?
+    @State private var pairedChoice: RemoteDevicePermissions.Tier = .full
+    @State private var restrictedDevices: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
@@ -145,6 +147,8 @@ struct RemoteSettingsView: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+            } else if let id = service.pairedDeviceToConfirm, let device = service.devices.first(where: { $0.id == id }) {
+                pairedConfirmation(device)
             } else {
                 row(title: L10n.string("Pair a device"), detail: pairingDescription) {
                     Button(L10n.string("Pair…")) { Task { await service.startPairing() } }
@@ -156,6 +160,66 @@ struct RemoteSettingsView: View {
         }
         .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
         .parityCard()
+    }
+
+    private func pairedConfirmation(_ device: RemoteDevice) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: Self.icon(for: device))
+                    .font(.system(size: 22))
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.confirmationIconWidth)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.name)
+                        .font(.system(size: 20, weight: .semibold))
+                        .lineLimit(2)
+                    Text(L10n.string("Paired. Choose what this device can do."))
+                        .font(SettingsMetrics.detailFont)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    accessPicker(selection: Binding(get: { pairedChoice }, set: { if let tier = $0 { pairedChoice = tier } }),
+                                 name: device.name)
+                    Text(Self.accessDetail(pairedChoice))
+                        .font(SettingsMetrics.detailFont)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button(L10n.string("Done")) {
+                    let full = pairedChoice == .full
+                    Task { await service.confirmPairedAccess(full: full) }
+                }
+                .controlSize(.small)
+            }
+            .padding(.leading, Self.confirmationIconWidth + 12)
+        }
+        .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+        .onAppear { pairedChoice = .full }
+        .onChange(of: device.id) { pairedChoice = .full }
+    }
+
+    private static let confirmationIconWidth: CGFloat = 28
+
+    private func accessPicker(selection: Binding<RemoteDevicePermissions.Tier?>, name: String) -> some View {
+        Picker(L10n.format("Access for %@", name), selection: selection) {
+            Text(L10n.string("Full access")).tag(RemoteDevicePermissions.Tier?.some(.full))
+            Text(L10n.string("Basic")).tag(RemoteDevicePermissions.Tier?.some(.basic))
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    static func accessDetail(_ tier: RemoteDevicePermissions.Tier) -> String {
+        switch tier {
+        case .full: L10n.string("Adds the terminal, file changes, settings, and mail and calendar, including features added later.")
+        case .basic: L10n.string("Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail.")
+        case .restricted: L10n.string("Some features are turned off.")
+        }
     }
 
     static let phoneAppPage = URL(string: "https://yardlet.app/#phone")!
@@ -240,14 +304,9 @@ struct RemoteSettingsView: View {
                         .disabled(service.removingDeviceIDs.contains(device.id))
                 }
                 .padding(.vertical, 12)
-                VStack(alignment: .leading, spacing: 8) {
-                    permissionToggle(.terminal, title: "Terminal", device: device)
-                    permissionToggle(.fileWrites, title: "Write files", device: device)
-                    permissionToggle(.settings, title: "Change settings", device: device)
-                    permissionToggle(.mailCalendar, title: "Mail and Calendar", device: device)
-                }
-                .padding(.leading, RemoteSettingsIcon.width + 12)
-                .padding(.bottom, 12)
+                deviceAccess(device)
+                    .padding(.leading, RemoteSettingsIcon.width + 12)
+                    .padding(.bottom, 12)
             }
             if let error = service.removalError {
                 Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.red).padding(.bottom, 12)
@@ -281,6 +340,39 @@ struct RemoteSettingsView: View {
         }
     }
 
+    private func deviceAccess(_ device: RemoteDevice) -> some View {
+        let tier = service.shownPermissions(for: device).tier
+        let isOpen = restrictedDevices.contains(device.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            accessPicker(selection: Binding(
+                get: { tier == .restricted ? nil : tier },
+                set: { picked in
+                    guard let picked, picked != tier else { return }
+                    Task { await service.setFullAccess(picked == .full, for: device) }
+                }), name: device.name)
+            .disabled(service.removingDeviceIDs.contains(device.id))
+            Text(Self.accessDetail(tier))
+                .font(SettingsMetrics.detailFont)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup(isExpanded: Binding(
+                get: { isOpen },
+                set: { open in
+                    if open { restrictedDevices.insert(device.id) } else { restrictedDevices.remove(device.id) }
+                })) {
+                VStack(alignment: .leading, spacing: 8) {
+                    permissionToggle(.terminal, title: "Terminal", device: device)
+                    permissionToggle(.fileWrites, title: "Write files", device: device)
+                    permissionToggle(.settings, title: "Change settings", device: device)
+                    permissionToggle(.mailCalendar, title: "Mail and Calendar", device: device)
+                }
+                .padding(.top, 6)
+            } label: {
+                Text(L10n.string("Restrict features…")).font(SettingsMetrics.detailFont)
+            }
+        }
+    }
+
     private func permissionToggle(_ permission: RemoteDevicePermission, title: String, device: RemoteDevice) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
@@ -292,8 +384,7 @@ struct RemoteSettingsView: View {
             }
             Spacer(minLength: 12)
             Toggle(L10n.string(title), isOn: Binding(
-                get: { service.pendingPermissionValues[RemotePermissionKey(deviceID: device.id, permission: permission)]
-                    ?? device.permissions?[permission] ?? false },
+                get: { service.shownPermissions(for: device)[permission] },
                 set: { allowed in Task { await service.setPermission(permission, allowed: allowed, for: device) } }
             ))
             .labelsHidden()

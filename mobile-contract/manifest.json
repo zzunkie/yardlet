@@ -91,6 +91,10 @@
     { "id": "l10n.ja_zh_hans", "area": "l10n", "requests": [], "ios": "missing", "android": "missing", "parity_required": true,
       "tracking": "The Mac app ships Japanese and Simplified Chinese; both phone apps have English and Korean only." },
     { "id": "app.lock", "area": "security", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "app.lock_suggestion", "area": "security", "requests": [], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "The iPhone app suggests App Lock once, after a pairing or account link while App Lock is off, since a device at Full access reaches the terminal and mail (docs/REMOTE_PROTOCOL.md §15.28); Android does not yet." },
+    { "id": "app.refusal_full_access", "area": "security", "requests": [], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "A refusal with reason terminal, fileWrites or mailCalendar, or a host setting the device may not change, asks on the iPhone app to allow full access for this device in the host's Settings › Remote › Paired devices (docs/REMOTE_PROTOCOL.md §15.28); Android still names the single permission." },
     { "id": "app.demo", "area": "onboarding", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "contract.vendored_lock", "area": "contract", "requests": [], "ios": "shipped", "android": "missing", "parity_required": true,
       "tracking": "This repository is the contract's source; Android is to vendor mobile-contract/ with contract-lock.json (README.md, \"Keeping Android in step\")." }

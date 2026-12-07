@@ -147,43 +147,95 @@ public enum RemoteDevicePermission: String, Codable, CaseIterable, Hashable, Sen
 }
 
 public struct RemoteDevicePermissions: Codable, Equatable, Sendable {
-    public var terminal: Bool
-    public var fileWrites: Bool
-    public var settings: Bool
-    public var mailCalendar: Bool
+    public enum Tier: Equatable, Sendable { case full, basic, restricted }
+
+    public var fullAccess: Bool {
+        didSet { if fullAccess { granted = Set(RemoteDevicePermission.allCases) } }
+    }
+    private var granted: Set<RemoteDevicePermission>
 
     public init(terminal: Bool = false, fileWrites: Bool = false, settings: Bool = false, mailCalendar: Bool = false) {
+        fullAccess = false
+        granted = []
         self.terminal = terminal
         self.fileWrites = fileWrites
         self.settings = settings
         self.mailCalendar = mailCalendar
     }
 
-    private enum CodingKeys: String, CodingKey { case terminal, fileWrites, settings, mailCalendar }
+    public static var full: RemoteDevicePermissions {
+        var permissions = RemoteDevicePermissions()
+        permissions.fullAccess = true
+        return permissions
+    }
+
+    public var tier: Tier {
+        if fullAccess { return .full }
+        return granted.isEmpty ? .basic : .restricted
+    }
+
+    public var terminal: Bool {
+        get { self[.terminal] }
+        set { self[.terminal] = newValue }
+    }
+
+    public var fileWrites: Bool {
+        get { self[.fileWrites] }
+        set { self[.fileWrites] = newValue }
+    }
+
+    public var settings: Bool {
+        get { self[.settings] }
+        set { self[.settings] = newValue }
+    }
+
+    public var mailCalendar: Bool {
+        get { self[.mailCalendar] }
+        set { self[.mailCalendar] = newValue }
+    }
+
+    private enum CodingKeys: String, CodingKey { case terminal, fileWrites, settings, mailCalendar, fullAccess }
+
+    private static func key(_ permission: RemoteDevicePermission) -> CodingKeys {
+        switch permission {
+        case .terminal: .terminal
+        case .fileWrites: .fileWrites
+        case .settings: .settings
+        case .mailCalendar: .mailCalendar
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        terminal = try values.decodeIfPresent(Bool.self, forKey: .terminal) ?? false
-        fileWrites = try values.decodeIfPresent(Bool.self, forKey: .fileWrites) ?? false
-        settings = try values.decodeIfPresent(Bool.self, forKey: .settings) ?? false
-        mailCalendar = try values.decodeIfPresent(Bool.self, forKey: .mailCalendar) ?? false
+        fullAccess = false
+        granted = []
+        for permission in RemoteDevicePermission.allCases
+        where try values.decodeIfPresent(Bool.self, forKey: Self.key(permission)) == true {
+            granted.insert(permission)
+        }
+        if try values.decodeIfPresent(Bool.self, forKey: .fullAccess) == true {
+            fullAccess = true
+            granted = Set(RemoteDevicePermission.allCases)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        for permission in RemoteDevicePermission.allCases {
+            try values.encode(self[permission], forKey: Self.key(permission))
+        }
+        if fullAccess { try values.encode(true, forKey: .fullAccess) }
     }
 
     public subscript(_ permission: RemoteDevicePermission) -> Bool {
-        get {
-            switch permission {
-            case .terminal: terminal
-            case .fileWrites: fileWrites
-            case .settings: settings
-            case .mailCalendar: mailCalendar
-            }
-        }
+        get { fullAccess || granted.contains(permission) }
         set {
-            switch permission {
-            case .terminal: terminal = newValue
-            case .fileWrites: fileWrites = newValue
-            case .settings: settings = newValue
-            case .mailCalendar: mailCalendar = newValue
+            guard newValue != self[permission] else { return }
+            if newValue {
+                granted.insert(permission)
+            } else {
+                fullAccess = false
+                granted.remove(permission)
             }
         }
     }

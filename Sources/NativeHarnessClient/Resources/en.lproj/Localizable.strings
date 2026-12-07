@@ -2131,8 +2131,8 @@
 "Sign in to this harness on %@ first." = "Sign in to this harness on %@ first.";
 "%@ doesn't offer this harness now." = "%@ doesn't offer this harness now.";
 "That choice isn't offered on %@ now." = "That choice isn't offered on %@ now.";
-"To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@." = "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@.";
-"To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@." = "To change files from here, allow Write files for this device in Settings › Remote › Paired devices on %@.";
+"To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
+"To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 "That account can't be used on %@ now." = "That account can't be used on %@ now.";
 "This harness doesn't take these pictures or files." = "This harness doesn't take these pictures or files.";
 "%@ didn't accept the connection." = "%@ didn't accept the connection.";
@@ -4072,11 +4072,11 @@
 "Allow Yardlet in the background in System Settings on the Mac itself." = "Allow Yardlet in the background in System Settings on the Mac itself.";
 
 "Sign in, add, remove, or share accounts on %@." = "Sign in, add, remove, or share accounts on %@.";
-"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.";
+"Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "Sign in, add, remove, or share accounts on %@. To choose accounts or change settings from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 "Sign in or connect providers on %@." = "Sign in or connect providers on %@.";
-"Sign in or connect providers on %@. To choose runtimes from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "Sign in or connect providers on %@. To choose runtimes from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.";
+"Sign in or connect providers on %@. To choose runtimes from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "Sign in or connect providers on %@. To choose runtimes from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 "Connect services, sign in, or edit connectors on %@." = "Connect services, sign in, or edit connectors on %@.";
-"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.";
+"Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "Connect services, sign in, or edit connectors on %@. To turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 
 /* Settings' list (2026-11-04): the Yardlet account above three headings, as the ChatGPT app's Personal, Integrations and Coding. */
 "Yardlet Account" = "Yardlet Account";
@@ -4477,7 +4477,7 @@
 "Mail and Calendar" = "Mail and Calendar";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts.";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "Read and send mail, and read the calendar and answer invitations, with this computer's accounts.";
-"To read mail and calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on %@." = "To read mail and calendar from here, allow Mail and Calendar for this device in Settings › Remote › Paired devices on %@.";
+"To read mail and calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "To read mail and calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 "Sign in to this account again in %@'s Settings › Connectors." = "Sign in to this account again in %@'s Settings › Connectors.";
 "The calendar's answer could not be read." = "The calendar's answer could not be read.";
 "The mailbox's answer could not be read." = "The mailbox's answer could not be read.";
@@ -4511,7 +4511,7 @@
 "The service signed in to a different account. Reconnect and choose the original account." = "The service signed in to a different account. Reconnect and choose the original account.";
 "This connector is already connecting. Try again when it finishes." = "This connector is already connecting. Try again when it finishes.";
 "This service needs an OAuth app. Enter its client ID and try again." = "This service needs an OAuth app. Enter its client ID and try again.";
-"To connect services or turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@." = "To connect services or turn connectors on or off from here, allow Change settings for this device in Settings › Remote › Paired devices on %@.";
+"To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@.";
 "Token header (optional)" = "Token header (optional)";
 "Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client." = "Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client.";
 "Your own OAuth app" = "Your own OAuth app";
@@ -4666,3 +4666,10 @@
 "Dock Back into Panel" = "Dock Back into Panel";
 "This browser is open in a separate window." = "This browser is open in a separate window.";
 "Show Window" = "Show Window";
+"Basic" = "Basic";
+"Restrict features…" = "Restrict features…";
+"Access for %@" = "Access for %@";
+"Paired. Choose what this device can do." = "Paired. Choose what this device can do.";
+"Adds the terminal, file changes, settings, and mail and calendar, including features added later." = "Adds the terminal, file changes, settings, and mail and calendar, including features added later.";
+"Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail." = "Messages, tasks, reading files and browser tabs. No terminal, file changes, settings, or mail.";
+"Some features are turned off." = "Some features are turned off.";

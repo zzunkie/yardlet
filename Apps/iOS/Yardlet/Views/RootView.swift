@@ -37,6 +37,13 @@ struct RootView: View {
         } message: {
             Text(model.pairingError ?? "")
         }
+        .alert("Turn on App Lock?", isPresented: Binding(get: { model.suggestsAppLock && !isCovered },
+                                                         set: { if !$0 && !isCovered { model.suggestsAppLock = false } })) {
+            Button("Turn On") { Task { await model.lock.setEnabled(true) } }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text("This phone can now use your Mac. App Lock asks for Face ID or your passcode each time you open Yardlet, so someone holding your phone can't.")
+        }
         .alert("A new device wants to connect", isPresented: Binding(get: { linkRequest != nil && !isCovered },
                                                                      set: { _ in }),
                presenting: linkRequest) { request in

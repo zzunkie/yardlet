@@ -128,7 +128,7 @@ final class RemoteTaskControlsTests: XCTestCase {
         XCTAssertEqual(host.store.sessions.first?.providerOptions[CodexRunLocation.storageKey], nil)
         client.setTaskSetting(taskID, id: permission.id, value: CodexRunLocation.dangerFullAccess.rawValue, confirmed: true)
         let needsTerminal = L10n.format(
-            "To use this from here, allow Terminal for this device in Settings › Remote › Paired devices on %@.", client.name)
+            "To use this from here, allow full access for this device in Settings › Remote › Paired devices on %@.", client.name)
         try await waitUntil { client.commandError == needsTerminal }
         XCTAssertEqual(host.store.sessions.first?.providerOptions[CodexRunLocation.storageKey], nil)
         try await server.setPermission(.terminal, allowed: true, for: try XCTUnwrap(client.host.deviceID))
