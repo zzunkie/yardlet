@@ -255,6 +255,36 @@ final class SessionToolRenderingTests: XCTestCase {
         }
     }
 
+    func testAMacAppsFirstUseAsksOnTheTasksCardWithItsAnswers() throws {
+        let caller = UUID()
+        for (name, tier) in [("mac-app-approval-card", ComputerUseAppTier.full),
+                             ("mac-browser-approval-card", .viewOnly("a web browser"))] {
+            let card = ComputerUseApprovalCard(appName: name == "mac-app-approval-card" ? "Notes" : "Safari", tier: tier)
+            let approval = SessionToolApproval(
+                id: SessionToolApproval.idPrefix + name, taskID: caller,
+                request: PermissionRequest(id: SessionToolApproval.idPrefix + name, title: card.title, detail: card.detail,
+                                           command: nil, actions: card.actions))
+            let asking = transcript([
+                .user(text: "Read my shopping list in Notes"),
+                .activity(HarnessActivity(id: "toolu_mac", kind: "mcp__yardlet__mac_snapshot",
+                                          title: "mcp__yardlet__mac_snapshot", input: #"{"app":"Notes"}"#), state: .running)
+            ])
+            let drawn = try draw(name, height: 460) {
+                ConversationTimeline(source: .transcript(entries: asking, harness: .claudeCode, status: .running,
+                                                         latestTurnIsComplete: false),
+                                     actions: ConversationActions(chooseOption: { _, _ in },
+                                                                  heldRequests: [approval.conversationRequest]))
+            }
+            for drawing in drawn {
+                let texts = drawing.elements.map(\.description).joined(separator: "\n")
+                XCTAssertTrue(texts.contains(card.title), texts)
+                for line in card.detail.split(separator: "\n") { XCTAssertTrue(texts.contains(line), "\(line)\n\(texts)") }
+                for action in card.actions { XCTAssertTrue(texts.contains(action.label), "\(action.label)\n\(texts)") }
+                XCTAssertEqual(texts.contains(L10n.string("Allow control")), tier == .full, texts)
+            }
+        }
+    }
+
     private func runAgent(harness: String, model: String, prompt: String, result: String? = nil) -> HarnessActivity {
         let arguments: JSONValue = .object(["harness": .string(harness), "model": .string(model), "prompt": .string(prompt)])
         return HarnessActivity(id: "toolu_\(harness)", kind: "mcp__yardlet__run_agent", title: "mcp__yardlet__run_agent",

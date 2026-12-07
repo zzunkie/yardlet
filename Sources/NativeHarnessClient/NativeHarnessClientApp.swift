@@ -516,6 +516,13 @@ struct NativeHarnessClientApp: App {
                     MacAgentToolService.shared.broker.schedules = model
                     MacAgentToolService.shared.broker.approvals = model
                     MacAgentToolService.shared.broker.simulators = model
+                    MacAgentToolService.shared.computerUse.isOn = { [weak model] in
+                        ComputerUsePreference.isOn(in: model?.preferences ?? .yardlet)
+                    }
+                    MacAgentToolService.shared.computerUse.askPerson = { [weak model] card, task in
+                        await model?.askPerson(title: card.title, detail: card.detail, actions: card.actions,
+                                               callerID: task)
+                    }
                     model.simulators.onOffersDevicesChanged = { [weak broker = MacAgentToolService.shared.broker] in
                         broker?.toolsMayHaveChanged()
                     }
@@ -600,6 +607,7 @@ struct NativeHarnessClientApp: App {
                         if !QABackground.isOn { model.startMailbox() }
                         if !QABackground.isOn { model.startCalendar() }
                         model.startSimulators(defaults: model.preferences)
+                        MacAgentToolService.shared.computerUse.followPreference(in: model.preferences)
                         if !QABackground.isOn, !model.usesVisualFixture {
                             model.startTokenUsage(defaults: model.preferences, watch: TokenUsageWatcher.watch)
                         }

@@ -177,7 +177,8 @@ let package = Package(
                     + (mobileCore ? ["YardletMobileCore"] : []))
     ] + (simulatorHost ? [
         .executable(name: "YardletSimulatorHost", targets: ["YardletSimulatorHost"]),
-        .executable(name: "YardletAgentHost", targets: ["YardletAgentHost"])
+        .executable(name: "YardletAgentHost", targets: ["YardletAgentHost"]),
+        .executable(name: "YardletComputerUse", targets: ["YardletComputerUse"])
     ] : []) + (cefDirectory == nil ? [] : [
         .executable(name: "YardletCEFHelper", targets: ["YardletCEFHelper"]),
         .executable(name: "YardletBrowserHost", targets: ["YardletBrowserHost"])
@@ -228,6 +229,12 @@ let package = Package(
         .executableTarget(
             name: "YardletAgentHost",
             linkerSettings: [.linkedFramework("Security")]
+        ),
+        .executableTarget(
+            name: "YardletComputerUse",
+            dependencies: ["YardletAgentTools"],
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("ApplicationServices"),
+                             .linkedFramework("ScreenCaptureKit"), .linkedFramework("Security")]
         )
     ] : []) + [
         .target(name: "YardletAgentTools"),

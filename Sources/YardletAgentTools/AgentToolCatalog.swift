@@ -68,7 +68,7 @@ package enum AgentToolCatalog {
 
     package static let browserToolPrefix = "browser_"
 
-    package static func serverInstructions(services: [String], codeMode: Bool = false,
+    package static func serverInstructions(services: [String], codeMode: Bool = false, computerUse: Bool = false,
                                               scriptIsSupported: Bool = CodeModeToolCatalog.scriptIsSupported) -> String {
         var text = "Browser tools act on this task's own tabs in Yardlet's browser, which the user can watch in the "
             + "task's browser panel. When a page asks you to sign in or for a two-factor code, call "
@@ -92,6 +92,7 @@ package enum AgentToolCatalog {
             }
             text += ". spawn_task and show_widget are direct \u{2014} they render in the conversation."
         }
+        if computerUse { text += " " + ComputerUseToolCatalog.instructions }
         return text
     }
 

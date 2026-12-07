@@ -4468,3 +4468,12 @@
 "Some features are turned off." = "일부 기능이 꺼져 있습니다.";
 "Every feature below is on. Features added later stay off." = "아래 기능은 모두 켜져 있습니다. 나중에 추가되는 기능은 꺼진 채로 둡니다.";
 "Restrict features for %@" = "%@의 기능 제한";
+
+/* Computer Use */
+"Computer Use" = "컴퓨터 사용";
+"Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "각 작업에서 허용한 이 Mac 앱의 창을 에이전트가 볼 수 있게 합니다. 별도 도우미인 Yardlet Computer Use가 이 일을 맡습니다. 바꾼 값은 작업을 다음에 시작하거나 다시 열 때부터 적용됩니다.";
+"Let this task see and use %@?" = "이 작업이 %@ 앱을 보고 쓰게 할까요?";
+"Text and pictures from its windows are sent to the model's provider." = "이 앱 창의 글과 이미지가 모델 제공사로 전송됩니다.";
+"Web browsers and finance apps can only be viewed." = "웹 브라우저와 금융 앱은 보기만 할 수 있습니다.";
+"View only" = "보기만 허용";
+"Allow control" = "조작까지 허용";

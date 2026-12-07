@@ -9,6 +9,7 @@ package enum AgentToolEnvironment {
     package static let appProcess = "YARDLET_TOOLS_APP_PID"
     package static let services = "YARDLET_TOOLS_SERVICES"
     package static let codeModeHint = "YARDLET_TOOLS_CODE_MODE"
+    package static let computerUseHint = "YARDLET_TOOLS_COMPUTER_USE"
 
     package static func services(in environment: [String: String]) -> [String] {
         (environment[services] ?? "").split(separator: "\n").map(String.init)
@@ -16,6 +17,10 @@ package enum AgentToolEnvironment {
 
     package static func codeMode(in environment: [String: String]) -> Bool {
         environment[codeModeHint] == "1"
+    }
+
+    package static func computerUse(in environment: [String: String]) -> Bool {
+        environment[computerUseHint] == "1"
     }
 }
 

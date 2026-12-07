@@ -201,7 +201,7 @@ permission, such as a project folder on your Desktop, lists Yardlet Agents apart
 **System Settings > Privacy & Security**, and keeps what you allowed when an agent's CLI updates itself.
 Programs you run in the terminal ask as Yardlet, as they would in Terminal.
 
-Four helpers in the app bundle do work outside the main process:
+Five helpers in the app bundle do work outside the main process:
 
 - **The browser host** runs the built-in Chromium (CEF) browser in its own processes, with its
   profiles under `~/Library/Application Support/Yardlet`.
@@ -210,6 +210,11 @@ Four helpers in the app bundle do work outside the main process:
   to browser tools, connectors and session tools to the running Yardlet over a local socket.
 - **Yardlet Agents** starts the agents (see above). It runs from a copy in your user cache folder, which
   it checks against its own signature, and runs only what the Yardlet that started it asks for.
+- **Yardlet Computer Use** runs only while **Settings > General > Computer Use** is on, which it is not
+  by default. It reads other apps' windows for the agents, in the apps you allow in each task, and holds
+  the Accessibility and Screen Recording permissions that needs, so Yardlet and the agents never do. It
+  takes requests only from the Yardlet it sits in and ends after ten idle minutes
+  ([COMPUTER_USE](docs/COMPUTER_USE.md)).
 - **The lid helper** runs only while **Settings > General > Keep tasks working with the lid closed**
   is on, which it is not by default. It is a launch daemon that runs as root, because the system
   setting that keeps a Mac awake with its lid closed requires root. It turns that setting on only while
@@ -427,6 +432,11 @@ YARDLET_SIGNING_IDENTITY="Developer ID Application: <name> (<team>)" ./scripts/b
   identifier signed by the same team. Every agent starts this way, whatever its own signature, and the
   helper runs no program named on its own command line. A build without the helper starts agents as
   Yardlet's own children.
+- Yardlet Computer Use (`Contents/Helpers/Yardlet Computer Use.app`) is signed with
+  `<app identifier>.computer-use` as its identifier and no entitlements. Yardlet starts it through Launch
+  Services and accepts it over a local socket only with that identifier, signed by Yardlet's own team; the
+  helper accepts only the app identifier its own name carries, signed by its own team, wherever it sits
+  ([COMPUTER_USE](docs/COMPUTER_USE.md), "The helper").
 - The lid helper behind Settings › General › "Keep tasks working with the lid closed"
   (`Contents/Helpers/yardlet-lid-helper`, with its launchd property list in
   `Contents/Library/LaunchDaemons`) is signed with its label, `<app identifier>.lid-helper`, as its

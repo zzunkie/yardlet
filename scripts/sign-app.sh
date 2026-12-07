@@ -23,6 +23,7 @@ MCP="$APP/Contents/Helpers/yardlet-mcp"
 LID_HELPER="$APP/Contents/Helpers/yardlet-lid-helper"
 SIMULATOR_HOST="$APP/Contents/Helpers/Yardlet Simulator Host.app"
 AGENT_HOST="$APP/Contents/Helpers/Yardlet Agents.app"
+COMPUTER_USE="$APP/Contents/Helpers/Yardlet Computer Use.app"
 LAUNCH_DAEMONS="$APP/Contents/Library/LaunchDaemons"
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 
@@ -49,6 +50,7 @@ if [[ "$IDENTITY" == "-" ]]; then
     [[ -f "$LID_HELPER" ]] && sign "$APP_IDENTIFIER.lid-helper" "$LID_HELPER" --identifier "$APP_IDENTIFIER.lid-helper"
     [[ -d "$SIMULATOR_HOST" ]] && sign "$(plist_value CFBundleIdentifier "$SIMULATOR_HOST/Contents/Info.plist")" "$SIMULATOR_HOST"
     [[ -d "$AGENT_HOST" ]] && sign "$(plist_value CFBundleIdentifier "$AGENT_HOST/Contents/Info.plist")" "$AGENT_HOST"
+    [[ -d "$COMPUTER_USE" ]] && sign "$(plist_value CFBundleIdentifier "$COMPUTER_USE/Contents/Info.plist")" "$COMPUTER_USE"
     /bin/rm -rf "$LAUNCH_DAEMONS"
     /bin/rmdir "$APP/Contents/Library" 2>/dev/null || true
     sign "$APP_IDENTIFIER" "$APP"
@@ -171,6 +173,7 @@ fi
 [[ -f "$LID_HELPER" ]] && sign_runtime --identifier "$APP_IDENTIFIER.lid-helper" "$LID_HELPER"
 [[ -d "$SIMULATOR_HOST" ]] && sign_runtime "$SIMULATOR_HOST"
 [[ -d "$AGENT_HOST" ]] && sign_runtime --entitlements "$ENTITLEMENTS/AgentHost.entitlements" "$AGENT_HOST"
+[[ -d "$COMPUTER_USE" ]] && sign_runtime "$COMPUTER_USE"
 for daemon in "$LAUNCH_DAEMONS"/*.plist(N); do
     /usr/bin/sed -i '' "s|@TEAM_IDENTIFIER@|$TEAM|g" "$daemon"
     [[ "$(/usr/libexec/PlistBuddy -c "Print :SpawnConstraint:team-identifier" "$daemon")" == "$TEAM" ]] \

@@ -46,6 +46,13 @@ protocol SimulatorToolHandling: AnyObject {
 }
 
 @MainActor
+protocol ComputerUseToolHandling: AnyObject {
+    var computerUseSwitchIsOn: Bool { get }
+    func callComputerUseTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult
+    func taskRemoved(_ task: UUID)
+}
+
+@MainActor
 protocol SessionToolHandling: AnyObject {
     func callSessionTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult
     func allowsBrowserFile(_ path: String, callerID: UUID) async -> Bool
@@ -108,6 +115,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     private var workspaceRoots: [UUID: [URL]] = [:]
     private var browserToolsByTask: [UUID: Bool] = [:]
     private var simulatorToolsByTask: [UUID: Bool] = [:]
+    private var computerUseByTask: [UUID: Bool] = [:]
     var claudeAllowedConnectorTools: [UUID: Set<String>] = [:]
     private var connectorScopes: [UUID: ConnectorTaskScope] = [:]
     var connectors: (any ConnectorToolProviding)?
@@ -125,6 +133,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     var allowedSimulatorActions: Set<UUID> = []
     var pendingDownloadApprovals: [String: PendingReadApproval] = [:]
     weak var simulators: (any SimulatorToolHandling)?
+    weak var computerUse: (any ComputerUseToolHandling)?
     var renderWidget: (@MainActor (_ code: String) async -> WidgetRender?)?
     var vault: VaultCenter? {
         didSet {
@@ -169,7 +178,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                          connectorScope: ConnectorTaskScope?) -> AgentToolServerLaunch? {
         let browserTools = environment.isEnabled()
         let simulatorTools = simulators?.simulatorSwitchIsOn ?? false
-        guard browserTools || simulatorTools || suggestions != nil || sessions != nil || schedules != nil
+        let computerUseTools = computerUse?.computerUseSwitchIsOn ?? false
+        guard browserTools || simulatorTools || computerUseTools || suggestions != nil || sessions != nil || schedules != nil
                 || connectors?.offersTools == true,
               let executable = environment.executableURL,
               FileManager.default.isExecutableFile(atPath: executable.path(percentEncoded: false))
@@ -184,6 +194,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         workspaceRoots[localSessionID] = roots
         browserToolsByTask[localSessionID] = browserTools
         simulatorToolsByTask[localSessionID] = simulatorTools
+        computerUseByTask[localSessionID] = computerUseTools
         connectorScopes[localSessionID] = connectorScope
         var launchEnvironment = [
             AgentToolEnvironment.endpoint: environment.endpoint,
@@ -193,6 +204,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         ]
         if CodeModePreference.isOn(codeModeSetting(), harness: connectorScope?.harness) {
             launchEnvironment[AgentToolEnvironment.codeModeHint] = "1"
+        }
+        if computerUseTools {
+            launchEnvironment[AgentToolEnvironment.computerUseHint] = "1"
         }
         if connectorScope?.harness != .antigravityCLI {
             let services = connectors?.serviceNames(for: connectorContext(localSessionID)) ?? []
@@ -208,6 +222,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             }
         }
         claudeAllowedConnectorTools[localSessionID] = allowed.isEmpty ? nil : Set(allowed)
+        if computerUseTools {
+            allowed += ComputerUseToolCatalog.tools.filter(\.readOnly).map(\.name)
+        }
         return AgentToolServerLaunch(
             command: executable.path(percentEncoded: false),
             environment: launchEnvironment,
@@ -243,6 +260,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         workspaceRoots.removeValue(forKey: localSessionID)
         browserToolsByTask.removeValue(forKey: localSessionID)
         simulatorToolsByTask.removeValue(forKey: localSessionID)
+        computerUseByTask.removeValue(forKey: localSessionID)
+        computerUse?.taskRemoved(localSessionID)
         connectorScopes.removeValue(forKey: localSessionID)
         claudeAllowedConnectorTools.removeValue(forKey: localSessionID)
         approvedReadServices.removeValue(forKey: localSessionID)
@@ -364,6 +383,11 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             }
             return await simulators.callSimulatorTool(named: call.tool, arguments: call.arguments, callerID: sessionID)
         }
+        if ComputerUseToolCatalog.definition(named: call.tool) != nil, let computerUse {
+            guard offersComputerUse(to: sessionID) else { return Self.computerUseOff }
+            return await computerUse.callComputerUseTool(named: call.tool, arguments: call.arguments,
+                                                         callerID: sessionID)
+        }
         switch call.tool {
         case SimulatorGatewayToolCatalog.listTools, SimulatorGatewayToolCatalog.callTool:
             guard simulatorToolsByTask[sessionID] == true, let simulators else { return Self.simulatorFeatureOff }
@@ -403,6 +427,16 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             + "can turn it on in Settings → General → Simulator; the tools come once the task starts or resumes.",
         .refused, retry: .no
     )
+
+    private static let computerUseOff = AgentToolResult.failure(
+        "Computer Use was off in Yardlet's settings when this task started, or was turned off since. The person can "
+            + "turn it on in Settings → General → Computer Use; the tools come once the task starts or resumes.",
+        .refused, retry: .no
+    )
+
+    private func offersComputerUse(to sessionID: UUID) -> Bool {
+        computerUseByTask[sessionID] == true && computerUse?.computerUseSwitchIsOn == true
+    }
 
     nonisolated static let compactGatewayToolNames: Set<String> = [
         ConnectorGatewayToolCatalog.listTools, ConnectorGatewayToolCatalog.callTool,
@@ -494,13 +528,15 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let vaultDefinitions = browserOn && vault?.offersTool == true ? [VaultToolCatalog.tool] : []
         let simulatorUsable = simulatorToolsByTask[sessionID] == true && simulators?.simulatorPlatformIsUsable == true
         let simulatorDefinitions = simulatorUsable ? SimulatorToolCatalog.tools : []
+        let computerUseDefinitions = offersComputerUse(to: sessionID) ? ComputerUseToolCatalog.tools : []
         let suggestionDefinitions = suggestions == nil
             ? []
             : TaskSuggestionToolCatalog.tools.filter { $0.name != TaskSuggestionToolCatalog.spawnTask }
         let sessionDefinitions = sessions == nil ? [] : (SessionToolCatalog.tools + SettingsToolCatalog.tools)
         let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
         let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
-        let core = (browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions
+        let core = (browserDefinitions + vaultDefinitions + simulatorDefinitions + computerUseDefinitions
+            + suggestionDefinitions
             + sessionDefinitions + terminalDefinitions + scheduleDefinitions).map(\.json)
         let connectorTools = await filteredConnectorTools(for: sessionID)
         return core + connectorTools
@@ -556,6 +592,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             ScheduleToolCatalog.tools,
             SimulatorToolCatalog.tools,
             SimulatorGatewayToolCatalog.tools,
+            ComputerUseToolCatalog.tools,
             [WidgetToolCatalog.tool],
             ConnectorGatewayToolCatalog.staticTools,
             CodeModeToolCatalog.tools
@@ -637,6 +674,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             ScheduleToolCatalog.tools,
             SimulatorToolCatalog.tools,
             SimulatorGatewayToolCatalog.tools,
+            ComputerUseToolCatalog.tools,
             ConnectorGatewayToolCatalog.staticTools,
             CodeModeToolCatalog.tools,
             [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
@@ -698,8 +736,9 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let terminalDefinitions = sessions != nil && sharesTerminal() ? [TerminalToolCatalog.tool] : []
         let scheduleDefinitions = schedules == nil ? [] : ScheduleToolCatalog.tools
         let connectorTools = await filteredConnectorTools(for: sessionID)
-        let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + suggestionDefinitions
-            + widgetDefinitions + sessionDefinitions + terminalDefinitions + scheduleDefinitions
+        let computerUseDefinitions = offersComputerUse(to: sessionID) ? ComputerUseToolCatalog.tools : []
+        let coreDefinitions = browserDefinitions + vaultDefinitions + simulatorDefinitions + computerUseDefinitions
+            + suggestionDefinitions + widgetDefinitions + sessionDefinitions + terminalDefinitions + scheduleDefinitions
         let coreTools = compact ? AntigravityCompactTools.compact(coreDefinitions) : coreDefinitions.map(\.json)
         let exposedConnectorTools: [ToolJSON]
         if compact, !connectorTools.isEmpty {

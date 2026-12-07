@@ -325,6 +325,14 @@ extension YardletSetting {
         offered: { _ in SimulatorPreference.isOffered },
         keywords: "iOS, Android, emulator, iPhone, device")
 
+    static let computerUse = YardletSetting(
+        id: "computer_use", section: .general, generalGroup: .app, symbol: "macwindow",
+        title: L10n.string("Computer Use"),
+        detail: L10n.string("Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume."),
+        values: .onOff, storage: .flag(key: ComputerUsePreference.key, defaultValue: false), asksEveryTime: true,
+        offered: { _ in ComputerUsePreference.isOffered },
+        keywords: "computer use, screen, accessibility, screenshot, apps, desktop")
+
     static let agentBrowserTools = YardletSetting(
         id: "agent_browser_tools", section: .browser, symbol: "globe", title: L10n.string("Agent browser tools"),
         detail: L10n.string("Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume."),
@@ -729,7 +737,7 @@ extension YardletSetting {
 @MainActor
 enum YardletSettingCatalog {
     static let all: [YardletSetting] = [
-        .language, .showInMenuBar, .launchAtLogin, .mailbox, .calendar, .simulator, .checkForUpdates,
+        .language, .showInMenuBar, .launchAtLogin, .mailbox, .calendar, .simulator, .computerUse, .checkForUpdates,
         .sendShortcut, .followUpBehavior, .antigravityLiveSteer, .nextMessageSuggestions, .claudeContextLimit, .idleCompaction, .agentCodeMode, .autoFixFailingCI, .showTaskServers, .continueAfterRestart,
         .keepScreenUnlocked, .keepWorkingWithLidClosed,
         .shareTerminal, .terminalLocation,

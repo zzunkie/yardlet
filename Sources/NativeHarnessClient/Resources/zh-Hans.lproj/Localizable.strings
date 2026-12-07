@@ -4468,3 +4468,12 @@
 "Some features are turned off." = "部分功能已关闭。";
 "Every feature below is on. Features added later stay off." = "以下功能均已开启。以后新增的功能保持关闭。";
 "Restrict features for %@" = "限制 %@ 的功能";
+
+/* Computer Use */
+"Computer Use" = "电脑操作";
+"Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "允许代理查看你在每个任务中允许的此 Mac 上应用的窗口，由单独的辅助程序 Yardlet Computer Use 完成。更改将在任务下次启动或恢复时生效。";
+"Let this task see and use %@?" = "允许此任务查看和使用 %@ 吗？";
+"Text and pictures from its windows are sent to the model's provider." = "其窗口中的文本和图像会发送给模型提供商。";
+"Web browsers and finance apps can only be viewed." = "网页浏览器和金融应用只能查看。";
+"View only" = "仅允许查看";
+"Allow control" = "允许操作";

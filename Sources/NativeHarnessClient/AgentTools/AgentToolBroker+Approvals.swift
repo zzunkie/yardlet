@@ -372,6 +372,7 @@ final class PendingReadApproval {
 
 enum AgentToolHarnessApproval {
     static let weighedByYardlet: Set<String> = Set(AgentToolServerLaunch.claudeAllowedToolNames)
+        .union(ComputerUseToolCatalog.tools.filter(\.readOnly).map(\.name))
         .union(ScheduleToolCatalog.changingTools)
         .union([VaultToolCatalog.fillCredential])
         .union(AgentToolBroker.compactGatewayToolNames)
@@ -429,8 +430,8 @@ enum AgentToolHarnessApproval {
         let catalogs: [[AgentToolDefinition]] = [
             AgentToolCatalog.browserTools, TaskSuggestionToolCatalog.tools, SessionToolCatalog.tools,
             SettingsToolCatalog.tools, ScheduleToolCatalog.tools, SimulatorToolCatalog.tools,
-            SimulatorGatewayToolCatalog.tools, ConnectorGatewayToolCatalog.staticTools, CodeModeToolCatalog.tools,
-            [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
+            SimulatorGatewayToolCatalog.tools, ComputerUseToolCatalog.tools, ConnectorGatewayToolCatalog.staticTools,
+            CodeModeToolCatalog.tools, [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
         ]
         let asked: Set<String> = ScheduleToolCatalog.changingTools.union([
             VaultToolCatalog.fillCredential, CodeModeToolCatalog.runScript, CodeModeToolCatalog.callTool,
