@@ -157,11 +157,11 @@ struct ConversationTurnView: View, Equatable {
     @State private var choices = ConversationDisclosureChoices()
     @Environment(\.conversationFind) private var find
 
-    private func workLine(_ item: ConversationItem) -> ConversationWorkLine {
+    private func workLine(_ item: ConversationItem, isLiveThought: Bool = false) -> ConversationWorkLine {
         ConversationWorkLine(item: item, harness: context.harness, workspaceURL: context.workspaceURL,
                              runInTerminal: context.actions.runInTerminal,
                              subtaskControls: context.actions.subtaskControls,
-                             loadDetail: context.actions.loadLineDetail)
+                             loadDetail: context.actions.loadLineDetail, isLiveThought: isLiveThought)
     }
 
     private func liveLine(_ live: ConversationLiveWork) -> some View {
@@ -173,7 +173,7 @@ struct ConversationTurnView: View, Equatable {
             choices.record(key, isOpen: isOpen)
             if live.items.count == 1 { choices.record(live.items[0].id, isOpen: isOpen) }
         } cell: { item in
-            workLine(item)
+            workLine(item, isLiveThought: item.id == live.thoughtID)
                 .equatable()
         }
         .id(key ?? "live")
@@ -301,7 +301,7 @@ struct ConversationTurnView: View, Equatable {
         case let .group(items):
             let key = ConversationDisclosureChoices.runKey(items)
             ConversationWorkRun(
-                lines: items.map(workLine), harness: context.harness,
+                lines: items.map { workLine($0) }, harness: context.harness,
                 startsOpen: ConversationWorkDisclosure.groupStartsOpen(
                     items, turnIsRunning: !turn.status.isTerminal,
                     workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened),

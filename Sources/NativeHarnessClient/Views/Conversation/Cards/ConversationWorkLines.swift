@@ -250,6 +250,7 @@ struct ConversationWorkLine: View, Equatable {
     private let offers: Offers
 
     private struct Offers: Equatable, Sendable {
+        let isLiveThought: Bool
         let wording: HarnessKind
         let workspaceURL: URL?
         let canRunInTerminal: Bool
@@ -260,7 +261,7 @@ struct ConversationWorkLine: View, Equatable {
 
     init(item: ConversationItem, harness: HarnessKind, workspaceURL: URL?,
          runInTerminal: ((String) -> Void)? = nil, subtaskControls: HarnessActivityActions? = nil,
-         loadDetail: ((String) -> Void)? = nil) {
+         loadDetail: ((String) -> Void)? = nil, isLiveThought: Bool = false) {
         self.item = item
         self.harness = harness
         self.workspaceURL = workspaceURL
@@ -269,7 +270,7 @@ struct ConversationWorkLine: View, Equatable {
         self.loadDetail = loadDetail
         let task: String? = if case let .command(command) = item.kind { command.task?.activityID } else { nil }
         offers = Offers(
-            wording: harness, workspaceURL: workspaceURL, canRunInTerminal: runInTerminal != nil, canStop: subtaskControls?.stop != nil,
+            isLiveThought: isLiveThought, wording: harness, workspaceURL: workspaceURL, canRunInTerminal: runInTerminal != nil, canStop: subtaskControls?.stop != nil,
             isStopping: task.map { subtaskControls?.isStopping($0) ?? false } ?? false,
             stopError: task.flatMap { subtaskControls?.error($0) }
         )
@@ -285,7 +286,8 @@ struct ConversationWorkLine: View, Equatable {
     @Environment(\.connectorViews) private var connectorViews
 
     private var startsOpen: Bool {
-        ConversationWorkDisclosure.lineStartsOpen(item, choice: choices?.choice(item.id))
+        ConversationWorkDisclosure.lineStartsOpen(item, choice: choices?.choice(item.id),
+                                                  isLiveThought: offers.isLiveThought)
     }
 
     private func record(_ isOpen: Bool) {

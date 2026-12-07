@@ -107,6 +107,22 @@ final class RunningTurnRenderingTests: XCTestCase {
         XCTAssertEqual(ConversationLiveWork.make(turn, harness: .codex, workspaceURL: nil)?.activity, .working)
         XCTAssertEqual(ConversationLiveWork.listedRuns(turn).count, 2)
 
+        let thought = item("th", .reasoning(summary: nil, detail: "Run the tests next.", isStreaming: false), .completed)
+        let ran = item("t2", .command(ConversationCommand(command: "swift build", status: "completed")), .completed)
+        turn.progress = .thinking
+        for (work, liveIDs) in [([read, answer, thought], ["th"]), ([read, answer, read, ran, thought], ["r", "t2", "th"])] {
+            turn.work = work
+            let finishedThought = ConversationLiveWork.make(turn, harness: .claudeCode, workspaceURL: nil)
+            XCTAssertEqual(finishedThought?.items.map(\.id), liveIDs, "A finished thought stays openable while thinking")
+            XCTAssertEqual(finishedThought?.thoughtID, "th")
+            XCTAssertEqual(finishedThought?.thinkingPreview?.text, "Run the tests next.")
+            XCTAssertEqual(ConversationLiveWork.listedRuns(turn).count, 2)
+        }
+        XCTAssertTrue(ConversationWorkDisclosure.lineStartsOpen(thought, isLiveThought: true))
+        XCTAssertFalse(ConversationWorkDisclosure.lineStartsOpen(thought, choice: false, isLiveThought: true))
+        XCTAssertFalse(ConversationWorkDisclosure.lineStartsOpen(thought))
+        turn.progress = .none
+
         let source = ConversationRequestSource.transcript(TranscriptEntry(content: .plan("")))
         let approval = ConversationRequest(id: "approval", title: "Bash", state: .pending, source: source)
         let question = ConversationRequest(

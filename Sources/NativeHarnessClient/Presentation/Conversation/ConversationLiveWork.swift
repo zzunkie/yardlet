@@ -59,6 +59,10 @@ struct ConversationLiveWork: Equatable {
     var completedSummary: String? = nil
     var thinkingPreview: ThinkingPreview? = nil
 
+    var thoughtID: String? {
+        items.last(where: ConversationWorkGrouping.showsThought)?.id
+    }
+
     static func make(_ turn: ConversationTurn, harness: HarnessKind, workspaceURL: URL?,
                      stepsBefore: Int = 0) -> ConversationLiveWork? {
         guard turn.status == .running else { return nil }
@@ -71,7 +75,7 @@ struct ConversationLiveWork: Equatable {
             steps: steps,
             items: live,
             completedSummary: completedSummary(for: live, harness: harness),
-            thinkingPreview: thinkingPreview(turn, liveItems: live, activity: currentActivity)
+            thinkingPreview: thinkingPreview(liveItems: live, activity: currentActivity)
         )
     }
 
@@ -85,9 +89,10 @@ struct ConversationLiveWork: Equatable {
         switch runs.last {
         case let .single(item)? where item.phase == .running && ConversationWorkSummary.category(of: item) != nil:
             [item]
-        case let .single(item)? where isStreamingThought(item):
+        case let .single(item)? where ConversationWorkGrouping.showsThought(item):
             [item]
-        case let .group(items)? where items.contains(where: { $0.phase == .running }):
+        case let .group(items)? where items.contains(where: { $0.phase == .running })
+            || items.last.map(ConversationWorkGrouping.showsThought) == true:
             items
         default:
             []
@@ -244,12 +249,11 @@ struct ConversationLiveWork: Equatable {
     }
 
     private static func thinkingPreview(
-        _ turn: ConversationTurn, liveItems: [ConversationItem], activity: Activity
+        liveItems: [ConversationItem], activity: Activity
     ) -> ThinkingPreview? {
         guard activity == .thinking else { return nil }
-        let candidate = liveItems.last(where: isStreamingThought)
-            ?? turn.work.last.flatMap { isStreamingThought($0) ? $0 : nil }
-        guard let candidate, let text = thoughtText(of: candidate) else { return nil }
+        guard let candidate = liveItems.last(where: ConversationWorkGrouping.showsThought),
+              let text = thoughtText(of: candidate) else { return nil }
         return ThinkingPreview(itemID: candidate.id, text: text)
     }
 
