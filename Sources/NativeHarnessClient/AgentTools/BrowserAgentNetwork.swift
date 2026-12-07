@@ -68,6 +68,7 @@ final class BrowserNetworkLog {
                 }
                 if let type = params["type"]?.stringValue { request.resourceType = type }
             }
+            if let id = params["requestId"]?.stringValue, inFlight.removeValue(forKey: id) != nil { noteIdle() }
         case "Network.requestServedFromCache":
             update(params) { $0.fromCache = true }
         case "Network.loadingFinished":

@@ -218,7 +218,9 @@ drop.addEventListener('drop', e => {
 DEVTOOLS = '''<!doctype html><meta charset="utf-8"><title>DevTools QA</title><style>body{margin:0;font:18px -apple-system}
 section{height:700px;padding:20px;border-bottom:1px solid #ccc}section:nth-child(odd){background:#eef4ff}</style>
 <section><h1 id="title">Inspect me</h1><input id="field" placeholder="type here"></section>
-<section><p>Second screen</p></section><section><p>Third screen</p></section><section><p>Fourth screen</p></section>'''
+<section><p>Second screen</p></section><section><p>Third screen</p></section><section><p>Fourth screen</p></section>
+<script>function go(){fetch('/devtools?api=1&token=SECRET123');fetch('/devtools-missing').then(r=>r.text());
+setTimeout(()=>{const p=document.createElement('p');p.id='late';p.textContent='Late';document.body.append(p)},800);return 'ok'}</script>'''
 
 EVERYDAY = '''<!doctype html><meta charset="utf-8"><title>Everyday</title><style>body{margin:0;font:20px -apple-system}
 #link{display:block;width:300px;height:60px;line-height:60px}#img{display:block;width:100px;height:100px}</style>
@@ -1738,6 +1740,11 @@ class Handler(BaseHTTPRequestHandler):
             headers = {'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="%s"' % name}
         elif self.path.startswith('/second'):
             payload = SECOND.encode()
+        elif self.path.startswith('/devtools-missing'):
+            self.send_response(404)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         elif self.path.startswith('/devtools'):
             payload = DEVTOOLS.encode()
         elif self.path.startswith('/everyday'):

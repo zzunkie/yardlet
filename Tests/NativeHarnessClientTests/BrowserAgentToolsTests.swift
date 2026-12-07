@@ -1319,8 +1319,12 @@ final class BrowserAgentToolsTests: XCTestCase {
         tools.networkQuietWindow = .milliseconds(30)
         Self.feed(log, [
             ("Network.requestWillBeSent", Self.sent("img", "https://example.com/a.png", type: "Image", at: 1).objectValue!),
-            ("Network.requestWillBeSent", Self.sent("poll", "https://example.com/poll?token=abc", type: "XHR", at: 1).objectValue!)
+            ("Network.requestWillBeSent", Self.sent("poll", "https://example.com/poll?token=abc", type: "XHR", at: 1).objectValue!),
+            ("Network.requestWillBeSent", Self.sent("stream", "https://example.com/events", type: "Fetch", at: 1).objectValue!),
+            ("Network.responseReceived", ["requestId": .string("stream"), "type": .string("Fetch"),
+                                          "response": .object(["status": .number(200)])])
         ])
+        XCTAssertEqual(log.inFlightCount, 1, "A response whose body the page never reads, or a stream, does not keep the network busy")
         XCTAssertNil(log.idleSince)
         let busy = await run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(0.05)])
         XCTAssertEqual(busy.failure?.kind, .timedOut)

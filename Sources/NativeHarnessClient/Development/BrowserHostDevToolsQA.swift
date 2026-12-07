@@ -2,6 +2,7 @@
 import AppKit
 import CoreImage
 import Foundation
+import YardletAgentTools
 
 @MainActor
 final class BrowserHostDevToolsQA {
@@ -11,6 +12,8 @@ final class BrowserHostDevToolsQA {
     private var record: [String: JSONValue] = [:]
     private var checks: [JSONValue] = []
     private var client: BrowserHostClient { MacBrowserHost.shared.client }
+    private var broker: AgentToolBroker { MacAgentToolService.shared.broker }
+    private var token = ""
 
     init(output: URL, base: String, panelSession: UUID) {
         self.output = output
@@ -28,6 +31,7 @@ final class BrowserHostDevToolsQA {
         check("the panel shows the QA page", loaded, "title \(controller.title)")
         let state = await prepareState(tab)
         check("the page holds a mark, a scroll position and a typed value", state != nil, state ?? "none")
+        await agentNetwork(tab)
         await devTools(controller, tab)
         await popOut(controller, tab, state: state)
         await devToolsFollowTabClose(tab)
@@ -92,6 +96,40 @@ final class BrowserHostDevToolsQA {
         check("Option-Command-I again closes it", keyClosed, "open \(tab.hasDevToolsWindow)")
         let state = await pageState(tab)
         record["state-after-devtools"] = .string(state ?? "none")
+    }
+
+    private func agentNetwork(_ tab: BrowserTab) async {
+        guard let launch = broker.agentToolServer(for: session, workspaceRoots: []) else {
+            return check("the broker issues a task its tools", false, "no launch")
+        }
+        token = launch.environment[AgentToolEnvironment.token] ?? ""
+        let first = await call(AgentToolCatalog.networkRequests, [:])
+        check("browser_network_requests answers on a fresh tab", !first.isError, text(first))
+        _ = await evaluate(tab, "go()")
+        let selector = await call(AgentToolCatalog.waitFor, ["selector": .string("#late"), "visible": .bool(true)])
+        check("browser_wait_for selector visible waits for the late element", !selector.isError, text(selector))
+        let idle = await call(AgentToolCatalog.waitFor, ["networkIdle": .bool(true)])
+        check("browser_wait_for networkIdle returns once the fetches settle", !idle.isError, text(idle))
+        let invalid = await call(AgentToolCatalog.waitFor, ["selector": .string("p[")])
+        check("browser_wait_for refuses an invalid selector at once", invalid.isError, text(invalid))
+        let listed = await call(AgentToolCatalog.networkRequests, [:])
+        let all = text(listed)
+        record["network-requests"] = .string(all)
+        check("browser_network_requests lists the page's fetches with status and hides the token",
+              !listed.isError && all.contains("/devtools?api=1") && all.contains("/devtools-missing") && all.contains("404")
+                && !all.contains("SECRET123"), all)
+        let failed = await call(AgentToolCatalog.networkRequests, ["failedOnly": .bool(true)])
+        check("failedOnly keeps only the failed request", text(failed).contains("/devtools-missing") && !text(failed).contains("api=1"),
+              text(failed))
+        broker.taskTurnEnded(session, keepsBrowserHandoffs: false)
+    }
+
+    private func call(_ tool: String, _ arguments: [String: ToolJSON]) async -> AgentToolResult {
+        await broker.handle(AgentToolCall(token: token, session: session.uuidString, tool: tool, arguments: .object(arguments)))
+    }
+
+    private func text(_ result: AgentToolResult) -> String {
+        result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: "\n")
     }
 
     private func pressDevToolsKey(_ controller: BrowserHostPaneController) async -> Bool {
