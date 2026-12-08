@@ -325,8 +325,14 @@ enum BrowserUnresponsiveAction: String, Codable, Equatable, Sendable {
 }
 
 struct BrowserTabProfile: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case named, ephemeral
+    }
+
     var key: String
     var seedFrom: String?
+    var kind: Kind?
+    var passkeys: Bool?
 }
 
 struct BrowserImportedCookie: Codable, Equatable, Sendable {
@@ -343,7 +349,7 @@ struct BrowserImportedCookie: Codable, Equatable, Sendable {
 
 enum BrowserHostCommand: Codable, Equatable, Sendable {
     case open(tab: BrowserTabID, url: String, viewport: BrowserViewport, profile: BrowserTabProfile? = nil)
-    case importCookies(request: Int, to: String?, sites: [String], cookies: [BrowserImportedCookie])
+    case importCookies(request: Int, to: BrowserTabProfile?, sites: [String], cookies: [BrowserImportedCookie])
     case openBlockedPopup(tab: BrowserTabID, popupTab: BrowserTabID)
     case popupPermission(tab: BrowserTabID, url: String, allowed: Bool)
     case resize(tab: BrowserTabID, viewport: BrowserViewport)

@@ -190,7 +190,7 @@ current.
 | [ACCOUNT_SELECTION_UX](ACCOUNT_SELECTION_UX.md) | How the person sees signed-in accounts and picks one for a task |
 | [AGENT_BROWSER_TOOLS](AGENT_BROWSER_TOOLS.md) | The Yardlet MCP server, its tools, injection per harness, IPC, code locations and security |
 | [BROWSER_HOST](BROWSER_HOST.md) | The in-window browser on macOS: the CEF host process, the panel, input, accessibility, build and signing |
-| [BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) | Browser profiles per task, cookie copying and import from other browsers |
+| [BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) | Browser profiles (shared, named, per task and temporary), cookie copying and import from other browsers |
 | [BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md) | The vault (Passwords): sign-ins, codes, passkeys and cards, filled without showing values to the model |
 | [CALENDAR](CALENDAR.md) | The calendar view over connected Google, Outlook and Apple calendars |
 | [CONNECTORS](CONNECTORS.md) | The connector contract: connection types, directory, what harnesses see, storage and each service |

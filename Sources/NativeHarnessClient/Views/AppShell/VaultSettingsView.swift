@@ -65,7 +65,7 @@ struct VaultSettingsView: View {
                 HStack(spacing: 8) {
                     if importsFromBrowsers {
                         Button(L10n.string("Import from Another Browser…")) {
-                            browserImport = BrowserLoginImportRequest(site: nil, forTask: false)
+                            browserImport = BrowserLoginImportRequest(site: nil, scope: .newTasks)
                         }
                     }
                     Group {

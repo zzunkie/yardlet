@@ -108,6 +108,7 @@ enum SettingsSearch {
         static let macOSNotifications = "macos_notifications"
         static let addConnector = "add_connector"
         static let importLogins = "import_logins"
+        static let browserProfiles = "browser_profiles"
         static let twoFactorCodes = "two_factor_codes"
         static let pairDevice = "pair_device"
         static let pairedDevices = "paired_devices"
@@ -136,6 +137,8 @@ enum SettingsSearch {
                   keywords: "Outlook, OneDrive, Teams, Office"),
         .pageItem(Anchor.setUp("slack"), in: .connectors, title: "Slack", keywords: "Slack workspace"),
         .pageItem(Anchor.setUp("zoom-meetings"), in: .connectors, title: "Zoom", keywords: "Zoom meetings"),
+        .pageItem(Anchor.browserProfiles, in: .browser, title: "Browser profiles",
+                  keywords: "profile, another account, separate sign-ins, private, incognito, temporary, cookies"),
         .pageItem(Anchor.importLogins, in: .vault, title: "Import from Another Browser…",
                   keywords: "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins"),
         .pageItem(Anchor.importLogins, in: .vault, title: "Import File…",

@@ -80,6 +80,72 @@ final class VaultSettingsRenderingTests: XCTestCase {
 
     private static var language: String { L10n.string("Cancel") == "Cancel" ? "en" : "ko" }
 
+    func testTheBrowserProfilesSectionAndThePanelsProfileControlDraw() throws {
+        let directory = try WindowlessRender.directory("browser-profiles-qa")
+        let root = FileManager.default.temporaryDirectory.appending(path: "BrowserProfilesRender-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profiles = BrowserTaskProfiles(root: root, defaults: UserDefaults(suiteName: testDefaultsSuite("BrowserProfilesRender"))!)
+        profiles.storage = .perTask
+        let shared = UUID(), named = UUID(), isolated = UUID(), temporary = UUID()
+
+        func header(_ session: UUID) -> some View {
+            HStack(spacing: 8) {
+                Image(systemName: "globe").foregroundStyle(.secondary)
+                Text("Pull requests · GitHub").font(.system(size: 13)).lineLimit(1)
+                Spacer(minLength: 8)
+                if BrowserProfilePill.isShown(profiles, session: session) {
+                    BrowserProfilePill(profiles: profiles, session: session, choose: { _ in }, newProfile: {})
+                }
+                ParityHeaderSymbol(systemName: "ellipsis")
+                ParityHeaderSymbol(systemName: "arrow.up.forward.app")
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 420, height: 40)
+        }
+        func settings() -> some View {
+            BrowserProfilesSettingsView(profiles: profiles, importLogins: { _ in }, onCreate: { _, _ in },
+                                        onRename: { _, _ in }, onDelete: { _ in })
+                .padding(20)
+                .frame(width: 600, alignment: .top)
+        }
+
+        try WindowlessRender.hostedInBothAppearances("panel-header-shared-no-profiles", in: directory,
+                                                                  size: NSSize(width: 420, height: 40)) { appearance in
+            header(shared).environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
+        }
+        try WindowlessRender.hostedInBothAppearances("settings-browser-profiles-none", in: directory,
+                                                     size: NSSize(width: 600, height: 140)) { appearance in
+            settings().environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
+        }
+
+        let work = try XCTUnwrap(profiles.addNamedProfile(name: "Client Work"))
+        profiles.addNamedProfile(name: "Test accounts")
+        profiles.choose(.named(work.id), for: named)
+        profiles.choose(.isolated, for: isolated)
+        profiles.choose(.temporary, for: temporary)
+        for (name, session) in [("named", named), ("isolated", isolated), ("private", temporary), ("shared", shared)] {
+            let captures = try WindowlessRender.hostedInBothAppearances("panel-header-\(name)", in: directory,
+                                                                        size: NSSize(width: 420, height: 40)) { appearance in
+                header(session).environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
+            }
+            for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4), name) }
+        }
+        XCTAssertFalse(BrowserProfilePill.isShown(BrowserTaskProfiles(root: root.appending(path: "empty"), defaults: .vaultTests()),
+                                                  session: shared), "no control until the person uses a profile")
+        try WindowlessRender.hostedInBothAppearances("settings-browser-profiles", in: directory,
+                                                     size: NSSize(width: 600, height: 260)) { appearance in
+            settings().environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
+        }
+        let host = WindowlessRender.Host(settings(), size: NSSize(width: 600, height: 260))
+        defer { host.close() }
+        host.settle()
+        let spoken = host.accessibilityElements().map { "\($0.label) \($0.value)" }
+        for text in [L10n.string("Browser profiles"), L10n.string("Shared"), "Client Work", "Test accounts",
+                     L10n.string("Used by 1 task"), L10n.string("New Profile…")] {
+            XCTAssertTrue(spoken.contains { $0.contains(text) }, "No \(text): \(spoken)")
+        }
+    }
+
     func testTheBrowserImportSheetAndMenuDraw() async throws {
         let directory = try WindowlessRender.directory("vault-qa")
         let support = FileManager.default.temporaryDirectory.appending(path: "VaultBrowserImport-\(UUID().uuidString)")
@@ -102,7 +168,7 @@ final class VaultSettingsRenderingTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: chrome.appending(path: "Local State").path)
 
         for (name, request) in [("browser-import-sheet", BrowserLoginImportRequest(site: "example.com")),
-                                ("browser-import-sheet-settings", BrowserLoginImportRequest(site: nil, forTask: false))] {
+                                ("browser-import-sheet-settings", BrowserLoginImportRequest(site: nil, scope: .newTasks))] {
             for appearance in WindowlessRender.Appearance.allCases {
                 let sheet = BrowserLoginImportSheet(request: request, applicationSupport: support) { _, _, _ in } onDone: {}
                     defaultBrowser: { "com.naver.Whale" }
@@ -119,7 +185,7 @@ final class VaultSettingsRenderingTests: XCTestCase {
                 let spoken = host.accessibilityElements().map { "\($0.label) \($0.value)" }
                 let history = spoken.first { $0.contains(L10n.string("Import visit history")) } ?? ""
                 XCTAssertTrue(history.hasSuffix(" 1"), "the history is checked at first: \(spoken)")
-                XCTAssertTrue(spoken.contains { $0.contains(request.forTask
+                XCTAssertTrue(spoken.contains { $0.contains(request.scope == .task
                     ? L10n.string("The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced.")
                     : L10n.string("The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced.")) },
                               "\(spoken)")

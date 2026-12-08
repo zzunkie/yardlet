@@ -126,8 +126,10 @@ final class BrowserHost {
             guard let profiles, let sites = fields["sites"] as? [String], let cookies = fields["cookies"] as? [[String: Any]] else {
                 return send(["cookiesImported": ["request": asked, "count": -1]])
             }
-            let to = profiles.path(forKey: fields["to"] as? String)
-            guard to.isEmpty || FileManager.default.fileExists(atPath: to) else {
+            let target = fields["to"] as? [String: Any]
+            if target?["kind"] as? String == "named" { _ = profiles.prepare(target) }
+            let to = profiles.path(for: target)
+            guard to.isEmpty || to.hasPrefix(TaskProfiles.ephemeralPrefix) || FileManager.default.fileExists(atPath: to) else {
                 return send(["cookiesImported": ["request": asked, "count": 0]])
             }
             let request = nextCookieCopy

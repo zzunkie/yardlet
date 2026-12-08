@@ -266,6 +266,7 @@ final class MacBrowserHost: NativeSurfaceResource {
         client.onTabClosed = { tab in BrowserAgentUse.shared.tabClosed(tab) }
         client.profileForSession = { [unowned self] in self.profiles.profile(for: $0) }
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
+        client.profileSummary = { [unowned self] in self.profiles.summary(for: $0) }
         client.onHostEnded = { [unowned self] in
             self.removeUnusedProfiles()
             self.pruneIdleCaches()
@@ -324,6 +325,21 @@ final class MacBrowserHost: NativeSurfaceResource {
         client.reopenTabs(forSession: session, cause: .ownProfile)
         return true
     }
+
+    func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {
+        let before = profiles.folderName(of: profiles.profile(for: session))
+        guard profiles.choose(choice, for: session) else { return }
+        if choice == .isolated {
+            signInLog.write("task \(session.uuidString.prefix(8)) took a profile of its own (chosen by the person)")
+        }
+        client.reopenTabs(forSession: session, cause: .profileChanged)
+        removeOnceLetGo(of: [before].compactMap { $0 })
+    }
+
+    func removeNamedProfile(_ id: BrowserTaskProfiles.NamedProfile.ID) {
+        for session in profiles.removeNamedProfile(id) { client.reopenTabs(forSession: session, cause: .profileChanged) }
+        removeOnceLetGo(of: [BrowserTaskProfiles.namedFolderPrefix + id.uuidString])
+    }
     private(set) lazy var addressHistory = BrowserAddressHistory(file: paths.root.appending(path: "AddressHistory.json"))
     var searchSuggest = BrowserSearchSuggestService()
     var keptTasks: (@MainActor () -> Set<UUID>?)?
@@ -340,7 +356,7 @@ final class MacBrowserHost: NativeSurfaceResource {
         }
         let unused = profiles.unusedFolders(keeping: kept)
         guard !unused.isEmpty, let host = process?.processIdentifier else { return nil }
-        let folders = Dictionary(uniqueKeysWithValues: unused.map { ($0, profiles.folder(for: $0)) })
+        let folders = Dictionary(uniqueKeysWithValues: unused.map { ($0, profiles.folder(named: $0)) })
         return Task { [weak self] in
             let open = await Task.detached(priority: .utility) {
                 BrowserProfileFolderUse.keys(of: folders, openInTreeOf: host)
@@ -361,7 +377,7 @@ final class MacBrowserHost: NativeSurfaceResource {
             var open: Set<String> = [BrowserTaskProfiles.defaultFolderName]
             for session in client.sessionsWithTabs {
                 let profile = profiles.profile(for: session)
-                open.insert(profile.map { BrowserTaskProfiles.folderPrefix + $0.key } ?? BrowserTaskProfiles.defaultFolderName)
+                if let name = profiles.folderName(of: profile) { open.insert(name) }
                 if let seed = profile?.seedFrom { open.insert(BrowserTaskProfiles.folderPrefix + seed) }
             }
             return open
@@ -393,14 +409,20 @@ final class MacBrowserHost: NativeSurfaceResource {
 
     private func removeProfileOnceLetGo(of session: UUID) {
         guard profiles.hasOwnProfile(session) else { return }
-        leaving.insert(profiles.key(for: session))
+        removeOnceLetGo(of: [BrowserTaskProfiles.folderPrefix + profiles.key(for: session)])
+    }
+
+    private func removeOnceLetGo(of folders: [String]) {
+        let folders = folders.filter(BrowserTaskProfiles.isProfileFolder)
+        guard !folders.isEmpty else { return }
+        leaving.formUnion(folders)
         leavingChecks?.cancel()
         leavingChecks = Task { [weak self] in
             for delay in Self.leavingCheckDelays {
                 do { try await Task.sleep(for: delay) } catch { return }
                 guard let self else { return }
                 await self.removeUnusedProfiles()?.value
-                self.leaving = self.leaving.filter(self.profiles.folderExists)
+                self.leaving = self.leaving.filter(self.profiles.profileFolderExists)
                 if self.leaving.isEmpty { return }
             }
             self?.leaving = []

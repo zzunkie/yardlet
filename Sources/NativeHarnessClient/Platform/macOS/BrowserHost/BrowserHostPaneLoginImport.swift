@@ -1,9 +1,13 @@
 import Foundation
 
 struct BrowserLoginImportRequest: Identifiable {
+    enum Scope: Equatable {
+        case task, newTasks, named(String), temporary
+    }
+
     let id = UUID()
     var site: String?
-    var forTask = true
+    var scope: Scope = .task
 }
 
 extension BrowserHostPaneController {
@@ -13,13 +17,20 @@ extension BrowserHostPaneController {
 
     func startLoginImport() {
         let host = tab?.currentURL.flatMap { URL(string: $0)?.host(percentEncoded: false) }
-        loginImport = BrowserLoginImportRequest(site: host.map { BrowserLoginImport.site(of: $0, suffixes: vault.suffixes) })
+        let summary = client.profileSummary?(session)
+        let scope: BrowserLoginImportRequest.Scope = switch summary?.kind {
+        case .named: .named(summary?.name ?? "")
+        case .ephemeral: .temporary
+        default: .task
+        }
+        loginImport = BrowserLoginImportRequest(site: host.map { BrowserLoginImport.site(of: $0, suffixes: vault.suffixes) },
+                                                scope: scope)
     }
 
     func importLogins(from profile: BrowserLoginImport.Profile, sites: [String], history: Bool = false,
                       password: (@Sendable () throws -> Data)? = nil) async throws {
-        var profiles: [String?] = [nil]
-        if let own = client.profileForSession?(session)?.key { profiles.append(own) }
+        let current = client.profileForSession?(session)
+        let profiles: [BrowserTabProfile?] = current?.kind != nil ? [current] : [nil] + (current.map { [$0] } ?? [])
         showVaultNotice(try await client.importFromBrowser(profile, sites: sites, history: history, into: profiles,
                                                            password: password))
         if let host = tab?.currentURL.flatMap({ URL(string: $0)?.host(percentEncoded: false) }),
@@ -30,7 +41,7 @@ extension BrowserHostPaneController {
 }
 
 extension BrowserHostClient {
-    func importFromBrowser(_ profile: BrowserLoginImport.Profile, sites: [String], history: Bool, into profiles: [String?],
+    func importFromBrowser(_ profile: BrowserLoginImport.Profile, sites: [String], history: Bool, into profiles: [BrowserTabProfile?],
                            password: (@Sendable () throws -> Data)? = nil) async throws -> String {
         let addressHistory = history ? addressHistory : nil
         let readsHistory = addressHistory != nil

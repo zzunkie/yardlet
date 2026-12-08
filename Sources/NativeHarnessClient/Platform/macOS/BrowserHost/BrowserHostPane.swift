@@ -1169,6 +1169,7 @@ struct BrowserHostPane: View {
     @Environment(\.yardletCodeFont) private var codeFont
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var startPageRevision = 0
+    @State private var isCreatingProfile = false
 
     init(session: UUID, key: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, workspaceURL: URL,
          onNewTab: @escaping () -> Void, onCloseTab: @escaping (UUID) -> Void, onShowTab: @escaping (UUID) -> Void,
@@ -1214,6 +1215,10 @@ struct BrowserHostPane: View {
                         .foregroundStyle(.tint)
                         .help(L10n.string("The agent is using this browser"))
                         .accessibilityLabel(L10n.string("The agent is using this browser"))
+                }
+                if let profiles = controller.taskProfiles, BrowserProfilePill.isShown(profiles, session: controller.session) {
+                    BrowserProfilePill(profiles: profiles, session: controller.session,
+                                       choose: { controller.chooseProfile($0) }, newProfile: { isCreatingProfile = true })
                 }
                 if controller.hasTab {
                     settingsMenu
@@ -1324,6 +1329,13 @@ struct BrowserHostPane: View {
                 controller.vaultDraft = nil
             }
         }
+        .sheet(isPresented: $isCreatingProfile) {
+            BrowserProfileNameSheet(title: L10n.string("New Browser Profile"), action: L10n.string("Create"), showsPasskeys: true,
+                                    onSave: { name, passkeys in
+                                        controller.createProfile(name: name, passkeys: passkeys)
+                                        isCreatingProfile = false
+                                    }, onCancel: { isCreatingProfile = false })
+        }
         .sheet(item: $controller.loginImport) { request in
             BrowserLoginImportSheet(request: request) { profile, sites, history in
                 try await controller.importLogins(from: profile, sites: sites, history: history)
@@ -1368,6 +1380,12 @@ struct BrowserHostPane: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
+            }
+            if let profiles = controller.taskProfiles, !BrowserProfilePill.isShown(profiles, session: controller.session) {
+                Menu(L10n.string("Profile")) {
+                    BrowserProfileMenuContent(profiles: profiles, session: controller.session,
+                                              choose: { controller.chooseProfile($0) }, newProfile: { isCreatingProfile = true })
+                }
             }
             Divider()
             Button(L10n.string("Import from Another Browser…")) { controller.startLoginImport() }
