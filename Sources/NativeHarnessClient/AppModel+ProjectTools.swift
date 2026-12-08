@@ -20,7 +20,7 @@ extension AppModel {
 
     func listProjects(caller: SessionToolCaller) -> AgentToolResult {
         let shown = projects.visibleGroups(sessions: store.sessions).compactMap(\.project)
-        let hidden = projects.projects.filter(\.isHidden)
+        let hidden = caller.externalClient == nil ? projects.projects.filter(\.isHidden) : []
         let counts = Dictionary(grouping: store.sessions.compactMap { project(for: $0)?.id }) { $0 }.mapValues(\.count)
         let entries = (shown + hidden).map { project in
             let others = project.additionalRoots.map { ProjectSidebarPresentation.normalizedPath(for: $0) }

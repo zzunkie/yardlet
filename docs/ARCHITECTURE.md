@@ -98,7 +98,8 @@ Yardlet reads and stores beside it.
 ### MCP tool or connector
 
 - Read [AGENT_BROWSER_TOOLS](AGENT_BROWSER_TOOLS.md) (tools, injection per harness, code locations, security)
-  and [CONNECTORS](CONNECTORS.md).
+  and [CONNECTORS](CONNECTORS.md). Agents outside Yardlet reach a fixed five-tool subset through
+  [EXTERNAL_AGENT_BRIDGE](EXTERNAL_AGENT_BRIDGE.md), whose allowlist does not grow with the task tools.
 - Tool definitions are catalogs in `Sources/YardletAgentTools/`; their answers are in
   `Sources/NativeHarnessClient/AgentTools/` and `AppModel+*Tool*.swift`; connectors are in
   `Sources/NativeHarnessClient/Connectors/`.
@@ -196,6 +197,7 @@ current.
 | [CONNECTORS](CONNECTORS.md) | The connector contract: connection types, directory, what harnesses see, storage and each service |
 | [CONVERSATION_MEDIA](CONVERSATION_MEDIA.md) | Pictures, video, sound, Mermaid diagrams and widgets shown in a conversation |
 | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) | Tokens, semantic colors, component contracts, reference measurements and Mac shortcuts |
+| [EXTERNAL_AGENT_BRIDGE](EXTERNAL_AGENT_BRIDGE.md) | `yardlet-mcp --external-client`: local agents outside Yardlet reading tasks and delegating with approval |
 | [LINUX_HOST](LINUX_HOST.md) | The headless Linux host, `yardlet host` |
 | [MAILBOX](MAILBOX.md) | The mailbox over connected Gmail, Outlook and IMAP accounts |
 | [NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md) | Task identity, storage scope, what Yardlet reads from each harness and what it stores |

@@ -114,6 +114,7 @@ enum SettingsSearch {
         static let pairedDevices = "paired_devices"
         static let addAccount = "add_account"
         static let cliVersions = "cli_versions"
+        static let externalAgents = "external_agents"
 
         nonisolated static func themeColor(_ field: String) -> String { "theme_\(field)" }
 
@@ -131,6 +132,8 @@ enum SettingsSearch {
         .pageItem(Anchor.themeColor("text"), in: .appearance, title: "Text color", keywords: "theme color, custom color"),
         .pageItem(Anchor.addConnector, in: .connectors, title: "Add connector",
                   keywords: "MCP server, custom connector, new connector"),
+        .pageItem(Anchor.externalAgents, in: .connectors, title: "Let agents on this Mac use Yardlet",
+                  keywords: "external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent"),
         .pageItem(Anchor.setUp("gmail"), in: .connectors, title: "Google",
                   keywords: "Gmail, Google Calendar, Google Drive, Google Docs"),
         .pageItem(Anchor.setUp("outlook-mail"), in: .connectors, title: "Microsoft 365",

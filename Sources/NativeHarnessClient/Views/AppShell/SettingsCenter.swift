@@ -46,6 +46,7 @@ struct SettingsCenterView: View {
     let lidHelper: LidSleepHelper?
     let launchAtLogin: LaunchAtLogin?
     let remoteHost: RemoteHostModel?
+    let externalAgents: ExternalAgentBridge?
     private let initialSectionRawValue: String?
     @State private var section: SettingsSection
     @State private var focusedSection: SettingsSection?
@@ -115,6 +116,7 @@ struct SettingsCenterView: View {
         lidHelper: LidSleepHelper? = nil,
         launchAtLogin: LaunchAtLogin? = nil,
         remoteHost: RemoteHostModel? = nil,
+        externalAgents: ExternalAgentBridge? = nil,
         themeDraft: AppearanceThemeDraft? = nil,
         shortcutEditor: ShortcutEditor? = nil
     ) {
@@ -132,6 +134,7 @@ struct SettingsCenterView: View {
         self.lidHelper = lidHelper
         self.launchAtLogin = launchAtLogin
         self.remoteHost = remoteHost
+        self.externalAgents = externalAgents
         let initialSection = destination?.section.rawValue ?? initialSection
         self.initialSectionRawValue = initialSection
         self.notificationCenter = notificationCenter
@@ -619,7 +622,10 @@ struct SettingsCenterView: View {
                 }
             case .connectors:
                 if let connectors {
-                    ConnectorSettingsView(center: connectors)
+                    VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+                        ConnectorSettingsView(center: connectors)
+                        if let externalAgents { ExternalAgentBridgeSettings(bridge: externalAgents) }
+                    }
                 } else if let remoteHost {
                     remoteHost.connectorsSettingsSectionView()
                 }

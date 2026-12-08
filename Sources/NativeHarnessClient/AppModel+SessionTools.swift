@@ -12,6 +12,11 @@ struct SessionToolCaller: Equatable {
     let agentDepth: Int
     let permission: TaskPermissionLevel
     let deadline: ContinuousClock.Instant
+    var externalClient: String?
+
+    var senderID: String {
+        externalClient.map(ExternalAgentToolCatalog.session(for:)) ?? hostTaskID.uuidString
+    }
 
     var remaining: Duration {
         max(.zero, deadline - ContinuousClock.now)
@@ -121,7 +126,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         TaskPermissionLevel.level(of: session)
     }
 
-    private func listTasks(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
+    func listTasks(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let scope = arguments["scope"]?.stringValue ?? "project"
         guard scope == "project" || scope == "all" else { return .error("scope must be \"project\" or \"all\".") }
         let limit = Self.integer(arguments["limit"]).map { min(max($0, 1), SessionToolPolicy.listMaximumLimit) }
@@ -233,7 +238,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return ids
     }
 
-    private func readTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
+    func readTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
               !reference.isEmpty else { return .error("task_id is required.") }
         let resolved: ResolvedReadTask
@@ -448,7 +453,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return (0..<inputs.count).lazy.map { TranscriptConversationProjection.turn(inputs.input(at: $0)) }
     }
 
-    private func sendMessageToTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
+    func sendMessageToTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         sessionTools.reportedToParent.remove(caller.id)
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
               !reference.isEmpty else { return .error("Not sent: task_id is required.") }
@@ -476,7 +481,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let reason = await sessionToolMessageApproval(to: target, message: message, caller: caller) {
             return .failure("Not sent: \(reason)", .refused, retry: .no)
         }
-        let sender = TaskMessage(senderID: caller.hostTaskID.uuidString, senderName: caller.title, body: message,
+        let sender = TaskMessage(senderID: caller.senderID, senderName: caller.title, body: message,
                                  quotes: quoted.quotes)
         let title = target.title.isEmpty ? "" : " (\(target.title))"
         let delivery = await deliverTaskMessage(sender, to: target)
@@ -744,7 +749,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             || firstBlocker(of: session, among: TaskBlocker.keepingTaskAtWork) == nil
     }
 
-    private func createChildTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
+    func createChildTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let prompt = (arguments["prompt"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return .error("Not created: prompt is required.") }
         guard prompt.count <= SessionToolCatalog.maximumMessageLength, !prompt.hasPrefix("/") else {
@@ -838,8 +843,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         sessionTools.noteMadeTask(child.id)
         sessionTools.noteStarted(child.id, by: caller.id)
         accountAssignments.record(account.assignment, for: child.id)
-        let first = TaskMessage(senderID: caller.hostTaskID.uuidString, senderName: caller.title, body: prompt,
-                                relation: .parent, quotes: quoted.quotes).text(in: .yardlet)
+        let first = TaskMessage(senderID: caller.senderID, senderName: caller.title, body: prompt,
+                                relation: caller.externalClient == nil ? .parent : .external,
+                                quotes: quoted.quotes).text(in: .yardlet)
         let wait = Self.bool(arguments["wait"]) == true
         let notifies = Self.bool(arguments["notify"]) == true
         guard admitSessionToolStart(child.id, callerID: caller.id) else {
@@ -1329,9 +1335,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard let id else {
             return .failure(await sessionToolUnreadTaskReference(reference, caller: caller, allowsArchived: true))
         }
-        if let task = store.sessions.first(where: { $0.id == id }) { return .success(.active(task)) }
+        if let task = store.sessions.first(where: { $0.id == id && sessionToolShows($0, to: caller) }) {
+            return .success(.active(task))
+        }
         if store.archivedSessions == nil { try? await store.loadArchivedSessions() }
-        if let archived = store.archivedSessions?.first(where: { $0.id == id }) {
+        if let archived = store.archivedSessions?.first(where: { $0.id == id && sessionToolShows($0.session, to: caller) }) {
             return .success(.archived(archived))
         }
         if sessionTools.run(id) != nil {
@@ -1348,9 +1356,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let reference = reference.trimmingCharacters(in: .whitespaces)
         let id = reference == SessionToolCatalog.selfReference ? caller.hostTaskID : UUID(uuidString: reference)
         guard let id else { return .failure(await sessionToolUnreadTaskReference(reference, caller: caller)) }
-        if let task = store.sessions.first(where: { $0.id == id }) { return .success(task) }
+        if let task = store.sessions.first(where: { $0.id == id && sessionToolShows($0, to: caller) }) {
+            return .success(task)
+        }
         if store.archivedSessions == nil { try? await store.loadArchivedSessions() }
-        if let archived = store.archivedSessions?.first(where: { $0.id == id }) {
+        if let archived = store.archivedSessions?.first(where: { $0.id == id && sessionToolShows($0.session, to: caller) }) {
             return .failure(SessionToolError(
                 message: "task \(id.uuidString) (\(archived.session.title)) is archived. The person can unarchive it "
                     + "from Archived tasks in the sidebar.",
@@ -1384,8 +1394,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let start = reference.uppercased()
         if start.count >= 4, start.allSatisfy({ $0.isHexDigit || $0 == "-" }) {
             if store.archivedSessions == nil { try? await store.loadArchivedSessions() }
-            let open = store.sessions.filter { $0.id.uuidString.hasPrefix(start) }
-            let archived = (store.archivedSessions ?? []).map(\.session).filter { $0.id.uuidString.hasPrefix(start) }
+            let open = store.sessions.filter { $0.id.uuidString.hasPrefix(start) && sessionToolShows($0, to: caller) }
+            let archived = (store.archivedSessions ?? []).map(\.session).filter {
+                $0.id.uuidString.hasPrefix(start) && sessionToolShows($0, to: caller)
+            }
             if open.count + archived.count == 1, let task = (open + archived).first {
                 let state = archived.isEmpty ? "" : ", which is archived"
                 return SessionToolError(
@@ -1405,6 +1417,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return SessionToolError(
             message: "\(reference) is not a task id. A task id is a whole UUID as list_tasks gives it, or \"self\" for "
                 + "this task.", failure: AgentToolFailure(.invalidArguments, retry: .withChanges))
+    }
+
+    func sessionToolShows(_ task: SessionRecord, to caller: SessionToolCaller) -> Bool {
+        caller.externalClient == nil || project(for: task)?.isHidden != true
     }
 
     func sessionToolHarness(_ value: JSONValue?, default fallback: HarnessKind) -> Result<HarnessKind, SessionToolError> {
@@ -1721,7 +1737,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolAsksPerson(_ caller: SessionToolCaller) -> Bool {
-        caller.permission < .elevated
+        caller.externalClient == nil && caller.permission < .elevated
     }
 
     func agentToolPolicy(callerID: UUID) -> AgentToolCallerPolicy? {

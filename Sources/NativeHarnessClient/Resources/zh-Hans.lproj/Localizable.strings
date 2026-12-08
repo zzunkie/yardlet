@@ -4481,8 +4481,6 @@
 "Some features are turned off." = "部分功能已关闭。";
 "Every feature below is on. Features added later stay off." = "以下功能均已开启。以后新增的功能保持关闭。";
 "Restrict features for %@" = "限制 %@ 的功能";
-
-/* Computer Use */
 "Computer Use" = "电脑操作";
 "Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "允许代理查看你在每个任务中允许的此 Mac 上应用的窗口，由单独的辅助程序 Yardlet Computer Use 完成。更改将在任务下次启动或恢复时生效。";
 "Let this task see and use %@?" = "允许此任务查看和使用 %@ 吗？";
@@ -4534,3 +4532,22 @@
 "Installation cancelled" = "已取消安装";
 "Check the terminal output, or follow the official installation guide." = "请查看终端输出，或按照官方安装指南操作。";
 "The installer was stopped." = "安装程序已停止。";
+"“%@” wants to start a task" = "“%@”想要开始一个任务";
+"“%@” wants to message a task" = "“%@”想要给一个任务发消息";
+"Denied automatically in %lld minutes if you don't answer." = "如果 %lld 分钟内未回应，将自动拒绝。";
+"%@ (external agent)" = "%@（外部代理）";
+"External agents" = "外部代理";
+"Let agents on this Mac use Yardlet" = "允许这台 Mac 上的代理使用 Yardlet";
+"Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop、Hermes、OpenClaw 等代理可以通过 MCP 列出并读取你的任务。开始任务或发送消息时，需要你每次允许后才会执行。";
+"Agent name" = "代理名称";
+"Shown on the approval card. Give each agent its own name." = "显示在批准卡片上。请为每个代理使用不同的名称。";
+"MCP command" = "MCP 命令";
+"Use 1 to %lld English letters, digits, spaces or - _ . ( )." = "请使用 1 到 %lld 个英文字母、数字、空格或 - _ . ( )。";
+"Copy JSON" = "复制 JSON";
+"Saved in %@, readable only by you. Rotate it if another app may have read it." = "保存在 %@，只有你可以读取。如果其他应用可能读取过，请重新生成。";
+"Rotate token" = "重新生成令牌";
+"The bridge couldn't start: %@" = "无法启动桥接：%@";
+"Harness: %@" = "引擎：%@";
+"This task runs without asking you." = "此任务运行时不会询问你。";
+"Model: %@" = "模型：%@";
+"(%lld more characters)" = "（还有 %lld 个字符）";

@@ -145,6 +145,7 @@ enum RemoteTurnProjection {
             let relation: TaskMessage.Relation = switch item.sender?.relation {
             case "parent": .parent
             case "itself": .itself
+            case "external": .external
             default: .task
             }
             sent.taskMessage = TaskMessage(senderID: item.sender?.taskId ?? "", senderName: item.sender?.name, body: text,

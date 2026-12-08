@@ -3693,8 +3693,8 @@
 "Labels" = "라벨";
 "No mail here" = "메일이 없습니다";
 "%lld unread" = "안 읽음 %lld";
-"Gmail deletes mail that has been in Spam for 30 days." = "30일이 지난 스팸은 Gmail\U2060이 지웁니다.";
-"Gmail deletes mail that has been in the Trash for 30 days." = "30일이 지난 메일은 Gmail\U2060이 지웁니다.";
+"Gmail deletes mail that has been in Spam for 30 days." = "30일이 지난 스팸은 Gmail⁠이 지웁니다.";
+"Gmail deletes mail that has been in the Trash for 30 days." = "30일이 지난 메일은 Gmail⁠이 지웁니다.";
 "Mail the service took for spam." = "메일 서비스가 스팸으로 분류한 메일입니다.";
 "Mail moved to the trash." = "휴지통으로 옮긴 메일입니다.";
 "Not spam" = "스팸 아님";
@@ -4481,8 +4481,6 @@
 "Some features are turned off." = "일부 기능이 꺼져 있습니다.";
 "Every feature below is on. Features added later stay off." = "아래 기능은 모두 켜져 있습니다. 나중에 추가되는 기능은 꺼진 채로 둡니다.";
 "Restrict features for %@" = "%@의 기능 제한";
-
-/* Computer Use */
 "Computer Use" = "컴퓨터 사용";
 "Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "각 작업에서 허용한 이 Mac 앱의 창을 에이전트가 볼 수 있게 합니다. 별도 도우미인 Yardlet Computer Use가 이 일을 맡습니다. 바꾼 값은 작업을 다음에 시작하거나 다시 열 때부터 적용됩니다.";
 "Let this task see and use %@?" = "이 작업이 %@ 앱을 보고 쓰게 할까요?";
@@ -4534,3 +4532,22 @@
 "Installation cancelled" = "설치를 취소했습니다";
 "Check the terminal output, or follow the official installation guide." = "터미널 출력을 확인하거나 공식 설치 안내를 따라 주세요.";
 "The installer was stopped." = "설치 프로그램을 멈췄습니다.";
+"“%@” wants to start a task" = "“%@”이(가) 작업을 시작하려고 합니다";
+"“%@” wants to message a task" = "“%@”이(가) 작업에 메시지를 보내려고 합니다";
+"Denied automatically in %lld minutes if you don't answer." = "%lld분 안에 답하지 않으면 자동으로 거부됩니다.";
+"%@ (external agent)" = "%@ (외부 에이전트)";
+"External agents" = "외부 에이전트";
+"Let agents on this Mac use Yardlet" = "이 Mac의 에이전트가 Yardlet 사용";
+"Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop, Hermes, OpenClaw 같은 에이전트가 MCP로 작업 목록을 보고 읽을 수 있습니다. 작업을 시작하거나 메시지를 보낼 때는 매번 허용해야 진행됩니다.";
+"Agent name" = "에이전트 이름";
+"Shown on the approval card. Give each agent its own name." = "승인 카드에 표시됩니다. 에이전트마다 다른 이름을 쓰세요.";
+"MCP command" = "MCP 명령어";
+"Use 1 to %lld English letters, digits, spaces or - _ . ( )." = "영문, 숫자, 공백, - _ . ( )로 1~%lld자를 입력하세요.";
+"Copy JSON" = "JSON 복사";
+"Saved in %@, readable only by you. Rotate it if another app may have read it." = "%@에 저장되며 본인만 읽을 수 있습니다. 다른 앱이 읽었을 수 있다면 새로 발급하세요.";
+"Rotate token" = "토큰 새로 발급";
+"The bridge couldn't start: %@" = "브리지를 시작하지 못했습니다: %@";
+"Harness: %@" = "하네스: %@";
+"This task runs without asking you." = "이 작업은 묻지 않고 실행됩니다.";
+"Model: %@" = "모델: %@";
+"(%lld more characters)" = "(%lld자 더 있음)";

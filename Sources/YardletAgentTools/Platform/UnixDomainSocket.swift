@@ -208,12 +208,14 @@ package final class UnixSocketListener: @unchecked Sendable {
     package let path: String
     private let descriptor: Int32
     private let handler: Handler
+    private let cancelsOnHangUp: Bool
     private let lock = NSLock()
     private var isStopped = false
 
-    package init(path: String, handler: @escaping Handler) throws {
+    package init(path: String, cancelsOnHangUp: Bool = false, handler: @escaping Handler) throws {
         self.path = path
         self.handler = handler
+        self.cancelsOnHangUp = cancelsOnHangUp
         let directory = (path as NSString).deletingLastPathComponent
         try UnixDomainSocket.preparePrivateDirectory(directory)
         var address = try UnixDomainSocket.socketAddress(path)
@@ -269,17 +271,50 @@ package final class UnixSocketListener: @unchecked Sendable {
             UnixDomainSocket.configure(client, timeout: 30)
             let peer = UnixDomainSocket.peerProcessID(client)
             let handler = handler
+            let cancelsOnHangUp = cancelsOnHangUp
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let call = try? UnixDomainSocket.readFrame(client, maximumLength: AgentToolFraming.maximumCallLength) else {
                     close(client)
                     return
                 }
+                let work = Task.detached { await handler(call, peer) }
+                let watch = cancelsOnHangUp ? HangUpWatch(client) { work.cancel() } : nil
                 Task.detached {
-                    let reply = await handler(call, peer)
+                    let reply = await work.value
+                    await watch?.end()
                     try? UnixDomainSocket.writeAll(client, AgentToolFraming.frame(body: reply))
                     close(client)
                 }
             }
+        }
+    }
+}
+
+private final class HangUpWatch: @unchecked Sendable {
+    private let source: any DispatchSourceRead
+    private let finished = DispatchGroup()
+
+    init(_ descriptor: Int32, onHangUp: @escaping @Sendable () -> Void) {
+        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .global(qos: .userInitiated))
+        self.source = source
+        let finished = finished
+        finished.enter()
+        source.setEventHandler {
+            var byte: UInt8 = 0
+            let peeked = recv(descriptor, &byte, 1, Int32(MSG_PEEK | MSG_DONTWAIT))
+            if peeked < 0, errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR { return }
+            onHangUp()
+            source.cancel()
+        }
+        source.setCancelHandler { finished.leave() }
+        source.resume()
+    }
+
+    func end() async {
+        source.cancel()
+        let finished = finished
+        await withCheckedContinuation { continuation in
+            finished.notify(queue: .global(qos: .userInitiated)) { continuation.resume() }
         }
     }
 }

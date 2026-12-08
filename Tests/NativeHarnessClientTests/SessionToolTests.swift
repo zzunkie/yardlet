@@ -1410,6 +1410,91 @@ final class SessionToolTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testExternalAgentsReadEveryProjectAndStartOnlyTopLevelChats() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        let agent = UUID()
+        func external(_ tool: String, _ arguments: [String: Any]) async throws -> AgentToolResult {
+            await model.callExternalAgentTool(named: tool, arguments: try suggestionToolJSON(arguments), client: "Hermes",
+                                              callerID: agent)
+        }
+        let listed = try await external("list_tasks", [:])
+        XCTAssertFalse(listed.isError, listed.text)
+        XCTAssertTrue(listed.text.contains(fixture.other.id.uuidString) && listed.text.contains(fixture.caller.id.uuidString),
+                      listed.text)
+        let read = try await external("read_task", ["task_id": fixture.sibling.id.uuidString])
+        XCTAssertTrue(read.text.contains("Patched the login check."), read.text)
+
+        let nowhere = await model.externalAgentApprovalCard(
+            tool: "create_task", arguments: try suggestionToolJSON(["prompt": "Port it", "project": "nowhere"]),
+            client: "Hermes", callerID: agent)
+        guard case .failure = nowhere else { return XCTFail("An unknown project is refused before any card") }
+        for place in ["/", "~", "~/.ssh", fixture.root.path(percentEncoded: false)] {
+            let card = await model.externalAgentApprovalCard(
+                tool: "create_task", arguments: try suggestionToolJSON(["prompt": "Look", "project": place]),
+                client: "Hermes", callerID: agent)
+            guard case .failure = card else { return XCTFail("\(place) is no project in the sidebar") }
+            let direct = try await external("create_task", ["prompt": "Look", "project": place])
+            XCTAssertTrue(direct.isError, place)
+        }
+        guard case let .success(start) = await model.externalAgentApprovalCard(
+            tool: "create_task", arguments: try suggestionToolJSON(["prompt": "Port it", "project": "site", "model": "opus"]),
+            client: "Hermes", callerID: agent) else { return XCTFail("A known project gets a card") }
+        XCTAssertNotNil(start.arguments?["harness"]?.stringValue, "The card's harness is the one the task starts on")
+        XCTAssertTrue(start.target.contains("site") && start.target.contains("opus"), start.target)
+        guard case let .success(card) = await model.externalAgentApprovalCard(
+            tool: "send_message_to_task",
+            arguments: try suggestionToolJSON(["task_id": fixture.other.id.uuidString, "message": "Look at CI"]),
+            client: "Hermes", callerID: agent) else { return XCTFail("A listed task gets a card") }
+        XCTAssertTrue(card.target.contains("Other") && card.target.contains("site"), card.target)
+        XCTAssertEqual(card.preview, "Look at CI")
+
+        let sent = try await external("send_message_to_task", ["task_id": fixture.other.id.uuidString, "message": "Look at CI"])
+        XCTAssertFalse(sent.isError, sent.text)
+        let prompts = await fixture.adapter.prompts(for: fixture.other.id)
+        let prompt = try XCTUnwrap(prompts.last)
+        let message = try XCTUnwrap(TaskMessage.parse(prompt), prompt)
+        XCTAssertEqual(message.relation, .external)
+        XCTAssertEqual(message.senderID, "external:Hermes")
+
+        let created = try await external("create_task", ["prompt": "Free up disk space"])
+        XCTAssertFalse(created.isError, created.text)
+        let child = try XCTUnwrap(model.store.sessions.first { created.text.contains($0.id.uuidString) })
+        XCTAssertNil(child.parentTaskID)
+        XCTAssertNil(child.projectID)
+        XCTAssertTrue(ChatWorkspaces.isChat(child.workspaceURL, home: fixture.root), child.workspaceURL.path())
+        XCTAssertTrue(model.sessionTools.approvals.isEmpty, "The bridge asked already; no task card follows")
+
+        model.projects.hide(fixture.site.id)
+        let projects = try await external("list_projects", [:])
+        XCTAssertFalse(projects.text.contains("\"site\""), projects.text)
+        let hiddenRead = try await external("read_task", ["task_id": fixture.other.id.uuidString])
+        XCTAssertEqual(hiddenRead.failure?.kind, .notFound)
+        let absent = UUID()
+        let absentRead = try await external("read_task", ["task_id": absent.uuidString])
+        XCTAssertEqual(hiddenRead.text.replacingOccurrences(of: fixture.other.id.uuidString, with: "ID"),
+                       absentRead.text.replacingOccurrences(of: absent.uuidString, with: "ID"),
+                       "A hidden task answers as a missing one")
+        XCTAssertEqual(hiddenRead.failure?.details.keys.sorted(), absentRead.failure?.details.keys.sorted())
+        let prefix = String(fixture.other.id.uuidString.prefix(4))
+        for tool in ["read_task", "send_message_to_task"] {
+            let probed = try await external(tool, ["task_id": prefix, "message": "hi"].filter { tool == "send_message_to_task" || $0.key == "task_id" })
+            XCTAssertFalse(probed.text.contains(fixture.other.id.uuidString) || probed.text.contains("Other"), probed.text)
+        }
+        guard case .failure = await model.externalAgentApprovalCard(
+            tool: "send_message_to_task",
+            arguments: try suggestionToolJSON(["task_id": fixture.other.id.uuidString, "message": "hi"]),
+            client: "Hermes", callerID: agent) else { return XCTFail("A hidden project's task gets no card") }
+        guard case .failure = await model.externalAgentApprovalCard(
+            tool: "create_task", arguments: try suggestionToolJSON(["prompt": "Port it", "project": "site"]),
+            client: "Hermes", callerID: agent) else { return XCTFail("A hidden project gets no card") }
+        let pinnedLater = try await external("create_task", ["prompt": "Port it",
+                                                             "project": fixture.site.id.uuidString])
+        XCTAssertTrue(pinnedLater.isError, "A project hidden while the card waited is refused: \(pinnedLater.text)")
+        await model.shutdown()
+    }
+
     func testChildrenInheritTheCallersModelEffortAndPermissionMode() async throws {
         let parent = [ClaudeLaunchOption.permissionMode: "bypassPermissions", ClaudeLaunchOption.model: "opus",
                       ClaudeLaunchOption.effort: "xhigh", ClaudeLaunchOption.nextMessageSuggestions: "off",

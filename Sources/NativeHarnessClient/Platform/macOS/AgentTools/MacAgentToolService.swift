@@ -17,6 +17,7 @@ final class MacAgentToolService: NativeSurfaceResource {
     private var sharesTerminal = true
     private var codeModeSetting = CodeModePreference.Mode.auto
     private var terminalSharingObserver: NSObjectProtocol?
+    private(set) var externalAgents: ExternalAgentBridge?
 
     private struct SavedSettings: Sendable {
         let connectors: ConnectorSavedSettings
@@ -228,9 +229,23 @@ final class MacAgentToolService: NativeSurfaceResource {
     }
 #endif
 
+    @discardableResult
+    func makeExternalAgentBridge(host: any ExternalAgentHosting) -> ExternalAgentBridge {
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: ExternalAgentToolCatalog.directory(environment: ProcessInfo.processInfo.environment),
+            helperPath: Self.executableURL?.path(percentEncoded: false),
+            listen: { path, handler in try UnixSocketListener(path: path, cancelsOnHangUp: true, handler: handler) }))
+        bridge.host = host
+        bridge.vaultValues = { [weak broker] in broker?.vaultValues ?? VaultScrubList() }
+        externalAgents = bridge
+        bridge.start()
+        return bridge
+    }
+
     func stop() {}
 
     func terminateForApplicationShutdown() {
+        externalAgents?.shutDown()
         computerUse.turnOff()
         connectors.finishSaving()
         listener?.stop()
