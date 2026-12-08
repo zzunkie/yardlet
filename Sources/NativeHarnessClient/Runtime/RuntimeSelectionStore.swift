@@ -376,8 +376,8 @@ final class RuntimeSelectionStore {
     nonisolated static func installs(_ urls: [URL], for harness: HarnessKind) -> [URL] {
         var files: Set<String> = []
         return urls.map(\.standardizedFileURL).compactMap { url in
-            guard isCompatibleRuntime(url, for: harness),
-                  let program = ExecutableLookup.current.program(at: url) else { return nil }
+            guard let program = ExecutableLookup.current.program(at: url),
+                  isCompatibleRuntime(program, for: harness) else { return nil }
             return files.insert(program.resolvingSymlinksInPath().path(percentEncoded: false)).inserted ? program : nil
         }
     }
@@ -398,6 +398,7 @@ final class RuntimeSelectionStore {
     }
 
     nonisolated static func isCompatibleRuntime(_ url: URL, for harness: HarnessKind) -> Bool {
+        guard harness == .antigravityCLI || harness == .cursorAgent else { return true }
         let lookup = ExecutableLookup.current
         let name = (lookup.isWindows && lookup.extensions.contains("." + url.pathExtension.lowercased())
             ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent).lowercased()

@@ -24,9 +24,12 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         let downloads = root.appending(path: ".grok/downloads", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
         let grok = downloads.appending(path: "grok-1.0.106-macos-aarch64")
-        XCTAssertTrue(FileManager.default.createFile(atPath: grok.path(percentEncoded: false), contents: Data()))
+        XCTAssertTrue(FileManager.default.createFile(atPath: grok.path(percentEncoded: false), contents: Data(),
+                                                     attributes: [.posixPermissions: 0o755]))
         let cursorAlias = root.appending(path: "cursor-agent")
         try FileManager.default.createSymbolicLink(at: cursorAlias, withDestinationURL: grok)
+        XCTAssertEqual(RuntimeSelectionStore.installs([cursorAlias], for: .cursorAgent), [])
+        XCTAssertEqual(RuntimeSelectionStore.installs([cursorAlias], for: .grokBuild).count, 1)
         XCTAssertFalse(RuntimeSelectionStore.isCompatibleRuntime(cursorAlias, for: .cursorAgent))
         XCTAssertFalse(RuntimeSelectionStore.isCompatibleRuntime(root.appending(path: "grok"), for: .cursorAgent))
         XCTAssertTrue(RuntimeSelectionStore.isCompatibleRuntime(root.appending(path: "cursor-agent-real"), for: .cursorAgent))

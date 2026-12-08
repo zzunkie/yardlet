@@ -73,6 +73,7 @@ struct HarnessCenterView: View {
     let fixtureSnapshots: [HarnessAccountSnapshot]?
     let fixtureLogin: (HarnessKind, AccountInteractiveCommand)?
     let localSessionUsage: LocalSessionUsageOverview?
+    let harnessUsage: AccountHarnessScope.Usage?
     @State private var model: AccountCenterModel
     @State private var connections: ProviderConnectionStore
     @State private var tab: ConnectionCenterTab
@@ -90,9 +91,11 @@ struct HarnessCenterView: View {
         fixtureLoginHarness: HarnessKind? = nil,
         fixtureLoginCommand: AccountInteractiveCommand? = nil,
         localSessionUsage: LocalSessionUsageOverview? = nil,
+        harnessUsage: AccountHarnessScope.Usage? = nil,
         codexEnvironmentManager: CodexEnvironmentManager? = nil
     ) {
         self.runtimeSelections = runtimeSelections
+        self.harnessUsage = harnessUsage
         self.initialHarness = initialHarness
         self.initialChoice = initialChoice
         self.returnsSetupToTask = addsAccount || initialChoice != nil
@@ -144,7 +147,7 @@ struct HarnessCenterView: View {
             }
             ConnectionCenterContent(
                 tab: tab, model: model, runtimeSelections: runtimeSelections, connections: connections,
-                initialHarness: initialHarness, initialChoice: initialChoice,
+                harnessUsage: harnessUsage, initialHarness: initialHarness, initialChoice: initialChoice,
                 returnsSetupToTask: returnsSetupToTask, addingAccount: $addingAccount,
                 setupExpanded: $setupExpanded, isFixture: fixtureSnapshots != nil,
                 localSessionUsage: localSessionUsage, onFinish: { dismiss() }
@@ -454,12 +457,13 @@ struct ConnectionCenterContent: View {
     }
 
     private var filteredHarnesses: [HarnessDescriptor] {
-        HarnessCatalog.builtIns.filter { descriptor in
+        let withAccounts = Set(connections.connections.map(\.harness))
+            .union(connections.defaultSnapshots.values.filter { $0.state == .signedIn }.map(\.harness))
+        let withTasks = harnessUsage?.withTasks ?? []
+        return HarnessCatalog.builtIns.filter { descriptor in
             HarnessCenterListingProjection.isListed(descriptor,
                 installed: runtimeSelections.knownURL(for: descriptor.id) != nil,
-                hasAccounts: connections.connections.contains { $0.harness == descriptor.id }
-                    || connections.defaultSnapshots[descriptor.id]?.state == .signedIn,
-                hasTasks: harnessUsage?.withTasks.contains(descriptor.id) == true)
+                hasAccounts: withAccounts.contains(descriptor.id), hasTasks: withTasks.contains(descriptor.id))
                 && HarnessCenterListingProjection.matches(descriptor, snapshot: connections.defaultSnapshots[descriptor.id],
                     query: searchText, filter: .all)
                 && (filter == .all || (filter == .connected) == (runtimeSelections.knownURL(for: descriptor.id) != nil))

@@ -2476,6 +2476,7 @@ struct MainWindow: View {
                 fixtureLoginHarness: accountFixtureLogin?.0,
                 fixtureLoginCommand: accountFixtureLogin?.1,
                 localSessionUsage: selectedLocalSessionUsage,
+                harnessUsage: harnessUsage,
                 codexEnvironmentManager: model.codexEnvironmentManager
             )
         }
@@ -2494,9 +2495,7 @@ struct MainWindow: View {
                     runtimeSelections: model.runtimeSelections, connections: model.connections,
                     initialHarness: settingsRoute?.harness,
                     startsAddingAccount: settingsRoute?.startsAddingAccount ?? false,
-                    harnessUsage: AccountHarnessScope.Usage(withTasks: Set(model.store.sessions.map(\.harness)),
-                        chosenForNewTask: newTaskDraft.harness,
-                        withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: model.preferences)),
+                    harnessUsage: harnessUsage,
                     codexEnvironmentManager: model.codexEnvironmentManager,
                     localSessionUsage: selectedLocalSessionUsage,
                     tasksUsingAccount: { model.accountTasks(on: $0) },
@@ -2818,6 +2817,12 @@ struct MainWindow: View {
 #else
         return nil
 #endif
+    }
+
+    private var harnessUsage: AccountHarnessScope.Usage {
+        AccountHarnessScope.Usage(withTasks: Set(model.store.sessions.map(\.harness)),
+            chosenForNewTask: newTaskDraft.harness,
+            withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: model.preferences))
     }
 
     private var selectedLocalSessionUsage: LocalSessionUsageOverview? {

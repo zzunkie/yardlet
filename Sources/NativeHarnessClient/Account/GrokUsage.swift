@@ -2,8 +2,13 @@ import Foundation
 
 enum GrokUsage {
     static let arguments = ["usage", "--json"]
+    static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }()
 
-    static func metrics(fromOutput output: String, exitCode: Int32, calendar: Calendar = .current) -> [AccountUsageMetric]? {
+    static func metrics(fromOutput output: String, exitCode: Int32, calendar: Calendar = utcCalendar) -> [AccountUsageMetric]? {
         guard exitCode == 0, let value = answer(in: output), let billing = billing(in: value, depth: 0) else { return nil }
         var rows: [AccountUsageMetric] = []
         if let percent = number(billing, "creditUsagePercent", "credit_usage_percent"), percent.isFinite {
@@ -14,7 +19,7 @@ enum GrokUsage {
                 resetsAt: periodStart(billing).flatMap { calendar.date(byAdding: .month, value: 1, to: $0) },
                 evidence: .exactQuota))
         }
-        if let cap = number(billing, "onDemandCap", "on_demand_cap"), cap > 0,
+        if let cap = number(billing, "onDemandCap", "on_demand_cap"), cap.isFinite, cap > 0,
            let spent = number(billing, "onDemandUsed", "on_demand_used"), spent.isFinite {
             let used = min(max(spent / cap, 0), 1)
             rows.append(AccountUsageMetric(
@@ -27,14 +32,16 @@ enum GrokUsage {
     private static func answer(in output: String) -> JSONValue? {
         let decode = { (text: Substring) in try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
         if let whole = decode(Substring(output.trimmingCharacters(in: .whitespacesAndNewlines))) { return whole }
-        return output.split(whereSeparator: \.isNewline).reversed()
-            .first { $0.hasPrefix("{") }.flatMap(decode)
+        if let line = output.split(whereSeparator: \.isNewline).reversed().first(where: { $0.hasPrefix("{") }),
+           let value = decode(line) { return value }
+        guard let start = output.firstIndex(of: "{"), let end = output.lastIndex(of: "}"), start < end else { return nil }
+        return decode(output[start...end])
     }
 
     private static func billing(in value: JSONValue, depth: Int) -> [String: JSONValue]? {
         guard let object = value.objectValue else { return nil }
-        if object["creditUsagePercent"] != nil || object["credit_usage_percent"] != nil
-            || object["onDemandCap"] != nil || object["on_demand_cap"] != nil { return object }
+        let markers = ["creditUsagePercent", "credit_usage_percent", "onDemandCap", "on_demand_cap"]
+        if markers.contains(where: { object[$0].map { $0 != .null } ?? false }) { return object }
         guard depth < 3 else { return nil }
         return object.sorted { $0.key < $1.key }.lazy.compactMap { billing(in: $0.value, depth: depth + 1) }.first
     }
