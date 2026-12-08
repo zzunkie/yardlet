@@ -126,9 +126,9 @@ struct BrowserProfileNameSheet: View {
             HStack {
                 Spacer()
                 Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(MacShortcut.dismiss.binding)
                 Button(action) { onSave(cleaned, passkeys) }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(MacShortcut.confirmDialog.binding)
                     .disabled(cleaned.isEmpty)
             }
         }
