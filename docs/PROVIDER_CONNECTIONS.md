@@ -181,8 +181,12 @@ then runs in the sign-in console's terminal (`AccountLoginController`, operation
 sees its output, answers its prompts (a password for a Homebrew cask, say) and can **Cancel** it, which ends the whole
 process tree.
 
+While the console runs, Settings keeps its section: the sidebar, search and section keys wait, as Done does, since
+leaving the section would end the installer. When the section changes after the console has ended, the console closes.
+
 When the command exits with 0, Yardlet looks for runtimes again (`RuntimeSelectionStore.findNewest()`) and counts the
-install only if it then finds the harness's executable. It then checks the harness's default account with `restart`,
+install only if it then finds the harness's executable. A runtime chosen earlier with Choose… whose file is gone goes back
+to automatic first, so the new install can be picked. It then checks the harness's default account with `restart`,
 the row and Runtime read Installed and Runtime ready, and the console offers the harness's sign-in action, which starts
 the usual sign-in in the same console (a harness that connects a model provider returns to its page to choose one). A
 non-zero exit, or an install whose executable is not found, reads "Installation could not be completed" with the

@@ -94,6 +94,7 @@ final class AccountCenterModel {
         showsLoginDetails = true
         let harness = option.harness
         loginController.start(option.command) {
+            if runtimeSelections.selectedURL(for: harness) == nil { runtimeSelections.selectAutomatic(for: harness) }
             await runtimeSelections.findNewest()
             return runtimeSelections.selectedURL(for: harness) != nil
         }

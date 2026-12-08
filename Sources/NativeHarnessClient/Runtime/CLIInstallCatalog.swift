@@ -85,13 +85,15 @@ enum CLIInstallCatalog {
         let available = recipes(for: harness).compactMap { recipe -> CLIInstallOption? in
             guard let program = tool(recipe.tool) else { return nil }
             if case .script = recipe {
-                guard let bash = tool("bash") else { return nil }
+                guard let bash = systemBash ?? tool("bash") else { return nil }
                 return CLIInstallOption(harness: harness, recipe: recipe, executableURL: bash, arguments: recipe.arguments)
             }
             return CLIInstallOption(harness: harness, recipe: recipe, executableURL: program, arguments: recipe.arguments)
         }
         return available.filter(\.usesHomebrew) + available.filter { !$0.usesHomebrew }
     }
+
+    static let systemBash: URL? = ExecutableLookup.current.program(at: URL(filePath: "/bin/bash"))
 
     static func localTool(
         named name: String,

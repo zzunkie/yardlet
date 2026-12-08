@@ -110,6 +110,13 @@ final class HarnessInstallTests: XCTestCase {
         for appearance in WindowlessRender.Appearance.allCases {
             try? FileManager.default.removeItem(at: installed)
             let (model, runtimes, store) = try fixture(candidates: [.kimiCode: [installed]])
+            let removed = root.appending(path: "old/kimi")
+            try FileManager.default.createDirectory(at: removed.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: removed.path, contents: Data("#!/bin/sh\n".utf8),
+                                           attributes: [.posixPermissions: 0o755])
+            runtimes.select(removed, for: .kimiCode)
+            try FileManager.default.removeItem(at: removed)
+            XCTAssertTrue(runtimes.isChosen(.kimiCode))
             XCTAssertNil(runtimes.selectedURL(for: .kimiCode))
             let host = WindowlessRender.Host(content(model: model, runtimes: runtimes, store: store, selected: .kimiCode)
                 .environment(\.colorScheme, appearance.colorScheme), size: size, appearance: appearance)

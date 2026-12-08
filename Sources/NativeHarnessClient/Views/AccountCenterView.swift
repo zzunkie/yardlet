@@ -1334,7 +1334,7 @@ struct ConnectionCenterContent: View {
     @ViewBuilder
     private func installFollowUp(_ descriptor: HarnessDescriptor) -> some View {
         switch model.loginController.phase {
-        case .completed where connections.defaultSnapshots[descriptor.id]?.canLogout != true:
+        case .completed where connections.defaultSnapshots[descriptor.id]?.state != .signedIn:
             Button(AccountConnectionPresentation.connectAction(for: descriptor.id)) {
                 if AccountConnectionPresentation.usesProviderLanguage(descriptor.id) {
                     model.closeConsole()
