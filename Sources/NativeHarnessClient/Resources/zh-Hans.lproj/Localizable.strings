@@ -4522,3 +4522,15 @@
 "Used by %lld tasks" = "%lld 个任务正在使用";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "你选择的网站会在使用配置文件“%@”的任务中以已登录状态打开。该配置文件中这些网站已有的 Cookie 会被替换。";
 "The sites you choose open signed in, in this task until its tabs close." = "你选择的网站会在此任务中以已登录状态打开，直到其所有标签页关闭。";
+"Install %@" = "安装 %@";
+"Install %@ by following its official guide." = "请按照官方指南安装 %@。";
+"Yardlet runs this official command in a terminal here. You can answer its questions there and cancel at any time." = "Yardlet 会在这里的终端中运行这条官方命令。你可以在终端中回答安装程序的问题，并随时取消。";
+"Install with" = "安装方式";
+"Installation guide" = "安装指南";
+"Install…" = "安装…";
+"Official installer" = "官方安装程序";
+"Installing…" = "正在安装…";
+"Installation could not be completed" = "无法完成安装";
+"Installation cancelled" = "已取消安装";
+"Check the terminal output, or follow the official installation guide." = "请查看终端输出，或按照官方安装指南操作。";
+"The installer was stopped." = "安装程序已停止。";

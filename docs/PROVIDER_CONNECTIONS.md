@@ -167,6 +167,51 @@ under Runtime and connection details checks the accounts again with `restart`.
 Switching accounts rechecks the binding and task state, closes that handle and resumes with the same provider session
 ID. Other tasks' handles and drafts stay. A closed ACP transport is not reused.
 
+## Installing a harness CLI
+
+A harness that is not installed shows **Install…** on its row under Settings › Harnesses and in Runtime under its
+Runtime and connection details. The button is left out for a remote host's harnesses (that Mac installs its own), when
+account management is off, and for legacy harnesses such as Cursor Agent, which Yardlet does not recommend for new
+setups.
+
+**Install…** opens a sheet that shows the exact command before anything runs. When Homebrew is on this Mac and the vendor
+documents a Homebrew package, the sheet offers Homebrew first and the official installer next; without Homebrew it offers
+the official installer. **Installation guide** opens the harness's own page. Nothing runs until **Install**. The command
+then runs in the sign-in console's terminal (`AccountLoginController`, operation `.install`), shown open, so the person
+sees its output, answers its prompts (a password for a Homebrew cask, say) and can **Cancel** it, which ends the whole
+process tree.
+
+When the command exits with 0, Yardlet looks for runtimes again (`RuntimeSelectionStore.findNewest()`) and counts the
+install only if it then finds the harness's executable. It then checks the harness's default account with `restart`,
+the row and Runtime read Installed and Runtime ready, and the console offers the harness's sign-in action, which starts
+the usual sign-in in the same console (a harness that connects a model provider returns to its page to choose one). A
+non-zero exit, or an install whose executable is not found, reads "Installation could not be completed" with the
+terminal output and **Installation guide**.
+
+The commands are static constants in `CLIInstallCatalog`, taken from each vendor's install page; nothing the person types
+or a CLI prints is put into them. A Homebrew package runs `brew install` directly; an installer script runs as
+`/bin/bash -c "set -o pipefail; curl -fsSL <url> | <shell>"`, so a failed download fails the install. The npm packages
+some vendors also publish are not offered: each harness here has an official installer that needs only `curl`, and
+the update path already follows npm installs made elsewhere ("CLI automatic updates" in Settings).
+
+| Harness | Official installer | Homebrew |
+|---|---|---|
+| Codex | `curl -fsSL https://chatgpt.com/codex/install.sh \| sh` | `brew install --cask codex` |
+| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `brew install --cask claude-code` |
+| Muse Code | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | |
+| OpenCode | `curl -fsSL https://opencode.ai/v2/install \| bash` | `brew install anomalyco/tap/opencode-v2` |
+| Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | |
+| Kimi Code | `curl -fsSL https://code.kimi.ai/kimi-code/install.sh \| bash` | |
+| Grok Build | `curl -fsSL https://x.ai/cli/unified/install.sh \| bash` | |
+| Hermes Agent | `curl -fsSL https://hermes-agent.nousresearch.com/install.sh \| bash` | |
+| Kiro CLI | `curl -fsSL https://cli.kiro.dev/install \| bash` | `brew install --cask kiro-cli` |
+| Pi | `curl -fsSL https://pi.dev/install.sh \| sh` | |
+
+Sources: the Codex README, Claude Code's setup page, Muse Code's docs on dev.meta.ai, the OpenCode README, Antigravity's
+CLI getting-started page, Kimi Code's getting-started guide, Grok Build's overview, the Hermes Agent README, Kiro's CLI
+docs and pi.dev. Homebrew formulas that exist for other harnesses but that their vendors do not document are left out.
+When a vendor changes its command, change the catalog and this table together.
+
 ## Which CLIs can keep a second account
 
 A harness takes an extra account environment (`HarnessConnectionCapabilities.supportsSeparateHome`) only when its CLI

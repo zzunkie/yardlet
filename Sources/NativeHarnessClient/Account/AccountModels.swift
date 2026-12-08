@@ -385,6 +385,7 @@ enum AccountUsageAccessibilityProjection {
 enum AccountConnectionOperation: Equatable, Sendable {
     case connect
     case disconnect
+    case install
 }
 
 enum AccountConnectionInteraction: Equatable, Sendable {

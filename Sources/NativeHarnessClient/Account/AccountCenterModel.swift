@@ -87,6 +87,18 @@ final class AccountCenterModel {
         }
     }
 
+    func install(_ option: CLIInstallOption, runtimeSelections: RuntimeSelectionStore) {
+        stopConnectionVerification()
+        activeConnection = nil
+        activeHarness = option.harness
+        showsLoginDetails = true
+        let harness = option.harness
+        loginController.start(option.command) {
+            await runtimeSelections.findNewest()
+            return runtimeSelections.selectedURL(for: harness) != nil
+        }
+    }
+
     func logout(
         descriptor: HarnessDescriptor,
         signsInAfter: Bool = false,
