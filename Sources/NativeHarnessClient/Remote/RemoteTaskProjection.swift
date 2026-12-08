@@ -96,7 +96,7 @@ enum RemoteTaskProjection {
     static func requestSummary(_ request: PermissionRequest) -> String? {
         switch request.structured {
         case let .questions(questions)?: RemoteSummary.line([questions.first?.question])
-        case .plan?: RemoteSummary.line([request.title])
+        case .plan?, .mcpForm?: RemoteSummary.line([request.title])
         case nil: RemoteSummary.line([request.title, request.detail ?? request.command])
         }
     }
@@ -105,6 +105,7 @@ enum RemoteTaskProjection {
         switch request.structured {
         case .questions?: "question"
         case .plan?: "planReview"
+        case .mcpForm?: "form"
         case nil: "approval"
         }
     }

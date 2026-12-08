@@ -370,14 +370,17 @@ enum TranscriptConversationProjection {
         state: TranscriptPermissionState,
         entry: TranscriptEntry
     ) -> ConversationRequest {
-        let form: ConversationRequestForm? = switch request.structured {
+        var form: ConversationRequestForm? = switch request.structured {
         case let .questions(questions): .choices(questions)
         case let .plan(plan): .planReview(plan)
+        case let .mcpForm(schema, order): (try? CodexMCPElicitationForm.parse(schema, order: order).get()).map { .mcpForm($0) }
         case nil: nil
         }
+        let responses = state == .pending ? responses(for: request, form: form) : []
+        if state != .pending, case .mcpForm = form { form = .mcpForm(CodexMCPElicitationForm(fields: [], recorded: [:])) }
         let requestState: ConversationRequestState = switch state {
         case .pending: .pending
-        case .allowed: if case .questions = request.structured { .answered } else { .allowed }
+        case .allowed: request.structured?.takesAnswer == true ? .answered : .allowed
         case .denied: .denied
         case .expired: .expired(message: nil)
         }
@@ -389,7 +392,7 @@ enum TranscriptConversationProjection {
             preview: request.preview,
             form: form,
             state: requestState,
-            responses: state == .pending ? responses(for: request) : [],
+            responses: responses,
             toolCallID: request.toolCallID,
             providerActions: request.actions,
             source: .transcript(entry)
@@ -418,10 +421,15 @@ enum TranscriptConversationProjection {
         )
     }
 
-    private static func responses(for request: PermissionRequest) -> [ConversationRequestResponse] {
+    private static func responses(for request: PermissionRequest,
+                                  form: ConversationRequestForm?) -> [ConversationRequestResponse] {
         switch request.structured {
         case .questions: ConversationRequestResponses.questions
         case .plan: ConversationRequestResponses.planReview
+        case .mcpForm:
+            if case let .mcpForm(parsed)? = form { ConversationRequestResponses.mcpForm(isEmpty: parsed.fields.isEmpty) } else {
+                [.init(LocalizedText("Decline"), role: .destructive, route: .answer(.form(action: .decline)))]
+            }
         case nil: ConversationRequestResponses.plain(providerActions: request.actions)
         }
     }

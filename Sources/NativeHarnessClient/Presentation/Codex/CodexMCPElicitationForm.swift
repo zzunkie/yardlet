@@ -344,7 +344,7 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
     }
 
-    static func parse(_ schema: JSONValue) -> Result<CodexMCPElicitationForm, Problem> {
+    static func parse(_ schema: JSONValue, order listed: [String]? = nil) -> Result<CodexMCPElicitationForm, Problem> {
         let schemaProblem = Problem(field: nil)
         guard let object = schema.objectValue, object["type"]?.stringValue == "object",
               let properties = object["properties"]?.objectValue else { return .failure(schemaProblem) }
@@ -368,7 +368,11 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         }
 
         var fields: [Field] = []
-        let order = required + properties.keys.filter { !required.contains($0) }.sorted()
+        var order: [String] = []
+        for name in (listed ?? []) + required + properties.keys.sorted()
+        where properties[name] != nil && !order.contains(name) {
+            order.append(name)
+        }
         for name in order {
             guard let property = properties[name]?.objectValue,
                   let field = field(name, property, isRequired: required.contains(name)) else {

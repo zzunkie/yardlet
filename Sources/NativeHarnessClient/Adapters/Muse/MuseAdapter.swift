@@ -397,6 +397,8 @@ actor MuseAdapter:
             settleUserInput(context)
         case let .denial(reason):
             try await cancelUserInput(context, reason: reason, in: session)
+        case .form:
+            throw HarnessAdapterError.invalidProviderEvent("An MSP prompt is not an MCP form")
         }
     }
 

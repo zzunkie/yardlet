@@ -799,7 +799,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         var input = ConversationRequestFormInput()
         input.fields = ["repo": .text("acme/billing"), "team": .picked(["web"])]
         let submit = try XCTUnwrap(remote.responses.last)
-        guard case let .codex(.mcpElicitation(_, content?, _))? = remote.route(for: submit, input: input) else {
+        guard case let .answer(.form(.accept, content?))? = remote.route(for: submit, input: input) else {
             return XCTFail("Submit sends no content")
         }
         XCTAssertEqual(try AppModelRemoteBridge.fieldValues(RemoteTurnProjection.formValues(content), for: localForm).get(),

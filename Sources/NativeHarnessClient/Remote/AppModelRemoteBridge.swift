@@ -238,7 +238,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         switch request.structured {
         case nil: approvalLine(command: request.command, other: request.detail ?? request.title)
         case .plan?: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .approval) }
-        case .questions?: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .question) }
+        case .questions?, .mcpForm?: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .question) }
         }
     }
 

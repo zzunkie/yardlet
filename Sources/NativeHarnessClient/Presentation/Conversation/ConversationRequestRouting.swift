@@ -32,7 +32,9 @@ extension ConversationRequest {
             }
             return .codex(.toolUserInput(answers: answers))
         case let .mcpForm(form):
-            return form.content(input.fields).map { .codex(.mcpElicitation(action: .accept, content: $0)) }
+            guard let content = form.content(input.fields) else { return nil }
+            if case .transcript = source { return .answer(.form(action: .accept, content: content)) }
+            return .codex(.mcpElicitation(action: .accept, content: content))
         case nil:
             return nil
         }
@@ -40,6 +42,7 @@ extension ConversationRequest {
 
     func offeredResponses(canChooseOption: Bool, canAnswer: Bool) -> [ConversationRequestResponse] {
         let needsAnswer = responses.contains { response in
+            if case .answer = response.route { return true }
             guard response.route == .structured else { return false }
             switch form {
             case .choices, .planReview: return true
@@ -48,6 +51,7 @@ extension ConversationRequest {
         }
         let needsOption = responses.contains { if case .providerAction = $0.route { true } else { false } }
         guard (needsAnswer && !canAnswer) || (needsOption && !canChooseOption) else { return responses }
+        if case .mcpForm = form { return [.init(LocalizedText("Decline"), role: .destructive, route: .decision(.deny))] }
         return ConversationRequestResponses.plain(providerActions: canChooseOption ? providerActions : [])
     }
 }
@@ -75,6 +79,15 @@ enum ConversationRequestResponses {
 
     static var questions: [ConversationRequestResponse] {
         [.init(LocalizedText("Submit answers"), role: .primary, route: .structured)]
+    }
+
+    static func mcpForm(isEmpty: Bool) -> [ConversationRequestResponse] {
+        [
+            .init(LocalizedText("Decline"), role: .destructive, route: .answer(.form(action: .decline))),
+            .init(LocalizedText("Cancel"), role: .secondary, route: .answer(.form(action: .cancel))),
+            .init(LocalizedText("Submit"), role: .primary,
+                  route: isEmpty ? .answer(.form(action: .accept, content: .object([:]))) : .structured)
+        ]
     }
 
     static var planReview: [ConversationRequestResponse] {

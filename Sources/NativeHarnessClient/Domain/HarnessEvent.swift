@@ -83,6 +83,16 @@ struct PermissionQuestion: Codable, Equatable, Sendable {
 enum PermissionRequestStructure: Codable, Equatable, Sendable {
     case questions([PermissionQuestion])
     case plan(String)
+    case mcpForm(schema: JSONValue, order: [String]?)
+}
+
+extension PermissionRequestStructure {
+    var takesAnswer: Bool {
+        switch self {
+        case .questions, .mcpForm: true
+        case .plan: false
+        }
+    }
 }
 
 struct PermissionQuestionAnswer: Codable, Equatable, Sendable {
@@ -108,11 +118,13 @@ struct HarnessAnsweredQuestions: Codable, Equatable, Sendable {
 enum PermissionStructuredAnswer: Equatable, Sendable {
     case questions([PermissionQuestionAnswer])
     case denial(reason: String)
+    case form(action: CodexMCPElicitationAction, content: JSONValue? = nil)
 
     var decision: PermissionDecision {
         switch self {
         case .questions: .allow
         case .denial: .deny
+        case let .form(action, _): action == .accept ? .allow : .deny
         }
     }
 }

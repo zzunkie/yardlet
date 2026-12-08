@@ -10,7 +10,7 @@ enum NotificationApprovalProjection {
     }
 
     static func asksQuestion(_ request: PermissionRequest) -> Bool {
-        if case .questions = request.structured { true } else { false }
+        request.structured?.takesAnswer == true
     }
 
     static func asksQuestion(_ request: CodexServerRequestState) -> Bool {

@@ -3,6 +3,8 @@ import Foundation
 enum PermissionStructureCoding {
     static let questionsKey = "yardlet.compat.permissionQuestions"
     static let planKey = "yardlet.compat.permissionPlan"
+    static let formKey = "yardlet.compat.permissionForm"
+    static let formAnswerKey = "yardlet.compat.permissionFormAnswer"
     static let answersKey = "yardlet.compat.permissionAnswers"
     static let toolCallIDKey = "yardlet.compat.permissionToolCallID"
     static let previewKey = "yardlet.compat.permissionPreview"
@@ -37,6 +39,7 @@ enum PermissionStructureCoding {
         switch structure {
         case .questions: .question
         case .plan: .plan
+        case .mcpForm: .question
         case nil: .tool
         }
     }
@@ -49,6 +52,10 @@ enum PermissionStructureCoding {
             return [questionsKey: .array(questions.map(encode))]
         case let .plan(plan):
             return [planKey: .string(plan)]
+        case let .mcpForm(schema, order):
+            var form: [String: JSONValue] = ["schema": schema]
+            if let order { form["order"] = .array(order.map(JSONValue.string)) }
+            return [formKey: .object(form)]
         case nil:
             return [:]
         }
@@ -64,7 +71,22 @@ enum PermissionStructureCoding {
         if let plan = extensionValues[planKey]?.stringValue, !plan.isEmpty {
             return .plan(plan)
         }
+        if let form = extensionValues[formKey], let schema = form["schema"] {
+            return .mcpForm(schema: schema, order: form["order"]?.arrayValue?.compactMap(\.stringValue))
+        }
         return nil
+    }
+
+    static func updatedInput(form action: CodexMCPElicitationAction, content: JSONValue?) -> JSONValue {
+        var answer: [String: JSONValue] = ["action": .string(action.rawValue)]
+        if let content { answer["content"] = content }
+        return .object([formAnswerKey: .object(answer)])
+    }
+
+    static func formAnswer(from updatedInput: JSONValue?) -> PermissionStructuredAnswer? {
+        guard let answer = updatedInput?[formAnswerKey],
+              let action = answer["action"]?.stringValue.flatMap(CodexMCPElicitationAction.init(rawValue:)) else { return nil }
+        return .form(action: action, content: action == .accept ? answer["content"] : nil)
     }
 
     static func updatedInput(for answers: [PermissionQuestionAnswer]) -> JSONValue {
