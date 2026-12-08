@@ -258,6 +258,8 @@ final class NativeSurfaceRuntimeTests: XCTestCase {
             try AgentLaunch.run(process, helper: helper)
             return process
         }
+        let incompleteBundle = temporary.appending(path: "\(UUID().uuidString).app")
+        XCTAssertThrowsError(try agent("/usr/bin/true", [], helper: AgentLaunch.helper(in: incompleteBundle)))
         for agentHelper in [nil, helper] {
             let pidFile = FileManager.default.temporaryDirectory
                 .appending(path: "nhc-process-tree-\(UUID().uuidString).pid")

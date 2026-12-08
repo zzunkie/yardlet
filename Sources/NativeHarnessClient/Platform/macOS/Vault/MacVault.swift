@@ -54,18 +54,7 @@ enum MacVault {
         return SecRandomCopyBytes(kSecRandomDefault, count, &bytes) == errSecSuccess ? bytes : nil
     }
 
-    nonisolated static let signingCheck = Task.detached(priority: .userInitiated) { () -> Bool in
-        var code: SecCode?
-        var staticCode: SecStaticCode?
-        var information: CFDictionary?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
-              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &information)
-                == errSecSuccess,
-              let team = (information as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
-        else { return false }
-        return !team.isEmpty
-    }
+    nonisolated static let signingCheck = Task.detached(priority: .userInitiated) { MacCodeSigning.hasTeam == true }
 
     static func confirm(_ reason: String) async -> Bool {
         let context = LAContext()

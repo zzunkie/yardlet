@@ -67,7 +67,11 @@ final class DeveloperIDSigningTests: XCTestCase {
         XCTAssertEqual(try keys("Yardlet"), Set(["com.apple.security.device.bluetooth"]).union(Self.commandPermissions.keys))
         XCTAssertEqual(try keys("AgentHost"), Set(Self.commandPermissions.keys))
         let script = try String(contentsOf: root.appending(path: "scripts/sign-app.sh"), encoding: .utf8)
-        XCTAssertTrue(script.contains(#"*"(Renderer).app"|*"(GPU).app") sign_runtime --entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements""#))
+        let jitHelpers = try XCTUnwrap(script.split(separator: "\n").first {
+            $0.contains(#"*"(Renderer).app"|*"(GPU).app") sign_runtime "#)
+        })
+        XCTAssertTrue(jitHelpers.contains(#"--entitlements "$ENTITLEMENTS/BrowserHelperJIT.entitlements""#))
+        XCTAssertTrue(jitHelpers.contains(#"--launch-constraint-parent "$WORK/browser-parent.plist""#))
     }
 
     private static let commandPermissions = [

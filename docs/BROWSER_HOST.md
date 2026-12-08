@@ -519,7 +519,7 @@ that names it instead: Yardlet's error when it starts the host, or the host's `f
   `"<bundle id>.browser-host.<pid>.<128-bit random>"` and passes the name and a 256-bit token to the host in environment
   variables. For each received message, it checks that the PID in the kernel-attached audit token is the host it started
   and that the token matches, and drops the message otherwise. Even with the installed app and a QA app running together, the names do not collide.
-- The host's write pipe has `F_SETNOSIGPIPE`, so Yardlet does not end with SIGPIPE if the host dies.
+- Yardlet sends commands over a local socket pair. A team-signed host verifies the sender before starting Chromium. A write to a closed socket returns an error.
 - The helper sandbox is on. If the framework and helpers are outside the host bundle, the sandbox stops the GPU helper
   from loading the framework.
 - URL policy, new windows and the quarantine attribute on downloads: section 3. Certificate errors use CEF's default (a

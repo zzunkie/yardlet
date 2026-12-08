@@ -85,9 +85,19 @@ final class CEFBrowserHostProcess: BrowserHostConnection {
         }
         surfaces = BrowserSurfaceReceiver(port: port, token: token)
 
-        let commands = Pipe.childInput()
+        var descriptors = [Int32](repeating: -1, count: 2)
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let reader = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
+        input = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
+        defer { try? reader.close() }
+        guard fcntl(reader.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0,
+              fcntl(input.fileDescriptor, F_SETFD, FD_CLOEXEC) == 0,
+              fcntl(input.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
         let events = Pipe()
-        input = commands.fileHandleForWriting
         process.executableURL = Self.executableURL
         let browserLocale = L10n.cefBrowserLocale()
         process.arguments = [
@@ -114,7 +124,7 @@ final class CEFBrowserHostProcess: BrowserHostConnection {
         environment["YARDLET_BROWSER_HOST_TOKEN"] = token.map { String(format: "%02x", $0) }.joined()
         environment["CFFIXED_USER_HOME"] = home
         process.environment = environment
-        process.standardInput = commands
+        process.standardInput = reader
         process.standardOutput = events
         process.standardError = Self.logHandle(at: paths.log) ?? FileHandle.nullDevice
         let eventDecoder = EventDecoder()
