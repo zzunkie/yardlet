@@ -83,6 +83,8 @@
       "tracking": "The iPhone app binds its push token to the Mac's relay room and gives the Mac only the target (docs/REMOTE_PROTOCOL.md §14.5); Android still gives the Mac its FCM token, which the relay takes until 1 February 2027 (§14.2)." },
     { "id": "push.unregister", "area": "push", "requests": ["unregisterPush"], "ios": "missing", "android": "shipped", "parity_required": true,
       "tracking": "Android asks the Mac to forget its FCM token; the iPhone app ends its relay push target instead (§14.5). Settles with push.room_targets." },
+    { "id": "push.notice_answers", "area": "push", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
+      "note": "An ordinary approval's notification offers Allow once, Deny and Reply, and a finished or failed turn's offers Reply; a question's, a handed tab's and the demo's offer neither. Every button asks for the device to be unlocked. With App Lock off a reply goes through the outbox and a denial is answered on the selected Mac within a short budget; a denial is never queued. With App Lock on both wait until the app is unlocked." },
     { "id": "auth.account_delete", "area": "account", "requests": [], "ios": "missing", "android": "shipped", "parity_required": true,
       "tracking": "Android deletes the Yardlet account from the app (ui/components/DeleteAccountDialog.kt); the iPhone app has no account deletion yet." },
     { "id": "theme.palette_sync", "area": "theme", "requests": [], "ios": "shipped", "android": "missing", "parity_required": true,

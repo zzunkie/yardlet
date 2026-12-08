@@ -1,6 +1,7 @@
 import Foundation
 import LocalAuthentication
 import Observation
+import UserNotifications
 
 @MainActor
 @Observable
@@ -9,6 +10,7 @@ final class AppLock {
     private(set) var isLocked: Bool
     private(set) var isAsking = false
     private var asksWhenInFront: Bool
+    @ObservationIgnored var onUnlock: (() -> Void)?
 
     init() {
         let enabled = UserDefaults.standard.bool(forKey: "appLock")
@@ -31,7 +33,10 @@ final class AppLock {
 
     func unlock() async {
         guard isLocked, !isAsking else { return }
-        if await confirm(String(localized: "Unlock Yardlet")) { isLocked = false }
+        if await confirm(String(localized: "Unlock Yardlet")) {
+            isLocked = false
+            onUnlock?()
+        }
     }
 
     func setEnabled(_ enabled: Bool) async {
@@ -39,6 +44,8 @@ final class AppLock {
         guard await confirm(enabled ? String(localized: "Turn on App Lock") : String(localized: "Turn off App Lock")) else { return }
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "appLock")
+        UNUserNotificationCenter.current().setNotificationCategories(PushNotice.categories(appLock: enabled))
+        onUnlock?()
     }
 
     var isAvailable: Bool {

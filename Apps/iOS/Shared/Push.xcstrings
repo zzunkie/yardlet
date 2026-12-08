@@ -81,6 +81,36 @@
         }
       }
     },
+    "Couldn't deny. Tap to open the request.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "거부하지 못했습니다. 눌러서 승인 요청을 여세요."
+          }
+        }
+      }
+    },
+    "Couldn't send. Tap to see it in the task.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내지 못했습니다. 눌러서 작업에서 확인하세요."
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "거부"
+          }
+        }
+      }
+    },
     "Failed": {
       "localizations": {
         "ko": {
@@ -101,6 +131,16 @@
         }
       }
     },
+    "Message to the task": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업에 보낼 메시지"
+          }
+        }
+      }
+    },
     "Number %@": {
       "localizations": {
         "ko": {
@@ -117,6 +157,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "질문"
+          }
+        }
+      }
+    },
+    "Reply": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "답장"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내기"
+          }
+        }
+      }
+    },
+    "Sends once you unlock the app. Tap to open it.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 잠금을 풀면 보냅니다. 눌러서 여세요."
           }
         }
       }
@@ -167,6 +237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "브라우저 탭에서 기다립니다"
+          }
+        }
+      }
+    },
+    "Waiting to send · goes when your Mac is reached": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전송 대기 · Mac에 연결되면 보냅니다"
           }
         }
       }

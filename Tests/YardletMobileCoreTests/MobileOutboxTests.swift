@@ -101,6 +101,38 @@ final class MobileOutboxTests: XCTestCase {
         XCTAssertEqual(link.sent.map(\.message.id), ["id-1"])
     }
 
+    func testUntilTriedWaitsForTheMacAndATimeoutLeavesItQueued() async {
+        outbox.switchMac("A")
+        let first = Task { await self.outbox.submit(macID: "A", taskID: "t", text: "now", untilTried: true).outcome }
+        await idle()
+        link.connect("A")
+        outbox.kick()
+        let sent = await first.value
+        XCTAssertEqual(sent, .sent)
+        link.connections = [:]
+        let late = await MobileDeadline.first(within: .milliseconds(50)) {
+            await self.outbox.submit(macID: "A", taskID: "t", text: "later", untilTried: true).outcome
+        }
+        XCTAssertNil(late)
+        XCTAssertEqual(outbox.messages.map(\.text), ["later"])
+        link.outcomes = [.sent, .refused(RemoteError(.notFound))]
+        link.connect("A", number: 2)
+        let refused = await outbox.submit(macID: "A", taskID: "u", text: "no", untilTried: true).outcome
+        XCTAssertEqual(refused, .refused(RemoteError(.notFound)))
+    }
+
+    func testUntilTriedDoesNotWaitBehindAStuckMessage() async {
+        link.connect("A")
+        outbox.switchMac("A")
+        link.outcomes = [.refused(RemoteError(.notFound))]
+        _ = await outbox.submit(macID: "A", taskID: "t", text: "refused")
+        let start = ContinuousClock.now
+        let outcome = await outbox.submit(macID: "A", taskID: "t", text: "behind", untilTried: true).outcome
+        XCTAssertEqual(outcome, .queued)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+        XCTAssertEqual(outbox.messages.map(\.text), ["refused", "behind"])
+    }
+
     func testEmptyWordsAreNotQueued() async {
         outbox.switchMac("A")
         let outcome = await outbox.submit(macID: "A", taskID: "t", text: " \n ").outcome
