@@ -227,6 +227,9 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         case let .denial(reason):
             updatedInput = nil
             message = reason
+        case let .form(action, content):
+            updatedInput = PermissionStructureCoding.updatedInput(form: action, content: content)
+            message = nil
         }
         try await respond(
             to: permissionRequestID,

@@ -591,6 +591,31 @@ enum ClaudeProtocol {
         ])
     }
 
+    static func elicitationForm(_ request: JSONValue) -> PermissionRequestStructure? {
+        guard request["subtype"]?.stringValue == "elicitation",
+              (request["mode"]?.stringValue ?? "form") == "form",
+              let schema = request["requested_schema"],
+              case .success = CodexMCPElicitationForm.parse(schema) else { return nil }
+        return .mcpForm(schema: schema, order: request["property_order"]?.arrayValue?.compactMap(\.stringValue))
+    }
+
+    static func elicitationResponse(
+        requestID: String,
+        action: CodexMCPElicitationAction,
+        content: JSONValue? = nil
+    ) -> JSONValue {
+        var response: [String: JSONValue] = ["action": .string(action.rawValue)]
+        if action == .accept { response["content"] = content ?? .object([:]) }
+        return .object([
+            "type": .string("control_response"),
+            "response": .object([
+                "subtype": .string("success"),
+                "request_id": .string(requestID),
+                "response": .object(response)
+            ])
+        ])
+    }
+
     private static func answeredInput(
         _ originalInput: JSONValue,
         answers: [PermissionQuestionAnswer]

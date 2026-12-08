@@ -32,7 +32,9 @@ extension ConversationRequest {
             }
             return .codex(.toolUserInput(answers: answers))
         case let .mcpForm(form):
-            return form.content(input.fields).map { .codex(.mcpElicitation(action: .accept, content: $0)) }
+            guard let content = form.content(input.fields) else { return nil }
+            if case .transcript = source { return .answer(.form(action: .accept, content: content)) }
+            return .codex(.mcpElicitation(action: .accept, content: content))
         case nil:
             return nil
         }
@@ -75,6 +77,15 @@ enum ConversationRequestResponses {
 
     static var questions: [ConversationRequestResponse] {
         [.init(LocalizedText("Submit answers"), role: .primary, route: .structured)]
+    }
+
+    static func mcpForm(isEmpty: Bool) -> [ConversationRequestResponse] {
+        [
+            .init(LocalizedText("Decline"), role: .destructive, route: .answer(.form(action: .decline))),
+            .init(LocalizedText("Cancel"), role: .secondary, route: .answer(.form(action: .cancel))),
+            .init(LocalizedText("Submit"), role: .primary,
+                  route: isEmpty ? .answer(.form(action: .accept, content: .object([:]))) : .structured)
+        ]
     }
 
     static var planReview: [ConversationRequestResponse] {

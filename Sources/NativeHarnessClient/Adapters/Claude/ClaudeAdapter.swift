@@ -58,6 +58,7 @@ actor ClaudeAdapter:
         let localSessionID: UUID
         let originalInput: JSONValue
         let suggestionOffer: ClaudePermissionSuggestionOffer?
+        var isElicitation = false
     }
 
     nonisolated let kind = HarnessKind.claudeCode
@@ -76,6 +77,7 @@ actor ClaudeAdapter:
     private var transports: [UUID: any ClaudeTransport] = [:]
     private var messageTasks: [UUID: Task<Void, Never>] = [:]
     private var permissions: [String: PermissionContext] = [:]
+    private var answeredElicitations: [UUID: Set<String>] = [:]
     private var projections: [UUID: ClaudeSessionProjection] = [:]
     private var foregroundSessions: Set<UUID> = []
     private var eventChannel = HarnessEventChannel()
@@ -465,6 +467,7 @@ actor ClaudeAdapter:
     func interrupt(_ session: HarnessSessionHandle) async throws {
         let transport = try transport(for: session)
         let localSessionID = session.localSessionID
+        await cancelElicitations(in: localSessionID, over: transport)
         let stopsRunningTurn = foregroundSessions.contains(localSessionID)
         let earlier = turnStopRequests[localSessionID]
         if stopsRunningTurn { turnStopRequests[localSessionID] = .requested }
@@ -551,6 +554,14 @@ actor ClaudeAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let context = try permissionContext(permissionRequestID, in: session)
+        if context.isElicitation {
+            guard decision == .deny else {
+                throw HarnessAdapterError.invalidProviderEvent("An MCP form is answered with its fields")
+            }
+            try await send(ClaudeProtocol.elicitationResponse(requestID: permissionRequestID, action: .decline),
+                           resolving: permissionRequestID, in: session)
+            return
+        }
         try await send(
             ClaudeProtocol.permissionResponse(
                 requestID: permissionRequestID,
@@ -568,6 +579,17 @@ actor ClaudeAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let context = try permissionContext(permissionRequestID, in: session)
+        if context.isElicitation {
+            switch selectedActionID {
+            case ClaudePermissionSuggestions.ActionID.deny:
+                try await respond(to: permissionRequestID, decision: .deny, in: session)
+                return
+            default:
+                throw HarnessAdapterError.invalidProviderEvent(
+                    "Claude MCP form \(permissionRequestID) has no action \(selectedActionID)"
+                )
+            }
+        }
         switch selectedActionID {
         case ClaudePermissionSuggestions.ActionID.allow:
             try await respond(to: permissionRequestID, decision: .allow, in: session)
@@ -597,7 +619,21 @@ actor ClaudeAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let context = try permissionContext(permissionRequestID, in: session)
+        if context.isElicitation {
+            let value: JSONValue = switch answer {
+            case let .form(action, content):
+                ClaudeProtocol.elicitationResponse(requestID: permissionRequestID, action: action, content: content)
+            case .denial:
+                ClaudeProtocol.elicitationResponse(requestID: permissionRequestID, action: .decline)
+            case .questions:
+                throw HarnessAdapterError.invalidProviderEvent("An MCP form is not answered with questions")
+            }
+            try await send(value, resolving: permissionRequestID, in: session)
+            return
+        }
         let value: JSONValue = switch answer {
+        case .form:
+            throw HarnessAdapterError.invalidProviderEvent("Only an MCP form takes form answers")
         case let .questions(answers):
             ClaudeProtocol.permissionResponse(
                 requestID: permissionRequestID,
@@ -637,7 +673,9 @@ actor ClaudeAdapter:
     ) async throws {
         let transport = try transport(for: session)
         try await transport.send(value)
-        permissions.removeValue(forKey: permissionRequestID)
+        if permissions.removeValue(forKey: permissionRequestID)?.isElicitation == true {
+            answeredElicitations[session.localSessionID, default: []].insert(permissionRequestID)
+        }
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
@@ -769,6 +807,7 @@ actor ClaudeAdapter:
             await transport.stop()
         }
         permissions = permissions.filter { $0.value.localSessionID != session.localSessionID }
+        answeredElicitations.removeValue(forKey: session.localSessionID)
         projections.removeValue(forKey: session.localSessionID)
         promptCaches.removeValue(forKey: session.localSessionID)
         modelChangedSinceRequest.remove(session.localSessionID)
@@ -942,6 +981,12 @@ actor ClaudeAdapter:
             }
         }
         if value["type"]?.stringValue == "control_request",
+           let request = value["request"], request["subtype"]?.stringValue == "elicitation",
+           let requestID = value["request_id"]?.stringValue {
+            await acceptElicitation(request, id: requestID, for: localSessionID, rawData: frame.data)
+            return
+        }
+        if value["type"]?.stringValue == "control_request",
            value["request"]?["subtype"]?.stringValue == "can_use_tool",
            let requestID = value["request_id"]?.stringValue {
             let request = value["request"] ?? .object([:])
@@ -1037,6 +1082,45 @@ actor ClaudeAdapter:
             emit(.sessionStatusChanged(status), for: localSessionID, rawData: frame.data)
             refreshContextUsage(for: localSessionID)
             refreshMCPServerStatus(for: localSessionID)
+        }
+    }
+
+    private func acceptElicitation(_ request: JSONValue, id requestID: String, for localSessionID: UUID, rawData: Data?) async {
+        guard permissions[requestID] == nil, answeredElicitations[localSessionID]?.contains(requestID) != true,
+              let transport = transports[localSessionID] else { return }
+        guard let form = ClaudeProtocol.elicitationForm(request) else {
+            answeredElicitations[localSessionID, default: []].insert(requestID)
+            try? await transport.send(ClaudeProtocol.elicitationResponse(requestID: requestID, action: .decline))
+            return
+        }
+        permissions[requestID] = PermissionContext(localSessionID: localSessionID, originalInput: .object([:]),
+                                                   suggestionOffer: nil, isElicitation: true)
+        let server = request["mcp_server_name"]?.stringValue
+        emit(
+            .permissionRequested(
+                PermissionRequest(
+                    id: requestID,
+                    title: request["title"]?.stringValue ?? request["display_name"]?.stringValue
+                        ?? server ?? L10n.string("Request"),
+                    detail: request["message"]?.stringValue ?? request["description"]?.stringValue,
+                    command: nil,
+                    structured: form,
+                    requiresInAppAnswer: true
+                )
+            ),
+            for: localSessionID,
+            rawData: rawData
+        )
+        emit(.sessionStatusChanged(.waitingForApproval), for: localSessionID)
+    }
+
+    private func cancelElicitations(in localSessionID: UUID, over transport: any ClaudeTransport) async {
+        let pending = permissions.filter { $0.value.localSessionID == localSessionID && $0.value.isElicitation }.keys
+        for requestID in pending.sorted() {
+            guard (try? await transport.send(ClaudeProtocol.elicitationResponse(requestID: requestID, action: .cancel))) != nil,
+                  permissions.removeValue(forKey: requestID) != nil else { continue }
+            answeredElicitations[localSessionID, default: []].insert(requestID)
+            emit(.permissionExpired(requestID), for: localSessionID)
         }
     }
 

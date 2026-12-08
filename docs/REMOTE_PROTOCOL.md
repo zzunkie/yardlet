@@ -1495,8 +1495,9 @@ shows, instead of the few §4.4 and §15.13 name.
   answers `notAllowed` with reason `form` and the first problem in `message` ("Repository: Required") when one does
   not fit. A value
   of the wrong kind for its field, or for no field, is refused the same way, never replaced by the field's default. The
-  sentence the form asks with, which the Mac's card shows above the fields, is the item's `message` (§6.5). The
-  form's item also keeps `moreOnMac` for phones that do not read `choices`.
+  sentence the form asks with, which the Mac's card shows above the fields, is the item's `message` (§6.5) for Codex
+  and its `detail` for Claude Code, whose MCP forms come and are answered the same way. The form's item also keeps
+  `moreOnMac` for phones that do not read `choices`.
 - A question step whose answer is a secret (`secret: true` in `questionSteps`) is answered on the phone as any other
   step (§15.3). Such a question offers `answerSecret` in `options` instead of `answer`, with `moreOnMac` and a
   `macNote`, so a phone that does not know `answerSecret`, which would show the value, still sends the person to the Mac. A

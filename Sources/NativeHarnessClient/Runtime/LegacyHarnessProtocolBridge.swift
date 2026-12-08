@@ -1746,6 +1746,9 @@ actor LegacyHarnessProtocolBridge {
         if let answers = PermissionStructureCoding.answers(from: params.updatedInput) {
             return .questions(answers)
         }
+        if let answer = PermissionStructureCoding.formAnswer(from: params.updatedInput) {
+            return answer
+        }
         guard params.behavior == .deny,
               let message = params.message?.trimmingCharacters(in: .whitespacesAndNewlines),
               !message.isEmpty else { return nil }

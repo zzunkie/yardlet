@@ -41,7 +41,7 @@ extension RemoteHostModel {
             send(.chooseAnswer(taskID: taskID, requestID: requestID, choice: submit,
                                values: RemoteTurnProjection.formValues(content)))
             onWithdrawTaskNotification?(taskID)
-        case .codex, .structured:
+        case .codex, .structured, .answer(.form):
             commandError = L10n.format("Answer this on %@.", name)
         }
     }

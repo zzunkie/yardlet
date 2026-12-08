@@ -29,8 +29,7 @@ struct TaskAttentionDetail: Equatable, Sendable {
                 if entry.joinsRunningTurn == true { continue }
                 return detail
             case let .permission(request, state) where state == .pending:
-                let kind: TaskPendingRequest
-                if case .questions = request.structured { kind = .input } else { kind = .approval }
+                let kind: TaskPendingRequest = request.structured?.takesAnswer == true ? .input : .approval
                 if detail.pendingRequest != .approval { detail.pendingRequest = kind }
             case let .usageLimit(limit):
                 if detail.usageLimit == nil { detail.usageLimit = limit }

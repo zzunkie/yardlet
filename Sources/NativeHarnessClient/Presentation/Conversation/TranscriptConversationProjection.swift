@@ -373,11 +373,12 @@ enum TranscriptConversationProjection {
         let form: ConversationRequestForm? = switch request.structured {
         case let .questions(questions): .choices(questions)
         case let .plan(plan): .planReview(plan)
+        case let .mcpForm(schema, order): mcpForm(schema, order: order, isPending: state == .pending)
         case nil: nil
         }
         let requestState: ConversationRequestState = switch state {
         case .pending: .pending
-        case .allowed: if case .questions = request.structured { .answered } else { .allowed }
+        case .allowed: request.structured?.takesAnswer == true ? .answered : .allowed
         case .denied: .denied
         case .expired: .expired(message: nil)
         }
@@ -422,8 +423,17 @@ enum TranscriptConversationProjection {
         switch request.structured {
         case .questions: ConversationRequestResponses.questions
         case .plan: ConversationRequestResponses.planReview
+        case let .mcpForm(schema, order):
+            ConversationRequestResponses.mcpForm(
+                isEmpty: (try? CodexMCPElicitationForm.parse(schema, order: order).get())?.fields.isEmpty == true
+            )
         case nil: ConversationRequestResponses.plain(providerActions: request.actions)
         }
+    }
+
+    private static func mcpForm(_ schema: JSONValue, order: [String]?, isPending: Bool) -> ConversationRequestForm? {
+        guard case let .success(form) = CodexMCPElicitationForm.parse(schema, order: order) else { return nil }
+        return .mcpForm(isPending ? form : CodexMCPElicitationForm(fields: [], recorded: [:]))
     }
 
     private static func isRequest(_ entry: TranscriptEntry) -> Bool {
