@@ -201,6 +201,7 @@ final class NewTaskDraft {
             }
             hasPreparedWorkspace = true
         }
+        if let harness, HarnessCatalog.descriptor(for: harness)?.isPrimaryCodingHarness == false { self.harness = nil }
         if harness == nil { harness = availableHarnesses.first }
     }
 

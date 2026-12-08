@@ -53,6 +53,10 @@ transport. `HarnessRegistry` (`Runtime/HarnessRegistry.swift`) chooses the adapt
 | `msp` | `Adapters/Muse/` | Muse Code |
 | `piRPC` | `Adapters/PiRPC/` | Pi |
 
+A descriptor's `role` says whether the harness starts new coding tasks. Hermes Agent is a resident personal agent
+first, so its role is `personalAgent`: it is left out of the new-task choices (`RuntimeSelectionStore.newTaskDescriptors`)
+while its saved tasks, accounts and settings work as before ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#runtime-paths)).
+
 The adapters speak to the app through the Yardlet Harness Protocol ([YARDLET_HARNESS_PROTOCOL_V1](YARDLET_HARNESS_PROTOCOL_V1.md)).
 Each harness keeps its own sign-in and history; [NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md) says what
 Yardlet reads and stores beside it.
@@ -94,6 +98,17 @@ Yardlet reads and stores beside it.
 - Tests to extend: the adapter's and protocol's own tests (`CodexAdapterTests`, `CodexProtocolTests`,
   `ClaudeAdapterTests`, `ClaudeProtocolTests`, `ACPAdapterTests` and the like), with the shared transcripts in
   `Tests/NativeHarnessClientTests/Support/ConversationFixtures.swift` and `TranscriptProjectionFixtures.swift`.
+
+### Personal agent provider
+
+- Read [PERSONAL_AGENTS](PERSONAL_AGENTS.md#providers) first.
+- A provider is a `PersonalAgentClient` registered as a `PersonalAgentProvider` with its own
+  `PersonalAgentProviderID`; `PersonalAgentRouter` (`Domain/PersonalAgentRouter.swift`) lists every provider's
+  agents and sends each call to the provider named in the agent's identity. Dots is the first adapter
+  (`Adapters/Dots/`), registered in `AppModel.personalAgentProviders`.
+- Say what the provider supports with `PersonalAgentProviderCapabilities` on each agent; screens and the router
+  read those flags rather than the provider's name.
+- Tests to extend: `PersonalAgentTests` (a second fixture provider beside Dots), `DotsServiceTests`.
 
 ### MCP tool or connector
 

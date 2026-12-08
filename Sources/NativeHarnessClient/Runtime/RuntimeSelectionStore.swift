@@ -269,6 +269,10 @@ final class RuntimeSelectionStore {
         HarnessCatalog.builtIns.filter { knownURL(for: $0.id) != nil }
     }
 
+    var newTaskDescriptors: [HarnessDescriptor] {
+        connectedDescriptors.filter(\.isPrimaryCodingHarness)
+    }
+
     func select(_ url: URL, for harness: HarnessKind) {
         let standardized = url.standardizedFileURL
         guard Self.isCompatibleRuntime(standardized, for: harness) else {

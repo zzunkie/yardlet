@@ -278,6 +278,13 @@ used it sees Grok Build alone, and the new-task screen offers only installed har
 a link to the Grok binary (`grok`, or a `grok-<version>` download) is not taken as Cursor Agent's runtime
 (`RuntimeSelectionStore.isCompatibleRuntime`), so one install is not shown as two harnesses.
 
+Hermes Agent is a resident personal agent first, so its descriptor's role is `personalAgent`
+(`HarnessDescriptor.isPrimaryCodingHarness` is false). New tasks, suggested tasks, schedules and the remote's new
+task offer only coding harnesses (`RuntimeSelectionStore.newTaskDescriptors`), and a new-task draft that still names
+Hermes falls back to the first of them. Saved Hermes tasks keep their harness and open, replay, resume and retry
+on `hermes acp` as before, a schedule that already runs on Hermes keeps it, and Settings › Harnesses lists Hermes
+while it is installed, an account of it is saved or signed in, or a task uses it.
+
 When the runtime changes, a task already attached keeps the process it has, and its next start uses the new runtime; no
 turn is cut off. When the person chooses another runtime in Settings (Harnesses or CLI Updates, also from a remote
 window), and when a CLI update, made by Yardlet or found by its check, passes or is returned to an earlier version, each

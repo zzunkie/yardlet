@@ -29,6 +29,30 @@ final class HarnessCenterListingProjectionTests: XCTestCase {
         XCTAssertTrue(HarnessCenterListingProjection.isListed(cursor, installed: false, hasAccounts: false, hasTasks: true))
     }
 
+    @MainActor
+    func testHermesStartsNoNewTasksButKeepsItsTasksAndSettings() throws {
+        let hermes = try XCTUnwrap(HarnessCatalog.descriptor(for: .hermes))
+        XCTAssertEqual(HarnessCatalog.builtIns.filter { !$0.isPrimaryCodingHarness }.map(\.id), [.hermes])
+        XCTAssertEqual(HarnessCatalog.harness(named: "hermes"), .hermes)
+        XCTAssertFalse(HarnessCenterListingProjection.isListed(hermes, installed: false, hasAccounts: false, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(hermes, installed: true, hasAccounts: false, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(hermes, installed: false, hasAccounts: true, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(hermes, installed: false, hasAccounts: false, hasTasks: true))
+
+        let runtime = RuntimeSelectionStore(defaults: SuggestionVolatileDefaults(), discoversRuntimes: false,
+                                            loadsPersistedSelections: false)
+        runtime.select(URL(filePath: "/usr/bin/true"), for: .hermes)
+        runtime.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
+        XCTAssertEqual(runtime.connectedDescriptors.map(\.id), [.claudeCode, .hermes])
+        XCTAssertEqual(runtime.newTaskDescriptors.map(\.id), [.claudeCode])
+        XCTAssertNotNil(runtime.selectedURL(for: .hermes), "A saved Hermes task still finds its runtime")
+
+        let draft = NewTaskDraft()
+        draft.harness = .hermes
+        draft.prepare(defaultWorkspaceURL: nil, availableHarnesses: runtime.newTaskDescriptors.map(\.id))
+        XCTAssertEqual(draft.harness, .claudeCode)
+    }
+
     func testSearchMatchesFullHarnessNameAndID() throws {
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .claudeCode))
         XCTAssertTrue(HarnessCenterListingProjection.matches(descriptor, snapshot: nil, query: "  CLAUDE code\n", filter: .all))

@@ -286,10 +286,10 @@ extension PersonalAgentCenter {
             && state.replies.threads[thread.rootID] === thread && !Task.isCancelled
     }
 
-    private func endLoginIfNeeded(_ error: Error, generation started: Int) {
+    private func endLoginIfNeeded(_ error: Error, generation started: Int, provider: PersonalAgentProviderID) {
         let failure = error as? PersonalAgentFailure
         guard started == generation, failure == .accountChanged || failure == .signInRequired else { return }
-        accept(failure!)
+        accept(failure!, provider: provider)
     }
 
     func loadOlderReplies() async {
@@ -321,7 +321,7 @@ extension PersonalAgentCenter {
             reconcileReplies(state)
             syncInputRequests(state, agent: agent)
         } catch {
-            endLoginIfNeeded(error, generation: current)
+            endLoginIfNeeded(error, generation: current, provider: agent.provider)
             guard isCurrent(state, thread, agent: agent, generation: current), thread.olderLoad == load else { return }
             thread.olderFailure = error as? PersonalAgentFailure ?? .network
         }
@@ -344,7 +344,7 @@ extension PersonalAgentCenter {
         for _ in 0..<50 {
             let page: PersonalAgentPage
             do { page = try await reader.replies(to: root, for: agent, before: before) } catch {
-                endLoginIfNeeded(error, generation: current)
+                endLoginIfNeeded(error, generation: current, provider: agent.provider)
                 failure = error as? PersonalAgentFailure ?? .network
                 break
             }
@@ -387,7 +387,7 @@ extension PersonalAgentCenter {
         for _ in 0..<10 {
             let page: PersonalAgentPage
             do { page = try await reader.replies(to: root, for: agent, before: before) } catch {
-                endLoginIfNeeded(error, generation: current)
+                endLoginIfNeeded(error, generation: current, provider: agent.provider)
                 return nil
             }
             guard isCurrent(state, thread, agent: agent, generation: current) else { return nil }

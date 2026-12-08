@@ -201,7 +201,8 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     static func newTaskHarness(in model: AppModel) -> HarnessKind? {
-        guard let harness = model.composerDrafts.home.harness, model.runtimeSelections.knownURL(for: harness) != nil else {
+        guard let harness = model.composerDrafts.home.harness, model.runtimeSelections.knownURL(for: harness) != nil,
+              HarnessCatalog.descriptor(for: harness)?.isPrimaryCodingHarness != false else {
             return nil
         }
         return harness
@@ -866,7 +867,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     static func harness(_ named: String?, in model: AppModel) -> Result<HarnessKind, RemoteError> {
-        let offered = model.runtimeSelections.connectedDescriptors.map(\.id)
+        let offered = model.runtimeSelections.newTaskDescriptors.map(\.id)
         if let named {
             guard let harness = offered.first(where: { $0.rawValue == named }) else {
                 return .failure(RemoteError(.notAllowed, "The Mac does not offer \(named)", reason: .harness))
@@ -1011,7 +1012,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                 ? model.composerDrafts.home.startsInNewWorktree(projectID: project.id) : nil
         }
         var result = RemoteNewTaskOptions(
-            harness: Self.option(harness), harnesses: model.runtimeSelections.connectedDescriptors.map { Self.option($0.id) },
+            harness: Self.option(harness), harnesses: model.runtimeSelections.newTaskDescriptors.map { Self.option($0.id) },
             settings: composer ? Self.taskSettings(options()) : Self.settings(options()), worktree: worktree)
         if composer {
             let currentAccounts = model.connections.choices(for: [harness])

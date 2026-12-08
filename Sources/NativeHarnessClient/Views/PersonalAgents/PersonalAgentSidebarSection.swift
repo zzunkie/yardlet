@@ -183,7 +183,9 @@ private struct PersonalAgentSidebarRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if paused {
+                if agent.connection == .offline {
+                    Text(L10n.string("Offline")).font(.system(size: 11 * scale)).foregroundStyle(ParityTheme.warningText)
+                } else if paused {
                     Text(L10n.string("Paused")).font(.system(size: 11 * scale)).foregroundStyle(.tertiary)
                 } else if working {
                     Text(L10n.string("Working")).font(.system(size: 11 * scale)).foregroundStyle(.secondary)
@@ -207,7 +209,8 @@ private struct PersonalAgentSidebarRow: View {
             }
         }
         .accessibilityLabel(agent.name)
-        .accessibilityValue([paused ? L10n.string("Paused") : working ? L10n.string("Working") : "",
+        .accessibilityValue([agent.connection == .offline ? L10n.string("Offline")
+                                : paused ? L10n.string("Paused") : working ? L10n.string("Working") : "",
                              watch?.unread[agent.id]?.accessibilityName ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(isShown ? .isSelected : [])

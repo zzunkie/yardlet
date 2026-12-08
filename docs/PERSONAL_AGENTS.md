@@ -3,7 +3,7 @@
 Personal agents are the person's existing cloud agents, listed in the sidebar's **Personal agents** section
 under Home and Scheduled tasks, apart from the projects and chats. The heading folds the section; a window
 opens it at first only when this Mac has read the account's agents before, and keeps the choice after that
-(`Yardlet.sidebar.personalAgentsShown`). Each row shows the agent's picture, name, **Paused** or **Working**
+(`Yardlet.sidebar.personalAgentsShown`). Each row shows the agent's picture, name, **Offline**, **Paused** or **Working**
 and its unread mark; a folded heading carries the mark for them all. While the list cannot be read the section
 says why, with **Open Accounts** for a missing sign-in or runtime and **Try again** or **Reconnect** otherwise.
 
@@ -20,6 +20,35 @@ has a menu of the account the dots are read from; a window starts on the account
 app's watch follows (below). Its runtime-owned ChatGPT login is used for Dots;
 Yardlet does not create a dot or a coding session to represent it. An agent's
 account, user, profile, messaging room and root coding thread are separate identities.
+
+## Providers
+
+The section lists the agents of every registered provider together, in the order the providers are registered.
+Each provider is a `PersonalAgentClient` registered as a `PersonalAgentProvider` under its own
+`PersonalAgentProviderID`; `PersonalAgentRouter` reads every provider's list at once and sends each later call
+(messages, sending, uploads, details, the room observation) to the provider named in the agent's identity
+(`PersonalAgentIdentity.provider`). A provider's list must hold only its own agents, or the router takes it as an
+answer it cannot read. Dots is the only provider registered today (`AppModel.personalAgentProviders`).
+
+What a provider supports is on each agent as `PersonalAgentProviderCapabilities`: attachments, replies, input
+requests, Activity, spawned threads, schedules, computers, pets, opening the original app, and memory files. The
+details panel, the composer and the header show only what the agent's provider supports, and the router answers
+an unsupported read with nothing instead of asking the provider. Dots supports everything but memory files.
+
+When one provider cannot be read and another can, the section keeps the readable provider's agents, keeps the
+agents last shown for the other provider marked **Offline**, and shows no section-wide failure
+(`PersonalAgentCenter.providerFailures`). A sign-in that ended or changed at one provider removes only that
+provider's agents and kept readings, whether the list read or a later read of that provider's agent found it, and
+the app's watch for new messages stops following only that provider. When every provider fails, the section shows
+the first provider's failure, keeps the agents of providers that could not be reached as **Offline**, and removes
+those whose sign-in ended.
+
+Dots keeps every saved form it had: its identities are written without a provider, and anything written
+without one is read as Dots, so `splits.json`, drafts, kept readings, notification identifiers and the agent tools'
+references are unchanged for Dots. Another provider's identity is written with its provider, and every key derived
+from it carries the provider too (`PersonalAgentProviderID.scoped`, `PersonalAgentIdentity.roomKey` and
+`reference`), so two providers that use the same account, agent or room IDs never share a draft, a kept reading,
+an unread mark or a notification.
 
 ## Reading
 
@@ -280,7 +309,8 @@ The dots' list is read beside the account's primary selection, and a room's newe
 page beside the room, each still checked against the login it began under.
 
 Between launches the readings live in `~/Library/Caches/Yardlet/personal-agents/`,
-one folder per account and user named by a digest, never by an ID; folders are
+one folder per provider, account and user named by a digest, never by an ID (a Dots folder's digest has no
+provider in it, as before); folders are
 private to the user (0700) and files too (0600), written whole off the main thread.
 A folder holds only the dots of its latest list: a room or picture the list no
 longer names is deleted. They are kept per account choice and home, and shown only

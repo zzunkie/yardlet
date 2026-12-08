@@ -255,7 +255,7 @@ struct ScheduledTaskEditor: View {
         }
     }
 
-    private var harnesses: [HarnessDescriptor] { runtimeSelections?.connectedDescriptors ?? [] }
+    private var harnesses: [HarnessDescriptor] { runtimeSelections?.newTaskDescriptors ?? [] }
 
     private var accountChoices: [AccountChoice] {
         guard let harness = draft.harness else { return [] }

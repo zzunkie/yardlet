@@ -5,11 +5,78 @@ enum ShellSection: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+struct PersonalAgentProviderID: RawRepresentable, Hashable, Codable, Sendable {
+    let rawValue: String
+
+    init(rawValue: String) { self.rawValue = rawValue }
+
+    static let dots = PersonalAgentProviderID(rawValue: "dots")
+
+    func scoped(_ key: String) -> String { self == .dots ? key : rawValue + "\u{0}" + key }
+}
+
+struct PersonalAgentProviderCapabilities: OptionSet, Hashable, Codable, Sendable {
+    let rawValue: Int
+
+    static let attachments = Self(rawValue: 1 << 0)
+    static let replies = Self(rawValue: 1 << 1)
+    static let inputRequests = Self(rawValue: 1 << 2)
+    static let cloudActivity = Self(rawValue: 1 << 3)
+    static let threads = Self(rawValue: 1 << 4)
+    static let schedules = Self(rawValue: 1 << 5)
+    static let computers = Self(rawValue: 1 << 6)
+    static let pets = Self(rawValue: 1 << 7)
+    static let originalApp = Self(rawValue: 1 << 8)
+    static let memoryFiles = Self(rawValue: 1 << 9)
+
+    static let dots: Self = [.attachments, .replies, .inputRequests, .cloudActivity, .threads, .schedules, .computers,
+                             .pets, .originalApp]
+
+    static func standard(for provider: PersonalAgentProviderID) -> Self { provider == .dots ? .dots : [] }
+}
+
+enum PersonalAgentConnection: Equatable, Sendable {
+    case online, offline
+}
+
 struct PersonalAgentIdentity: Hashable, Codable, Sendable {
     let accountID: String
     let userID: String
     let agentID: String
     let roomID: String
+    var provider: PersonalAgentProviderID = .dots
+
+    var roomKey: String { provider.scoped(roomID) }
+
+    var reference: String { provider == .dots ? agentID : provider.rawValue + ":" + agentID }
+
+    private enum CodingKeys: String, CodingKey { case accountID, userID, agentID, roomID, provider }
+
+    init(accountID: String, userID: String, agentID: String, roomID: String, provider: PersonalAgentProviderID = .dots) {
+        self.accountID = accountID
+        self.userID = userID
+        self.agentID = agentID
+        self.roomID = roomID
+        self.provider = provider
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        accountID = try container.decode(String.self, forKey: .accountID)
+        userID = try container.decode(String.self, forKey: .userID)
+        agentID = try container.decode(String.self, forKey: .agentID)
+        roomID = try container.decode(String.self, forKey: .roomID)
+        provider = try container.decodeIfPresent(PersonalAgentProviderID.self, forKey: .provider) ?? .dots
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(accountID, forKey: .accountID)
+        try container.encode(userID, forKey: .userID)
+        try container.encode(agentID, forKey: .agentID)
+        try container.encode(roomID, forKey: .roomID)
+        if provider != .dots { try container.encode(provider, forKey: .provider) }
+    }
 }
 
 struct PersonalAgent: Identifiable, Equatable, Sendable, Codable {
@@ -20,6 +87,55 @@ struct PersonalAgent: Identifiable, Equatable, Sendable, Codable {
     let isPrimary: Bool
     var avatar: PersonalAgentAvatar? = nil
     var petID: String? = nil
+    var capabilities: PersonalAgentProviderCapabilities
+    var connection: PersonalAgentConnection = .online
+
+    var provider: PersonalAgentProviderID { id.provider }
+
+    func with(connection: PersonalAgentConnection) -> PersonalAgent {
+        var copy = self
+        copy.connection = connection
+        return copy
+    }
+
+    init(id: PersonalAgentIdentity, name: String, rootThreadID: String?, isPaused: Bool, isPrimary: Bool,
+         avatar: PersonalAgentAvatar? = nil, petID: String? = nil, capabilities: PersonalAgentProviderCapabilities? = nil) {
+        self.id = id
+        self.name = name
+        self.rootThreadID = rootThreadID
+        self.isPaused = isPaused
+        self.isPrimary = isPrimary
+        self.avatar = avatar
+        self.petID = petID
+        self.capabilities = capabilities ?? .standard(for: id.provider)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, rootThreadID, isPaused, isPrimary, avatar, petID, capabilities }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(PersonalAgentIdentity.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        rootThreadID = try container.decodeIfPresent(String.self, forKey: .rootThreadID)
+        isPaused = try container.decode(Bool.self, forKey: .isPaused)
+        isPrimary = try container.decode(Bool.self, forKey: .isPrimary)
+        avatar = try container.decodeIfPresent(PersonalAgentAvatar.self, forKey: .avatar)
+        petID = try container.decodeIfPresent(String.self, forKey: .petID)
+        capabilities = try container.decodeIfPresent(PersonalAgentProviderCapabilities.self, forKey: .capabilities)
+            ?? .standard(for: id.provider)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(rootThreadID, forKey: .rootThreadID)
+        try container.encode(isPaused, forKey: .isPaused)
+        try container.encode(isPrimary, forKey: .isPrimary)
+        try container.encodeIfPresent(avatar, forKey: .avatar)
+        try container.encodeIfPresent(petID, forKey: .petID)
+        if capabilities != .standard(for: id.provider) { try container.encode(capabilities, forKey: .capabilities) }
+    }
 }
 
 struct PersonalAgentPet: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {

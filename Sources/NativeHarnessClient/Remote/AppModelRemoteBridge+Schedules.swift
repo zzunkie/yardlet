@@ -177,7 +177,7 @@ extension AppModelRemoteBridge {
                 ? (samePlace ? existing?.destination.startsInNewWorktree
                     : model.composerDrafts.home.startsInNewWorktree(projectID: place.project?.id)) : nil
             var result = RemoteNewTaskOptions(harness: Self.option(harness),
-                harnesses: model.runtimeSelections.connectedDescriptors.map { Self.option($0.id) },
+                harnesses: model.runtimeSelections.newTaskDescriptors.map { Self.option($0.id) },
                 settings: Self.scheduleSettings(options), worktree: worktree)
             let account = accountID ?? model.connections.selection[harness] ?? AccountChoice.nativeID(for: harness)
             result.scheduleAccountName = model.connections.choices(for: [harness], includingMoving: true)
