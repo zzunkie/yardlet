@@ -593,7 +593,7 @@ enum ClaudeProtocol {
 
     static func elicitationForm(_ request: JSONValue) -> PermissionRequestStructure? {
         guard request["subtype"]?.stringValue == "elicitation",
-              (request["mode"]?.stringValue ?? "form") == "form",
+              [nil, .null, .string("form")].contains(request["mode"]),
               let schema = request["requested_schema"],
               case .success = CodexMCPElicitationForm.parse(schema) else { return nil }
         return .mcpForm(schema: schema, order: request["property_order"]?.arrayValue?.compactMap(\.stringValue))

@@ -176,6 +176,124 @@ final class ClaudeMCPElicitationTests: XCTestCase {
         XCTAssertTrue(answered.responses.isEmpty)
     }
 
+    func testTheServersOrderSkipsNamesTheSchemaLacksAndKeepsTheRest() throws {
+        let parsed = try CodexMCPElicitationForm.parse(schema, order: ["ghost", "private", "private"]).get()
+        XCTAssertEqual(parsed.fields.map(\.id), ["private", "repo", "team"])
+    }
+
+    func testAFormWithoutAReadableSchemaIsDeclinedAtOnce() async throws {
+        let (adapter, transport, handle, recorder, collector) = try await start()
+        defer { collector.cancel() }
+        await transport.emit(elicitation("bare"))
+        await transport.emit(elicitation("odd", schema: .object(["type": .string("object"), "properties": .object([
+            "nested": .object(["type": .string("object")])
+        ])])))
+        await transport.emit(.object(["type": .string("control_request"), "request_id": .string("numbered"),
+                                      "request": .object(["subtype": .string("elicitation"), "mode": .integer(1),
+                                                          "requested_schema": schema])]))
+        try await waitUntil { await transport.sentValues.count == 3 }
+        let sent = await transport.sentValues
+        XCTAssertEqual(sent.compactMap { $0["response"]?["request_id"]?.stringValue }, ["bare", "odd", "numbered"])
+        XCTAssertTrue(sent.allSatisfy { $0["response"]?["response"] == .object(["action": .string("decline")]) })
+        let shown = await recorder.permission(id: "bare")
+        XCTAssertNil(shown)
+        await adapter.close(handle)
+    }
+
+    func testTwoAnswersAtOnceSendOneResponse() async throws {
+        let (adapter, transport, handle, recorder, collector) = try await start()
+        defer { collector.cancel() }
+        await transport.emit(elicitation("form-1", schema: schema))
+        _ = try await waitForPermission(in: recorder, id: "form-1")
+        let first = Task { try await adapter.respond(to: "form-1", answer: .form(action: .cancel), in: handle) }
+        let second = Task { try await adapter.respond(to: "form-1", answer: .form(action: .decline), in: handle) }
+        let stop = Task { try await adapter.interrupt(handle) }
+        let results = [await first.result, await second.result]
+        try await stop.value
+        XCTAssertLessThanOrEqual(results.filter { if case .success = $0 { true } else { false } }.count, 1)
+        let answers = await transport.sentValues.filter { $0["response"]?["request_id"]?.stringValue == "form-1" }
+        XCTAssertEqual(answers.count, 1)
+        await adapter.close(handle)
+    }
+
+    func testAFormEndsWithItsProcessAndClosingCancelsIt() async throws {
+        let (adapter, transport, handle, recorder, collector) = try await start()
+        defer { collector.cancel() }
+        await transport.emit(elicitation("form-1", schema: schema))
+        _ = try await waitForPermission(in: recorder, id: "form-1")
+        await transport.crash()
+        try await waitUntil { await recorder.expired().contains("form-1") }
+        do {
+            try await adapter.respond(to: "form-1", answer: .form(action: .cancel), in: handle)
+            XCTFail("a form of an ended process took an answer")
+        } catch HarnessAdapterError.invalidProviderEvent {}
+
+        let (other, live, liveHandle, liveRecorder, liveCollector) = try await start()
+        defer { liveCollector.cancel() }
+        await live.emit(elicitation("form-2", schema: schema))
+        _ = try await waitForPermission(in: liveRecorder, id: "form-2")
+        await other.close(liveHandle)
+        let cancel = await live.sentValues.last
+        XCTAssertEqual(cancel?["response"]?["request_id"]?.stringValue, "form-2")
+        XCTAssertEqual(cancel?["response"]?["response"], .object(["action": .string("cancel")]))
+        let stops = await live.stopCount
+        XCTAssertEqual(stops, 1)
+        await adapter.close(handle)
+    }
+
+    func testAFormAskedBeforeTheHandshakeIsShownOnceAndSessionsKeepTheirOwnIDs() async throws {
+        let pending = elicitation("form-1", schema: schema)
+        let first = FakeClaudeTransport(initializeResponse: .object([
+            "models": .array([]), "pending_elicitation_requests": .array([pending])
+        ]))
+        let second = FakeClaudeTransport()
+        let transports = [first, second]
+        let made = Counter()
+        let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/fake-claude"),
+                                    transportFactory: { _ in transports[made.next()] })
+        let recorders = (ElicitationEventRecorder(), ElicitationEventRecorder())
+        let handles = [
+            try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/workspace"), initialPrompt: nil)),
+            try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/workspace"), initialPrompt: nil))
+        ]
+        let collectors = [
+            Task { for await event in await adapter.events(for: handles[0]) { await recorders.0.append(event.payload) } },
+            Task { for await event in await adapter.events(for: handles[1]) { await recorders.1.append(event.payload) } }
+        ]
+        defer { collectors.forEach { $0.cancel() } }
+        _ = try await waitForPermission(in: recorders.0, id: "form-1")
+        await first.emit(pending)
+        await second.emit(elicitation("form-1", schema: schema))
+        _ = try await waitForPermission(in: recorders.1, id: "form-1")
+        try await adapter.respond(to: "form-1", answer: .form(action: .decline), in: handles[1])
+        try await Task.sleep(for: .milliseconds(100))
+        let shown = await recorders.0.permissions(id: "form-1")
+        XCTAssertEqual(shown, 1)
+        try await adapter.respond(to: "form-1", answer: .form(action: .cancel), in: handles[0])
+        let firstSent = await first.sentValues.last
+        let secondSent = await second.sentValues.last
+        XCTAssertEqual(firstSent?["response"]?["response"], .object(["action": .string("cancel")]))
+        XCTAssertEqual(secondSent?["response"]?["response"], .object(["action": .string("decline")]))
+        for handle in handles { await adapter.close(handle) }
+    }
+
+    func testAFormAsksForAnAnswerInTheTaskListAndNotifications() {
+        let request = PermissionRequest(id: "form-1", title: "github", detail: nil, command: nil,
+                                        structured: .mcpForm(schema: schema, order: nil), requiresInAppAnswer: true)
+        let entries = [TranscriptEntry(content: .user(text: "Make a repo")),
+                       TranscriptEntry(content: .permission(request, state: .pending))]
+        XCTAssertEqual(TaskAttentionDetail.reading(entries).pendingRequest, .input)
+        XCTAssertTrue(NotificationApprovalProjection.asksQuestion(request))
+        XCTAssertNil(NotificationApprovalProjection.allowOnce(for: request))
+
+        let card = TranscriptConversationProjection.conversationRequest(
+            request, state: .pending, entry: TranscriptEntry(content: .permission(request, state: .pending)))
+        XCTAssertEqual(card.offeredResponses(canChooseOption: true, canAnswer: true), card.responses)
+        XCTAssertEqual(card.offeredResponses(canChooseOption: true, canAnswer: false).map(\.route), [.decision(.deny)])
+    }
+
     @MainActor
     func testAPhoneAnswersAClaudeFormAsItAnswersACodexOne() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-elicitation-\(UUID().uuidString)")
@@ -266,5 +384,17 @@ private actor ElicitationEventRecorder {
 
     func expired() -> [String] {
         payloads.compactMap { if case let .permissionExpired(id) = $0 { id } else { nil } }
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func next() -> Int {
+        lock.withLock {
+            defer { value += 1 }
+            return value
+        }
     }
 }

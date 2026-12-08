@@ -36,7 +36,8 @@ extension RemoteHostModel {
                     : RemoteQuestionAnswer(questionId: step.id, text: value)
             }))
             onWithdrawTaskNotification?(taskID)
-        case let .codex(.mcpElicitation(.accept, content?, _)) where RemoteTurnProjection.submitChoice(item) != nil:
+        case let .codex(.mcpElicitation(.accept, content?, _)) where RemoteTurnProjection.submitChoice(item) != nil,
+             let .answer(.form(.accept, content?)) where RemoteTurnProjection.submitChoice(item) != nil:
             let submit = RemoteTurnProjection.submitChoice(item)?.id ?? ""
             send(.chooseAnswer(taskID: taskID, requestID: requestID, choice: submit,
                                values: RemoteTurnProjection.formValues(content)))
