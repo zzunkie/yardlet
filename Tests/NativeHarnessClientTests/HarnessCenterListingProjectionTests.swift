@@ -18,6 +18,17 @@ final class HarnessCenterListingProjectionTests: XCTestCase {
         XCTAssertTrue(HarnessCenterListingProjection.matches(descriptor, snapshot: nil, query: "", filter: .all))
     }
 
+    func testCursorAgentIsListedOnlyWhenSomethingOfItsRemains() throws {
+        let cursor = try XCTUnwrap(HarnessCatalog.descriptor(for: .cursorAgent))
+        let grok = try XCTUnwrap(HarnessCatalog.descriptor(for: .grokBuild))
+        XCTAssertEqual(HarnessCatalog.builtIns.filter(\.isLegacy).map(\.id), [.cursorAgent])
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(grok, installed: false, hasAccounts: false, hasTasks: false))
+        XCTAssertFalse(HarnessCenterListingProjection.isListed(cursor, installed: false, hasAccounts: false, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(cursor, installed: true, hasAccounts: false, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(cursor, installed: false, hasAccounts: true, hasTasks: false))
+        XCTAssertTrue(HarnessCenterListingProjection.isListed(cursor, installed: false, hasAccounts: false, hasTasks: true))
+    }
+
     func testSearchMatchesFullHarnessNameAndID() throws {
         let descriptor = try XCTUnwrap(HarnessCatalog.descriptor(for: .claudeCode))
         XCTAssertTrue(HarnessCenterListingProjection.matches(descriptor, snapshot: nil, query: "  CLAUDE code\n", filter: .all))

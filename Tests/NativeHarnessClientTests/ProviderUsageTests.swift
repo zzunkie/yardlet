@@ -211,6 +211,27 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(AntigravityUsage.arguments(forVersion: nil), ["--print", "/usage", "--output-format", "json"])
     }
 
+    func testGrokUsageReadsPlanLimitAndFailsClosed() throws {
+        let answer = #"{"config":{"creditUsagePercent":42.5,"monthlyLimit":20000,"onDemandCap":5000,"onDemandUsed":1250,"billingPeriodStart":"2026-11-15T00:00:00Z"},"on_demand_enabled":true,"subscription_tier":"pro"}"#
+        XCTAssertEqual(GrokUsage.arguments, ["usage", "--json"])
+        XCTAssertEqual(GrokUsage.metrics(fromOutput: "Checking for updates…\n" + answer, exitCode: 0), [
+            AccountUsageMetric(id: "grok:monthly", label: L10n.string("Monthly limit"), usedFraction: 0.425,
+                               detail: L10n.format("%.0f%% used", 42.5),
+                               resetsAt: Date(timeIntervalSince1970: 1_797_292_800), evidence: .exactQuota),
+            AccountUsageMetric(id: "grok:on-demand", label: L10n.string("On-demand spending"), usedFraction: 0.25,
+                               detail: L10n.format("%.0f%% used", 25.0), resetsAt: nil, evidence: .exactQuota)
+        ])
+        XCTAssertEqual(GrokUsage.metrics(fromOutput: #"{"creditUsagePercent":130,"billingPeriodStart":1794700800000}"#,
+                                         exitCode: 0)?.first?.usedFraction, 1)
+        let pretty = "warning: update available\n{\n  \"creditUsagePercent\": null,\n  \"config\": {\n    \"creditUsagePercent\": 10,\n    \"onDemandCap\": \"Infinity\",\n    \"onDemandUsed\": 1\n  }\n}\n"
+        XCTAssertEqual(GrokUsage.metrics(fromOutput: pretty, exitCode: 0)?.map(\.id), ["grok:monthly"])
+        XCTAssertNil(GrokUsage.metrics(fromOutput: answer, exitCode: 1))
+        XCTAssertNil(GrokUsage.metrics(fromOutput: "Error: `grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.", exitCode: 1))
+        XCTAssertNil(GrokUsage.metrics(fromOutput: "Usage limits are managed by your team.", exitCode: 0))
+        XCTAssertNil(GrokUsage.metrics(fromOutput: #"{"config":{"creditUsagePercent":"#, exitCode: 0))
+        XCTAssertNil(GrokUsage.metrics(fromOutput: "{}", exitCode: 0))
+    }
+
     func testClaudeAndPiManifestsDeclareUsageSoTheBridgeCanRelayIt() {
         XCTAssertTrue(HarnessProtocolCompatibilityManifest.claude().supports(.usage))
         XCTAssertTrue(HarnessProtocolCompatibilityManifest.piRPC(.pi).supports(.usage))

@@ -719,6 +719,33 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertEqual(signedOut.state, .signedOut)
     }
 
+    func testGrokPlanLookupWaitsForTheServiceTheUserAlreadyRuns() throws {
+        let home = URL(filePath: "/tmp/yg-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let environment = ["GROK_HOME": home.path(percentEncoded: false)]
+        XCTAssertEqual(HarnessAccountBroker.grokHome(environment: ["HOME": "/tmp/u"])?.path(percentEncoded: false), "/tmp/u/.grok/")
+        XCTAssertFalse(HarnessAccountBroker.grokServiceIsRunning(environment: environment))
+        let socketPath = home.appending(path: "leader.sock").path(percentEncoded: false)
+        XCTAssertTrue(FileManager.default.createFile(atPath: socketPath, contents: Data()))
+        XCTAssertFalse(HarnessAccountBroker.grokServiceIsRunning(environment: environment))
+        try FileManager.default.removeItem(atPath: socketPath)
+
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(descriptor, 0)
+        defer { close(descriptor) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.copyBytes(from: socketPath.utf8.prefix(buffer.count - 1))
+        }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertTrue(HarnessAccountBroker.grokServiceIsRunning(environment: environment))
+    }
+
     func testGrokEnvironmentAPIKeyCountsAsConfiguredWithoutPersistedOAuth() {
         let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let credential = HarnessAccountBroker.grokCredentialState(

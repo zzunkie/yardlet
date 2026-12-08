@@ -1119,6 +1119,8 @@
 "%.0f hour limit" = "%.0f hour limit";
 "%.0f minute limit" = "%.0f minute limit";
 "%.0f%% remaining" = "%.0f%% remaining";
+"Monthly limit" = "Monthly limit";
+"On-demand spending" = "On-demand spending";
 "%@ authentication is ready in Pi." = "%@ authentication is ready in Pi.";
 "%@ is not connected in Pi." = "%@ is not connected in Pi.";
 "Account nickname" = "Account nickname";

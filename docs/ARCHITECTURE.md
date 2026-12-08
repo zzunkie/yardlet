@@ -49,7 +49,7 @@ transport. `HarnessRegistry` (`Runtime/HarnessRegistry.swift`) chooses the adapt
 | `codexAppServer` | `Adapters/Codex/` | Codex |
 | `claudeStreamJSON` | `Adapters/Claude/` | Claude Code |
 | `acp` (Agent Client Protocol) | `Adapters/ACP/` | OpenCode, Antigravity CLI, Kimi Code, Grok Build, Hermes Agent, Kiro CLI |
-| `cursorStreamJSON` | `Adapters/Headless/` | Cursor Agent |
+| `cursorStreamJSON` | `Adapters/Headless/` | Cursor Agent (legacy since the Cursor CLI became Grok Build; [NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#runtime-paths)) |
 | `msp` | `Adapters/Muse/` | Muse Code |
 | `piRPC` | `Adapters/PiRPC/` | Pi |
 

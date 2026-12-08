@@ -269,6 +269,15 @@ recorded. An earlier version Yardlet holds in place of
 an update that failed its check (`CLIRuntimeOverrides`) is keyed on the runtime asked for, so every task of the harness
 starts it.
 
+Grok Build is looked for first where its installer puts it, `~/.grok/bin/grok` (`%USERPROFILE%\.grok\bin\grok.exe` on
+Windows), then at `~/.local/bin/grok` and on the search path. The Cursor CLI became Grok Build, so Cursor Agent is a
+legacy entry in the catalog (`HarnessDescriptor.isLegacy`): its saved tasks keep their harness and open, replay and
+resume on `cursor-agent` as before, but Settings › Harnesses lists it only while a `cursor-agent` is installed, an
+account of it is saved or signed in, or a task uses it (`HarnessCenterListingProjection.isListed`). A person who never
+used it sees Grok Build alone, and the new-task screen offers only installed harnesses anyway. A `cursor-agent` that is
+a link to the Grok binary (`grok`, or a `grok-<version>` download) is not taken as Cursor Agent's runtime
+(`RuntimeSelectionStore.isCompatibleRuntime`), so one install is not shown as two harnesses.
+
 When the runtime changes, a task already attached keeps the process it has, and its next start uses the new runtime; no
 turn is cut off. When the person chooses another runtime in Settings (Harnesses or CLI Updates, also from a remote
 window), and when a CLI update, made by Yardlet or found by its check, passes or is returned to an earlier version, each
