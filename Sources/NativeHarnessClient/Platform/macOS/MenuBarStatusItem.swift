@@ -289,7 +289,7 @@ enum MenuBarIcon {
         else { return nil }
         var minX = sampleSide, minY = sampleSide, maxX = -1, maxY = -1
         for row in 0..<sampleSide {
-            for x in 0..<sampleSide where sample.lightness(x: x, row: row) > 0.6 {
+            for x in 0..<sampleSide where sample.alpha(x: x, row: row) >= 128 && sample.lightness(x: x, row: row) > 0.6 {
                 let y = sampleSide - 1 - row
                 minX = min(minX, x); maxX = max(maxX, x)
                 minY = min(minY, y); maxY = max(maxY, y)
