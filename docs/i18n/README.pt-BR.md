@@ -9,7 +9,7 @@
 
 > Esta é uma tradução para português do Brasil. Caso algum detalhe fique desatualizado, o [README em inglês](../../README.md) é a fonte principal de referência.
 
-**Um ADE leve, não intrusivo e versátil para Mac.**
+**O app de desktop mais leve para agentes de código.**
 O Yardlet é um Agentic Development Environment (ADE) e multiplexador de agentes nativo para macOS que roda as CLIs reais dos agentes que você já usa (Codex, Claude Code, OpenCode, Antigravity CLI e outros) lado a lado em uma única janela de projetos e tarefas. Cada agente mantém o loop, o login e o histórico de sessões que já tem, por padrão sem hooks, sem wrappers em torno dos comandos dos agentes e sem gravar nada nas configurações deles (veja [Desativado por padrão](#desativado-por-padrão)).
 
 ```sh
