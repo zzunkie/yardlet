@@ -32,6 +32,9 @@ struct MainWindow: View {
     @State private var windowID = UUID()
     @State private var personalAgents: PersonalAgentCenter
     @State private var personalAccountID = AccountChoice.nativeID(for: .codex)
+    @State private var personalAgentsExpanded = MainWindow.personalAgentsInitiallyExpanded()
+    @State private var showsPersonalAgentDetails = false
+    @State private var revealedPersonalThread: (agent: PersonalAgentIdentity, thread: PersonalAgentThread)?
     @State private var sidebarWidth = SidebarWidthState()
     @State private var taskSurfaceHostings = TaskSurfaceHostings()
     @State private var sidebarHoverCard = SidebarHoverCardState()
@@ -96,7 +99,7 @@ struct MainWindow: View {
         let known = Set(model.store.sessions.map(\.id))
         let ids = model.splits.tabs.flatMap { item -> [UUID] in
             switch item {
-            case .home: []
+            case .home, .personalAgent: []
             case .session(let id): [id]
             case .split(let id): model.splits.splits.first { $0.id == id }?.sessionIDs ?? []
             }
@@ -184,7 +187,7 @@ struct MainWindow: View {
         switch model.splits.selection {
         case let .session(id): shown = [id]
         case let .split(id): shown = Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])
-        case .home: shown = []
+        case .home, .personalAgent: shown = []
         }
         if isPointerOverSidebarList {
             sidebarOrderHold.holdAll(showing: shown, listing: listed, state: state)
@@ -429,20 +432,90 @@ struct MainWindow: View {
         homeKeyboardFocus.move(to: .chat)
     }
 
-    private func showPersonalAgents() {
+    static let personalAgentsShownKey = "Yardlet.sidebar.personalAgentsShown"
+
+    static func personalAgentsInitiallyExpanded(defaults: UserDefaults = .yardlet) -> Bool {
+        if let shown = defaults.object(forKey: personalAgentsShownKey) as? Bool { return shown }
+        return defaults.string(forKey: PersonalAgentNotificationPreference.accountKey) != nil
+    }
+
+    private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String? = nil,
+                                     thread: PersonalAgentThread? = nil) {
+        if let accountChoiceID, personalAccounts.contains(where: { $0.id == accountChoiceID }) {
+            personalAccountID = accountChoiceID
+        }
+        if let thread {
+            if model.splits.shownPersonalAgent == identity {
+                Task { await personalAgents.reveal(identity, thread: thread) }
+            } else {
+                revealedPersonalThread = (identity, thread)
+            }
+        }
+        isSidebarVisible = true
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true,
+           [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type) {
+            return openInNewTab(.personalAgent(identity))
+        }
+        show(.personalAgent(identity))
+    }
+
+    private func openPersonalAgentInSplitView(_ identity: PersonalAgentIdentity) {
+        sidebarSection = .tasks
+        shellFocusBookmark = nil
         closeStandIns()
-        closeArchivedTasks()
-        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            isSidebarVisible = true
-            sidebarSection = .personalAgents
+        guard model.splits.openPersonalAgentInSplitView(identity) else { return show(.personalAgent(identity)) }
+    }
+
+    private func showPersonalAgent(_ identity: PersonalAgentIdentity) async {
+        let pending = revealedPersonalThread.flatMap { $0.agent == identity ? $0.thread : nil }
+        revealedPersonalThread = nil
+        guard pending != nil || personalAgents.selectedID != identity else { return }
+        await personalAgents.reveal(identity, thread: pending)
+    }
+
+    private var canOpenPersonalAgentInSplitView: Bool {
+        switch model.splits.selection {
+        case .home, .personalAgent: false
+        case .session: canSplit(.right)
+        case .split: model.splits.activeSplit?.agent != nil || canSplit(.right)
         }
     }
 
-    private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String,
-                                     thread: PersonalAgentThread? = nil) {
-        if personalAccounts.contains(where: { $0.id == accountChoiceID }) { personalAccountID = accountChoiceID }
-        Task { await personalAgents.reveal(identity, thread: thread) }
-        showPersonalAgents()
+    private var personalAgentsWanted: Bool {
+        personalAgentsExpanded || model.splits.tabs.contains { $0.personalAgent != nil }
+            || model.splits.splits.contains { $0.agent != nil }
+    }
+
+    private var personalAgentNames: [PersonalAgentIdentity: String] {
+        Dictionary(personalAgents.agents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func personalAgentName(_ identity: PersonalAgentIdentity) -> String {
+        personalAgents.agents.first { $0.id == identity }?.name ?? L10n.string("Personal agent")
+    }
+
+    private var personalAgentSidebar: AnyView {
+        AnyView(PersonalAgentSidebarSection(
+            center: personalAgents, accounts: personalAccounts, accountID: $personalAccountID,
+            isExpanded: $personalAgentsExpanded,
+            shown: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
+                ? model.splits.shownPersonalAgent : nil,
+            actions: PersonalAgentSidebarActions(
+                open: { revealPersonalAgent($0) },
+                openInNewTab: { openInNewTab(.personalAgent($0)) },
+                openInSplitView: canOpenPersonalAgentInSplitView ? { openPersonalAgentInSplitView($0) } : nil,
+                accounts: { presentSettings(.harnesses) },
+                refresh: reconnectPersonalAgents)))
+    }
+
+    @ViewBuilder
+    private func personalAgentContent(_ identity: PersonalAgentIdentity, chrome: PersonalAgentHeaderChrome) -> some View {
+        PersonalAgentsContent(center: personalAgents, showing: identity, showingName: personalAgentName(identity),
+                              accountTitle: personalAccounts.first { $0.id == personalAccountID }?.title,
+                              showsDetails: $showsPersonalAgentDetails,
+                              onRetry: reconnectPersonalAgents,
+                              onAccounts: { presentSettings(.harnesses) })
+            .environment(\.personalAgentHeaderChrome, chrome)
     }
 
     private func openCloudItem(_ item: SidebarCloudItem) {
@@ -454,15 +527,14 @@ struct MainWindow: View {
         }
     }
 
-    private func closePersonalAgents() {
+    private func showTasksSection() {
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { sidebarSection = .tasks }
         focusCurrentContent()
     }
 
     private func selectSection(_ section: ShellSection) {
         switch section {
-        case .tasks: closePersonalAgents()
-        case .personalAgents: showPersonalAgents()
+        case .tasks: showTasksSection()
         case .mail: showMail()
         case .calendar: showCalendar()
         }
@@ -673,6 +745,11 @@ struct MainWindow: View {
                     newTaskHome
                 }
             }
+        case let .personalAgent(agent):
+            personalAgentContent(agent, chrome: PersonalAgentHeaderChrome(
+                height: showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight,
+                isTitleBar: !showsWindowTabBar,
+                wrap: { AnyView(titleBar(for: item, accessory: $0)) }))
         case .split:
             VStack(spacing: 0) {
                 if let split = model.splits.activeSplit {
@@ -736,6 +813,8 @@ struct MainWindow: View {
                 WindowTabTitle(title: sessionRecord(id)?.title ?? L10n.string("New task"))
             case .home:
                 WindowTabTitle(title: L10n.string("New task"))
+            case let .personalAgent(agent):
+                WindowTabTitle(title: personalAgentName(agent))
             }
         }
     }
@@ -766,6 +845,15 @@ struct MainWindow: View {
                         content: AnyView(paneHeader(pane, session: session, isFocused: isFocused,
                                                     isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow,
                                                     history: history, isMaximized: isMaximized))))
+            } else if let agent = pane.agent {
+                personalAgentContent(agent, chrome: PersonalAgentHeaderChrome(
+                    height: isAtWindowTop ? ParityTheme.titleBarHeight : SplitLayoutMetrics.paneHeaderHeight,
+                    isTitleBar: isAtWindowTop,
+                    wrap: { identity in
+                        AnyView(paneHeader(pane, session: nil, agentHeader: identity, isFocused: isFocused,
+                                           isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow, history: history,
+                                           isMaximized: isMaximized))
+                    }))
             } else {
                 VStack(spacing: 0) {
                     paneHeader(pane, session: nil, isFocused: isFocused, isAtWindowTop: isAtWindowTop,
@@ -801,12 +889,12 @@ struct MainWindow: View {
         })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Pane"))
-        .accessibilityValue(paneAccessibilityValue(session: session, isFocused: isFocused))
+        .accessibilityValue(paneAccessibilityValue(session: session, agent: pane.agent, isFocused: isFocused))
         .accessibilitySortPriority(ParityAccessibility.mainContent - Double(order))
         .focusSection()
     }
 
-    private func paneHeader(_ pane: SplitPane, session: SessionRecord?, isFocused: Bool,
+    private func paneHeader(_ pane: SplitPane, session: SessionRecord?, agentHeader: AnyView? = nil, isFocused: Bool,
                             isAtWindowTop: Bool, leadsWindow: Bool, history: TitleBarHistory?,
                             isMaximized: Bool) -> some View {
         SplitPaneHeader(
@@ -829,6 +917,8 @@ struct MainWindow: View {
                     TaskHeaderIdentity(session: session, actions: taskHeaderActions, compact: !isAtWindowTop,
                                        showsHarnessName: !isFolded, dragsByHarness: isAtWindowTop)
                         .id(session.id)
+                } else if let agentHeader {
+                    agentHeader
                 } else {
                     HStack(spacing: 6) {
                         Text(L10n.string("New task"))
@@ -900,8 +990,8 @@ struct MainWindow: View {
         workspace.keyboardFocus.move(to: .chat)
     }
 
-    private func paneAccessibilityValue(session: SessionRecord?, isFocused: Bool) -> String {
-        var parts = [session?.title ?? L10n.string("New task")]
+    private func paneAccessibilityValue(session: SessionRecord?, agent: PersonalAgentIdentity?, isFocused: Bool) -> String {
+        var parts = [session?.title ?? agent.map(personalAgentName) ?? L10n.string("New task")]
         if let session { parts.append(session.status.displayName) }
         if isFocused { parts.append(L10n.string("Focused")) }
         return parts.joined(separator: ", ")
@@ -1038,7 +1128,7 @@ struct MainWindow: View {
     private var windowTabs: [WindowTab] {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
-                                 pinned: model.splits.pinnedTabs)
+                                 pinned: model.splits.pinnedTabs, agentNames: personalAgentNames)
     }
 
     private func placeDroppedTask(_ sessionID: UUID, beside paneID: UUID?, direction: SplitDirection) {
@@ -1350,7 +1440,9 @@ struct MainWindow: View {
     }
 
     private func splitName(_ split: SplitGroup) -> String {
-        split.customName ?? splitMembers(split).map(\.title).joined(separator: " + ")
+        split.customName ?? split.panes.compactMap { pane in
+            sessionRecord(pane.sessionID)?.title ?? pane.agent.map(personalAgentName)
+        }.joined(separator: " + ")
     }
 
     private func presentSplitRename(_ split: SplitGroup) {
@@ -1360,6 +1452,7 @@ struct MainWindow: View {
     }
 
     private func presentSplitArchive(_ split: SplitGroup) {
+        guard !splitMembers(split).isEmpty else { return }
         rememberShellFocus()
         splitToArchive = split
     }
@@ -1843,7 +1936,7 @@ struct MainWindow: View {
             rename: { presentSplitRename(split) },
             togglePinned: { model.splits.togglePinned(split.id) },
             dissolve: { model.splits.dissolve(split.id) },
-            archive: { presentSplitArchive(split) }
+            archive: splitMembers(split).isEmpty ? nil : { presentSplitArchive(split) }
         )
     }
 
@@ -1968,6 +2061,7 @@ struct MainWindow: View {
                             }
                         ),
                         accountMenu: accountMenu,
+                        personalAgents: personalAgentSidebar,
                         disclosure: sidebarDisclosure,
                         activity: sidebarSection == .tasks ? sidebarActivity : nil,
                         cloudItems: model.cloudItems,
@@ -2001,24 +2095,7 @@ struct MainWindow: View {
                 }
 
                 Group {
-                    if sidebarSection == .personalAgents {
-                        VStack(spacing: 0) {
-                            titleBar(for: nil, title: L10n.string("Personal agents"))
-                            Rectangle().fill(ParityTheme.separator).frame(height: 1)
-                            HStack(spacing: 0) {
-                                PersonalAgentsListRail(center: personalAgents, accounts: personalAccounts,
-                                                       accountID: $personalAccountID,
-                                                       onAccounts: { presentSettings(.harnesses) },
-                                                       onRefresh: reconnectPersonalAgents)
-                                    .frame(width: knownWindowWidth.map { $0 < 1040 ? 188 : 208 } ?? 208)
-                                Rectangle().fill(ParityTheme.separator).frame(width: 1)
-                                PersonalAgentsContent(center: personalAgents,
-                                                      accountTitle: personalAccounts.first { $0.id == personalAccountID }?.title,
-                                                      onRetry: reconnectPersonalAgents,
-                                                      onAccounts: { presentSettings(.harnesses) })
-                            }
-                        }
-                    } else if sidebarSection == .mail {
+                    if sidebarSection == .mail {
                         MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
                                       panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
                                       onNewMessage: {
@@ -2113,11 +2190,10 @@ struct MainWindow: View {
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
         .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
-        .task(id: personalLoadKey) {
-            if sidebarSection == .personalAgents { await connectPersonalAgents() }
-            else { await personalAgents.disconnect() }
-        }
-        .onDisappear { Task { await personalAgents.disconnect() } }
+        .background { personalAgentHooks }
+        .environment(\.personalAgentTabMark, PersonalAgentTabMark { [personalAgents] identity in
+            AnyView(PersonalAgentTabAvatar(center: personalAgents, identity: identity))
+        })
         .environment(\.personalAgentWatch, model.personalAgentWatch)
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
@@ -2145,15 +2221,38 @@ struct MainWindow: View {
             mailWindow.reset()
             if sidebarSection == .mail { selectSection(.tasks) }
         }
-        .onAppear { personalAgents.watch = model.personalAgentWatch }
-        .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
-            guard let reveal else { return }
-            model.personalAgentReveal = nil
-            revealPersonalAgent(reveal.agent, accountChoiceID: reveal.accountChoiceID)
-        }
         .onChange(of: model.pullRequestTargets(), initial: true) { _, targets in
             model.pullRequests.show(targets)
         }
+    }
+
+    private var personalAgentHooks: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: personalLoadKey) {
+                if personalAgentsWanted { await connectPersonalAgents() }
+                else { await personalAgents.disconnect() }
+            }
+            .task(id: model.splits.shownPersonalAgent) {
+                guard let identity = model.splits.shownPersonalAgent else { return }
+                await showPersonalAgent(identity)
+            }
+            .onChange(of: personalAgentsExpanded) { _, shown in
+                UserDefaults.yardlet.set(shown, forKey: Self.personalAgentsShownKey)
+            }
+            .onAppear {
+                personalAgents.watch = model.personalAgentWatch
+                if let followed = model.personalAgentWatch.source?.accountChoiceID,
+                   personalAccounts.contains(where: { $0.id == followed }) {
+                    personalAccountID = followed
+                }
+            }
+            .onDisappear { Task { await personalAgents.disconnect() } }
+            .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
+                guard let reveal else { return }
+                model.personalAgentReveal = nil
+                revealPersonalAgent(reveal.agent, accountChoiceID: reveal.accountChoiceID)
+            }
     }
 
     private var sidebarTitleBar: some View {
@@ -2181,7 +2280,7 @@ struct MainWindow: View {
     private var personalAccounts: [AccountChoice] { model.connections.choices(for: [.codex]) }
 
     private var personalLoadKey: String {
-        guard sidebarSection == .personalAgents else { return "tasks" }
+        guard personalAgentsWanted else { return "tasks" }
         return personalDraftKey + "|" + (model.runtimeSelections.knownURL(for: .codex)?.path() ?? "")
     }
 
@@ -2193,9 +2292,11 @@ struct MainWindow: View {
     }
 
     private func connectPersonalAgents() async {
-        guard sidebarSection == .personalAgents, !Task.isCancelled else { return }
+        guard personalAgentsWanted, !Task.isCancelled else { return }
         if let personalAgentReader {
-            return await personalAgents.connect(sourceKey: personalLoadKey, makeClient: personalAgentReader)
+            await personalAgents.connect(sourceKey: personalLoadKey, makeClient: personalAgentReader)
+            if let shown = model.splits.shownPersonalAgent, !Task.isCancelled { await showPersonalAgent(shown) }
+            return
         }
         guard let runtime = model.runtimeSelections.selectedURL(for: .codex) else {
             await personalAgents.disconnect()
@@ -2212,6 +2313,7 @@ struct MainWindow: View {
                                      makeClient: model.dotsReader(runtime: runtime, connection: account.connection))
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)
+        if let shown = model.splits.shownPersonalAgent { await showPersonalAgent(shown) }
     }
 
     private func reconnectPersonalAgents() {
@@ -2904,6 +3006,7 @@ struct MainWindow: View {
                     action: { model.splits.togglePinned(split.id) }
                 )
             )
+            if !splitMembers(split).isEmpty {
             items.append(
                 CommandPaletteItem(
                     id: "archive-split",
@@ -2913,6 +3016,7 @@ struct MainWindow: View {
                     action: { presentSplitArchive(split) }
                 )
             )
+            }
         }
         return items
     }

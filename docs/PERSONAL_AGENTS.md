@@ -1,30 +1,40 @@
 # Personal agents
 
-Below **Scheduled tasks** in the sidebar, the words **Tasks** and **Personal
-agents** switch the list under them between your projects and tasks and your
-existing cloud agents. Home, Scheduled tasks and the account button stay where they
-are; task search is shown only with the tasks. Switching retains each
-conversation's reading position, and the task list comes back scrolled and folded
-as it was left, with the selected coding task, draft and panels unchanged.
+Personal agents are the person's existing cloud agents, listed in the sidebar's **Personal agents** section
+under Home and Scheduled tasks, apart from the projects and chats. The heading folds the section; a window
+opens it at first only when this Mac has read the account's agents before, and keeps the choice after that
+(`Yardlet.sidebar.personalAgentsShown`). Each row shows the agent's picture, name, **Paused** or **Working**
+and its unread mark; a folded heading carries the mark for them all. While the list cannot be read the section
+says why, with **Open Accounts** for a missing sign-in or runtime and **Try again** or **Reconnect** otherwise.
 
-The first provider is ChatGPT dots. The account the dots are read from heads the
-agent list, as Projects heads the tasks; with several Codex accounts it is a menu
-of them. Its runtime-owned ChatGPT login is used for Dots;
+Choosing an agent opens its conversation in the window's tab bar as choosing a task does: in the current tab,
+in a new tab with Command-click or **Open in New Tab**, and beside the shown task with **Open in Split View**.
+An agent tab has the agent's picture and name, keeps its place among tasks for tab shortcuts, history, pinning
+and reopening, and is saved in `splits.json` as `{"kind": "personalAgent", "agent": {...}}`. A split view holds
+at most one agent pane beside its tasks, saved as the pane's `agent`; opening another agent into it takes that
+pane. An earlier Yardlet reads an agent tab as Home and an agent pane as an empty pane. A tab whose agent is not in
+the chosen account says so and offers **Open Accounts**.
+
+The first provider is ChatGPT dots. With several Codex accounts the section's heading
+has a menu of the account the dots are read from; a window starts on the account the
+app's watch follows (below). Its runtime-owned ChatGPT login is used for Dots;
 Yardlet does not create a dot or a coding session to represent it. An agent's
 account, user, profile, messaging room and root coding thread are separate identities.
 
 ## Reading
 
-The native conversation shows text and attachments, with the dot's picture, in the
-look of a task's conversation. The first message of an author's run carries the
-author's picture and name; the ones after it follow closely without them. Under every
-message, as under a task's, its actions show on hover or keyboard focus: **Copy
-message**, **Reply** where the room takes replies, and its sent time (the time alone
-for today's, the date too for an earlier day). A divider names each new day
+The native conversation reads as a messenger. The person's words sit at the right in
+an accent bubble with the accent's readable text color; the agent's sit at the left in
+a bubble of the elevated surface with a hairline edge, each bubble as wide as its words
+up to 520 points. The first message of an author's run carries the author's picture
+and name; the ones after it follow closely without them. Beside each bubble's bottom
+its sent time shows on hover or keyboard focus (the time alone for today's, the date
+too for an earlier day), and under it the actions: **Copy message** and **Reply**
+where the room takes replies. A divider names each new day
 (**Today**, **Yesterday** or the date). Missing times stay absent. Files and links show
 as chips, and failures above the history or the composer as notices with their action.
 In the
-agent list, the conversation's header and the dot's details, the picture is the
+sidebar row, the conversation's header and the dot's details, the picture is the
 dot's pet moving as it does in the provider's app: the pet its profile names, read
 from the account's pets, plays its idle motion, and its working motion while the
 dot is at work (see "What the dot is doing" below). Beside each message and with
@@ -69,7 +79,10 @@ approvals, forms and option questions are answered where the message asks them
 
 ## Opening the dot where the provider shows it
 
-**Open in Dots**, in the conversation's header, offers **Open This Dot on the Web**,
+The conversation's header, the window's title row or a split pane's header, shows the
+agent's picture, name and what it is doing, **Open in Dots**, **Refresh** and the
+details button. Its generic words name a personal agent rather than the provider;
+only the external menu names Dots. **Open in Dots** offers **Open This Dot on the Web**,
 the dot's own page on the provider's website, and, where the provider's app is
 installed, **Open Dots Home in ChatGPT**. The app takes only its Dots home, not a
 particular dot, so the two are named for where they go. A message or attachment
@@ -83,11 +96,13 @@ handed on; a failure says so under the conversation.
 
 ## Dot details
 
-Beside the conversation, where the window has room, the dot's details show its
+The details button in the conversation's header shows the dot's details; they start
+hidden and the choice holds for the window while it moves between agents. Beside the
+conversation, where the window has room, the details show its
 picture, name, account and whether it is paused; its **Activity**; its **Codex
 tasks** (below); its **Scheduled** tasks; the **Computers** its root thread can use; and its **Outputs**
 (below). In a narrower window
-the conversation keeps its width and the details button in its header raises them
+the conversation keeps its width and the details button raises them
 over it, below the header, as a floating card the way a task's rail is raised; their
 close button, the same header button, a click outside or Escape hides them again. Each
 part is a card in the look of a task's rail cards. Each part loads and fails on its own, so a part that cannot be read never
@@ -210,10 +225,10 @@ The record is read when the task opens and when the person refreshes it; a task
 that is still running does not update by itself. Its subagent threads are not
 followed.
 
-While the personal-agent section is open, a native WebSocket subscription
+While the sidebar section is open or a tab or pane holds an agent, a native WebSocket subscription
 invalidates the displayed conversation when its room changes. Reconnection reads
 the displayed range again, including edits, deletions and any missing pages.
-Switching back to the tasks or closing the window stops the window's connection;
+Folding the section with no agent tab or pane left, or closing the window, stops the window's connection;
 existing cloud work continues independently. The app's own watch for new messages
 (below) is separate and keeps running.
 
@@ -228,8 +243,8 @@ read. A message from the dot that is newer than any read before counts as new; t
 person's own messages, edits and older messages coming into the page do not. When
 the watch starts, and after it reconnects, each room's newest page is read once.
 
-A dot with something new is marked on the sidebar's **Personal agents** word and on
-its row, orange when the message asks for input or an answer to an option question.
+A dot with something new is marked on its sidebar row and, while the section is folded,
+on the **Personal agents** heading, orange when the message asks for input or an answer to an option question.
 Opening the dot's conversation clears the mark and withdraws its notifications. The
 mark is Yardlet's own and kept in memory only; nothing is marked read at the provider.
 
@@ -238,8 +253,8 @@ notifications: the dot's name and its words on one line, cut short. A request ge
 notification of its own. Messages that arrive close together are gathered for two
 seconds into one notification per dot, which a later one replaces. A dot whose
 conversation is shown in a window while Yardlet is the active app is neither marked
-nor announced. Clicking a notification brings Yardlet forward and shows Personal
-agents with that dot chosen, under the account it came from.
+nor announced. Clicking a notification brings Yardlet forward and opens that dot's tab in the window,
+or focuses its pane in a split, under the account it came from.
 
 A dropped connection, sleep and a lost network reconnect after a wait that doubles up
 to 30 seconds, as the window's subscription does; when the dots cannot be read to
@@ -308,7 +323,7 @@ one (docs/AGENT_BROWSER_TOOLS.md, "Approvals").
 
 ## What the dot is doing
 
-While a window shows the personal agents, on screen and not covered, minimized or
+While a window shows an agent's conversation, on screen and not covered, minimized or
 hidden (another app being in front does not count), Yardlet observes the selected
 dot's room as the provider's app does: it subscribes to the room's live topic on the
 same WebSocket, and once that subscription is answered, registers an observer with
@@ -317,7 +332,7 @@ in increasing revision order. A malformed state, or one for another room, ends t
 observation until the window asks again; a dropped connection, a temporary
 unavailability, a timeout or a server error registers again after a wait that
 doubles up to 30 seconds. Covering the window, choosing another dot, another
-account and leaving the section end the observation, leave the topic and clear
+account and leaving the agent's tab or pane end the observation, leave the topic and clear
 what was shown. Reading and sending messages do not depend on it.
 
 The pet plays its working motion only while the room's attached thread is working,
@@ -356,19 +371,15 @@ to the editor. This action sends nothing. An unreadable draft can be replaced
 only after **Start a new draft** preserves its original bytes in a private backup
 beside the draft file. Those backups remain until the person removes them.
 
-Background changes to the coding-task index do not switch this section. Explicit
-task navigation from a notification, the menu bar, the resource window or an
-import sheet reveals Tasks, as does a link another app opens with Yardlet when it
-shows in a task's browser panel; so does importing one conversation from the import
-sheet, while a batch import from other apps leaves the window where it is. Back and
-forward move through the task history only while Tasks is shown.
+Background changes to the coding-task index do not move an agent's tab or pane. Explicit
+task navigation from a notification, the menu bar, the resource window or an import
+sheet shows the task as it would from any tab. Back and forward move through a tab's
+history, agents and tasks alike.
 
-A coding task counts as seen only while at least one window shows Tasks. Each
-window reports for itself, since all windows share one model: while every window
-shows personal agents or is closed, the selected task's completion, failure or
-approval request marks it unread and posts its notification as for any task in
-the background. Coming back to Tasks marks the selected task read, and a side chat
-on screen is marked read when it shows again.
+A coding task counts as seen only while a window shows it. An agent tab shows no coding
+task, so while every window shows an agent or is closed, the selected task's completion,
+failure or approval request marks it unread and posts its notification as for any task
+in the background.
 
 ## Files and photos
 

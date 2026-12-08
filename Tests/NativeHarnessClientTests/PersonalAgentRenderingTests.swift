@@ -16,7 +16,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
         }
         for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
         XCTAssertEqual(model.store.selectedSessionID, task.id)
-        let host = WindowlessRender.Host(MainWindow(model: model).frame(width: size.width, height: size.height), size: size)
+        let reader = RenderedPersonalAgentReader(agents: [Self.atlas], messages: [])
+        let host = WindowlessRender.Host(MainWindow(model: model) { reader }.frame(width: size.width, height: size.height),
+                                         size: size)
         defer { host.close() }
         host.settle()
         XCTAssertTrue(model.isSessionVisible(task.id), "A window showing Tasks shows the selected task")
@@ -28,16 +30,14 @@ final class PersonalAgentRenderingTests: XCTestCase {
         let showsActivity = { host.accessibilityElements().contains { $0.label == L10n.string("Priority") || $0.value == L10n.string("Priority") } }
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: try XCTUnwrap(bell()?.label)))
         await host.settle(until: { bell()?.label == turnOff && showsActivity() })
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
-        let showsPersonalAgents = { host.accessibilityElements().contains { $0.label == "Dots" || $0.value == "Dots" } }
+        await openDot(in: host)
+        let showsPersonalAgents = { host.accessibilityElements().contains { $0.label == L10n.string("Refresh conversation") } }
         await host.settle(until: showsPersonalAgents)
-        XCTAssertNotEqual(bell()?.label, turnOff, "The bell is drawn on over Personal agents")
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: try XCTUnwrap(bell()?.label)))
-        await host.settle(until: { !showsPersonalAgents() && bell()?.label == turnOff })
-        XCTAssertTrue(showsActivity(), "The bell pressed over Personal agents did not show the activity view")
+        XCTAssertEqual(bell()?.label, turnOff, "Opening a personal agent leaves the sidebar's activity view as it was")
+        XCTAssertTrue(showsActivity())
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: turnOff))
         await host.settle(until: { bell()?.label != turnOff && !showsActivity() })
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: showsPersonalAgents)
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "personal-section-window.png"))
         XCTAssertFalse(showsTaskRail(), "The hidden coding task's rail and panels stay off the personal-agent screen")
@@ -50,7 +50,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         XCTAssertTrue(showsTaskRail())
         try await waitUntil { model.store.sessions.first { $0.id == task.id }?.hasUnreadUpdate == false }
         XCTAssertTrue(model.isSessionVisible(task.id))
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: showsPersonalAgents)
         try await model.store.archiveSession(id: task.id)
         host.settle()
@@ -59,7 +59,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         model.showNewTaskFromMenuBar()
         await host.settle(until: { !showsPersonalAgents() })
         XCTAssertNil(model.store.selectedSessionID)
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: showsPersonalAgents)
         _ = try await model.store.unarchiveSession(id: task.id)
         _ = await model.openTask(from: SystemNotificationTarget(sessionID: task.id))
@@ -67,6 +67,101 @@ final class PersonalAgentRenderingTests: XCTestCase {
         XCTAssertEqual(model.store.selectedSessionID, task.id)
         host.close()
         try await waitUntil { !model.isSessionVisible(task.id) }
+    }
+
+    func testAPersonalAgentOpensInATabBesideTasksAndANotificationFocusesIt() async throws {
+        let (model, task) = try makeWindowModel()
+        let atlas = PersonalAgent(id: .init(accountID: "example", userID: "person", agentID: "dot", roomID: "room"),
+                                  name: "Atlas", rootThreadID: "root", isPaused: false, isPrimary: true)
+        let juniper = PersonalAgent(id: .init(accountID: "example", userID: "person", agentID: "dot-2", roomID: "room-2"),
+                                    name: "Juniper", rootThreadID: nil, isPaused: false, isPrimary: false)
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3600)
+        let messages: [PersonalAgentMessage] = [
+            .init(id: "m1", author: .person, text: "Can you check the launch plan before lunch?",
+                  createdAt: start, isDeleted: false, attachments: []),
+            .init(id: "m2", author: .agent, text: "Yes. I am reading it now.",
+                  createdAt: start.addingTimeInterval(60), isDeleted: false, attachments: []),
+            .init(id: "m3", author: .agent, text: """
+                Two things need a decision:
+
+                - The release date after the final review.
+                - Who publishes the announcement.
+                """, createdAt: start.addingTimeInterval(120), isDeleted: false,
+                  attachments: [.init(fileID: "file", name: "launch-plan.md", type: "file")]),
+            .init(id: "m4", author: .person, text: "Thanks. Keep the announcement as a draft.",
+                  createdAt: start.addingTimeInterval(300), isDeleted: false, attachments: [])
+        ]
+        let shownBefore = PersonalAgentWindowVisibility.ReportingView.isOnScreen
+        PersonalAgentWindowVisibility.ReportingView.isOnScreen = { _ in true }
+        defer { PersonalAgentWindowVisibility.ReportingView.isOnScreen = shownBefore }
+        let directory = try WindowlessRender.directory("personal-agent-tabs-qa")
+        let size = NSSize(width: 1280, height: 800)
+        for appearance in WindowlessRender.Appearance.allCases {
+            model.splits.activate(.session(task.id))
+            for tab in model.splits.tabs where tab != .session(task.id) { model.splits.closeTab(tab) }
+            for split in model.splits.splits { model.splits.dissolve(split.id) }
+            let reader = RenderedPersonalAgentReader(agents: [atlas, juniper], messages: messages)
+            let host = WindowlessRender.Host(MainWindow(model: model) { reader }
+                .environment(\.colorScheme, appearance.colorScheme)
+                .frame(width: size.width, height: size.height), size: size, appearance: appearance)
+            defer { host.close() }
+            host.settle()
+            let name = appearance.suffix
+            let visible = { (label: String) in host.accessibilityElements(visibleOnly: true).contains { $0.label == label } }
+            let showsConversation = { visible(L10n.string("Refresh conversation")) && visible(L10n.string("Send message")) }
+
+            await expandDots(in: host)
+            await host.settle(until: { visible("Atlas") })
+            model.splits.openInNewTab(.personalAgent(atlas.id))
+            await host.settle(until: { showsConversation() && visible("launch-plan.md") })
+            host.settle(passes: 12)
+            XCTAssertEqual(model.splits.tabs, [.session(task.id), .personalAgent(atlas.id)])
+            XCTAssertFalse(visible(L10n.string("Details")), "The details start hidden")
+            XCTAssertFalse(host.accessibilityElements().contains { $0.label == "Dots" }, "No provider name heads the room")
+            try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "agent-tab-\(name).png"))
+
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
+            await host.settle(until: { visible(L10n.string("Details")) && visible(L10n.string("Hide details")) })
+            host.settle(passes: 12)
+            try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "agent-details-\(name).png"))
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide details")))
+            await host.settle(until: { !visible(L10n.string("Details")) })
+
+            model.splits.selectTab(.session(task.id))
+            await host.settle(until: { !showsConversation() })
+            XCTAssertTrue(model.splits.openPersonalAgentInSplitView(atlas.id))
+            await host.settle(until: { showsConversation() && visible("launch-plan.md") })
+            host.settle(passes: 12)
+            let split = try XCTUnwrap(model.splits.activeSplit)
+            XCTAssertEqual(split.sessionIDs, [task.id])
+            XCTAssertEqual(split.agent, atlas.id)
+            XCTAssertEqual(model.splits.tabs, [.split(split.id)])
+            XCTAssertTrue(host.accessibilityElements().contains { $0.label.contains(task.title) || $0.value.contains(task.title) },
+                          "The coding task stays beside the personal agent")
+            try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "agent-split-\(name).png"))
+
+            model.personalAgentReveal = PersonalAgentReveal(agent: juniper.id, accountChoiceID: AccountChoice.nativeID(for: .codex))
+            await host.settle(until: { model.splits.shownPersonalAgent == juniper.id && visible("Juniper") })
+            XCTAssertEqual(model.splits.selection, .personalAgent(juniper.id), "A notification opens its dot where the window is")
+            await host.settle(until: showsConversation)
+            try await waitUntil { await reader.messageReads(for: juniper.id) > 0 }
+
+            XCTAssertEqual(model.splits.tabs, [.personalAgent(juniper.id)])
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide sidebar")))
+            await host.settle(until: { visible(L10n.string("Show sidebar")) })
+            XCTAssertTrue(visible(L10n.string("Show sidebar")), "The agent's title row follows the hidden sidebar")
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show sidebar")))
+            await host.settle(until: { visible("Atlas") })
+
+            let elsewhere = PersonalAgentIdentity(accountID: "other", userID: "person", agentID: "dot-3", roomID: "room-3")
+            model.splits.activate(.personalAgent(elsewhere))
+            let missing = L10n.string("This personal agent is not in the chosen account.")
+            await host.settle(until: { host.accessibilityElements().contains { $0.label == missing || $0.value == missing } })
+            XCTAssertTrue(Self.views(PersonalAgentWindowVisibility.ReportingView.self, in: host.hosting).isEmpty,
+                          "A tab that shows no conversation does not count another agent as seen")
+            host.settle(passes: 30)
+            try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "agent-missing-\(name).png"))
+        }
     }
 
     func testUnreadDotsAreMarkedInTheSidebarAndOpeningOneClearsIt() async throws {
@@ -92,7 +187,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 defer { host.close() }
                 host.settle()
                 let word = { host.accessibilityElements().first { $0.label == L10n.string("Personal agents") } }
-                XCTAssertEqual(word()?.value ?? "", "")
+                XCTAssertFalse(word()?.value.contains(L10n.string("Unread")) == true)
                 ViewBodyCensus.isEnabled = true
                 ViewBodyCensus.reset()
                 watch.useFixture(unread: [juniper.id: .message])
@@ -100,11 +195,11 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 XCTAssertEqual(ViewBodyCensus[.mainWindow], 0, "A new mark drew the window again")
                 ViewBodyCensus.isEnabled = false
                 ViewBodyCensus.reset()
-                XCTAssertEqual(word()?.value, L10n.string("Unread"))
+                XCTAssertTrue(word()?.value.contains(L10n.string("Unread")) == true)
                 let name = "\(Int(size.width))-\(appearance.suffix).png"
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "tasks-unread-\(name)"))
 
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let row = { host.accessibilityElements().first { $0.label == "Juniper" } }
                 await host.settle(until: { row()?.value.contains(L10n.string("Unread")) == true })
                 host.settle(passes: 6)
@@ -135,7 +230,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         for (name, folder) in folders { _ = model.projects.ensureProject(forRoot: folder, name: name) }
         let tasks = model.store.sessions.filter { $0.title.hasPrefix("alpha") }
         model.splits.activate(.session(tasks[0].id))
-        let reader = RenderedPersonalAgentReader(agents: [], messages: [])
+        let reader = RenderedPersonalAgentReader(agents: [Self.atlas], messages: [])
         let size = NSSize(width: 920, height: 480)
         let host = WindowlessRender.Host(MainWindow(model: model) { reader }.frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
@@ -147,9 +242,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
             guard searchField() != nil else { return nil }
             return Self.scrollViews(in: host.hosting).first { $0.convert($0.bounds, to: nil).maxX < 400 }
         }
-        let showsPersonalAgents = { host.accessibilityElements().contains { $0.label == "Dots" || $0.value == "Dots" } }
+        let showsPersonalAgents = { host.accessibilityElements().contains { $0.label == L10n.string("Refresh conversation") } }
         func switchAndBack(returningTo task: SessionRecord? = nil) async {
-            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+            await openDot(in: host)
             await host.settle(until: showsPersonalAgents)
             XCTAssertNotNil(searchField(), "The task list stays visible while Personal agents is open")
             if let task {
@@ -174,7 +269,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         host.settle(passes: 10)
         XCTAssertTrue(isFolded(), "The shown task's project stays folded")
 
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: showsPersonalAgents)
         model.openExternalLinks([try XCTUnwrap(URL(string: "https://example.test/page"))], elsewhere: { _ in
             XCTFail("The shown task's panel has room for the page")
@@ -196,7 +291,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         await host.settle(until: { list().map { abs($0.contentView.bounds.minY - offset) < 1 } ?? false })
         XCTAssertTrue(isFolded(), "The shown task's project stays folded")
 
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: showsPersonalAgents)
         let other = try XCTUnwrap(model.store.sessions.first { $0.title == "beta task 1" })
         await model.togglePinned(other)
@@ -208,6 +303,23 @@ final class PersonalAgentRenderingTests: XCTestCase {
         await switchAndBack(returningTo: other)
         await host.settle(until: { list().map { abs($0.contentView.bounds.minY - revealed) < 1 } ?? false })
         XCTAssertEqual(model.store.selectedSessionID, other.id)
+    }
+
+    private static let atlas = PersonalAgent(id: .init(accountID: "example", userID: "person", agentID: "dot", roomID: "room"),
+                                             name: "Atlas", rootThreadID: nil, isPaused: false, isPrimary: true)
+
+    private func expandDots<Content: View>(in host: WindowlessRender.Host<Content>) async {
+        let heading = { host.accessibilityElements().first { $0.label == L10n.string("Personal agents") } }
+        await host.settle(until: { heading() != nil })
+        guard heading()?.value.contains(L10n.string("Collapsed")) == true else { return }
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await host.settle(until: { heading()?.value.contains(L10n.string("Expanded")) == true })
+    }
+
+    private func openDot<Content: View>(_ name: String = "Atlas", in host: WindowlessRender.Host<Content>) async {
+        await expandDots(in: host)
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == name } })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: name), "\(name) opens from the sidebar")
     }
 
     private static func textFields(in view: NSView) -> [NSTextField] {
@@ -281,11 +393,10 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 host.settle()
                 let name = "\(Int(size.width))-\(appearance.suffix).png"
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "tasks-\(name)"))
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == "announcement-draft.md" } })
                 let showsActivity = { host.accessibilityElements().contains { $0.label.contains("Prepare the launch checklist") } }
                 let showsOutputs = { host.accessibilityElements().contains { $0.label == "launch-plan.pdf" } }
-                if size.width >= 1280 { await host.settle(until: { showsActivity() && showsOutputs() }) }
                 try await waitUntil { await reader.avatarReads > 0 }
                 try await waitUntil { await reader.sheetReads > 0 }
                 await host.settle(until: { !Self.views(PersonalAgentSpriteView.self, in: host.hosting).isEmpty })
@@ -306,12 +417,17 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "Launch brief"))
                 XCTAssertEqual(opened, [URL(string: "https://example.com/launch-brief")!])
                 opened = []
-                let showsDetails = { host.accessibilityElements(visibleOnly: true).contains { $0.label == L10n.string("Dot details") } }
+                let showsDetails = { host.accessibilityElements(visibleOnly: true).contains { $0.label == L10n.string("Details") } }
+                XCTAssertFalse(showsDetails(), "The details start hidden so the conversation keeps the width")
                 if size.width >= 1280 {
-                    XCTAssertTrue(showsDetails(), "A wide window keeps the dot's details beside the conversation")
+                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
+                    await host.settle(until: { showsActivity() && showsOutputs() })
+                    XCTAssertTrue(showsDetails(), "A wide window shows the details beside the conversation")
+                    let shown = host.accessibilityElements(visibleOnly: true)
                     for label in ["launch-plan.pdf", "launch-chart.png", "announcement-draft.md", L10n.string("Outputs")] {
-                        XCTAssertTrue(visible.contains { $0.label == label }, "\(label) is among the Outputs at \(size)")
+                        XCTAssertTrue(shown.contains { $0.label == label }, "\(label) is among the Outputs at \(size)")
                     }
+                    try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "personal-details-\(name)"))
                     if appearance == .light {
                         await reader.holdNextFile()
                         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "launch-plan.pdf"))
@@ -331,15 +447,15 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     }
                 } else {
                     XCTAssertFalse(showsDetails())
-                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show dot details")))
+                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
                     await host.settle(until: { showsActivity() && showsOutputs() })
                     host.settle(passes: 12)
                     try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "personal-details-\(name)"))
-                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide dot details")))
+                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide details")))
                     await host.settle(until: { !showsDetails() })
                     let after = host.accessibilityElements(visibleOnly: true)
                     XCTAssertTrue(after.contains { $0.label == L10n.string("Send message") })
-                    XCTAssertTrue(after.contains { $0.label == L10n.string("Show dot details") })
+                    XCTAssertTrue(after.contains { $0.label == L10n.string("Show details") })
                 }
                 webOpens = false
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Open This Dot on the Web")))
@@ -362,13 +478,13 @@ final class PersonalAgentRenderingTests: XCTestCase {
         let host = WindowlessRender.Host(MainWindow(model: model) { reader }.frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         await host.settle(until: { host.accessibilityElements().contains { $0.value == "Message 24 of the latest page." } })
         host.settle(passes: 20)
         let readsBeforeScrolling = await reader.olderReads
         XCTAssertEqual(readsBeforeScrolling, 0, "The latest page at the bottom reads nothing earlier")
         let conversationScroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).filter {
-            $0.convert($0.bounds, to: nil).minX > 400
+            $0.convert($0.bounds, to: nil).minX > 200
         }.max {
             ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
         })
@@ -430,7 +546,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
             host.settle()
             ViewBodyCensus.isEnabled = true
             ViewBodyCensus.reset()
-            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+            await openDot(in: host)
             await host.settle(until: { lastMessage(host) })
             try await waitUntil { await reader.sheetReads > 0 }
             try await waitUntil { await reader.avatarReads > 0 }
@@ -456,7 +572,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 host.settle()
                 let measures = size.width >= 1280 && appearance == .light
                 if measures { ViewBodyCensus.isEnabled = true; ViewBodyCensus.reset() }
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { lastMessage(host) && pets(host) })
                 host.settle(passes: 12)
                 let waiting = await reader.isHoldingAgents()
@@ -515,14 +631,14 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     .frame(width: size.width, height: size.height), size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Send message") } })
                 let compact = size.width < 1280
-                if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show dot details"))) }
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == task } })
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: task))
                 if compact {
-                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide dot details")))
+                    XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide details")))
                 }
                 let back = L10n.format("Back to %@", "Atlas")
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Load more history") } })
@@ -536,7 +652,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let visible = host.accessibilityElements(visibleOnly: true)
                 XCTAssertTrue(visible.contains { $0.label == back }, "The way back is on screen at \(size)")
                 do {
-                    if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show dot details"))) }
+                    if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details"))) }
                     await host.settle(until: { host.accessibilityElements().contains { $0.label == "launch-plan.pdf" } })
                     XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "launch-plan.pdf"))
                     let refused = PersonalAgentFailure.remoteFile.message
@@ -576,7 +692,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show more")))
                         await host.settle(until: { host.accessibilityElements().contains { $0.label == "plan-notes.md" } })
                     }
-                    if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide dot details"))) }
+                    if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide details"))) }
                 }
                 XCTAssertFalse(visible.contains { $0.label == L10n.string("Send message") }, "The record has no composer")
                 let readsBefore = await reader.earlierTurnReads
@@ -629,10 +745,10 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     .frame(width: size.width, height: size.height), size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Send message") } })
                 let compact = size.width < 1280
-                if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show dot details"))) }
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
                 await host.settle(until: { host.accessibilityElements().contains { $0.label == task } })
                 host.settle(passes: 12)
                 let name = "\(Int(size.width))-\(appearance.suffix).png"
@@ -645,7 +761,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     && $0.value.contains(L10n.string("Another computer")) })
                 XCTAssertFalse(rows.contains { $0.value.contains("/Users/person") }, "A folder is named, not its path")
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: task))
-                if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide dot details"))) }
+                if compact { XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide details"))) }
                 let request = "Check launch item 12 and note what is left."
                 await host.settle(until: { host.accessibilityElements().contains { $0.label.contains(request) || $0.value.contains(request) } })
                 host.settle(passes: 20)
@@ -691,10 +807,12 @@ final class PersonalAgentRenderingTests: XCTestCase {
             .frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Show details") } })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
         await host.settle(until: { host.accessibilityElements().contains { $0.label == "Prepare the launch checklist" } })
         host.settle(passes: 20)
-        let composerName = L10n.string("Message your dot…"), noteName = "Note for the team"
+        let composerName = L10n.format("Message %@…", "Atlas"), noteName = "Note for the team"
         func field(_ name: String) -> NSTextField? {
             Self.views(NSTextField.self, in: host.hosting).first {
                 $0.isEditable && ($0.accessibilityLabel() == name || $0.placeholderString == name)
@@ -900,7 +1018,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
             .frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Show details") } })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
         try await waitUntil { await reader.sheetReads > 0 }
         await host.settle(until: { Self.views(PersonalAgentSpriteView.self, in: host.hosting).count == 3 })
         let pets = Self.views(PersonalAgentSpriteView.self, in: host.hosting)
@@ -970,13 +1090,15 @@ final class PersonalAgentRenderingTests: XCTestCase {
             .frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         let shows = { (words: String) in host.accessibilityElements().contains { $0.label == words || $0.value == words } }
+        await host.settle(until: { shows(L10n.string("Show details")) })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show details")))
         await host.settle(until: { shows("Reading the notes") })
         try await waitUntil { await reader.sheetReads > 0 }
         await host.settle(until: { Self.views(PersonalAgentSpriteView.self, in: host.hosting).count == 3 })
         host.settle(passes: 12)
-        XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.string("Dot details") })
+        XCTAssertTrue(host.accessibilityElements().contains { $0.label == L10n.string("Details") })
         XCTAssertGreaterThan(ViewBodyCensus[.personalAgentContent], 0)
         XCTAssertGreaterThan(ViewBodyCensus[.personalAgentConversation], 0)
         XCTAssertGreaterThan(ViewBodyCensus[.personalAgentStatus], 0)
@@ -1039,7 +1161,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let shows = { (label: String) in host.accessibilityElements().contains { $0.label == label } }
                 await host.settle(until: { shows(count) })
                 let draft = try XCTUnwrap(drafts.opened.first)
@@ -1087,7 +1209,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 XCTAssertEqual(scroll.contentView.bounds.origin.y, place, accuracy: 1, "The room behind keeps its place")
 
                 let field = try XCTUnwrap(Self.views(ComposerMarkdownTextView.self, in: host.hosting).first {
-                    $0.placeholder == L10n.string("Message your dot…")
+                    $0.placeholder == L10n.format("Message %@…", "Atlas")
                 })
                 XCTAssertTrue(host.window.makeFirstResponder(field))
                 host.settle(passes: 4)
@@ -1156,7 +1278,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let count = PersonalAgentReplyIndicator.title(3)
                 let shows = { (text: String) in host.accessibilityElements().contains { $0.label == text || $0.value == text } }
                 await host.settle(until: { shows(count) && shows(time(9 * 60 + 5)) })
@@ -1234,8 +1356,8 @@ final class PersonalAgentRenderingTests: XCTestCase {
                                    in rows: [(text: String, frame: NSRect)], at size: NSSize, line: UInt = #line) throws {
         let top = try XCTUnwrap(rows.first { $0.text.hasPrefix(previous) }, "“\(previous)” at \(size)", line: line)
         let words = try XCTUnwrap(rows.first { $0.text.hasPrefix(text) }, "“\(text)” at \(size)", line: line)
-        XCTAssertTrue(rows.contains { $0.text == time && $0.frame.minY >= top.frame.maxY - 1 && $0.frame.maxY <= words.frame.minY + 1 },
-                      "\(time) above “\(text)” at \(size): \(rows.map(\.text))", line: line)
+        XCTAssertTrue(rows.contains { $0.text == time && $0.frame.minY >= top.frame.minY - 1 && $0.frame.maxY <= words.frame.minY + 1 },
+                      "\(time) beside “\(previous)” and above “\(text)” at \(size): \(rows.map(\.text))", line: line)
     }
 
     func testADayStartsAfterAMessageWithoutATime() {
@@ -1331,7 +1453,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
             .frame(width: size.width, height: size.height), size: size)
         defer { host.close() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         let labels = { host.accessibilityElements().map(\.label) }
         let shows = { (text: String) in host.accessibilityElements(visibleOnly: true).contains { $0.label.contains(text) || $0.value.contains(text) } }
         let indicators = Set([PersonalAgentReplyIndicator.title(nil)] + (0...60).map { PersonalAgentReplyIndicator.title($0) })
@@ -1424,7 +1546,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         XCTAssertFalse(labels().contains(newReplies))
 
         let field = try XCTUnwrap(Self.views(ComposerMarkdownTextView.self, in: host.hosting).first {
-            $0.placeholder == L10n.string("Message your dot…")
+            $0.placeholder == L10n.format("Message %@…", "Atlas")
         })
         let earlierField = NSTextField(frame: NSRect(x: 4, y: 4, width: 80, height: 22))
         let chosenField = NSTextField(frame: NSRect(x: 90, y: 4, width: 80, height: 22))
@@ -2020,7 +2142,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let heading = "Checking the launch checklist"
                 let says = { host.accessibilityElements().contains { $0.label == heading || $0.value == heading } }
                 await host.settle(until: says)
@@ -2035,7 +2157,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     host.settle(passes: 12)
                     XCTAssertTrue(pets().isEmpty, "With Reduce Motion every picture is still")
                 } else {
-                    let playing = size.width >= 1280 ? 3 : 2
+                    let playing = 2
                     await host.settle(until: { pets().count == playing })
                     XCTAssertEqual(pets().count, playing)
                     XCTAssertTrue(pets().allSatisfy { $0.motion == .working })
@@ -2174,7 +2296,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let elements = { host.accessibilityElements() }
                 let drawArrived = { for _ in 0..<12 { await Task.yield(); host.settle(passes: 1) } }
                 let shown = { (name: String) in elements().contains { $0.label == name && $0.role == "AXButton" } }
@@ -2257,7 +2379,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         defer { host.close() }
         defer { ViewBodyCensus.isEnabled = false; ViewBodyCensus.reset() }
         host.settle()
-        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+        await openDot(in: host)
         let shown = { (name: String) in host.accessibilityElements().contains { $0.label == name && $0.role == "AXButton" } }
         try await waitUntil { await reader.hasPendingImage() }
         host.settle(passes: 20)
@@ -2345,7 +2467,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { !drafts.opened.isEmpty })
                 let draft = try XCTUnwrap(drafts.opened.first)
                 draft.editor.text = "현장 사진과 서명한 신청서입니다."
@@ -2445,7 +2567,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let host = WindowlessRender.Host(window, size: size, appearance: appearance)
                 defer { host.close() }
                 host.settle()
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 let shows = { (label: String) in host.accessibilityElements().contains { $0.label == label } }
                 await host.settle(until: { shows(L10n.string("Allow once")) && shows(L10n.string("Check status")) })
                 host.settle(passes: 12)
@@ -2508,7 +2630,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 defer { host.close() }
                 host.settle()
                 let shows = { (label: String) in host.accessibilityElements().contains { $0.label == label || $0.value == label } }
-                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Personal agents")))
+                await openDot(in: host)
                 await host.settle(until: { shows("2.1 with the fixes") && shows("Monday") })
                 await reader.loseNextSend()
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "2.1 with the fixes"))
@@ -2810,6 +2932,8 @@ private actor RenderedPersonalAgentReader: PersonalAgentClient {
     func isHoldingAgents() -> Bool { pendingAgents != nil }
     func releaseAgents() { holdsAgents = false; pendingAgents?.resume(); pendingAgents = nil }
     private(set) var latestReads = 0
+    private var readsByAgent: [PersonalAgentIdentity: Int] = [:]
+    func messageReads(for agent: PersonalAgentIdentity) -> Int { readsByAgent[agent] ?? 0 }
     func agents() async throws -> [PersonalAgent] {
         if holdsAgents { await withCheckedContinuation { pendingAgents = $0 } }
         return values
@@ -2817,6 +2941,7 @@ private actor RenderedPersonalAgentReader: PersonalAgentClient {
     func messages(for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
         guard before != nil else {
             latestReads += 1
+            readsByAgent[agent.id, default: 0] += 1
             return .init(messages: page, before: older.isEmpty ? nil : page.first?.id)
         }
         olderReads += 1

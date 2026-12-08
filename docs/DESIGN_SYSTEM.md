@@ -86,7 +86,7 @@ The RGB figures below are the current default sRGB surface values from `ParityDe
 | Sidebar / `sidebar` | #F4F5F7 | #202124 | Project navigation |
 | Elevated / `elevated` | #FFFFFF | #27282C | Popover/panel surface |
 | Input / `input` | #FFFFFF | #2C2D31 | Composer and editable field |
-| Inner rail / `innerRail` | #F8F8F9 | #141518 | Stepped inner section rail (Mail, Calendar, Personal agents) |
+| Inner rail / `innerRail` | #F8F8F9 | #141518 | Stepped inner section rail (Mail, Calendar) |
 | User bubble / `userBubbleFill` | #F2F3F5 | #23252A | Sent user message bubble |
 | Accent / `accent`, AppKit `accentColor` | System by default; preset light value | System by default; preset dark value | One semantic accent for every accent use; see below |
 | Signal / `signal` | #6B8505 | #D1ED2B | Existing signal only; never a default text or background color |

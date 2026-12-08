@@ -258,10 +258,22 @@ final class SplitStore {
 
     var focusedSessionID: UUID? {
         switch selection {
-        case .home: nil
+        case .home, .personalAgent: nil
         case let .session(id): id
         case .split: activeSplit?.focusedSessionID
         }
+    }
+
+    var shownPersonalAgent: PersonalAgentIdentity? {
+        switch selection {
+        case let .personalAgent(agent): agent
+        case .split: activeSplit?.agent
+        case .home, .session: nil
+        }
+    }
+
+    func split(holding agent: PersonalAgentIdentity) -> SplitGroup? {
+        splits.first { $0.pane(hostingAgent: agent) != nil }
     }
 
     func split(containing sessionID: UUID) -> SplitGroup? {
@@ -345,7 +357,7 @@ final class SplitStore {
         case .home:
             selection = .home
         case let .session(id):
-            if fillsEmptyPane, let split = activeSplit, split.focusedSessionID == nil, self.split(containing: id) == nil {
+            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, self.split(containing: id) == nil {
                 mutateSplit(split.id) { $0.place(id, in: $0.focusedPaneID) }
             } else {
                 selection = self.item(showing: id)
@@ -356,6 +368,15 @@ final class SplitStore {
         case let .split(id):
             guard splits.contains(where: { $0.id == id }) else { return }
             selection = .split(id)
+        case let .personalAgent(agent):
+            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, split.agent == nil, self.split(holding: agent) == nil {
+                mutateSplit(split.id) { $0.place(agent: agent, in: $0.focusedPaneID) }
+            } else {
+                selection = self.item(showing: agent)
+                if case let .split(splitID) = selection, let pane = self.split(holding: agent)?.pane(hostingAgent: agent) {
+                    mutateSplit(splitID) { $0.focus(paneID: pane.id) }
+                }
+            }
         }
         changed()
     }
@@ -545,6 +566,12 @@ final class SplitStore {
             split.split(direction, placing: sessionID)
             splits.append(split)
             selection = .split(split.id)
+        case let .personalAgent(agent):
+            detach(sessionID)
+            var split = SplitGroup(isPinned: pinned, root: .pane(SplitPane(agent: agent)))
+            split.split(direction, placing: sessionID)
+            splits.append(split)
+            selection = .split(split.id)
         case let .split(id):
             if let sessionID, let pane = activeSplit?.pane(hosting: sessionID) {
                 mutateSplit(id) { $0.focus(paneID: pane.id) }
@@ -577,6 +604,8 @@ final class SplitStore {
         case let .session(current):
             guard sessionID != current else { return }
             split(direction, placing: sessionID, pinned: pinned)
+        case .personalAgent:
+            split(direction, placing: sessionID, pinned: pinned)
         case let .split(id):
             guard activeSplit?.pane(hosting: sessionID)?.id != paneID else { return }
             detach(sessionID, keeping: id)
@@ -586,6 +615,34 @@ final class SplitStore {
             }
             changed()
         }
+    }
+
+    @discardableResult
+    func openPersonalAgentInSplitView(_ agent: PersonalAgentIdentity) -> Bool {
+        switch selection {
+        case .home, .personalAgent:
+            return false
+        case let .session(current):
+            detachAgent(agent)
+            var split = SplitGroup(root: .pane(SplitPane(sessionID: current)))
+            split.split(.right, agent: agent)
+            splits.append(split)
+            selection = .split(split.id)
+        case let .split(id):
+            if let pane = activeSplit?.pane(hostingAgent: agent) {
+                mutateSplit(id) { $0.focus(paneID: pane.id) }
+                changed()
+                return true
+            }
+            detachAgent(agent, keeping: id)
+            if let held = activeSplit?.panes.first(where: { $0.agent != nil }) {
+                mutateSplit(id) { $0.place(agent: agent, in: held.id) }
+            } else {
+                mutateSplit(id) { $0.split(.right, agent: agent) }
+            }
+        }
+        changed()
+        return true
     }
 
     func swap(_ sessionID: UUID, withPane paneID: UUID) {
@@ -643,7 +700,7 @@ final class SplitStore {
     func dissolve(_ splitID: UUID) {
         guard let index = splits.firstIndex(where: { $0.id == splitID }) else { return }
         let split = splits.remove(at: index)
-        let remaining = (split.focusedSessionID ?? split.sessionIDs.first).map(WindowItem.session) ?? .home
+        let remaining = split.remainingItem
         endedSplits[splitID] = remaining
         if selection == .split(splitID) {
             selection = remaining
@@ -695,6 +752,15 @@ final class SplitStore {
         split(containing: sessionID).map { .split($0.id) } ?? .session(sessionID)
     }
 
+    private func item(showing agent: PersonalAgentIdentity) -> WindowItem {
+        split(holding: agent).map { .split($0.id) } ?? .personalAgent(agent)
+    }
+
+    private func detachAgent(_ agent: PersonalAgentIdentity, keeping keptSplitID: UUID? = nil) {
+        guard let holder = split(holding: agent), holder.id != keptSplitID else { return }
+        mutateSplit(holder.id) { $0.removeAgent(agent) }
+    }
+
     private func detach(_ sessionID: UUID?, keeping keptSplitID: UUID? = nil) {
         guard let sessionID, let holder = split(containing: sessionID), holder.id != keptSplitID else { return }
         mutateSplit(holder.id) { $0.removeSession(sessionID) }
@@ -705,7 +771,7 @@ final class SplitStore {
         body(&splits[index])
         guard !splits[index].isComplete else { return }
         let ended = splits.remove(at: index)
-        let remaining = ended.sessionIDs.first.map(WindowItem.session) ?? .home
+        let remaining = ended.sessionIDs.first.map(WindowItem.session) ?? ended.agent.map(WindowItem.personalAgent) ?? .home
         endedSplits[id] = remaining
         if selection == .split(id) {
             selection = remaining
@@ -746,6 +812,8 @@ final class SplitStore {
         case let .split(id):
             if splits.contains(where: { $0.id == id }) { return item }
             return endedSplits[id].flatMap { $0 == item ? nil : resolved($0) }
+        case let .personalAgent(agent):
+            return self.item(showing: agent)
         }
     }
 

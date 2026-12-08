@@ -3418,9 +3418,9 @@
 "Allowed for this dot" = "이 Dot에 허용됨";
 "Offline" = "오프라인";
 "Could not load this." = "불러오지 못했습니다.";
-"Dot details" = "Dot 정보";
-"Show dot details" = "Dot 정보 보기";
-"Hide dot details" = "Dot 정보 숨기기";
+"Details" = "정보";
+"Show details" = "정보 보기";
+"Hide details" = "정보 숨기기";
 "Searching" = "검색 중";
 "Making a payment" = "결제 중";
 "Loading earlier messages…" = "이전 메시지를 불러오는 중…";
@@ -3430,8 +3430,10 @@
 "Codex tasks" = "Codex 작업";
 "Codex task" = "Codex 작업";
 "Another computer" = "다른 컴퓨터";
-"No dots in this account" = "이 계정에는 Dots가 없습니다";
-"Loading your dots…" = "Dots를 불러오는 중…";
+"No personal agents in this account" = "이 계정에는 개인 에이전트가 없습니다";
+"Personal agent" = "개인 에이전트";
+"This personal agent is not in the chosen account." = "선택한 계정에는 이 개인 에이전트가 없습니다.";
+"Loading personal agents…" = "개인 에이전트를 불러오는 중…";
 "Create your dot in ChatGPT, then refresh here." = "ChatGPT에서 Dots를 만든 뒤 새로고침해 주세요.";
 "Open Accounts" = "계정 설정 열기";
 "Read-only conversation" = "읽기 전용 대화";
@@ -3452,7 +3454,8 @@
 "ChatGPT requires verification before this message can be sent. Your draft is still here." = "전송하려면 ChatGPT에서 인증을 확인해야 합니다. 작성한 내용은 그대로 남아 있습니다.";
 "The draft could not be saved. Nothing new will be sent until it is saved." = "초안을 저장하지 못했습니다. 저장될 때까지 전송하지 않습니다.";
 "This attachment cannot be opened here yet." = "이 첨부파일은 아직 여기서 열 수 없습니다.";
-"Message your dot…" = "Dot에게 메시지 보내기…";
+"Message your personal agent…" = "개인 에이전트에게 메시지 보내기…";
+"Message %@…" = "%@에게 메시지 보내기…";
 "Retry message" = "같은 메시지 다시 보내기";
 "Send message" = "메시지 보내기";
 "Save…" = "저장…";

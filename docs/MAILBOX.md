@@ -1,7 +1,6 @@
 # Mailbox
 
-The mailbox shows the inboxes of the Gmail, Outlook Mail and IMAP mail accounts connected in Settings › Connectors beside tasks and
-personal agents, as a third word under Scheduled tasks: **Tasks · Personal agents · Mail**. Threads are
+The mailbox shows the inboxes of the Gmail, Outlook Mail and IMAP mail accounts connected in Settings › Connectors beside tasks, as a word under Scheduled tasks: **Mail**. Threads are
 read in place, written to and answered there, and handed to an agent by name. Mail stays on the
 service: the mailbox reads it when it is shown and keeps it in memory only.
 

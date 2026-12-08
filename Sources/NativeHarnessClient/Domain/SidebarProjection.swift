@@ -515,6 +515,7 @@ extension WindowItem {
         case .home: "home"
         case let .session(id): "session-\(id.uuidString)"
         case let .split(id): "split-\(id.uuidString)"
+        case let .personalAgent(agent): "agent-\(agent.accountID)-\(agent.agentID)-\(agent.roomID)"
         }
     }
 }

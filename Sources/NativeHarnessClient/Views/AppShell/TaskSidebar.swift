@@ -215,6 +215,7 @@ struct TaskSidebar: View {
     var footer: AnyView? = nil
     var splitActions = SidebarSplitActions()
     var accountMenu = SidebarAccountMenuContext()
+    var personalAgents: AnyView? = nil
     var disclosure: SidebarDisclosureStore? = nil
     var activity: SidebarActivity? = nil
     var cloudItems: [SidebarCloudItem] = []
@@ -247,6 +248,8 @@ struct TaskSidebar: View {
         VStack(spacing: 0) {
             SidebarPlacesHeader(onHome: onNewTask, onShowSchedules: onShowSchedules, section: section,
                                 isHomeSelected: isHomeSelected, onSelectSection: onSelectSection)
+
+            if let personalAgents { personalAgents }
 
             HStack(spacing: 4) {
                 SidebarSearchField(placeholder: L10n.string("Search tasks"), text: $searchText)
@@ -1480,14 +1483,11 @@ struct SidebarPlacesHeader: View {
     var isHomeSelected = false
     var onSelectSection: ((ShellSection) -> Void)?
 
-    @Environment(\.personalAgentWatch) private var personalAgentWatch
     @Environment(\.mailbox) private var mailbox
     @Environment(\.calendarCenter) private var calendar
-    @Environment(\.offersPersonalAgents) private var offersPersonalAgents
 
     private var showsMail: Bool { mailbox?.isEnabled == true || section == .mail }
     private var showsCalendar: Bool { calendar?.isEnabled == true || section == .calendar }
-    private var showsPersonalAgents: Bool { offersPersonalAgents || section == .personalAgents }
 
     var body: some View {
         VStack(spacing: 1.5) {
@@ -1541,22 +1541,6 @@ struct SidebarPlacesHeader: View {
                     .accessibilityLabel(L10n.string("Calendar"))
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 0.70)
-                }
-
-                if showsPersonalAgents {
-                    let isSelected = section == .personalAgents
-                    Button { if !isSelected { onSelectSection(.personalAgents) } } label: {
-                        SidebarActionRow(systemName: "circle.dotted",
-                                         title: L10n.string("Personal agents"), height: 27, isSelected: isSelected) {
-                            if let personalAgentWatch { PersonalAgentUnreadMark(watch: personalAgentWatch) }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .parityPointer()
-                    .accessibilityLabel(L10n.string("Personal agents"))
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .accessibilityValue(personalAgentWatch?.hasUnread == true ? L10n.string("Unread") : "")
-                    .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 0.75)
                 }
             }
         }

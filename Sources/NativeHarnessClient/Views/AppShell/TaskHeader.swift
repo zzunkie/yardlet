@@ -289,7 +289,7 @@ struct SplitViewTitleMenu: View {
     var rename: () -> Void = {}
     var togglePinned: () -> Void = {}
     var dissolve: () -> Void = {}
-    var archive: () -> Void = {}
+    var archive: (() -> Void)? = nil
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
@@ -299,7 +299,7 @@ struct SplitViewTitleMenu: View {
             Button(L10n.string(isPinned ? "Unpin split view" : "Pin split view"), action: togglePinned)
             Button(L10n.string("End split view"), action: dissolve)
             Divider()
-            Button(L10n.string("Archive tasks…"), role: .destructive, action: archive)
+            Button(L10n.string("Archive tasks…"), role: .destructive) { archive?() }.disabled(archive == nil)
         } label: {
             Text(title)
                 .font(.parity(.control, weight: .medium, scale: interfaceScale))

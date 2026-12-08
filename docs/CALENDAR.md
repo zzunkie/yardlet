@@ -13,8 +13,6 @@ calendar reads the days a screen shows while it shows them and keeps them in mem
 - Turning it off forgets every calendar and event read, stops reading, removes the two choices kept on disk (see
   "What is kept") and takes a window showing the calendar back to its tasks, at today and in the week. The calendar
   connectors and their Keychain items stay; they belong to Settings › Connectors.
-- The English sidebar names Personal agents **Agents** in its row of words, so four words fit the narrowest sidebar;
-  Settings, menus and titles keep "Personal agents".
 
 ## Accounts
 
