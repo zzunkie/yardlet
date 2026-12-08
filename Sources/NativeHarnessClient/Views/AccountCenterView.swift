@@ -198,6 +198,7 @@ struct ConnectionCenterContent: View {
     @State private var piProviderID = ""
     @State private var accountFilter: HarnessKind?
     @State private var connectChoice: AccountChoice?
+    @State private var installRequest: HarnessInstallSheet.Request?
 
     init(
         tab: ConnectionCenterTab,
@@ -300,6 +301,14 @@ struct ConnectionCenterContent: View {
                 onMove: { target in movingRemoval = nil; moveTasks?(request.connection, target) },
                 onRemove: { movingRemoval = nil; remove(request.connection, .fromList) },
                 onCancel: { movingRemoval = nil })
+        }
+        .sheet(item: $installRequest) { request in
+            HarnessInstallSheet(request: request,
+                onInstall: { option in
+                    installRequest = nil
+                    model.install(option, runtimeSelections: runtimeSelections)
+                },
+                onCancel: { installRequest = nil })
         }
         .sheet(item: $shareRequest) { request in
             AccountHomeShareSheet(request: request, defaultFolder: connections.claudeDefaultHome,
@@ -574,35 +583,59 @@ struct ConnectionCenterContent: View {
     private func harnessRow(_ descriptor: HarnessDescriptor) -> some View {
         let installed = runtimeSelections.knownURL(for: descriptor.id) != nil
         let status = L10n.string(installed ? "Installed" : "Not installed")
-        return Button { selectedHarness = descriptor.id } label: {
-            HStack(spacing: ParitySpace.s12) {
-                HarnessLogoView(descriptor: descriptor, size: 28)
-                VStack(alignment: .leading, spacing: ParitySpace.s4) {
-                    Text(descriptor.displayName).font(SettingsMetrics.titleFont).lineLimit(1)
+        return HStack(spacing: ParitySpace.s12) {
+            Button { selectedHarness = descriptor.id } label: {
+                HStack(spacing: ParitySpace.s12) {
+                    HarnessLogoView(descriptor: descriptor, size: 28)
+                    VStack(alignment: .leading, spacing: ParitySpace.s4) {
+                        Text(descriptor.displayName).font(SettingsMetrics.titleFont).lineLimit(1)
+                    }
+                    Spacer(minLength: ParitySpace.s12)
+                    Label(status, systemImage: installed ? "checkmark.circle" : "minus.circle")
+                        .font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: ParitySpace.s12)
-                Label(status, systemImage: installed ? "checkmark.circle" : "minus.circle")
-                    .font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, ParitySpace.s12)
-            .padding(.vertical, ParitySpace.s8)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(
-                hoveredHarness == descriptor.id ? ParityTheme.hoverFill : .clear,
-                in: RoundedRectangle(cornerRadius: ParityRadius.row)
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain).parityPointer()
+            .accessibilityLabel(descriptor.displayName)
+            .accessibilityValue(status)
+            if !installed, canInstall(descriptor) {
+                installButton(descriptor)
+            }
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain).parityPointer()
+        .foregroundStyle(.primary)
+        .padding(.horizontal, ParitySpace.s12)
+        .padding(.vertical, ParitySpace.s8)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(
+            hoveredHarness == descriptor.id ? ParityTheme.hoverFill : .clear,
+            in: RoundedRectangle(cornerRadius: ParityRadius.row)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { selectedHarness = descriptor.id }
         .onHover { hovering in
             if hovering { hoveredHarness = descriptor.id }
             else if hoveredHarness == descriptor.id { hoveredHarness = nil }
         }
-        .accessibilityLabel(descriptor.displayName)
-        .accessibilityValue(status)
+    }
+
+    private func canInstall(_ descriptor: HarnessDescriptor) -> Bool {
+        allowsAccountManagement && runtimeSelections.remoteRuntimes == nil
+            && !CLIInstallCatalog.recipes(for: descriptor.id).isEmpty
+    }
+
+    private func installButton(_ descriptor: HarnessDescriptor) -> some View {
+        Button(L10n.string("Install…")) {
+            installRequest = HarnessInstallSheet.Request(descriptor: descriptor,
+                options: CLIInstallCatalog.options(for: descriptor.id))
+        }
+        .controlSize(.small)
+        .parityPointer()
+        .accessibilityLabel(L10n.format("Install %@", descriptor.displayName))
     }
 
     private func accountLabel(_ snapshot: HarnessAccountSnapshot) -> String? {
@@ -909,6 +942,9 @@ struct ConnectionCenterContent: View {
                     .disabled(!runtimeSelections.canSelectRemoteRuntime || remote.choices.isEmpty)
                     .parityPointer()
                 } else {
+                    if runtime == nil, canInstall(descriptor) {
+                        installButton(descriptor)
+                    }
                     Button(L10n.string("Choose…")) {
                         chooseRuntime(for: descriptor.id)
                     }
@@ -1159,6 +1195,14 @@ struct ConnectionCenterContent: View {
         }
         .onChange(of: model.loginController.isRunning) { wasRunning, isRunning in
             guard wasRunning, !isRunning else { return }
+            if installing {
+                guard model.loginController.phase == .completed else { return }
+                Task {
+                    await connections.check(defaultsOf: [descriptor.id], savedOf: [descriptor.id], policy: .restart,
+                        runtimeSelections: runtimeSelections)
+                }
+                return
+            }
             if descriptor.id == .antigravityCLI {
                 if model.loginController.phase == .completed, model.loginController.operation == .connect {
                     Task {
@@ -1191,7 +1235,7 @@ struct ConnectionCenterContent: View {
                 Text(connectionHeading(descriptor: descriptor))
                     .font(.parity(.section, scale: 1))
                 HStack(spacing: ParitySpace.s8) {
-                    if model.loginController.phase == .preparing {
+                    if model.loginController.phase == .preparing || (installing && model.loginController.isRunning) {
                         ProgressView()
                             .controlSize(.mini)
                     } else {
@@ -1210,7 +1254,7 @@ struct ConnectionCenterContent: View {
                 }
             }
 
-            if let code = model.loginController.detectedCode {
+            if !installing, let code = model.loginController.detectedCode {
                 HStack(spacing: ParitySpace.s12) {
                     VStack(alignment: .leading, spacing: ParitySpace.s4) {
                         Text(L10n.string("Verification code"))
@@ -1236,7 +1280,7 @@ struct ConnectionCenterContent: View {
             }
 
             HStack(spacing: ParitySpace.s8) {
-                if model.loginController.detectedURL != nil {
+                if !installing, model.loginController.detectedURL != nil {
                     Button(L10n.string("Continue in browser")) {
                         model.loginController.openDetectedURL()
                     }
@@ -1252,6 +1296,9 @@ struct ConnectionCenterContent: View {
                     .parityProminentButton()
                     .controlSize(.small)
                     .parityPointer()
+                }
+                if installing, !model.loginController.isRunning {
+                    installFollowUp(descriptor)
                 }
                 if !model.loginController.isRunning {
                     Button(L10n.string(completedSignIn ? "Use this account" : "Back")) {
@@ -1282,6 +1329,32 @@ struct ConnectionCenterContent: View {
         .padding(.bottom, model.showsLoginDetails ? ParitySpace.s4 : ParitySpace.s20)
     }
 
+    private var installing: Bool { model.loginController.operation == .install }
+
+    @ViewBuilder
+    private func installFollowUp(_ descriptor: HarnessDescriptor) -> some View {
+        switch model.loginController.phase {
+        case .completed where connections.defaultSnapshots[descriptor.id]?.state != .signedIn:
+            Button(AccountConnectionPresentation.connectAction(for: descriptor.id)) {
+                if AccountConnectionPresentation.usesProviderLanguage(descriptor.id) {
+                    model.closeConsole()
+                    selectedHarness = descriptor.id
+                } else {
+                    Task { await model.login(descriptor: descriptor, runtimeSelections: runtimeSelections) }
+                }
+            }
+            .parityProminentButton()
+            .controlSize(.small)
+            .parityPointer()
+        case .failed:
+            Button(L10n.string("Installation guide")) { FileMenuActions.open(descriptor.websiteURL) }
+                .controlSize(.small)
+                .parityPointer()
+        default:
+            EmptyView()
+        }
+    }
+
     private var completedSignIn: Bool {
         model.loginController.phase == .completed && model.loginController.operation == .connect
     }
@@ -1304,10 +1377,20 @@ struct ConnectionCenterContent: View {
             L10n.format("Connect %@", descriptor.displayName)
         case .disconnect:
             L10n.format("Disconnect %@", descriptor.displayName)
+        case .install:
+            L10n.format("Install %@", descriptor.displayName)
         }
     }
 
     private var connectionPhaseTitle: String {
+        if installing {
+            return switch model.loginController.phase {
+            case .preparing, .browserHandoff, .inputRequired: L10n.string("Installing…")
+            case .completed: L10n.string("Installed")
+            case .failed: L10n.string("Installation could not be completed")
+            case .cancelled: L10n.string("Installation cancelled")
+            }
+        }
         if model.loginController.operation == .disconnect {
             return switch model.loginController.phase {
             case .preparing: L10n.string("Signing out…")
@@ -1329,7 +1412,14 @@ struct ConnectionCenterContent: View {
     }
 
     private var connectionPhaseDetail: String? {
-        switch model.loginController.phase {
+        if installing {
+            return switch model.loginController.phase {
+            case .preparing, .browserHandoff, .inputRequired, .completed: nil
+            case .failed: L10n.string("Check the terminal output, or follow the official installation guide.")
+            case .cancelled: L10n.string("The installer was stopped.")
+            }
+        }
+        return switch model.loginController.phase {
         case .preparing, .completed:
             nil
         case .browserHandoff:

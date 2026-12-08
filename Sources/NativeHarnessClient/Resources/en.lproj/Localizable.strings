@@ -4729,3 +4729,15 @@
 "Used by %lld tasks" = "Used by %lld tasks";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced.";
 "The sites you choose open signed in, in this task until its tabs close." = "The sites you choose open signed in, in this task until its tabs close.";
+"Install %@" = "Install %@";
+"Install %@ by following its official guide." = "Install %@ by following its official guide.";
+"Yardlet runs this official command in a terminal here. You can answer its questions there and cancel at any time." = "Yardlet runs this official command in a terminal here. You can answer its questions there and cancel at any time.";
+"Install with" = "Install with";
+"Installation guide" = "Installation guide";
+"Install…" = "Install…";
+"Official installer" = "Official installer";
+"Installing…" = "Installing…";
+"Installation could not be completed" = "Installation could not be completed";
+"Installation cancelled" = "Installation cancelled";
+"Check the terminal output, or follow the official installation guide." = "Check the terminal output, or follow the official installation guide.";
+"The installer was stopped." = "The installer was stopped.";

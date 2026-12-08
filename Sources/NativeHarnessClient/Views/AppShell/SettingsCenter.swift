@@ -184,6 +184,7 @@ struct SettingsCenterView: View {
                         sectionList
                     }
                 }
+                .disabled(accountCenter.loginController.isRunning)
                 .frame(width: Self.sidebarWidth)
                 .background(ParityTheme.sidebar)
 
@@ -281,6 +282,7 @@ struct SettingsCenterView: View {
             focusedSection = value
             if value.isConnectionSection { hasShownConnectionSection = true }
             if value != .accounts { addingAccount = false; setupExpanded = false }
+            if !accountCenter.loginController.isRunning { accountCenter.closeConsole() }
         }
         .onChange(of: remoteHost?.hostSettings != nil, initial: true) { _, hasSettings in
             guard hasSettings, !appliedInitialRemoteSection else { return }
@@ -497,7 +499,7 @@ struct SettingsCenterView: View {
     }
 
     private func open(_ destination: SettingsDestination) {
-        guard sections.contains(destination.section) else { return }
+        guard sections.contains(destination.section), !accountCenter.loginController.isRunning else { return }
         section = destination.section
         focusedSection = destination.section
         if let query = destination.shortcutQuery { shortcutEditor.query = query }
@@ -534,6 +536,7 @@ struct SettingsCenterView: View {
     }
 
     private func choose(_ item: SettingsSection) {
+        guard !accountCenter.loginController.isRunning else { return }
         section = item
         isSectionListFocused = true
     }
@@ -543,7 +546,8 @@ struct SettingsCenterView: View {
             in: sections.map(\.rawValue),
             focusedID: focusedSection?.rawValue,
             offset: offset
-        ), let target = SettingsSection(rawValue: targetID) else { return }
+        ), let target = SettingsSection(rawValue: targetID),
+              !accountCenter.loginController.isRunning else { return }
         section = target
         focusedSection = target
     }
