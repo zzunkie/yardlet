@@ -35,6 +35,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         let actions = context.actions
         self.actions = [actions.chooseOption != nil, actions.answer != nil, actions.showHarnessSettings != nil,
                         actions.subtaskControls != nil, actions.subtaskControls?.stop != nil,
+                        actions.subtaskControls?.runInBackground != nil,
                         actions.providerNotices != nil, actions.rewind != nil, actions.runInTerminal != nil,
                         actions.signIn != nil, actions.signIn?.moveTo != nil]
         self.drawsLimitCard = drawsLimitCard

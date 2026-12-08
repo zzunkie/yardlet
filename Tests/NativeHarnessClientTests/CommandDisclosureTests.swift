@@ -94,6 +94,7 @@ final class CommandDisclosureTests: XCTestCase {
     func testAClaudeCodeTurnDrawsItsCommandsFolded() throws {
         let directory = try WindowlessRender.directory("command-disclosure-qa")
         var stopped: [String] = []
+        var backgrounded: [String] = []
         let entries = ClaudeTurn.entries()
         for appearance in WindowlessRender.Appearance.allCases {
             let drawing = try ConversationDrawing.draw(
@@ -123,10 +124,13 @@ final class CommandDisclosureTests: XCTestCase {
             XCTAssertTrue(buttons.contains(L10n.string("Allow")) && buttons.contains(L10n.string("Deny")), "\(buttons)")
             XCTAssertEqual(buttons.filter { $0 == L10n.string("Stop task") }.count, 1,
                            "the running shell task stops from its line: \(buttons)")
+            XCTAssertEqual(buttons.filter { $0 == L10n.string("Run in background") }.count, 1,
+                           "only the running foreground shell task moves to the background: \(buttons)")
         }
 
         let host = WindowlessRender.Host(
-            ClaudeTurn.timeline(entries, actions: ClaudeTurn.actions { stopped.append($0) })
+            ClaudeTurn.timeline(entries, actions: ClaudeTurn.actions(stop: { stopped.append($0) },
+                                                                     background: { backgrounded.append($0) }))
                 .frame(width: ClaudeTurn.size.width, height: ClaudeTurn.size.height, alignment: .top),
             size: ClaudeTurn.size, appearance: .light
         )
@@ -134,6 +138,8 @@ final class CommandDisclosureTests: XCTestCase {
         host.settle(until: { host.accessibilityElements().contains(label: L10n.string("Stop task")) })
         XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Stop task")))
         XCTAssertEqual(stopped, ["toolu_measure"])
+        XCTAssertTrue(host.hosting.pressButton(labeled: L10n.string("Run in background")))
+        XCTAssertEqual(backgrounded, ["toolu_measure"])
 
         XCTAssertTrue(host.hosting.pressButton(labeled: ClaudeTurn.words(ClaudeTurn.measuring, .running)))
         XCTAssertTrue(host.hosting.pressButton(labeled: ClaudeTurn.ranOne))
@@ -339,10 +345,12 @@ private enum ClaudeTurn {
         ], harness: .claudeCode)
     }
 
-    static func actions(stop: @escaping (String) -> Void) -> ConversationActions {
+    static func actions(stop: @escaping (String) -> Void,
+                        background: @escaping (String) -> Void = { _ in }) -> ConversationActions {
         var actions = ConversationActions(chooseOption: { _, _ in }, answer: { _, _ in })
         actions.subtaskControls = HarnessActivityActions(open: { _ in }, stop: { stop($0.id) },
-                                                         isStopping: { _ in false }, error: { _ in nil })
+                                                         isStopping: { _ in false }, error: { _ in nil },
+                                                         runInBackground: { background($0.id) })
         return actions
     }
 

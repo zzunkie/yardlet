@@ -42,6 +42,7 @@ struct TaskDetail: View {
     @State private var selectedSubtaskID: String?
     @State private var subtaskReturnSurfaceID: String?
     @State private var stoppingSubtaskIDs: Set<String> = []
+    @State private var backgroundingSubtaskIDs: Set<String> = []
     @State private var subtaskErrors: [String: String] = [:]
     @State private var stoppingTerminalIDs: Set<String> = []
 
@@ -83,6 +84,7 @@ struct TaskDetail: View {
             selectedSubtaskID = nil
             subtaskReturnSurfaceID = nil
             stoppingSubtaskIDs = []
+            backgroundingSubtaskIDs = []
             subtaskErrors = [:]
             stoppingTerminalIDs = []
         }
@@ -622,6 +624,10 @@ struct TaskDetail: View {
         guard session.harness == .claudeCode, conversationActions.readSubtask != nil else { return nil }
         var stop: (@MainActor @Sendable (HarnessActivity) -> Void)?
         if isProviderAttached && conversationActions.stopSubtask != nil { stop = { activity in stopSubtask(activity) } }
+        var runInBackground: (@MainActor @Sendable (HarnessActivity) -> Void)?
+        if isProviderAttached && conversationActions.backgroundSubtask != nil {
+            runInBackground = { activity in backgroundSubtask(activity) }
+        }
         return HarnessActivityActions(
             open: { activity in
                 selectedSubtaskID = activity.id
@@ -631,7 +637,9 @@ struct TaskDetail: View {
             },
             stop: stop,
             isStopping: { stoppingSubtaskIDs.contains($0) },
-            error: { subtaskErrors[$0] }
+            error: { subtaskErrors[$0] },
+            runInBackground: runInBackground,
+            isMovingToBackground: { backgroundingSubtaskIDs.contains($0) }
         )
     }
 
@@ -657,9 +665,22 @@ struct TaskDetail: View {
         }
     }
 
+    private func backgroundSubtask(_ activity: HarnessActivity) {
+        guard !backgroundingSubtaskIDs.contains(activity.id),
+              let runInBackground = conversationActions.backgroundSubtask else { return }
+        backgroundingSubtaskIDs.insert(activity.id)
+        subtaskErrors.removeValue(forKey: activity.id)
+        Task {
+            do { try await runInBackground(activity) }
+            catch { subtaskErrors[activity.id] = error.localizedDescription }
+            backgroundingSubtaskIDs.remove(activity.id)
+        }
+    }
+
     private func clearSubtask() {
         selectedSubtaskID = nil
         stoppingSubtaskIDs.removeAll()
+        backgroundingSubtaskIDs.removeAll()
         subtaskErrors.removeAll()
         subtaskReturnSurfaceID = nil
         if panelState.trailingSurfaceID == "subtask" { panelState.trailingSurfaceID = nil }

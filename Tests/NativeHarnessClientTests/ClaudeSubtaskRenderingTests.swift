@@ -40,7 +40,7 @@ final class ClaudeSubtaskRenderingTests: XCTestCase {
         let agent = HarnessActivity(id: "toolu_agent", kind: "Agent", title: "Explore the README",
                                     input: "Read README.md and report the title", subtask: reference)
         let controls = HarnessActivityActions(open: { _ in }, stop: { _ in }, isStopping: { _ in false },
-                                              error: { _ in nil })
+                                              error: { _ in nil }, runInBackground: { _ in })
         let rewind = ConversationRewindActions(
             beginCodexEdit: { _ in }, beginClaudeEdit: { _ in }, cancelEdit: {}, loadFilePoints: { [] },
             previewFiles: { _ in throw CancellationError() }, restoreFiles: { _ in throw CancellationError() }
@@ -78,6 +78,18 @@ final class ClaudeSubtaskRenderingTests: XCTestCase {
                                           to: directory.appending(path: "parent-card-\(appearance.suffix).png"))
             let cardLabels = card.elements.flatMap { [$0.label, $0.value] }
             XCTAssertTrue(cardLabels.contains(L10n.string("Open child task")), "\(cardLabels)")
+            XCTAssertEqual(cardLabels.filter { $0 == L10n.string("Run in background") }.count, 1, "\(cardLabels)")
+            var moved = agent
+            moved.isBackground = true
+            let background = try ConversationDrawing.draw(
+                TaskConversationView(harness: .claudeCode, workspaceURL: session.workspaceURL,
+                                     entries: [parent[0], TranscriptEntry(content: .activity(moved, state: .running))],
+                                     sessionStatus: .running, actions: parentActions),
+                size: NSSize(width: 620, height: 360), appearance: appearance
+            )
+            let backgroundLabels = background.elements.flatMap { [$0.label, $0.value] }
+            XCTAssertTrue(backgroundLabels.contains(L10n.string("Stop task")), "\(backgroundLabels)")
+            XCTAssertFalse(backgroundLabels.contains(L10n.string("Run in background")), "\(backgroundLabels)")
 
             let panel = try ConversationDrawing.draw(
                 HarnessSubtaskPane(activity: agent, session: session, readingPosition: TranscriptReadingPosition(),
@@ -94,6 +106,7 @@ final class ClaudeSubtaskRenderingTests: XCTestCase {
             XCTAssertFalse(panel.elements.contains { $0.role == "AXMenuButton" }, "no message menu in the child")
             XCTAssertFalse(labels.contains(L10n.string("Open child task")), "no subtask controls in the child")
             XCTAssertFalse(labels.contains(L10n.string("Stop task")))
+            XCTAssertFalse(labels.contains(L10n.string("Run in background")))
         }
     }
 }

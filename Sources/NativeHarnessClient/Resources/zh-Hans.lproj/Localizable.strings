@@ -619,6 +619,8 @@
 "Open child task" = "打开子任务";
 "Stop task" = "停止任务";
 "Stop requested" = "已请求停止";
+"Run in background" = "在后台运行";
+"Moving to background" = "正在移到后台";
 "This task is no longer running." = "此任务已不再运行。";
 "This task is no longer available." = "此任务已不可用。";
 "Task control is unavailable." = "任务控制不可用。";

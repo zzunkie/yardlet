@@ -36,6 +36,7 @@ struct ConversationActions {
     var providerNotices: TaskProviderNotices? = nil
     var readSubtask: (@MainActor @Sendable (HarnessActivity) async throws -> HarnessSubtaskTranscript)? = nil
     var stopSubtask: (@MainActor @Sendable (HarnessActivity) async throws -> Void)? = nil
+    var backgroundSubtask: (@MainActor @Sendable (HarnessActivity) async throws -> Void)? = nil
     var subtaskControls: HarnessActivityActions? = nil
     var loadLineDetail: ((String) -> Void)? = nil
     var connectorViews: ConnectorViewHost? = nil

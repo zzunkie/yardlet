@@ -256,6 +256,8 @@ struct ConversationWorkLine: View, Equatable {
         let canRunInTerminal: Bool
         let canStop: Bool
         let isStopping: Bool
+        let canRunInBackground: Bool
+        let isMovingToBackground: Bool
         let stopError: String?
     }
 
@@ -272,6 +274,8 @@ struct ConversationWorkLine: View, Equatable {
         offers = Offers(
             isLiveThought: isLiveThought, wording: harness, workspaceURL: workspaceURL, canRunInTerminal: runInTerminal != nil, canStop: subtaskControls?.stop != nil,
             isStopping: task.map { subtaskControls?.isStopping($0) ?? false } ?? false,
+            canRunInBackground: subtaskControls?.runInBackground != nil,
+            isMovingToBackground: task.map { subtaskControls?.isMovingToBackground($0) ?? false } ?? false,
             stopError: task.flatMap { subtaskControls?.error($0) }
         )
     }
@@ -348,7 +352,7 @@ struct ConversationWorkLine: View, Equatable {
         let stop = stopTask(command)
         return VStack(alignment: .leading, spacing: 2) {
             commandStatusLine(command, words: words, output: output, showsCommand: showsCommand,
-                              failedExit: failedExit, stop: stop)
+                              failedExit: failedExit, stop: stop, background: backgroundTask(command))
             if let error = stop?.error {
                 Text(error)
                     .font(.yardlet(.caption, scale: interfaceScale))
@@ -360,7 +364,7 @@ struct ConversationWorkLine: View, Equatable {
 
     private func commandStatusLine(
         _ command: ConversationCommand, words: [ConversationLineWords], output: String, showsCommand: Bool,
-        failedExit: Bool, stop: ConversationStopTaskButton?
+        failedExit: Bool, stop: ConversationStopTaskButton?, background: ConversationBackgroundTaskButton?
     ) -> some View {
         ConversationStatusLine(
             words: words, phase: item.phase,
@@ -372,6 +376,7 @@ struct ConversationWorkLine: View, Equatable {
                 .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
             if command.isApproved { ConversationAllowedMark() }
         } actions: {
+            if let background { background }
             if let stop { stop }
             if let terminalCommand = ConversationRunInTerminalButton.offer(command.command, runInTerminal) {
                 ConversationRunInTerminalButton(action: terminalCommand)
@@ -408,6 +413,16 @@ struct ConversationWorkLine: View, Equatable {
                                        subtask: task.reference)
         return ConversationStopTaskButton(isStopping: controls.isStopping(task.activityID),
                                           error: controls.error(task.activityID)) { stop(activity) }
+    }
+
+    private func backgroundTask(_ command: ConversationCommand) -> ConversationBackgroundTaskButton? {
+        guard item.phase == .running, !command.isBackground, let task = command.task, task.reference.taskID != nil,
+              let controls = subtaskControls, let runInBackground = controls.runInBackground else { return nil }
+        let activity = HarnessActivity(id: task.activityID, kind: "Bash", title: command.description ?? command.command,
+                                       subtask: task.reference)
+        return ConversationBackgroundTaskButton(isMoving: controls.isMovingToBackground(task.activityID)) {
+            runInBackground(activity)
+        }
     }
 
     private func fileChangeLine(_ change: ConversationFileChange) -> some View {
@@ -579,6 +594,27 @@ private struct StreamingThoughtDetail: View {
                     .textSelection(.enabled)
             }
         }
+    }
+}
+
+struct ConversationBackgroundTaskButton: View {
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+    let isMoving: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = L10n.string(isMoving ? "Moving to background" : "Run in background")
+        Button(action: action) {
+            Image(systemName: "arrow.down.right.circle")
+                .font(.system(size: 10 * interfaceScale, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.borderless)
+        .parityPointer()
+        .disabled(isMoving)
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 

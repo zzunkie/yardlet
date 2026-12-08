@@ -94,6 +94,76 @@ final class ClaudeSubtaskTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testRunInBackgroundNamesTheToolUseOnlyWhileItRunsInTheForegroundOnBothRoutes() async throws {
+        XCTAssertEqual(ClaudeProtocol.backgroundTasks(id: "bg-1", toolUseID: "toolu_1"), .object([
+            "type": .string("control_request"), "request_id": .string("bg-1"),
+            "request": .object(["subtype": .string("background_tasks"), "tool_use_id": .string("toolu_1")])
+        ]))
+        for routed in [false, true] {
+            let transport = FakeClaudeTransport()
+            let direct = ClaudeAdapter(executableURL: URL(filePath: "/tmp/fake-claude"), transportFactory: { _ in transport })
+            let adapter: any HarnessAdapter = routed
+                ? YHPProviderCompatibilityAdapter(adapter: direct, manifest: HarnessProtocolCompatibilityManifest.claude())
+                : direct
+            let controller = try XCTUnwrap(adapter as? any HarnessSubtaskControlling)
+            let handle = try await adapter.createSession(.init(localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/tmp/subtasks"), initialPrompt: nil))
+            let recorder = SubtaskEventRecorder()
+            let collector = Task {
+                for await event in await adapter.events(for: handle) { await recorder.append(event.payload) }
+            }
+            func backgrounded() async -> [JSONValue] {
+                await transport.requestedValues.filter { $0["request"]?["subtype"]?.stringValue == "background_tasks" }
+            }
+            func refused(_ activityID: String) async {
+                do { try await controller.backgroundSubtask(activityID: activityID, in: handle); XCTFail("\(activityID) on \(routed)") }
+                catch {}
+            }
+            try await adapter.send("Parent work", to: handle)
+            await transport.emit(start("task-f", tool: "tool-f", backgrounded: false, type: "local_bash"))
+            await transport.emit(start("task-g", tool: "tool-g", backgrounded: false, type: "local_agent"))
+            await transport.emit(start("task-b", tool: "tool-b"))
+            try await waitUntil {
+                await recorder.values.contains { if case let .activityStarted(a) = $0 { a.id == "tool-b" } else { false } }
+            }
+            try await controller.backgroundSubtask(activityID: "tool-f", in: handle)
+            let first = await backgrounded()
+            XCTAssertEqual(first.last?["request"], .object([
+                "subtype": .string("background_tasks"), "tool_use_id": .string("tool-f")]))
+            await refused("tool-b")
+            await transport.emit(.object(["type": .string("system"), "subtype": .string("task_updated"),
+                "task_id": .string("task-f"), "patch": .object(["is_backgrounded": .bool(true)])]))
+            try await waitUntil {
+                await recorder.values.contains {
+                    if case let .activityUpdated(a) = $0 { a.id == "tool-f" && a.isBackground == true } else { false }
+                }
+            }
+            await refused("tool-f")
+            await transport.setBackgroundsTask(false)
+            await refused("tool-g")
+            await transport.setBackgroundsTask(true)
+            await transport.setTaskControlError(.capabilityUnavailable("Rejected by Claude"))
+            do { try await controller.backgroundSubtask(activityID: "tool-g", in: handle); XCTFail("Error discarded") }
+            catch { XCTAssertEqual(error.localizedDescription, "Rejected by Claude") }
+            await transport.setTaskControlError(nil)
+            let subtypes = await transport.requestSubtypes
+            XCTAssertFalse(subtypes.contains("interrupt"))
+            XCTAssertFalse(subtypes.contains("stop_task"))
+            let sent = await backgrounded()
+            XCTAssertEqual(sent.count, 3)
+            await transport.emit(.object(["type": .string("result"), "is_error": .bool(false)]))
+            try await waitUntil {
+                await recorder.values.contains { if case .turnCompleted = $0 { true } else { false } }
+            }
+            await refused("tool-g")
+            let afterTurn = await backgrounded()
+            XCTAssertEqual(afterTurn.count, 3)
+            collector.cancel()
+            await adapter.close(handle)
+            await refused("tool-f")
+        }
+    }
+
     func testBackgroundIdentitySurvivesParentCompletionAndTerminalPatch() throws {
         var projection = ClaudeSessionProjection()
         _ = projection.payloads(from: start("background", tool: "tool"))
@@ -166,10 +236,10 @@ final class ClaudeSubtaskTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(HarnessActivity.self, from: data).subtask, completed?.subtask)
     }
 
-    private func start(_ id: String, tool: String) -> JSONValue {
+    private func start(_ id: String, tool: String, backgrounded: Bool = true, type: String = "local_agent") -> JSONValue {
         .object(["type": .string("system"), "subtype": .string("task_started"), "task_id": .string(id),
             "tool_use_id": .string(tool), "description": .string("Review"),
-            "task_type": .string("local_agent"), "is_backgrounded": .bool(true)])
+            "task_type": .string(type), "is_backgrounded": .bool(backgrounded)])
     }
 }
 

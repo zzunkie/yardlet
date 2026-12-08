@@ -446,6 +446,14 @@ struct ClaudeSessionProjection: Sendable {
         }
     }
 
+    func foregroundToolUseID(for activityID: String) -> String? {
+        taskOrder.lazy.compactMap { id -> String? in
+            guard let task = self.tasks[id], task.activity.id == activityID, !task.terminal,
+                  !task.foregroundTurnEnded, task.activity.isBackground != true else { return nil }
+            return task.activity.subtask?.toolUseID
+        }.first
+    }
+
     private mutating func correlateAgentResult(_ frame: JSONValue) {
         guard frame["type"]?.stringValue == "user",
               let block = frame["message"]?["content"]?.arrayValue?.first(where: {

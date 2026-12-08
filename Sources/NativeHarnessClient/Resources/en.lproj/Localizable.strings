@@ -619,6 +619,8 @@
 "Open child task" = "Open child task";
 "Stop task" = "Stop task";
 "Stop requested" = "Stop requested";
+"Run in background" = "Run in background";
+"Moving to background" = "Moving to background";
 "This task is no longer running." = "This task is no longer running.";
 "This task is no longer available." = "This task is no longer available.";
 "Task control is unavailable." = "Task control is unavailable.";

@@ -548,6 +548,20 @@ actor ClaudeAdapter:
         _ = try await transport.request(ClaudeProtocol.stopTask(id: requestID, taskID: taskID), id: requestID)
     }
 
+    func backgroundSubtask(activityID: String, in session: HarnessSessionHandle) async throws {
+        guard handles[session.localSessionID] == session,
+              let toolUseID = projections[session.localSessionID]?.foregroundToolUseID(for: activityID) else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task is no longer running."))
+        }
+        let transport = try transport(for: session)
+        let requestID = takeRequestID(prefix: "background-tasks")
+        let response = try await transport.request(
+            ClaudeProtocol.backgroundTasks(id: requestID, toolUseID: toolUseID), id: requestID)
+        guard response["backgrounded"]?.boolValue != false else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task is no longer running."))
+        }
+    }
+
     func respond(
         to permissionRequestID: String,
         decision: PermissionDecision,
