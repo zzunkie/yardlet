@@ -90,8 +90,9 @@ xcrun simctl launch booted com.zzunkie.yardlet.remote -demo YES -openTask 0F1E00
   Macs paired through it paired. The relay is `YardletRelayURL` in `Config/Yardlet-Info.plist`.
 - The phone's key for each Mac is in the Keychain, on this device only and never in a backup; the list of Macs
   (their public keys, addresses and relay room) is in Application Support, also left out of backups.
-- Only the Mac on screen is connected, and only while the app is in front: iOS suspends an app in the background, and
-  the Mac pushes to a phone only while it holds no connection from it.
+- Only the Mac on screen is connected, and only while the app is in front or a notification's Deny or Reply is being
+  answered: iOS suspends an app in the background, and the Mac pushes to a phone only while it holds no connection
+  from it.
 - The same network is found with Bonjour (`_yardlet._tcp`, which asks for Local Network access once), next to the
   addresses the Mac named and the relay. `NSAllowsLocalNetworking` and the `ts.net` exception let the WebSocket reach
   a Mac's direct address without TLS; the Noise handshake authenticates the Mac by its key on every path.
@@ -99,7 +100,8 @@ xcrun simctl launch booted com.zzunkie.yardlet.remote -demo YES -openTask 0F1E00
   Application Support (`remote/outbox/`, never backed up), sealed with AES-GCM under a key kept in the Keychain on
   this device only. The conversation shows each one at its end as waiting, sending, written over 12 hours ago, unsure
   or not sent, with Edit, Copy, Remove and, where it fits, Send Now or Retry. The queue sends when a message is
-  written, when the Mac's snapshot comes and when the app comes to the front; nothing runs in the background. Each
+  written, when the Mac's snapshot comes, when the app comes to the front and while a notification's Reply is answered;
+  nothing else runs in the background. Each
   message carries a `clientMessageId` (docs/REMOTE_PROTOCOL.md, `sendMessage`): one that went without an answer goes
   again with the same ID only to a Mac whose snapshot says `clientMessageIds`, and to an older Mac it waits as unsure
   for the person. One written over 12 hours ago asks before it goes, one the Mac refused stays as not sent, and a
@@ -125,7 +127,21 @@ needs the APNs key to send any of this (relay/README.md).
 An ordinary approval's notification offers Allow Once. It opens the app once the phone is unlocked and sends nothing
 until App Lock is open too; the app then reads the task's page again on a live connection to that Mac and allows only
 the same request, still pending, with a command short enough to allow unread (whole, one line, at most 120
-characters). Anything else opens the task's card instead. The app icon's badge counts the tasks with a notification in
+characters). Anything else opens the task's card instead.
+
+The same notification also offers Deny and Reply, and a finished or failed task's offers Reply; a question's, a
+browser tab's or a code's, an approval the phone cannot answer by its request ID, and the demo's offer neither. Every
+button asks for the phone to be unlocked first, and the lock screen shows neither the content nor the buttons. With
+App Lock off, Deny and Reply are answered without opening the app (`MobileNoticeActionHandler`): the app connects to
+the Mac on screen for at most 15 seconds, inside the time iOS gives a notification's action. A reply goes through the
+queue above with its `clientMessageId`; one the Mac took clears the notification, one that did not go in time stays
+queued and the notification says it waits, and one the Mac refused says so and opens the task. A reply to another
+paired Mac goes straight to that Mac's queue without connecting, and waits until that Mac is on screen. A denial is
+never queued: one the Mac took, or a request no longer waiting, clears the notification, and anything else, including
+a denial for a Mac not on screen, turns it into one that opens the request's card. With App Lock on, the buttons open
+the app and answer once it is unlocked, as Allow Once does; a reply is kept in a notification saying it goes once App
+Lock is open, so it is not lost if the app is left locked. The buttons are registered again whenever App Lock is turned
+on or off, and an answer that arrives in the background while App Lock is on is still held for it. The app icon's badge counts the tasks with a notification in
 Notification Center: the extension sets it for each push, and the app lowers it when a notification is withdrawn, its
 task is read, or the list shows the task no longer waiting or unread. The demo shows one approval notification a few
 seconds after the person leaves the app, scheduled on the phone; it asks for notification permission when it starts and

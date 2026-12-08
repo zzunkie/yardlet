@@ -30,7 +30,9 @@ final class PhoneModel {
     @ObservationIgnored private var demo: DemoMac?
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var pushRegistration: (provider: String, token: String)?
-    @ObservationIgnored private var notificationAllow: Task<Void, Never>?
+    @ObservationIgnored private var notificationAnswer: Task<Void, Never>?
+    @ObservationIgnored private var answerHolds = 0
+    @ObservationIgnored private lazy var noticeActions = MobileNoticeActionHandler(port: self)
     @ObservationIgnored private var demoNoticeAt: Date?
 
     private var selectedHostID: String {
@@ -123,13 +125,13 @@ final class PhoneModel {
     }
 
     func submitMessage(macID: String, taskID: String, text: String,
-                       followUp: RemoteFollowUpMode? = nil) async -> MobileOutboxSubmission {
+                       followUp: RemoteFollowUpMode? = nil, untilTried: Bool = false) async -> MobileOutboxSubmission {
         let paired = hosts.contains { $0.id == macID } || session?.id == macID
         let revoked = session?.id == macID && session?.connection == .removed
         guard paired, !revoked else {
             return MobileOutboxSubmission(id: nil, outcome: .refused(RemoteError(.notFound)))
         }
-        return await outbox.submit(macID: macID, taskID: taskID, text: text, followUp: followUp)
+        return await outbox.submit(macID: macID, taskID: taskID, text: text, followUp: followUp, untilTried: untilTried)
     }
 
     func queues(for session: HostSession) -> Bool {
@@ -322,7 +324,7 @@ final class PhoneModel {
                 return
             }
             let content = UNMutableNotificationContent()
-            PushNotice.fill(content, with: event, hostID: hostID)
+            PushNotice.fill(content, with: event, hostID: hostID, answers: false)
             let center = UNUserNotificationCenter.current()
             content.badge = NSNumber(value: PushNotice.badge((await center.deliveredNotifications()).map(\.request.content) + [content]))
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
@@ -351,9 +353,9 @@ final class PhoneModel {
             Task { await PushNotice.withdraw { host, _ in host.map { !known.contains($0) } ?? false } }
         case .background:
             isActive = false
-            notificationAllow?.cancel()
-            notificationAllow = nil
-            session?.stop()
+            notificationAnswer?.cancel()
+            notificationAnswer = nil
+            if answerHolds == 0 { session?.stop() }
             lock.appWentAway()
             if let demo, let session, session.isDemo { scheduleDemoNotice(demo, hostID: session.id) }
         default:
@@ -391,18 +393,76 @@ final class PhoneModel {
     }
 
     func allowOnceFromNotification(taskID: String, hostID: String, requestID: String) {
+        whenUnlocked(taskID: taskID, hostID: hostID) { session, mayAnswer in
+            await session.allowOnceFromNotification(taskID: taskID, requestID: requestID, mayAnswer: mayAnswer)
+        }
+    }
+
+    func answerNotification(_ answer: NoticeAnswer) async {
+        if lock.isEnabled, UIApplication.shared.applicationState != .background {
+            switch answer.kind {
+            case let .deny(requestID):
+                whenUnlocked(taskID: answer.taskID, hostID: answer.macID) { session, mayAnswer in
+                    guard mayAnswer() else { return }
+                    if case let .failed(error) = await session.denyFromNotification(taskID: answer.taskID,
+                                                                                    requestID: requestID),
+                       error.code != .requestNotFound {
+                        session.commandError = HostSession.message(for: error, host: session.name)
+                    }
+                }
+            case let .reply(text):
+                let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !words.isEmpty else { return await NoticeFollowUp.post(.ignored, for: answer) }
+                await NoticeFollowUp.post(.unlock(words), for: answer)
+                replyWhenUnlocked(answer, text: words)
+            }
+            return
+        }
+        let result = switch answer.kind {
+        case let .deny(requestID):
+            await noticeActions.deny(macID: answer.macID, taskID: answer.taskID, requestID: requestID)
+        case let .reply(text):
+            await noticeActions.reply(macID: answer.macID, taskID: answer.taskID, text: text)
+        }
+        await NoticeFollowUp.post(result, for: answer)
+    }
+
+    func replyWhenUnlocked(_ answer: NoticeAnswer, text: String) {
+        whenUnlocked(taskID: answer.taskID, hostID: answer.macID, needsConnection: false) { [weak self] _, mayAnswer in
+            guard let self, mayAnswer() else { return }
+            _ = await submitMessage(macID: answer.macID, taskID: answer.taskID, text: text)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [answer.noticeID])
+            await PushNotice.withdraw { _, _ in false }
+        }
+    }
+
+    func hold(_ macID: String) -> () -> Void {
+        guard let session, session.id == macID else { return {} }
+        answerHolds += 1
+        if isActive { session.reconnectNow() } else { session.start() }
+        var released = false
+        return { [weak self] in
+            guard !released, let self else { return }
+            released = true
+            answerHolds -= 1
+            if answerHolds == 0, !isActive { self.session?.stop() }
+        }
+    }
+
+    private func whenUnlocked(taskID: String, hostID: String, needsConnection: Bool = true,
+                              _ work: @escaping @MainActor (HostSession, @escaping () -> Bool) async -> Void) {
         openNotification(taskID: taskID, hostID: hostID)
         guard let session, session.id == hostID else { return }
-        notificationAllow?.cancel()
-        notificationAllow = Task { [weak self] in
+        notificationAnswer?.cancel()
+        notificationAnswer = Task { [weak self] in
             let mayAnswer = { [weak self] in
                 self?.session === session && self?.isActive == true && self?.lock.isLocked == false
             }
             var deadline: ContinuousClock.Instant?
             while !Task.isCancelled, self?.session === session {
                 if mayAnswer() {
-                    if session.isConnected {
-                        await session.allowOnceFromNotification(taskID: taskID, requestID: requestID, mayAnswer: mayAnswer)
+                    if session.isConnected || !needsConnection {
+                        await work(session, mayAnswer)
                         return
                     }
                     let end = deadline ?? .now + .seconds(30)

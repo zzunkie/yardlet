@@ -1,6 +1,7 @@
 import Foundation
 import LocalAuthentication
 import Observation
+import UserNotifications
 
 @MainActor
 @Observable
@@ -39,6 +40,7 @@ final class AppLock {
         guard await confirm(enabled ? String(localized: "Turn on App Lock") : String(localized: "Turn off App Lock")) else { return }
         isEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "appLock")
+        UNUserNotificationCenter.current().setNotificationCategories(PushNotice.categories(appLock: enabled))
     }
 
     var isAvailable: Bool {

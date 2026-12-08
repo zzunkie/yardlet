@@ -220,6 +220,7 @@ public final class MobileOutbox {
     @ObservationIgnored private let newID: () -> String
     @ObservationIgnored private var held: [String: AnyHashableSendable] = [:]
     @ObservationIgnored private var firstOutcomes: [String: CheckedContinuation<MobileOutboxFirstOutcome, Never>] = [:]
+    @ObservationIgnored private var tries: [String: CheckedContinuation<MobileOutboxFirstOutcome, Never>] = [:]
     @ObservationIgnored private var draining = false
     @ObservationIgnored private var drainAgain = false
     @ObservationIgnored private var staleTimer: Task<Void, Never>?
@@ -289,13 +290,14 @@ public final class MobileOutbox {
     }
 
     public func submit(macID: String, taskID: String, text: String,
-                       followUp: RemoteFollowUpMode? = nil) async -> MobileOutboxSubmission {
+                       followUp: RemoteFollowUpMode? = nil, untilTried: Bool = false) async -> MobileOutboxSubmission {
         guard let id = enqueue(macID: macID, taskID: taskID, text: text, followUp: followUp) else {
             return MobileOutboxSubmission(id: nil, outcome: .refused(RemoteError(.emptyMessage)))
         }
         guard macID == self.macID, messages.contains(where: { $0.id == id }) else {
             return MobileOutboxSubmission(id: id, outcome: .queued)
         }
+        if untilTried { return MobileOutboxSubmission(id: id, outcome: await firstTry(of: id)) }
         let outcome = await withCheckedContinuation { continuation in
             if let earlier = firstOutcomes.updateValue(continuation, forKey: id) { earlier.resume(returning: .queued) }
             kick()
@@ -307,6 +309,7 @@ public final class MobileOutbox {
         held[id] = nil
         change(macID) { $0.filter { $0.id != id } }
         resolve(id, .queued)
+        settleTry(id, .queued)
         kick()
     }
 
@@ -321,6 +324,7 @@ public final class MobileOutbox {
         held[id] = nil
         change(macID) { list in list.map { $0.id == id ? replacement : $0 } }
         resolve(id, .queued)
+        settleTry(id, .queued)
         kick()
         return true
     }
@@ -400,12 +404,14 @@ public final class MobileOutbox {
         switch outcome {
         case .sent:
             resolve(id, .sent)
+            settleTry(id, .sent)
         case .notSent:
             resolve(id, .queued)
             guard current, link?.connection(to: pick.macID)?.id == pick.connection.id else { return false }
             hold(id, on: pick.connection.id, for: MobileOutboxRules.retryAfter)
         case .unknown:
             resolve(id, .queued)
+            settleTry(id, .queued)
             if pick.safe, current { hold(id, on: pick.connection.id, for: MobileOutboxRules.retryAfter) }
         case let .refused(error):
             if error.code == .rateLimited {
@@ -413,6 +419,7 @@ public final class MobileOutbox {
                 if current { hold(id, on: pick.connection.id, for: MobileOutboxRules.rateLimitWait) }
             } else {
                 resolve(id, .refused(error))
+                settleTry(id, .refused(error))
             }
         }
         return current
@@ -432,11 +439,28 @@ public final class MobileOutbox {
         firstOutcomes.removeValue(forKey: id)?.resume(returning: outcome)
     }
 
+    private func firstTry(of id: String) async -> MobileOutboxFirstOutcome {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { return continuation.resume(returning: .queued) }
+                if let earlier = tries.updateValue(continuation, forKey: id) { earlier.resume(returning: .queued) }
+                kick()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.settleTry(id, .queued) }
+        }
+    }
+
+    private func settleTry(_ id: String, _ outcome: MobileOutboxFirstOutcome) {
+        tries.removeValue(forKey: id)?.resume(returning: outcome)
+    }
+
     private func forgetInFlight() {
         held = [:]
-        let waiting = firstOutcomes
+        let waiting = Array(firstOutcomes.values) + Array(tries.values)
         firstOutcomes = [:]
-        for continuation in waiting.values { continuation.resume(returning: .queued) }
+        tries = [:]
+        for continuation in waiting { continuation.resume(returning: .queued) }
     }
 
     private func change(_ mac: String?, creating: Bool = false,

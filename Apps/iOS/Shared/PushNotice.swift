@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import YardletMobileCore
 import YardletRemote
 
 enum PushNotice {
@@ -9,8 +10,12 @@ enum PushNotice {
     static let hostKey = "yardletHost"
     static let requestKey = "yardletRequest"
 
+    static let replyKey = "yardletReply"
+
     static let allowOnceAction = "allowOnce"
-    static let allowOnceCategory = "approval.allowOnce"
+    static let denyAction = "deny"
+    static let replyAction = "reply"
+    static let answeredCategory = "answered"
 
     static func open(_ userInfo: [AnyHashable: Any]) -> (event: RemoteEvent, keyID: String)? {
         guard userInfo["v"] as? String == "1", let keyID = userInfo["k"] as? String, let sealed = userInfo["y"] as? String,
@@ -54,6 +59,12 @@ enum PushNotice {
         var isRequest: Bool { self != .finished && self != .failed }
 
         var opensBrowser: Bool { self == .browser || self == .code }
+
+        var endsTurn: Bool { self == .finished || self == .failed }
+    }
+
+    static func category(_ kind: Kind, actions: [MobileNoticeActionKind]) -> String {
+        actions.isEmpty ? kind.rawValue : kind.rawValue + "." + actions.map(\.rawValue).joined(separator: "+")
     }
 
     static func kind(of event: RemoteEvent) -> Kind? {
@@ -93,7 +104,8 @@ enum PushNotice {
         return requestID
     }
 
-    static func fill(_ content: UNMutableNotificationContent, with event: RemoteEvent, hostID: String?) {
+    static func fill(_ content: UNMutableNotificationContent, with event: RemoteEvent, hostID: String?,
+                     answers: Bool = true) {
         guard let kind = kind(of: event) else { return }
         content.categoryIdentifier = kind.rawValue
         if kind == .link {
@@ -117,21 +129,54 @@ enum PushNotice {
         var info = content.userInfo
         info[taskKey] = event.taskId
         info[hostKey] = hostID
-        if hostID != nil, let requestID = allowOnceRequest(event) {
-            content.categoryIdentifier = allowOnceCategory
+        if hostID != nil {
+            let requestID = allowOnceRequest(event)
+            let actions = MobileNoticeActions.actions(approvalRequest: requestID != nil, turnEnded: kind.endsTurn,
+                                                      answers: answers, appLock: false)
+            content.categoryIdentifier = category(kind, actions: actions.map(\.kind))
             info[requestKey] = requestID
         }
         content.userInfo = info
     }
 
-    static var categories: Set<UNNotificationCategory> {
-        let allowOnce = UNNotificationAction(identifier: allowOnceAction, title: String(localized: "Allow Once", table: "Push"),
-                                             options: [.foreground, .authenticationRequired])
-        return Set(Kind.allCases.map {
-            UNNotificationCategory(identifier: $0.rawValue, actions: [], intentIdentifiers: [],
-                                   hiddenPreviewsBodyPlaceholder: $0.placeholder, options: [])
-        } + [UNNotificationCategory(identifier: allowOnceCategory, actions: [allowOnce], intentIdentifiers: [],
-                                    hiddenPreviewsBodyPlaceholder: Kind.approval.placeholder, options: [])])
+    static func categories(appLock: Bool) -> Set<UNNotificationCategory> {
+        var categories: [String: UNNotificationCategory] = [
+            answeredCategory: UNNotificationCategory(identifier: answeredCategory, actions: [], intentIdentifiers: [],
+                                                     hiddenPreviewsBodyPlaceholder: String(localized: "Reply", table: "Push"),
+                                                     options: [])
+        ]
+        for kind in Kind.allCases {
+            for approval in kind == .approval ? [false, true] : [false] {
+                for answers in [false, true] {
+                    let actions = MobileNoticeActions.actions(approvalRequest: approval, turnEnded: kind.endsTurn,
+                                                              answers: answers, appLock: appLock)
+                    let identifier = category(kind, actions: actions.map(\.kind))
+                    categories[identifier] = UNNotificationCategory(identifier: identifier, actions: actions.map(action),
+                                                                    intentIdentifiers: [],
+                                                                    hiddenPreviewsBodyPlaceholder: kind.placeholder,
+                                                                    options: [])
+                }
+            }
+        }
+        return Set(categories.values)
+    }
+
+    private static func action(_ action: MobileNoticeAction) -> UNNotificationAction {
+        var options: UNNotificationActionOptions = action.requiresUnlock ? [.authenticationRequired] : []
+        if action.opensApp { options.insert(.foreground) }
+        switch action.kind {
+        case .allowOnce:
+            return UNNotificationAction(identifier: allowOnceAction, title: String(localized: "Allow Once", table: "Push"),
+                                        options: options)
+        case .deny:
+            return UNNotificationAction(identifier: denyAction, title: String(localized: "Deny", table: "Push"),
+                                        options: options.union(.destructive))
+        case .reply:
+            return UNTextInputNotificationAction(identifier: replyAction, title: String(localized: "Reply", table: "Push"),
+                                                 options: options,
+                                                 textInputButtonTitle: String(localized: "Send", table: "Push"),
+                                                 textInputPlaceholder: String(localized: "Message to the task", table: "Push"))
+        }
     }
 
     static func badge(_ notices: [UNNotificationContent]) -> Int {

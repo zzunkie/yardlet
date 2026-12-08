@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories(PushNotice.categories)
+        center.setNotificationCategories(PushNotice.categories(appLock: UserDefaults.standard.bool(forKey: "appLock")))
         Task {
             let settings = await center.notificationSettings()
             if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
@@ -63,8 +63,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let opened = OpenedNotification(response)
         let done = UncheckedSendable(completionHandler)
         Self.onMain {
-            opened.open()
-            done.value()
+            let completion = NoticeCompletion(done.value)
+            Task {
+                await opened.open()
+                completion.finish()
+            }
         }
     }
 
@@ -81,8 +84,13 @@ private struct OpenedNotification: Sendable {
     let taskID: String?
     let hostID: String?
     let requestID: String?
-    let allowOnce: Bool
+    let action: String
+    let reply: String?
+    let heldReply: String?
     let browser: Bool
+    let noticeID: String
+    let title: String
+    let subtitle: String
 
     init(_ response: UNNotificationResponse) {
         let content = response.notification.request.content
@@ -90,16 +98,39 @@ private struct OpenedNotification: Sendable {
         taskID = info[PushNotice.taskKey] as? String
         hostID = info[PushNotice.hostKey] as? String
         requestID = info[PushNotice.requestKey] as? String
-        allowOnce = response.actionIdentifier == PushNotice.allowOnceAction
+        action = response.actionIdentifier
+        reply = (response as? UNTextInputNotificationResponse)?.userText
+        heldReply = info[PushNotice.replyKey] as? String
         browser = PushNotice.Kind(rawValue: content.categoryIdentifier)?.opensBrowser == true
+        noticeID = response.notification.request.identifier
+        title = content.title
+        subtitle = content.subtitle
     }
 
-    @MainActor func open() {
-        if allowOnce, let taskID, let hostID, let requestID {
-            PhoneModel.shared.allowOnceFromNotification(taskID: taskID, hostID: hostID, requestID: requestID)
-        } else {
-            PhoneModel.shared.openNotification(taskID: taskID, hostID: hostID, browser: browser)
+    @MainActor func open() async {
+        let model = PhoneModel.shared
+        guard let taskID, let hostID else {
+            return model.openNotification(taskID: taskID, hostID: hostID, browser: browser)
         }
+        let answer = { (kind: NoticeAnswer.Kind) in
+            NoticeAnswer(kind: kind, macID: hostID, taskID: taskID, noticeID: noticeID, title: title, subtitle: subtitle)
+        }
+        switch action {
+        case PushNotice.allowOnceAction:
+            guard let requestID else { break }
+            return model.allowOnceFromNotification(taskID: taskID, hostID: hostID, requestID: requestID)
+        case PushNotice.denyAction:
+            guard let requestID else { break }
+            return await model.answerNotification(answer(.deny(requestID: requestID)))
+        case PushNotice.replyAction:
+            return await model.answerNotification(answer(.reply(reply ?? "")))
+        case UNNotificationDefaultActionIdentifier:
+            guard let heldReply, model.isPaired(hostID) else { break }
+            return model.replyWhenUnlocked(answer(.reply(heldReply)), text: heldReply)
+        default:
+            break
+        }
+        model.openNotification(taskID: taskID, hostID: hostID, browser: browser)
     }
 }
 

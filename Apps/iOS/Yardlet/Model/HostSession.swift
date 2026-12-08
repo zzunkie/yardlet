@@ -728,6 +728,15 @@ final class HostSession: Identifiable {
         await perform(.answerApproval(taskID: taskID, requestID: requestID, answer: .allowOnce))
     }
 
+    func denyFromNotification(taskID: String, requestID: String) async -> MobileNoticeDenyOutcome {
+        guard isConnected else { return .notConnected }
+        let number = connectionNumber
+        let response = await response(to: .answerApproval(taskID: taskID, requestID: requestID, answer: .deny))
+        if response.ok { return .ok }
+        guard connectionNumber == number, isConnected else { return .notConnected }
+        return .failed(response.error ?? RemoteError(.internal))
+    }
+
     static let noticeLine = 120
 
     static func allowsUnread(_ request: RemoteItem) -> Bool {
