@@ -624,8 +624,7 @@ final class SidebarDotsRenderingTests: XCTestCase {
             await wait(SidebarHoverCardTiming.closeGrace + .milliseconds(100))
             XCTAssertEqual(shown(), "Fix the flaky sampler test")
             state.cardHovered(false)
-            await wait(SidebarHoverCardTiming.closeGrace + .milliseconds(100))
-            XCTAssertNil(shown())
+            try await waitUntil { shown() == nil }
             await wait(SidebarHoverCardTiming.warmInterval)
             hover(2, atEnd: true)
             XCTAssertEqual(shown(), "Tidy the README")

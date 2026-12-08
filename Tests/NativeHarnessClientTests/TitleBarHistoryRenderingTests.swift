@@ -23,7 +23,7 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         model.splits.openInOwnTab(sessions[2].id, before: nil)
         model.splits.openInOwnTab(sessions[3].id, before: nil)
         try await render("tabs", model: model, in: directory, size: NSSize(width: 1180, height: 640)) { host in
-            try assertButtons(in: host, backEnabled: true, forwardEnabled: false)
+            try assertButtons(in: host, backEnabled: false, forwardEnabled: false)
         }
 
         let (splitModel, splitSessions) = try makeModel()

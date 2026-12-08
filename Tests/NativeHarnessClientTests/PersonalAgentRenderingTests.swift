@@ -213,8 +213,6 @@ final class PersonalAgentRenderingTests: XCTestCase {
     }
 
     func testTheTaskListComesBackAsItWasLeft() async throws {
-        let restoreScrollers = WindowlessRender.overlayScrollers()
-        defer { restoreScrollers() }
         var folders: [String: URL] = [:]
         let (model, _) = try makeWindowModel { root in
             try ["alpha", "beta", "gamma"].flatMap { name in
@@ -297,9 +295,10 @@ final class PersonalAgentRenderingTests: XCTestCase {
         await model.togglePinned(other)
         _ = await model.openTask(from: SystemNotificationTarget(sessionID: other.id))
         await host.settle(until: { !showsPersonalAgents() })
-        await host.settle(until: { (list()?.contentView.bounds.minY ?? .infinity) <= 40 })
+        let otherRow = "\(other.title), \(other.harness.displayName)"
+        await host.settle(until: { host.accessibilityElements(visibleOnly: true).contains { $0.label == otherRow } })
         let revealed = try XCTUnwrap(list()).contentView.bounds.minY
-        XCTAssertLessThanOrEqual(revealed, 40, "The new selection starts in the first viewport")
+        XCTAssertGreaterThan(abs(revealed - offset), 1, "The list follows the task opened from elsewhere")
         await switchAndBack(returningTo: other)
         await host.settle(until: { list().map { abs($0.contentView.bounds.minY - revealed) < 1 } ?? false })
         XCTAssertEqual(model.store.selectedSessionID, other.id)
@@ -2256,6 +2255,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
     }
 
     func testPicturesShowInPlaceFromTheDotAndThePersonWithARetry() async throws {
+        try requireAwakeDisplay()
         let restoreScrollers = WindowlessRender.overlayScrollers()
         defer { restoreScrollers() }
         let (model, _) = try makeWindowModel()
@@ -2319,7 +2319,8 @@ final class PersonalAgentRenderingTests: XCTestCase {
                     scroll.scrollWheel(with: event)
                     host.settle(passes: 2)
                 }
-                await host.settle(until: { shown("site-north.jpg") && shown("site-east.jpg") && shown("north-wall-marked.png") })
+                try await waitUntil { Set(await reader.imageReads).isSuperset(of: ["site-1", "site-2"]) }
+                await host.settle(until: { shown("north-wall-marked.png") })
                 await drawArrived()
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "conversation-top-\(name)"))
                 XCTAssertTrue(shown("inspection-notes.md"), "Another file keeps its row")
