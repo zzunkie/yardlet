@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletMobileCore
 import YardletRemote
 
 @MainActor
@@ -63,6 +64,12 @@ final class HostSession: Identifiable {
         didSet { if pushRegistration?.token != oldValue?.token { registerPush() } }
     }
     @ObservationIgnored var onPushKey: ((_ key: Data, _ keyID: String) -> Void)?
+    @ObservationIgnored var onReady: (() -> Void)?
+    @ObservationIgnored var onRevoked: (() -> Void)?
+    @ObservationIgnored private var snapshotConnection: Int?
+    @ObservationIgnored private var snapshotSocket: Int?
+    @ObservationIgnored private let instanceID = UUID()
+    @ObservationIgnored private var clientMessageIDs = false
 
     @ObservationIgnored private var registeringPush: Task<Void, Never>?
     @ObservationIgnored private var connector: RemoteHostConnection?
@@ -182,6 +189,7 @@ final class HostSession: Identifiable {
             mailCalendarV2State = nil
             connection = .removed
             if !isDemo { PushTargets.remove(hostID: id) }
+            onRevoked?()
         case .stopped:
             failPending()
             mailCalendarV2State = nil
@@ -223,6 +231,7 @@ final class HostSession: Identifiable {
         case .revoked:
             mailCalendarV2State = nil
             connection = .removed
+            onRevoked?()
         case .linkRequest:
             guard let requestID = event.requestId, let code = event.code else { return }
             linkRequests.removeAll { $0.id == requestID }
@@ -261,7 +270,19 @@ final class HostSession: Identifiable {
 
     private func resync() {
         linkRequests = []
-        request(.snapshot) { [weak self] response in
+        let number = connectionNumber
+        let tag = SnapshotTag()
+        let markReady = { [weak self] in
+            guard let self, number == connectionNumber, let socket = tag.socket, let ids = tag.clientMessageIDs else { return }
+            clientMessageIDs = ids
+            snapshotConnection = number
+            snapshotSocket = socket
+            onReady?()
+        }
+        request(.snapshot, onSent: { socket in
+            tag.socket = socket
+            markReady()
+        }, onResponse: { [weak self] response in
             guard let self, response.ok else { return }
             projects = response.projects ?? []
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
@@ -275,7 +296,9 @@ final class HostSession: Identifiable {
             withdrawSettledNotices()
             browser.rewatch()
             takeFullConversation(response.fullConversation == true)
-        }
+            tag.clientMessageIDs = response.clientMessageIds == true
+            markReady()
+        })
         for taskID in subscribed { subscribe(taskID) }
     }
 
@@ -295,8 +318,13 @@ final class HostSession: Identifiable {
             reconnectNow()
             return
         }
+        let number = connectionNumber
         let response = await response(to: .snapshot)
         guard response.ok else { return }
+        if number == connectionNumber, snapshotConnection == number {
+            clientMessageIDs = response.clientMessageIds == true
+            onReady?()
+        }
         projects = response.projects ?? []
         tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
         newTask = response.newTask
@@ -954,6 +982,56 @@ final class HostSession: Identifiable {
         }
     }
 
+    private struct OutboxConnectionID: Hashable, Sendable {
+        let session: UUID
+        let number: Int
+    }
+
+    var outboxConnection: MobileOutboxConnection? {
+        guard isConnected, snapshotConnection == connectionNumber, snapshotSocket != nil else { return nil }
+        return MobileOutboxConnection(id: AnyHashableSendable(OutboxConnectionID(session: instanceID, number: connectionNumber)),
+                                      resendsSafely: clientMessageIDs)
+    }
+
+    func sendQueued(_ message: MobileQueuedMessage, on connection: MobileOutboxConnection) async
+        -> MobileOutboxSendOutcome {
+        guard outboxConnection?.id == connection.id, let connector, let socket = snapshotSocket else { return .notSent }
+        let number = connectionNumber
+        nextRequest += 1
+        let id = "p\(nextRequest)"
+        let attempt = QueuedAttempt()
+        let request = message.request
+        return await withCheckedContinuation { continuation in
+            attempt.continuation = continuation
+            pending[id] = { [weak self] response in
+                guard self?.connectionNumber == number else {
+                    attempt.connectionEnded = true
+                    if let sent = attempt.sent { attempt.finish(sent ? .unknown : .notSent) }
+                    return
+                }
+                attempt.finish(MobileOutboxRules.outcome(of: response, connectionEnded: false, wentOut: true))
+            }
+            Task { [weak self] in
+                let sent = await connector.send(id: id, request, onSocket: socket) != nil
+                attempt.sent = sent
+                if !sent {
+                    self?.pending.removeValue(forKey: id)
+                    attempt.finish(.notSent)
+                } else if attempt.connectionEnded {
+                    attempt.finish(.unknown)
+                }
+            }
+            attempt.timeout = Task { [weak self] in
+                try? await Task.sleep(for: Self.queuedSendTimeout)
+                guard !Task.isCancelled else { return }
+                self?.pending.removeValue(forKey: id)
+                attempt.finish(attempt.sent == false ? .notSent : .unknown)
+            }
+        }
+    }
+
+    static let queuedSendTimeout: Duration = .seconds(30)
+
     private func waitForConnection(within limit: Duration = .seconds(30)) async -> Bool {
         let end = ContinuousClock.now + limit
         while !isConnected {
@@ -964,13 +1042,21 @@ final class HostSession: Identifiable {
     }
 
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        self.request(request, onSent: nil, onResponse: onResponse)
+    }
+
+    private func request(_ request: RemoteRequest, onSent: ((Int) -> Void)?,
+                         onResponse: ((RemoteResponse) -> Void)?) {
         nextRequest += 1
         let id = "p\(nextRequest)"
         pending[id] = { onResponse?($0) }
         guard let connector else { return fail(id) }
         Task {
-            let sent = await connector.send(id: id, request)
-            if !sent { self.fail(id) }
+            if let socket = await connector.send(id: id, request, onSocket: nil) {
+                onSent?(socket)
+            } else {
+                self.fail(id)
+            }
         }
     }
 
@@ -1053,5 +1139,26 @@ final class HostSession: Identifiable {
             String(localized: "To use Mail and Calendar from here, allow full access for this device in Settings › Remote › Paired devices on \(host).")
         case .failed, .form: nil
         }
+    }
+}
+
+@MainActor
+private final class SnapshotTag {
+    var socket: Int?
+    var clientMessageIDs: Bool?
+}
+
+@MainActor
+private final class QueuedAttempt {
+    var sent: Bool?
+    var connectionEnded = false
+    var continuation: CheckedContinuation<MobileOutboxSendOutcome, Never>?
+    var timeout: Task<Void, Never>?
+
+    func finish(_ outcome: MobileOutboxSendOutcome) {
+        timeout?.cancel()
+        timeout = nil
+        continuation?.resume(returning: outcome)
+        continuation = nil
     }
 }

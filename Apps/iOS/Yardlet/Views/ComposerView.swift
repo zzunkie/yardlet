@@ -2,6 +2,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import YardletMobileCore
 import YardletRemote
 
 struct ComposerView: View {
@@ -28,8 +29,13 @@ struct ComposerView: View {
 
     private var task: RemoteTask? { session.task(taskID) }
     private var isRunning: Bool { task?.running == true }
+    private var queues: Bool {
+        PhoneModel.shared.queues(for: session) && task != nil && !conversation.isGone
+    }
+    private var wordsOnly: Bool { images.isEmpty && files.isEmpty }
     private var canSend: Bool {
         if editing != nil { return session.isConnected && !isSending && !trimmedDraft.isEmpty }
+        if queues && wordsOnly && !trimmedDraft.isEmpty && !isSending { return true }
         return session.isConnected && !isSending && !files.contains { $0.state == .uploading }
             && (!trimmedDraft.isEmpty || !images.isEmpty || !files.isEmpty)
     }
@@ -437,6 +443,12 @@ struct ComposerView: View {
         let mode = isRunning ? (followUp ?? session.followUp) : nil
         let attached = images.map { RemoteImage(type: "image/jpeg", data: $0.jpeg) }
         let uploads = files.compactMap { $0.state == .ready ? $0.uploadID : nil }
+        let queuesWords = queues && wordsOnly
+        if queuesWords && !(controlsUp && text.hasPrefix("/")) {
+            draft = ""
+            Task { await queue(text, followUp: mode) }
+            return
+        }
         isSending = true
         Task {
             if controlsUp, attached.isEmpty, uploads.isEmpty, text.hasPrefix("/") {
@@ -448,6 +460,12 @@ struct ComposerView: View {
                     isSending = false
                     return
                 }
+                if queuesWords {
+                    if trimmedDraft == text { draft = "" }
+                    isSending = false
+                    await queue(text, followUp: mode)
+                    return
+                }
             }
             let sent = await session.perform(.sendMessage(taskID: taskID, text: text, images: attached, followUp: mode,
                                                           files: uploads))
@@ -457,6 +475,17 @@ struct ComposerView: View {
                 files = []
             }
             isSending = false
+        }
+    }
+
+    private func queue(_ text: String, followUp: RemoteFollowUpMode?) async {
+        let submission = await PhoneModel.shared.submitMessage(macID: session.id, taskID: taskID, text: text,
+                                                               followUp: followUp)
+        guard case let .refused(error) = submission.outcome else { return }
+        if trimmedDraft.isEmpty, editing == nil {
+            if let id = submission.id { PhoneModel.shared.outbox.cancel(id) }
+            draft = text
+            session.commandError = HostSession.message(for: error, host: session.name)
         }
     }
 

@@ -11,6 +11,22 @@ enum Keychain {
         return result as? Data
     }
 
+    static func readOrCreate(service: String, account: String, make: () -> Data) -> Data? {
+        var query = base(service: service, account: account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        case errSecSuccess:
+            return result as? Data
+        case errSecItemNotFound:
+            let data = make()
+            return write(data, service: service, account: account) ? data : nil
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     static func write(_ data: Data, service: String, account: String, label: String? = nil) -> Bool {
         SecItemDelete(base(service: service, account: account) as CFDictionary)

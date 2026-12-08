@@ -4,6 +4,7 @@ import OSLog
 import SwiftUI
 import UIKit
 import UserNotifications
+import YardletMobileCore
 import YardletRemote
 
 @MainActor
@@ -21,6 +22,7 @@ final class PhoneModel {
     var browserToOpen: String?
     let lock = AppLock()
     let account = PhoneAccount()
+    let outbox: MobileOutbox
     private(set) var accountLink: AccountLink?
 
     @ObservationIgnored private let store: RemoteHostStore
@@ -44,8 +46,13 @@ final class PhoneModel {
         var excluded = folder
         try? excluded.setResourceValues(values)
         store = RemoteHostStore(fileURL: folder.appending(path: "hosts.json"))
+        outbox = MobileOutbox(store: MobileOutboxFileStore(folder: folder.appending(path: "outbox", directoryHint: .isDirectory),
+                                                           key: OutboxKey.load),
+                              link: nil)
         MacFileStore.clearAll()
         hosts = store.all().filter { keys.load(hostID: $0.id) != nil }
+        outbox.setLink(self)
+        outbox.keepOnly(Set(store.all().map(\.id)))
         if let host = hosts.first(where: { $0.id == selectedHostID }) ?? hosts.first { show(host) }
         #if DEBUG
         if let link = UserDefaults.standard.string(forKey: "openLink"), let url = URL(string: link) { open(url) }
@@ -82,8 +89,11 @@ final class PhoneModel {
         endDemo()
         session?.stop()
         let session = HostSession(host: store.host(host.id) ?? host, clientKey: key, hello: Self.hello, store: store)
+        session.onReady = { [weak outbox] in outbox?.kick() }
+        session.onRevoked = { [weak outbox, hostID = host.id] in outbox?.forgetMac(hostID) }
         attach(session)
         selectedHostID = host.id
+        outbox.switchMac(host.id)
     }
 
     private func attach(_ session: HostSession) {
@@ -96,6 +106,7 @@ final class PhoneModel {
     }
 
     func remove(_ hostID: String) async {
+        outbox.forgetMac(hostID)
         if let session, session.id == hostID {
             if session.isConnected { _ = await session.perform(.forgetDevice) }
             session.stop()
@@ -109,6 +120,20 @@ final class PhoneModel {
         store.remove(hostID)
         hosts = store.all()
         if let next = hosts.first { show(next) }
+    }
+
+    func submitMessage(macID: String, taskID: String, text: String,
+                       followUp: RemoteFollowUpMode? = nil) async -> MobileOutboxSubmission {
+        let paired = hosts.contains { $0.id == macID } || session?.id == macID
+        let revoked = session?.id == macID && session?.connection == .removed
+        guard paired, !revoked else {
+            return MobileOutboxSubmission(id: nil, outcome: .refused(RemoteError(.notFound)))
+        }
+        return await outbox.submit(macID: macID, taskID: taskID, text: text, followUp: followUp)
+    }
+
+    func queues(for session: HostSession) -> Bool {
+        outbox.macID == session.id
     }
 
     func open(_ url: URL) {
@@ -256,7 +281,10 @@ final class PhoneModel {
             host.update(from: reply)
             session?.stop()
             self.demo = demo
-            attach(HostSession(host: host, clientKey: key, hello: Self.hello, store: nil, isDemo: true))
+            let session = HostSession(host: host, clientKey: key, hello: Self.hello, store: nil, isDemo: true)
+            session.onReady = { [weak outbox] in outbox?.kick() }
+            attach(session)
+            outbox.switchMac(session.id)
         } catch {
             Logger(subsystem: "com.zzunkie.yardlet.remote", category: "demo")
                 .error("The demo did not start: \(String(describing: error), privacy: .public)")
@@ -271,6 +299,7 @@ final class PhoneModel {
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.demoNotice])
             Task { await PushNotice.withdraw { host, _ in host == demoID } }
             MacFileStore.clear(hostID: demoID)
+            outbox.forgetMac(demoID)
         }
         demoNoticeAt = nil
         session?.stop()
@@ -312,6 +341,7 @@ final class PhoneModel {
             isActive = true
             lock.appCameToFront()
             session?.reconnectNow()
+            outbox.kick()
             PushTargets.removeWaiting()
             if let at = demoNoticeAt, Date() < at {
                 UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.demoNotice])
@@ -385,6 +415,26 @@ final class PhoneModel {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
+    }
+}
+
+extension PhoneModel: MobileOutboxLink {
+    func connection(to macID: String) -> MobileOutboxConnection? {
+        guard let session, session.id == macID else { return nil }
+        return session.outboxConnection
+    }
+
+    func send(_ message: MobileQueuedMessage, on connection: MobileOutboxConnection,
+              to macID: String) async -> MobileOutboxSendOutcome {
+        guard let session, session.id == macID else { return .notSent }
+        return await session.sendQueued(message, on: connection)
+    }
+}
+
+enum OutboxKey {
+    static func load() -> Data? {
+        Keychain.readOrCreate(service: "com.zzunkie.yardlet.remote.outbox-key", account: "outbox",
+                              make: MobileOutboxCodec.newKey)
     }
 }
 
