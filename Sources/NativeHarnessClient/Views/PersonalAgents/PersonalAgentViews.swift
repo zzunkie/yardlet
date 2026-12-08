@@ -114,6 +114,7 @@ struct PersonalAgentsContent: View {
     @State private var loadingAttachment = false
     @State private var width: CGFloat = 0
     @State private var ownDetails = false
+    @State private var raisesDetails = false
     @Environment(\.personalAgentHeaderChrome) private var chrome
 
     private var detailsFit: Bool {
@@ -124,7 +125,7 @@ struct PersonalAgentsContent: View {
         nonmutating set { if let showsDetails { showsDetails.wrappedValue = newValue } else { ownDetails = newValue } }
     }
     private var showsDetailsBeside: Bool { detailsFit && detailsShown }
-    private var showsDetailsRaised: Bool { !detailsFit && detailsShown }
+    private var showsDetailsRaised: Bool { !detailsFit && raisesDetails }
 
     var body: some View {
 #if DEBUG
@@ -201,12 +202,13 @@ struct PersonalAgentsContent: View {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
+                .background(PersonalAgentWindowVisibility { [center] in center.setVisible($0, reporter: $1) })
             } else {
                 VStack(spacing: 0) {
                     if let showingName {
                         PersonalAgentHeader {
                             Text(showingName).font(.parity(.control, weight: .semibold, scale: interfaceScale)).lineLimit(1)
-                            Spacer(minLength: 8)
+                            PersonalAgentHeaderGap()
                         }
                     }
                     placeholder
@@ -214,9 +216,8 @@ struct PersonalAgentsContent: View {
             }
         }
         .background(ParityTheme.canvas)
-        .background(PersonalAgentWindowVisibility { [center] in center.setVisible($0, reporter: $1) })
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onChange(of: detailsFit) { _, fits in if !fits { detailsShown = false } }
+        .onChange(of: detailsFit) { _, _ in raisesDetails = false }
         .sheet(item: $preview) { file in
             PersonalAgentAttachmentPreview(file: file) { preview = nil }
         }
@@ -290,11 +291,13 @@ struct PersonalAgentsContent: View {
 
     private func dismissRaisedDetails() {
         guard showsDetailsRaised else { return }
-        withAnimation(.easeInOut(duration: 0.18)) { detailsShown = false }
+        withAnimation(.easeInOut(duration: 0.18)) { raisesDetails = false }
     }
 
     private func toggleDetails() {
-        withAnimation(.easeInOut(duration: 0.18)) { detailsShown.toggle() }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            if detailsFit { detailsShown.toggle() } else { raisesDetails.toggle() }
+        }
     }
 
     private func open(_ attachment: PersonalAgentAttachment) {
@@ -442,7 +445,7 @@ struct PersonalAgentConversationView: View {
                     Text(agent.name).font(.parity(.control, weight: .semibold, scale: scale)).lineLimit(1)
                     PersonalAgentLiveLabel(live: live, agent: agent, reconnecting: reconnecting)
                 }
-                Spacer(minLength: 8)
+                PersonalAgentHeaderGap()
                 originalMenu
                 ParityHeaderButton(systemName: "arrow.clockwise", help: L10n.string("Refresh"), action: refresh)
                     .disabled(conversation.isLoading)
@@ -618,7 +621,7 @@ struct PersonalAgentConversationView: View {
     private func messageActions(_ message: PersonalAgentMessage, inThread: Bool) -> PersonalAgentMessageActions {
         PersonalAgentMessageActions(
             copyText: message.isDeleted ? "" : message.text,
-            sentAt: message.isDeleted || message.text.isEmpty ? message.createdAt : nil,
+            sentAt: !message.isDeleted && message.text.isEmpty ? message.createdAt : nil,
             reply: canReply(to: message, inThread: inThread) ? { replyActions.open(message.id, nil) } : nil,
             timeFirst: message.author == .person)
     }
@@ -632,7 +635,7 @@ struct PersonalAgentConversationView: View {
             if message.isDeleted || !message.text.isEmpty {
                 HStack(alignment: .bottom, spacing: 8) {
                     Spacer(minLength: ConversationLayout.sentMessageLeadingSpace)
-                    if let sentAt = message.createdAt { PersonalAgentBubbleTime(date: sentAt) }
+                    if let sentAt = message.createdAt { PersonalAgentBubbleTime(date: sentAt, alignsTrailing: true) }
                     Group {
                         if message.isDeleted {
                             Text(L10n.string("Message deleted")).italic().foregroundStyle(ParityTheme.onAccentButton.opacity(0.75))
@@ -1301,26 +1304,51 @@ struct PersonalAgentBubbleWidth: Layout {
 
 struct PersonalAgentBubbleTime: View {
     let date: Date
+    var alignsTrailing = false
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        ConversationMessageTime(date: date)
-            .font(.system(size: 10.5 * scale))
-            .foregroundStyle(.tertiary)
-            .fixedSize()
-            .padding(.bottom, 2)
+        ZStack(alignment: alignsTrailing ? .bottomTrailing : .bottomLeading) {
+            Text(ConversationMessageTime.text(for: date))
+                .font(.yardlet(.caption, scale: scale))
+                .monospacedDigit()
+                .lineLimit(1)
+                .hidden()
+                .accessibilityHidden(true)
+            ConversationMessageTime(date: date)
+        }
+        .fixedSize()
+        .padding(.bottom, 2)
     }
 }
 
-struct PersonalAgentHeaderChrome: Equatable {
+struct PersonalAgentHeaderChrome {
     let height: CGFloat
+    var isTitleBar = false
     let wrap: @MainActor (AnyView) -> AnyView
+}
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.height == rhs.height }
+private struct PersonalAgentHeaderChromeKey: EnvironmentKey {
+    static var defaultValue: PersonalAgentHeaderChrome? { nil }
 }
 
 extension EnvironmentValues {
-    @Entry var personalAgentHeaderChrome: PersonalAgentHeaderChrome? = nil
+    var personalAgentHeaderChrome: PersonalAgentHeaderChrome? {
+        get { self[PersonalAgentHeaderChromeKey.self] }
+        set { self[PersonalAgentHeaderChromeKey.self] = newValue }
+    }
+}
+
+struct PersonalAgentHeaderGap: View {
+    @Environment(\.personalAgentHeaderChrome) private var chrome
+
+    var body: some View {
+        if chrome?.isTitleBar == true {
+            WindowDragRegion().frame(minWidth: 8, maxWidth: .infinity)
+        } else {
+            Spacer(minLength: 8)
+        }
+    }
 }
 
 struct PersonalAgentHeader<Content: View>: View {

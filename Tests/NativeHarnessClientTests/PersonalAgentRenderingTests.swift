@@ -145,6 +145,22 @@ final class PersonalAgentRenderingTests: XCTestCase {
             XCTAssertEqual(model.splits.selection, .personalAgent(juniper.id), "A notification opens its dot where the window is")
             await host.settle(until: showsConversation)
             try await waitUntil { await reader.messageReads(for: juniper.id) > 0 }
+
+            XCTAssertEqual(model.splits.tabs, [.personalAgent(juniper.id)])
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Hide sidebar")))
+            await host.settle(until: { visible(L10n.string("Show sidebar")) })
+            XCTAssertTrue(visible(L10n.string("Show sidebar")), "The agent's title row follows the hidden sidebar")
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Show sidebar")))
+            await host.settle(until: { visible("Atlas") })
+
+            let elsewhere = PersonalAgentIdentity(accountID: "other", userID: "person", agentID: "dot-3", roomID: "room-3")
+            model.splits.activate(.personalAgent(elsewhere))
+            let missing = L10n.string("This personal agent is not in the chosen account.")
+            await host.settle(until: { host.accessibilityElements().contains { $0.label == missing || $0.value == missing } })
+            XCTAssertTrue(Self.views(PersonalAgentWindowVisibility.ReportingView.self, in: host.hosting).isEmpty,
+                          "A tab that shows no conversation does not count another agent as seen")
+            host.settle(passes: 30)
+            try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "agent-missing-\(name).png"))
         }
     }
 

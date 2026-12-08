@@ -24,11 +24,10 @@ enum WindowTabProjection {
         details: [UUID: TaskAttentionDetail] = [:],
         shellBusy: Set<UUID> = [],
         pinned: Set<WindowItem> = [],
-        agentNames: [PersonalAgentIdentity: String] = [:],
-        unreadAgents: Set<PersonalAgentIdentity> = []
+        agentNames: [PersonalAgentIdentity: String] = [:]
     ) -> [WindowTab] {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let agents = Agents(names: agentNames, unread: unreadAgents)
+        let agents = Agents(names: agentNames)
         return items.compactMap { item -> WindowTab? in
             var tab = self.tab(item, byID: byID, splits: splits, details: details, shellBusy: shellBusy, agents: agents)
             tab?.isPinned = pinned.contains(item)
@@ -38,7 +37,6 @@ enum WindowTabProjection {
 
     private struct Agents {
         let names: [PersonalAgentIdentity: String]
-        let unread: Set<PersonalAgentIdentity>
 
         func name(_ agent: PersonalAgentIdentity) -> String { names[agent] ?? L10n.string("Personal agent") }
     }
@@ -71,10 +69,10 @@ enum WindowTabProjection {
                 kind: .split(isVertical: isVertical),
                 status: members.isEmpty ? nil
                     : SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
-                hasUnreadUpdate: members.contains(where: \.hasUnreadUpdate) || split.agent.map(agents.unread.contains) == true)
+                hasUnreadUpdate: members.contains(where: \.hasUnreadUpdate))
         case let .personalAgent(agent):
             return WindowTab(id: item, title: agents.name(agent), kind: .personalAgent, status: nil,
-                             hasUnreadUpdate: agents.unread.contains(agent))
+                             hasUnreadUpdate: false)
         }
     }
 }

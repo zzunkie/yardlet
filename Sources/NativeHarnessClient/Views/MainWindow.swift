@@ -445,7 +445,7 @@ struct MainWindow: View {
             personalAccountID = accountChoiceID
         }
         if let thread {
-            if model.splits.shownPersonalAgent == identity, sidebarSection == .tasks {
+            if model.splits.shownPersonalAgent == identity {
                 Task { await personalAgents.reveal(identity, thread: thread) }
             } else {
                 revealedPersonalThread = (identity, thread)
@@ -473,6 +473,14 @@ struct MainWindow: View {
         await personalAgents.reveal(identity, thread: pending)
     }
 
+    private var canOpenPersonalAgentInSplitView: Bool {
+        switch model.splits.selection {
+        case .home, .personalAgent: false
+        case .session: canSplit(.right)
+        case .split: model.splits.activeSplit?.agent != nil || canSplit(.right)
+        }
+    }
+
     private var personalAgentsWanted: Bool {
         personalAgentsExpanded || model.splits.tabs.contains { $0.personalAgent != nil }
             || model.splits.splits.contains { $0.agent != nil }
@@ -495,7 +503,7 @@ struct MainWindow: View {
             actions: PersonalAgentSidebarActions(
                 open: { revealPersonalAgent($0) },
                 openInNewTab: { openInNewTab(.personalAgent($0)) },
-                openInSplitView: model.splits.selection == .home ? nil : { openPersonalAgentInSplitView($0) },
+                openInSplitView: canOpenPersonalAgentInSplitView ? { openPersonalAgentInSplitView($0) } : nil,
                 accounts: { presentSettings(.harnesses) },
                 refresh: reconnectPersonalAgents)))
     }
@@ -740,6 +748,7 @@ struct MainWindow: View {
         case let .personalAgent(agent):
             personalAgentContent(agent, chrome: PersonalAgentHeaderChrome(
                 height: showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight,
+                isTitleBar: !showsWindowTabBar,
                 wrap: { AnyView(titleBar(for: item, accessory: $0)) }))
         case .split:
             VStack(spacing: 0) {
@@ -839,6 +848,7 @@ struct MainWindow: View {
             } else if let agent = pane.agent {
                 personalAgentContent(agent, chrome: PersonalAgentHeaderChrome(
                     height: isAtWindowTop ? ParityTheme.titleBarHeight : SplitLayoutMetrics.paneHeaderHeight,
+                    isTitleBar: isAtWindowTop,
                     wrap: { identity in
                         AnyView(paneHeader(pane, session: nil, agentHeader: identity, isFocused: isFocused,
                                            isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow, history: history,
@@ -879,7 +889,7 @@ struct MainWindow: View {
         })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Pane"))
-        .accessibilityValue(paneAccessibilityValue(session: session, isFocused: isFocused))
+        .accessibilityValue(paneAccessibilityValue(session: session, agent: pane.agent, isFocused: isFocused))
         .accessibilitySortPriority(ParityAccessibility.mainContent - Double(order))
         .focusSection()
     }
@@ -980,8 +990,8 @@ struct MainWindow: View {
         workspace.keyboardFocus.move(to: .chat)
     }
 
-    private func paneAccessibilityValue(session: SessionRecord?, isFocused: Bool) -> String {
-        var parts = [session?.title ?? L10n.string("New task")]
+    private func paneAccessibilityValue(session: SessionRecord?, agent: PersonalAgentIdentity?, isFocused: Bool) -> String {
+        var parts = [session?.title ?? agent.map(personalAgentName) ?? L10n.string("New task")]
         if let session { parts.append(session.status.displayName) }
         if isFocused { parts.append(L10n.string("Focused")) }
         return parts.joined(separator: ", ")
@@ -1430,7 +1440,9 @@ struct MainWindow: View {
     }
 
     private func splitName(_ split: SplitGroup) -> String {
-        split.customName ?? splitMembers(split).map(\.title).joined(separator: " + ")
+        split.customName ?? split.panes.compactMap { pane in
+            sessionRecord(pane.sessionID)?.title ?? pane.agent.map(personalAgentName)
+        }.joined(separator: " + ")
     }
 
     private func presentSplitRename(_ split: SplitGroup) {
@@ -1440,6 +1452,7 @@ struct MainWindow: View {
     }
 
     private func presentSplitArchive(_ split: SplitGroup) {
+        guard !splitMembers(split).isEmpty else { return }
         rememberShellFocus()
         splitToArchive = split
     }
@@ -1923,7 +1936,7 @@ struct MainWindow: View {
             rename: { presentSplitRename(split) },
             togglePinned: { model.splits.togglePinned(split.id) },
             dissolve: { model.splits.dissolve(split.id) },
-            archive: { presentSplitArchive(split) }
+            archive: splitMembers(split).isEmpty ? nil : { presentSplitArchive(split) }
         )
     }
 
@@ -2993,6 +3006,7 @@ struct MainWindow: View {
                     action: { model.splits.togglePinned(split.id) }
                 )
             )
+            if !splitMembers(split).isEmpty {
             items.append(
                 CommandPaletteItem(
                     id: "archive-split",
@@ -3002,6 +3016,7 @@ struct MainWindow: View {
                     action: { presentSplitArchive(split) }
                 )
             )
+            }
         }
         return items
     }

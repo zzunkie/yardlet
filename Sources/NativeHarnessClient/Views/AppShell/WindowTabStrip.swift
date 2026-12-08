@@ -234,6 +234,16 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.personalAgentTabMark) private var agentMark
+    @Environment(\.personalAgentWatch) private var agentWatch
+
+    private var hasUnreadUpdate: Bool {
+        if tab.hasUnreadUpdate { return true }
+        guard let watch = agentWatch else { return false }
+        switch tab.id {
+        case let .personalAgent(agent): return watch.unread[agent] != nil
+        default: return false
+        }
+    }
 
     private var showsClose: Bool { menu.close != nil && (isHovering || isSelected) && showsTitle }
 
@@ -266,7 +276,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
                             .frame(width: 16, height: 16)
                         if showsTitle {
                             Text(tab.title)
-                                .font(.parity(.control, weight: tab.hasUnreadUpdate ? .semibold : .regular,
+                                .font(.parity(.control, weight: hasUnreadUpdate ? .semibold : .regular,
                                               scale: interfaceScale))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)

@@ -43,7 +43,7 @@ struct PersonalAgentActivityView: View {
                 .lineLimit(1).truncationMode(.tail)
             let status = PersonalAgentDetailsPanel.statusText(reading.activity)
             if !status.isEmpty { Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1) }
-            Spacer(minLength: 8)
+            PersonalAgentHeaderGap()
             ParityHeaderButton(systemName: "arrow.clockwise", help: L10n.string("Refresh"), action: reload)
                 .disabled(history.phase == .loading)
                 .accessibilityLabel(L10n.string("Refresh task"))

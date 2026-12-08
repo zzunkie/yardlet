@@ -357,7 +357,7 @@ final class SplitStore {
         case .home:
             selection = .home
         case let .session(id):
-            if fillsEmptyPane, let split = activeSplit, split.focusedSessionID == nil, self.split(containing: id) == nil {
+            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, self.split(containing: id) == nil {
                 mutateSplit(split.id) { $0.place(id, in: $0.focusedPaneID) }
             } else {
                 selection = self.item(showing: id)
@@ -369,7 +369,7 @@ final class SplitStore {
             guard splits.contains(where: { $0.id == id }) else { return }
             selection = .split(id)
         case let .personalAgent(agent):
-            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, self.split(holding: agent) == nil {
+            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, split.agent == nil, self.split(holding: agent) == nil {
                 mutateSplit(split.id) { $0.place(agent: agent, in: $0.focusedPaneID) }
             } else {
                 selection = self.item(showing: agent)

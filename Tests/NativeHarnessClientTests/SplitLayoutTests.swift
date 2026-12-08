@@ -402,8 +402,19 @@ final class SplitLayoutTests: XCTestCase {
 
         store.split(.right)
         XCTAssertEqual(store.activeSplit?.panes.map(\.isEmpty), [false, true])
+        store.activate(.personalAgent(juniper))
+        XCTAssertEqual(store.selection, .personalAgent(juniper), "A second agent does not push the first out of its split")
+        store.activate(.personalAgent(atlas))
+        store.focusPane(try XCTUnwrap(store.activeSplit?.panes.first(where: \.isEmpty)).id)
         store.activate(.session(b))
         XCTAssertEqual(store.activeSplit?.sessionIDs, [b], "Choosing a task fills the pane beside the agent")
+
+        let c = UUID()
+        store.activate(.personalAgent(atlas))
+        XCTAssertEqual(store.activeSplit?.focusedPane.agent, atlas)
+        store.activate(.session(c))
+        XCTAssertEqual(store.selection, .session(c), "A task chosen while the agent's pane has focus opens on its own")
+        XCTAssertEqual(store.split(holding: atlas)?.sessionIDs, [b])
     }
 
     func testPersonalAgentTabsAndPanesSurviveSplitsFileAndEarlierFilesStillLoad() throws {
