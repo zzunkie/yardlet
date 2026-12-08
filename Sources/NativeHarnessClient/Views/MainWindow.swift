@@ -495,7 +495,7 @@ struct MainWindow: View {
     }
 
     private var personalAgentSidebar: AnyView {
-        AnyView(PersonalAgentSidebarSection(
+        AnyView(TaskObservationScope { PersonalAgentSidebarSection(
             center: personalAgents, accounts: personalAccounts, accountID: $personalAccountID,
             isExpanded: $personalAgentsExpanded,
             shown: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
@@ -505,17 +505,19 @@ struct MainWindow: View {
                 openInNewTab: { openInNewTab(.personalAgent($0)) },
                 openInSplitView: canOpenPersonalAgentInSplitView ? { openPersonalAgentInSplitView($0) } : nil,
                 accounts: { presentSettings(.harnesses) },
-                refresh: reconnectPersonalAgents)))
+                refresh: reconnectPersonalAgents)) })
     }
 
     @ViewBuilder
     private func personalAgentContent(_ identity: PersonalAgentIdentity, chrome: PersonalAgentHeaderChrome) -> some View {
-        PersonalAgentsContent(center: personalAgents, showing: identity, showingName: personalAgentName(identity),
-                              accountTitle: personalAccounts.first { $0.id == personalAccountID }?.title,
-                              showsDetails: $showsPersonalAgentDetails,
-                              onRetry: reconnectPersonalAgents,
-                              onAccounts: { presentSettings(.harnesses) })
-            .environment(\.personalAgentHeaderChrome, chrome)
+        TaskObservationScope {
+            PersonalAgentsContent(center: personalAgents, showing: identity, showingName: personalAgentName(identity),
+                                  accountTitle: personalAccounts.first { $0.id == personalAccountID }?.title,
+                                  showsDetails: $showsPersonalAgentDetails,
+                                  onRetry: reconnectPersonalAgents,
+                                  onAccounts: { presentSettings(.harnesses) })
+        }
+        .environment(\.personalAgentHeaderChrome, chrome)
     }
 
     private func openCloudItem(_ item: SidebarCloudItem) {
@@ -2190,7 +2192,7 @@ struct MainWindow: View {
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
         .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
-        .background { personalAgentHooks }
+        .background { TaskObservationScope { personalAgentHooks } }
         .environment(\.personalAgentTabMark, PersonalAgentTabMark { [personalAgents] identity in
             AnyView(PersonalAgentTabAvatar(center: personalAgents, identity: identity))
         })
