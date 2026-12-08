@@ -635,7 +635,8 @@ actor HarnessAccountBroker {
         guard connection?.homePath != nil else { return ["auth", subcommand] }
         let help = try? await AccountCommandRunner.run(executableURL: executableURL, arguments: ["auth", "--help"],
             environment: accountEnvironment(for: .openCode), timeout: .seconds(5))
-        return ["auth", subcommand] + (Self.openCodeOffersStandalone(helpOutput: help?.output) ? ["--standalone"] : [])
+        let offered = help?.exitCode == 0 && Self.openCodeOffersStandalone(helpOutput: help?.output)
+        return ["auth", subcommand] + (offered ? ["--standalone"] : [])
     }
 
     static func openCodeOffersStandalone(helpOutput: String?) -> Bool {
@@ -850,7 +851,8 @@ actor HarnessAccountBroker {
             return .signedIn
         }
         if harness == .kiroCLI, result.exitCode == 0, normalized.split(whereSeparator: \.isNewline).contains(where: {
-            $0.hasPrefix("logged in with ") || $0.hasPrefix("authenticated with ")
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return line.hasPrefix("logged in with ") || line.hasPrefix("authenticated with ")
         }) {
             return .signedIn
         }
@@ -982,8 +984,8 @@ actor HarnessAccountBroker {
 
     static func cursorAccountEmail(from output: String) -> String? {
         guard let value = structuredAccountPayload(from: output),
-              let email = value["email"]?.stringValue ?? value["userInfo"]?["email"]?.stringValue
-                  ?? value["user"]?["email"]?.stringValue,
+              let email = [value["email"], value["userInfo"]?["email"], value["user"]?["email"]]
+                  .compactMap({ $0?.stringValue }).first(where: { !$0.isEmpty }),
               email.count <= 200, email.contains("@"),
               email.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
               email.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }

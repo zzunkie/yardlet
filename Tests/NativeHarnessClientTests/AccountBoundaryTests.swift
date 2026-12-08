@@ -240,6 +240,8 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertEqual(HarnessAccountBroker.cursorAccountEmail(
             from: #"{"status":"authenticated","isAuthenticated":true,"userInfo":{"email":"owner@example.test","userId":1}}"#),
             "owner@example.test")
+        XCTAssertEqual(HarnessAccountBroker.cursorAccountEmail(
+            from: #"{"email":"","userInfo":{"email":"owner@example.test"}}"#), "owner@example.test")
     }
 
     func testAntigravityLoginUsesOfficialAgyAndExplainsQuietBrowserHandoff() async throws {
@@ -380,7 +382,8 @@ final class AccountBoundaryTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let program = root.appending(path: "opencode")
-        try "#!/bin/sh\necho '  --standalone  Run with a private server'\n".write(to: program, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nif [ \"$2\" = list ]; then echo 'OpenAI  OAuth  stored'; else echo '  --standalone  Run with a private server'; fi\n"
+            .write(to: program, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
         let isolated = HarnessAccountBroker(connection: ProviderConnection(id: "o", name: "O", harness: .openCode,
             providerID: nil, homePath: root.path(percentEncoded: false), credentialSelector: nil))
@@ -388,6 +391,9 @@ final class AccountBoundaryTests: XCTestCase {
         let logout = await isolated.logoutCommand(for: .openCode, executableURL: program)
         XCTAssertEqual(login?.arguments, ["auth", "login", "--standalone"])
         XCTAssertEqual(logout?.arguments, ["auth", "logout", "--standalone"])
+        let listed = await isolated.snapshot(for: try XCTUnwrap(HarnessCatalog.descriptor(for: .openCode)), executableURL: program)
+        XCTAssertEqual(listed.state, .signedIn)
+        XCTAssertTrue(listed.canLogout)
         let shared = await HarnessAccountBroker().loginCommand(for: .openCode, executableURL: program)
         XCTAssertEqual(shared?.arguments, ["auth", "login"], "The default home keeps OpenCode's own background service")
     }
@@ -646,6 +652,7 @@ final class AccountBoundaryTests: XCTestCase {
             (0, "Logged in with Builder ID\nEmail: owner@example.test\n", .signedIn),
             (0, "Authenticated with API key\n", .signedIn),
             (0, "Not authenticated with any method\n", .signedOut),
+            (0, "  Logged in with Builder ID\n", .signedIn),
             (1, "Logged in with Builder ID\n", .unknown),
             (0, "kiro-cli 3.5.0\n", .unknown)
         ] {
