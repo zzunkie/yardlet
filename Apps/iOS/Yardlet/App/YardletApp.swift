@@ -91,7 +91,7 @@ private struct OpenedNotification: Sendable {
         hostID = info[PushNotice.hostKey] as? String
         requestID = info[PushNotice.requestKey] as? String
         allowOnce = response.actionIdentifier == PushNotice.allowOnceAction
-        browser = content.categoryIdentifier == PushNotice.Kind.browser.rawValue
+        browser = PushNotice.Kind(rawValue: content.categoryIdentifier)?.opensBrowser == true
     }
 
     @MainActor func open() {

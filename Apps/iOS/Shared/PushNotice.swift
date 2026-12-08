@@ -25,13 +25,14 @@ enum PushNotice {
     }
 
     enum Kind: String, CaseIterable {
-        case approval, question, browser, finished, failed, link
+        case approval, question, browser, code, finished, failed, link
 
         var placeholder: String {
             switch self {
             case .approval: String(localized: "Approval requested", table: "Push")
             case .question: String(localized: "Question", table: "Push")
             case .browser: String(localized: "Waiting on a browser tab", table: "Push")
+            case .code: String(localized: "Verification code needed", table: "Push")
             case .finished: String(localized: "A task finished", table: "Push")
             case .failed: String(localized: "A task failed", table: "Push")
             case .link: String(localized: "Connection request", table: "Push")
@@ -43,13 +44,16 @@ enum PushNotice {
             case .approval: String(localized: "Approval requested", table: "Push")
             case .question: String(localized: "Question", table: "Push")
             case .browser: String(localized: "Browser tab", table: "Push")
+            case .code: String(localized: "Verification code needed", table: "Push")
             case .finished: String(localized: "Finished", table: "Push")
             case .failed: String(localized: "Failed", table: "Push")
             case .link: String(localized: "Connection request", table: "Push")
             }
         }
 
-        var isRequest: Bool { self == .approval || self == .question || self == .browser || self == .link }
+        var isRequest: Bool { self != .finished && self != .failed }
+
+        var opensBrowser: Bool { self == .browser || self == .code }
     }
 
     static func kind(of event: RemoteEvent) -> Kind? {
@@ -57,13 +61,18 @@ enum PushNotice {
         guard event.event == .attention else { return nil }
         switch event.state {
         case .waiting?:
-            if event.pendingKind == "browserHandoff" { return .browser }
+            if event.pendingKind == "browserHandoff" { return codeSite(event) == nil ? .browser : .code }
             return event.pendingRequest == .input ? .question : .approval
         case .unread? where (event.previousState == .active || event.previousState == .waiting) && event.announces != false:
             return event.indicator == .failed ? .failed : .finished
         default:
             return nil
         }
+    }
+
+    static func codeSite(_ event: RemoteEvent) -> String? {
+        guard let site = event.codeField?.site.trimmingCharacters(in: .whitespacesAndNewlines), !site.isEmpty else { return nil }
+        return site
     }
 
     static func withdraws(_ event: RemoteEvent) -> Bool {
@@ -94,7 +103,9 @@ enum PushNotice {
                 ?? String(localized: "Tap to review", table: "Push")
         } else {
             content.title = event.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Untitled task", table: "Push")
-            if kind.isRequest, let summary = event.summary, !summary.isEmpty {
+            if kind == .code, let site = codeSite(event) {
+                content.body = String(localized: "Verification code needed for \(site)", table: "Push")
+            } else if kind.isRequest, let summary = event.summary, !summary.isEmpty {
                 content.body = "\(kind.line) · \(summary)"
             } else {
                 content.body = kind.line

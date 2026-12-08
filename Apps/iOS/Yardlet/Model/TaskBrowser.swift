@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import YardletMobileCore
 import YardletRemote
 
 @MainActor
@@ -31,6 +32,8 @@ final class TaskBrowser {
         case refused(RemoteError?)
         case fileOutside
         case permissionGone
+        case codeNotTaken
+        case codeGone
     }
 
     private(set) var isOffered = false
@@ -57,6 +60,8 @@ final class TaskBrowser {
     private(set) var isUnavailable = false
     var refusal: Refusal?
     private(set) var answeredPrompt: Int?
+    private(set) var isSendingCode = false
+    private(set) var spentCodes: Set<String> = []
 
     private var remembered: [String: [RemoteBrowserTab]] = [:]
     @ObservationIgnored private var followed: String?
@@ -84,6 +89,8 @@ final class TaskBrowser {
     nonisolated static let scrollInterval: Duration = .milliseconds(100)
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
+
+    var isPageShown: Bool { picture.map { $0.tabID == tabID } ?? false }
 
     var isAgentHolding: Bool { watchedTab?.agentHolding == true && takenTabID != tabID }
 
@@ -186,6 +193,7 @@ final class TaskBrowser {
         dropNote()
         answeredPrompt = nil
         takenTabID = nil
+        isSendingCode = false
     }
 
     func select(_ tabID: String) {
@@ -479,6 +487,29 @@ final class TaskBrowser {
             self.refuse(taskID, gone ? .permissionGone : .refused(response.error))
         }
         if !sent { answeredPrompt = nil }
+    }
+
+    func fillCode(_ text: String) -> Bool {
+        guard let taskID, let tabID, let requestID = watchedTab?.requestId, !requestID.isEmpty, !spentCodes.contains(requestID),
+              MobileHandoffCode.canSend(text, pageShown: isPageShown, connected: isConnected(), sending: isSendingCode),
+              let code = RemoteOneTimeCode.normalized(text) else { return false }
+        flushScroll()
+        isSendingCode = true
+        refusal = nil
+        let sent = send(.fillCode(taskID: taskID, requestID: requestID, tabID: tabID, code: code)) { [weak self] response in
+            guard let self else { return }
+            self.isSendingCode = false
+            let outcome = MobileHandoffCode.outcome(response)
+            if outcome.closesField { self.spentCodes.insert(requestID) }
+            switch outcome {
+            case .taken: break
+            case .notTaken: self.refuse(taskID, .codeNotTaken)
+            case .gone: self.refuse(taskID, .codeGone)
+            case let .retry(error): self.refuse(taskID, .refused(error))
+            }
+        }
+        if !sent { isSendingCode = false }
+        return sent
     }
 
     private func refuse(_ taskID: String, _ refusal: Refusal) {

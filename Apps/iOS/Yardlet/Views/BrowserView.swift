@@ -1,4 +1,5 @@
 import SwiftUI
+import YardletMobileCore
 import YardletRemote
 
 struct BrowserTarget: Identifiable, Equatable {
@@ -37,6 +38,8 @@ struct BrowserView: View {
     @State private var barHeight: CGFloat = 0
     @State private var pageBottom: CGFloat = 0
     @State private var barTop: CGFloat = 0
+    @State private var code = ""
+    @FocusState private var isCodeFocused: Bool
 
     private var browser: TaskBrowser { session.browser }
     private var tab: RemoteBrowserTab? { browser.watchedTab }
@@ -44,6 +47,12 @@ struct BrowserView: View {
     private var isPasswordField: Bool { tab?.passwordField == true || tab?.inputMode == "password" }
     private var isWide: Bool { verticalSizeClass == .compact }
     private var leaves: Bool { session.hasSnapshot && (!browser.isOffered || session.task(taskID) == nil) }
+    private var codeSite: String? { MobileHandoffCode.site(task: session.task(taskID), tab: tab, spent: browser.spentCodes) }
+    private var codeHandoff: [String]? { codeSite.map { [tab?.requestId ?? "", $0] } }
+    private var canSendCode: Bool {
+        MobileHandoffCode.canSend(code, pageShown: browser.isPageShown, connected: session.isConnected,
+                                  sending: browser.isSendingCode || isAnswering)
+    }
 
     var body: some View {
         NavigationStack {
@@ -66,12 +75,17 @@ struct BrowserView: View {
             .toolbar { toolbar }
         }
         .onAppear { browser.show(taskID, tabID: tabID) }
-        .onDisappear { browser.hide() }
+        .onDisappear {
+            code = ""
+            isCodeFocused = false
+            browser.hide()
+        }
         .onChange(of: tab?.tabId) { typing.clear() }
         .onChange(of: tab.map(RemoteTabKeyboard.init)) { old, new in
             switch RemoteTabKeyboard.change(from: old, to: new) {
             case .raise:
-                guard isEnabled, !isEditingAddress, !isShowingTabs, !browser.isAgentHolding, scenePhase == .active else { return }
+                guard isEnabled, !isEditingAddress, !isCodeFocused, !isShowingTabs, !browser.isAgentHolding,
+                      scenePhase == .active else { return }
                 typing.beginTyping()
             case .dismiss:
                 typing.endTyping()
@@ -81,6 +95,13 @@ struct BrowserView: View {
         }
         .onChange(of: browser.isAgentHolding) { _, held in
             if held { typing.discard() }
+        }
+        .onChange(of: codeHandoff) {
+            code = ""
+            isCodeFocused = false
+        }
+        .onChange(of: isCodeFocused) { _, focused in
+            if focused { typing.endTyping() }
         }
         .onChange(of: leaves, initial: true) { _, leaves in
             if leaves { dismiss() }
@@ -235,12 +256,12 @@ struct BrowserView: View {
                     .prominentButton()
             }
             .controlSize(.small)
-            .disabled(isAnswering || !session.isConnected)
+            .disabled(isAnswering || browser.isSendingCode || !session.isConnected)
         }
     }
 
     private func answerHandoff(_ tab: RemoteBrowserTab, _ answer: RemoteHandoffAnswer) {
-        guard let requestID = tab.requestId else { return }
+        guard !isAnswering, !browser.isSendingCode, let requestID = tab.requestId else { return }
         typing.commit()
         isAnswering = true
         Task {
@@ -306,6 +327,8 @@ struct BrowserView: View {
         switch refusal {
         case .fileOutside: String(localized: "Files outside this task's folders open only on \(session.name).")
         case .permissionGone: String(localized: "This permission request is no longer open.")
+        case .codeNotTaken: String(localized: "The code couldn't go into this page. Type it into the tab.")
+        case .codeGone: String(localized: "This tab no longer takes a code from here. Type it into the tab.")
         case let .refused(error): Self.words(for: error, host: session.name)
         }
     }
@@ -363,6 +386,9 @@ struct BrowserView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 0) {
+            if let codeSite {
+                codeBar(codeSite)
+            }
             if isDragging {
                 dragModeBar
             }
@@ -444,6 +470,54 @@ struct BrowserView: View {
                 .accessibilityHidden(true)
                 .disabled(!isEnabled || browser.isAgentHolding)
         }
+    }
+
+    private func codeBar(_ site: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Verification code for \(site)", systemImage: "number")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            HStack(spacing: 8) {
+                TextField("Code from a text or authenticator", text: $code)
+                    .textContentType(.oneTimeCode)
+                    .keyboardType(.asciiCapable)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.send)
+                    .privacySensitive()
+                    .focused($isCodeFocused)
+                    .onSubmit(sendCode)
+                    .onChange(of: code) { _, text in
+                        if text.count > 64 { code = String(text.prefix(64)) }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 40)
+                    .background(YardletPalette.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Button(action: sendCode) {
+                    Text("Send")
+                        .opacity(browser.isSendingCode ? 0 : 1)
+                        .overlay { if browser.isSendingCode { ProgressView() } }
+                }
+                .prominentButton()
+                .disabled(!canSendCode)
+            }
+            if !browser.isPageShown {
+                Text("You can send it once the page shows")
+                    .font(.footnote)
+                    .foregroundStyle(YardletPalette.onSurfaceVariant)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(YardletPalette.surfaceContainerLow)
+        .overlay(alignment: .top) { Rectangle().fill(YardletPalette.outlineVariant).frame(height: 0.5) }
+    }
+
+    private func sendCode() {
+        guard !isAnswering, browser.fillCode(code) else { return }
+        code = ""
+        isCodeFocused = false
     }
 
     private var dragModeBar: some View {
