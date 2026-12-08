@@ -13,6 +13,26 @@ final class RuntimeSelectionStoreTests: XCTestCase {
         )
     }
 
+    func testGrokBuildLooksInItsInstallerFolderAndCursorAgentRefusesTheGrokBinary() throws {
+        let home = URL(filePath: "/tmp/home", directoryHint: .isDirectory)
+        XCTAssertEqual(Array(RuntimeSelectionStore.candidates(for: .grokBuild, home: home).prefix(2)).map { $0.path(percentEncoded: false) },
+                       ["/tmp/home/.grok/bin/grok", "/tmp/home/.local/bin/grok"])
+        XCTAssertEqual(HarnessCatalog.descriptor(for: .grokBuild)?.websiteURL.absoluteString, "https://docs.grok.com/build")
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "nhc-cursor-grok-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloads = root.appending(path: ".grok/downloads", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        let grok = downloads.appending(path: "grok-1.0.106-macos-aarch64")
+        XCTAssertTrue(FileManager.default.createFile(atPath: grok.path(percentEncoded: false), contents: Data()))
+        let cursorAlias = root.appending(path: "cursor-agent")
+        try FileManager.default.createSymbolicLink(at: cursorAlias, withDestinationURL: grok)
+        XCTAssertFalse(RuntimeSelectionStore.isCompatibleRuntime(cursorAlias, for: .cursorAgent))
+        XCTAssertFalse(RuntimeSelectionStore.isCompatibleRuntime(root.appending(path: "grok"), for: .cursorAgent))
+        XCTAssertTrue(RuntimeSelectionStore.isCompatibleRuntime(root.appending(path: "cursor-agent-real"), for: .cursorAgent))
+        XCTAssertTrue(RuntimeSelectionStore.isCompatibleRuntime(cursorAlias, for: .grokBuild))
+    }
+
     func testConnectedDescriptorsContainOnlyExecutableSelections() throws {
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory

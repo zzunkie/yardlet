@@ -29,7 +29,6 @@ final class HarnessCatalogTests: XCTestCase {
             descriptors.filter { $0.transport == .piRPC }.map(\.id),
             [.pi]
         )
-        XCTAssertTrue(descriptors.filter(\.isLegacy).isEmpty)
         XCTAssertEqual(
             descriptors.filter { $0.transport == .cursorStreamJSON }.map(\.id),
             [.cursorAgent]

@@ -1082,6 +1082,8 @@
 "%.0f hour limit" = "%.0f 小时限额";
 "%.0f minute limit" = "%.0f 分钟限额";
 "%.0f%% remaining" = "剩余 %.0f%%";
+"Monthly limit" = "每月限额";
+"On-demand spending" = "按需用量";
 "%@ authentication is ready in Pi." = "Pi 中的 %@ 身份验证已就绪。";
 "%@ is not connected in Pi." = "Pi 中尚未连接 %@。";
 "Account nickname" = "账号昵称";

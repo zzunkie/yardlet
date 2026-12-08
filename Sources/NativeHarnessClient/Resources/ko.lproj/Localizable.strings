@@ -1082,6 +1082,8 @@
 "%.0f hour limit" = "%.0f시간 한도";
 "%.0f minute limit" = "%.0f분 한도";
 "%.0f%% remaining" = "%.0f%% 남음";
+"Monthly limit" = "월간 한도";
+"On-demand spending" = "추가 사용 금액";
 "%@ authentication is ready in Pi." = "Pi에서 %@ 인증을 사용할 수 있습니다.";
 "%@ is not connected in Pi." = "Pi에서 %@에 연결하지 않았습니다.";
 "Account nickname" = "계정 이름";

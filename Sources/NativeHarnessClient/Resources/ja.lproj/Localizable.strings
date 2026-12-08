@@ -1082,6 +1082,8 @@
 "%.0f hour limit" = "%.0f 時間の上限";
 "%.0f minute limit" = "%.0f 分の上限";
 "%.0f%% remaining" = "残り %.0f%%";
+"Monthly limit" = "月間上限";
+"On-demand spending" = "従量課金の利用額";
 "%@ authentication is ready in Pi." = "Pi で %@ の認証の準備ができました。";
 "%@ is not connected in Pi." = "%@ は Pi に接続されていません。";
 "Account nickname" = "アカウントのニックネーム";

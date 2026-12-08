@@ -13,6 +13,10 @@ enum HarnessCenterFilter: String, CaseIterable, Identifiable {
 }
 
 enum HarnessCenterListingProjection {
+    static func isListed(_ descriptor: HarnessDescriptor, installed: Bool, hasAccounts: Bool, hasTasks: Bool) -> Bool {
+        !descriptor.isLegacy || installed || hasAccounts || hasTasks
+    }
+
     static func matches(
         _ descriptor: HarnessDescriptor,
         snapshot: HarnessAccountSnapshot?,

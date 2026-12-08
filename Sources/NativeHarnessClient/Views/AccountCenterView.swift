@@ -454,10 +454,15 @@ struct ConnectionCenterContent: View {
     }
 
     private var filteredHarnesses: [HarnessDescriptor] {
-        HarnessCatalog.builtIns.filter {
-            HarnessCenterListingProjection.matches($0, snapshot: connections.defaultSnapshots[$0.id], query: searchText,
-                filter: .all)
-                && (filter == .all || (filter == .connected) == (runtimeSelections.knownURL(for: $0.id) != nil))
+        HarnessCatalog.builtIns.filter { descriptor in
+            HarnessCenterListingProjection.isListed(descriptor,
+                installed: runtimeSelections.knownURL(for: descriptor.id) != nil,
+                hasAccounts: connections.connections.contains { $0.harness == descriptor.id }
+                    || connections.defaultSnapshots[descriptor.id]?.state == .signedIn,
+                hasTasks: harnessUsage?.withTasks.contains(descriptor.id) == true)
+                && HarnessCenterListingProjection.matches(descriptor, snapshot: connections.defaultSnapshots[descriptor.id],
+                    query: searchText, filter: .all)
+                && (filter == .all || (filter == .connected) == (runtimeSelections.knownURL(for: descriptor.id) != nil))
         }
     }
 

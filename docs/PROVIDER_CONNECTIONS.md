@@ -73,7 +73,7 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
 | OpenCode | A separate model provider | Per-account XDG data/config/state/cache | The existing CLI lookup boundary | Choose the environment in a new task |
 | Hermes Agent | A separate model provider | HERMES_HOME | No safe structured lookup | Choose the environment in a new task |
 | Kimi Code | Its own service or a provider set in the CLI | KIMI_CODE_HOME | Not shown; the CLI publishes none | Choose the environment in a new task |
-| Grok Build | Its own service | GROK_HOME | Not polled by Yardlet. The CLI's plan lookup uses its background service. | Choose the environment in a new task |
+| Grok Build | Its own service | GROK_HOME | Monthly credits and on-demand spending from `grok usage --json`, read only while Grok's background service already runs | Choose the environment in a new task |
 | Kiro CLI | Its own service | None | Not shown; `whoami` publishes none | Sign out and sign in with the CLI |
 | Other harnesses | The default or external provider settings that the CLI owns | Keep the existing connection | Only public lookups verified before | No extra paths are made up |
 
@@ -226,7 +226,7 @@ CLI can still use the sign-in in its own folder.
 | OpenCode | Provider credentials are stored in its XDG data area. Connections isolate the XDG config, data, state and cache directories, including session storage. | Compare the effective directory set. `auth list` enumerates providers and credential types. It cannot establish that two separately configured directories use the same person and workspace. |
 | Hermes Agent | Provider credentials and history follow `HERMES_HOME` (default `~/.hermes`), with the provider fallback described above. | Compare the effective home. The account broker runs no provider refresh or usage probe. A pooled credential's provider name cannot identify its owner. |
 | Kimi Code | Config, named credentials and sessions follow `KIMI_CODE_HOME` (default `~/.kimi-code`). | Compare the effective home. `provider list` reports configured providers and models, without an account/workspace identity or quota. |
-| Grok Build | OAuth uses `GROK_HOME/auth.json` and sessions use the same home (default `~/.grok`). The default runtime can also receive an API key. | Compare the effective home. The broker checks file metadata or key presence. Grok 1.0.104 offers plan limits through `usage --json`, which needs its background service. Yardlet does not start that lookup. |
+| Grok Build | OAuth uses `GROK_HOME/auth.json` and sessions use the same home (default `~/.grok`). The default runtime can also receive an API key. | Compare the effective home. The broker checks file metadata or key presence. While signed in and while its background service runs, Yardlet reads plan limits with `usage --json` (below). |
 
 For directory-based comparisons, Yardlet resolves symbolic links and keeps a default environment with separate
 credential or routing overrides out of the match. Different directories stay separate when the harness exposes no
@@ -343,6 +343,17 @@ the group ("Gemini Weekly 64% left · Claude and GPT Weekly 0% left"), so a spen
 listed where all limits are (the account's limits popover, Settings › Usage). An account whose limits are not in groups
 keeps "5h 72% left · Weekly 41% left", and so does a Codex account whose general limit sits beside a limit for one model
 ("GPT-5.3-Codex-Spark"): the general limit's windows sum it up, as in the Codex app.
+
+Grok Build prints the plan's usage with `grok usage --json` (`GrokUsage`), which answers from Grok's background service
+(the leader at `GROK_HOME/leader.sock`) and starts no model turn. Yardlet runs it only for a signed-in account and only
+while that socket exists, so a reading never starts the service; Grok Build's own window or an earlier task starts it.
+The answer comes only on what Grok calls its daemon route. On its shell route, which Grok 1.0.106 took here even with
+a leader running, the CLI prints that it cannot show the plan's usage and exits 1; signed out it says so and exits 1; a team that meters its own turns gets `Usage limits are managed by your team.` and exit 0. None of
+these, nor an answer that is not JSON, gives a row: the account keeps "not exposed" rather than 0. From the answer, the
+object holding `creditUsagePercent` gives a "Monthly limit" row, refilled one month after `billingPeriodStart`, and
+`onDemandUsed` over `onDemandCap` gives an "On-demand spending" row when the cap is above 0. Amounts are not shown,
+since the CLI does not name their unit. The shell-route answer is the only one seen so far; the field names come
+from the CLI's billing settings. Whether a Windows install offers that socket is not confirmed; without it, no rows.
 
 ## Continuing after a usage limit
 

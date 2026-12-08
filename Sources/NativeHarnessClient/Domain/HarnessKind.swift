@@ -147,7 +147,8 @@ enum HarnessCatalog {
             executableName: "cursor-agent",
             launchArguments: ["--print", "--output-format", "stream-json"],
             relativeExecutablePaths: [".local/bin/cursor-agent"],
-            websiteURL: URL(string: "https://cursor.com/cli")!
+            websiteURL: URL(string: "https://cursor.com/cli")!,
+            isLegacy: true
         ),
         HarnessDescriptor(
             id: .antigravityCLI,
@@ -179,8 +180,8 @@ enum HarnessCatalog {
             transport: .acp,
             executableName: "grok",
             launchArguments: ["agent", "stdio"],
-            relativeExecutablePaths: [".local/bin/grok"],
-            websiteURL: URL(string: "https://github.com/xai-org/grok-build")!
+            relativeExecutablePaths: [".grok/bin/grok", ".local/bin/grok"],
+            websiteURL: URL(string: "https://docs.grok.com/build")!
         ),
         HarnessDescriptor(
             id: .hermes,

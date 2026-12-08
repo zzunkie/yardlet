@@ -398,14 +398,18 @@ final class RuntimeSelectionStore {
     }
 
     nonisolated static func isCompatibleRuntime(_ url: URL, for harness: HarnessKind) -> Bool {
-        if harness == .antigravityCLI {
-            let lookup = ExecutableLookup.current
-            let name = lookup.isWindows && lookup.extensions.contains("." + url.pathExtension.lowercased())
-                ? url.deletingPathExtension().lastPathComponent.lowercased() : url.lastPathComponent
-            let resolved = url.resolvingSymlinksInPath().deletingPathExtension().lastPathComponent
-            return name.lowercased() != "antigravity" && resolved.lowercased() != "antigravity"
+        let lookup = ExecutableLookup.current
+        let name = (lookup.isWindows && lookup.extensions.contains("." + url.pathExtension.lowercased())
+            ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent).lowercased()
+        let resolved = url.resolvingSymlinksInPath().deletingPathExtension().lastPathComponent.lowercased()
+        switch harness {
+        case .antigravityCLI:
+            return name != "antigravity" && resolved != "antigravity"
+        case .cursorAgent:
+            return ![name, resolved].contains { $0 == "grok" || $0.hasPrefix("grok-") }
+        default:
+            return true
         }
-        return true
     }
 
     nonisolated static func codexCandidates(

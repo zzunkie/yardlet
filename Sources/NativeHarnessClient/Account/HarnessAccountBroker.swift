@@ -59,6 +59,12 @@ actor HarnessAccountBroker {
             if descriptor.id == .museCode {
                 return await museCodeSnapshot(descriptor: descriptor, executableURL: executableURL)
             }
+            if descriptor.id == .grokBuild {
+                let auth = grokSnapshot(descriptor: descriptor)
+                guard auth.state == .signedIn, !statusOnly,
+                      let usage = await grokUsage(executableURL: executableURL) else { return auth }
+                return auth.replacingUsage(usage)
+            }
             return try await commandSnapshot(
                 descriptor: descriptor,
                 executableURL: executableURL, statusOnly: statusOnly
@@ -382,8 +388,6 @@ actor HarnessAccountBroker {
         switch descriptor.id {
         case .claudeCode: arguments = ["auth", "status"]
         case .cursorAgent: arguments = ["status", "--format", "json"]
-        case .grokBuild:
-            return grokSnapshot(descriptor: descriptor)
         case .kimiCode: arguments = ["provider", "list"]
         case .openCode: arguments = ["auth", "list"]
         case .kiroCLI: arguments = ["whoami"]
@@ -591,9 +595,13 @@ actor HarnessAccountBroker {
         AccountCheckLog.record(entry)
     }
 
+    private var grokEnvironment: [String: String] {
+        RuntimeProcessEnvironment.accountScoped(
+            ProcessInfo.processInfo.environment.merging(connection?.environment ?? [:]) { _, new in new })
+    }
+
     private func grokSnapshot(descriptor: HarnessDescriptor) -> HarnessAccountSnapshot {
-        let credential = Self.grokCredentialState(environment: RuntimeProcessEnvironment.accountScoped(
-            ProcessInfo.processInfo.environment.merging(connection?.environment ?? [:]) { _, new in new }))
+        let credential = Self.grokCredentialState(environment: grokEnvironment)
         let detail: String
         let state = credential.state
         switch state {
@@ -621,6 +629,14 @@ actor HarnessAccountBroker {
 
     private func accountEnvironment(for harness: HarnessKind) -> [String: String] {
         RuntimeProcessEnvironment.accountCommand(for: harness, connection: connection)
+    }
+
+    func grokUsage(executableURL: URL) async -> [AccountUsageMetric]? {
+        guard Self.grokServiceIsRunning(environment: grokEnvironment),
+              let result = try? await AccountCommandRunner.run(executableURL: executableURL,
+            arguments: GrokUsage.arguments, environment: accountEnvironment(for: .grokBuild), timeout: .seconds(10))
+        else { return nil }
+        return GrokUsage.metrics(fromOutput: result.output, exitCode: result.exitCode)
     }
 
     func antigravityUsage(executableURL: URL) async -> [AccountUsageMetric] {
@@ -755,18 +771,24 @@ actor HarnessAccountBroker {
         return (persisted, false)
     }
 
+    static func grokHome(environment: [String: String]) -> URL? {
+        if let configuredHome = environment["GROK_HOME"], !configuredHome.isEmpty {
+            return URL(filePath: configuredHome, directoryHint: .isDirectory)
+        }
+        guard let userHome = environment["HOME"], !userHome.isEmpty else { return nil }
+        return URL(filePath: userHome, directoryHint: .isDirectory).appending(path: ".grok", directoryHint: .isDirectory)
+    }
+
+    static func grokServiceIsRunning(environment: [String: String], fileManager: FileManager = .default) -> Bool {
+        guard let socket = grokHome(environment: environment)?.appending(path: "leader.sock") else { return false }
+        return (try? fileManager.attributesOfItem(atPath: socket.path(percentEncoded: false))[.type] as? FileAttributeType)
+            == .typeSocket
+    }
+
     private static func grokStoredCredentialState(
         environment: [String: String], fileManager: FileManager
     ) -> AccountAuthState {
-        let home: URL
-        if let configuredHome = environment["GROK_HOME"], !configuredHome.isEmpty {
-            home = URL(filePath: configuredHome, directoryHint: .isDirectory)
-        } else if let userHome = environment["HOME"], !userHome.isEmpty {
-            home = URL(filePath: userHome, directoryHint: .isDirectory)
-                .appending(path: ".grok", directoryHint: .isDirectory)
-        } else {
-            return .unknown
-        }
+        guard let home = grokHome(environment: environment) else { return .unknown }
         let authURL = home.appending(path: "auth.json")
         guard fileManager.fileExists(atPath: authURL.path(percentEncoded: false)) else {
             return .signedOut
