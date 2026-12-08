@@ -248,11 +248,14 @@ final class AgentToolInjectionTests: XCTestCase {
             requests.append(value)
             switch value["method"]?.stringValue {
             case "initialize":
-                var capabilities: [String: JSONValue] = ["loadSession": .bool(true)]
+                var capabilities: [String: JSONValue] = ["loadSession": .bool(true),
+                                                         "sessionCapabilities": .object(["fork": .object([:])])]
                 if let mcpCapabilities { capabilities["mcpCapabilities"] = mcpCapabilities }
                 return .object(["protocolVersion": .integer(1), "agentCapabilities": .object(capabilities)])
             case "session/new":
                 return .object(["sessionId": .string("acp-1")])
+            case "session/fork":
+                return .object(["sessionId": .string("acp-2")])
             default:
                 return .object([:])
             }
@@ -261,6 +264,47 @@ final class AgentToolInjectionTests: XCTestCase {
         func servers(in method: String) -> JSONValue? {
             requests.first { $0["method"]?.stringValue == method }?["params"]?["mcpServers"]
         }
+
+        func meta(in method: String) -> JSONValue? {
+            requests.first { $0["method"]?.stringValue == method }?["params"]?["_meta"]
+        }
+    }
+
+    func testOnlyAntigravityIsAskedToLoadYardletsToolsEagerly() async throws {
+        for kind in [HarnessKind.antigravityCLI, .openCode, .kimiCode, .grokBuild, .hermes, .kiroCLI] {
+            let transport = MCPRecordingACPTransport()
+            let routed: any HarnessAdapter = YHPProviderCompatibilityAdapter(
+                adapter: ACPAdapter(kind: kind, executableURL: URL(filePath: "/tmp/acp"), transportFactory: { transport }),
+                manifest: HarnessProtocolCompatibilityManifest.acp(kind)
+            )
+            let configurable = try XCTUnwrap(routed as? any HarnessAgentToolConfiguring)
+            let created = UUID()
+            let loaded = UUID()
+            let forked = UUID()
+            for session in [created, loaded, forked] {
+                await configurable.setAgentToolServer(launch(session: session), for: session)
+            }
+            let handle = try await routed.createSession(
+                CreateHarnessSessionRequest(localSessionID: created, workspaceURL: workspace, initialPrompt: nil))
+            _ = try await routed.resumeSession(providerSessionID: "acp-0", localSessionID: loaded, workspaceURL: workspace)
+            let forking = try XCTUnwrap(routed as? any HarnessSessionForkOnStartConfiguring)
+            try await forking.setForkedProviderSessionID(handle.providerSessionID, for: forked)
+            _ = try await routed.createSession(
+                CreateHarnessSessionRequest(localSessionID: forked, workspaceURL: workspace, initialPrompt: nil))
+            for method in ["session/new", "session/load", "session/fork"] {
+                let servers = await transport.servers(in: method)
+                XCTAssertEqual(servers?.arrayValue?.count, 1, "\(kind) \(method)")
+                let antigravity = await transport.meta(in: method)?["antigravity"]
+                if kind == .antigravityCLI {
+                    XCTAssertEqual(antigravity?["eagerMcpServers"], .array([.string(AgentToolEnvironment.serverName)]),
+                                   "Only Yardlet's own server, so the user's large servers stay lazy: \(method)")
+                } else {
+                    XCTAssertNil(antigravity, "\(kind) \(method)")
+                }
+            }
+        }
+        XCTAssertEqual(WidgetToolCatalog.tool.json["_meta"], .object(["antigravity/alwaysLoad": .bool(true)]),
+                       "show_widget stays a direct call when agy loads a server lazily, and behind Claude Code's tool search")
     }
 
     func testTheACPRouteTheAppShipsSendsTheServerOnNewAndLoad() async throws {

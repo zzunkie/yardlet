@@ -82,6 +82,15 @@ enum ACPProtocol {
         return request(id: id, method: "session/fork", params: .object(params))
     }
 
+    static func antigravityMeta(_ meta: JSONValue?, eagerMcpServers servers: [String]) -> JSONValue? {
+        guard !servers.isEmpty else { return meta }
+        var fields = meta?.objectValue ?? [:]
+        var antigravity = fields["antigravity"]?.objectValue ?? [:]
+        antigravity["eagerMcpServers"] = .array(servers.map { .string($0) })
+        fields["antigravity"] = .object(antigravity)
+        return .object(fields)
+    }
+
     static func advertisesSessionFork(agentCapabilities: JSONValue?) -> Bool {
         agentCapabilities?["sessionCapabilities"]?["fork"]?.objectValue != nil
     }

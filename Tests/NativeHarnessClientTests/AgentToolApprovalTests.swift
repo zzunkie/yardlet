@@ -364,6 +364,31 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertFalse(AgentToolHarnessApproval.isWeighedByYardlet(AgentToolCatalog.evaluate, labels: labels))
         XCTAssertEqual(AgentToolHarnessApproval.yardletToolName(antigravityTitle: "Run mcp_yardlet_f31bd028_browser_click"),
                        AgentToolCatalog.click)
+
+        func lazy(_ server: String, _ tool: String, _ arguments: JSONValue) -> JSONValue {
+            .object(["ServerName": .string(server), "ToolName": .string(tool), "Arguments": arguments,
+                     "toolSummary": .string("Archive")])
+        }
+        let archive = lazy("yardlet_4aa2a2e9", SessionToolCatalog.archiveTask, .object(["task_ids": .array([])]))
+        XCTAssertEqual(tool("call_mcp_tool", input: archive), SessionToolCatalog.archiveTask)
+        XCTAssertEqual(tool("call_mcp_tool", input: lazy("yardlet", ScheduleToolCatalog.create, .object([:]))),
+                       ScheduleToolCatalog.create)
+        XCTAssertEqual(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask,
+                                                          .string("{\"task_ids\":[]}"))), SessionToolCatalog.archiveTask)
+        XCTAssertNil(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask,
+                                                        .object(["command": .string("rm -rf /")]))))
+        for server in ["github", "yardlet_other", "yardlet_4aa2a2e", "notyardlet"] {
+            XCTAssertNil(tool("call_mcp_tool", input: lazy(server, SessionToolCatalog.archiveTask, .object([:]))), server)
+            XCTAssertNil(AgentToolHarnessApproval.yardletToolName(
+                antigravityTitle: "call_mcp_tool", input: lazy(server, AgentToolCatalog.click, .object([:]))), server)
+        }
+        XCTAssertEqual(AgentToolHarnessApproval.yardletToolName(
+            antigravityTitle: "call_mcp_tool", input: lazy("yardlet_4aa2a2e9", AgentToolCatalog.click, .object([:]))),
+            AgentToolCatalog.click)
+        XCTAssertEqual(ConversationLineWording.toolAccessibilityLabel(ConversationTool(
+            kind: .activity("other"), name: "call_mcp_tool",
+            input: #"{"ServerName":"yardlet_4aa2a2e9","ToolName":"browser_click","Arguments":{}}"#)),
+            "yardlet: browser click")
     }
 
     func testDestructiveToolsSaySo() {

@@ -136,11 +136,15 @@ actor ACPAdapter:
 
     private func sessionMeta(for localSessionID: UUID, loading: Bool) -> JSONValue? {
         let text = yardletInstructionsByLocalSessionID[localSessionID]?.text
+        let meta: JSONValue?
         switch YardletInstructionsRoute.route(for: kind) {
-        case .grokSessionRules: return YardletInstructionsLaunch.grokSessionMeta(text)
-        case .antigravitySystemPrompt: return loading ? nil : YardletInstructionsLaunch.antigravitySessionMeta(text)
-        default: return nil
+        case .grokSessionRules: meta = YardletInstructionsLaunch.grokSessionMeta(text)
+        case .antigravitySystemPrompt: meta = loading ? nil : YardletInstructionsLaunch.antigravitySessionMeta(text)
+        default: meta = nil
         }
+        guard kind == .antigravityCLI else { return meta }
+        let servers = mcpServers(for: localSessionID).compactMap { $0["name"]?.stringValue }
+        return ACPProtocol.antigravityMeta(meta, eagerMcpServers: servers)
     }
 
     private func mcpServers(for localSessionID: UUID) -> [JSONValue] {
@@ -978,7 +982,8 @@ actor ACPAdapter:
         let options = value["params"]?["options"]?.arrayValue ?? []
         let toolCall = value["params"]?["toolCall"] ?? .object([:])
         let titled = kind == .antigravityCLI
-            ? AgentToolHarnessApproval.yardletToolName(antigravityTitle: toolCall["title"]?.stringValue) : nil
+            ? AgentToolHarnessApproval.yardletToolName(antigravityTitle: toolCall["title"]?.stringValue,
+                                                     input: toolCall["rawInput"]) : nil
         let yardletTool = titled == nil ? nil : AgentToolHarnessApproval.yardletTool(
             antigravityTitle: toolCall["title"]?.stringValue, kind: toolCall["kind"]?.stringValue,
             input: toolCall["rawInput"])

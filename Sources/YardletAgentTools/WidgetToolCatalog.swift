@@ -96,7 +96,8 @@ package enum WidgetToolCatalog {
             "additionalProperties": .bool(false)
         ]),
         readOnly: true,
-        openWorld: false
+        openWorld: false,
+        alwaysLoadOnAntigravity: true
     )
 }
 

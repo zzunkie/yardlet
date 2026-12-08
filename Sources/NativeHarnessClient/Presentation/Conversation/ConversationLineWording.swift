@@ -423,6 +423,11 @@ enum ConversationLineWording {
     }
 
     private static func activityMCPLabel(kind: String, name: String, input: String?) -> String? {
+        if input?.contains("\"ServerName\"") == true,
+           let call = AgentToolHarnessApproval.antigravityLazyCall(in: ConversationAgentRunProjection.arguments(in: input)) {
+            let account = call.arguments?[ConnectorToolNaming.accountArgument]?.stringValue
+            return mcpLabel("mcp__\(AgentToolEnvironment.serverName)__\(call.tool)", account: account)
+        }
         let account = ClaudeToolArguments(tool: "", input: input)[ConnectorToolNaming.accountArgument]
         let allowsBarePrefix = kind.isEmpty || kind.lowercased() == "other"
         let namesOtherServers = !acpKindsOtherThanMCP.contains(kind.lowercased())

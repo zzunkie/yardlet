@@ -584,7 +584,9 @@ for a task, `AgentToolBroker` lists a five-gate structure (`CodeModeToolCatalog`
 tools and gateway tools: `spawn_task` and `show_widget` stay as direct tools (they render in the conversation), and the
 rest, including `dismiss_task`, go behind three gates: `search_yardlet_tools`, `call_yardlet_tool` and `run_yardlet_script` (the last only on
 platforms with JavaScriptCore). All gate tools carry `alwaysLoad`, so Claude Code loads them with the prompt rather
-than behind its tool search.
+than behind its tool search. Antigravity CLI 1.5.26 and later would otherwise load an ACP client's servers lazily
+through `call_mcp_tool`; Yardlet asks it to load its own server eagerly in both settings (docs/AGENT_BROWSER_TOOLS.md,
+"Task suggestion tools").
 
 - `search_yardlet_tools` answers in JSON. With `query` or `category`, or neither, it returns
   `{count, groups, tools}`: `groups` counts the matches by Yardlet category or connector prefix,

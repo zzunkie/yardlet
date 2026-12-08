@@ -10,6 +10,7 @@ package struct AgentToolDefinition: Equatable, Sendable {
     package var openWorld = true
     package var weighedByYardlet = false
     package var alwaysLoad = false
+    package var alwaysLoadOnAntigravity = false
 
     package var json: ToolJSON {
         var fields: [String: ToolJSON] = [
@@ -26,6 +27,8 @@ package struct AgentToolDefinition: Equatable, Sendable {
         ]
         if alwaysLoad {
             fields["_meta"] = .object(["anthropic/alwaysLoad": .bool(true), "antigravity/alwaysLoad": .bool(true)])
+        } else if alwaysLoadOnAntigravity {
+            fields["_meta"] = .object(["antigravity/alwaysLoad": .bool(true)])
         }
         return .object(fields)
     }
