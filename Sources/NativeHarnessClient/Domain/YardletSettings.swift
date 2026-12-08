@@ -395,6 +395,13 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: BrowserPageSuggestionPreference.key, defaultValue: true), asksEveryTime: true,
         keywords: "new tab, history, frequently visited")
 
+    static let muteAgentTabs = YardletSetting(
+        id: "mute_agent_tabs", section: .browser, symbol: "speaker.slash",
+        title: L10n.string("Mute tabs the agent uses"),
+        detail: L10n.string("Pages the agent opens or uses stay silent until you unmute their tab."),
+        values: .onOff, storage: .flag(key: BrowserAgentMutePreference.key, defaultValue: true), asksEveryTime: true,
+        keywords: "sound, audio, mute, autoplay, speaker")
+
     static let continueAfterRestart = YardletSetting(
         id: "continue_after_restart", section: .general, generalGroup: .tasks, symbol: "arrow.clockwise",
         title: L10n.string("Continue running work after a restart"),
@@ -746,7 +753,7 @@ enum YardletSettingCatalog {
         .turnCompletionNotifications, .approvalNotifications, .questionNotifications, .notificationSound,
         .yardletInstructions, .dailyEvaluation,
         .claudeAIConnectors,
-        .agentBrowserTools, .keepCookies, .searchSuggestions, .pageSuggestions, .memorySaver, .memorySaverLevel,
+        .agentBrowserTools, .keepCookies, .searchSuggestions, .pageSuggestions, .muteAgentTabs, .memorySaver, .memorySaverLevel,
         .hideKeysAndTokens,
         .passwordManager, .addressesAndCards,
         .remoteConnections, .connectFromOutside, .keepAwakeOnPower,

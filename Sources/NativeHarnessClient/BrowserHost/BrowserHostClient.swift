@@ -349,6 +349,7 @@ final class BrowserHostClient {
         let replacement = try open(url: url, viewport: tab.viewport ?? .offscreenDefault, session: session, key: tab.key,
                                    after: nil, at: min(index, order.count))
         replacement.visitedAddress = tab.visitedAddress
+        replacement.carryAudio(from: tab)
         replacement.openedByAgent = tab.openedByAgent
         replacement.wasOnScreen = tab.wasOnScreen
         replacement.revisits = tab.revisits
@@ -515,6 +516,7 @@ final class BrowserHostClient {
 
     func noteAgentActivity(on tab: BrowserTab) {
         guard tabs[tab.id] === tab else { return }
+        let wasMuted = tab.isMuted
         tab.releaseAfterScheduledRun = false
         tab.demotionNavigation = nil
         tab.lastAgentActivity = .now
@@ -526,7 +528,7 @@ final class BrowserHostClient {
         tab.tellAgentObservers()
         if let session = tab.session {
             onAgentActivity?(session, tab.id)
-            if agentUsedTabs[session] != tab.id {
+            if agentUsedTabs[session] != tab.id || tab.isMuted != wasMuted {
                 agentUsedTabs[session] = tab.id
                 notifySession(session)
             }
@@ -649,6 +651,17 @@ final class BrowserHostClient {
         }
     }
     var isMemoryCritical: () -> Bool = { false }
+    var mutesAgentTabs = true {
+        didSet {
+            guard mutesAgentTabs != oldValue else { return }
+            let changed = Set(tabs.values.filter { $0.followAgentMute() }.compactMap(\.session))
+            changed.forEach(notifySession)
+        }
+    }
+
+    fileprivate func audioChanged(_ tab: BrowserTab) {
+        if let session = tab.session { notifySession(session) }
+    }
     var memorySaverLevel = BrowserMemorySaver.Level.balanced
     var memorySaverTiming = BrowserMemorySaver.Timing()
     private var memorySaverTask: Task<Void, Never>?
@@ -853,6 +866,7 @@ final class BrowserHostClient {
         let tab = BrowserTab(id: id, client: self, session: session, key: UUID())
         tab.viewport = opener.viewport
         tab.toldDrivenByAgent = nil
+        tab.carryAudio(from: opener)
         tab.openedByAgent = retained?.openedByAgent == true || opener.isDrivenByAgent
         tab.inherit(from: opener, retained: retained)
         tabs[id] = tab
@@ -1080,8 +1094,14 @@ final class BrowserHostClient {
             tabs[id]?.failedAddress = nil
         case .newDocument(let id, _):
             guard let tab = tabs[id] else { return }
+            let wasAudible = tab.isAudible
             tab.receive(event)
             noteHistory(event, of: tab)
+            if wasAudible, let session = tab.session { notifySession(session) }
+        case .audible(let id):
+            guard let tab = tabs[id], !tab.isAudible else { return }
+            tab.receive(event)
+            if let session = tab.session { notifySession(session) }
         case .discarded(let id):
             guard let tab = tabs[id] else { return }
             tab.receive(event)
@@ -1089,9 +1109,9 @@ final class BrowserHostClient {
             if let session = tab.session { notifySession(session) }
         case .responsiveness(let id, _), .pageCrashed(let id, _, _, _):
             guard let tab = tabs[id] else { return }
-            let before = tab.unresponsive
+            let before = (tab.unresponsive, tab.isAudible)
             tab.receive(event)
-            if tab.unresponsive != before, let session = tab.session { notifySession(session) }
+            if (tab.unresponsive, tab.isAudible) != before, let session = tab.session { notifySession(session) }
         case .loading(let id, let isLoading, _, _):
             guard let tab = tabs[id] else { return }
             let changed = tab.isLoading != isLoading
@@ -1213,6 +1233,9 @@ final class BrowserTab {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var zoomPercent = 100
+    private(set) var isMuted = false
+    private(set) var isAudible = false
+    fileprivate(set) var mutedByPerson: Bool?
     private(set) var hasDevToolsWindow = false
     var unresponsive: BrowserTabUnresponsiveness? {
         if hangReported, waitedUntil.map({ ContinuousClock.now >= $0 }) ?? true { return .hangMonitor }
@@ -1599,6 +1622,7 @@ final class BrowserTab {
         if accessibilityEnabled { client?.send(.accessibility(tab: id, isEnabled: true)) }
         if refusesDownloads { client?.send(.refuseDownloads(tab: id, isRefused: true)) }
         if isDrivenByAgent { client?.send(.drivenByAgent(tab: id, isDriven: true)) }
+        if isMuted { client?.send(.audioMuted(tab: id, isMuted: true)) }
         guard emulation != nil || emulatedColorScheme != nil else { return }
         restoringBrowserSettings = true
         _ = queueEmulationChange {
@@ -1609,7 +1633,33 @@ final class BrowserTab {
         }
     }
 
+    func setMuted(_ muted: Bool) {
+        mutedByPerson = muted
+        if applyMuted(muted) { client?.audioChanged(self) }
+    }
+
+    fileprivate func carryAudio(from tab: BrowserTab) {
+        mutedByPerson = tab.mutedByPerson
+        applyMuted(tab.isMuted)
+    }
+
+    @discardableResult
+    fileprivate func followAgentMute() -> Bool {
+        guard mutedByPerson == nil, let client else { return false }
+        if !client.mutesAgentTabs { return applyMuted(false) }
+        return isDrivenByAgent && applyMuted(true)
+    }
+
+    @discardableResult
+    private func applyMuted(_ muted: Bool) -> Bool {
+        guard !isClosed, muted != isMuted else { return false }
+        isMuted = muted
+        client?.send(.audioMuted(tab: id, isMuted: muted))
+        return true
+    }
+
     private func tellDrivenByAgent() {
+        followAgentMute()
         let driven = isDrivenByAgent
         guard driven != toldDrivenByAgent else { return }
         toldDrivenByAgent = driven
@@ -1995,6 +2045,7 @@ final class BrowserTab {
     }
 
     fileprivate func holdUntilShown(_ address: String, title: String, favicon: Data?) {
+        isAudible = false
         pendingAddress = address
         currentURL = address
         lastPageURL = address
@@ -2066,6 +2117,8 @@ final class BrowserTab {
             }
         case .zoomLevel(_, let percent):
             zoomPercent = percent
+        case .audible:
+            isAudible = true
         case .devToolsWindow(_, let isOpen):
             hasDevToolsWindow = isOpen
         case .title(_, let title):
@@ -2090,6 +2143,7 @@ final class BrowserTab {
                 restore = .none
             }
         case .discarded:
+            isAudible = false
             requestMark = nil
             invalidateSurfaceSequence()
             blockedPopupRequests = []
@@ -2117,6 +2171,7 @@ final class BrowserTab {
             waitedUntil = nil
             if isResponsive { unanswered = nil }
         case .pageCrashed(_, let reason, let status, let code):
+            isAudible = false
             invalidateSurfaceSequence()
             blockedPopupRequests = []
             openingBlockedPopups = []
@@ -2162,6 +2217,7 @@ final class BrowserTab {
             popupsAllowed = allowed
         case .newDocument(_, let url):
             forgetAgentOpened(unless: url)
+            isAudible = false
             navigations += 1
             invalidateSurfaceSequence()
             blockedPopupRequests = []

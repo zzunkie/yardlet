@@ -2279,6 +2279,8 @@
 "Continue running work after a restart" = "Continue running work after a restart";
 "Keep the screen unlocked while tasks work" = "Keep the screen unlocked while tasks work";
 "Memory saver" = "Memory saver";
+"Mute tabs the agent uses" = "Mute tabs the agent uses";
+"Pages the agent opens or uses stay silent until you unmute their tab." = "Pages the agent opens or uses stay silent until you unmute their tab.";
 "Frees memory from tasks you haven't used in a while and brings them back when you return." = "Frees memory from tasks you haven't used in a while and brings them back when you return.";
 /* Settings › General "Memory saver": Chrome's levels and how soon each frees a tab. */
 "Moderate" = "Moderate";
@@ -2868,6 +2870,10 @@
 "Close Tabs to the Right" = "Close Tabs to the Right";
 "Pin Tab" = "Pin Tab";
 "Unpin Tab" = "Unpin Tab";
+"Mute Tab" = "Mute Tab";
+"Unmute Tab" = "Unmute Tab";
+"Mute tab %@" = "Mute tab %@";
+"Unmute tab %@" = "Unmute tab %@";
 "Tab limit reached. Close a tab to open a new one." = "Tab limit reached. Close a tab to open a new one.";
 "Faster" = "Faster";
 "Smarter" = "Smarter";

@@ -361,6 +361,7 @@ enum BrowserHostCommand: Codable, Equatable, Sendable {
     case composition(tab: BrowserTabID, composition: BrowserComposition)
     case edit(tab: BrowserTabID, action: BrowserEditAction)
     case zoom(tab: BrowserTabID, action: BrowserZoomAction)
+    case audioMuted(tab: BrowserTabID, isMuted: Bool)
     case find(tab: BrowserTabID, text: String, forward: Bool, matchCase: Bool, findNext: Bool)
     case stopFinding(tab: BrowserTabID, clearSelection: Bool)
     case drag(tab: BrowserTabID, input: BrowserDragInput)
@@ -427,6 +428,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
     case tooltip(tab: BrowserTabID, text: String?)
     case statusText(tab: BrowserTabID, text: String?)
     case zoomLevel(tab: BrowserTabID, percent: Int)
+    case audible(tab: BrowserTabID)
     case javaScriptDialog(tab: BrowserTabID, dialog: BrowserJavaScriptDialog)
     case javaScriptDialogReset(tab: BrowserTabID)
     case fileDialog(tab: BrowserTabID, dialog: BrowserFileDialog)
@@ -464,7 +466,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
              .blockedPopup(let tab, _, _), .blockedPopupRemoved(let tab, _), .blockedPopupRetry(let tab, _), .popupPermission(let tab, _),
              .openedTab(let tab, _, _), .externalApp(let tab, _), .externalAppHandled(let tab, _, _, _), .newDocument(let tab, _),
              .remoteDownloadStopped(let tab, _),
-             .navigationBlocked(let tab, _), .navigationRequest(let tab), .filledValueBlocked(let tab), .tooltip(let tab, _), .statusText(let tab, _), .zoomLevel(let tab, _), .javaScriptDialog(let tab, _),
+             .navigationBlocked(let tab, _), .navigationRequest(let tab), .filledValueBlocked(let tab), .tooltip(let tab, _), .statusText(let tab, _), .zoomLevel(let tab, _), .audible(let tab), .javaScriptDialog(let tab, _),
              .javaScriptDialogReset(let tab), .fileDialog(let tab, _), .dialogClosed(let tab, _), .permissionPrompt(let tab, _),
              .permissionPromptDismissed(let tab, _), .download(let tab, _),
              .findResult(let tab, _), .dragOperation(let tab, _), .passwordField(let tab, _), .editableField(let tab, _, _), .pageCrashed(let tab, _, _, _), .responsiveness(let tab, _),

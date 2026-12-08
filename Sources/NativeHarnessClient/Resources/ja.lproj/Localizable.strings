@@ -2190,6 +2190,8 @@
 "Continue running work after a restart" = "再起動後に実行中の作業を続行";
 "Keep the screen unlocked while tasks work" = "タスクの実行中は画面をロックしない";
 "Memory saver" = "メモリセーバー";
+"Mute tabs the agent uses" = "エージェントが使うタブをミュート";
+"Pages the agent opens or uses stay silent until you unmute their tab." = "エージェントが開いたり使ったりするページは、タブのミュートを解除するまで音が出ません。";
 "Frees memory from tasks you haven't used in a while and brings them back when you return." = "しばらく使っていないタスクのメモリを解放し、戻ったときに復元します。";
 "Moderate" = "中";
 "Balanced (recommended)" = "バランス（推奨）";
@@ -2758,6 +2760,10 @@
 "Close Tabs to the Right" = "右側のタブを閉じる";
 "Pin Tab" = "タブを固定";
 "Unpin Tab" = "タブの固定を解除";
+"Mute Tab" = "タブをミュート";
+"Unmute Tab" = "タブのミュートを解除";
+"Mute tab %@" = "タブ %@ をミュート";
+"Unmute tab %@" = "タブ %@ のミュートを解除";
 "Tab limit reached. Close a tab to open a new one." = "タブの上限に達しました。新しいタブを開くには、いずれかのタブを閉じてください。";
 "Faster" = "より高速";
 "Smarter" = "より高性能";

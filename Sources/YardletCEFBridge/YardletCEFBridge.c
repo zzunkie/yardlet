@@ -148,6 +148,7 @@ typedef struct {
     int leaveDialog;
     int discarding;
     double audibleAt;
+    int audioMuted;
     int capturing;
     int drivenByAgent;
     char *filledValues;
@@ -1166,6 +1167,7 @@ static int CEF_CALLBACK life_span_on_before_popup(
         slot->openerTab = tab;
         slot->popupBehind = behind;
         slot->drivenByAgent = opener->drivenByAgent;
+        slot->audioMuted = opener->audioMuted;
         slot->width = opener->width;
         slot->height = opener->height;
         slot->scale = opener->scale;
@@ -1264,6 +1266,11 @@ static void CEF_CALLBACK life_span_on_after_created(cef_life_span_handler_t *sel
         emit(slot->tab, YardletCEFEventPopupOpened, &url, &openerTab, slot->popupBehind);
         p_cef_string_utf16_clear(&url);
         p_cef_string_utf16_clear(&openerTab);
+    }
+    if (slot && slot->audioMuted) {
+        cef_browser_host_t *host = browser->get_host(browser);
+        if (host) host->set_audio_muted(host, 1);
+        YARDLET_RELEASE(host);
     }
     emit(tab_of(browser), YardletCEFEventAfterCreated, NULL, NULL, 0);
     YARDLET_RELEASE(browser);
@@ -1556,6 +1563,7 @@ static void CEF_CALLBACK request_on_render_process_terminated(cef_request_handle
         set_field_focus(slot, 0, NULL, 0);
         release_media_prompts(slot->tab);
         slot->capturing = 0;
+        slot->audibleAt = 0;
     }
     if (slot && slot->discarding) {
         slot->discarding = 0;
@@ -3478,6 +3486,16 @@ void yardlet_cef_zoom(int tab, int action) {
     YARDLET_RELEASE(host);
 }
 
+void yardlet_cef_set_audio_muted(int tab, int muted) {
+    BrowserSlot *slot = slot_for_tab(tab);
+    if (slot == NULL) return;
+    slot->audioMuted = muted != 0;
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (host == NULL) return;
+    host->set_audio_muted(host, slot->audioMuted);
+    YARDLET_RELEASE(host);
+}
+
 void yardlet_cef_find(int tab, const char *text, int forward, int match_case, int find_next) {
     cef_browser_host_t *host = host_for_tab(tab);
     if (host == NULL) return;
@@ -3793,7 +3811,11 @@ static int CEF_CALLBACK audio_get_audio_parameters(cef_audio_handler_t *self, ce
                                                    cef_audio_parameters_t *params) {
     (void)self; (void)params;
     BrowserSlot *slot = slot_for_browser(browser);
-    if (slot) slot->audibleAt = monotonic_seconds();
+    if (slot) {
+        int first = slot->audibleAt == 0;
+        slot->audibleAt = monotonic_seconds();
+        if (first) emit(slot->tab, YardletCEFEventAudible, NULL, NULL, 1);
+    }
     YARDLET_RELEASE(browser);
     return 0;
 }
@@ -3852,6 +3874,7 @@ int yardlet_cef_page_signals(int tab, YardletCEFPageSignals *signals) {
     signals->capturing = slot->capturing;
     signals->loading = browser->is_loading(browser);
     cef_browser_host_t *host = browser->get_host(browser);
+    if (host) signals->muted = host->is_audio_muted(host) != 0;
     cef_navigation_entry_t *entry = host ? host->get_visible_navigation_entry(host) : NULL;
     if (entry) signals->postData = entry->has_post_data(entry);
     YARDLET_RELEASE(entry);

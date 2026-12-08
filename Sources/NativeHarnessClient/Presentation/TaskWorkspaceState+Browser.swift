@@ -62,7 +62,7 @@ extension TaskWorkspaceState {
             browserTabs.update(tab.key, address: tab.lastPageURL, title: tab.title, favicon: tab.favicon,
                                isLoading: tab.isLoading, isDiscarded: tab.isDiscarded)
             browserTabs.mark(tab.key, wait: client.personWait(of: tab), site: tab.currentURL.flatMap { URL(string: $0)?.host() },
-                             isAgentUsing: tab === agentTab)
+                             isAgentUsing: tab === agentTab, audio: tab.isMuted ? .muted : tab.isAudible ? .playing : nil)
         }
         let openKeys = Set(open.map(\.key))
         if client.isHostRunning {
@@ -211,6 +211,11 @@ extension TaskWorkspaceState {
         let open = browserLink.flatMap { $0.client.tab(key: key, forSession: $0.session) }
         let address = open?.lastPageURL ?? browserTabs.tab(key)?.address ?? ""
         return openBrowserTab(after: Navigation.browserTabID(key), address: address.isEmpty ? nil : address)
+    }
+
+    func setBrowserTabMuted(_ key: UUID, _ muted: Bool) {
+        guard let link = browserLink, let tab = link.client.tab(key: key, forSession: link.session) else { return }
+        tab.setMuted(muted)
     }
 
     func browserTabAddress(_ key: UUID) -> String? {

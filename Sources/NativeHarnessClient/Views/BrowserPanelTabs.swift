@@ -31,6 +31,8 @@ struct BrowserTabMenuActions: Sendable {
     var newTabToTheRight: @MainActor @Sendable (UUID) -> Void
     var reload: @MainActor @Sendable (UUID) -> Void
     var duplicate: @MainActor @Sendable (UUID) -> Void
+    var setMuted: @MainActor @Sendable (UUID, Bool) -> Void = { _, _ in }
+    var canMute: @MainActor @Sendable (UUID) -> Bool = { _ in false }
 
     @MainActor
     static func make(for workspace: TaskWorkspaceState) -> Self {
@@ -50,7 +52,9 @@ struct BrowserTabMenuActions: Sendable {
             },
             duplicate: { [weak workspace] key in
                 if workspace?.duplicateBrowserTab(key) == nil { NSSound.beep() }
-            })
+            },
+            setMuted: { [weak workspace] key, muted in workspace?.setBrowserTabMuted(key, muted) },
+            canMute: { [weak workspace] key in workspace?.isBrowserTabOpen(key) ?? false })
     }
 
     static func copiableAddress(_ address: String?) -> String? {
@@ -79,6 +83,10 @@ struct WorkSurfaceTabMenu: View {
             Button(L10n.string("Reload")) { browser.reload(key) }
                 .disabled(!browser.isOpen(key))
             Button(L10n.string("Duplicate")) { browser.duplicate(key) }
+            if browser.canMute(key) {
+                let muted = navigation.tabs.first(where: { $0.id == tabID })?.audio == .muted
+                Button(muted ? L10n.string("Unmute Tab") : L10n.string("Mute Tab")) { browser.setMuted(key, !muted) }
+            }
             if let copied = BrowserTabMenuActions.copiableAddress(address) {
                 Button(L10n.string("Copy URL")) { TranscriptClipboard.copy(copied) }
             }

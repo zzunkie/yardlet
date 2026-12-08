@@ -54,7 +54,8 @@ typedef enum {
     YardletCEFEventEditableField = 33,
     YardletCEFEventStatusMessage = 34,
     YardletCEFEventZoom = 35,
-    YardletCEFEventDevToolsWindow = 36
+    YardletCEFEventDevToolsWindow = 36,
+    YardletCEFEventAudible = 37
 } YardletCEFEvent;
 
 enum {
@@ -73,6 +74,7 @@ typedef struct {
     int loading;
     int notifications;
     int pdf;
+    int muted;
 } YardletCEFPageSignals;
 
 typedef struct {
@@ -215,6 +217,7 @@ void yardlet_cef_permission_result(uint64_t promptID, int result);
 void yardlet_cef_set_driven_by_agent(int tab, int driven);
 
 void yardlet_cef_zoom(int tab, int action);
+void yardlet_cef_set_audio_muted(int tab, int muted);
 void yardlet_cef_find(int tab, const char *text, int forward, int matchCase, int findNext);
 void yardlet_cef_stop_finding(int tab, int clearSelection);
 void yardlet_cef_drag(int tab, int phase, int x, int y, const char *const *files, int fileCount,

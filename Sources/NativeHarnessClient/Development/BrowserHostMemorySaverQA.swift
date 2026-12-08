@@ -82,6 +82,11 @@ final class BrowserHostMemorySaverQA {
             check("kept: \(why)", tab?.isDiscarded == false && tab?.discardRefusal.map(reasons.contains) == true,
                   "discarded \(String(describing: tab?.isDiscarded)), reason \(tab?.discardRefusal ?? "none")")
         }
+        check("the media tab reports its sound", media.isAudible, "audible \(media.isAudible)")
+        media.setMuted(true)
+        let mutedFreed = await waitUntil(.seconds(20)) { media.isDiscarded || media.pendingAddress != nil }
+        check("a muted tab no longer counts as playing sound", mutedFreed,
+              "discarded \(media.isDiscarded), reason \(media.discardRefusal ?? "none")")
         let openerReleased = await waitUntil(.seconds(20)) { opener.pendingAddress != nil }
         if let popup {
             let title = await value(popup, "document.title")
