@@ -159,21 +159,17 @@ enum ProviderSessionTitleResolver {
             return nil
         }
         defer { sqlite3_close(database) }
-
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(
-            database,
-            "SELECT title FROM session WHERE id = ? LIMIT 1;",
-            -1,
-            &statement,
-            nil
-        ) == SQLITE_OK,
-        let statement else { return nil }
-        defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, providerSessionID, -1, providerTitleSQLiteTransient)
-        guard sqlite3_step(statement) == SQLITE_ROW,
-              let rawTitle = sqlite3_column_text(statement, 0) else { return nil }
-        return SessionTitleProjection.normalizedProviderTitle(String(cString: rawTitle))
+        for table in ["session_v2", "session"] {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(database, "SELECT title FROM \(table) WHERE id = ? LIMIT 1;", -1, &statement, nil)
+                == SQLITE_OK, let statement else { continue }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, providerSessionID, -1, providerTitleSQLiteTransient)
+            if sqlite3_step(statement) == SQLITE_ROW, let rawTitle = sqlite3_column_text(statement, 0) {
+                return SessionTitleProjection.normalizedProviderTitle(String(cString: rawTitle))
+            }
+        }
+        return nil
     }
 
     private static func uniqueProviderFile(root: URL, relativePath: String) -> URL? {

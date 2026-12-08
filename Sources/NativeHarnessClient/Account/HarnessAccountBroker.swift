@@ -151,7 +151,7 @@ actor HarnessAccountBroker {
             initialInput = nil
             startupMessage = nil
         case .openCode:
-            arguments = ["auth", "login"]
+            arguments = await openCodeAuthArguments("login", executableURL: executableURL)
             initialInput = nil
             startupMessage = nil
         case .museCode:
@@ -217,7 +217,7 @@ actor HarnessAccountBroker {
             arguments = ["logout"]
             initialInput = nil
         case .openCode:
-            arguments = ["auth", "logout"]
+            arguments = await openCodeAuthArguments("logout", executableURL: executableURL)
             initialInput = nil
         case .kimiCode:
             arguments = []
@@ -389,7 +389,7 @@ actor HarnessAccountBroker {
         case .claudeCode: arguments = ["auth", "status"]
         case .cursorAgent: arguments = ["status", "--format", "json"]
         case .kimiCode: arguments = ["provider", "list"]
-        case .openCode: arguments = ["auth", "list"]
+        case .openCode: arguments = await openCodeAuthArguments("list", executableURL: executableURL)
         case .kiroCLI: arguments = ["whoami"]
         default:
             return HarnessAccountSnapshot(
@@ -631,6 +631,19 @@ actor HarnessAccountBroker {
         RuntimeProcessEnvironment.accountCommand(for: harness, connection: connection)
     }
 
+    private func openCodeAuthArguments(_ subcommand: String, executableURL: URL) async -> [String] {
+        guard connection?.homePath != nil else { return ["auth", subcommand] }
+        let help = try? await AccountCommandRunner.run(executableURL: executableURL, arguments: ["auth", "--help"],
+            environment: accountEnvironment(for: .openCode), timeout: .seconds(5))
+        return ["auth", subcommand] + (Self.openCodeOffersStandalone(helpOutput: help?.output) ? ["--standalone"] : [])
+    }
+
+    static func openCodeOffersStandalone(helpOutput: String?) -> Bool {
+        AccountLoginController.stripANSI(helpOutput ?? "").split(whereSeparator: \.isNewline).contains {
+            $0.split(whereSeparator: \.isWhitespace).first == "--standalone"
+        }
+    }
+
     func grokUsage(executableURL: URL) async -> [AccountUsageMetric]? {
         guard Self.grokServiceIsRunning(environment: grokEnvironment),
               let result = try? await AccountCommandRunner.run(executableURL: executableURL,
@@ -799,7 +812,11 @@ actor HarnessAccountBroker {
             ])
             guard values.isSymbolicLink != true,
                   values.isRegularFile == true,
-                  (values.fileSize ?? 0) > 0 else { return .unknown }
+                  let size = values.fileSize, size > 0 else { return .unknown }
+            if size <= 64, let data = try? Data(contentsOf: authURL),
+               (try? JSONDecoder().decode(JSONValue.self, from: data))?.objectValue?.isEmpty == true {
+                return .signedOut
+            }
             return .signedIn
         } catch {
             return .unknown
@@ -832,7 +849,9 @@ actor HarnessAccountBroker {
         if harness == .kimiCode, result.exitCode == 0, kimiHasConfiguredProvider(normalized) {
             return .signedIn
         }
-        if harness == .kiroCLI, result.exitCode == 0, normalized.contains("logged in with ") {
+        if harness == .kiroCLI, result.exitCode == 0, normalized.split(whereSeparator: \.isNewline).contains(where: {
+            $0.hasPrefix("logged in with ") || $0.hasPrefix("authenticated with ")
+        }) {
             return .signedIn
         }
         let signedOutMarkers = [
@@ -925,12 +944,34 @@ actor HarnessAccountBroker {
             }
             return nil
         }
-        guard let persistedCredentialCount = count(labelPattern: "credentials?") else { return nil }
-        let environmentVariableCount = count(labelPattern: "environment variables?")
-        return OpenCodeProviderEvidence(
-            persistedCredentialCount: persistedCredentialCount,
-            environmentVariableCount: environmentVariableCount
-        )
+        if let persistedCredentialCount = count(labelPattern: "credentials?") {
+            return OpenCodeProviderEvidence(
+                persistedCredentialCount: persistedCredentialCount,
+                environmentVariableCount: count(labelPattern: "environment variables?")
+            )
+        }
+        return openCodeIntegrationRows(lines)
+    }
+
+    private static func openCodeIntegrationRows(_ lines: [String]) -> OpenCodeProviderEvidence? {
+        let rows = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if rows == ["no authenticated integrations"] {
+            return OpenCodeProviderEvidence(persistedCredentialCount: 0, environmentVariableCount: 0)
+        }
+        var stored = 0
+        var environment = 0
+        for row in rows {
+            let columns = row.replacingOccurrences(of: #"\s{2,}"#, with: "\t", options: .regularExpression)
+                .split(separator: "\t")
+            guard columns.count >= 3 else { return nil }
+            switch columns.last {
+            case "stored": stored += 1
+            case "environment": environment += 1
+            default: return nil
+            }
+        }
+        guard !rows.isEmpty else { return nil }
+        return OpenCodeProviderEvidence(persistedCredentialCount: stored, environmentVariableCount: environment)
     }
 
     static func kimiHasConfiguredProvider(_ normalizedOutput: String) -> Bool {
@@ -941,7 +982,8 @@ actor HarnessAccountBroker {
 
     static func cursorAccountEmail(from output: String) -> String? {
         guard let value = structuredAccountPayload(from: output),
-              let email = value["email"]?.stringValue ?? value["user"]?["email"]?.stringValue,
+              let email = value["email"]?.stringValue ?? value["userInfo"]?["email"]?.stringValue
+                  ?? value["user"]?["email"]?.stringValue,
               email.count <= 200, email.contains("@"),
               email.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
               email.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }

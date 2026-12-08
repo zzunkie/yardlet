@@ -237,6 +237,9 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertEqual(HarnessAccountBroker.cursorAccountEmail(from: #"{"status":"authenticated","email":"owner@example.test"}"#),
                        "owner@example.test")
         XCTAssertNil(HarnessAccountBroker.cursorAccountEmail(from: #"{"status":"authenticated","message":"owner@example.test"}"#))
+        XCTAssertEqual(HarnessAccountBroker.cursorAccountEmail(
+            from: #"{"status":"authenticated","isAuthenticated":true,"userInfo":{"email":"owner@example.test","userId":1}}"#),
+            "owner@example.test")
     }
 
     func testAntigravityLoginUsesOfficialAgyAndExplainsQuietBrowserHandoff() async throws {
@@ -352,6 +355,41 @@ final class AccountBoundaryTests: XCTestCase {
             ),
             .signedIn
         )
+    }
+
+    func testOpenCodeTwoIntegrationTableCountsStoredAndEnvironmentRows() async throws {
+        let cases: [(String, HarnessAccountBroker.OpenCodeProviderEvidence?, AccountAuthState)] = [
+            ("No authenticated integrations\n", .init(persistedCredentialCount: 0, environmentVariableCount: 0), .signedOut),
+            ("OpenAI  OAuth                       stored\n", .init(persistedCredentialCount: 1, environmentVariableCount: 0), .signedIn),
+            ("Anthropic  ANTHROPIC_API_KEY           environment\n",
+             .init(persistedCredentialCount: 0, environmentVariableCount: 1), .signedOut),
+            ("GitHub Copilot  OAuth  stored\nAnthropic  ANTHROPIC_API_KEY  environment\n",
+             .init(persistedCredentialCount: 1, environmentVariableCount: 1), .signedIn),
+            ("OpenAI  OAuth  expired-ish\n", nil, .unknown)
+        ]
+        for (output, evidence, state) in cases {
+            XCTAssertEqual(HarnessAccountBroker.openCodeProviderEvidence(from: output.lowercased()), evidence, output)
+            XCTAssertEqual(HarnessAccountBroker.commandAccountState(
+                for: .openCode, result: AccountCommandResult(exitCode: 0, output: output)), state, output)
+        }
+
+        XCTAssertTrue(HarnessAccountBroker.openCodeOffersStandalone(helpOutput:
+            "GLOBAL FLAGS\n  --standalone        Run with a private server instead of the background service\n"))
+        XCTAssertFalse(HarnessAccountBroker.openCodeOffersStandalone(helpOutput: "  --print-logs  (server logs require --standalone)\n"))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let program = root.appending(path: "opencode")
+        try "#!/bin/sh\necho '  --standalone  Run with a private server'\n".write(to: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path(percentEncoded: false))
+        let isolated = HarnessAccountBroker(connection: ProviderConnection(id: "o", name: "O", harness: .openCode,
+            providerID: nil, homePath: root.path(percentEncoded: false), credentialSelector: nil))
+        let login = await isolated.loginCommand(for: .openCode, executableURL: program)
+        let logout = await isolated.logoutCommand(for: .openCode, executableURL: program)
+        XCTAssertEqual(login?.arguments, ["auth", "login", "--standalone"])
+        XCTAssertEqual(logout?.arguments, ["auth", "logout", "--standalone"])
+        let shared = await HarnessAccountBroker().loginCommand(for: .openCode, executableURL: program)
+        XCTAssertEqual(shared?.arguments, ["auth", "login"], "The default home keeps OpenCode's own background service")
     }
 
     func testOpenCodeProviderEvidenceReadsDecoratedCountFooterInsteadOfCredentialsHeading() {
@@ -606,6 +644,8 @@ final class AccountBoundaryTests: XCTestCase {
         for (exitCode, output, state) in [
             (Int32(1), "Not logged in\n", AccountAuthState.signedOut),
             (0, "Logged in with Builder ID\nEmail: owner@example.test\n", .signedIn),
+            (0, "Authenticated with API key\n", .signedIn),
+            (0, "Not authenticated with any method\n", .signedOut),
             (1, "Logged in with Builder ID\n", .unknown),
             (0, "kiro-cli 3.5.0\n", .unknown)
         ] {
@@ -696,6 +736,11 @@ final class AccountBoundaryTests: XCTestCase {
             .signedOut
         )
         let authURL = root.appending(path: "auth.json")
+        try Data("{}\n".utf8).write(to: authURL)
+        XCTAssertEqual(
+            HarnessAccountBroker.grokCredentialState(environment: ["GROK_HOME": root.path(percentEncoded: false)]).state,
+            .signedOut, "grok logout leaves an empty object behind"
+        )
         try Data("opaque credential payload".utf8).write(to: authURL)
         XCTAssertEqual(
             HarnessAccountBroker.grokCredentialState(

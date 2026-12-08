@@ -433,7 +433,8 @@ supported.
 
 Title refresh rereads the provider titles of tasks whose harness stores one (Grok Build, Claude Code, OpenCode, Kimi Code
 and Antigravity CLI; `ProviderTitleSource.pull`, `ProviderSessionTitleResolver`) at app launch, on task selection and
-when the app becomes active again. It reads only native metadata the resolver supports, and when the provider is
+when the app becomes active again. OpenCode's title comes from `opencode.db`, from `session_v2` (2.4, where new sessions
+live) and otherwise from the older `session` table. It reads only native metadata the resolver supports, and when the provider is
 detached it does not resume the task or send a message. Codex is not read this way: the attached session announces the
 thread's `name` in its presentation (`ProviderTitleSource.push`), and a detached Codex task is not woken to ask. Both
 sources use the same rules for applying a title.
