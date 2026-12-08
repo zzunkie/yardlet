@@ -79,6 +79,16 @@ struct ConversationSubagentCard: View {
                         HarnessSubtaskActionLabel(title: "Open child task", systemName: "arrow.right.circle")
                     }
                 }
+                if phase == .running, reference.taskID != nil, reference.toolUseID?.isEmpty == false,
+                   !subagent.isBackground, let runInBackground = controls.runInBackground {
+                    Button { runInBackground(activity) } label: {
+                        HarnessSubtaskActionLabel(
+                            title: controls.isMovingToBackground(activityID) ? "Moving to background" : "Run in background",
+                            systemName: "arrow.down.right.circle"
+                        )
+                    }
+                    .disabled(controls.isMovingToBackground(activityID) || controls.isStopping(activityID))
+                }
                 if phase == .running, reference.taskID != nil, let stop = controls.stop {
                     Button { stop(activity) } label: {
                         HarnessSubtaskActionLabel(
@@ -86,7 +96,7 @@ struct ConversationSubagentCard: View {
                             systemName: "stop.circle"
                         )
                     }
-                    .disabled(controls.isStopping(activityID))
+                    .disabled(controls.isStopping(activityID) || controls.isMovingToBackground(activityID))
                 }
             }
         case let .yardletAgent(agentID, prompt):

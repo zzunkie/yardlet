@@ -833,6 +833,13 @@ actor YHPProviderCompatibilityAdapter:
         try await subtaskControlling.stopSubtask(activityID: activityID, in: session)
     }
 
+    func backgroundSubtask(activityID: String, in session: HarnessSessionHandle) async throws {
+        guard let subtaskControlling else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("Task control is unavailable."))
+        }
+        try await subtaskControlling.backgroundSubtask(activityID: activityID, in: session)
+    }
+
     func setNewSessionID(_ providerSessionID: String?, for localSessionID: UUID) async throws {
         guard let newSessionConfiguring else {
             if providerSessionID == nil { return }

@@ -1612,6 +1612,9 @@ struct MainWindow: View {
             stopSubtask: { activity in
                 try await model.stopClaudeSubtask(activityID: activity.id, from: session)
             },
+            backgroundSubtask: { activity in
+                try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
+            },
             connectorViews: model.connectorViewHost(for: session.id)
         )
     }

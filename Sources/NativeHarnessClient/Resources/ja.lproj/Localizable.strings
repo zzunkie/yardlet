@@ -619,6 +619,8 @@
 "Open child task" = "子タスクを開く";
 "Stop task" = "タスクを停止";
 "Stop requested" = "停止をリクエスト済み";
+"Run in background" = "バックグラウンドで実行";
+"Moving to background" = "バックグラウンドに移動中";
 "This task is no longer running." = "このタスクは現在実行されていません。";
 "This task is no longer available." = "このタスクは利用できなくなりました。";
 "Task control is unavailable." = "タスク制御は利用できません。";

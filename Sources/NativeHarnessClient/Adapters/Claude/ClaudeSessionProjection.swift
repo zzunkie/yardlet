@@ -297,7 +297,7 @@ struct ClaudeSessionProjection: Sendable {
         var task = tasks[id]
         if subtype == "task_started" {
             guard task?.terminal != true else { return [] }
-            let toolID = frame["tool_use_id"]?.stringValue
+            let toolID = frame["tool_use_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             let previous = toolID.flatMap { activities[$0] }
             let parentTaskID = frame["parent_task_id"]?.stringValue
             let isSubagentWork = frame["owned_by_subagent"]?.boolValue == true
@@ -327,7 +327,7 @@ struct ClaudeSessionProjection: Sendable {
             if tasks[id] == nil { taskOrder.append(id) }
         }
         guard var task else { return [] }
-        if let toolID = frame["tool_use_id"]?.stringValue {
+        if let toolID = frame["tool_use_id"]?.stringValue, !toolID.isEmpty {
             task.activity.subtask?.toolUseID = toolID
         }
         let wasStarted = tasks[id] != nil || activities[task.activity.id] != nil
@@ -444,6 +444,14 @@ struct ClaudeSessionProjection: Sendable {
             return task.activity.id == activityID && !task.terminal
                 && (!task.foregroundTurnEnded || task.activity.isBackground == true)
         }
+    }
+
+    func foregroundToolUseID(for activityID: String) -> String? {
+        taskOrder.lazy.compactMap { id -> String? in
+            guard let task = self.tasks[id], task.activity.id == activityID, !task.terminal,
+                  !task.foregroundTurnEnded, task.activity.isBackground != true else { return nil }
+            return task.activity.subtask?.toolUseID.flatMap { $0.isEmpty ? nil : $0 }
+        }.first
     }
 
     private mutating func correlateAgentResult(_ frame: JSONValue) {

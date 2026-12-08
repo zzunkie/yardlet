@@ -434,6 +434,12 @@ enum ClaudeProtocol {
         ]))
     }
 
+    static func backgroundTasks(id: String, toolUseID: String) -> JSONValue {
+        controlRequest(id: id, request: .object([
+            "subtype": .string("background_tasks"), "tool_use_id": .string(toolUseID)
+        ]))
+    }
+
     static func interrupt(id: String) -> JSONValue {
         controlRequest(
             id: id,

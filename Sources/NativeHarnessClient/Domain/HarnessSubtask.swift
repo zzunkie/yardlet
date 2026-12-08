@@ -55,4 +55,5 @@ struct HarnessSubtaskTranscript: Sendable {
 
 protocol HarnessSubtaskControlling: Actor {
     func stopSubtask(activityID: String, in session: HarnessSessionHandle) async throws
+    func backgroundSubtask(activityID: String, in session: HarnessSessionHandle) async throws
 }

@@ -626,6 +626,7 @@ actor FakeClaudeTransport: ClaudeTransport {
     private(set) var requestSubtypes: [String] = []
     private(set) var requestedValues: [JSONValue] = []
     private var taskControlError: HarnessAdapterError?
+    private var backgroundsTask = true
     private(set) var sentValues: [JSONValue] = []
     private(set) var stopCount = 0
     private let initializeResponse: JSONValue
@@ -670,7 +671,8 @@ actor FakeClaudeTransport: ClaudeTransport {
         let subtype = value["request"]?["subtype"]?.stringValue ?? "unknown"
         requestSubtypes.append(subtype)
         requestedValues.append(value)
-        if subtype == "stop_task", let taskControlError { throw taskControlError }
+        if ["stop_task", "background_tasks"].contains(subtype), let taskControlError { throw taskControlError }
+        if subtype == "background_tasks" { return .object(["backgrounded": .bool(backgroundsTask)]) }
         if subtype == "initialize" {
             if holdsInitialize { await withCheckedContinuation { heldInitialize = $0 } }
             return initializeResponse
@@ -712,6 +714,7 @@ actor FakeClaudeTransport: ClaudeTransport {
     }
 
     func setTaskControlError(_ error: HarnessAdapterError?) { taskControlError = error }
+    func setBackgroundsTask(_ value: Bool) { backgroundsTask = value }
     func setSettings(effective: [String: JSONValue], applied: [String: JSONValue]) {
         flagValues = effective
         appliedValues = applied

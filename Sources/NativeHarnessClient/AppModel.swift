@@ -4709,6 +4709,15 @@ final class AppModel {
         try await controller.stopSubtask(activityID: activityID, in: handle)
     }
 
+    func backgroundClaudeSubtask(activityID: String, from sourceSession: SessionRecord) async throws {
+        let (session, _) = try claudeSubtask(activityID: activityID, sourceSession: sourceSession)
+        guard let handle = handlesBySessionID[session.id],
+              let controller = adaptersBySessionID[session.id] as? any HarnessSubtaskControlling else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("Task control is unavailable."))
+        }
+        try await controller.backgroundSubtask(activityID: activityID, in: handle)
+    }
+
     private func claudeSubtask(activityID: String, sourceSession: SessionRecord) throws -> (SessionRecord, HarnessActivity) {
         guard sourceSession.harness == .claudeCode,
               sourceSession.connection == nil || sourceSession.connection?.harness == .claudeCode,

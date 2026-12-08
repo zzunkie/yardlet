@@ -23,6 +23,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let switchError: String?
     let docksRequests: Bool
     let hidesInlinePlan: Bool
+    let subtaskState: HarnessActivityControlState?
 
     @MainActor
     init(turn: ConversationTurn, context: ConversationItemContext, handlers: ConversationTurnHandlers,
@@ -35,6 +36,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         let actions = context.actions
         self.actions = [actions.chooseOption != nil, actions.answer != nil, actions.showHarnessSettings != nil,
                         actions.subtaskControls != nil, actions.subtaskControls?.stop != nil,
+                        actions.subtaskControls?.runInBackground != nil,
                         actions.providerNotices != nil, actions.rewind != nil, actions.runInTerminal != nil,
                         actions.signIn != nil, actions.signIn?.moveTo != nil]
         self.drawsLimitCard = drawsLimitCard
@@ -49,6 +51,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         switchError = notices?.switchError
         docksRequests = context.docksRequests
         hidesInlinePlan = turn.status == .running && turn.id == context.dockedPlanTurnID
+        subtaskState = actions.subtaskControls?.state
     }
 }
 
