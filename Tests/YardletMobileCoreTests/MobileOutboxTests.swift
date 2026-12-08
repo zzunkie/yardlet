@@ -192,6 +192,19 @@ final class MobileOutboxTests: XCTestCase {
         XCTAssertEqual(link.sent.map(\.message.id), ["id-1", "id-1"])
     }
 
+    func testAgeComesFromTheQueuesOwnClock() async {
+        time = Date(timeIntervalSince1970: 4_000_000_000)
+        outbox = MobileOutbox(store: store, link: link, now: { [unowned self] in time }, newID: { "fresh" })
+        outbox.switchMac("A")
+        outbox.enqueue(macID: "A", taskID: "t", text: "now")
+        time = Date(timeIntervalSince1970: 1_000_000_000)
+        outbox.kick()
+        XCTAssertEqual(outbox.rows(for: "t").map(\.phase), [.waiting])
+        time = Date(timeIntervalSince1970: 4_000_000_000 + 12 * 3600)
+        outbox.kick()
+        XCTAssertEqual(outbox.rows(for: "t").map(\.phase), [.stale])
+    }
+
     func testCancelAndEditOnlyWhatHasNotGone() async {
         outbox.switchMac("A")
         outbox.enqueue(macID: "A", taskID: "t", text: "first")
@@ -295,6 +308,16 @@ final class MobileOutboxTests: XCTestCase {
         store.save([message], macID: "B")
         store.keepOnly(["B"])
         XCTAssertEqual(store.load(macID: "A"), [])
+        XCTAssertEqual(store.load(macID: "B").count, 1)
+        let sealedB = try Data(contentsOf: store.fileURL(macID: "B"))
+        try sealedB.write(to: store.fileURL(macID: "A"))
+        XCTAssertEqual(store.load(macID: "A"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(macID: "A").path))
+        let unlockedKey = key
+        key = nil
+        XCTAssertEqual(store.load(macID: "B"), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL(macID: "B").path))
+        key = unlockedKey
         XCTAssertEqual(store.load(macID: "B").count, 1)
         key = MobileOutboxCodec.newKey()
         XCTAssertEqual(store.load(macID: "B"), [])

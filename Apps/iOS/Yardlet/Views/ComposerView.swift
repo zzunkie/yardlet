@@ -482,8 +482,8 @@ struct ComposerView: View {
         let submission = await PhoneModel.shared.submitMessage(macID: session.id, taskID: taskID, text: text,
                                                                followUp: followUp)
         guard case let .refused(error) = submission.outcome else { return }
-        if let id = submission.id, trimmedDraft.isEmpty, editing == nil {
-            PhoneModel.shared.outbox.cancel(id)
+        if trimmedDraft.isEmpty, editing == nil {
+            if let id = submission.id { PhoneModel.shared.outbox.cancel(id) }
             draft = text
             session.commandError = HostSession.message(for: error, host: session.name)
         }

@@ -277,7 +277,7 @@ let package = Package(
         ),
         appTarget
     ] + (mobileCore ? [
-        .target(name: "YardletMobileCore", dependencies: ["YardletRemote"])
+        .target(name: "YardletMobileCore", dependencies: ["YardletRemote", .product(name: "Crypto", package: "swift-crypto")])
     ] : []) + (linuxHost ? [
         .testTarget(
             name: "YardletHostTests",

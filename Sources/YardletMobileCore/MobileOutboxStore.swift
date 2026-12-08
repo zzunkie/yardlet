@@ -2,11 +2,13 @@ import Crypto
 import Foundation
 
 public enum MobileOutboxCodec {
-    public static func seal(_ messages: [MobileQueuedMessage], key: SymmetricKey) throws -> Data {
+    public static func seal(_ messages: [MobileQueuedMessage], key: SymmetricKey, macID: String) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
         let plain = try encoder.encode(messages)
-        guard let sealed = try AES.GCM.seal(plain, using: key).combined else { throw CryptoKitError.incorrectParameterSize }
+        guard let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(macID.utf8)).combined else {
+            throw CryptoKitError.incorrectParameterSize
+        }
         return sealed
     }
 
@@ -14,8 +16,8 @@ public enum MobileOutboxCodec {
         SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
 
-    public static func open(_ data: Data, key: SymmetricKey) throws -> [MobileQueuedMessage] {
-        let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key)
+    public static func open(_ data: Data, key: SymmetricKey, macID: String) throws -> [MobileQueuedMessage] {
+        let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key, authenticating: Data(macID.utf8))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         return try decoder.decode([MobileQueuedMessage].self, from: plain)
@@ -40,7 +42,8 @@ public final class MobileOutboxFileStore: MobileOutboxStoring {
     public func load(macID: String) -> [MobileQueuedMessage] {
         let file = file(macID)
         guard let data = try? Data(contentsOf: file) else { return [] }
-        guard let key = key(), let messages = try? MobileOutboxCodec.open(data, key: key) else {
+        guard let key = key() else { return [] }
+        guard let messages = try? MobileOutboxCodec.open(data, key: key, macID: macID) else {
             try? FileManager.default.removeItem(at: file)
             return []
         }
@@ -53,7 +56,7 @@ public final class MobileOutboxFileStore: MobileOutboxStoring {
             try? FileManager.default.removeItem(at: file)
             return
         }
-        guard let key = key(), let sealed = try? MobileOutboxCodec.seal(messages, key: key) else { return }
+        guard let key = key(), let sealed = try? MobileOutboxCodec.seal(messages, key: key, macID: macID) else { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var values = URLResourceValues()

@@ -149,9 +149,13 @@ public actor RemoteHostConnection {
     }
 
     public func send(id: String, _ request: RemoteRequest) -> Bool {
-        guard let socket else { return false }
+        send(id: id, request, onSocket: nil) != nil
+    }
+
+    public func send(id: String, _ request: RemoteRequest, onSocket expected: Int?) -> Int? {
+        guard let socket, expected == nil || expected == generation else { return nil }
         socket.send(RemoteRequestEnvelope(id: id, request: request).encoded())
-        return true
+        return generation
     }
 
     private func connectSoon(after delay: TimeInterval) {

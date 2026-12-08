@@ -52,7 +52,7 @@ final class PhoneModel {
         MacFileStore.clearAll()
         hosts = store.all().filter { keys.load(hostID: $0.id) != nil }
         outbox.setLink(self)
-        outbox.keepOnly(Set(hosts.map(\.id)))
+        outbox.keepOnly(Set(store.all().map(\.id)))
         if let host = hosts.first(where: { $0.id == selectedHostID }) ?? hosts.first { show(host) }
         #if DEBUG
         if let link = UserDefaults.standard.string(forKey: "openLink"), let url = URL(string: link) { open(url) }
@@ -106,12 +106,12 @@ final class PhoneModel {
     }
 
     func remove(_ hostID: String) async {
+        outbox.forgetMac(hostID)
         if let session, session.id == hostID {
             if session.isConnected { _ = await session.perform(.forgetDevice) }
             session.stop()
             self.session = nil
         }
-        outbox.forgetMac(hostID)
         keys.delete(hostID: hostID)
         PushKeys.delete(hostID: hostID)
         PushTargets.remove(hostID: hostID)
@@ -124,7 +124,9 @@ final class PhoneModel {
 
     func submitMessage(macID: String, taskID: String, text: String,
                        followUp: RemoteFollowUpMode? = nil) async -> MobileOutboxSubmission {
-        guard hosts.contains(where: { $0.id == macID }) || session?.id == macID else {
+        let paired = hosts.contains { $0.id == macID } || session?.id == macID
+        let revoked = session?.id == macID && session?.connection == .removed
+        guard paired, !revoked else {
             return MobileOutboxSubmission(id: nil, outcome: .refused(RemoteError(.notFound)))
         }
         return await outbox.submit(macID: macID, taskID: taskID, text: text, followUp: followUp)

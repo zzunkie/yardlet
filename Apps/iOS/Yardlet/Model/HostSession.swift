@@ -67,6 +67,8 @@ final class HostSession: Identifiable {
     @ObservationIgnored var onReady: (() -> Void)?
     @ObservationIgnored var onRevoked: (() -> Void)?
     @ObservationIgnored private var snapshotConnection: Int?
+    @ObservationIgnored private var snapshotSocket: Int?
+    @ObservationIgnored private let instanceID = UUID()
     @ObservationIgnored private var clientMessageIDs = false
 
     @ObservationIgnored private var registeringPush: Task<Void, Never>?
@@ -269,12 +271,19 @@ final class HostSession: Identifiable {
     private func resync() {
         linkRequests = []
         let number = connectionNumber
-        request(.snapshot) { [weak self] response in
+        let tag = SnapshotTag()
+        let markReady = { [weak self] in
+            guard let self, number == connectionNumber, let socket = tag.socket, let ids = tag.clientMessageIDs else { return }
+            clientMessageIDs = ids
+            snapshotConnection = number
+            snapshotSocket = socket
+            onReady?()
+        }
+        request(.snapshot, onSent: { socket in
+            tag.socket = socket
+            markReady()
+        }, onResponse: { [weak self] response in
             guard let self, response.ok else { return }
-            if number == connectionNumber {
-                clientMessageIDs = response.clientMessageIds == true
-                snapshotConnection = number
-            }
             projects = response.projects ?? []
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
             newTask = response.newTask
@@ -287,8 +296,9 @@ final class HostSession: Identifiable {
             withdrawSettledNotices()
             browser.rewatch()
             takeFullConversation(response.fullConversation == true)
-            onReady?()
-        }
+            tag.clientMessageIDs = response.clientMessageIds == true
+            markReady()
+        })
         for taskID in subscribed { subscribe(taskID) }
     }
 
@@ -308,8 +318,13 @@ final class HostSession: Identifiable {
             reconnectNow()
             return
         }
+        let number = connectionNumber
         let response = await response(to: .snapshot)
         guard response.ok else { return }
+        if number == connectionNumber, snapshotConnection == number {
+            clientMessageIDs = response.clientMessageIds == true
+            onReady?()
+        }
         projects = response.projects ?? []
         tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
         newTask = response.newTask
@@ -968,20 +983,19 @@ final class HostSession: Identifiable {
     }
 
     private struct OutboxConnectionID: Hashable, Sendable {
-        let session: ObjectIdentifier
+        let session: UUID
         let number: Int
     }
 
     var outboxConnection: MobileOutboxConnection? {
-        guard isConnected, snapshotConnection == connectionNumber else { return nil }
-        return MobileOutboxConnection(id: AnyHashableSendable(OutboxConnectionID(session: ObjectIdentifier(self),
-                                                                                  number: connectionNumber)),
+        guard isConnected, snapshotConnection == connectionNumber, snapshotSocket != nil else { return nil }
+        return MobileOutboxConnection(id: AnyHashableSendable(OutboxConnectionID(session: instanceID, number: connectionNumber)),
                                       resendsSafely: clientMessageIDs)
     }
 
     func sendQueued(_ message: MobileQueuedMessage, on connection: MobileOutboxConnection) async
         -> MobileOutboxSendOutcome {
-        guard outboxConnection?.id == connection.id, let connector else { return .notSent }
+        guard outboxConnection?.id == connection.id, let connector, let socket = snapshotSocket else { return .notSent }
         let number = connectionNumber
         nextRequest += 1
         let id = "p\(nextRequest)"
@@ -990,19 +1004,28 @@ final class HostSession: Identifiable {
         return await withCheckedContinuation { continuation in
             attempt.continuation = continuation
             pending[id] = { [weak self] response in
-                let ended = self?.connectionNumber != number || !attempt.wentOut
-                attempt.finish(MobileOutboxRules.outcome(of: response, connectionEnded: ended, wentOut: attempt.wentOut))
+                guard self?.connectionNumber == number else {
+                    attempt.connectionEnded = true
+                    if let sent = attempt.sent { attempt.finish(sent ? .unknown : .notSent) }
+                    return
+                }
+                attempt.finish(MobileOutboxRules.outcome(of: response, connectionEnded: false, wentOut: true))
             }
-            Task {
-                if await connector.send(id: id, request) { return }
-                attempt.wentOut = false
-                self.fail(id)
+            Task { [weak self] in
+                let sent = await connector.send(id: id, request, onSocket: socket) != nil
+                attempt.sent = sent
+                if !sent {
+                    self?.pending.removeValue(forKey: id)
+                    attempt.finish(.notSent)
+                } else if attempt.connectionEnded {
+                    attempt.finish(.unknown)
+                }
             }
             attempt.timeout = Task { [weak self] in
                 try? await Task.sleep(for: Self.queuedSendTimeout)
                 guard !Task.isCancelled else { return }
                 self?.pending.removeValue(forKey: id)
-                attempt.finish(.unknown)
+                attempt.finish(attempt.sent == false ? .notSent : .unknown)
             }
         }
     }
@@ -1019,13 +1042,21 @@ final class HostSession: Identifiable {
     }
 
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        self.request(request, onSent: nil, onResponse: onResponse)
+    }
+
+    private func request(_ request: RemoteRequest, onSent: ((Int) -> Void)?,
+                         onResponse: ((RemoteResponse) -> Void)?) {
         nextRequest += 1
         let id = "p\(nextRequest)"
         pending[id] = { onResponse?($0) }
         guard let connector else { return fail(id) }
         Task {
-            let sent = await connector.send(id: id, request)
-            if !sent { self.fail(id) }
+            if let socket = await connector.send(id: id, request, onSocket: nil) {
+                onSent?(socket)
+            } else {
+                self.fail(id)
+            }
         }
     }
 
@@ -1112,8 +1143,15 @@ final class HostSession: Identifiable {
 }
 
 @MainActor
+private final class SnapshotTag {
+    var socket: Int?
+    var clientMessageIDs: Bool?
+}
+
+@MainActor
 private final class QueuedAttempt {
-    var wentOut = true
+    var sent: Bool?
+    var connectionEnded = false
     var continuation: CheckedContinuation<MobileOutboxSendOutcome, Never>?
     var timeout: Task<Void, Never>?
 

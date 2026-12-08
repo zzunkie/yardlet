@@ -206,8 +206,13 @@ public enum MobileOutboxRules {
 public final class MobileOutbox {
     public private(set) var macID: String?
     public private(set) var messages: [MobileQueuedMessage] = []
-    public private(set) var sendingID: String?
-    public private(set) var clock = Date()
+    public private(set) var clock: Date
+    private var sending: (macID: String, id: String)?
+
+    public var sendingID: String? {
+        guard let sending, sending.macID == macID else { return nil }
+        return sending.id
+    }
 
     @ObservationIgnored private let store: MobileOutboxStoring?
     @ObservationIgnored private weak var link: MobileOutboxLink?
@@ -225,6 +230,7 @@ public final class MobileOutbox {
         self.link = link
         self.now = now
         self.newID = newID
+        clock = now()
     }
 
     public func setLink(_ link: MobileOutboxLink?) {
@@ -232,7 +238,8 @@ public final class MobileOutbox {
     }
 
     public func rows(for taskID: String) -> [MobileOutboxRow] {
-        let at = max(clock, now())
+        _ = clock
+        let at = now()
         return messages.filter { $0.taskID == taskID }.map {
             MobileOutboxRow(message: $0, phase: MobileOutboxRules.phase(of: $0, sendingID: sendingID, now: at),
                             editable: MobileOutboxRules.isEditable($0, sendingID: sendingID))
@@ -253,6 +260,8 @@ public final class MobileOutbox {
             macID = nil
             messages = []
             forgetInFlight()
+            staleTimer?.cancel()
+            staleTimer = nil
         }
         store?.clear(macID: id)
     }
@@ -262,6 +271,8 @@ public final class MobileOutbox {
             self.macID = nil
             messages = []
             forgetInFlight()
+            staleTimer?.cancel()
+            staleTimer = nil
         }
         store?.keepOnly(macIDs)
     }
@@ -333,6 +344,8 @@ public final class MobileOutbox {
     }
 
     public func kick() {
+        clock = now()
+        scheduleStaleCheck()
         if draining {
             drainAgain = true
             return
@@ -353,9 +366,9 @@ public final class MobileOutbox {
         repeat {
             drainAgain = false
             while let pick = pick() {
-                sendingID = pick.message.id
+                sending = (pick.macID, pick.message.id)
                 let outcome = await link?.send(pick.message, on: pick.connection, to: pick.macID) ?? .notSent
-                sendingID = nil
+                sending = nil
                 if !settle(pick, outcome) { break }
             }
         } while drainAgain
@@ -383,25 +396,26 @@ public final class MobileOutbox {
     private func settle(_ pick: Pick, _ outcome: MobileOutboxSendOutcome) -> Bool {
         let id = pick.message.id
         change(pick.macID) { MobileOutboxRules.settled($0, id: id, outcome: outcome, safe: pick.safe) }
+        let current = macID == pick.macID
         switch outcome {
         case .sent:
             resolve(id, .sent)
         case .notSent:
             resolve(id, .queued)
-            guard link?.connection(to: pick.macID)?.id == pick.connection.id else { return false }
+            guard current, link?.connection(to: pick.macID)?.id == pick.connection.id else { return false }
             hold(id, on: pick.connection.id, for: MobileOutboxRules.retryAfter)
         case .unknown:
             resolve(id, .queued)
-            if pick.safe { hold(id, on: pick.connection.id, for: MobileOutboxRules.retryAfter) }
+            if pick.safe, current { hold(id, on: pick.connection.id, for: MobileOutboxRules.retryAfter) }
         case let .refused(error):
             if error.code == .rateLimited {
                 resolve(id, .queued)
-                hold(id, on: pick.connection.id, for: MobileOutboxRules.rateLimitWait)
+                if current { hold(id, on: pick.connection.id, for: MobileOutboxRules.rateLimitWait) }
             } else {
                 resolve(id, .refused(error))
             }
         }
-        return macID == pick.macID
+        return current
     }
 
     private func hold(_ id: String, on connection: AnyHashableSendable, for wait: Duration) {
@@ -430,7 +444,8 @@ public final class MobileOutbox {
         guard let mac else { return }
         if mac == macID {
             let next = transform(messages)
-            if next != messages { messages = next }
+            guard next != messages else { return }
+            messages = next
             store?.save(next, macID: mac)
         } else if let store {
             let stored = store.load(macID: mac)

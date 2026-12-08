@@ -1,5 +1,6 @@
 import QuickLook
 import SwiftUI
+import YardletMobileCore
 import YardletRemote
 
 struct TaskView: View {
@@ -159,6 +160,10 @@ struct TaskView: View {
             && (!session.browser.tabs(for: taskID).isEmpty || task?.pendingKind == "browserHandoff")
     }
 
+    private var outboxRows: [MobileOutboxRow] {
+        model.queues(for: session) ? model.outbox.rows(for: taskID) : []
+    }
+
     private func openBrowser(_ tabID: String?) {
         browserTarget = BrowserTarget(tabID: tabID)
     }
@@ -188,7 +193,7 @@ struct TaskView: View {
                     if conversation.isGone {
                         ContentUnavailableView("This task is gone", systemImage: "tray",
                                                description: Text("\(session.name) no longer lists it."))
-                    } else if conversation.isLoaded && conversation.turns.isEmpty {
+                    } else if conversation.isLoaded && conversation.turns.isEmpty && outboxRows.isEmpty {
                         Text("No messages yet.").font(.callout).foregroundStyle(YardletPalette.onSurfaceVariant)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -201,10 +206,8 @@ struct TaskView: View {
                                  toggleWork: { toggleWork(turn.turnID, in: conversation) },
                                  openDetail: { detailItem = $0 })
                     }
-                    if PhoneModel.shared.queues(for: session) {
-                        ForEach(PhoneModel.shared.outbox.rows(for: taskID)) { row in
-                            OutboxMessageView(row: row, outbox: PhoneModel.shared.outbox, session: session)
-                        }
+                    ForEach(outboxRows) { row in
+                        OutboxMessageView(row: row, outbox: model.outbox, session: session)
                     }
                     Color.clear
                         .frame(height: 1)
