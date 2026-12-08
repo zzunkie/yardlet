@@ -145,6 +145,13 @@ final class ProviderSessionTitleResolverTests: XCTestCase {
             ),
             "Repair Session Rendering"
         )
+        XCTAssertEqual(sqlite3_exec(database, """
+            CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT);
+            INSERT INTO session_v2 (id, title) VALUES ('opencode-v2-session', 'Title Kept Only In Session V2');
+            """, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(ProviderSessionTitleResolver.title(
+            for: fixture.session(harness: .openCode, providerID: "opencode-v2-session"), paths: fixture.paths
+        ), "Title Kept Only In Session V2")
     }
 
     func testReadsKimiTitleTheWayKimisOwnSessionListDoes() throws {
