@@ -142,7 +142,7 @@ struct PersonalAgentsContent: View {
                             live: center,
                             playsPet: reading == nil,
                             reconnecting: center.isReconnecting,
-                            connectionFailure: center.failure,
+                            connectionFailure: center.failure ?? center.providerFailures[agent.provider],
                             showsDetails: showsDetailsBeside || showsDetailsRaised,
                             isLoadingAttachment: loadingAttachment,
                             attachmentFailure: attachmentFailure,
@@ -159,7 +159,7 @@ struct PersonalAgentsContent: View {
                                 load: { await center.thumbnail(of: $0, size: $1, for: agent.id) },
                                 retry: { center.retryThumbnail(of: $0, size: $1, for: agent.id) }),
                             refresh: {
-                                if center.failure != nil { onRetry() }
+                                if center.failure ?? center.providerFailures[agent.provider] != nil { onRetry() }
                                 else {
                                     Task { await center.refreshConversation() }
                                     center.refreshDetails()
@@ -225,8 +225,12 @@ struct PersonalAgentsContent: View {
         .onChange(of: center.isLoading) { _, loading in if loading { stopOpening() } }
     }
 
+    private var shownFailure: PersonalAgentFailure? {
+        center.failure ?? showing.flatMap { center.providerFailures[$0.provider] }
+    }
+
     private var isMissing: Bool {
-        guard let showing, center.hasLoaded, !center.isLoading, center.failure == nil else { return false }
+        guard let showing, center.hasLoaded, !center.isLoading, shownFailure == nil else { return false }
         return !center.agents.contains { $0.id == showing }
     }
 
@@ -238,10 +242,10 @@ struct PersonalAgentsContent: View {
                 Text(L10n.string("This personal agent is not in the chosen account."))
                     .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
                 Button(L10n.string("Open Accounts"), action: onAccounts)
-            } else if center.isLoading || (showing != nil && !center.hasLoaded && center.failure == nil) {
+            } else if center.isLoading || (showing != nil && !center.hasLoaded && shownFailure == nil) {
                 ProgressView().controlSize(.small)
                 Text(L10n.string("Loading personal agents…")).foregroundStyle(.secondary)
-            } else if let failure = center.failure {
+            } else if let failure = shownFailure {
                 Text(failure.message).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
                 if failure == .signInRequired || failure == .runtimeUnavailable {
@@ -733,7 +737,8 @@ struct PersonalAgentConversationView: View {
         if !message.isDeleted, message.author == .agent {
             if let item = conversation.requests[message.id] {
                 PersonalAgentRequestCard(item: item, actions: requestActions,
-                                         openWeb: DotsLinks.web(for: agent).map { page in { openWeb(page) } })
+                                         openWeb: agent.capabilities.contains(.originalApp)
+                                             ? DotsLinks.web(for: agent).map { page in { openWeb(page) } } : nil)
             }
             if let option = optionState(of: message) {
                 PersonalAgentOptionQuestion(messageID: message.id, picker: option.picker, chosen: option.chosen,

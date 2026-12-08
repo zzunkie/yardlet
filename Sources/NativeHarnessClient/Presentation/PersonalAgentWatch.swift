@@ -201,7 +201,7 @@ final class PersonalAgentWatch {
         } catch {
             guard current == generation else { return }
             let failure = error as? PersonalAgentFailure
-            if failure == .accountChanged || failure == .signInRequired { return end(clearing: true) }
+            if failure == .accountChanged || failure == .signInRequired { return drop(agent.provider) }
         }
         guard current == generation, var state = rooms[room] else { return }
         state.isReading = false
@@ -242,6 +242,21 @@ final class PersonalAgentWatch {
         if let request = requests.last {
             enqueue(.init(agent: agent, accountChoiceID: source.accountChoiceID, preview: Self.preview(request), isRequest: true))
         }
+    }
+
+    private func drop(_ provider: PersonalAgentProviderID) {
+        let gone = agents.filter { $0.value.provider == provider }
+        for (room, agent) in gone {
+            agents[room] = nil
+            rooms[room] = nil
+            for isRequest in [false, true] {
+                pending.removeValue(forKey: PersonalAgentAnnouncement.identifier(room: agent.id, isRequest: isRequest))?.task.cancel()
+            }
+        }
+        let before = unread.count
+        unread = unread.filter { $0.key.provider != provider }
+        if unread.count != before { updateHasUnread() }
+        if agents.isEmpty { end(clearing: true) }
     }
 
     private func enqueue(_ announcement: PersonalAgentAnnouncement) {

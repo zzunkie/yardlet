@@ -38,8 +38,10 @@ an unsupported read with nothing instead of asking the provider. Dots supports e
 When one provider cannot be read and another can, the section keeps the readable provider's agents, keeps the
 agents last shown for the other provider marked **Offline**, and shows no section-wide failure
 (`PersonalAgentCenter.providerFailures`). A sign-in that ended or changed at one provider removes only that
-provider's agents and kept readings. When every provider fails, the section shows the first provider's failure as
-before.
+provider's agents and kept readings, whether the list read or a later read of that provider's agent found it, and
+the app's watch for new messages stops following only that provider. When every provider fails, the section shows
+the first provider's failure, keeps the agents of providers that could not be reached as **Offline**, and removes
+those whose sign-in ended.
 
 Dots keeps every saved form it had: its identities are written without a provider, and anything written
 without one is read as Dots, so `splits.json`, drafts, kept readings, notification identifiers and the agent tools'

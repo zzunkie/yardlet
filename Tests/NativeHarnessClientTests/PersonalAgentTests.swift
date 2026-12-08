@@ -1898,22 +1898,51 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertTrue(dotSends.isEmpty)
         XCTAssertEqual(dotDraft.editor.text, "For the dot")
 
+        await bots.failAgents(.signInRequired)
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertEqual(center.agents.map(\.id), [dot.id], "A provider whose sign-in ended leaves the section")
+        XCTAssertEqual(center.providerFailures, [other: .signInRequired])
+        XCTAssertNil(center.failure)
+        await center.readings?.settle()
+        let forgottenBots = await files.reading(source: other.scoped("home")), stillDots = await files.reading(source: "home")
+        XCTAssertNil(forgottenBots)
+        XCTAssertEqual(stillDots?.agents.map(\.id), [dot.id])
+
+        await bots.failAgents(nil)
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertEqual(center.agents.map(\.id), [dot.id, bot.id])
         await bots.failAgents(.network)
         await center.connect(sourceKey: "home", providers: providers)
         XCTAssertNil(center.failure, "One provider failing leaves the others in place")
         XCTAssertEqual(center.providerFailures, [other: .network])
         XCTAssertEqual(center.agents.map(\.connection), [.online, .offline])
+        await center.select(dot.id)
         center.accept(PersonalAgentFailure.signInRequired, provider: other)
-        XCTAssertEqual(center.agents.map(\.id), [dot.id])
+        XCTAssertEqual(center.agents.map(\.id), [dot.id], "Another provider's sign-in ending leaves the shown one")
+        XCTAssertEqual(center.selectedID, dot.id)
         XCTAssertNil(center.failure)
-        await center.disconnect()
 
+        await bots.failAgents(.signInRequired)
         await dots.failAgents(.unavailable)
         await center.connect(sourceKey: "home", providers: providers)
         XCTAssertEqual(center.failure, .unavailable, "When every provider fails, the first one's failure shows")
+        XCTAssertEqual(center.agents.map(\.id), [dot.id])
+        XCTAssertEqual(center.agents.map(\.connection), [.offline])
         await center.disconnect()
         await dots.failAgents(nil)
         await bots.failAgents(nil)
+
+        let mergeDots = FixturePersonalAgentReader(agents: [dot]), mergeBots = FixturePersonalAgentReader(agents: [bot])
+        let merged = await PersonalAgentRouter([(.dots, mergeDots), (other, mergeBots)]).roomUpdates(for: [dot, bot])
+        var updates = merged.makeAsyncIterator()
+        try await waitUntil { (await mergeDots.watchedRooms, await mergeBots.watchedRooms) == (["room"], ["room"]) }
+        await mergeDots.pushRoom(.connected)
+        await mergeBots.pushRoom(.failed(.network))
+        let connected = await updates.next()
+        XCTAssertEqual(connected, .connected, "The first connection is told once every provider still watching connected")
+        await mergeDots.pushRoom(.changed(roomID: "room"))
+        let changed = await updates.next()
+        XCTAssertEqual(changed, .changed(roomID: "room"))
 
         await dots.setRoomPage("room", [said])
         await bots.setRoomPage("room", [said])
@@ -1936,6 +1965,16 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertEqual(announced.first?.identifier, "yardlet-dot-fixture-room")
         let dotReads = await dots.roomReads
         XCTAssertEqual(dotReads.count, 1, "A change in one provider's room does not read the other's")
+
+        await bots.failRoomReads(.signInRequired)
+        await bots.pushRoom(.changed(roomID: "room"))
+        try await waitUntil { watch.unread.isEmpty }
+        XCTAssertTrue(watch.isRunning, "One provider's ended sign-in leaves the others watched")
+        let later = PersonalAgentMessage(id: "m3", author: .agent, text: "From the dot", createdAt: Date(timeIntervalSince1970: 30),
+                                         isDeleted: false, attachments: [])
+        await dots.setRoomPage("room", [said, later])
+        await dots.pushRoom(.changed(roomID: "room"))
+        try await waitUntil { watch.unread[dot.id] == .message }
         watch.stop()
     }
 

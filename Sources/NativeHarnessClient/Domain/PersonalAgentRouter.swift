@@ -79,7 +79,8 @@ actor PersonalAgentRouter: PersonalAgentClient {
     }
 
     func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
-        try await client(for: agent).replies(to: rootID, for: agent, before: before)
+        guard agent.capabilities.contains(.replies) else { throw PersonalAgentFailure.unavailable }
+        return try await client(for: agent).replies(to: rootID, for: agent, before: before)
     }
 
     func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate> {
@@ -102,7 +103,9 @@ actor PersonalAgentRouter: PersonalAgentClient {
                     guard !Task.isCancelled else { return }
                     if let next = await state.accept(update, from: id) { merged.continuation.yield(next) }
                 }
-                if await state.finish(id) { merged.continuation.finish() }
+                let (update, isLast) = await state.finish(id)
+                if let update { merged.continuation.yield(update) }
+                if isLast { merged.continuation.finish() }
             }
         }
         if streams.isEmpty { merged.continuation.finish() }
@@ -227,16 +230,24 @@ private actor PersonalAgentRoomMerge {
     private var connected: Set<PersonalAgentProviderID> = []
     private var failed: Set<PersonalAgentProviderID> = []
     private var finished: Set<PersonalAgentProviderID> = []
+    private var announcedConnection = false
     private var firstFailure: PersonalAgentFailure?
 
     init(count: Int) { self.count = count }
+
+    private var ended: Set<PersonalAgentProviderID> { failed.union(finished) }
+
+    private func firstConnection() -> PersonalAgentRoomUpdate? {
+        guard !announcedConnection, !connected.isEmpty, connected.count == count - ended.count else { return nil }
+        announcedConnection = true
+        return .connected
+    }
 
     func accept(_ update: PersonalAgentRoomUpdate, from provider: PersonalAgentProviderID) -> PersonalAgentRoomUpdate? {
         switch update {
         case .connected:
             let first = connected.insert(provider).inserted
-            if !first || connected.count == count - failed.count { return .connected }
-            return nil
+            return first ? firstConnection() : .connected
         case let .changed(roomID):
             return .changed(roomID: provider.scoped(roomID))
         case .reconnecting:
@@ -245,12 +256,13 @@ private actor PersonalAgentRoomMerge {
             failed.insert(provider)
             connected.remove(provider)
             if firstFailure == nil { firstFailure = failure }
-            return failed.count == count ? .failed(firstFailure ?? failure) : nil
+            return failed.count == count ? .failed(firstFailure ?? failure) : firstConnection()
         }
     }
 
-    func finish(_ provider: PersonalAgentProviderID) -> Bool {
+    func finish(_ provider: PersonalAgentProviderID) -> (update: PersonalAgentRoomUpdate?, isLast: Bool) {
         finished.insert(provider)
-        return finished.count == count
+        connected.remove(provider)
+        return (firstConnection(), finished.count == count)
     }
 }

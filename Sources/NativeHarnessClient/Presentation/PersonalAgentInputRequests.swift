@@ -198,7 +198,7 @@ extension PersonalAgentCenter {
                 next[message.id] = existing
             } else {
                 next[message.id] = PersonalAgentInputRequest(messageID: message.id, request: request,
-                    key: request.key(accountID: agent.id.accountID, userID: agent.id.userID, roomID: agent.id.roomID))
+                    key: request.key(accountID: agent.id.accountID, userID: agent.id.userID, roomID: agent.id.roomKey))
             }
         }
         state.requests = next
@@ -251,7 +251,7 @@ extension PersonalAgentCenter {
         item.isChecking = false
         let again = item.needsInspect
         item.needsInspect = false
-        if case let .failure(error) = result { endsLogin(error, generation: current) }
+        if case let .failure(error) = result { endsLogin(error, generation: current, provider: agent.provider) }
         guard isShown(item, agent: agent, generation: current) else { return }
         switch result {
         case let .success(value):
@@ -276,7 +276,7 @@ extension PersonalAgentCenter {
         let inspection: DotsRequestInspection
         do { inspection = try await reader.inspectRequest(in: item.messageID, for: agent) }
         catch {
-            endsLogin(error, generation: current)
+            endsLogin(error, generation: current, provider: agent.provider)
             guard isShown(item, agent: agent, generation: current) else { return }
             item.attempt = .notSent(error as? PersonalAgentFailure ?? .network)
             return
@@ -311,10 +311,10 @@ extension PersonalAgentCenter {
         } catch let DotsResponseFailure.notDispatched(failure) {
             if (try? responses.release(item.key)) != nil, isShown(item, agent: agent, generation: current) { item.history = .none }
             if isShown(item, agent: agent, generation: current) { item.attempt = .notSent(failure) }
-            endsLogin(failure, generation: current)
+            endsLogin(failure, generation: current, provider: agent.provider)
         } catch {
             if isShown(item, agent: agent, generation: current) { item.attempt = .uncertain }
-            if case let DotsResponseFailure.uncertain(failure) = error { endsLogin(failure, generation: current) }
+            if case let DotsResponseFailure.uncertain(failure) = error { endsLogin(failure, generation: current, provider: agent.provider) }
         }
     }
 
@@ -429,7 +429,7 @@ extension PersonalAgentCenter {
         } catch {
             let failure = error as? PersonalAgentFailure ?? .deliveryUnknown
             if state.optionReply.pending?.requestID == submission.requestID { state.optionReply.failed(failure, retry: retry) }
-            endsLogin(failure, generation: current)
+            endsLogin(failure, generation: current, provider: agent.provider)
         }
     }
 
@@ -441,9 +441,9 @@ extension PersonalAgentCenter {
         return await refreshConversation()
     }
 
-    private func endsLogin(_ error: Error, generation started: Int) {
+    private func endsLogin(_ error: Error, generation started: Int, provider: PersonalAgentProviderID) {
         let failure = error as? PersonalAgentFailure
         guard started == generation, failure == .accountChanged || failure == .signInRequired else { return }
-        accept(failure!)
+        accept(failure!, provider: provider)
     }
 }

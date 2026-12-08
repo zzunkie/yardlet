@@ -639,7 +639,8 @@ struct MainWindow: View {
         } else {
             place = projects.projects.first { !$0.isHidden }.map { .project($0.id) } ?? .chat
         }
-        let harness = draft.harness ?? model.runtimeSelections.newTaskDescriptors.first?.id
+        let harness = draft.harness.flatMap { HarnessCatalog.descriptor(for: $0)?.isPrimaryCodingHarness == false ? nil : $0 }
+            ?? model.runtimeSelections.newTaskDescriptors.first?.id
         var worktree = false
         if case let .project(id) = place { worktree = draft.startsInNewWorktree(projectID: id) }
         return ScheduleDraft(now: model.scheduledTasks.now(), place: place, harness: harness,

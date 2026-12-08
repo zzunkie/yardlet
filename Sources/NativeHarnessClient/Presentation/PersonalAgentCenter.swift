@@ -162,7 +162,7 @@ final class PersonalAgentCenter {
     }
 
     func spriteSheet(for agent: PersonalAgent) -> PersonalAgentSpriteSheet? {
-        agent.petID.flatMap { spriteSheets[$0] }
+        agent.petID.flatMap { spriteSheets[agent.provider.scoped($0)] }
     }
 
     func motion(for agent: PersonalAgent) -> PersonalAgentSpriteLayout.Motion {
@@ -230,7 +230,7 @@ final class PersonalAgentCenter {
                 guard let self, !Task.isCancelled, self.generation == current, self.selectedID == agent.id else { break }
                 switch update {
                 case let .state(state): self.showLive(state)
-                case let .failed(failure): self.accept(failure)
+                case let .failed(failure): self.accept(failure, provider: agent.provider)
                 }
             }
         }
@@ -302,9 +302,8 @@ final class PersonalAgentCenter {
                 if ids.count == 1 { throw PersonalAgentFailure.accountChanged }
                 failures[id] = .accountChanged
                 values.removeAll { $0.id.provider == id }
-                readings?.forget(source: readingSource(id))
-                remove(id)
             }
+            endLogins(failures, of: ids)
             for (id, kept) in keptAccounts where failures[id] == nil {
                 let first = values.first { $0.id.provider == id }?.id
                 if first.map({ $0.accountID != kept.accountID || $0.userID != kept.userID }) ?? true { dropKept(id) }
@@ -319,6 +318,7 @@ final class PersonalAgentCenter {
             }
             if providerFailures != failures { providerFailures = failures }
             if agents != shown { agents = shown }
+            if ids.allSatisfy({ failures[$0] != nil }) { failure = ids.first.flatMap { failures[$0] } }
             hasLoaded = true
             isLoading = false
             if let preferredID, shown.contains(where: { $0.id == preferredID }) {
@@ -332,7 +332,7 @@ final class PersonalAgentCenter {
             resumedSinceRead = []
             unavailableAvatars = []
             unavailableSprites = []
-            loadAvatars(shown, from: reader, generation: current)
+            loadAvatars(values, from: reader, generation: current)
             await showSelected()
             guard current == generation, !Task.isCancelled else { return }
             openPendingThread()
@@ -341,12 +341,20 @@ final class PersonalAgentCenter {
             guard current == generation, !Task.isCancelled else { return }
             pendingThread = nil
             isLoading = false
-            if ids.count > 1 {
-                if providerFailures != failures { providerFailures = failures }
-                let marked = agents.map { failures[$0.provider] == nil ? $0 : $0.with(connection: .offline) }
-                if marked != agents { agents = marked }
-            }
-            acceptAll(error)
+            guard ids.count > 1 else { return acceptAll(error) }
+            if providerFailures != failures { providerFailures = failures }
+            endLogins(failures, of: ids)
+            let marked = agents.map { failures[$0.provider] == nil ? $0 : $0.with(connection: .offline) }
+            if marked != agents { agents = marked }
+            failure = ids.first.flatMap { failures[$0] } ?? error as? PersonalAgentFailure ?? .network
+        }
+    }
+
+    private func endLogins(_ failures: [PersonalAgentProviderID: PersonalAgentFailure], of ids: [PersonalAgentProviderID]) {
+        for id in ids {
+            guard let failure = failures[id], Self.endsTheLogin(failure) else { continue }
+            if !draftSourceKey.isEmpty { readings?.forget(source: readingSource(id)) }
+            remove(id)
         }
     }
 
@@ -361,7 +369,7 @@ final class PersonalAgentCenter {
                     PersonalAgentReading.pictureKey(agentID: agent.id.agentID, version: avatar.version)] else { continue }
                 avatarData[AvatarKey(identity: agent.id, version: avatar.version)] = data
             }
-            spriteSheets.merge(kept.sheets) { first, _ in first }
+            spriteSheets.merge(kept.sheets.map { (id.scoped($0.key), $0.value) }) { first, _ in first }
         }
         agents = shown
         hasLoaded = true
@@ -377,7 +385,7 @@ final class PersonalAgentCenter {
     private func dropKept(_ provider: PersonalAgentProviderID) {
         if selectedID.map({ $0.provider == provider }) ?? true { selectedID = nil }
         reportShown()
-        let pets = Set(agents.filter { $0.id.provider == provider }.compactMap(\.petID))
+        let pets = Set(agents.filter { $0.id.provider == provider }.compactMap(\.petID).map(provider.scoped))
         conversations = conversations.filter { $0.key.provider != provider }
         detailsByAgent = detailsByAgent.filter { $0.key.provider != provider }
         avatarData = avatarData.filter { $0.key.identity.provider != provider }
@@ -435,7 +443,7 @@ final class PersonalAgentCenter {
                 switch update {
                 case .connected: self.isReconnecting = false
                 case .reconnecting: self.isReconnecting = true
-                case let .failed(failure): self.accept(failure)
+                case let .failed(failure): self.accept(failure, provider: agent.provider)
                 case .changed:
                     Task { await self.refreshFocusedReplies() }
                     if self.conversation?.isLoading == true { self.pendingRefresh = true }
@@ -513,7 +521,7 @@ final class PersonalAgentCenter {
             let failure = error as? PersonalAgentFailure ?? .network
             if older { state.olderFailure = failure } else { state.failure = failure }
             if !older, state.hasCompleteTail { state.hasCompleteTail = false; reconcileReplies(state) }
-            if failure == .accountChanged || failure == .signInRequired { accept(failure) }
+            if failure == .accountChanged || failure == .signInRequired { accept(failure, provider: agent.provider) }
         }
         state.isLoading = false
         if pendingRefresh, current == generation {
@@ -546,7 +554,7 @@ final class PersonalAgentCenter {
                 details.activity = .loaded(page.items)
                 details.activityCursor = page.cursor
             } catch {
-                if current == generation, epoch == details.refreshEpoch { details.activity = .failed(detailFailure(error)) }
+                if current == generation, epoch == details.refreshEpoch { details.activity = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
         Task {
@@ -554,7 +562,7 @@ final class PersonalAgentCenter {
                 let values = try await reader.schedules(for: agent)
                 if current == generation, epoch == details.refreshEpoch { details.schedules = .loaded(values) }
             } catch {
-                if current == generation, epoch == details.refreshEpoch { details.schedules = .failed(detailFailure(error)) }
+                if current == generation, epoch == details.refreshEpoch { details.schedules = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
         Task {
@@ -562,7 +570,7 @@ final class PersonalAgentCenter {
                 let values = try await reader.computers(for: agent)
                 if current == generation, epoch == details.refreshEpoch { details.computers = .loaded(values) }
             } catch {
-                if current == generation, epoch == details.refreshEpoch { details.computers = .failed(detailFailure(error)) }
+                if current == generation, epoch == details.refreshEpoch { details.computers = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
     }
@@ -581,32 +589,32 @@ final class PersonalAgentCenter {
             details.activity = .loaded(DotsProjection.sortedActivity(shown + page.items.filter { !known.contains($0.id) }))
             details.activityCursor = page.cursor
         } catch {
-            if current == generation { _ = detailFailure(error) }
+            if current == generation { _ = detailFailure(error, provider: agent.provider) }
         }
     }
 
-    private func detailFailure(_ error: Error) -> PersonalAgentFailure {
+    private func detailFailure(_ error: Error, provider: PersonalAgentProviderID) -> PersonalAgentFailure {
         let failure = error as? PersonalAgentFailure ?? .network
-        if failure == .accountChanged || failure == .signInRequired { accept(failure) }
+        if failure == .accountChanged || failure == .signInRequired { accept(failure, provider: provider) }
         return failure
     }
 
     func startOutputs() {
         guard let (outputs, agent, reader, isCurrent) = currentOutputs() else { return }
         outputs.start(reader: reader, agent: agent, conversationBefore: conversation?.before, isCurrent: isCurrent,
-                      failed: { [weak self] in _ = self?.detailFailure($0) })
+                      failed: { [weak self] in _ = self?.detailFailure($0, provider: agent.provider) })
     }
 
     func readEarlierOutputs() {
         guard let (outputs, agent, reader, isCurrent) = currentOutputs() else { return }
         outputs.readEarlier(reader: reader, agent: agent, conversationBefore: conversation?.before, isCurrent: isCurrent,
-                            failed: { [weak self] in _ = self?.detailFailure($0) })
+                            failed: { [weak self] in _ = self?.detailFailure($0, provider: agent.provider) })
     }
 
     func retryOutputs() {
         guard let (outputs, agent, reader, isCurrent) = currentOutputs() else { return }
         outputs.retry(reader: reader, agent: agent, conversationBefore: conversation?.before, isCurrent: isCurrent,
-                      failed: { [weak self] in _ = self?.detailFailure($0) })
+                      failed: { [weak self] in _ = self?.detailFailure($0, provider: agent.provider) })
     }
 
     private func currentOutputs() -> (PersonalAgentOutputs, PersonalAgent, any PersonalAgentClient, @MainActor () -> Bool)? {
@@ -631,7 +639,7 @@ final class PersonalAgentCenter {
         } catch let error as DotsRemoteFileError {
             throw error.failure
         } catch {
-            if current == generation { _ = detailFailure(error) }
+            if current == generation { _ = detailFailure(error, provider: agent.provider) }
             throw error
         }
     }
@@ -646,7 +654,7 @@ final class PersonalAgentCenter {
                 let values = try await PersonalAgentThreads.read(from: reader, agent: agent)
                 if current == generation, details.threads === list { list.state = .loaded(values) }
             } catch {
-                if current == generation, details.threads === list { list.state = .failed(detailFailure(error)) }
+                if current == generation, details.threads === list { list.state = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
     }
@@ -702,7 +710,7 @@ final class PersonalAgentCenter {
             } catch {
                 guard isCurrent() else { return }
                 reading.history.isLoadingEarlierTurns = false
-                reading.history.earlierTurnsFailure = self?.detailFailure(error)
+                reading.history.earlierTurnsFailure = self?.detailFailure(error, provider: agent.provider)
             }
         }
     }
@@ -738,7 +746,7 @@ final class PersonalAgentCenter {
                 self?.readFirstItems(of: added, in: reading, agent: agent, reader: reader)
             } catch {
                 guard isCurrent() else { return }
-                let failure = self?.detailFailure(error) ?? .network
+                let failure = self?.detailFailure(error, provider: agent.provider) ?? .network
                 reading.history.phase = failure == .missing ? .missing : .failed(failure)
             }
         }
@@ -768,7 +776,7 @@ final class PersonalAgentCenter {
         } catch {
             guard isCurrent() else { return }
             reading.history.loadingItems.remove(turnID)
-            reading.history.itemFailures[turnID] = detailFailure(error)
+            reading.history.itemFailures[turnID] = detailFailure(error, provider: agent.provider)
         }
     }
 
@@ -818,7 +826,7 @@ final class PersonalAgentCenter {
     private func loadSpriteSheets(_ values: [PersonalAgent], from reader: any PersonalAgentClient, generation current: Int) async {
         var looked = Set<String>()
         for agent in values {
-            guard let id = agent.petID, looked.insert(id).inserted else { continue }
+            guard let id = agent.petID, case let key = agent.provider.scoped(id), looked.insert(key).inserted else { continue }
             let pet: PersonalAgentPet?
             do { pet = try await reader.pet(id, for: agent) } catch {
                 guard generation == current, !Task.isCancelled else { return }
@@ -827,24 +835,24 @@ final class PersonalAgentCenter {
             }
             guard generation == current, !Task.isCancelled else { return }
             guard let pet else {
-                if spriteSheets[id] != nil { spriteSheets[id] = nil }
+                if spriteSheets[key] != nil { spriteSheets[key] = nil }
                 readings?.noteSheet(nil, pet: id, of: agent, source: readingSource(agent.provider))
                 continue
             }
-            let key = id + "|" + pet.version
-            guard spriteSheets[id]?.version != pet.version else { continue }
-            spriteSheets[id] = nil
-            guard !unavailableSprites.contains(key) else { continue }
+            let version = key + "|" + pet.version
+            guard spriteSheets[key]?.version != pet.version else { continue }
+            spriteSheets[key] = nil
+            guard !unavailableSprites.contains(version) else { continue }
             do {
                 let data = try await reader.spriteSheet(pet, for: agent)
                 guard generation == current, !Task.isCancelled else { return }
                 let sheet = PersonalAgentSpriteSheet(data: data, version: pet.version)
-                spriteSheets[id] = sheet
+                spriteSheets[key] = sheet
                 readings?.noteSheet(sheet, pet: id, of: agent, source: readingSource(agent.provider))
             } catch {
                 guard generation == current else { return }
                 if Self.endsTheLogin(error) { return accept(error, provider: agent.provider) }
-                unavailableSprites.insert(key)
+                unavailableSprites.insert(version)
             }
         }
     }
@@ -921,7 +929,7 @@ final class PersonalAgentCenter {
                     draft.setState(id, .failed(failure.flatMap { known.contains($0) ? $0 : nil } ?? .uploadFailed))
                 }
                 if generation == current, let failure, failure == .accountChanged || failure == .signInRequired {
-                    accept(failure)
+                    accept(failure, provider: agent.provider)
                 }
             }
         }
@@ -981,7 +989,7 @@ final class PersonalAgentCenter {
             let failure = error as? PersonalAgentFailure ?? .deliveryUnknown
             if draft.pending?.requestID == submission.requestID { draft.failed(failure, retry: retry) }
             if current == generation { reconcileReplies(state) }
-            if current == generation, failure == .accountChanged || failure == .signInRequired { accept(failure) }
+            if current == generation, failure == .accountChanged || failure == .signInRequired { accept(failure, provider: agent.provider) }
         }
         draft.isSending = false
         if current == generation, draft.pending?.requestID == submission.requestID { reconcileReplies(state) }
@@ -1064,7 +1072,7 @@ final class PersonalAgentCenter {
     func accept(_ error: Error, provider: PersonalAgentProviderID? = nil) {
         let value = error as? PersonalAgentFailure ?? .network
         let endsLogin = value == .accountChanged || value == .signInRequired
-        if providerIDs.count > 1, let scope = provider ?? selected?.provider {
+        if providerIDs.count > 1, let scope = provider {
             providerFailures[scope] = value
             if endsLogin {
                 if !draftSourceKey.isEmpty { readings?.forget(source: readingSource(scope)) }
