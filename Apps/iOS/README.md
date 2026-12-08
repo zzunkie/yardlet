@@ -95,6 +95,16 @@ xcrun simctl launch booted com.zzunkie.yardlet.remote -demo YES -openTask 0F1E00
 - The same network is found with Bonjour (`_yardlet._tcp`, which asks for Local Network access once), next to the
   addresses the Mac named and the relay. `NSAllowsLocalNetworking` and the `ts.net` exception let the WebSocket reach
   a Mac's direct address without TLS; the Noise handshake authenticates the Mac by its key on every path.
+- Words written to a task (no pictures or files) go through a queue kept on the phone, one file per Mac in
+  Application Support (`remote/outbox/`, never backed up), sealed with AES-GCM under a key kept in the Keychain on
+  this device only. The conversation shows each one at its end as waiting, sending, written over 12 hours ago, unsure
+  or not sent, with Edit, Copy, Remove and, where it fits, Send Now or Retry. The queue sends when a message is
+  written, when the Mac's snapshot comes and when the app comes to the front; nothing runs in the background. Each
+  message carries a `clientMessageId` (docs/REMOTE_PROTOCOL.md, `sendMessage`): one that went without an answer goes
+  again with the same ID only to a Mac whose snapshot says `clientMessageIds`, and to an older Mac it waits as unsure
+  for the person. One written over 12 hours ago asks before it goes, one the Mac refused stays as not sent, and a
+  Mac's queue is deleted when the Mac is removed or revokes this phone. `PhoneModel.submitMessage` is the one way in,
+  for the composer and for anything else that sends words to a task.
 - A file opened from a Mac (§15.22) is read in parts into Caches (`mac-files/<Mac>/`, never backed up) and kept only
   while QuickLook shows it: it goes when the viewer closes, a Mac's files when that Mac is removed or the demo ends,
   and all of them when the app starts. QuickLook draws HTML without its scripts or anything from the network.

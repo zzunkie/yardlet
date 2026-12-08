@@ -201,6 +201,11 @@ struct TaskView: View {
                                  toggleWork: { toggleWork(turn.turnID, in: conversation) },
                                  openDetail: { detailItem = $0 })
                     }
+                    if PhoneModel.shared.queues(for: session) {
+                        ForEach(PhoneModel.shared.outbox.rows(for: taskID)) { row in
+                            OutboxMessageView(row: row, outbox: PhoneModel.shared.outbox, session: session)
+                        }
+                    }
                     Color.clear
                         .frame(height: 1)
                         .id(Self.latestID)

@@ -47,6 +47,8 @@
       "tracking": "Android shows the last snapshot and conversations from its local cache (data/LocalCache.kt) before the Mac answers; the iPhone app keeps them in memory only." },
     { "id": "conversation.read", "area": "conversation", "requests": ["subscribeTask", "loadOlder", "unsubscribeTask", "markRead", "itemDetail"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.send", "area": "conversation", "requests": ["sendMessage", "uploadFile", "stopTurn", "actOnQueued"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "conversation.outbox", "area": "conversation", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
+      "note": "Words written to an existing task wait on the phone, sealed and out of backups, until the Mac takes them: each carries a clientMessageId, goes again on its own only to a Mac whose snapshot says clientMessageIds, asks before going once 12 hours old, stays failed when refused, and goes with its Mac when that Mac is forgotten." },
     { "id": "conversation.requests", "area": "conversation", "requests": ["answerApproval", "answerQuestion", "reviewPlan", "chooseAnswer", "answerHandoff"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
       "note": "An approval's answers are laid out as fixtures/projection/approval-answers.json says." },
     { "id": "conversation.handoff_code", "area": "conversation", "requests": ["fillCode"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,

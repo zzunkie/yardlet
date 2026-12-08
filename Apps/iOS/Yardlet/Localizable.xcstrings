@@ -2462,6 +2462,16 @@
         }
       }
     },
+    "Couldn't confirm %@ got it. Check before sending it again.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에 전달됐는지 확인하지 못했습니다. 다시 보내기 전에 확인하세요."
+          }
+        }
+      }
+    },
     "Couldn't Load Calendar": {
       "localizations": {
         "en": {
@@ -3376,6 +3386,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@의 목록에서도 빠집니다. 그곳의 보관된 작업에서 다시 찾을 수 있습니다."
+          }
+        }
+      }
+    },
+    "It's already on its way and can't be changed.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 보내고 있는 메시지라 고칠 수 없습니다."
           }
         }
       }
@@ -4304,6 +4324,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "나중에"
+          }
+        }
+      }
+    },
+    "Not sent": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내지 못했습니다"
           }
         }
       }
@@ -5728,6 +5758,16 @@
         }
       }
     },
+    "Sending": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보내는 중"
+          }
+        }
+      }
+    },
     "Sent": {
       "localizations": {
         "en": {
@@ -6732,6 +6772,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "작업 상태가 바뀌어 지금은 할 수 없습니다."
+          }
+        }
+      }
+    },
+    "The task was archived or deleted.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업이 보관되었거나 삭제되었습니다."
           }
         }
       }
@@ -7904,6 +7954,16 @@
         }
       }
     },
+    "Waiting to send · goes when %@ is reached": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전송 대기 · %@에 연결되면 보냅니다"
+          }
+        }
+      }
+    },
     "Weekly": {
       "localizations": {
         "ko": {
@@ -8032,6 +8092,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "답장 입력…"
+          }
+        }
+      }
+    },
+    "Written over 12 hours ago. Send it now?": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "12시간이 지난 메시지입니다. 지금 보낼까요?"
           }
         }
       }
