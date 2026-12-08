@@ -19,6 +19,7 @@ struct PersonalAgentReading: Sendable {
 
     func isAccount(of identity: PersonalAgentIdentity) -> Bool {
         identity.accountID == accountID && identity.userID == userID
+            && agents.first.map { $0.id.provider == identity.provider } ?? true
     }
 
     mutating func keepOnlyListed() {
@@ -82,7 +83,8 @@ final class PersonalAgentReadings {
         reading.agents = agents
         reading.keepOnlyListed()
         readings[source] = reading
-        write { await $0.saveList(agents, accountID: first.accountID, userID: first.userID, source: source) }
+        let account = first.provider.scoped(first.accountID)
+        write { await $0.saveList(agents, accountID: account, userID: first.userID, source: source) }
     }
 
     func noteRoom(_ messages: [PersonalAgentMessage], lifecycle: String?, of agent: PersonalAgent, source: String) {

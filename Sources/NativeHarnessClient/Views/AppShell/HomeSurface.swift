@@ -673,7 +673,7 @@ private struct NewTaskComposer: View {
     @State private var startingAccount: AccountAssignment?
 
     private var availableHarnesses: [HarnessDescriptor] {
-        runtimeSelections.connectedDescriptors
+        runtimeSelections.newTaskDescriptors
     }
     private var availableHarnessIDs: [String] {
         availableHarnesses.map(\.id.rawValue)

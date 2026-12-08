@@ -11,14 +11,14 @@ extension PersonalAgentCenter {
     func cachedThumbnail(of attachment: PersonalAgentAttachment, size: TranscriptImageThumbnails.Size,
                          for identity: PersonalAgentIdentity) -> TranscriptImageThumbnails.Preview? {
         guard let file = attachment.fileID else { return .unavailable }
-        return thumbnails.cached(PersonalAgentThumbnails.key(room: identity.roomID, file: file), size: size)
+        return thumbnails.cached(PersonalAgentThumbnails.key(room: identity.roomKey, file: file), size: size)
     }
 
     func thumbnail(of attachment: PersonalAgentAttachment, size: TranscriptImageThumbnails.Size,
                    for identity: PersonalAgentIdentity) async -> TranscriptImageThumbnails.Preview? {
         guard attachment.isImage, !attachment.isLoading, let file = attachment.fileID else { return .unavailable }
         let store = thumbnails
-        let key = PersonalAgentThumbnails.key(room: identity.roomID, file: file)
+        let key = PersonalAgentThumbnails.key(room: identity.roomKey, file: file)
         if let cached = store.cached(key, size: size) { return cached }
         guard await store.slot() else { return nil }
         defer { store.release() }
@@ -45,6 +45,6 @@ extension PersonalAgentCenter {
     func retryThumbnail(of attachment: PersonalAgentAttachment, size: TranscriptImageThumbnails.Size,
                         for identity: PersonalAgentIdentity) {
         guard let file = attachment.fileID else { return }
-        thumbnails.retry(PersonalAgentThumbnails.key(room: identity.roomID, file: file), size: size)
+        thumbnails.retry(PersonalAgentThumbnails.key(room: identity.roomKey, file: file), size: size)
     }
 }

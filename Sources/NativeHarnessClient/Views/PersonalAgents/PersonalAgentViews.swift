@@ -446,7 +446,7 @@ struct PersonalAgentConversationView: View {
                     PersonalAgentLiveLabel(live: live, agent: agent, reconnecting: reconnecting)
                 }
                 PersonalAgentHeaderGap()
-                originalMenu
+                if agent.capabilities.contains(.originalApp) { originalMenu }
                 ParityHeaderButton(systemName: "arrow.clockwise", help: L10n.string("Refresh"), action: refresh)
                     .disabled(conversation.isLoading)
                     .accessibilityLabel(L10n.string("Refresh conversation"))
@@ -517,7 +517,7 @@ struct PersonalAgentConversationView: View {
                 inputs: { replyRowInputs($0, startsRun: $1) },
                 content: { AnyView(messageRow($0, startsRun: $1, inThread: true)) })) { focus, keys, escape in
                 PersonalAgentComposer(draft: conversation.draft, agentName: agent.name, send: send, files: files,
-                                      allowsFiles: conversation.allowsAttachments, focusRequest: focus, replyKeys: keys,
+                                      allowsFiles: conversation.allowsAttachments && agent.capabilities.contains(.attachments), focusRequest: focus, replyKeys: keys,
                                       onEscape: escape)
             }
                 .conversationColumn().padding(.top, 6).padding(.bottom, 16)
@@ -547,7 +547,7 @@ struct PersonalAgentConversationView: View {
     @ViewBuilder
     private func unsupportedLink(_ message: PersonalAgentMessage) -> some View {
         if !message.isDeleted, message.isUnsupported || message.attachments.contains(where: { !$0.opensHere && $0.url == nil }),
-           let page = DotsLinks.web(for: agent) {
+           agent.capabilities.contains(.originalApp), let page = DotsLinks.web(for: agent) {
             PersonalAgentChip(title: L10n.string("Open This Dot on the Web"), systemName: "arrow.up.right.square",
                               alignsTrailing: message.author == .person) { openWeb(page) }
         }
@@ -581,7 +581,7 @@ struct PersonalAgentConversationView: View {
     }
 
     private func canReply(to message: PersonalAgentMessage, inThread: Bool) -> Bool {
-        !inThread && !message.isDeleted && conversation.allowsReplies
+        !inThread && !message.isDeleted && conversation.allowsReplies && agent.capabilities.contains(.replies)
     }
 
     @ViewBuilder
@@ -830,12 +830,16 @@ struct PersonalAgentDetailsPanel: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: SessionRailPlacement.cardSpacing) {
                 profile
-                section(L10n.string("Activity")) { activity }
-                if let threads = details?.threads {
+                if agent.capabilities.contains(.cloudActivity) {
+                    section(L10n.string("Activity")) { activity }
+                }
+                if agent.capabilities.contains(.threads), let threads = details?.threads {
                     spawnedTasks(threads)
                 }
-                section(L10n.string("Scheduled")) { schedules }
-                if agent.rootThreadID != nil {
+                if agent.capabilities.contains(.schedules) {
+                    section(L10n.string("Scheduled")) { schedules }
+                }
+                if agent.capabilities.contains(.computers), agent.rootThreadID != nil {
                     section(L10n.string("Computers")) { computers }
                 }
                 if let outputs = details?.outputs {

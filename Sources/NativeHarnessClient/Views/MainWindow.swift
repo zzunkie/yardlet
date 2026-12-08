@@ -639,7 +639,7 @@ struct MainWindow: View {
         } else {
             place = projects.projects.first { !$0.isHidden }.map { .project($0.id) } ?? .chat
         }
-        let harness = draft.harness ?? model.runtimeSelections.connectedDescriptors.first?.id
+        let harness = draft.harness ?? model.runtimeSelections.newTaskDescriptors.first?.id
         var worktree = false
         if case let .project(id) = place { worktree = draft.startsInNewWorktree(projectID: id) }
         return ScheduleDraft(now: model.scheduledTasks.now(), place: place, harness: harness,
@@ -668,7 +668,7 @@ struct MainWindow: View {
             choice: { model.suggestedTaskChoice(for: suggestion, start: start, in: source.id) },
             parentLabel: parent.id == source.id ? nil : model.suggestedTaskPlaceLabel(for: suggestion, start: start, from: source),
             projects: projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project),
-            harnesses: runtimes.connectedDescriptors,
+            harnesses: runtimes.newTaskDescriptors,
             models: NewTaskModelSource(catalogs: model.modelCatalogs) {
                 await model.refreshModelsIfStale(harness: $0, runtimeURL: $1, connection: $2, workspaceURL: $3)
             },
@@ -2312,7 +2312,7 @@ struct MainWindow: View {
         }
         let key = personalLoadKey
         await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey,
-                                     makeClient: model.dotsReader(runtime: runtime, connection: account.connection))
+                                     providers: model.personalAgentProviders(runtime: runtime, connection: account.connection))
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)
         if let shown = model.splits.shownPersonalAgent { await showPersonalAgent(shown) }

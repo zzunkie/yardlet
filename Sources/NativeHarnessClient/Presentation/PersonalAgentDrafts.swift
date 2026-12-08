@@ -381,7 +381,7 @@ final class PersonalAgentDrafts {
     init(fileURL: @escaping ([String]) -> URL? = { _ in nil }) { self.fileURL = fileURL }
 
     func draft(source: String, identity: PersonalAgentIdentity) -> PersonalAgentDraft {
-        let binding = [source, identity.accountID, identity.userID, identity.agentID, identity.roomID]
+        let binding = [identity.provider.scoped(source), identity.accountID, identity.userID, identity.agentID, identity.roomID]
         let key = String(decoding: try! JSONEncoder().encode(binding), as: UTF8.self)
         if let draft = values[key] { return draft }
         let draft = PersonalAgentDraft(file: fileURL(binding))
@@ -390,7 +390,7 @@ final class PersonalAgentDrafts {
     }
 
     func optionReply(source: String, identity: PersonalAgentIdentity) -> PersonalAgentOptionReply {
-        let binding = [source, identity.accountID, identity.userID, identity.agentID, identity.roomID]
+        let binding = [identity.provider.scoped(source), identity.accountID, identity.userID, identity.agentID, identity.roomID]
         let key = String(decoding: try! JSONEncoder().encode(binding), as: UTF8.self)
         if let reply = optionReplies[key] { return reply }
         let file = fileURL(binding).map { $0.deletingPathExtension().appendingPathExtension("option-reply.json") }

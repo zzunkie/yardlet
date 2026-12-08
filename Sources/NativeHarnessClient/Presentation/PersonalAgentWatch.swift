@@ -21,10 +21,11 @@ struct PersonalAgentAnnouncement: Equatable, Sendable {
     let preview: String
     let isRequest: Bool
 
-    var identifier: String { Self.identifier(roomID: agent.id.roomID, isRequest: isRequest) }
+    var identifier: String { Self.identifier(room: agent.id, isRequest: isRequest) }
 
-    static func identifier(roomID: String, isRequest: Bool) -> String {
-        "yardlet-dot-\(roomID)" + (isRequest ? "-request" : "")
+    static func identifier(room identity: PersonalAgentIdentity, isRequest: Bool) -> String {
+        let room = identity.provider == .dots ? identity.roomID : identity.provider.rawValue + "-" + identity.roomID
+        return "yardlet-dot-\(room)" + (isRequest ? "-request" : "")
     }
 }
 
@@ -102,7 +103,7 @@ final class PersonalAgentWatch {
         shown[reporter] = identity
         guard let identity else { return }
         for isRequest in [false, true] {
-            pending.removeValue(forKey: PersonalAgentAnnouncement.identifier(roomID: identity.roomID, isRequest: isRequest))?
+            pending.removeValue(forKey: PersonalAgentAnnouncement.identifier(room: identity, isRequest: isRequest))?
                 .task.cancel()
         }
         if unread.removeValue(forKey: identity) != nil { updateHasUnread() }
@@ -153,7 +154,7 @@ final class PersonalAgentWatch {
             }
         }
         guard current == generation, !values.isEmpty else { return current == generation ? end() : () }
-        agents = Dictionary(values.map { ($0.id.roomID, $0) }, uniquingKeysWith: { first, _ in first })
+        agents = Dictionary(values.map { ($0.id.roomKey, $0) }, uniquingKeysWith: { first, _ in first })
         agentsRead(values)
         let stream = await reader.roomUpdates(for: values)
         for room in agents.keys.sorted() {
@@ -211,7 +212,7 @@ final class PersonalAgentWatch {
     }
 
     private func note(_ messages: [PersonalAgentMessage], of agent: PersonalAgent) {
-        let room = agent.id.roomID
+        let room = agent.id.roomKey
         var state = rooms[room] ?? Room()
         let fresh = state.isBaselined ? messages.filter { message in
             guard message.author == .agent, !message.isDeleted, !state.seen.contains(message.id) else { return false }

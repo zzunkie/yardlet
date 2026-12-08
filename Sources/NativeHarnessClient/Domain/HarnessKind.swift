@@ -49,6 +49,10 @@ enum HarnessTransportKind: String, Codable, Hashable, Sendable {
     case cursorStreamJSON
 }
 
+enum HarnessRole: String, Codable, Hashable, Sendable {
+    case coding, personalAgent
+}
+
 struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
     let id: HarnessKind
     let displayName: String
@@ -61,6 +65,9 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
     let websiteURL: URL
     let repositoryURL: URL?
     let isLegacy: Bool
+    let role: HarnessRole
+
+    var isPrimaryCodingHarness: Bool { role == .coding }
 
     init(
         id: HarnessKind,
@@ -73,7 +80,8 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         relativeExecutablePaths: [String],
         websiteURL: URL,
         repositoryURL: URL? = nil,
-        isLegacy: Bool = false
+        isLegacy: Bool = false,
+        role: HarnessRole = .coding
     ) {
         self.id = id
         self.displayName = displayName
@@ -86,6 +94,7 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         self.websiteURL = websiteURL
         self.repositoryURL = repositoryURL
         self.isLegacy = isLegacy
+        self.role = role
     }
 }
 
@@ -194,7 +203,8 @@ enum HarnessCatalog {
             relativeExecutablePaths: [".local/bin/hermes",
                                       HarnessCatalog.virtualEnvironmentProgram(".hermes/hermes-agent/venv", "hermes")],
             websiteURL: URL(string: "https://hermes-agent.nousresearch.com/")!,
-            repositoryURL: URL(string: "https://github.com/NousResearch/hermes-agent")!
+            repositoryURL: URL(string: "https://github.com/NousResearch/hermes-agent")!,
+            role: .personalAgent
         ),
         HarnessDescriptor(
             id: .kiroCLI,

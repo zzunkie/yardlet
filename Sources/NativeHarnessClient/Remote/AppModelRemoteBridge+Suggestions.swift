@@ -17,7 +17,7 @@ extension AppModelRemoteBridge {
         let folder = choice.place.folder
         var result = RemoteNewTaskOptions(
             harness: Self.option(choice.harness),
-            harnesses: model.runtimeSelections.connectedDescriptors.map { Self.option($0.id) },
+            harnesses: model.runtimeSelections.newTaskDescriptors.map { Self.option($0.id) },
             settings: composer ? Self.taskSettings(options) : Self.settings(options),
             worktree: folder.map(SuggestedTaskPlace.isInRepository) == true ? choice.place.startsInNewWorktree : nil)
         if composer {

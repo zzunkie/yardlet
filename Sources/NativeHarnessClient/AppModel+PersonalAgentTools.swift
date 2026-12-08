@@ -50,7 +50,7 @@ extension AppModel {
             async let computers = Self.attempt { try await reader.computers(for: agent) }
             async let threads = Self.attempt { try await PersonalAgentThreads.read(from: reader, agent: agent) }
             let (activityRead, computersRead, threadsRead) = try await (activity, computers, threads)
-            var entry = PersonalAgentToolEntry(agent: agent.id.agentID, name: agent.name, primary: agent.isPrimary ? true : nil,
+            var entry = PersonalAgentToolEntry(agent: agent.id.reference, name: agent.name, primary: agent.isPrimary ? true : nil,
                                                paused: agent.isPaused ? true : nil)
             entry.unread = personalAgentWatch.unread[agent.id].map { $0 == .request ? "asks for input" : "message" }
             switch activityRead {
@@ -107,7 +107,7 @@ extension AppModel {
         let left = messages.count - shown.count
         let next: PersonalAgentToolCursor? = left > 0 ? .init(page: cursor?.page, before: messages[left].id)
             : page.before.map { .init(page: $0, before: nil) }
-        var head = "Personal agent \(agent.name) (\(agent.id.agentID)): \(shown.count) message(s), oldest first."
+        var head = "Personal agent \(agent.name) (\(agent.id.reference)): \(shown.count) message(s), oldest first."
         if let next { head += " Pass cursor \"\(next.text)\" for earlier messages." } else { head += " This is the start of the conversation." }
         head += " " + SessionToolText.untrustedNote
         let body = shown.isEmpty ? "(No messages.)" : shown.joined(separator: "\n")
@@ -196,7 +196,7 @@ extension AppModel {
         let summary = PersonalAgentThread(binding: .init(id: threadID, parentID: nil, attachedAt: nil),
                                           currentRoot: agent.rootThreadID, thread: thread)
         var head = SessionToolText.json(PersonalAgentToolThreadHead(
-            agent: agent.id.agentID, threadId: threadID, title: summary.title ?? summary.preview,
+            agent: agent.id.reference, threadId: threadID, title: summary.title ?? summary.preview,
             status: PersonalAgentToolEntry.status(thread.status), createdAt: thread.createdAt.map(SessionToolText.iso),
             updatedAt: thread.updatedAt.map(SessionToolText.iso)))
         head += "\n\nShowing \(conversation.shownTurns) turn(s), oldest first."
@@ -228,7 +228,7 @@ extension AppModel {
             throw PersonalAgentToolRefusal.missing("agent")
         }
         let agents = try await reader.agents()
-        if let agent = agents.first(where: { $0.id.agentID == reference }) { return agent }
+        if let agent = agents.first(where: { $0.id.reference == reference }) { return agent }
         let named = agents.filter { $0.name.compare(reference, options: [.caseInsensitive]) == .orderedSame }
         guard named.count == 1 else { throw PersonalAgentToolRefusal.unknownAgent(named.isEmpty ? 0 : named.count) }
         return named[0]

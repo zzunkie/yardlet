@@ -9,7 +9,7 @@ extension AppModel {
         watch.agentsRead = { [weak self] agents in Task { await self?.refreshPersonalAgentCloudTasks(agents: agents) } }
         watch.withdraw = { [weak self] identity in
             self?.systemNotificationCenter.removeNotifications(identifiers: [false, true].map {
-                PersonalAgentAnnouncement.identifier(roomID: identity.roomID, isRequest: $0)
+                PersonalAgentAnnouncement.identifier(room: identity, isRequest: $0)
             })
         }
         nonisolated(unsafe) let watched = defaults
@@ -56,7 +56,12 @@ extension AppModel {
         let home = account.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
             ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
         let source = PersonalAgentWatch.Source(key: accountID + "|" + home + "|" + runtime.path(), accountChoiceID: accountID)
-        personalAgentWatch.follow(source, makeClient: dotsReader(runtime: runtime, connection: account.connection))
+        let providers = personalAgentProviders(runtime: runtime, connection: account.connection)
+        personalAgentWatch.follow(source, makeClient: { providers.makeRouter() })
+    }
+
+    func personalAgentProviders(runtime: URL, connection: ProviderConnection?) -> [PersonalAgentProvider] {
+        [.dots(dotsReader(runtime: runtime, connection: connection))]
     }
 
     func dotsReader(runtime: URL, connection: ProviderConnection?) -> () -> any PersonalAgentClient {

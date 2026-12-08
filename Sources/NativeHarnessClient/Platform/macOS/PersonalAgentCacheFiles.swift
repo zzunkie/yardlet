@@ -29,8 +29,9 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
         let digest = Self.digest(source)
         guard let (folder, list) = lists().first(where: { $0.list.sources.contains(digest) }),
               let identity = list.agents.first?.id,
-              list.agents.allSatisfy({ $0.id.accountID == identity.accountID && $0.id.userID == identity.userID }),
-              folder.lastPathComponent == Self.digest(account: identity.accountID, user: identity.userID) else { return nil }
+              list.agents.allSatisfy({ $0.id.accountID == identity.accountID && $0.id.userID == identity.userID
+                  && $0.id.provider == identity.provider }),
+              folder.lastPathComponent == Self.folderName(of: identity) else { return nil }
         var reading = PersonalAgentReading(accountID: identity.accountID, userID: identity.userID, agents: list.agents)
         for agent in list.agents {
             if let data = try? Data(contentsOf: roomFile(agent.id.roomID, in: folder)),
@@ -116,8 +117,12 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
 
     static func digest(account: String, user: String) -> String { digest("account\u{0}" + account + "\u{0}" + user) }
 
+    static func folderName(of identity: PersonalAgentIdentity) -> String {
+        digest(account: identity.provider.scoped(identity.accountID), user: identity.userID)
+    }
+
     private func folder(of identity: PersonalAgentIdentity) -> URL {
-        directory.appending(path: Self.digest(account: identity.accountID, user: identity.userID), directoryHint: .isDirectory)
+        directory.appending(path: Self.folderName(of: identity), directoryHint: .isDirectory)
     }
 
     private func roomFile(_ roomID: String, in folder: URL) -> URL {

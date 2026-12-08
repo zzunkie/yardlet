@@ -167,7 +167,7 @@ final class NewTaskPane {
     }
 
     func show() {
-        let descriptors = model.runtimeSelections.connectedDescriptors
+        let descriptors = model.runtimeSelections.newTaskDescriptors
         harnesses = descriptors.map(\.id)
         let projects = visibleProjects
         draft.prepare(defaultProject: projects.first, availableHarnesses: harnesses)
@@ -191,7 +191,7 @@ final class NewTaskPane {
         lookedForRuntimes = true
         Task {
             await model.runtimeSelections.findNewest()
-            if !model.runtimeSelections.connectedDescriptors.isEmpty { show() }
+            if !model.runtimeSelections.newTaskDescriptors.isEmpty { show() }
         }
     }
 

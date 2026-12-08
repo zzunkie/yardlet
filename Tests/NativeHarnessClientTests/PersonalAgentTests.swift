@@ -1844,6 +1844,101 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(center.cachedThumbnail(of: pictures[0], size: .tile, for: agent.id))
     }
 
+    func testProvidersShareTheSectionWithoutReachingEachOthersAgentsRoomsOrDrafts() async throws {
+        let other = PersonalAgentProviderID(rawValue: "fixture")
+        let dot = fixtureAgent()
+        let bot = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "dot", roomID: "room", provider: other),
+                                name: "Hermes", rootThreadID: nil, isPaused: false, isPrimary: false, capabilities: [])
+        XCTAssertNotEqual(dot.id, bot.id)
+        XCTAssertEqual(dot.capabilities, .dots)
+        XCTAssertEqual([dot.id.roomKey, dot.id.reference], ["room", "dot"])
+        XCTAssertEqual([bot.id.roomKey, bot.id.reference], ["fixture\u{0}room", "fixture:dot"])
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(String(decoding: try encoder.encode(dot.id), as: UTF8.self),
+                       #"{"accountID":"account","agentID":"dot","roomID":"room","userID":"person"}"#)
+        let saved = try JSONDecoder().decode(PersonalAgent.self, from: try encoder.encode(bot))
+        XCTAssertEqual(saved, bot)
+        XCTAssertFalse(String(decoding: try encoder.encode(dot), as: UTF8.self).contains("capabilities"))
+        XCTAssertEqual(try JSONDecoder().decode(SplitPane.self, from: try encoder.encode(SplitPane(agent: bot.id))).agent, bot.id)
+
+        let said = PersonalAgentMessage(id: "m1", author: .agent, text: "Hello", createdAt: Date(timeIntervalSince1970: 10),
+                                        isDeleted: false, attachments: [])
+        let dots = FixturePersonalAgentReader(agents: [dot])
+        let bots = FixturePersonalAgentReader(agents: [bot])
+        for reader in [dots, bots] { await reader.setRoom([said]) }
+        let providers: [PersonalAgentProvider] = [.dots { dots }, .init(id: other) { bots }]
+        let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: caches) }
+        let files = PersonalAgentCacheFiles(directory: caches)
+        let center = PersonalAgentCenter(readings: PersonalAgentReadings(cache: files))
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertEqual(center.agents.map(\.id), [dot.id, bot.id])
+        await center.readings?.settle()
+        let keptDots = await files.reading(source: "home"), keptBots = await files.reading(source: other.scoped("home"))
+        XCTAssertEqual(keptDots?.agents.map(\.id), [dot.id])
+        XCTAssertEqual(keptBots?.agents.map(\.id), [bot.id])
+        XCTAssertNotEqual(PersonalAgentCacheFiles.folderName(of: dot.id), PersonalAgentCacheFiles.folderName(of: bot.id))
+        XCTAssertEqual(PersonalAgentCacheFiles.folderName(of: dot.id), PersonalAgentCacheFiles.digest(account: "account", user: "person"))
+        XCTAssertEqual(center.selectedID, dot.id)
+        XCTAssertNil(center.failure)
+        XCTAssertNotNil(center.fileTarget())
+        let dotDraft = try XCTUnwrap(center.conversation?.draft)
+        dotDraft.editor.text = "For the dot"
+
+        await center.select(bot.id)
+        XCTAssertEqual(center.conversation?.messages.map(\.id), ["m1"])
+        XCTAssertNil(center.fileTarget(), "A provider without attachments takes no files")
+        XCTAssertFalse(center.conversation?.draft === dotDraft)
+        center.conversation?.draft.editor.text = "For the bot"
+        await center.send()
+        let botSends = await bots.sentRequests(), dotSends = await dots.sentRequests()
+        XCTAssertEqual(botSends.map(\.text), ["For the bot"])
+        XCTAssertTrue(dotSends.isEmpty)
+        XCTAssertEqual(dotDraft.editor.text, "For the dot")
+
+        await bots.failAgents(.network)
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertNil(center.failure, "One provider failing leaves the others in place")
+        XCTAssertEqual(center.providerFailures, [other: .network])
+        XCTAssertEqual(center.agents.map(\.connection), [.online, .offline])
+        center.accept(PersonalAgentFailure.signInRequired, provider: other)
+        XCTAssertEqual(center.agents.map(\.id), [dot.id])
+        XCTAssertNil(center.failure)
+        await center.disconnect()
+
+        await dots.failAgents(.unavailable)
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertEqual(center.failure, .unavailable, "When every provider fails, the first one's failure shows")
+        await center.disconnect()
+        await dots.failAgents(nil)
+        await bots.failAgents(nil)
+
+        await dots.setRoomPage("room", [said])
+        await bots.setRoomPage("room", [said])
+        let watch = PersonalAgentWatch()
+        watch.coalescing = .milliseconds(50)
+        var announced: [PersonalAgentAnnouncement] = []
+        watch.announce = { announced.append($0) }
+        watch.follow(.init(key: "home", accountChoiceID: "account")) { providers.makeRouter() }
+        try await waitUntil {
+            let reads = (await dots.roomReads.count, await bots.roomReads.count)
+            let watched = (await dots.watchedRooms, await bots.watchedRooms)
+            return reads == (1, 1) && watched == (["room"], ["room"])
+        }
+        let reply = PersonalAgentMessage(id: "m2", author: .agent, text: "From the bot", createdAt: Date(timeIntervalSince1970: 20),
+                                         isDeleted: false, attachments: [])
+        await bots.setRoomPage("room", [said, reply])
+        await bots.pushRoom(.changed(roomID: "room"))
+        try await waitUntil { announced.count == 1 }
+        XCTAssertEqual(watch.unread, [bot.id: .message])
+        XCTAssertEqual(announced.first?.identifier, "yardlet-dot-fixture-room")
+        let dotReads = await dots.roomReads
+        XCTAssertEqual(dotReads.count, 1, "A change in one provider's room does not read the other's")
+        watch.stop()
+    }
+
     private func fixtureAgent(account: String = "account") -> PersonalAgent {
         .init(id: .init(accountID: account, userID: "person", agentID: "dot", roomID: "room"),
               name: "Atlas", rootThreadID: "thread", isPaused: false, isPrimary: true)
