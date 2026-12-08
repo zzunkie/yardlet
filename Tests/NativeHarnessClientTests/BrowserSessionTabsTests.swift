@@ -367,6 +367,9 @@ final class BrowserSessionTabsTests: XCTestCase {
         XCTAssertTrue(agents.isAudible)
         connection.eventHandler?(.newDocument(tab: agents.id, url: "https://ads.test/next"))
         XCTAssertFalse(agents.isAudible, "a new document has not played sound yet")
+        connection.eventHandler?(.audible(tab: agents.id))
+        connection.eventHandler?(.pageCrashed(tab: agents.id, reason: "crashed"))
+        XCTAssertFalse(agents.isAudible, "nor has a page whose renderer ended")
 
         let chosen = try client.newTab(forSession: session, url: "https://video.test/", viewport: .offscreenDefault, select: false,
                                        byAgent: true)
@@ -377,6 +380,10 @@ final class BrowserSessionTabsTests: XCTestCase {
         client.mutesAgentTabs = true
         XCTAssertTrue(agents.isMuted)
         XCTAssertFalse(persons.isMuted)
+
+        connection.eventHandler?(.popupOpened(tab: 1 << 30, opener: persons.id, url: "https://music.test/popup", background: false))
+        let popup = try XCTUnwrap(client.tabs(forSession: session).first { $0.id == 1 << 30 })
+        XCTAssertFalse(popup.isMuted, "a popup keeps its opener's unmute")
 
         connection.sent.removeAll()
         let replacement = try client.replace(persons, url: "https://music.test/")

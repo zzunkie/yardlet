@@ -516,6 +516,7 @@ final class BrowserHostClient {
 
     func noteAgentActivity(on tab: BrowserTab) {
         guard tabs[tab.id] === tab else { return }
+        let wasMuted = tab.isMuted
         tab.releaseAfterScheduledRun = false
         tab.demotionNavigation = nil
         tab.lastAgentActivity = .now
@@ -527,7 +528,7 @@ final class BrowserHostClient {
         tab.tellAgentObservers()
         if let session = tab.session {
             onAgentActivity?(session, tab.id)
-            if agentUsedTabs[session] != tab.id {
+            if agentUsedTabs[session] != tab.id || tab.isMuted != wasMuted {
                 agentUsedTabs[session] = tab.id
                 notifySession(session)
             }
@@ -653,7 +654,8 @@ final class BrowserHostClient {
     var mutesAgentTabs = true {
         didSet {
             guard mutesAgentTabs != oldValue else { return }
-            tabs.values.forEach { $0.followAgentMute() }
+            let changed = Set(tabs.values.filter { $0.followAgentMute() }.compactMap(\.session))
+            changed.forEach(notifySession)
         }
     }
 
@@ -864,6 +866,7 @@ final class BrowserHostClient {
         let tab = BrowserTab(id: id, client: self, session: session, key: UUID())
         tab.viewport = opener.viewport
         tab.toldDrivenByAgent = nil
+        tab.carryAudio(from: opener)
         tab.openedByAgent = retained?.openedByAgent == true || opener.isDrivenByAgent
         tab.inherit(from: opener, retained: retained)
         tabs[id] = tab
@@ -1106,9 +1109,9 @@ final class BrowserHostClient {
             if let session = tab.session { notifySession(session) }
         case .responsiveness(let id, _), .pageCrashed(let id, _, _, _):
             guard let tab = tabs[id] else { return }
-            let before = tab.unresponsive
+            let before = (tab.unresponsive, tab.isAudible)
             tab.receive(event)
-            if tab.unresponsive != before, let session = tab.session { notifySession(session) }
+            if (tab.unresponsive, tab.isAudible) != before, let session = tab.session { notifySession(session) }
         case .loading(let id, let isLoading, _, _):
             guard let tab = tabs[id] else { return }
             let changed = tab.isLoading != isLoading
@@ -1632,7 +1635,7 @@ final class BrowserTab {
 
     func setMuted(_ muted: Bool) {
         mutedByPerson = muted
-        applyMuted(muted)
+        if applyMuted(muted) { client?.audioChanged(self) }
     }
 
     fileprivate func carryAudio(from tab: BrowserTab) {
@@ -1640,20 +1643,19 @@ final class BrowserTab {
         applyMuted(tab.isMuted)
     }
 
-    fileprivate func followAgentMute() {
-        guard mutedByPerson == nil, let client else { return }
-        if !client.mutesAgentTabs {
-            applyMuted(false)
-        } else if isDrivenByAgent {
-            applyMuted(true)
-        }
+    @discardableResult
+    fileprivate func followAgentMute() -> Bool {
+        guard mutedByPerson == nil, let client else { return false }
+        if !client.mutesAgentTabs { return applyMuted(false) }
+        return isDrivenByAgent && applyMuted(true)
     }
 
-    private func applyMuted(_ muted: Bool) {
-        guard muted != isMuted else { return }
+    @discardableResult
+    private func applyMuted(_ muted: Bool) -> Bool {
+        guard !isClosed, muted != isMuted else { return false }
         isMuted = muted
         client?.send(.audioMuted(tab: id, isMuted: muted))
-        client?.audioChanged(self)
+        return true
     }
 
     private func tellDrivenByAgent() {
@@ -2043,6 +2045,7 @@ final class BrowserTab {
     }
 
     fileprivate func holdUntilShown(_ address: String, title: String, favicon: Data?) {
+        isAudible = false
         pendingAddress = address
         currentURL = address
         lastPageURL = address
@@ -2140,6 +2143,7 @@ final class BrowserTab {
                 restore = .none
             }
         case .discarded:
+            isAudible = false
             requestMark = nil
             invalidateSurfaceSequence()
             blockedPopupRequests = []
@@ -2167,6 +2171,7 @@ final class BrowserTab {
             waitedUntil = nil
             if isResponsive { unanswered = nil }
         case .pageCrashed(_, let reason, let status, let code):
+            isAudible = false
             invalidateSurfaceSequence()
             blockedPopupRequests = []
             openingBlockedPopups = []

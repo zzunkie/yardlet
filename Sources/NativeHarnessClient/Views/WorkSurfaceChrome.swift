@@ -546,7 +546,11 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
             HStack(spacing: 0) {
                 if let onMute, showsTitle {
                     BrowserTabMuteButton(tab: tab, action: onMute)
-                        .background { Circle().fill(ParityTheme.canvas).frame(width: 18, height: 18) }
+                        .background {
+                            Circle().fill(ParityTheme.canvas)
+                                .overlay(Circle().fill(isHovering ? ParityTheme.hoverFill : .clear))
+                                .frame(width: 18, height: 18)
+                        }
                 }
                 if isHovering && showsTitle {
                     ParityTabCloseButton(help: L10n.string("Close tab"),
@@ -605,7 +609,7 @@ private struct BrowserTabMuteButton: View {
 
     static func action(_ tab: WorkSurfaceTab, _ navigation: WorkSurfaceNavigation) -> (() -> Void)? {
         guard let audio = tab.audio, let key = TaskSurfaceNavigationProjection.browserKey(inTab: tab.id),
-              let menu = navigation.browserMenu else { return nil }
+              let menu = navigation.browserMenu, menu.canMute(key) else { return nil }
         return { menu.setMuted(key, audio != .muted) }
     }
 

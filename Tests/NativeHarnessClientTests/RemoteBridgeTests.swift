@@ -3587,5 +3587,12 @@ private actor PausedTerminalSink {
 }
 
 private extension Array where Element == BrowserHostCommand {
-    var leavingDrivers: [BrowserHostCommand] { filter { if case .drivenByAgent = $0 { false } else { true } } }
+    var leavingDrivers: [BrowserHostCommand] {
+        filter {
+            switch $0 {
+            case .drivenByAgent, .audioMuted: false
+            default: true
+            }
+        }
+    }
 }

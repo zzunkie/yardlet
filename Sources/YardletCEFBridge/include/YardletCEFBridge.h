@@ -218,7 +218,6 @@ void yardlet_cef_set_driven_by_agent(int tab, int driven);
 
 void yardlet_cef_zoom(int tab, int action);
 void yardlet_cef_set_audio_muted(int tab, int muted);
-int yardlet_cef_is_audio_muted(int tab);
 void yardlet_cef_find(int tab, const char *text, int forward, int matchCase, int findNext);
 void yardlet_cef_stop_finding(int tab, int clearSelection);
 void yardlet_cef_drag(int tab, int phase, int x, int y, const char *const *files, int fileCount,

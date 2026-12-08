@@ -1167,6 +1167,7 @@ static int CEF_CALLBACK life_span_on_before_popup(
         slot->openerTab = tab;
         slot->popupBehind = behind;
         slot->drivenByAgent = opener->drivenByAgent;
+        slot->audioMuted = opener->audioMuted;
         slot->width = opener->width;
         slot->height = opener->height;
         slot->scale = opener->scale;
@@ -1266,8 +1267,7 @@ static void CEF_CALLBACK life_span_on_after_created(cef_life_span_handler_t *sel
         p_cef_string_utf16_clear(&url);
         p_cef_string_utf16_clear(&openerTab);
     }
-    BrowserSlot *created = slot_for_browser(browser);
-    if (created && created->audioMuted) {
+    if (slot && slot->audioMuted) {
         cef_browser_host_t *host = browser->get_host(browser);
         if (host) host->set_audio_muted(host, 1);
         YARDLET_RELEASE(host);
@@ -1563,6 +1563,7 @@ static void CEF_CALLBACK request_on_render_process_terminated(cef_request_handle
         set_field_focus(slot, 0, NULL, 0);
         release_media_prompts(slot->tab);
         slot->capturing = 0;
+        slot->audibleAt = 0;
     }
     if (slot && slot->discarding) {
         slot->discarding = 0;
@@ -3493,14 +3494,6 @@ void yardlet_cef_set_audio_muted(int tab, int muted) {
     if (host == NULL) return;
     host->set_audio_muted(host, slot->audioMuted);
     YARDLET_RELEASE(host);
-}
-
-int yardlet_cef_is_audio_muted(int tab) {
-    cef_browser_host_t *host = host_for_tab(tab);
-    if (host == NULL) return 0;
-    int muted = host->is_audio_muted(host) != 0;
-    YARDLET_RELEASE(host);
-    return muted;
 }
 
 void yardlet_cef_find(int tab, const char *text, int forward, int match_case, int find_next) {

@@ -752,7 +752,7 @@ final class BrowserPanelTabsTests: XCTestCase {
             choices: TaskSidePanelTabs.choices(canOpenSideChat: true),
             select: { _ in }, open: { _ in }, closeTab: { _ in }, closeTabs: { _ in }, closePanel: {},
             browserMenu: BrowserTabMenuActions(address: { _ in nil }, isOpen: { _ in true }, newTabToTheRight: { _ in },
-                                               reload: { _ in }, duplicate: { _ in }, setMuted: { _, _ in }))
+                                               reload: { _ in }, duplicate: { _ in }, setMuted: { _, _ in }, canMute: { _ in true }))
         for appearance in WindowlessRender.Appearance.allCases {
             let header = WorkSurfaceHeader(title: titles[0], systemName: "globe", favicon: Self.icon(.systemPurple),
                                            workspaceURL: URL(filePath: "/tmp/yardlet"), status: L10n.string("Ready"),

@@ -246,10 +246,11 @@ change and when Yardlet quits (`StateFileWriter`). Chromium's own `History` in e
   (`BrowserTab.setMuted` → `audioMuted` → CEF `set_audio_muted`). A silent, unmuted tab shows nothing. The host learns
   of sound when Chromium asks the audio handler for stream parameters (`get_audio_parameters`, which returns 0 so no
   audio is captured) and reports it once per document (`audible`); Chromium does not say when sound stops, so the
-  speaker stays until the next document. With "Mute tabs the agent uses" in Settings › Browser (on by default), a tab
+  speaker stays until the next document, a renderer that ends, or a release by the memory saver. With "Mute tabs the agent uses" in Settings › Browser (on by default), a tab
   is muted when the agent opens or uses it (`followAgentMute`, on every change of `isDrivenByAgent`): a tab the agent
   opens, a popup it inherits, and a tab the person opened that the agent then navigates or clicks in. Once the person
-  mutes or unmutes a tab, the agent's use no longer changes it, and a tab reopened in place keeps that choice. Turning
+  mutes or unmutes a tab, the agent's use no longer changes it, and a tab reopened in place, or a popup it opens,
+  keeps that choice (the bridge gives a popup its opener's mute before Chromium creates it). Turning
   the setting off unmutes the tabs it muted and leaves the ones the person muted; turning it on mutes the tabs the
   agent drives. The bridge keeps the mute in the tab's slot and applies it when Chromium creates the browser, and the
   app sends it again when a released tab opens again (`restoreBrowserSettings`). A muted tab does not count as playing
