@@ -136,4 +136,66 @@ final class MobileNoticeActionsTests: XCTestCase {
         XCTAssertEqual(port.holds, 3)
         XCTAssertEqual(port.released, 3)
     }
+
+    func testAMacRemovedWhileAnsweringIsNotReportedAsWaiting() async {
+        port.replyOutcome = nil
+        let removal = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            self.port.paired = []
+        }
+        let result = await handler.reply(macID: "A", taskID: "t", text: "hi")
+        await removal.value
+        XCTAssertEqual(result, .done)
+        XCTAssertEqual(port.released, 1)
+    }
+
+    func testDeadlineEndsAtOnceWhenItsCallerIsCancelled() async {
+        var workerCancelled = false
+        let caller = Task { @MainActor in
+            await MobileDeadline.first(within: .seconds(30)) { () -> Int in
+                while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+                workerCancelled = true
+                return 1
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        let start = ContinuousClock.now
+        caller.cancel()
+        let value = await caller.value
+        XCTAssertNil(value)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+        let end = ContinuousClock.now + .seconds(2)
+        while !workerCancelled, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(workerCancelled)
+        let already = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await MobileDeadline.first(within: .seconds(30)) { 1 }
+        }
+        let none = await already.value
+        XCTAssertNil(none)
+    }
+
+    func testHeldRepliesAreSealedTakenOnceAndGoWithTheirMac() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "held-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let key = MobileOutboxCodec.newKey()
+        let store = MobileOutboxFileStore(folder: folder, key: { key })
+        let held = MobileHeldReplies(store: store)
+        XCTAssertNil(held.hold(macID: "A", taskID: "t", text: "  \n "))
+        let id = held.hold(macID: "A", taskID: "t", text: "  secret reply  ")
+        XCTAssertNotNil(id)
+        held.hold(macID: "B", taskID: "u", text: "other")
+        held.hold(macID: "C", taskID: "v", text: "gone")
+        let raw = try Data(contentsOf: store.fileURL(macID: "A"))
+        XCTAssertNil(raw.range(of: Data("secret".utf8)))
+        XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let taken = held.take(macID: "A")
+        XCTAssertEqual(taken.map(\.text), ["secret reply"])
+        XCTAssertEqual(taken.map(\.id), [id!])
+        XCTAssertTrue(held.take(macID: "A").isEmpty)
+        held.forgetMac("B")
+        XCTAssertTrue(held.take(macID: "B").isEmpty)
+        held.keepOnly(["A"])
+        XCTAssertTrue(held.take(macID: "C").isEmpty)
+    }
 }

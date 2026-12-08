@@ -731,9 +731,13 @@ final class HostSession: Identifiable {
     func denyFromNotification(taskID: String, requestID: String) async -> MobileNoticeDenyOutcome {
         guard isConnected else { return .notConnected }
         let number = connectionNumber
-        let response = await response(to: .answerApproval(taskID: taskID, requestID: requestID, answer: .deny))
+        let sent = SentFlag()
+        let response = await withCheckedContinuation { continuation in
+            request(.answerApproval(taskID: taskID, requestID: requestID, answer: .deny),
+                    onSent: { _ in sent.value = true }, onResponse: { continuation.resume(returning: $0) })
+        }
         if response.ok { return .ok }
-        guard connectionNumber == number, isConnected else { return .notConnected }
+        guard sent.value, connectionNumber == number, isConnected else { return .notConnected }
         return .failed(response.error ?? RemoteError(.internal))
     }
 
@@ -1170,4 +1174,9 @@ private final class QueuedAttempt {
         continuation?.resume(returning: outcome)
         continuation = nil
     }
+}
+
+@MainActor
+private final class SentFlag {
+    var value = false
 }

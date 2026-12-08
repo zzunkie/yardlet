@@ -159,6 +159,12 @@ public enum MobileOutboxRules {
         return nil
     }
 
+    public static func waitsBehindStuck(_ id: String, in messages: [MobileQueuedMessage], now: Date) -> Bool {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return false }
+        let taskID = messages[index].taskID
+        return messages[..<index].contains { $0.taskID == taskID && ($0.state != .waiting || isStale($0, now: now)) }
+    }
+
     public static func settled(_ messages: [MobileQueuedMessage], id: String, outcome: MobileOutboxSendOutcome,
                                safe: Bool) -> [MobileQueuedMessage] {
         switch outcome {
@@ -377,6 +383,10 @@ public final class MobileOutbox {
             }
         } while drainAgain
         for message in messages { resolve(message.id, .queued) }
+        let at = now()
+        for id in Array(tries.keys) where MobileOutboxRules.waitsBehindStuck(id, in: messages, now: at) {
+            settleTry(id, .queued)
+        }
     }
 
     private func pick() -> Pick? {

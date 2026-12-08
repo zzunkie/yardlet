@@ -131,17 +131,23 @@ characters). Anything else opens the task's card instead.
 
 The same notification also offers Deny and Reply, and a finished or failed task's offers Reply; a question's, a
 browser tab's or a code's, an approval the phone cannot answer by its request ID, and the demo's offer neither. Every
-button asks for the phone to be unlocked first, and the lock screen shows neither the content nor the buttons. With
-App Lock off, Deny and Reply are answered without opening the app (`MobileNoticeActionHandler`): the app connects to
+button asks for the phone to be unlocked first (`.authenticationRequired`). What the lock screen shows follows the
+phone's Show Previews setting: where previews are hidden, a notification shows only its kind ("Approval requested",
+"Reply") in place of the task and its words. With App Lock off or already open, Deny and Reply are answered without opening the app (`MobileNoticeActionHandler`): the app connects to
 the Mac on screen for at most 15 seconds, inside the time iOS gives a notification's action. A reply goes through the
 queue above with its `clientMessageId`; one the Mac took clears the notification, one that did not go in time stays
 queued and the notification says it waits, and one the Mac refused says so and opens the task. A reply to another
 paired Mac goes straight to that Mac's queue without connecting, and waits until that Mac is on screen. A denial is
 never queued: one the Mac took, or a request no longer waiting, clears the notification, and anything else, including
-a denial for a Mac not on screen, turns it into one that opens the request's card. With App Lock on, the buttons open
-the app and answer once it is unlocked, as Allow Once does; a reply is kept in a notification saying it goes once App
-Lock is open, so it is not lost if the app is left locked. The buttons are registered again whenever App Lock is turned
-on or off, and an answer that arrives in the background while App Lock is on is still held for it. The app icon's badge counts the tasks with a notification in
+a denial for a Mac not on screen, turns it into one that opens the request's card. A Mac no longer paired clears the
+notification and answers nothing. With App Lock locked, the buttons open the app and a denial goes once it is
+unlocked, as Allow Once does. A reply is held on the phone, sealed as the queue is (`remote/held/`, never backed up),
+and a notification says it goes once App Lock is open; the notification carries no words. Whenever the app is in
+front and unlocked with that Mac on screen, however it was opened, the held replies are taken off the phone first and
+then go into the queue, so each goes once; removing the Mac or the Mac removing the phone deletes them. The buttons
+are registered again whenever App Lock is turned on or off, and an answer that arrives in the background while App
+Lock is locked is still held for it. If iOS ends the background time early, the answer stops, the connection it held
+is closed and no late notification follows. The app icon's badge counts the tasks with a notification in
 Notification Center: the extension sets it for each push, and the app lowers it when a notification is withdrawn, its
 task is read, or the list shows the task no longer waiting or unread. The demo shows one approval notification a few
 seconds after the person leaves the app, scheduled on the phone; it asks for notification permission when it starts and

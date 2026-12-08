@@ -121,6 +121,18 @@ final class MobileOutboxTests: XCTestCase {
         XCTAssertEqual(refused, .refused(RemoteError(.notFound)))
     }
 
+    func testUntilTriedDoesNotWaitBehindAStuckMessage() async {
+        link.connect("A")
+        outbox.switchMac("A")
+        link.outcomes = [.refused(RemoteError(.notFound))]
+        _ = await outbox.submit(macID: "A", taskID: "t", text: "refused")
+        let start = ContinuousClock.now
+        let outcome = await outbox.submit(macID: "A", taskID: "t", text: "behind", untilTried: true).outcome
+        XCTAssertEqual(outcome, .queued)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+        XCTAssertEqual(outbox.messages.map(\.text), ["refused", "behind"])
+    }
+
     func testEmptyWordsAreNotQueued() async {
         outbox.switchMac("A")
         let outcome = await outbox.submit(macID: "A", taskID: "t", text: " \n ").outcome

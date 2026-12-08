@@ -83,6 +83,7 @@ public final class MobileNoticeActionHandler {
         let submission = await MobileDeadline.first(within: budget) {
             await port.submitReply(macID: macID, taskID: taskID, text: words, untilTried: true)
         }
+        guard port.isPaired(macID) else { return .done }
         return submission.map(Self.result) ?? .queued
     }
 
@@ -101,6 +102,7 @@ public final class MobileNoticeActionHandler {
             }
             return .notConnected
         }
+        guard port.isPaired(macID) else { return .done }
         switch outcome {
         case .ok?: return .done
         case let .failed(error)? where error.code == .requestNotFound: return .done
@@ -122,13 +124,18 @@ public enum MobileDeadline {
     public static func first<Value: Sendable>(within limit: Duration,
                                               _ work: @escaping @MainActor @Sendable () async -> Value) async -> Value? {
         let race = Race<Value>()
-        return await withCheckedContinuation { continuation in
-            race.continuation = continuation
-            race.worker = Task { @MainActor in race.finish(await work()) }
-            race.timer = Task { @MainActor in
-                try? await Task.sleep(for: limit)
-                race.finish(nil)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                race.continuation = continuation
+                guard !Task.isCancelled else { return race.finish(nil) }
+                race.worker = Task { @MainActor in race.finish(await work()) }
+                race.timer = Task { @MainActor in
+                    try? await Task.sleep(for: limit)
+                    race.finish(nil)
+                }
             }
+        } onCancel: {
+            Task { @MainActor in race.finish(nil) }
         }
     }
 
@@ -145,5 +152,42 @@ public enum MobileDeadline {
             timer?.cancel()
             continuation.resume(returning: value)
         }
+    }
+}
+
+@MainActor
+public final class MobileHeldReplies {
+    private let store: MobileOutboxStoring
+    private let now: () -> Date
+    private let newID: () -> String
+
+    public init(store: MobileOutboxStoring, now: @escaping () -> Date = Date.init,
+                newID: @escaping () -> String = { UUID().uuidString }) {
+        self.store = store
+        self.now = now
+        self.newID = newID
+    }
+
+    @discardableResult
+    public func hold(macID: String, taskID: String, text: String) -> String? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return nil }
+        let reply = MobileQueuedMessage(id: newID(), taskID: taskID, text: words, writtenAt: now())
+        store.save(store.load(macID: macID) + [reply], macID: macID)
+        return reply.id
+    }
+
+    public func take(macID: String) -> [MobileQueuedMessage] {
+        let held = store.load(macID: macID)
+        if !held.isEmpty { store.clear(macID: macID) }
+        return held
+    }
+
+    public func forgetMac(_ macID: String) {
+        store.clear(macID: macID)
+    }
+
+    public func keepOnly(_ macIDs: Set<String>) {
+        store.keepOnly(macIDs)
     }
 }

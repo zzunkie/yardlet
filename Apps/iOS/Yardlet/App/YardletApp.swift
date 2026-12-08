@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let done = UncheckedSendable(completionHandler)
         Self.onMain {
             let completion = NoticeCompletion(done.value)
-            Task {
+            completion.work = Task {
                 await opened.open()
                 completion.finish()
             }
@@ -86,7 +86,6 @@ private struct OpenedNotification: Sendable {
     let requestID: String?
     let action: String
     let reply: String?
-    let heldReply: String?
     let browser: Bool
     let noticeID: String
     let title: String
@@ -100,7 +99,6 @@ private struct OpenedNotification: Sendable {
         requestID = info[PushNotice.requestKey] as? String
         action = response.actionIdentifier
         reply = (response as? UNTextInputNotificationResponse)?.userText
-        heldReply = info[PushNotice.replyKey] as? String
         browser = PushNotice.Kind(rawValue: content.categoryIdentifier)?.opensBrowser == true
         noticeID = response.notification.request.identifier
         title = content.title
@@ -124,9 +122,6 @@ private struct OpenedNotification: Sendable {
             return await model.answerNotification(answer(.deny(requestID: requestID)))
         case PushNotice.replyAction:
             return await model.answerNotification(answer(.reply(reply ?? "")))
-        case UNNotificationDefaultActionIdentifier:
-            guard let heldReply, model.isPaired(hostID) else { break }
-            return model.replyWhenUnlocked(answer(.reply(heldReply)), text: heldReply)
         default:
             break
         }

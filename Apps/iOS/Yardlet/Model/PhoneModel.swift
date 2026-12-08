@@ -31,7 +31,8 @@ final class PhoneModel {
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var pushRegistration: (provider: String, token: String)?
     @ObservationIgnored private var notificationAnswer: Task<Void, Never>?
-    @ObservationIgnored private var answerHolds = 0
+    @ObservationIgnored private var answerHolds: Set<UUID> = []
+    @ObservationIgnored private let heldReplies: MobileHeldReplies
     @ObservationIgnored private lazy var noticeActions = MobileNoticeActionHandler(port: self)
     @ObservationIgnored private var demoNoticeAt: Date?
 
@@ -51,10 +52,14 @@ final class PhoneModel {
         outbox = MobileOutbox(store: MobileOutboxFileStore(folder: folder.appending(path: "outbox", directoryHint: .isDirectory),
                                                            key: OutboxKey.load),
                               link: nil)
+        heldReplies = MobileHeldReplies(store: MobileOutboxFileStore(folder: folder.appending(path: "held", directoryHint: .isDirectory),
+                                                                     key: OutboxKey.load))
         MacFileStore.clearAll()
         hosts = store.all().filter { keys.load(hostID: $0.id) != nil }
         outbox.setLink(self)
         outbox.keepOnly(Set(store.all().map(\.id)))
+        heldReplies.keepOnly(Set(store.all().map(\.id)))
+        lock.onUnlock = { [weak self] in self?.sendHeldReplies() }
         if let host = hosts.first(where: { $0.id == selectedHostID }) ?? hosts.first { show(host) }
         #if DEBUG
         if let link = UserDefaults.standard.string(forKey: "openLink"), let url = URL(string: link) { open(url) }
@@ -92,10 +97,14 @@ final class PhoneModel {
         session?.stop()
         let session = HostSession(host: store.host(host.id) ?? host, clientKey: key, hello: Self.hello, store: store)
         session.onReady = { [weak outbox] in outbox?.kick() }
-        session.onRevoked = { [weak outbox, hostID = host.id] in outbox?.forgetMac(hostID) }
+        session.onRevoked = { [weak self, hostID = host.id] in
+            self?.outbox.forgetMac(hostID)
+            self?.heldReplies.forgetMac(hostID)
+        }
         attach(session)
         selectedHostID = host.id
         outbox.switchMac(host.id)
+        sendHeldReplies()
     }
 
     private func attach(_ session: HostSession) {
@@ -109,6 +118,7 @@ final class PhoneModel {
 
     func remove(_ hostID: String) async {
         outbox.forgetMac(hostID)
+        heldReplies.forgetMac(hostID)
         if let session, session.id == hostID {
             if session.isConnected { _ = await session.perform(.forgetDevice) }
             session.stop()
@@ -344,6 +354,7 @@ final class PhoneModel {
             lock.appCameToFront()
             session?.reconnectNow()
             outbox.kick()
+            sendHeldReplies()
             PushTargets.removeWaiting()
             if let at = demoNoticeAt, Date() < at {
                 UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.demoNotice])
@@ -355,7 +366,7 @@ final class PhoneModel {
             isActive = false
             notificationAnswer?.cancel()
             notificationAnswer = nil
-            if answerHolds == 0 { session?.stop() }
+            if answerHolds.isEmpty { session?.stop() }
             lock.appWentAway()
             if let demo, let session, session.isDemo { scheduleDemoNotice(demo, hostID: session.id) }
         default:
@@ -399,22 +410,15 @@ final class PhoneModel {
     }
 
     func answerNotification(_ answer: NoticeAnswer) async {
-        if lock.isEnabled, UIApplication.shared.applicationState != .background {
-            switch answer.kind {
-            case let .deny(requestID):
-                whenUnlocked(taskID: answer.taskID, hostID: answer.macID) { session, mayAnswer in
-                    guard mayAnswer() else { return }
-                    if case let .failed(error) = await session.denyFromNotification(taskID: answer.taskID,
-                                                                                    requestID: requestID),
-                       error.code != .requestNotFound {
-                        session.commandError = HostSession.message(for: error, host: session.name)
-                    }
+        guard isPaired(answer.macID) else { return await NoticeFollowUp.post(.done, for: answer) }
+        if appLockOn, case let .deny(requestID) = answer.kind, UIApplication.shared.applicationState != .background {
+            whenUnlocked(taskID: answer.taskID, hostID: answer.macID) { session, mayAnswer in
+                guard mayAnswer() else { return }
+                if case let .failed(error) = await session.denyFromNotification(taskID: answer.taskID,
+                                                                                requestID: requestID),
+                   error.code != .requestNotFound {
+                    session.commandError = HostSession.message(for: error, host: session.name)
                 }
-            case let .reply(text):
-                let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !words.isEmpty else { return await NoticeFollowUp.post(.ignored, for: answer) }
-                await NoticeFollowUp.post(.unlock(words), for: answer)
-                replyWhenUnlocked(answer, text: words)
             }
             return
         }
@@ -424,44 +428,61 @@ final class PhoneModel {
         case let .reply(text):
             await noticeActions.reply(macID: answer.macID, taskID: answer.taskID, text: text)
         }
+        guard !Task.isCancelled else { return }
+        if case let .unlock(words) = result {
+            guard let heldID = heldReplies.hold(macID: answer.macID, taskID: answer.taskID, text: words) else {
+                return await NoticeFollowUp.post(.ignored, for: answer)
+            }
+            await NoticeFollowUp.post(result, for: answer, heldID: heldID)
+            sendHeldReplies()
+            return
+        }
         await NoticeFollowUp.post(result, for: answer)
     }
 
-    func replyWhenUnlocked(_ answer: NoticeAnswer, text: String) {
-        whenUnlocked(taskID: answer.taskID, hostID: answer.macID, needsConnection: false) { [weak self] _, mayAnswer in
-            guard let self, mayAnswer() else { return }
-            _ = await submitMessage(macID: answer.macID, taskID: answer.taskID, text: text)
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [answer.noticeID])
-            await PushNotice.withdraw { _, _ in false }
+    func sendHeldReplies() {
+        guard isActive, !lock.isLocked, let session, !session.isDemo, isPaired(session.id) else { return }
+        let macID = session.id
+        let taken = heldReplies.take(macID: macID)
+        guard !taken.isEmpty else { return }
+        Task {
+            await NoticeFollowUp.clear(taken.map { NoticeFollowUp.heldNotice($0.id) })
+            for reply in taken {
+                _ = await submitMessage(macID: macID, taskID: reply.taskID, text: reply.text)
+            }
         }
     }
 
     func hold(_ macID: String) -> () -> Void {
         guard let session, session.id == macID else { return {} }
-        answerHolds += 1
-        if isActive { session.reconnectNow() } else { session.start() }
-        var released = false
+        let token = UUID()
+        answerHolds.insert(token)
+        session.reconnectNow()
         return { [weak self] in
-            guard !released, let self else { return }
-            released = true
-            answerHolds -= 1
-            if answerHolds == 0, !isActive { self.session?.stop() }
+            guard let self, answerHolds.remove(token) != nil else { return }
+            if answerHolds.isEmpty, !isActive { self.session?.stop() }
         }
     }
 
-    private func whenUnlocked(taskID: String, hostID: String, needsConnection: Bool = true,
+    func endAnswerHolds() {
+        guard !answerHolds.isEmpty else { return }
+        answerHolds = []
+        if !isActive { session?.stop() }
+    }
+
+    private func whenUnlocked(taskID: String, hostID: String,
                               _ work: @escaping @MainActor (HostSession, @escaping () -> Bool) async -> Void) {
         openNotification(taskID: taskID, hostID: hostID)
-        guard let session, session.id == hostID else { return }
+        guard let session, session.id == hostID, isPaired(hostID) else { return }
         notificationAnswer?.cancel()
         notificationAnswer = Task { [weak self] in
             let mayAnswer = { [weak self] in
                 self?.session === session && self?.isActive == true && self?.lock.isLocked == false
             }
             var deadline: ContinuousClock.Instant?
-            while !Task.isCancelled, self?.session === session {
+            while !Task.isCancelled, self?.session === session, self?.isPaired(hostID) == true {
                 if mayAnswer() {
-                    if session.isConnected || !needsConnection {
+                    if session.isConnected {
                         await work(session, mayAnswer)
                         return
                     }

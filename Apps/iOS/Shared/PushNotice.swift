@@ -10,8 +10,6 @@ enum PushNotice {
     static let hostKey = "yardletHost"
     static let requestKey = "yardletRequest"
 
-    static let replyKey = "yardletReply"
-
     static let allowOnceAction = "allowOnce"
     static let denyAction = "deny"
     static let replyAction = "reply"
