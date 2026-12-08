@@ -174,7 +174,11 @@ public final class MobileHeldReplies {
         guard !words.isEmpty else { return nil }
         let reply = MobileQueuedMessage(id: newID(), taskID: taskID, text: words, writtenAt: now())
         store.save(store.load(macID: macID) + [reply], macID: macID)
-        return reply.id
+        return contains(macID: macID, id: reply.id) ? reply.id : nil
+    }
+
+    public func contains(macID: String, id: String) -> Bool {
+        store.load(macID: macID).contains { $0.id == id }
     }
 
     public func take(macID: String) -> [MobileQueuedMessage] {

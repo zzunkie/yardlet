@@ -431,9 +431,16 @@ final class PhoneModel {
         guard !Task.isCancelled else { return }
         if case let .unlock(words) = result {
             guard let heldID = heldReplies.hold(macID: answer.macID, taskID: answer.taskID, text: words) else {
-                return await NoticeFollowUp.post(.ignored, for: answer)
+                return await NoticeFollowUp.post(.refused(RemoteError(.internal)), for: answer)
+            }
+            if isActive, !lock.isLocked {
+                sendHeldReplies()
+                return await NoticeFollowUp.clear([answer.noticeID])
             }
             await NoticeFollowUp.post(result, for: answer, heldID: heldID)
+            if !heldReplies.contains(macID: answer.macID, id: heldID) {
+                await NoticeFollowUp.clear([NoticeFollowUp.heldNotice(heldID)])
+            }
             sendHeldReplies()
             return
         }
@@ -445,12 +452,8 @@ final class PhoneModel {
         let macID = session.id
         let taken = heldReplies.take(macID: macID)
         guard !taken.isEmpty else { return }
-        Task {
-            await NoticeFollowUp.clear(taken.map { NoticeFollowUp.heldNotice($0.id) })
-            for reply in taken {
-                _ = await submitMessage(macID: macID, taskID: reply.taskID, text: reply.text)
-            }
-        }
+        for reply in taken { outbox.enqueue(macID: macID, taskID: reply.taskID, text: reply.text) }
+        Task { await NoticeFollowUp.clear(taken.map { NoticeFollowUp.heldNotice($0.id) }) }
     }
 
     func hold(_ macID: String) -> () -> Void {

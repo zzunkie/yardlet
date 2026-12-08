@@ -198,4 +198,16 @@ final class MobileNoticeActionsTests: XCTestCase {
         held.keepOnly(["A"])
         XCTAssertTrue(held.take(macID: "C").isEmpty)
     }
+
+    func testHeldReplyIsNotClaimedWhenItCannotBeKept() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "held-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let held = MobileHeldReplies(store: MobileOutboxFileStore(folder: folder, key: { nil }))
+        XCTAssertNil(held.hold(macID: "A", taskID: "t", text: "words"))
+        XCTAssertTrue(held.take(macID: "A").isEmpty)
+        let key = MobileOutboxCodec.newKey()
+        let kept = MobileHeldReplies(store: MobileOutboxFileStore(folder: folder, key: { key }))
+        let id = kept.hold(macID: "A", taskID: "t", text: "words")
+        XCTAssertTrue(kept.contains(macID: "A", id: id ?? ""))
+    }
 }

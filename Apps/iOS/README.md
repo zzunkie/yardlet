@@ -142,9 +142,10 @@ never queued: one the Mac took, or a request no longer waiting, clears the notif
 a denial for a Mac not on screen, turns it into one that opens the request's card. A Mac no longer paired clears the
 notification and answers nothing. With App Lock locked, the buttons open the app and a denial goes once it is
 unlocked, as Allow Once does. A reply is held on the phone, sealed as the queue is (`remote/held/`, never backed up),
-and a notification says it goes once App Lock is open; the notification carries no words. Whenever the app is in
+and a notification says it goes once App Lock is open; the notification carries no words. A reply the phone could
+not keep says it was not sent instead. Whenever the app is in
 front and unlocked with that Mac on screen, however it was opened, the held replies are taken off the phone first and
-then go into the queue, so each goes once; removing the Mac or the Mac removing the phone deletes them. The buttons
+then go into the queue at once, written there before anything else waits, so each goes once; removing the Mac or the Mac removing the phone deletes them. The buttons
 are registered again whenever App Lock is turned on or off, and an answer that arrives in the background while App
 Lock is locked is still held for it. If iOS ends the background time early, the answer stops, the connection it held
 is closed and no late notification follows. The app icon's badge counts the tasks with a notification in
