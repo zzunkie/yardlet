@@ -2611,7 +2611,8 @@ struct MainWindow: View {
                 evaluation: model.routingEvaluation,
                 usage: settingsUsage,
                 lidHelper: model.lidSleepHelper,
-                launchAtLogin: model.launchAtLogin
+                launchAtLogin: model.launchAtLogin,
+                externalAgents: model.usesVisualFixture ? nil : MacAgentToolService.shared.externalAgents
             )
             .onAppear { MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(lists).map(\.title), menu: NSApp.mainMenu) }
         }
@@ -2724,6 +2725,7 @@ struct MainWindow: View {
         .modifier(TaskRenameAlert(session: $sessionToRename, title: $renameTitle, presentationID: taskRenamePresentationID) { session, title in
             Task { await model.rename(session, to: title) }
         })
+        .modifier(ExternalAgentApprovalAlert(bridge: model.usesVisualFixture ? nil : MacAgentToolService.shared.externalAgents))
         .alert(L10n.string("Delete task?"), isPresented: Binding(
             get: { sessionToDelete != nil },
             set: { if !$0 { sessionToDelete = nil } }

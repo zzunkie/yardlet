@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import YardletAgentTools
 import YardletRemote
 
 private struct YardletSettingsPresentedKey: FocusedValueKey {
@@ -527,6 +528,10 @@ struct NativeHarnessClientApp: App {
                         broker?.toolsMayHaveChanged()
                     }
                     MacAgentToolService.shared.broker.handoffs = model
+                    if !model.usesVisualFixture, MacAgentToolService.shared.externalAgents == nil, !QABackground.isOn
+                        || ProcessInfo.processInfo.environment[ExternalAgentToolCatalog.directoryVariable] != nil {
+                        MacAgentToolService.shared.makeExternalAgentBridge(host: model)
+                    }
                     model.settingsVault = MacAgentToolService.shared.vault
                     if let sparkle = appDelegate.sparkle {
                         model.settingsUpdateChecks = YardletSettingSwitch(get: { sparkle.checksAutomatically },

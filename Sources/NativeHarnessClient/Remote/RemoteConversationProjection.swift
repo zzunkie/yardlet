@@ -285,13 +285,14 @@ enum RemoteConversationProjection {
             case .task: "task"
             case .parent: "parent"
             case .itself: "itself"
+            case .external: "external"
             }
             let quotes = message.quotes.map {
                 RemoteSender.Quote(text: RemoteText.capped($0.text, textLimit).text, sentAt: $0.sentAt)
             }
             return RemoteSender(kind: "task", name: RemoteText.short(message.senderName, RemoteText.titleLimit),
                                 relation: relation,
-                                taskId: message.relation == .itself ? nil : UUID(uuidString: message.senderID)?.uuidString,
+                                taskId: message.relation == .itself || message.relation == .external ? nil : UUID(uuidString: message.senderID)?.uuidString,
                                 quotes: quotes.isEmpty ? nil : quotes)
         }
         if let notice = item.backgroundTaskNotice {

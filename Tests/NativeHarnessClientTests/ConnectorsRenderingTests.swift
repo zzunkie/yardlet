@@ -81,6 +81,108 @@ final class ConnectorsRenderingTests: XCTestCase {
         }
     }
 
+    func testTheExternalAgentGroupDrawsOffAndOn() throws {
+        let directory = try WindowlessRender.directory("connectors-qa")
+        let folder = URL(filePath: "/tmp/yx-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        roots.append(folder)
+        final class Listener: ExternalAgentListening { func stop() {} }
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: folder.appending(path: ExternalAgentToolCatalog.directoryName),
+            defaults: UserDefaults(suiteName: "external-agents-render-\(UUID().uuidString)")!,
+            helperPath: "/Applications/Yardlet.app/Contents/Helpers/yardlet-mcp", listen: { _, _ in Listener() }))
+        let size = NSSize(width: 600, height: 340)
+        for state in ["off", "on"] {
+            bridge.setOn(state == "on")
+            let captures = try WindowlessRender.hostedInBothAppearances("settings-external-agents-\(state)", in: directory,
+                                                                         size: size, passes: 8) { appearance in
+                ExternalAgentBridgeSettings(bridge: bridge)
+                    .padding(20)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .background(ParityTheme.canvas)
+                    .environment(\.colorScheme, appearance.colorScheme)
+            }
+            for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+        }
+        let host = WindowlessRender.Host(ExternalAgentBridgeSettings(bridge: bridge).padding(20)
+            .frame(width: size.width, height: size.height, alignment: .top), size: size)
+        defer { host.close() }
+        host.settle(passes: 8)
+        let spoken = host.accessibilityElements().map { "\($0.label) \($0.value)" }
+        for text in [L10n.string("Copy command"), L10n.string("Copy JSON"), L10n.string("Rotate token"),
+                     "--external-client 'Claude Desktop'"] {
+            XCTAssertTrue(spoken.contains { $0.contains(text) }, "No \(text): \(spoken)")
+        }
+        XCTAssertFalse(spoken.contains { $0.contains((try? String(contentsOf: bridge.tokenURL, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "-") }, "The token itself is never shown")
+        bridge.setOn(false)
+    }
+
+    func testTheApprovalAlertOffersOnlyAllowOnceAndDenyAndShowsTheNextRequest() async throws {
+        let directory = try WindowlessRender.directory("connectors-qa")
+        let folder = URL(filePath: "/tmp/yx-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        roots.append(folder)
+        final class Listener: ExternalAgentListening { func stop() {} }
+        final class Host: ExternalAgentHosting {
+            var calls: [String] = []
+            func externalAgentApprovalCard(tool: String, arguments: ToolJSON, client: String,
+                                           callerID: UUID) async -> Result<ExternalAgentApprovalCard, ExternalAgentRefusal> {
+                .success(ExternalAgentApprovalCard(target: "Project: site\nHarness: Codex",
+                                                   preview: arguments["prompt"]?.stringValue ?? ""))
+            }
+            func callExternalAgentTool(named name: String, arguments: ToolJSON, client: String,
+                                       callerID: UUID) async -> AgentToolResult {
+                calls.append(arguments["prompt"]?.stringValue ?? "")
+                return .text("started")
+            }
+            func externalAgentApprovalsChanged(added: ExternalAgentApproval?, removed: [UUID],
+                                           isPending: @escaping @MainActor (UUID) -> Bool) {}
+        }
+        let host = Host()
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: folder.appending(path: ExternalAgentToolCatalog.directoryName),
+            defaults: UserDefaults(suiteName: "external-agents-alert-\(UUID().uuidString)")!,
+            listen: { _, _ in Listener() }))
+        bridge.host = host
+        bridge.setOn(true)
+        defer { bridge.setOn(false) }
+        let token = try String(contentsOf: bridge.tokenURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        func ask(_ prompt: String) -> Task<AgentToolResult, Never> {
+            Task {
+                let call = AgentToolCall(token: token, session: "external:Hermes", tool: SessionToolCatalog.createTask,
+                                         arguments: .object(["prompt": .string(prompt)]))
+                let reply = await bridge.respond(to: (try? JSONEncoder().encode(call)) ?? Data())
+                return (try? JSONDecoder().decode(AgentToolResult.self, from: reply)) ?? .error("unreadable")
+            }
+        }
+        let window = WindowlessRender.Host(Color.clear.frame(width: 520, height: 360)
+            .modifier(ExternalAgentApprovalAlert(bridge: bridge)), size: NSSize(width: 520, height: 360), titled: true,
+            alpha: 0)
+        defer { window.close() }
+        window.window.ignoresMouseEvents = true
+        window.window.orderFrontRegardless()
+        let first = ask("Free up disk space on the build Mac")
+        let second = ask("Summarize yesterday's failing CI runs")
+        await window.settle(until: { bridge.approvals.count == 2 && window.window.attachedSheet != nil })
+        func buttons() -> [NSButton] {
+            func all(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(all) }
+            return window.window.attachedSheet?.contentView.map(all) ?? []
+        }
+        XCTAssertEqual(Set(buttons().map(\.title)), [L10n.string("Allow once"), L10n.string("Deny")],
+                       "No Always allow")
+        let sheet = try XCTUnwrap(window.window.attachedSheet?.contentView)
+        try WindowlessRender.writePNG(try WindowlessRender.capture(sheet),
+                                      to: directory.appending(path: "external-agent-approval-alert.png"))
+        try XCTUnwrap(buttons().first { $0.title == L10n.string("Allow once") }).performClick(nil)
+        let started = await first.value
+        XCTAssertEqual(started.text, "started")
+        await window.settle(until: { bridge.approvals.count == 1 && window.window.attachedSheet != nil
+            && buttons().contains { $0.title == L10n.string("Deny") } })
+        try XCTUnwrap(buttons().first { $0.title == L10n.string("Deny") }).performClick(nil)
+        let denied = await second.value
+        XCTAssertEqual(denied.failure?.kind, .refused)
+        XCTAssertEqual(host.calls, ["Free up disk space on the build Mac"])
+    }
+
     func testTheSettingsPageSaysWhenSavedConnectorsCannotBeRead() async throws {
         let directory = try WindowlessRender.directory("connectors-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "connectors-unreadable-\(UUID().uuidString)")

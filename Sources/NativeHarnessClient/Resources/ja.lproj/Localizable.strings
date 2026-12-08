@@ -4481,8 +4481,6 @@
 "Some features are turned off." = "一部の機能がオフになっています。";
 "Every feature below is on. Features added later stay off." = "以下の機能はすべてオンです。今後追加される機能はオフのままです。";
 "Restrict features for %@" = "%@ の機能を制限";
-
-/* Computer Use */
 "Computer Use" = "コンピュータ操作";
 "Lets agents see the windows of apps on this Mac that you allow in each task, through the separate Yardlet Computer Use helper. Tasks follow a change from their next start or resume." = "各タスクで許可したこの Mac のアプリのウインドウをエージェントが見られるようにします。別のヘルパー Yardlet Computer Use がこれを行います。設定の変更は次回タスクの開始時または再開時から適用されます。";
 "Let this task see and use %@?" = "このタスクに %@ の表示と使用を許可しますか？";
@@ -4534,3 +4532,22 @@
 "Installation cancelled" = "インストールがキャンセルされました";
 "Check the terminal output, or follow the official installation guide." = "ターミナルの出力を確認するか、公式インストールガイドに従ってください。";
 "The installer was stopped." = "インストーラーを停止しました。";
+"“%@” wants to start a task" = "“%@”がタスクを開始しようとしています";
+"“%@” wants to message a task" = "“%@”がタスクにメッセージを送ろうとしています";
+"Denied automatically in %lld minutes if you don't answer." = "%lld分以内に応答しないと自動的に拒否されます。";
+"%@ (external agent)" = "%@（外部エージェント）";
+"External agents" = "外部エージェント";
+"Let agents on this Mac use Yardlet" = "このMacのエージェントにYardletの使用を許可";
+"Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop、Hermes、OpenClawなどのエージェントがMCPでタスクの一覧と内容を読めます。タスクの開始やメッセージの送信は、そのつど許可するまで待ちます。";
+"Agent name" = "エージェント名";
+"Shown on the approval card. Give each agent its own name." = "承認カードに表示されます。エージェントごとに別の名前を付けてください。";
+"MCP command" = "MCPコマンド";
+"Use 1 to %lld English letters, digits, spaces or - _ . ( )." = "英字、数字、スペース、- _ . ( ) で1〜%lld文字にしてください。";
+"Copy JSON" = "JSONをコピー";
+"Saved in %@, readable only by you. Rotate it if another app may have read it." = "%@に保存され、あなただけが読めます。ほかのアプリに読まれた可能性があれば再発行してください。";
+"Rotate token" = "トークンを再発行";
+"The bridge couldn't start: %@" = "ブリッジを開始できませんでした: %@";
+"Harness: %@" = "ハーネス: %@";
+"This task runs without asking you." = "このタスクは確認せずに実行します。";
+"Model: %@" = "モデル: %@";
+"(%lld more characters)" = "(ほか%lld文字)";

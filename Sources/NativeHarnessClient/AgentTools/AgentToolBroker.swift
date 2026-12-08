@@ -238,6 +238,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         values.forEach { tools.vaultScrub.add($0) }
     }
 
+    var vaultValues: VaultScrubList { tools.vaultScrub }
+
     func scrubPageText(_ text: String) -> String {
         tools.scrub(text)
     }
