@@ -805,9 +805,10 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("desk-qa/\(language)")
         let runtimes = try runtimes()
         let mailbox = try await deskMailbox()
-        NewTaskHomeView.choose(nil)
+        defer { NewTaskHomeView.choose(nil) }
         for (name, size) in [("reply-1040", NSSize(width: 1_040, height: 820)), ("reply-1449", NSSize(width: 1_449, height: 1_125))] {
             for appearance in WindowlessRender.Appearance.allCases {
+                NewTaskHomeView.choose(nil)
                 let fixture = deskFixture(.busy).fixture
                 let host = WindowlessRender.Host(
                     home(fixture: fixture, size: size, scheme: appearance.colorScheme, runtimes: runtimes, reply: ReplyFixture())

@@ -56,7 +56,9 @@ extension RemoteHostWindowRenderingTests {
         try await render("remote-calendar-permission", size: size, titled: true, title: model.name) {
             RemoteHostView(model: model, directory: hosts, shell: shell)
         } check: { elements in
-            XCTAssertTrue(elements.description.contains(L10n.string("Mail and Calendar")), elements.description)
+            XCTAssertTrue(elements.description.contains(L10n.format(
+                "To read mail and calendar from here, allow full access for this device in Settings › Remote › Paired devices on %@.",
+                model.name)), elements.description)
         }
 
         try await stack.server.setPermission(.mailCalendar, allowed: true, for: try XCTUnwrap(model.host.deviceID))

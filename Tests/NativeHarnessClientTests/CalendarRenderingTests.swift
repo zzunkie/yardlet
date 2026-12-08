@@ -118,7 +118,8 @@ final class CalendarRenderingTests: XCTestCase {
 
                 let todayIndex = days.firstIndex { calendar.isDateInToday($0) } ?? 0
                 let todayRuns = runs[todayIndex]
-                let count = todayRuns.recurring.count, toCome = todayRuns.recurring.count { $0.at >= Date() }
+                let minute = try XCTUnwrap(calendar.dateInterval(of: .minute, for: Date())).start
+                let count = todayRuns.recurring.count, toCome = todayRuns.recurring.count { $0.at >= minute }
                 let isPartly = toCome > 0 && toCome < count
                 let line = isPartly ? L10n.format("%lld recurring runs · %lld left", count, toCome)
                     : L10n.format("%lld recurring runs", count)
