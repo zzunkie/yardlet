@@ -1294,7 +1294,7 @@ own page.
 - **Opening one:** a click on a Codex Cloud task, or "Open in default browser" in its menu, opens the task's page in
   the default browser (`OutsideBrowser`), the address the CLI prints for it. Only `https://chatgpt.com/codex/tasks/<id>`
   for the task's own ID is taken; any other address in the listing is replaced by that page, so a listing never opens
-  another site. "Copy link" copies the same address. A click on a dot's task shows that dot in Personal agents, under
+  another site. "Copy link" copies the same address. A click on a dot's task opens that dot's tab, under
   the account it was read with, and opens the task in the dot's reader as the details' list does
   (`PersonalAgentCenter.reveal(_:thread:)`, through the bound-thread reads, on the connection the window makes for
   the dot). A cloud row is never the selected row: the arrow keys and Return move through the tasks only, and nothing

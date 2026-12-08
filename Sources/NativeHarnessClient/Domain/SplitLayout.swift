@@ -25,11 +25,15 @@ enum PaneFocusDirection: String, Codable, Sendable, CaseIterable {
 struct SplitPane: Identifiable, Codable, Hashable, Sendable {
     var id: UUID
     var sessionID: UUID?
+    var agent: PersonalAgentIdentity?
 
-    init(id: UUID = UUID(), sessionID: UUID? = nil) {
+    init(id: UUID = UUID(), sessionID: UUID? = nil, agent: PersonalAgentIdentity? = nil) {
         self.id = id
         self.sessionID = sessionID
+        self.agent = sessionID == nil ? agent : nil
     }
+
+    var isEmpty: Bool { sessionID == nil && agent == nil }
 }
 
 indirect enum SplitNode: Codable, Hashable, Sendable {
@@ -37,7 +41,7 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
     case branch(axis: SplitAxis, children: [SplitNode], fractions: [Double])
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, sessionID, axis, children, fractions
+        case kind, id, sessionID, agent, axis, children, fractions
     }
 
     init(from decoder: Decoder) throws {
@@ -51,7 +55,8 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
         } else {
             self = .pane(SplitPane(
                 id: try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
-                sessionID: try container.decodeIfPresent(UUID.self, forKey: .sessionID)
+                sessionID: try container.decodeIfPresent(UUID.self, forKey: .sessionID),
+                agent: try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent)
             ))
         }
     }
@@ -63,6 +68,7 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
             try container.encode("pane", forKey: .kind)
             try container.encode(pane.id, forKey: .id)
             try container.encodeIfPresent(pane.sessionID, forKey: .sessionID)
+            try container.encodeIfPresent(pane.agent, forKey: .agent)
         case let .branch(axis, children, fractions):
             try container.encode("branch", forKey: .kind)
             try container.encode(axis, forKey: .axis)
@@ -255,20 +261,35 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
 
     var sessionIDs: [UUID] { panes.compactMap(\.sessionID) }
 
-    var isComplete: Bool { panes.count > 1 && !sessionIDs.isEmpty }
+    var agent: PersonalAgentIdentity? { panes.lazy.compactMap(\.agent).first }
+
+    var isComplete: Bool { panes.count > 1 && (!sessionIDs.isEmpty || agent != nil) }
+
+    var remainingItem: WindowItem {
+        if let agent = focusedPane.agent { return .personalAgent(agent) }
+        return (focusedSessionID ?? sessionIDs.first).map(WindowItem.session) ?? agent.map(WindowItem.personalAgent) ?? .home
+    }
 
     func pane(hosting sessionID: UUID) -> SplitPane? {
         panes.first { $0.sessionID == sessionID }
+    }
+
+    func pane(hostingAgent agent: PersonalAgentIdentity) -> SplitPane? {
+        panes.first { $0.agent == agent }
     }
 
     @discardableResult
     mutating func split(
         _ direction: SplitDirection,
         from paneID: UUID? = nil,
-        placing sessionID: UUID? = nil
+        placing sessionID: UUID? = nil,
+        agent: PersonalAgentIdentity? = nil
     ) -> UUID {
+        if agent != nil, sessionID == nil, panes.count > 1, let held = panes.first(where: { $0.agent != nil }) {
+            closePane(held.id)
+        }
         let target = paneID.flatMap { id in panes.contains { $0.id == id } ? id : nil } ?? focusedPaneID
-        let pane = SplitPane(sessionID: sessionID)
+        let pane = SplitPane(sessionID: sessionID, agent: agent)
         root = root.splitting(target, direction: direction, with: pane)
         focusedPaneID = pane.id
         normalize()
@@ -325,8 +346,10 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
     mutating func place(_ sessionID: UUID, in paneID: UUID) {
         root = root.mapPanes { pane in
             var pane = pane
-            if pane.id == paneID { pane.sessionID = sessionID }
-            else if pane.sessionID == sessionID { pane.sessionID = nil }
+            if pane.id == paneID {
+                pane.sessionID = sessionID
+                pane.agent = nil
+            } else if pane.sessionID == sessionID { pane.sessionID = nil }
             return pane
         }
         focusedPaneID = paneID
@@ -338,8 +361,8 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
               first != second else { return }
         root = root.mapPanes { pane in
             var pane = pane
-            if pane.id == first { pane.sessionID = b.sessionID }
-            else if pane.id == second { pane.sessionID = a.sessionID }
+            if pane.id == first { (pane.sessionID, pane.agent) = (b.sessionID, b.agent) }
+            else if pane.id == second { (pane.sessionID, pane.agent) = (a.sessionID, a.agent) }
             return pane
         }
         focusedPaneID = second
@@ -348,6 +371,27 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
 
     mutating func removeSession(_ sessionID: UUID) {
         guard let pane = pane(hosting: sessionID) else { return }
+        if panes.count > 1 {
+            closePane(pane.id)
+        } else {
+            root = .pane(SplitPane(id: pane.id))
+            normalize()
+        }
+    }
+
+    mutating func place(agent: PersonalAgentIdentity, in paneID: UUID) {
+        root = root.mapPanes { pane in
+            var pane = pane
+            if pane.id == paneID { pane = SplitPane(id: pane.id, agent: agent) }
+            else if pane.agent != nil { pane.agent = nil }
+            return pane
+        }
+        focusedPaneID = paneID
+        normalize()
+    }
+
+    mutating func removeAgent(_ agent: PersonalAgentIdentity) {
+        guard let pane = pane(hostingAgent: agent) else { return }
         if panes.count > 1 {
             closePane(pane.id)
         } else {
@@ -390,11 +434,15 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         var root = self.root.normalized() ?? .pane(SplitPane())
         var usedPanes = Set<UUID>()
         var usedSessions = Set<UUID>()
+        var hasAgent = false
         root = root.mapPanes { pane in
             var pane = pane
             if !usedPanes.insert(pane.id).inserted { pane.id = UUID() }
             if let sessionID = pane.sessionID, !usedSessions.insert(sessionID).inserted {
                 pane.sessionID = nil
+            }
+            if pane.agent != nil {
+                if pane.sessionID != nil || hasAgent { pane.agent = nil } else { hasAgent = true }
             }
             return pane
         }
@@ -416,19 +464,26 @@ enum WindowItem: Codable, Hashable, Sendable {
     case home
     case session(UUID)
     case split(UUID)
+    case personalAgent(PersonalAgentIdentity)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id
+        case kind, id, agent
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let id = try container.decodeIfPresent(UUID.self, forKey: .id)
+        let id = try? container.decodeIfPresent(UUID.self, forKey: .id)
         switch try container.decodeIfPresent(String.self, forKey: .kind) {
         case "session": self = id.map(WindowItem.session) ?? .home
         case "split": self = id.map(WindowItem.split) ?? .home
+        case "personalAgent":
+            self = (try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent)).map(WindowItem.personalAgent) ?? .home
         default: self = .home
         }
+    }
+
+    var personalAgent: PersonalAgentIdentity? {
+        if case let .personalAgent(agent) = self { agent } else { nil }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -442,6 +497,9 @@ enum WindowItem: Codable, Hashable, Sendable {
         case let .split(id):
             try container.encode("split", forKey: .kind)
             try container.encode(id, forKey: .id)
+        case let .personalAgent(agent):
+            try container.encode("personalAgent", forKey: .kind)
+            try container.encode(agent, forKey: .agent)
         }
     }
 }

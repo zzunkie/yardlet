@@ -34,7 +34,7 @@ struct PersonalAgentActivityView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        PersonalAgentHeader {
             ParityHeaderButton(systemName: "chevron.left", help: L10n.format("Back to %@", agent.name), action: close)
                 .accessibilityLabel(L10n.format("Back to %@", agent.name))
             Image(systemName: PersonalAgentDetailsPanel.symbol(reading.activity))
@@ -48,13 +48,10 @@ struct PersonalAgentActivityView: View {
                 .disabled(history.phase == .loading)
                 .accessibilityLabel(L10n.string("Refresh task"))
             ParityHeaderButton(systemName: "sidebar.right",
-                               help: L10n.string(showsDetails ? "Hide dot details" : "Show dot details"),
+                               help: L10n.string(showsDetails ? "Hide details" : "Show details"),
                                isOn: showsDetails, action: toggleDetails)
-                .accessibilityLabel(L10n.string(showsDetails ? "Hide dot details" : "Show dot details"))
+                .accessibilityLabel(L10n.string(showsDetails ? "Hide details" : "Show details"))
         }
-        .padding(.leading, 8).padding(.trailing, 8).frame(height: PersonalAgentConversationView.headerHeight)
-        .environment(\.parityHeaderControls, true)
-        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder

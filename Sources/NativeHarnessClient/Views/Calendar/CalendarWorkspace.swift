@@ -142,7 +142,3 @@ extension EnvironmentValues {
         set { self[CalendarCenterKey.self] = newValue }
     }
 }
-
-extension EnvironmentValues {
-    @Entry var offersPersonalAgents = true
-}

@@ -109,7 +109,7 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         let host = makeHost(model, size: NSSize(width: 1180, height: 640))
         defer { host.close() }
         host.settle(passes: 12)
-        for section in ["Mail", "Calendar", "Personal agents"] {
+        for section in ["Mail", "Calendar"] {
             XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string(section)), section)
             await host.settle(until: { accessibilityFrame(L10n.string("Back"), in: host.hosting) == nil })
             XCTAssertNil(accessibilityFrame(L10n.string("Forward"), in: host.hosting), section)

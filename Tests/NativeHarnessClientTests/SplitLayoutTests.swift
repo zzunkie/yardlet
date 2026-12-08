@@ -355,6 +355,100 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertTrue(SplitStore(repository: repository).splits.isEmpty)
     }
 
+    func testAPersonalAgentOpensInItsOwnTabAndSplitsBesideATask() throws {
+        let store = SplitStore()
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let a = UUID(), b = UUID()
+        let atlas = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot", roomID: "room")
+        let juniper = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2")
+
+        store.activate(.session(a))
+        store.openInNewTab(.personalAgent(atlas))
+        XCTAssertEqual(store.tabs, [.session(a), .personalAgent(atlas)])
+        XCTAssertEqual(store.selection, .personalAgent(atlas))
+        XCTAssertEqual(store.shownPersonalAgent, atlas)
+        XCTAssertNil(store.focusedSessionID)
+
+        store.selectTab(.session(a))
+        XCTAssertNil(store.shownPersonalAgent)
+        XCTAssertTrue(store.openPersonalAgentInSplitView(atlas))
+        let split = try XCTUnwrap(store.activeSplit)
+        XCTAssertEqual(split.panes.map(\.sessionID), [a, nil])
+        XCTAssertEqual(split.panes.map(\.agent), [nil, atlas])
+        XCTAssertEqual(store.tabs, [.split(split.id)], "The agent's own tab joins the split as a task's does")
+        XCTAssertEqual(store.shownPersonalAgent, atlas)
+
+        store.focusSession(a)
+        store.activate(.personalAgent(atlas))
+        XCTAssertEqual(store.activeSplit?.focusedPane.agent, atlas)
+
+        XCTAssertTrue(store.openPersonalAgentInSplitView(juniper))
+        XCTAssertEqual(store.activeSplit?.panes.map(\.agent), [nil, juniper], "A split shows one personal agent")
+
+        store.closePane()
+        XCTAssertTrue(store.splits.isEmpty)
+        XCTAssertEqual(store.selection, .session(a))
+
+        store.activate(.personalAgent(atlas))
+        XCTAssertFalse(store.openPersonalAgentInSplitView(juniper))
+        XCTAssertTrue(store.openInSplitView(b))
+        let beside = try XCTUnwrap(store.activeSplit)
+        XCTAssertEqual(beside.panes.map(\.agent), [atlas, nil])
+        XCTAssertEqual(beside.sessionIDs, [b])
+        XCTAssertEqual(store.focusedSessionID, b)
+
+        store.removeSession(b)
+        XCTAssertEqual(store.selection, .personalAgent(atlas), "The agent stays when its split's task goes")
+
+        store.split(.right)
+        XCTAssertEqual(store.activeSplit?.panes.map(\.isEmpty), [false, true])
+        store.activate(.session(b))
+        XCTAssertEqual(store.activeSplit?.sessionIDs, [b], "Choosing a task fills the pane beside the agent")
+    }
+
+    func testPersonalAgentTabsAndPanesSurviveSplitsFileAndEarlierFilesStillLoad() throws {
+        let directory = temporaryDirectory()
+        let repository = FileSplitRepository(fileURL: directory.appending(path: "splits.json"))
+        let store = SplitStore(repository: repository)
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let a = UUID(), b = UUID()
+        let atlas = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot", roomID: "room")
+        let juniper = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2")
+        store.activate(.session(a))
+        XCTAssertTrue(store.openPersonalAgentInSplitView(juniper))
+        store.openInNewTab(.personalAgent(atlas))
+        store.togglePinTab(.personalAgent(atlas))
+        store.openInNewTab(.session(b))
+        store.selectTab(.personalAgent(atlas))
+        store.persistNow()
+
+        let restored = SplitStore(repository: repository)
+        restored.adopt(selection: nil, knownSessionIDs: [a, b], isFinal: true)
+        XCTAssertEqual(restored.tabs, store.tabs)
+        XCTAssertEqual(restored.selection, .personalAgent(atlas))
+        XCTAssertTrue(restored.isPinned(.personalAgent(atlas)))
+        XCTAssertEqual(restored.splits.first?.agent, juniper)
+        XCTAssertEqual(restored.splits.first?.sessionIDs, [a])
+
+        let earlier = """
+            {"version":1,"selection":{"kind":"split","id":"\(UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!)"},
+             "tabs":[{"kind":"session","id":"\(a)"},{"kind":"split","id":"00000000-0000-0000-0000-0000000000AA"}],
+             "splits":[{"id":"00000000-0000-0000-0000-0000000000AA","root":{"kind":"branch","axis":"horizontal",
+               "fractions":[0.5,0.5],"children":[{"kind":"pane","id":"\(UUID())","sessionID":"\(b)"},
+               {"kind":"pane","id":"\(UUID())","sessionID":"\(a)"}]}}]}
+            """
+        try Data(earlier.utf8).write(to: repository.fileURL)
+        let old = SplitStore(repository: repository)
+        old.adopt(selection: nil, knownSessionIDs: [a, b], isFinal: true)
+        XCTAssertEqual(old.splits.first?.sessionIDs, [b, a])
+        XCTAssertNil(old.splits.first?.agent)
+        XCTAssertNil(old.shownPersonalAgent)
+
+        let unreadable = #"{"version":1,"tabs":[{"kind":"personalAgent","agent":{"agentID":"dot"}}]}"#
+        try Data(unreadable.utf8).write(to: repository.fileURL)
+        XCTAssertEqual(SplitStore(repository: repository).tabs, [.home], "A tab whose agent cannot be read opens Home")
+    }
+
     func testTheEarlierWorkspaceGridBecomesSplitViewsAndItsFileIsKept() throws {
         let directory = temporaryDirectory()
         let desksURL = directory.appending(path: "desks.json")

@@ -3558,9 +3558,9 @@
 "Allowed for this dot" = "Allowed for this dot";
 "Offline" = "Offline";
 "Could not load this." = "Could not load this.";
-"Dot details" = "Dot details";
-"Show dot details" = "Show dot details";
-"Hide dot details" = "Hide dot details";
+"Details" = "Details";
+"Show details" = "Show details";
+"Hide details" = "Hide details";
 "Searching" = "Searching";
 "Making a payment" = "Making a payment";
 "Loading earlier messages…" = "Loading earlier messages…";
@@ -3570,8 +3570,10 @@
 "Codex tasks" = "Codex tasks";
 "Codex task" = "Codex task";
 "Another computer" = "Another computer";
-"No dots in this account" = "No dots in this account";
-"Loading your dots…" = "Loading your dots…";
+"No personal agents in this account" = "No personal agents in this account";
+"Personal agent" = "Personal agent";
+"This personal agent is not in the chosen account." = "This personal agent is not in the chosen account.";
+"Loading personal agents…" = "Loading personal agents…";
 "Create your dot in ChatGPT, then refresh here." = "Create your dot in ChatGPT, then refresh here.";
 "Open Accounts" = "Open Accounts";
 "Read-only conversation" = "Read-only conversation";
@@ -3598,7 +3600,8 @@
 
 "This attachment cannot be opened here yet." = "This attachment cannot be opened here yet.";
 
-"Message your dot…" = "Message your dot…";
+"Message your personal agent…" = "Message your personal agent…";
+"Message %@…" = "Message %@…";
 
 "Retry message" = "Retry message";
 

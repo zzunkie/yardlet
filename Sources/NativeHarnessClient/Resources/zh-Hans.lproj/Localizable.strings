@@ -3418,9 +3418,9 @@
 "Allowed for this dot" = "已允许此 Dot 使用";
 "Offline" = "离线";
 "Could not load this." = "无法加载此内容。";
-"Dot details" = "Dot 详情";
-"Show dot details" = "显示 Dot 详情";
-"Hide dot details" = "隐藏 Dot 详情";
+"Details" = "详情";
+"Show details" = "显示详情";
+"Hide details" = "隐藏详情";
 "Searching" = "正在搜索";
 "Making a payment" = "正在付款";
 "Loading earlier messages…" = "正在加载较早的消息…";
@@ -3430,8 +3430,10 @@
 "Codex tasks" = "Codex 任务";
 "Codex task" = "Codex 任务";
 "Another computer" = "另一台电脑";
-"No dots in this account" = "此账户中没有 Dot";
-"Loading your dots…" = "正在加载你的 Dot…";
+"No personal agents in this account" = "此账户中没有个人代理";
+"Personal agent" = "个人代理";
+"This personal agent is not in the chosen account." = "所选账户中没有这个个人代理。";
+"Loading personal agents…" = "正在加载个人代理…";
 "Create your dot in ChatGPT, then refresh here." = "请在 ChatGPT 中创建你的 Dot，然后在此刷新。";
 "Open Accounts" = "打开账户";
 "Read-only conversation" = "只读对话";
@@ -3452,7 +3454,8 @@
 "ChatGPT requires verification before this message can be sent. Your draft is still here." = "ChatGPT 需要验证后才能发送此消息。你的草稿仍保留在此。";
 "The draft could not be saved. Nothing new will be sent until it is saved." = "无法保存草稿。在草稿保存之前，不会发送任何新消息。";
 "This attachment cannot be opened here yet." = "暂无法在此处打开此附件。";
-"Message your dot…" = "给你的 Dot 发消息…";
+"Message your personal agent…" = "给你的个人代理发消息…";
+"Message %@…" = "给 %@ 发消息…";
 "Retry message" = "重试发送";
 "Send message" = "发送消息";
 "Save…" = "保存…";

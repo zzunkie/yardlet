@@ -200,7 +200,7 @@ current.
 | [MAILBOX](MAILBOX.md) | The mailbox over connected Gmail, Outlook and IMAP accounts |
 | [NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md) | Task identity, storage scope, what Yardlet reads from each harness and what it stores |
 | [PERFORMANCE_BENCH](PERFORMANCE_BENCH.md) | The performance bench: scenes, numbers, budgets and in-process benchmarks |
-| [PERSONAL_AGENTS](PERSONAL_AGENTS.md) | The Personal agents list of existing cloud agents in the sidebar |
+| [PERSONAL_AGENTS](PERSONAL_AGENTS.md) | Existing cloud agents in the sidebar, opened as window tabs and split panes |
 | [PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md) | Engine and platform layers, the engine-only build, the Windows app and the portability check |
 | [PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md) | Harness, model provider and account connections, and usage per account |
 | [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md) | The remote protocol between hosts, the phone and Windows clients, and the relay |

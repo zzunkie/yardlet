@@ -3418,9 +3418,9 @@
 "Allowed for this dot" = "この Dot で許可済み";
 "Offline" = "オフライン";
 "Could not load this." = "読み込めませんでした。";
-"Dot details" = "Dot の詳細";
-"Show dot details" = "Dot の詳細を表示";
-"Hide dot details" = "Dot の詳細を非表示";
+"Details" = "詳細";
+"Show details" = "詳細を表示";
+"Hide details" = "詳細を隠す";
 "Searching" = "検索中";
 "Making a payment" = "支払い処理中";
 "Loading earlier messages…" = "以前のメッセージを読み込み中…";
@@ -3430,8 +3430,10 @@
 "Codex tasks" = "Codex タスク";
 "Codex task" = "Codex タスク";
 "Another computer" = "別のコンピュータ";
-"No dots in this account" = "このアカウントには Dot がありません";
-"Loading your dots…" = "Dots を読み込み中…";
+"No personal agents in this account" = "このアカウントにはパーソナルエージェントがありません";
+"Personal agent" = "パーソナルエージェント";
+"This personal agent is not in the chosen account." = "選択したアカウントにはこのパーソナルエージェントがありません。";
+"Loading personal agents…" = "パーソナルエージェントを読み込み中…";
 "Create your dot in ChatGPT, then refresh here." = "ChatGPT で Dot を作成してから、ここで更新してください。";
 "Open Accounts" = "アカウントを開く";
 "Read-only conversation" = "読み取り専用の会話";
@@ -3452,7 +3454,8 @@
 "ChatGPT requires verification before this message can be sent. Your draft is still here." = "このメッセージを送信するには ChatGPT での認証が必要です。下書きは残っています。";
 "The draft could not be saved. Nothing new will be sent until it is saved." = "下書きを保存できませんでした。保存されるまで新しいメッセージは送信されません。";
 "This attachment cannot be opened here yet." = "この添付ファイルはまだここで開けません。";
-"Message your dot…" = "Dot にメッセージを送信…";
+"Message your personal agent…" = "パーソナルエージェントにメッセージを送信…";
+"Message %@…" = "%@ にメッセージを送信…";
 "Retry message" = "メッセージを再送信";
 "Send message" = "メッセージを送信";
 "Save…" = "保存…";

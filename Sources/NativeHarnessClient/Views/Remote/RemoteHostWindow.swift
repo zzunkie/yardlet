@@ -240,7 +240,6 @@ struct RemoteHostView: View {
         .tint(Color.primary)
         .environment(\.calendarCenter, model.calendar)
         .environment(\.mailbox, model.mailbox)
-        .environment(\.offersPersonalAgents, false)
         .onChange(of: showsMail, initial: true) { _, shown in model.mailbox.setVisible(shown, window: shell.id) }
         .onDisappear { model.mailbox.setVisible(false, window: shell.id) }
         .onChange(of: model.mailbox.accounts) { _, accounts in
@@ -547,7 +546,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.task(id.uuidString) != nil
         case .home: model.newTask != nil
-        case .split: false
+        case .split, .personalAgent: false
         }
     }
 
@@ -696,7 +695,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.select(.task(id.uuidString))
         case .home: showNewTask()
-        case .split: break
+        case .split, .personalAgent: break
         }
     }
 

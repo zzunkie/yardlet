@@ -233,6 +233,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     @ViewBuilder let selectedTitle: () -> SelectedTitle
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.personalAgentTabMark) private var agentMark
 
     private var showsClose: Bool { menu.close != nil && (isHovering || isSelected) && showsTitle }
 
@@ -321,6 +322,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
         case let .task(harness): WindowDragPreview(title: tab.title, harness: harness)
         case let .split(isVertical):
             WindowDragPreview(title: tab.title, systemName: isVertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
+        case .personalAgent: WindowDragPreview(title: tab.title, systemName: "circle.dotted")
         }
     }
 
@@ -337,6 +339,14 @@ private struct WindowTabButton<SelectedTitle: View>: View {
             Image(systemName: isVertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
                 .foregroundStyle(.secondary)
+        case .personalAgent:
+            if let agent = tab.id.personalAgent, let agentMark {
+                agentMark.mark(agent)
+            } else {
+                Image(systemName: "circle.dotted")
+                    .font(.system(size: 11 * interfaceScale, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -400,4 +410,14 @@ struct WindowTabShape: Shape {
         if closesBottom { path.closeSubpath() }
         return path
     }
+}
+
+struct PersonalAgentTabMark: Equatable {
+    let mark: @MainActor (PersonalAgentIdentity) -> AnyView
+
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
+extension EnvironmentValues {
+    @Entry var personalAgentTabMark: PersonalAgentTabMark? = nil
 }

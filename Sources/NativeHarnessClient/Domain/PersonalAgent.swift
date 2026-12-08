@@ -1,7 +1,7 @@
 import Foundation
 
 enum ShellSection: String, CaseIterable, Identifiable {
-    case tasks, personalAgents, mail, calendar
+    case tasks, mail, calendar
     var id: Self { self }
 }
 
