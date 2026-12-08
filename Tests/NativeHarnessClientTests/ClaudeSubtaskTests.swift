@@ -131,6 +131,22 @@ final class ClaudeSubtaskTests: XCTestCase {
             XCTAssertEqual(first.last?["request"], .object([
                 "subtype": .string("background_tasks"), "tool_use_id": .string("tool-f")]))
             await refused("tool-b")
+            let forged = HarnessSessionHandle(harness: .claudeCode, localSessionID: handle.localSessionID,
+                providerSessionID: UUID().uuidString, workspaceURL: handle.workspaceURL)
+            do { try await controller.backgroundSubtask(activityID: "tool-g", in: forged); XCTFail("Wrong parent accepted") }
+            catch {}
+            await transport.emit(start("task-e", tool: "", backgrounded: false, type: "local_bash"))
+            await transport.emit(.object(["type": .string("system"), "subtype": .string("task_started"),
+                "task_id": .string("task-m"), "description": .string("No tool"), "task_type": .string("local_bash"),
+                "is_backgrounded": .bool(false)]))
+            try await waitUntil {
+                await recorder.values.contains { if case let .activityStarted(a) = $0 { a.id == "claude-task:task-m" } else { false } }
+            }
+            await refused("")
+            await refused("claude-task:task-e")
+            await refused("claude-task:task-m")
+            let untouched = await backgrounded()
+            XCTAssertEqual(untouched.count, 1, "Only a named tool use may be backgrounded")
             await transport.emit(.object(["type": .string("system"), "subtype": .string("task_updated"),
                 "task_id": .string("task-f"), "patch": .object(["is_backgrounded": .bool(true)])]))
             try await waitUntil {

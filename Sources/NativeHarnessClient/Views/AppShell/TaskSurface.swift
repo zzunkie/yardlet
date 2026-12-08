@@ -220,9 +220,10 @@ struct TaskDetail: View {
                     diagnosticID: session.id.uuidString,
                     renderState: workspaceState.conversationRender
                 )
-                .onChange(of: Self.stoppedSubtasks(stoppingSubtaskIDs, in: transcript)) { _, stopped in
-                    let remaining = stoppingSubtaskIDs.subtracting(stopped)
-                    if remaining != stoppingSubtaskIDs { stoppingSubtaskIDs = remaining }
+                .onChange(of: Self.runningSubtasks(
+                    stoppingSubtaskIDs.union(backgroundingSubtaskIDs).union(subtaskErrors.keys), in: transcript
+                )) { before, running in
+                    settleSubtaskControls(before: before, running: running)
                 }
             }
             .environment(\.transcriptWorkspaceURL, session.workspaceURL)
@@ -639,21 +640,38 @@ struct TaskDetail: View {
             isStopping: { stoppingSubtaskIDs.contains($0) },
             error: { subtaskErrors[$0] },
             runInBackground: runInBackground,
-            isMovingToBackground: { backgroundingSubtaskIDs.contains($0) }
+            isMovingToBackground: { backgroundingSubtaskIDs.contains($0) },
+            state: HarnessActivityControlState(stopping: stoppingSubtaskIDs, movingToBackground: backgroundingSubtaskIDs,
+                                               errors: subtaskErrors)
         )
     }
 
-    static func stoppedSubtasks(_ stopping: Set<String>, in transcript: TranscriptTurns) -> Set<String> {
-        guard !stopping.isEmpty else { return [] }
-        var stopped = stopping
+    static func runningSubtasks(_ ids: Set<String>, in transcript: TranscriptTurns) -> [String: Bool] {
+        guard !ids.isEmpty else { return [:] }
+        var running: [String: Bool] = [:]
         for entry in transcript.railEntries {
-            if case let .activity(activity, .running) = entry.content { stopped.remove(activity.id) }
+            if case let .activity(activity, .running) = entry.content, ids.contains(activity.id) {
+                running[activity.id] = activity.isBackground == true
+            }
         }
-        return stopped
+        return running
+    }
+
+    private func settleSubtaskControls(before: [String: Bool], running: [String: Bool]) {
+        let stopping = stoppingSubtaskIDs.filter { running[$0] != nil }
+        if stopping != stoppingSubtaskIDs { stoppingSubtaskIDs = stopping }
+        let moving = backgroundingSubtaskIDs.filter { running[$0] == false }
+        if moving != backgroundingSubtaskIDs { backgroundingSubtaskIDs = moving }
+        let errors = subtaskErrors.filter { id, _ in
+            guard let background = running[id] else { return false }
+            return !(background && before[id] == false)
+        }
+        if errors != subtaskErrors { subtaskErrors = errors }
     }
 
     private func stopSubtask(_ activity: HarnessActivity) {
-        guard !stoppingSubtaskIDs.contains(activity.id), let stop = conversationActions.stopSubtask else { return }
+        guard !stoppingSubtaskIDs.contains(activity.id), !backgroundingSubtaskIDs.contains(activity.id),
+              let stop = conversationActions.stopSubtask else { return }
         stoppingSubtaskIDs.insert(activity.id)
         subtaskErrors.removeValue(forKey: activity.id)
         Task {
@@ -666,14 +684,17 @@ struct TaskDetail: View {
     }
 
     private func backgroundSubtask(_ activity: HarnessActivity) {
-        guard !backgroundingSubtaskIDs.contains(activity.id),
+        guard !backgroundingSubtaskIDs.contains(activity.id), !stoppingSubtaskIDs.contains(activity.id),
+              activity.subtask?.toolUseID?.isEmpty == false,
               let runInBackground = conversationActions.backgroundSubtask else { return }
         backgroundingSubtaskIDs.insert(activity.id)
         subtaskErrors.removeValue(forKey: activity.id)
         Task {
             do { try await runInBackground(activity) }
-            catch { subtaskErrors[activity.id] = error.localizedDescription }
-            backgroundingSubtaskIDs.remove(activity.id)
+            catch {
+                backgroundingSubtaskIDs.remove(activity.id)
+                subtaskErrors[activity.id] = error.localizedDescription
+            }
         }
     }
 

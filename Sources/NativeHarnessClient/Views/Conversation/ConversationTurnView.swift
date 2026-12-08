@@ -23,6 +23,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let switchError: String?
     let docksRequests: Bool
     let hidesInlinePlan: Bool
+    let subtaskState: HarnessActivityControlState?
 
     @MainActor
     init(turn: ConversationTurn, context: ConversationItemContext, handlers: ConversationTurnHandlers,
@@ -50,6 +51,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         switchError = notices?.switchError
         docksRequests = context.docksRequests
         hidesInlinePlan = turn.status == .running && turn.id == context.dockedPlanTurnID
+        subtaskState = actions.subtaskControls?.state
     }
 }
 

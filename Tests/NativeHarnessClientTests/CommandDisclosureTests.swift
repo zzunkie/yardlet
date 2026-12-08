@@ -160,6 +160,30 @@ final class CommandDisclosureTests: XCTestCase {
         try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "claude-opened-light.png"))
     }
 
+    func testATaskControlStateRedrawsTheTurnWithoutATurnChange() throws {
+        let entries = ClaudeTurn.entries()
+        let host = WindowlessRender.Host(
+            ClaudeTurn.timeline(entries, actions: ClaudeTurn.actions(stop: { _ in }))
+                .frame(width: ClaudeTurn.size.width, height: ClaudeTurn.size.height, alignment: .top),
+            size: ClaudeTurn.size, appearance: .light
+        )
+        defer { host.close() }
+        func show(_ state: HarnessActivityControlState) {
+            host.hosting.rootView = ClaudeTurn.timeline(entries, actions: ClaudeTurn.actions(stop: { _ in }, state: state))
+                .frame(width: ClaudeTurn.size.width, height: ClaudeTurn.size.height, alignment: .top)
+        }
+        host.settle(until: { host.accessibilityElements().contains(label: L10n.string("Run in background")) })
+        show(HarnessActivityControlState(movingToBackground: ["toolu_measure"]))
+        host.settle(until: { host.accessibilityElements().contains(label: L10n.string("Moving to background")) })
+        XCTAssertTrue(host.accessibilityElements().contains(label: L10n.string("Moving to background")),
+                      "\(host.accessibilityElements())")
+        show(HarnessActivityControlState(errors: ["toolu_measure": "This task is no longer running."]))
+        host.settle(until: { host.accessibilityElements().contains(text: "This task is no longer running.") })
+        let failed = host.accessibilityElements()
+        XCTAssertTrue(failed.contains(text: "This task is no longer running."), "\(failed)")
+        XCTAssertTrue(failed.contains(label: L10n.string("Run in background")), "\(failed)")
+    }
+
     func testACodexTurnDrawsItsCommandsFolded() throws {
         let directory = try WindowlessRender.directory("command-disclosure-qa")
         let state = CodexTurn.state()
@@ -346,11 +370,15 @@ private enum ClaudeTurn {
     }
 
     static func actions(stop: @escaping (String) -> Void,
-                        background: @escaping (String) -> Void = { _ in }) -> ConversationActions {
+                        background: @escaping (String) -> Void = { _ in },
+                        state: HarnessActivityControlState = HarnessActivityControlState()) -> ConversationActions {
         var actions = ConversationActions(chooseOption: { _, _ in }, answer: { _, _ in })
         actions.subtaskControls = HarnessActivityActions(open: { _ in }, stop: { stop($0.id) },
-                                                         isStopping: { _ in false }, error: { _ in nil },
-                                                         runInBackground: { background($0.id) })
+                                                         isStopping: { state.stopping.contains($0) },
+                                                         error: { state.errors[$0] },
+                                                         runInBackground: { background($0.id) },
+                                                         isMovingToBackground: { state.movingToBackground.contains($0) },
+                                                         state: state)
         return actions
     }
 

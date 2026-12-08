@@ -6,17 +6,19 @@ final class TaskSurfaceNavigationProjectionTests: XCTestCase {
     private let browserKey = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
     private var browser: String { TaskSurfaceNavigationProjection.browserTabID(browserKey) }
 
-    @MainActor func testStoppingSubtasksEndOnlyWhenTheyNoLongerRun() {
-        func subtask(_ id: String) -> HarnessActivity {
-            HarnessActivity(id: id, kind: "Agent", title: id,
+    @MainActor func testSubtaskControlsSeeOnlyRunningSubtasksAndWhetherTheyAreInTheBackground() {
+        func subtask(_ id: String, background: Bool? = nil) -> HarnessActivity {
+            HarnessActivity(id: id, kind: "Agent", title: id, isBackground: background,
                             subtask: HarnessSubtaskReference(taskID: id, agentID: "agent", taskType: "local_agent"))
         }
         let transcript = TranscriptTurns([TranscriptEntry(content: .user(text: "Go")),
                                           TranscriptEntry(content: .activity(subtask("running"), state: .running)),
+                                          TranscriptEntry(content: .activity(subtask("moved", background: true),
+                                                                             state: .running)),
                                           TranscriptEntry(content: .activity(subtask("done"), state: .completed))])
-        XCTAssertEqual(TaskDetail.stoppedSubtasks([], in: transcript), [])
-        XCTAssertEqual(TaskDetail.stoppedSubtasks(["running"], in: transcript), [])
-        XCTAssertEqual(TaskDetail.stoppedSubtasks(["running", "done", "gone"], in: transcript), ["done", "gone"])
+        XCTAssertEqual(TaskDetail.runningSubtasks([], in: transcript), [:])
+        XCTAssertEqual(TaskDetail.runningSubtasks(["running", "moved", "done", "gone"], in: transcript),
+                       ["running": false, "moved": true])
     }
 
     func testLeftAndRightStayWithinSurfacePickerOrder() {

@@ -350,10 +350,13 @@ struct ConversationWorkLine: View, Equatable {
             && !command.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let failedExit = command.exitCode.map { $0 != 0 } ?? false
         let stop = stopTask(command)
+        let background = backgroundTask(command)
+        let error = stop != nil || background != nil
+            ? command.task.flatMap { subtaskControls?.error($0.activityID) } : nil
         return VStack(alignment: .leading, spacing: 2) {
             commandStatusLine(command, words: words, output: output, showsCommand: showsCommand,
-                              failedExit: failedExit, stop: stop, background: backgroundTask(command))
-            if let error = stop?.error {
+                              failedExit: failedExit, stop: stop, background: background)
+            if let error {
                 Text(error)
                     .font(.yardlet(.caption, scale: interfaceScale))
                     .foregroundStyle(.red)
@@ -412,15 +415,17 @@ struct ConversationWorkLine: View, Equatable {
         let activity = HarnessActivity(id: task.activityID, kind: "Bash", title: command.description ?? command.command,
                                        subtask: task.reference)
         return ConversationStopTaskButton(isStopping: controls.isStopping(task.activityID),
-                                          error: controls.error(task.activityID)) { stop(activity) }
+                                          isMoving: controls.isMovingToBackground(task.activityID)) { stop(activity) }
     }
 
     private func backgroundTask(_ command: ConversationCommand) -> ConversationBackgroundTaskButton? {
         guard item.phase == .running, !command.isBackground, let task = command.task, task.reference.taskID != nil,
+              task.reference.toolUseID?.isEmpty == false,
               let controls = subtaskControls, let runInBackground = controls.runInBackground else { return nil }
         let activity = HarnessActivity(id: task.activityID, kind: "Bash", title: command.description ?? command.command,
                                        subtask: task.reference)
-        return ConversationBackgroundTaskButton(isMoving: controls.isMovingToBackground(task.activityID)) {
+        return ConversationBackgroundTaskButton(isMoving: controls.isMovingToBackground(task.activityID),
+                                                isStopping: controls.isStopping(task.activityID)) {
             runInBackground(activity)
         }
     }
@@ -600,6 +605,7 @@ private struct StreamingThoughtDetail: View {
 struct ConversationBackgroundTaskButton: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let isMoving: Bool
+    let isStopping: Bool
     let action: () -> Void
 
     var body: some View {
@@ -612,7 +618,7 @@ struct ConversationBackgroundTaskButton: View {
         }
         .buttonStyle(.borderless)
         .parityPointer()
-        .disabled(isMoving)
+        .disabled(isMoving || isStopping)
         .accessibilityLabel(title)
         .help(title)
     }
@@ -621,7 +627,7 @@ struct ConversationBackgroundTaskButton: View {
 struct ConversationStopTaskButton: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let isStopping: Bool
-    let error: String?
+    let isMoving: Bool
     let action: () -> Void
 
     var body: some View {
@@ -634,7 +640,7 @@ struct ConversationStopTaskButton: View {
         }
         .buttonStyle(.borderless)
         .parityPointer()
-        .disabled(isStopping)
+        .disabled(isStopping || isMoving)
         .accessibilityLabel(title)
         .help(title)
     }

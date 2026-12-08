@@ -550,7 +550,8 @@ actor ClaudeAdapter:
 
     func backgroundSubtask(activityID: String, in session: HarnessSessionHandle) async throws {
         guard handles[session.localSessionID] == session,
-              let toolUseID = projections[session.localSessionID]?.foregroundToolUseID(for: activityID) else {
+              let toolUseID = projections[session.localSessionID]?.foregroundToolUseID(for: activityID),
+              !toolUseID.isEmpty else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task is no longer running."))
         }
         let transport = try transport(for: session)
