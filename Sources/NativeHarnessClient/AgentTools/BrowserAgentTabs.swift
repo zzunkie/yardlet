@@ -12,6 +12,15 @@ struct BrowserAgentTabInfo: Equatable, Sendable {
     var openFailure: String?
 }
 
+struct BrowserProfileSummary: Equatable, Sendable {
+    enum Kind: String, Sendable {
+        case shared, named, taskIsolated = "task_isolated", ephemeral
+    }
+
+    var kind: Kind
+    var name: String?
+}
+
 @MainActor
 protocol BrowserAgentTabDirectory: AnyObject {
     func page(for sessionID: UUID, tabID: String?) throws -> BrowserAgentPage
@@ -27,6 +36,11 @@ protocol BrowserAgentTabDirectory: AnyObject {
     func closeBrowserDialogs(for sessionID: UUID) -> Bool
     func endAgentTurn(for sessionID: UUID, keepsHandoffs: Bool) -> Set<UUID>
     func endAgentEmulation(for sessionID: UUID) async
+    func profile(for sessionID: UUID) -> BrowserProfileSummary?
+}
+
+extension BrowserAgentTabDirectory {
+    func profile(for sessionID: UUID) -> BrowserProfileSummary? { nil }
 }
 
 @MainActor
@@ -68,6 +82,10 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
                 + "place as the same tab of the task's browser panel. Calls that name tabId \"\(tabID)\" go to tabId \"\(tab.id)\".")
         }
         throw missing(tabID, for: sessionID, in: client)
+    }
+
+    func profile(for sessionID: UUID) -> BrowserProfileSummary? {
+        client()?.profileSummary?(sessionID)
     }
 
     func tabs(for sessionID: UUID) throws -> (tabs: [BrowserAgentTabInfo], panelOpen: Bool) {
@@ -208,6 +226,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         case .couldNotOpen: "it could not open"
         case .hostEnded: "the browser host ended"
         case .ownProfile: "the task took a browser profile of its own before signing in to a site itself"
+        case .profileChanged: "the person moved the task to another browser profile"
         }
     }
 

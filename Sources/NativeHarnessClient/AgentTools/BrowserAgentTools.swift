@@ -255,7 +255,7 @@ final class BrowserAgentTools {
             switch tool {
             case AgentToolCatalog.tabList:
                 let (tabs, panelOpen) = try directory.tabs(for: sessionID)
-                let listing = JSONValue.object([
+                var listing: [String: JSONValue] = [
                     "panelOpen": .bool(panelOpen),
                     "tabs": .array(tabs.map { tab in
                         var fields: [String: JSONValue] = ["tabId": .string(tab.id), "origin": .string(tab.origin),
@@ -264,7 +264,12 @@ final class BrowserAgentTools {
                         if tab.personUse != nil { fields["personUsing"] = .bool(true) }
                         return .object(fields)
                     })
-                ])
+                ]
+                if let profile = directory.profile(for: sessionID) {
+                    var fields: [String: JSONValue] = ["kind": .string(profile.kind.rawValue)]
+                    if let name = profile.name { fields["name"] = .string(name) }
+                    listing["profile"] = .object(fields)
+                }
                 let shown = tabs.first(where: \.isShown)
                 var note = tabs.isEmpty
                     ? "This task has no browser tab yet; browser_navigate or browser_tab_new opens one."
@@ -289,7 +294,7 @@ final class BrowserAgentTools {
                 let unopened = tabs.compactMap { tab in tab.openFailure.map { "tabId \"\(tab.id)\" (\($0))" } }
                 let unopenedNote = unopened.isEmpty ? "" : "\nCould not open: " + unopened.joined(separator: ", ")
                     + " (it has no page; browser_navigate opens it again in its place, browser_tab_close closes it)."
-                return .text(Self.json(listing) + "\n" + note + stuckNote + crashNote + unopenedNote
+                return .text(Self.json(.object(listing)) + "\n" + note + stuckNote + crashNote + unopenedNote
                     + (tabs.isEmpty ? "" : "\n" + Self.tabIDNote))
             case AgentToolCatalog.tabNew:
                 let foreground = arguments["foreground"]?.boolValue ?? false

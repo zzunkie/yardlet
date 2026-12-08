@@ -3,7 +3,7 @@
 Status: implemented. Sections 1 to 6 describe the rules, the structure and their limits; section 7 how profiles are
 stored and how the task profiles from before tasks shared one profile were sorted; sections 8 to 10 how cookies are
 copied and imported from another browser; section 11 why tasks share one profile rather than copy sign-ins between
-profiles. The browser host contract is in [BROWSER_HOST](BROWSER_HOST.md) section 3, "Profiles", and the vault is in
+profiles; section 12 the profiles the person chooses for a task (named profiles and Temporary). The browser host contract is in [BROWSER_HOST](BROWSER_HOST.md) section 3, "Profiles", and the vault is in
 [BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md).
 
 ## 1. Background and goals
@@ -17,6 +17,11 @@ With Settings › Browser "Keep cookies" set to "Per task" (the default), tasks 
 task's agent signs in to a site itself, or runs a page script on a page with a password or one-time code field, the
 task takes a profile of its own, a copy of the default profile's cookies, and its sign-ins stay there (section 3). Credentials stay shared through the vault (passwords, TOTP, Yardlet passkeys)
 and Touch ID passkeys. With "Shared by all tasks", every task uses the default profile, agents' sign-ins included.
+
+So a task's tabs use one of three kinds of profile: the shared default profile; a named profile the person made, which
+keeps its own sign-ins until the person deletes it; or a profile of the task's own, either the copy above ("Isolated")
+or a temporary one that starts empty and lasts while its tabs are open ("Private"). The person chooses among them from
+the browser panel (section 12); the agent can see which one its task uses and cannot change it.
 
 ## 2. How the two apps and other browsers do it
 
@@ -40,8 +45,8 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
 
 | Question | Rule | Reason |
 |---|---|---|
-| Which profile a task uses | The default profile, until the task takes one of its own. No folder is made for it | The person's sign-ins reach every task as they are made, with nothing copied, and a site's accounts stay in one set of cookies |
-| When a task takes a profile of its own | Just before its agent signs in to a site itself: a `browser_fill_credential` fill (a password, a one-time code, a passkey) on a site the vault has an item for, or of a new password on any site, `browser_type` into a password field or a field that looks like a one-time code field (the vault's `looksLikeCodeField`), or a `browser_press_key` that puts a character or a paste into a password field (`VaultPageScripts.focusMayBePassword`, which also counts a focused field in a frame of another origin). And just before a `browser_evaluate` on a page that may be signing in, because a script can sign in too without typing into a field: one of the page's frames, from any origin, holds a password field or shows a field that looks like a one-time code field (`VaultPageScripts.holdsSignInField`). A script on any other page runs in the default profile. The call stops without filling, typing, pressing the key or running the function, and says to take a new snapshot and call again. Other tasks keep the default profile | The sign-in then changes only that task's cookies. A sign-in made before the switch would already be in the default profile |
+| Which profile a task uses | The default profile, until the task takes one of its own or the person chooses another (section 12). No folder is made for it | The person's sign-ins reach every task as they are made, with nothing copied, and a site's accounts stay in one set of cookies |
+| When a task takes a profile of its own | Only a task in the default profile, never one in a named or temporary profile, and just before its agent signs in to a site itself: a `browser_fill_credential` fill (a password, a one-time code, a passkey) on a site the vault has an item for, or of a new password on any site, `browser_type` into a password field or a field that looks like a one-time code field (the vault's `looksLikeCodeField`), or a `browser_press_key` that puts a character or a paste into a password field (`VaultPageScripts.focusMayBePassword`, which also counts a focused field in a frame of another origin). And just before a `browser_evaluate` on a page that may be signing in, because a script can sign in too without typing into a field: one of the page's frames, from any origin, holds a password field or shows a field that looks like a one-time code field (`VaultPageScripts.holdsSignInField`). A script on any other page runs in the default profile. The call stops without filling, typing, pressing the key or running the function, and says to take a new snapshot and call again. Other tasks keep the default profile | The sign-in then changes only that task's cookies. A sign-in made before the switch would already be in the default profile |
 | What the profile starts with | A copy of the default profile's cookies at that moment (`Browser/Task-<key>`, the `cache_path` of `CefRequestContext`, directly under the root cache, because Chromium opens only such a folder as a disk profile; section 7). localStorage and IndexedDB are not copied | The task keeps the person's sign-ins it had, so its agent signs in only where it means to |
 | The task's tabs | A tab's request context is fixed once it opens, so each of the task's tabs opens again in its place at its page, once, in the new profile (`BrowserHostClient.reopenTabs`). The agent's tools name the new tab for the old tab's ID with a note. A restored tab that has not loaded opens there when it does | Tabs of one task share one profile |
 | After that | The task stays on its profile, across restarts (`TaskProfiles.json`), and none of its sites follow the default profile: the person's later sign-ins elsewhere do not reach it, and a sign-in the person makes in that task stays there | Any copy into a profile replaces the sessions it lacks (section 11). A profile that is never written by Yardlet never loses an account |
@@ -50,9 +55,9 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
 | The new task screen | Uses the default profile; the task its tabs move to keeps them as they are | The new task screen has no agent of its own |
 | The mailbox's panel | Uses the default profile and never takes one of its own | It belongs to no task and has no agent, and mail's links (sign-in links, invoices) are the person's own (docs/MAILBOX.md, "Links") |
 | Archive and delete | Both delete the task's own folder once the host has let go of it. While the host runs, that is soon after the task's tabs close, when none of the host's processes has a file open in the folder any more. At launch and when the host ends, every folder that belongs to no remaining task's profile of its own goes, along with the record of that profile that Chromium left in `Local State`, which the running host keeps and writes over | So that nothing is left behind after removal, without waiting for the host to end, which a task with tabs open keeps from happening for days. The Claude app deletes only on delete |
-| Turning it on and off | Settings › Browser "Keep cookies": "Per task" (default) / "Shared by all tasks". With "Shared by all tasks", no task takes a profile of its own, and the tabs of tasks that have one open in the default profile | A setting in the same place as the Claude app's "Keep cookies". "Until quit" was left out, because it would mean something different in Yardlet, whose host ends often |
+| Turning it on and off | Settings › Browser "Keep cookies": "Per task" (default) / "Shared by all tasks". With "Shared by all tasks", no task takes a profile of its own, and the tabs of tasks that have one open in the default profile. It changes nothing for tasks the person put in a named or temporary profile | A setting in the same place as the Claude app's "Keep cookies". "Until quit" was left out, because it would mean something different in Yardlet, whose host ends often |
 | Sign-ins from another browser | The cookies of the sites the person chose from the page menu of the browser panel replace that site's cookies in the default profile and, if the panel's task has a profile of its own, in that one too | So that sites whose passkey exists only in another browser can be used in Yardlet (section 10) |
-| Touch ID passkeys | The default profile's `webauthn.touchid.metadata_secret` is put into each new task profile | Chromium reads Touch ID passkey metadata per profile with this key. Without it, the passkeys would not show in a task's profile |
+| Touch ID passkeys | The default profile's `webauthn.touchid.metadata_secret` is put into each new task profile, and into a new named profile unless the person turned "Use your Touch ID passkeys" off. A temporary profile gets a random key of its own, never the default one | Chromium reads Touch ID passkey metadata per profile with this key. Without it, the passkeys would not show in a task's profile |
 | Camera and microphone | Chromium keeps the person's allow or block for a site in the profile. In a tab the agent drives (`BrowserTab.isDrivenByAgent`: the agent used it after the person's last input, or opened it and the person has not used it since), a site allowed before is asked again in the panel's bar, and an allow given there is for that request only; a block is kept for the site, as before. Yardlet tells the host when this changes (`drivenByAgent`), before the input that changed it goes, and a pop-up starts as its opener was | Tasks share the default profile, and an allow the person gave is for the person's own use of the site |
 
 ## 4. Structure
@@ -80,7 +85,8 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   site's host, the task and the sign-in or script it was about to make; never a value or an account) and opens the
   task's tabs again (`BrowserHostClient.reopenTabs`, departure cause `ownProfile`). `BrowserHostClient` attaches the
   profile every time it opens a task's tab (`BrowserTaskProfiles.opening`, where a child task's first tab decides).
-  `MacBrowserHost.removeUnusedProfiles` cleans up at launch, when the host ends, every 6 hours, and after a task's tabs close as it is
+  A named profile's folder (`Browser/Profile-<UUID>`) is removed by the same cleanup once the person deletes the profile
+  and no tab is open there. `MacBrowserHost.removeUnusedProfiles` cleans up at launch, when the host ends, every 6 hours, and after a task's tabs close as it is
   archived or deleted or its subagent ends (`BrowserHostClient.closeTabs(forSession:)`). Cleanup runs only after the
   saved task list has been read in full, and a subagent still running counts as a task, since its tabs are under its
   own ID. It forgets the profiles of tasks that are gone at once. While the host runs, it removes only the folders that
@@ -94,7 +100,7 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   main thread, so a profile with a large cache does not hold up the app; a deletion that a quit cut short is finished
   at the next launch. Chromium writes every profile it opens into `Local State` (`profile.info_cache`,
   `profile.profiles_order`, `variations_google_groups`) and does not remove them when the folder disappears, so
-  cleanup also removes `Task-` names without a folder from there, but only while the host is not running, since the
+  cleanup also removes `Task-` and `Profile-` names without a folder from there, but only while the host is not running, since the
   running host writes its own copy over the file.
 
 ## 5. Costs and limits
@@ -117,7 +123,7 @@ These are the rules of "Per task". Why sign-ins are not copied between profiles 
   `DawnWebGPUCache`, `DawnGraphiteCache`, `Shared Dictionary` and the whole `Service Worker` folder. The service
   worker folder goes as one, its registrations (`Database`) with their scripts (`ScriptCache`) and `CacheStorage`, so
   no registration is left without its script; a site registers its worker again on its next visit. It goes from every
-  profile, the default one or a task's, left unused for 7 days, and then, while all profiles' caches together take more
+  profile, the default one, a named one or a task's, left unused for 7 days, and then, while all profiles' caches together take more
   than 2 GiB, from the least recently used of those unused for a day until they are under it. A profile's last use is
   the newest change of what is directly in its folder, which Chromium writes whenever it has the profile open, of what
   is directly in `Network`, `Local Storage/leveldb` and `Session Storage`, and of any file in its caches. Cookies,
@@ -234,8 +240,11 @@ cookies across host restarts.
   has not been read yet (it returns NULL). The bridge therefore creates the browser after it receives
   `on_request_context_initialized` for that context, and the host treats tabs in between like tabs that copy the
   starting cookies.
+- **Named profiles:** `Browser/Profile-<UUID>`, directly under the root cache for the same reason; the list of named
+  profiles (`named`, each with its name and whether it takes the Touch ID key) and which task chose which profile
+  (`chosen`) are in `TaskProfiles.json` (section 12). Temporary profiles have no folder.
 - **`Local State`:** Chromium keeps a record for each disk profile it opened (about 400 bytes per profile) even after the
-  folder is deleted. Cleanup removes the `Task-` names that have no folder (section 4).
+  folder is deleted. Cleanup removes the `Task-` and `Profile-` names that have no folder (section 4).
 - **Task profiles from before tasks shared one profile:** before, every task had a folder of its own, and the person's
   sign-ins were copied into them (section 11). Once, just before the browser host first starts (it holds the cookie
   databases open), Yardlet sorts them (`BrowserTaskProfiles.shareEarlierProfiles`, `BrowserProfileMerge`):
@@ -570,3 +579,76 @@ M138 was in 2026-02, and the Homebrew cask is disabled too), **Safari** (above).
 - **Limits:** an agent's sign-in with the person's own account stays in its task; a profile of its own can go stale on
   a site whose session it shares with the default profile (section 5); and a task that took a profile of its own keeps
   it until the task is archived or deleted, or "Shared by all tasks" is chosen.
+
+## 12. Profiles the person chooses
+
+- **Why:** some work needs another set of sign-ins that lasts (a client's Google account, a test account) without
+  signing the person out of their own in the other tasks, and some work should start from nothing and leave nothing.
+  Chrome and Safari offer profiles and private windows for the same reasons; ego(lite) advises a separate profile for
+  another account (section 2). Creating, renaming, deleting and choosing a profile are the person's; no agent tool does
+  them.
+- **The kinds:**
+
+  | Kind | Where | Starts with | Lasts until | `browser_tab_list` `profile.kind` |
+  |---|---|---|---|---|
+  | Shared | `Browser/Default`, the global context | The person's sign-ins | Always | `shared` |
+  | Named | `Browser/Profile-<UUID>` | Nothing; the person signs in on its tabs or imports from another browser (section 10). The Touch ID key unless turned off | The person deletes it | `named`, with `name` |
+  | Isolated | `Browser/Task-<key>` | A copy of the shared cookies (section 3) | The task is archived or deleted, or the person chooses another profile | `task_isolated` |
+  | Private | No folder: an off-the-record context (`cache_path` empty, `persist_session_cookies` off) | Nothing: no cookies, no storage, a random Touch ID key | Its last tab closes or the host ends | `ephemeral` |
+
+  Every named and isolated profile keeps its own cookies, localStorage, IndexedDB and service workers in its folder, so
+  a site that keeps its sign-in in storage stays signed in there; nothing is copied into one after it starts (section 11).
+- **Choosing:** the browser panel's ⋯ menu has Profile › Shared, each named profile, Isolated from Shared (only with
+  "Per task"), Temporary (Private) and New Profile…. Once the task uses another profile than Shared, or the person has
+  made a named profile, the menu moves to a control in the panel's header that names the profile (`Isolated`, `Private`
+  or the profile's name) and opens the same menu; with no named profile and every task on Shared the panel looks as it
+  did. Choosing opens the task's tabs again in their place in the new profile, as taking a profile of its own does
+  (`BrowserHostClient.reopenTabs`, departure cause `profileChanged`), and the agent's tab ids lead to the new tabs
+  (`BrowserAgentTabDirectory.resolve`). A form filled in on those tabs is lost. New Profile… from the panel makes the
+  profile and puts the task in it.
+- **Children:** a child task whose first tab opens while its parent is in a named profile uses the same profile (not a
+  copy); one whose parent is Private gets a temporary profile of its own. The child keeps that choice: it does not
+  follow its parent's later moves, and when its named profile is deleted it goes to Shared, not to wherever its parent
+  is then. A child the person moves stays where it was put.
+- **Agents' sign-ins:** a task in a named or temporary profile never takes a profile of its own: the person already
+  chose where its sign-ins go, and they reach only the tasks in that profile.
+- **Settings › Browser › Browser profiles:** Shared with New Profile…, then each named profile with how many tasks use it
+  and a menu of Rename…, Import from Another Browser… (into that profile alone) and Delete…. Deleting moves its tasks to
+  Shared, opening their tabs again, and its folder goes as an archived task's does (section 4), its `Local State` record
+  with it; while the browser host is not running it goes at once. A task that is archived or deleted forgets its choice
+  at once, so the count leaves it out, and a restored task uses Shared. "Keep cookies" stays the setting for the
+  automatic copy, and changing it updates the panel's control and menu while they are open.
+- **Importing:** from the panel, the import goes into the panel task's profile: the default profile and the task's own
+  for Shared or Isolated, as before; the named profile alone for a named profile; the temporary context alone for
+  Private, where it lasts as the tabs do (section 10). The sheet offers no visit history for Private.
+- **History:** a Private task's pages, titles and icons are not written to the address field's history
+  (`AddressHistory.json`, which every task's suggestions read). Named and isolated profiles share that history, as
+  Chrome's profiles do not; it holds addresses, not sign-ins.
+- **The host's check:** the host opens a tab only in the profile it was asked for. A `profile` or an import's `to` that
+  is present but not one it can open (no key, a key that is not a UUID for a named or temporary profile, an unknown
+  kind) is refused (`notOpened` with reason `profile`, or `cookiesImported` with `count` -1) rather than opened in the
+  default profile.
+- **Leaves nothing behind:** a person who never makes a profile or chooses one sees no new control besides the menu
+  item, and the disk and `TaskProfiles.json` stay as they were. Deleting every named profile and moving tasks back to
+  Shared returns to that.
+- **Limits:** a temporary profile is an off-the-record profile of the shared one in Chromium, so preferences that
+  Chromium reads through to its parent (such as the language list) are the shared profile's; cookies, storage and the
+  Touch ID key are not. Chromium may keep some of a private profile's state in memory until the host ends. A task in
+  Private that is restored after the host ends starts empty again. The task itself, like any task, keeps the addresses
+  of its open tabs to restore them and, with "Suggest pages on new tabs" on, the pages it opened for its start page.
+- **QA:** `run-check.sh … --ui-fixture-browser-check-only=isolation --ui-fixture-isolation-profiles` checks on a real
+  CEF host that a task put in a named profile opens its tab again in `Browser/Profile-<UUID>` (departure
+  `profileChanged`), which starts with no cookies or localStorage but with the Touch ID key; that a second task in that
+  profile shares its cookies and localStorage while the shared profile keeps its own, and that an agent's sign-in there
+  takes no profile of its own; that a Private task starts with nothing, keeps what it sets while its tab is open, has
+  nothing after its tabs close and open again, makes no profile folder, logs no failure to set its Touch ID key and
+  leaves the shared profile's key as it was; and
+  that deleting the named profile moves both tasks' tabs to the shared profile and removes its folder once they close.
+  `BrowserTaskProfilesTests.testNamedPrivateAndIsolatedProfilesAreChosenByThePersonAndLeaveNothingBehind` checks the
+  choices, children (also after their profile is deleted), forgetting an archived task's choice, the panel following a
+  "Keep cookies" change, the agent's sign-in, "Shared by all tasks", renaming, deleting, folders and `Local State`;
+  `BrowserAgentTabToolsTests` checks `profile` in the tab list; `BrowserSessionTabsTests` that a Private task's pages
+  stay out of the address history; and
+  `VaultSettingsRenderingTests.testTheBrowserProfilesSectionAndThePanelsProfileControlDraw` draws the panel header with
+  and without the profile control and the Settings section.
+

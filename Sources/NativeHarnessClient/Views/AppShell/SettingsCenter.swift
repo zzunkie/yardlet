@@ -583,13 +583,16 @@ struct SettingsCenterView: View {
                 .disabled(!isRemoteWritable)
             case .browser:
                 let rows = catalogRows(in: .browser)
-                SettingsGroup {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, setting in
-                        if index > 0 { Divider() }
-                        generalRow(setting)
+                VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+                    SettingsGroup {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, setting in
+                            if index > 0 { Divider() }
+                            generalRow(setting)
+                        }
                     }
+                    .disabled(!isRemoteWritable)
+                    if remoteHost == nil, MacBrowserHost.isAvailable { BrowserProfilesSettings() }
                 }
-                .disabled(!isRemoteWritable)
             case .keyboardShortcuts:
                 EmptyView()
             case .appearance:

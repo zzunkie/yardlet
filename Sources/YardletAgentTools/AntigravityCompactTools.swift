@@ -32,7 +32,7 @@ package enum AntigravityCompactTools {
         AgentToolCatalog.resize: "Emulate viewport (mobile 375x812, tablet 768x1024, desktop to clear, or custom 1..9999) and/or prefers-color-scheme. Resets when turn ends; reload page after switching.",
         AgentToolCatalog.handoff: "Hand tab to user for steps only they can take (CAPTCHA, QR, phone passkey, payment) and wait. Call browser_fill_credential first for saved logins/2FA. Cannot run in a batch.",
         AgentToolCatalog.batch: "Run multiple browser actions in order, stopping on first failure. Navigation invalidates snapshot refs.",
-        AgentToolCatalog.tabList: "List this task's tabs (id, origin, active, panel-shown, user-in-use) and whether browser panel is open. Never show tab ids to the user; name tabs by site or title.",
+        AgentToolCatalog.tabList: "List this task's tabs (id, origin, active, panel-shown, user-in-use), whether browser panel is open, and the browser profile kind. Never show tab ids to the user; name tabs by site or title.",
         AgentToolCatalog.tabNew: "Open a blank tab (background unless foreground=true) and return its id (never shown to the user). Max 9 tabs per task.",
         AgentToolCatalog.tabSelect: "Make a tab active (used when tabId is omitted; shown in panel unless user views another). Never show tab ids to the user.",
         AgentToolCatalog.tabClose: "Close a tab. Closing the last tab closes the browser panel. Never show tab ids to the user.",

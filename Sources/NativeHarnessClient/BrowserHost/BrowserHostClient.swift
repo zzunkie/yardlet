@@ -76,6 +76,7 @@ final class BrowserHostClient {
     var isHostRunning: Bool { connection != nil }
     var profileForSession: (@MainActor (UUID) -> BrowserTabProfile?)?
     var openingProfileForSession: (@MainActor (UUID) -> BrowserTabProfile?)?
+    var profileSummary: (@MainActor (UUID) -> BrowserProfileSummary)?
     var onHostEnded: (@MainActor () -> Void)?
     var onSessionClosed: (@MainActor (UUID) -> Void)?
 
@@ -85,7 +86,7 @@ final class BrowserHostClient {
         sessionOrder.filter { !$0.value.isEmpty }.map(\.key)
     }
 
-    func importCookies(_ cookies: [BrowserImportedCookie], sites: [String], into profiles: [String?],
+    func importCookies(_ cookies: [BrowserImportedCookie], sites: [String], into profiles: [BrowserTabProfile?],
                        timeout: Duration = .seconds(15)) async throws -> [Int] {
         var counts: [Int] = []
         for profile in profiles {
@@ -1143,7 +1144,7 @@ final class BrowserHostClient {
     }
 
     private func noteHistory(_ event: BrowserHostEvent, of tab: BrowserTab) {
-        guard let addressHistory else { return }
+        guard let addressHistory, tab.session.flatMap({ profileSummary?($0).kind }) != .ephemeral else { return }
         switch event {
         case .address(_, let url), .newDocument(_, let url):
             if carriesFilledValue(url) { return }
@@ -2340,6 +2341,7 @@ enum BrowserTabDeparture: Equatable, Sendable {
         case couldNotOpen
         case hostEnded
         case ownProfile
+        case profileChanged
     }
     case reopened(key: UUID, cause: Cause)
     case closedByAgent

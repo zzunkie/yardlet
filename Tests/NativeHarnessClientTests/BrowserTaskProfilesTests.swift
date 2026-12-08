@@ -104,7 +104,7 @@ final class BrowserTaskProfilesTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: localState).write(to: folder.appending(path: "Local State"))
         try Data("cache".utf8).write(to: profiles.folder(for: archived.uuidString).appending(path: "Cache"))
         let removed = profiles.removeFolders(keeping: [signer, child, sharedChild, stale])
-        XCTAssertEqual(Set(removed), [archived.uuidString, stale.uuidString],
+        XCTAssertEqual(Set(removed), ["Task-" + archived.uuidString, "Task-" + stale.uuidString],
                        "an archived task's profile goes, and so does a folder no task's profile of its own uses")
         XCTAssertFalse(profiles.folderExists(archived.uuidString), "the profile is gone at once")
         let removing = folder.appending(path: BrowserTaskProfiles.removingFolderName).path(percentEncoded: false)
@@ -128,6 +128,106 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertFalse(profiles.takeOwnProfile(for: UUID()))
     }
 
+    func testNamedPrivateAndIsolatedProfilesAreChosenByThePersonAndLeaveNothingBehind() async throws {
+        let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
+        profiles.storage = .perTask
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: folder.appending(path: "Trash/Aside")) { _ in [] })
+        let worker = UUID(), child = UUID(), privateTask = UUID(), isolated = UUID(), plain = UUID()
+        profiles.parentOf = { $0 == child ? worker : nil }
+
+        XCTAssertNil(profiles.addNamedProfile(name: "  \n "), "a profile needs a name")
+        let work = try XCTUnwrap(profiles.addNamedProfile(name: "  Work\naccount  "))
+        XCTAssertEqual(work.name, "Workaccount")
+        let quiet = try XCTUnwrap(profiles.addNamedProfile(name: "Quiet", passkeys: false))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Profile-" + work.id.uuidString).path),
+                       "the host makes a named profile's folder when a tab first opens there")
+
+        XCTAssertTrue(profiles.choose(.named(work.id), for: worker))
+        XCTAssertFalse(profiles.choose(.named(work.id), for: worker), "choosing the same profile changes nothing")
+        XCTAssertFalse(profiles.choose(.named(UUID()), for: plain), "only an existing profile can be chosen")
+        XCTAssertFalse(profiles.choose(.temporary, for: TaskWorkspaceStore.mailID), "the mailbox stays in the shared profile")
+        XCTAssertEqual(profiles.profile(for: worker), BrowserTabProfile(key: work.id.uuidString, kind: .named))
+        XCTAssertEqual(profiles.opening(for: child), BrowserTabProfile(key: work.id.uuidString, kind: .named),
+                       "a child task of a task in a named profile uses the same profile, not a copy")
+        XCTAssertFalse(profiles.takeOwnProfile(for: worker), "an agent's sign-in in a named profile stays in that profile")
+        XCTAssertEqual(profiles.summary(for: worker), BrowserProfileSummary(kind: .named, name: "Workaccount"))
+        XCTAssertEqual(Set(profiles.sessions(using: work.id)), [worker, child])
+        let leaver = UUID(), heir = UUID()
+        profiles.parentOf = { [child: worker, heir: leaver][$0] }
+        profiles.choose(.named(quiet.id), for: leaver)
+        XCTAssertEqual(profiles.opening(for: heir)?.key, quiet.id.uuidString)
+        profiles.choose(.temporary, for: leaver)
+        XCTAssertEqual(Set(profiles.removeNamedProfile(quiet.id)), [heir])
+        XCTAssertNil(profiles.opening(for: heir), "a deleted profile's child moves to Shared, not to where its parent is now")
+        let quietAgain = try XCTUnwrap(profiles.addNamedProfile(name: "Quiet", passkeys: false))
+        profiles.choose(.temporary, for: heir)
+        profiles.forgetChoice(of: heir)
+        XCTAssertNil(profiles.profile(for: heir), "an archived or deleted task's choice goes at once")
+        nonisolated(unsafe) var observed = false
+        withObservationTracking { _ = profiles.choice(for: isolated) } onChange: { observed = true }
+        defaults.set(BrowserTaskProfiles.Storage.shared.rawValue, forKey: BrowserTaskProfiles.storageKey)
+        try await waitUntil { observed }
+        defaults.set(BrowserTaskProfiles.Storage.perTask.rawValue, forKey: BrowserTaskProfiles.storageKey)
+        try await waitUntil { profiles.storage == .perTask }
+
+        XCTAssertTrue(profiles.choose(.temporary, for: privateTask))
+        XCTAssertEqual(profiles.profile(for: privateTask), BrowserTabProfile(key: privateTask.uuidString, kind: .ephemeral))
+        XCTAssertEqual(profiles.folderName(of: profiles.profile(for: privateTask)), nil, "a private profile has no folder")
+        XCTAssertFalse(profiles.takeOwnProfile(for: privateTask))
+        XCTAssertEqual(profiles.summary(for: privateTask), BrowserProfileSummary(kind: .ephemeral))
+
+        XCTAssertTrue(profiles.choose(.named(quietAgain.id), for: plain))
+        XCTAssertEqual(profiles.profile(for: plain)?.passkeys, false, "a profile created without Touch ID passkeys gets none")
+        XCTAssertTrue(profiles.choose(.shared, for: plain))
+        XCTAssertNil(profiles.profile(for: plain))
+        XCTAssertEqual(profiles.summary(for: plain), BrowserProfileSummary(kind: .shared))
+
+        XCTAssertTrue(profiles.choose(.isolated, for: isolated))
+        XCTAssertEqual(profiles.profile(for: isolated), BrowserTabProfile(key: isolated.uuidString, seedFrom: nil))
+        XCTAssertEqual(profiles.summary(for: isolated), BrowserProfileSummary(kind: .taskIsolated))
+        try makeFolder(profiles.folder(for: isolated.uuidString))
+        XCTAssertTrue(profiles.choose(.temporary, for: isolated))
+        XCTAssertEqual(profiles.unusedFolders(keeping: [worker, child, privateTask, isolated, plain]), ["Task-" + isolated.uuidString],
+                       "a task that leaves its own profile leaves its folder to cleanup")
+        XCTAssertTrue(profiles.choose(.isolated, for: isolated))
+        XCTAssertNotEqual(profiles.key(for: isolated), isolated.uuidString,
+                          "a task isolated again starts a new folder rather than reusing one that is being removed")
+
+        let reread = BrowserTaskProfiles(root: folder, defaults: defaults)
+        XCTAssertEqual(reread.namedProfiles, profiles.namedProfiles)
+        for task in [worker, child, privateTask, isolated, plain, heir] {
+            XCTAssertEqual(reread.profile(for: task), profiles.profile(for: task), "the person's choice outlives the app")
+        }
+
+        profiles.storage = .shared
+        XCTAssertEqual(profiles.profile(for: worker)?.kind, .named, "Shared by all tasks turns off only the automatic isolation")
+        XCTAssertNil(profiles.profile(for: isolated))
+        XCTAssertFalse(profiles.choose(.isolated, for: plain))
+        profiles.storage = .perTask
+
+        let workFolder = "Profile-" + work.id.uuidString, quietFolder = "Profile-" + quietAgain.id.uuidString
+        let removedFolder = "Profile-" + UUID().uuidString
+        for name in [workFolder, quietFolder, removedFolder, "Profile-not-a-uuid"] { try makeFolder(folder.appending(path: name)) }
+        let entry: [String: Any] = ["name": "Person"]
+        try JSONSerialization.data(withJSONObject: ["profile": ["info_cache": [workFolder: entry, quietFolder: entry, removedFolder: entry]]])
+            .write(to: folder.appending(path: "Local State"))
+        profiles.renameNamedProfile(work.id, to: "Client")
+        XCTAssertEqual(profiles.namedProfile(work.id)?.name, "Client")
+        profiles.choose(.shared, for: plain)
+        XCTAssertEqual(Set(profiles.removeNamedProfile(quietAgain.id)), [], "no task uses it now")
+        XCTAssertEqual(Set(profiles.removeNamedProfile(work.id)), [worker, child])
+        XCTAssertNil(profiles.profile(for: worker), "a deleted profile's tasks move to the shared profile")
+        XCTAssertEqual(profiles.summary(for: child), BrowserProfileSummary(kind: .shared))
+        let removed = profiles.removeFolders(keeping: [worker, child, privateTask, isolated, plain])
+        XCTAssertEqual(Set(removed), [workFolder, quietFolder, removedFolder, "Task-" + isolated.uuidString])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "Profile-not-a-uuid").path),
+                      "only folders in the profile form are removed")
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(path: "Local State"))) as? [String: Any])
+        XCTAssertEqual(((state["profile"] as? [String: Any])?["info_cache"] as? [String: Any])?.isEmpty, true,
+                       "Chromium's record of a deleted profile goes with its folder")
+        XCTAssertTrue(profiles.namedProfiles.isEmpty)
+    }
+
     func testWhileTheHostRunsOnlyTheFoldersItHasLetGoOfGo() async throws {
         let profiles = BrowserTaskProfiles(root: folder, defaults: defaults)
         profiles.storage = .perTask
@@ -149,13 +249,13 @@ final class BrowserTaskProfilesTests: XCTestCase {
         defer { try? handle.close() }
 
         let unused = profiles.unusedFolders(keeping: [child])
-        XCTAssertEqual(Set(unused), [open.uuidString, closed.uuidString],
+        XCTAssertEqual(Set(unused), ["Task-" + open.uuidString, "Task-" + closed.uuidString],
                        "the folder the child's new profile starts from stays until the child's folder is there")
         XCTAssertNil(profiles.profile(for: open), "an archived task's profile is forgotten at once")
-        let folders = Dictionary(uniqueKeysWithValues: unused.map { ($0, profiles.folder(for: $0)) })
+        let folders = Dictionary(uniqueKeysWithValues: unused.map { ($0, profiles.folder(named: $0)) })
         let held = BrowserProfileFolderUse.keys(of: folders, openInTreeOf: getpid())
-        XCTAssertEqual(held, [open.uuidString], "a folder a process has a file open in is in use")
-        XCTAssertEqual(profiles.removeFolders(unused.filter { !held.contains($0) }), [closed.uuidString])
+        XCTAssertEqual(held, ["Task-" + open.uuidString], "a folder a process has a file open in is in use")
+        XCTAssertEqual(profiles.removeFolders(unused.filter { !held.contains($0) }), ["Task-" + closed.uuidString])
         XCTAssertTrue(profiles.folderExists(open.uuidString))
         try await waitUntil { !FileManager.default.fileExists(atPath: leftover.path(percentEncoded: false)) }
         XCTAssertEqual(try Data(contentsOf: folder.appending(path: "Local State")), localState, "the running host's to write")

@@ -53,6 +53,11 @@ final class BrowserHostIsolationQA {
             await removesTheOldCopysDomainCookies()
             return await finish()
         }
+        if CommandLine.arguments.contains("--ui-fixture-isolation-profiles") {
+            record["storage"] = .string(profiles.storage.rawValue)
+            await keepsTheProfilesThePersonChooses()
+            return await finish()
+        }
         if CommandLine.arguments.contains("--ui-fixture-isolation-shared") {
             profiles.storage = .shared
             record["storage"] = .string(profiles.storage.rawValue)
@@ -729,6 +734,97 @@ final class BrowserHostIsolationQA {
     private static func describe(_ value: JSONValue?) -> String {
         guard let value, let data = try? JSONEncoder().encode(value) else { return "none" }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private func keepsTheProfilesThePersonChooses() async {
+        let page = base + "isolation"
+        let host = MacBrowserHost.shared
+        let root = host.paths.root
+        let shared = UUID(), first = UUID(), second = UUID(), temporary = UUID()
+        guard let sharedTab = await taskTab(shared, page),
+              let named = profiles.addNamedProfile(name: "QA " + UUID().uuidString.prefix(6)) else {
+            return check("profiles the person chooses: the shared tab loads and a profile is made", false, "no tab or profile")
+        }
+        _ = await value(sharedTab, "document.cookie = 'qa_jar=S; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'S'); 1")
+        let folder = root.appending(path: BrowserTaskProfiles.namedFolderPrefix + named.id.uuidString)
+        let foldersBefore = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
+
+        guard let before = await taskTab(first, page) else { return }
+        host.chooseProfile(.named(named.id), for: first)
+        let departure = client.departure(of: before.id)?.departure
+        guard let firstTab = await reopened(first, from: before, page) else {
+            return check("a task the person puts in a named profile opens its tabs again there", false, "no tab")
+        }
+        let startCookies = await cookies(firstTab)
+        let startStore = await value(firstTab, "localStorage.getItem('qa_jar')")
+        let preferences = (try? Data(contentsOf: folder.appending(path: "Preferences")))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
+        let key = preferences?["webauthn"]?["touchid"]?["metadata_secret"]?.stringValue
+        check("a task the person puts in a named profile opens its tab again in Browser/Profile-<UUID>, which starts empty "
+              + "but for the Touch ID key",
+              departure == .reopened(key: before.key, cause: .profileChanged)
+                && FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
+                && !startCookies.contains("qa_jar") && startStore == .null && key == Self.passkeyKey,
+              "\(String(describing: departure)), cookies \(startCookies), store \(String(describing: startStore)), key "
+                + (key == nil ? "missing" : key == Self.passkeyKey ? "copied" : "other"))
+
+        _ = await value(firstTab, "document.cookie = 'qa_jar=N; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'N'); 1")
+        profiles.choose(.named(named.id), for: second)
+        guard let secondTab = await taskTab(second, page) else { return }
+        let secondCookies = await cookies(secondTab), sharedCookies = await cookies(sharedTab)
+        let secondStore = await value(secondTab, "localStorage.getItem('qa_jar')")
+        let sharedStore = await value(sharedTab, "localStorage.getItem('qa_jar')")
+        let agentTook = host.takeOwnProfile(for: first, site: "localhost", how: "QA")
+        check("tasks in one named profile share its cookies and storage, the shared profile keeps its own, and an agent's "
+              + "sign-in there takes no profile of its own",
+              secondCookies.contains("qa_jar=N") && secondStore == .string("N") && sharedCookies.contains("qa_jar=S")
+                && !sharedCookies.contains("qa_jar=N") && sharedStore == .string("S") && !agentTook,
+              "second \(secondCookies) \(String(describing: secondStore)) / shared \(sharedCookies) "
+                + "\(String(describing: sharedStore)) / agent took \(agentTook)")
+
+        profiles.choose(.temporary, for: temporary)
+        guard let privateTab = await taskTab(temporary, page) else { return }
+        let privateStart = await cookies(privateTab)
+        let privateStore = await value(privateTab, "localStorage.getItem('qa_jar')")
+        _ = await value(privateTab, "document.cookie = 'qa_jar=T; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'T'); 1")
+        let privateSet = await cookies(privateTab)
+        for tab in client.tabs(forSession: temporary) { client.closeTab(tab) }
+        try? await Task.sleep(for: .seconds(1))
+        guard let privateAgain = await taskTab(temporary, page) else { return }
+        let privateLater = await cookies(privateAgain)
+        let privateLaterStore = await value(privateAgain, "localStorage.getItem('qa_jar')")
+        let foldersAfter = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
+        let made = foldersAfter.subtracting(foldersBefore).subtracting([folder.lastPathComponent]).filter {
+            FileManager.default.fileExists(atPath: root.appending(path: $0).appending(path: "Preferences").path(percentEncoded: false))
+        }
+        let logs = [host.paths.log, host.paths.log.deletingLastPathComponent().appending(path: "chromium.log")]
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+        let sharedKey = (try? Data(contentsOf: host.paths.profile.appending(path: "Preferences")))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }?["webauthn"]?["touchid"]?["metadata_secret"]?
+            .stringValue
+        check("a Private task starts with no cookies or storage, keeps what it sets while its tabs are open, loses it when "
+              + "they close, makes no folder, and sets a Touch ID key of its own without changing the shared profile's",
+              !privateStart.contains("qa_jar") && privateStore == .null && privateSet.contains("qa_jar=T")
+                && !privateLater.contains("qa_jar") && privateLaterStore == .null && made.isEmpty
+                && !logs.contains("metadata_secret not set") && sharedKey == Self.passkeyKey && profiles.choice(for: temporary) == .temporary,
+              "start \(privateStart) \(String(describing: privateStore)), set \(privateSet), after closing \(privateLater) "
+                + "\(String(describing: privateLaterStore)), new folders \(made.sorted()), shared key "
+                + (sharedKey == Self.passkeyKey ? "unchanged" : "changed"))
+        client.closeTabs(forSession: temporary)
+
+        host.keptTasks = { [shared, first, second, temporary] }
+        host.removeNamedProfile(named.id)
+        let movedFirst = await reopened(first, from: firstTab, page), movedSecond = await reopened(second, from: secondTab, page)
+        var movedCookies = ""
+        if let movedFirst { movedCookies = await cookies(movedFirst) }
+        client.closeTabs(forSession: first)
+        client.closeTabs(forSession: second)
+        let gone = await waitUntil(.seconds(90)) { !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) }
+        check("deleting a named profile moves its tasks' tabs to the shared profile, and its folder goes once they close",
+              movedFirst != nil && movedSecond != nil && movedCookies.contains("qa_jar=S") && gone
+                && profiles.choice(for: first) == .shared,
+              "moved \(movedFirst != nil) \(movedSecond != nil), cookies \(movedCookies), folder gone \(gone)")
+        client.closeTabs(forSession: shared)
     }
 
     private func ownTab(_ session: UUID, _ url: String) async -> BrowserTab? {

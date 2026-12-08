@@ -1,3 +1,4 @@
+#define __STDC_WANT_LIB_EXT1__ 1
 #include "YardletCEFBridge.h"
 
 #include <dlfcn.h>
@@ -180,6 +181,44 @@ static void turn_off_preference(cef_request_context_t *context, const char *name
     p_cef_string_utf16_clear(&error);
 }
 
+static void replace_touch_id_secret(cef_request_context_t *context) {
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if (context == NULL) return;
+    unsigned char secret[33];
+    char encoded[45];
+    arc4random_buf(secret, sizeof(secret));
+    for (size_t in = 0, out = 0; in < sizeof(secret); in += 3, out += 4) {
+        unsigned bits = ((unsigned)secret[in] << 16) | ((unsigned)secret[in + 1] << 8) | secret[in + 2];
+        encoded[out] = digits[(bits >> 18) & 63];
+        encoded[out + 1] = digits[(bits >> 12) & 63];
+        encoded[out + 2] = digits[(bits >> 6) & 63];
+        encoded[out + 3] = digits[bits & 63];
+    }
+    encoded[44] = '\0';
+    memset_s(secret, sizeof(secret), 0, sizeof(secret));
+    cef_value_t *value = p_cef_value_create();
+    if (value == NULL) {
+        memset_s(encoded, sizeof(encoded), 0, sizeof(encoded));
+        return;
+    }
+    cef_string_t text = {0};
+    cef_string_t key = {0};
+    cef_string_t error = {0};
+    set_string(&text, encoded);
+    memset_s(encoded, sizeof(encoded), 0, sizeof(encoded));
+    value->set_string(value, &text);
+    if (text.str) memset_s(text.str, text.length * sizeof(*text.str), 0, text.length * sizeof(*text.str));
+    set_string(&key, "webauthn.touchid.metadata_secret");
+    if (!context->base.set_preference(&context->base, &key, value, &error)) {
+        char *message = copy_string(&error);
+        fprintf(stderr, "Yardlet Browser Host: webauthn.touchid.metadata_secret not set: %s\n", message);
+        free(message);
+    }
+    p_cef_string_utf16_clear(&text);
+    p_cef_string_utf16_clear(&key);
+    p_cef_string_utf16_clear(&error);
+}
+
 static void set_windowless_preferences(cef_request_context_t *context) {
     if (context == NULL) return;
     turn_off_preference(context, "webauthn.create_in_icloud_keychain");
@@ -195,7 +234,10 @@ typedef struct {
     cef_request_context_t *context;
     int users;
     int ready;
+    int ephemeral;
 } ContextSlot;
+
+static const char kEphemeralProfilePrefix[] = "ephemeral:";
 
 enum { kMaximumContexts = kMaximumBrowsers + 32 };
 static ContextSlot g_contexts[kMaximumContexts];
@@ -213,6 +255,7 @@ static void CEF_CALLBACK context_initialized(cef_request_context_handler_t *self
         if (!slot->context->is_same(slot->context, request_context)) slot = NULL;
     }
     set_windowless_preferences(request_context);
+    if (slot && slot->ephemeral) replace_touch_id_secret(request_context);
     if (request_context) request_context->base.base.release(&request_context->base.base);
     if (slot == NULL) return;
     slot->ready = 1;
@@ -232,10 +275,11 @@ static int acquire_context(const char *path) {
         cef_request_context_settings_t settings;
         memset(&settings, 0, sizeof(settings));
         settings.size = sizeof(settings);
-        settings.persist_session_cookies = 1;
-        set_string(&settings.cache_path, path);
+        int ephemeral = strncmp(path, kEphemeralProfilePrefix, sizeof(kEphemeralProfilePrefix) - 1) == 0;
+        settings.persist_session_cookies = ephemeral ? 0 : 1;
+        if (!ephemeral) set_string(&settings.cache_path, path);
         set_string(&settings.accept_language_list, g_accept_languages);
-        g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0};
+        g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0, ephemeral};
         cef_request_context_handler_t *handler = &g_context_handlers[index];
         init_base(&handler->base, sizeof(*handler));
         handler->on_request_context_initialized = context_initialized;

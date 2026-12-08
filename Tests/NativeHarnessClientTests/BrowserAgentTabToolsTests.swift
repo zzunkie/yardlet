@@ -85,6 +85,14 @@ final class BrowserAgentTabToolsTests: XCTestCase {
     func testListingNewSelectingAndClosingTabs() async throws {
         let empty = try await listing()
         XCTAssertEqual(empty["tabs"]?.arrayValue?.count, 0)
+        XCTAssertNil(empty["profile"], "a browser without profiles says nothing about them")
+        client.profileSummary = { _ in BrowserProfileSummary(kind: .named, name: "Client") }
+        let named = try await listing()
+        XCTAssertEqual(named["profile"], .object(["kind": .string("named"), "name": .string("Client")]))
+        client.profileSummary = { _ in BrowserProfileSummary(kind: .taskIsolated) }
+        let isolated = try await listing()
+        XCTAssertEqual(isolated["profile"], .object(["kind": .string("task_isolated")]))
+        client.profileSummary = nil
         let emptyText = text(await run(AgentToolCatalog.tabList))
         XCTAssertTrue(emptyText.contains("no browser tab yet"))
 

@@ -22,7 +22,8 @@ struct BrowserLoginImportSheet: View {
     private var profile: BrowserLoginImport.Profile? {
         if case .profile(let profile) = choice { profile } else { nil }
     }
-    private var withHistory: Bool { importsHistory && profile?.history != nil }
+    private var offersHistory: Bool { profile?.history != nil && request.scope != .temporary }
+    private var withHistory: Bool { importsHistory && offersHistory }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -77,11 +78,22 @@ struct BrowserLoginImportSheet: View {
         }
     }
 
+    private var scopeText: String {
+        switch request.scope {
+        case .task:
+            L10n.string("The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced.")
+        case .newTasks:
+            L10n.string("The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced.")
+        case .named(let name):
+            L10n.format("The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced.", name)
+        case .temporary:
+            L10n.string("The sites you choose open signed in, in this task until its tabs close.")
+        }
+    }
+
     @ViewBuilder
     private var profileContent: some View {
-        Text(request.forTask
-             ? L10n.string("The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced.")
-             : L10n.string("The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced."))
+        Text(scopeText)
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +108,7 @@ struct BrowserLoginImportSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if profile?.history != nil { historyChoice }
+        if offersHistory { historyChoice }
     }
 
     private func permission(for browser: BrowserLoginImport.Browser) -> some View {
