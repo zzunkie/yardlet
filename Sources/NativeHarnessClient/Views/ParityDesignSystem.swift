@@ -458,6 +458,7 @@ struct ParityTabBackground: View {
 }
 
 struct ParityTabCloseButton: View {
+    var systemName = "xmark"
     let help: String
     var accessibilityLabel: String? = nil
     let action: () -> Void
@@ -467,7 +468,7 @@ struct ParityTabCloseButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark")
+            Image(systemName: systemName)
                 .font(.system(size: 9 * interfaceScale, weight: .semibold))
                 .foregroundStyle(isEnabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
                 .frame(width: 18, height: 18)

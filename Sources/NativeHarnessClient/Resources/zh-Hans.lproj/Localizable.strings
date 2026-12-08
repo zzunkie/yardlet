@@ -2190,6 +2190,8 @@
 "Continue running work after a restart" = "重启后继续运行未完成的工作";
 "Keep the screen unlocked while tasks work" = "任务运行期间保持屏幕解锁";
 "Memory saver" = "内存节省模式";
+"Mute tabs the agent uses" = "将代理使用的标签页静音";
+"Pages the agent opens or uses stay silent until you unmute their tab." = "代理打开或使用的页面会保持静音，直到你取消该标签页的静音。";
 "Frees memory from tasks you haven't used in a while and brings them back when you return." = "释放一段时间内未使用的任务所占用的内存，并在你返回时恢复。";
 "Moderate" = "适度";
 "Balanced (recommended)" = "平衡（推荐）";
@@ -2758,6 +2760,10 @@
 "Close Tabs to the Right" = "关闭右侧标签页";
 "Pin Tab" = "固定标签页";
 "Unpin Tab" = "取消固定标签页";
+"Mute Tab" = "将标签页静音";
+"Unmute Tab" = "取消标签页静音";
+"Mute tab %@" = "将标签页 %@ 静音";
+"Unmute tab %@" = "取消标签页 %@ 静音";
 "Tab limit reached. Close a tab to open a new one." = "已达到标签页数量上限。请先关闭一个标签页再打开新标签页。";
 "Faster" = "更快";
 "Smarter" = "更强";

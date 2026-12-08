@@ -740,6 +740,8 @@ final class BrowserPanelTabsTests: XCTestCase {
         tabs.update(keys[1], address: "http://localhost:3000/", title: "", favicon: nil, isLoading: false)
         tabs.update(keys[2], address: "https://example.com/", title: "Example Domain", favicon: nil, isLoading: true)
         tabs.update(keys[3], address: nil, title: "about:blank", favicon: nil, isLoading: false)
+        tabs.mark(keys[0], wait: nil, site: nil, isAgentUsing: false, audio: .playing)
+        tabs.mark(keys[1], wait: nil, site: nil, isAgentUsing: false, audio: .muted)
         let ids = keys.map(id)
         let titles = keys.map { TaskSidePanelTabs.browserTab($0, in: tabs).title }
         XCTAssertEqual(titles, ["example/yardlet", "localhost", "Example Domain", L10n.string("New tab")])
@@ -750,7 +752,7 @@ final class BrowserPanelTabsTests: XCTestCase {
             choices: TaskSidePanelTabs.choices(canOpenSideChat: true),
             select: { _ in }, open: { _ in }, closeTab: { _ in }, closeTabs: { _ in }, closePanel: {},
             browserMenu: BrowserTabMenuActions(address: { _ in nil }, isOpen: { _ in true }, newTabToTheRight: { _ in },
-                                               reload: { _ in }, duplicate: { _ in }))
+                                               reload: { _ in }, duplicate: { _ in }, setMuted: { _, _ in }))
         for appearance in WindowlessRender.Appearance.allCases {
             let header = WorkSurfaceHeader(title: titles[0], systemName: "globe", favicon: Self.icon(.systemPurple),
                                            workspaceURL: URL(filePath: "/tmp/yardlet"), status: L10n.string("Ready"),
@@ -764,6 +766,9 @@ final class BrowserPanelTabsTests: XCTestCase {
             let labels = host.accessibilityElements().map(\.label)
             for title in titles.dropFirst() { XCTAssertTrue(labels.contains(title), "tab \(title): \(labels)") }
             XCTAssertTrue(labels.contains(L10n.string("Review")))
+            XCTAssertTrue(labels.contains(L10n.format("Mute tab %@", titles[0])), "\(labels)")
+            XCTAssertTrue(labels.contains(L10n.format("Unmute tab %@", titles[1])), "\(labels)")
+            XCTAssertFalse(labels.contains(L10n.format("Mute tab %@", titles[2])), "a silent tab shows no speaker")
             host.close()
         }
     }

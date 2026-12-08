@@ -210,6 +210,8 @@ final class BrowserHost {
             if let action = (fields["action"] as? String).flatMap({ actions[$0] }) {
                 yardlet_cef_zoom(Int32(tab), Int32(action))
             }
+        case "audioMuted":
+            yardlet_cef_set_audio_muted(Int32(tab), fields["isMuted"] as? Bool == true ? 1 : 0)
         case "find":
             yardlet_cef_find(Int32(tab), fields["text"] as? String ?? "", (fields["forward"] as? Bool ?? true) ? 1 : 0,
                              (fields["matchCase"] as? Bool ?? false) ? 1 : 0, (fields["findNext"] as? Bool ?? false) ? 1 : 0)
@@ -668,6 +670,8 @@ final class BrowserHost {
             send(["devToolsWindow": ["tab": tab, "isOpen": value != 0]])
         case YardletCEFEventZoom.rawValue:
             send(["zoomLevel": ["tab": tab, "percent": Int(value)]])
+        case YardletCEFEventAudible.rawValue:
+            send(["audible": ["tab": tab]])
         case YardletCEFEventTooltip.rawValue:
             var fields: [String: Any] = ["tab": tab]
             if let text, !text.isEmpty { fields["text"] = text }

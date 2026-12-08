@@ -22,6 +22,10 @@ enum BrowserPageSuggestionPreference {
     }
 }
 
+enum BrowserTabAudio: Equatable, Sendable {
+    case playing, muted
+}
+
 @MainActor @Observable
 final class TaskBrowserTabs {
     struct Tab: Equatable {
@@ -33,6 +37,7 @@ final class TaskBrowserTabs {
         var site: String?
         var isAgentUsing = false
         var isDiscarded = false
+        var audio: BrowserTabAudio?
     }
 
     private(set) var tabs: [UUID: Tab]
@@ -103,8 +108,9 @@ final class TaskBrowserTabs {
         if visited.count != count { onChange?() }
     }
 
-    func mark(_ key: UUID, wait: BrowserPersonWait?, site: String?, isAgentUsing: Bool) {
+    func mark(_ key: UUID, wait: BrowserPersonWait?, site: String?, isAgentUsing: Bool, audio: BrowserTabAudio? = nil) {
         guard var tab = tabs[key] else { return }
+        tab.audio = audio
         tab.wait = wait
         tab.site = wait == nil ? nil : site
         tab.isAgentUsing = isAgentUsing

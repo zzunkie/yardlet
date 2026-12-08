@@ -2190,6 +2190,8 @@
 "Continue running work after a restart" = "재시작 뒤 진행 중이던 작업 이어가기";
 "Keep the screen unlocked while tasks work" = "작업 중 화면 잠금 막기";
 "Memory saver" = "메모리 절약";
+"Mute tabs the agent uses" = "에이전트가 쓰는 탭 음소거";
+"Pages the agent opens or uses stay silent until you unmute their tab." = "에이전트가 열거나 사용하는 페이지는 탭의 음소거를 해제할 때까지 소리가 나지 않습니다.";
 "Frees memory from tasks you haven't used in a while and brings them back when you return." = "한동안 쓰지 않은 작업의 메모리를 비우고, 다시 쓰면 되살립니다.";
 "Moderate" = "보통";
 "Balanced (recommended)" = "균형(권장)";
@@ -2758,6 +2760,10 @@
 "Close Tabs to the Right" = "오른쪽 탭 닫기";
 "Pin Tab" = "탭 고정";
 "Unpin Tab" = "탭 고정 해제";
+"Mute Tab" = "탭 음소거";
+"Unmute Tab" = "탭 음소거 해제";
+"Mute tab %@" = "%@ 탭 음소거";
+"Unmute tab %@" = "%@ 탭 음소거 해제";
 "Tab limit reached. Close a tab to open a new one." = "탭을 더 열 수 없습니다. 탭을 하나 닫고 다시 여세요.";
 "Faster" = "더 빠르게";
 "Smarter" = "더 스마트하게";

@@ -22,6 +22,7 @@ struct WorkSurfaceTab: Identifiable, Equatable, Sendable {
     var waitNote: String? = nil
     var isAgentUsing = false
     var isDiscarded = false
+    var audio: BrowserTabAudio? = nil
 }
 
 enum TaskSidePanelTabs {
@@ -37,7 +38,8 @@ enum TaskSidePanelTabs {
                               title: BrowserTabTitle.make(pageTitle: tab?.title ?? "", address: tab?.address),
                               systemName: "globe", favicon: tab?.favicon, isLoading: tab?.isLoading ?? false,
                               waitNote: tab?.wait.map { BrowserPersonWaitText.describe($0, site: tab?.site) },
-                              isAgentUsing: tab?.isAgentUsing ?? false, isDiscarded: tab?.isDiscarded ?? false)
+                              isAgentUsing: tab?.isAgentUsing ?? false, isDiscarded: tab?.isDiscarded ?? false,
+                              audio: tab?.audio)
     }
 
     @MainActor
@@ -366,7 +368,8 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                             .contextMenu { WorkSurfaceTabMenu(tabID: tab.id, navigation: navigation) }
                     } else {
                         WorkSurfaceTabButton(tab: tab, onSelect: { navigation.select(tab.id) },
-                                             onClose: { navigation.closeTab(tab.id) }) {
+                                             onClose: { navigation.closeTab(tab.id) },
+                                             onMute: BrowserTabMuteButton.action(tab, navigation)) {
                             WorkSurfaceTabMenu(tabID: tab.id, navigation: navigation)
                         }
                     }
@@ -393,6 +396,10 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                     .lineLimit(1).truncationMode(.middle)
                     .allowsHitTesting(false)
                     .accessibilityValue(workspaceURL.map { $0.isFileURL ? $0.lastPathComponent : "" } ?? "")
+                if let navigation, let shown = navigation.tabs.first(where: { $0.id == navigation.activeID }),
+                   let mute = BrowserTabMuteButton.action(shown, navigation) {
+                    BrowserTabMuteButton(tab: shown, action: mute)
+                }
                 ParityTabCloseButton(help: L10n.string("Close tab"),
                                      accessibilityLabel: L10n.format("Close tab %@", title), action: onClose)
                     .disabled(navigation?.tabs.first(where: { $0.id == navigation?.activeID })?.isClosable == false)
@@ -506,6 +513,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
     let tab: WorkSurfaceTab
     let onSelect: () -> Void
     let onClose: () -> Void
+    var onMute: (() -> Void)? = nil
     @ViewBuilder let menu: () -> Menu
     @State private var isHovering = false
     @State private var showsTitle = true
@@ -535,16 +543,22 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
         .accessibilityLabel(help)
         .accessibilityAction(named: Text(L10n.string("Close tab"))) { if tab.isClosable { onClose() } }
         .overlay(alignment: .trailing) {
-            if isHovering && showsTitle {
-                ParityTabCloseButton(help: L10n.string("Close tab"),
-                                     accessibilityLabel: L10n.format("Close tab %@", tab.title), action: onClose)
-                    .disabled(!tab.isClosable)
-                    .background {
-                        Circle().fill(ParityTheme.canvas).overlay(Circle().fill(ParityTheme.hoverFill))
-                            .frame(width: 18, height: 18)
-                    }
-                    .padding(.trailing, 3)
+            HStack(spacing: 0) {
+                if let onMute, showsTitle {
+                    BrowserTabMuteButton(tab: tab, action: onMute)
+                        .background { Circle().fill(ParityTheme.canvas).frame(width: 18, height: 18) }
+                }
+                if isHovering && showsTitle {
+                    ParityTabCloseButton(help: L10n.string("Close tab"),
+                                         accessibilityLabel: L10n.format("Close tab %@", tab.title), action: onClose)
+                        .disabled(!tab.isClosable)
+                        .background {
+                            Circle().fill(ParityTheme.canvas).overlay(Circle().fill(ParityTheme.hoverFill))
+                                .frame(width: 18, height: 18)
+                        }
+                }
             }
+            .padding(.trailing, 3)
         }
         .contextMenu { menu() }
         .background { ParityTabBackground(isSelected: false, isHovering: isHovering) }
@@ -568,6 +582,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
                 icon
             }
             Text(tab.title).font(.parity(.control, scale: interfaceScale)).lineLimit(1).truncationMode(.middle)
+            if onMute != nil { Color.clear.frame(width: 14, height: 16) }
         }
         .padding(.horizontal, 9)
     }
@@ -581,6 +596,25 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
     private var help: String {
         [tab.title, tab.waitNote, tab.isAgentUsing ? L10n.string("The agent is using this tab") : nil]
             .compactMap { $0 }.joined(separator: "\n")
+    }
+}
+
+private struct BrowserTabMuteButton: View {
+    let tab: WorkSurfaceTab
+    let action: () -> Void
+
+    static func action(_ tab: WorkSurfaceTab, _ navigation: WorkSurfaceNavigation) -> (() -> Void)? {
+        guard let audio = tab.audio, let key = TaskSurfaceNavigationProjection.browserKey(inTab: tab.id),
+              let menu = navigation.browserMenu else { return nil }
+        return { menu.setMuted(key, audio != .muted) }
+    }
+
+    var body: some View {
+        let muted = tab.audio == .muted
+        ParityTabCloseButton(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                             help: muted ? L10n.string("Unmute Tab") : L10n.string("Mute Tab"),
+                             accessibilityLabel: muted ? L10n.format("Unmute tab %@", tab.title) : L10n.format("Mute tab %@", tab.title),
+                             action: action)
     }
 }
 

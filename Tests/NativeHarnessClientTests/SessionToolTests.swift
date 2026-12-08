@@ -3252,7 +3252,7 @@ final class SessionToolTests: XCTestCase {
         XCTAssertEqual(unasked.first { $0.id == "mailbox" }?.asksThePerson, false)
         XCTAssertEqual(unasked.filter(\.asksThePerson).map(\.id),
                        ["simulator", "computer_use", "antigravity_live_steer", "agent_code_mode", "keep_screen_unlocked", "share_terminal", "agent_browser_tools",
-                        "keep_cookies", "page_suggestions"])
+                        "keep_cookies", "page_suggestions", "mute_agent_tabs"])
         await fixture.model.shutdown()
         await bypass.model.shutdown()
     }

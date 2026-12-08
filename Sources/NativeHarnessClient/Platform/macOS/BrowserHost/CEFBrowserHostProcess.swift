@@ -298,6 +298,7 @@ final class MacBrowserHost: NativeSurfaceResource {
 #endif
         client.memorySaverLevel = MemorySaverPreference.level()
         client.isMemorySaverOn = MemorySaverPreference.isOn()
+        client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
         memorySaverObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: nil
         ) { [weak client] _ in
@@ -305,6 +306,7 @@ final class MacBrowserHost: NativeSurfaceResource {
             Task { @MainActor in
                 client.memorySaverLevel = MemorySaverPreference.level()
                 client.isMemorySaverOn = MemorySaverPreference.isOn()
+                client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
             }
         }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: .critical, queue: .main)

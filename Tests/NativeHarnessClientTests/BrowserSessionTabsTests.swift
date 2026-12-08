@@ -343,6 +343,48 @@ final class BrowserSessionTabsTests: XCTestCase {
                           try XCTUnwrap(connection.sent.lastIndex(of: click)), "told before the person's click reaches the page")
     }
 
+    func testAgentTabsStartMutedAndKeepThePersonsChoice() throws {
+        let client = makeClient()
+        let session = UUID()
+        func told(_ tab: BrowserTab) -> [Bool] {
+            connection.sent.compactMap { if case .audioMuted(tab.id, let muted) = $0 { muted } else { nil } }
+        }
+        let agents = try client.openTab(forSession: session, url: "https://ads.test/", viewport: .offscreenDefault, byAgent: true)
+        let persons = try client.newTab(forSession: session, url: "https://music.test/", viewport: .offscreenDefault, select: false)
+        XCTAssertTrue(agents.isMuted)
+        XCTAssertEqual(told(agents), [true])
+        XCTAssertFalse(persons.isMuted, "a tab the person opened plays sound")
+        XCTAssertEqual(told(persons), [])
+
+        persons.noteAgentActivity()
+        XCTAssertTrue(persons.isMuted, "the agent's use mutes a tab the person never chose for")
+        persons.setMuted(false)
+        persons.noteAgentActivity()
+        XCTAssertFalse(persons.isMuted, "the person's unmute stays through the agent's next use")
+        XCTAssertEqual(told(persons), [true, false])
+
+        connection.eventHandler?(.audible(tab: agents.id))
+        XCTAssertTrue(agents.isAudible)
+        connection.eventHandler?(.newDocument(tab: agents.id, url: "https://ads.test/next"))
+        XCTAssertFalse(agents.isAudible, "a new document has not played sound yet")
+
+        let chosen = try client.newTab(forSession: session, url: "https://video.test/", viewport: .offscreenDefault, select: false,
+                                       byAgent: true)
+        chosen.setMuted(true)
+        client.mutesAgentTabs = false
+        XCTAssertFalse(agents.isMuted, "turning the setting off unmutes what it muted")
+        XCTAssertTrue(chosen.isMuted, "and leaves the person's own mute")
+        client.mutesAgentTabs = true
+        XCTAssertTrue(agents.isMuted)
+        XCTAssertFalse(persons.isMuted)
+
+        connection.sent.removeAll()
+        let replacement = try client.replace(persons, url: "https://music.test/")
+        XCTAssertFalse(replacement.isMuted, "a reopened tab keeps the person's choice")
+        replacement.noteAgentActivity()
+        XCTAssertFalse(replacement.isMuted)
+    }
+
     func testPopupDownloadRestrictionsIncludeInputBeforeApprovalAndEndWithLocalInput() throws {
         let client = makeClient()
         let session = UUID()

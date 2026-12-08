@@ -49,7 +49,8 @@ final class TabDiscarder {
         guard state.answers.count >= state.asked else { return }
         var signals = YardletCEFPageSignals()
         guard yardlet_cef_page_signals(Int32(tab), &signals) == 1 else { return drop(tab, "gone") }
-        if let reason = Self.refusal(signals, urgent: state.urgent) ?? Self.refusal(state.answers, action: state.action) {
+        if let reason = Self.refusal(signals, urgent: state.urgent)
+            ?? Self.refusal(state.answers, action: state.action, muted: signals.muted != 0) {
             return drop(tab, reason)
         }
         if case .releaseBrowser = state.action {
@@ -117,17 +118,17 @@ final class TabDiscarder {
     static func refusal(_ signals: YardletCEFPageSignals, urgent: Bool) -> String? {
         if signals.loading != 0 { return "loading" }
         if signals.capturing != 0 { return "capturing" }
-        if signals.audibleAgo >= 0 { return "audible" }
+        if signals.audibleAgo >= 0, signals.muted == 0 { return "audible" }
         if signals.postData != 0 { return "post" }
         if signals.pdf != 0 { return "pdf" }
         if !urgent, signals.notifications != 0 { return "notifications" }
         return nil
     }
 
-    static func refusal(_ answers: [Int32], action: Action) -> String? {
+    static func refusal(_ answers: [Int32], action: Action, muted: Bool = false) -> String? {
         func any(_ flag: Int) -> Bool { answers.contains { Int($0) & flag != 0 } }
         if any(Int(YardletPageStateUnknown)) { return "unread" }
-        if any(Int(YardletPageStatePlaying)) { return "media" }
+        if !muted, any(Int(YardletPageStatePlaying)) { return "media" }
         guard let main = answers.first(where: { Int($0) & Int(YardletPageStateMain) != 0 }) else { return "unanswered" }
         switch action {
         case .discardRenderer:
