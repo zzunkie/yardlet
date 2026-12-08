@@ -1144,7 +1144,7 @@ final class BrowserHostClient {
     }
 
     private func noteHistory(_ event: BrowserHostEvent, of tab: BrowserTab) {
-        guard let addressHistory else { return }
+        guard let addressHistory, tab.session.flatMap({ profileSummary?($0).kind }) != .ephemeral else { return }
         switch event {
         case .address(_, let url), .newDocument(_, let url):
             if carriesFilledValue(url) { return }

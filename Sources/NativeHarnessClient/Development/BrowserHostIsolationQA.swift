@@ -788,7 +788,7 @@ final class BrowserHostIsolationQA {
         let privateStore = await value(privateTab, "localStorage.getItem('qa_jar')")
         _ = await value(privateTab, "document.cookie = 'qa_jar=T; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'T'); 1")
         let privateSet = await cookies(privateTab)
-        client.closeTabs(forSession: temporary)
+        for tab in client.tabs(forSession: temporary) { client.closeTab(tab) }
         try? await Task.sleep(for: .seconds(1))
         guard let privateAgain = await taskTab(temporary, page) else { return }
         let privateLater = await cookies(privateAgain)
@@ -799,13 +799,17 @@ final class BrowserHostIsolationQA {
         }
         let logs = [host.paths.log, host.paths.log.deletingLastPathComponent().appending(path: "chromium.log")]
             .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+        let sharedKey = (try? Data(contentsOf: host.paths.profile.appending(path: "Preferences")))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }?["webauthn"]?["touchid"]?["metadata_secret"]?
+            .stringValue
         check("a Private task starts with no cookies or storage, keeps what it sets while its tabs are open, loses it when "
-              + "they close, makes no folder, and its Touch ID key is set",
+              + "they close, makes no folder, and sets a Touch ID key of its own without changing the shared profile's",
               !privateStart.contains("qa_jar") && privateStore == .null && privateSet.contains("qa_jar=T")
                 && !privateLater.contains("qa_jar") && privateLaterStore == .null && made.isEmpty
-                && !logs.contains("metadata_secret not set"),
+                && !logs.contains("metadata_secret not set") && sharedKey == Self.passkeyKey && profiles.choice(for: temporary) == .temporary,
               "start \(privateStart) \(String(describing: privateStore)), set \(privateSet), after closing \(privateLater) "
-                + "\(String(describing: privateLaterStore)), new folders \(made.sorted())")
+                + "\(String(describing: privateLaterStore)), new folders \(made.sorted()), shared key "
+                + (sharedKey == Self.passkeyKey ? "unchanged" : "changed"))
         client.closeTabs(forSession: temporary)
 
         host.keptTasks = { [shared, first, second, temporary] }

@@ -22,7 +22,8 @@ struct BrowserLoginImportSheet: View {
     private var profile: BrowserLoginImport.Profile? {
         if case .profile(let profile) = choice { profile } else { nil }
     }
-    private var withHistory: Bool { importsHistory && profile?.history != nil }
+    private var offersHistory: Bool { profile?.history != nil && request.scope != .temporary }
+    private var withHistory: Bool { importsHistory && offersHistory }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -107,7 +108,7 @@ struct BrowserLoginImportSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if profile?.history != nil { historyChoice }
+        if offersHistory { historyChoice }
     }
 
     private func permission(for browser: BrowserLoginImport.Browser) -> some View {

@@ -63,11 +63,39 @@ final class BrowserTaskProfiles {
         StateFileWriter.shared.flush()
         saved = (try? Data(contentsOf: root.appending(path: Self.savedFile)))
             .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        storageSeen = storedStorage
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noticeStorage() }
+        }
     }
 
+    deinit {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+    }
+
+    private var storageSeen: Storage = .perTask
+    @ObservationIgnored private nonisolated(unsafe) var defaultsObserver: (any NSObjectProtocol)?
+
     var storage: Storage {
-        get { defaults.string(forKey: Self.storageKey).flatMap(Storage.init(rawValue:)) ?? .perTask }
-        set { defaults.set(newValue.rawValue, forKey: Self.storageKey) }
+        get {
+            _ = storageSeen
+            return storedStorage
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Self.storageKey)
+            if storageSeen != newValue { storageSeen = newValue }
+        }
+    }
+
+    private var storedStorage: Storage {
+        defaults.string(forKey: Self.storageKey).flatMap(Storage.init(rawValue:)) ?? .perTask
+    }
+
+    private func noticeStorage() {
+        let stored = storedStorage
+        if storageSeen != stored { storageSeen = stored }
     }
 
     func key(for session: UUID) -> String {
@@ -132,6 +160,7 @@ final class BrowserTaskProfiles {
             let parentKey = self.key(for: parent)
             if let inherited = saved.chosen?[parent.uuidString] {
                 saved.chosen = (saved.chosen ?? [:]).merging([session.uuidString: inherited]) { $1 }
+                saved.sharedChildren = (saved.sharedChildren ?? []).union([key])
                 save()
             } else if storage == .perTask {
                 if isOwn(parentKey) {
@@ -200,8 +229,14 @@ final class BrowserTaskProfiles {
         let users = sessions(using: id)
         saved.named = namedProfiles.filter { $0.id != id }
         saved.chosen = saved.chosen?.filter { $0.value != id.uuidString }
+        saved.sharedChildren = (saved.sharedChildren ?? []).union(users.map(key(for:)))
         save()
         return users
+    }
+
+    func forgetChoice(of session: UUID) {
+        guard saved.chosen?.removeValue(forKey: session.uuidString) != nil else { return }
+        save()
     }
 
     func folderName(of profile: BrowserTabProfile?) -> String? {

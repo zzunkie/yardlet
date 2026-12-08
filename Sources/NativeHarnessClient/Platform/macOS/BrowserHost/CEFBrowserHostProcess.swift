@@ -271,7 +271,10 @@ final class MacBrowserHost: NativeSurfaceResource {
             self.removeUnusedProfiles()
             self.pruneIdleCaches()
         }
-        client.onSessionClosed = { [unowned self] in self.removeProfileOnceLetGo(of: $0) }
+        client.onSessionClosed = { [unowned self] in
+            self.removeProfileOnceLetGo(of: $0)
+            self.profiles.forgetChoice(of: $0)
+        }
         client.externalApps = LaunchServicesApps()
         client.addressHistory = addressHistory
         client.onChromiumWindowsChange = { [unowned self] in self.chromiumWindows.present() }
@@ -333,12 +336,16 @@ final class MacBrowserHost: NativeSurfaceResource {
             signInLog.write("task \(session.uuidString.prefix(8)) took a profile of its own (chosen by the person)")
         }
         client.reopenTabs(forSession: session, cause: .profileChanged)
-        removeOnceLetGo(of: [before].compactMap { $0 })
+        if let before, before.hasPrefix(BrowserTaskProfiles.folderPrefix) { removeOnceLetGo(of: [before]) }
     }
 
     func removeNamedProfile(_ id: BrowserTaskProfiles.NamedProfile.ID) {
         for session in profiles.removeNamedProfile(id) { client.reopenTabs(forSession: session, cause: .profileChanged) }
-        removeOnceLetGo(of: [BrowserTaskProfiles.namedFolderPrefix + id.uuidString])
+        if client.isHostRunning {
+            removeOnceLetGo(of: [BrowserTaskProfiles.namedFolderPrefix + id.uuidString])
+        } else {
+            removeUnusedProfiles()
+        }
     }
     private(set) lazy var addressHistory = BrowserAddressHistory(file: paths.root.appending(path: "AddressHistory.json"))
     var searchSuggest = BrowserSearchSuggestService()

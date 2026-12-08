@@ -607,33 +607,48 @@ M138 was in 2026-02, and the Homebrew cask is disabled too), **Safari** (above).
   (`BrowserAgentTabDirectory.resolve`). A form filled in on those tabs is lost. New Profile… from the panel makes the
   profile and puts the task in it.
 - **Children:** a child task whose first tab opens while its parent is in a named profile uses the same profile (not a
-  copy); one whose parent is Private gets a temporary profile of its own. A child the person moves stays where it was put.
+  copy); one whose parent is Private gets a temporary profile of its own. The child keeps that choice: it does not
+  follow its parent's later moves, and when its named profile is deleted it goes to Shared, not to wherever its parent
+  is then. A child the person moves stays where it was put.
 - **Agents' sign-ins:** a task in a named or temporary profile never takes a profile of its own: the person already
   chose where its sign-ins go, and they reach only the tasks in that profile.
 - **Settings › Browser › Browser profiles:** Shared with New Profile…, then each named profile with how many tasks use it
   and a menu of Rename…, Import from Another Browser… (into that profile alone) and Delete…. Deleting moves its tasks to
   Shared, opening their tabs again, and its folder goes as an archived task's does (section 4), its `Local State` record
-  with it. "Keep cookies" stays the setting for the automatic copy.
+  with it; while the browser host is not running it goes at once. A task that is archived or deleted forgets its choice
+  at once, so the count leaves it out, and a restored task uses Shared. "Keep cookies" stays the setting for the
+  automatic copy, and changing it updates the panel's control and menu while they are open.
 - **Importing:** from the panel, the import goes into the panel task's profile: the default profile and the task's own
   for Shared or Isolated, as before; the named profile alone for a named profile; the temporary context alone for
-  Private, where it lasts as the tabs do (section 10).
+  Private, where it lasts as the tabs do (section 10). The sheet offers no visit history for Private.
+- **History:** a Private task's pages, titles and icons are not written to the address field's history
+  (`AddressHistory.json`, which every task's suggestions read). Named and isolated profiles share that history, as
+  Chrome's profiles do not; it holds addresses, not sign-ins.
+- **The host's check:** the host opens a tab only in the profile it was asked for. A `profile` or an import's `to` that
+  is present but not one it can open (no key, a key that is not a UUID for a named or temporary profile, an unknown
+  kind) is refused (`notOpened` with reason `profile`, or `cookiesImported` with `count` -1) rather than opened in the
+  default profile.
 - **Leaves nothing behind:** a person who never makes a profile or chooses one sees no new control besides the menu
   item, and the disk and `TaskProfiles.json` stay as they were. Deleting every named profile and moving tasks back to
   Shared returns to that.
 - **Limits:** a temporary profile is an off-the-record profile of the shared one in Chromium, so preferences that
   Chromium reads through to its parent (such as the language list) are the shared profile's; cookies, storage and the
   Touch ID key are not. Chromium may keep some of a private profile's state in memory until the host ends. A task in
-  Private that is restored after the host ends starts empty again.
+  Private that is restored after the host ends starts empty again. The task itself, like any task, keeps the addresses
+  of its open tabs to restore them and, with "Suggest pages on new tabs" on, the pages it opened for its start page.
 - **QA:** `run-check.sh … --ui-fixture-browser-check-only=isolation --ui-fixture-isolation-profiles` checks on a real
   CEF host that a task put in a named profile opens its tab again in `Browser/Profile-<UUID>` (departure
   `profileChanged`), which starts with no cookies or localStorage but with the Touch ID key; that a second task in that
   profile shares its cookies and localStorage while the shared profile keeps its own, and that an agent's sign-in there
   takes no profile of its own; that a Private task starts with nothing, keeps what it sets while its tab is open, has
-  nothing after its tabs close and open again, makes no profile folder, and logs no failure to set its Touch ID key; and
+  nothing after its tabs close and open again, makes no profile folder, logs no failure to set its Touch ID key and
+  leaves the shared profile's key as it was; and
   that deleting the named profile moves both tasks' tabs to the shared profile and removes its folder once they close.
   `BrowserTaskProfilesTests.testNamedPrivateAndIsolatedProfilesAreChosenByThePersonAndLeaveNothingBehind` checks the
-  choices, children, the agent's sign-in, "Shared by all tasks", renaming, deleting, folders and `Local State`;
-  `BrowserAgentTabToolsTests` checks `profile` in the tab list; and
+  choices, children (also after their profile is deleted), forgetting an archived task's choice, the panel following a
+  "Keep cookies" change, the agent's sign-in, "Shared by all tasks", renaming, deleting, folders and `Local State`;
+  `BrowserAgentTabToolsTests` checks `profile` in the tab list; `BrowserSessionTabsTests` that a Private task's pages
+  stay out of the address history; and
   `VaultSettingsRenderingTests.testTheBrowserProfilesSectionAndThePanelsProfileControlDraw` draws the panel header with
   and without the profile control and the Settings section.
 

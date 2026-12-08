@@ -90,13 +90,16 @@ final class BrowserHost {
             guard let requested = fields["url"] as? String, let viewport = fields["viewport"] as? [String: Any] else { return }
             let url = Self.isAllowed(requested) ? requested : "about:blank"
             if url != requested { send(["navigationBlocked": ["tab": tab, "url": requested]]) }
-            let profile = profiles?.prepare(fields["profile"] as? [String: Any])
-            let seed = profile?.seed
+            let prepared = profiles.map { $0.prepare(fields["profile"]) } ?? TaskProfiles.Prepared(path: "")
+            guard let profile = prepared else {
+                return notOpened(tab, "profile", "The tab's browser profile is not one this host opens")
+            }
+            let seed = profile.seed
             let start = seed == nil ? url : "about:blank"
             let created = yardlet_cef_create_browser(
                 Int32(tab), start, number(viewport["width"]),
                 number(viewport["height"]), number(viewport["scale"], default: 1), number(viewport["screenX"]),
-                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile?.path ?? "",
+                number(viewport["screenY"]), frameRate(viewport), arguments.acceleratedPaint ? 1 : 0, profile.path,
                 number(viewport["screenRectX"]), number(viewport["screenRectY"]),
                 number(viewport["screenRectW"]), number(viewport["screenRectH"]),
                 number(viewport["availableRectX"]), number(viewport["availableRectY"]),
@@ -110,7 +113,7 @@ final class BrowserHost {
             guard created != 0 else { return notOpened(tab, "chromium", "Chromium could not create a browser for tab \(tab)") }
             send(["opened": ["tab": tab]])
             if created == 2 || seed != nil {
-                waitingTabs[tab] = WaitingTab(url: url, start: start, seed: seed, profile: profile?.path ?? "")
+                waitingTabs[tab] = WaitingTab(url: url, start: start, seed: seed, profile: profile.path)
             }
             if created == 1 { advance(tab) }
             if created == 2, let generation = waitingTabs[tab]?.generation {
@@ -126,9 +129,11 @@ final class BrowserHost {
             guard let profiles, let sites = fields["sites"] as? [String], let cookies = fields["cookies"] as? [[String: Any]] else {
                 return send(["cookiesImported": ["request": asked, "count": -1]])
             }
-            let target = fields["to"] as? [String: Any]
-            if target?["kind"] as? String == "named" { _ = profiles.prepare(target) }
-            let to = profiles.path(for: target)
+            let target = fields["to"]
+            if (target as? [String: Any])?["kind"] as? String == "named" { _ = profiles.prepare(target) }
+            guard let to = profiles.path(for: target) else {
+                return send(["cookiesImported": ["request": asked, "count": -1]])
+            }
             guard to.isEmpty || to.hasPrefix(TaskProfiles.ephemeralPrefix) || FileManager.default.fileExists(atPath: to) else {
                 return send(["cookiesImported": ["request": asked, "count": 0]])
             }

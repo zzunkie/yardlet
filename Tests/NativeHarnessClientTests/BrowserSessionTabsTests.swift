@@ -150,6 +150,13 @@ final class BrowserSessionTabsTests: XCTestCase {
         connection.eventHandler?(.loadError(tab: fronted.id, url: "https://gone.test/", code: -105, message: "ERR_NAME_NOT_RESOLVED"))
         connection.eventHandler?(.address(tab: fronted.id, url: "https://gone.test/"))
         connection.eventHandler?(.address(tab: fronted.id, url: "https://c.test/after"))
+        let privateTask = UUID()
+        client.profileSummary = { $0 == privateTask ? BrowserProfileSummary(kind: .ephemeral) : BrowserProfileSummary(kind: .shared) }
+        let privateTab = try client.openTab(forSession: privateTask, url: "about:blank", viewport: .offscreenDefault)
+        privateTab.noteTypedNavigation()
+        connection.eventHandler?(.address(tab: privateTab.id, url: "https://private.test/secret"))
+        connection.eventHandler?(.title(tab: privateTab.id, title: "Secret"))
+        XCTAssertNil(history.pages["https://private.test/secret"], "a Private task's pages stay out of the shared address history")
         client.carriesFilledValue = { $0.contains("hunter22") }
         connection.eventHandler?(.address(tab: fronted.id, url: "https://c.test/login?password=hunter22"))
         connection.eventHandler?(.address(tab: fronted.id, url: "https://www.google.com/search?q=hunter22"))

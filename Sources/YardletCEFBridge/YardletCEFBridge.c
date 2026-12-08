@@ -1,3 +1,4 @@
+#define __STDC_WANT_LIB_EXT1__ 1
 #include "YardletCEFBridge.h"
 
 #include <dlfcn.h>
@@ -182,6 +183,7 @@ static void turn_off_preference(cef_request_context_t *context, const char *name
 
 static void replace_touch_id_secret(cef_request_context_t *context) {
     static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if (context == NULL) return;
     unsigned char secret[33];
     char encoded[45];
     arc4random_buf(secret, sizeof(secret));
@@ -193,20 +195,25 @@ static void replace_touch_id_secret(cef_request_context_t *context) {
         encoded[out + 3] = digits[bits & 63];
     }
     encoded[44] = '\0';
+    memset_s(secret, sizeof(secret), 0, sizeof(secret));
     cef_value_t *value = p_cef_value_create();
-    if (value == NULL) return;
+    if (value == NULL) {
+        memset_s(encoded, sizeof(encoded), 0, sizeof(encoded));
+        return;
+    }
     cef_string_t text = {0};
     cef_string_t key = {0};
     cef_string_t error = {0};
     set_string(&text, encoded);
+    memset_s(encoded, sizeof(encoded), 0, sizeof(encoded));
     value->set_string(value, &text);
+    if (text.str) memset_s(text.str, text.length * sizeof(*text.str), 0, text.length * sizeof(*text.str));
     set_string(&key, "webauthn.touchid.metadata_secret");
     if (!context->base.set_preference(&context->base, &key, value, &error)) {
         char *message = copy_string(&error);
         fprintf(stderr, "Yardlet Browser Host: webauthn.touchid.metadata_secret not set: %s\n", message);
         free(message);
     }
-    memset(secret, 0, sizeof(secret));
     p_cef_string_utf16_clear(&text);
     p_cef_string_utf16_clear(&key);
     p_cef_string_utf16_clear(&error);

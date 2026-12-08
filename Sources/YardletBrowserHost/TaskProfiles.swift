@@ -17,20 +17,25 @@ struct TaskProfiles {
         return rootCache + "/Task-" + key
     }
 
-    func path(for profile: [String: Any]?) -> String {
-        guard let profile, let key = profile["key"] as? String else { return "" }
-        switch profile["kind"] as? String {
-        case nil: return path(forKey: key)
-        case "named": return UUID(uuidString: key).map { rootCache + "/Profile-" + $0.uuidString } ?? ""
-        case "ephemeral": return UUID(uuidString: key).map { Self.ephemeralPrefix + $0.uuidString } ?? ""
-        default: return ""
+    func path(for requested: Any?) -> String? {
+        guard let requested else { return "" }
+        guard let profile = requested as? [String: Any], let key = profile["key"] as? String else { return nil }
+        let path: String
+        switch profile["kind"] {
+        case nil: path = self.path(forKey: key)
+        case let kind as String where kind == "named":
+            path = UUID(uuidString: key).map { rootCache + "/Profile-" + $0.uuidString } ?? ""
+        case let kind as String where kind == "ephemeral":
+            path = UUID(uuidString: key).map { Self.ephemeralPrefix + $0.uuidString } ?? ""
+        default: path = ""
         }
+        return path.isEmpty ? nil : path
     }
 
-    func prepare(_ profile: [String: Any]?) -> Prepared? {
-        let path = path(for: profile)
-        guard let profile, !path.isEmpty else { return nil }
+    func prepare(_ requested: Any?) -> Prepared? {
+        guard let path = path(for: requested) else { return nil }
         var prepared = Prepared(path: path)
+        guard let profile = requested as? [String: Any] else { return prepared }
         guard !path.hasPrefix(Self.ephemeralPrefix), !FileManager.default.fileExists(atPath: path) else { return prepared }
         try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])

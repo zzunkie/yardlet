@@ -152,6 +152,23 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertFalse(profiles.takeOwnProfile(for: worker), "an agent's sign-in in a named profile stays in that profile")
         XCTAssertEqual(profiles.summary(for: worker), BrowserProfileSummary(kind: .named, name: "Workaccount"))
         XCTAssertEqual(Set(profiles.sessions(using: work.id)), [worker, child])
+        let leaver = UUID(), heir = UUID()
+        profiles.parentOf = { [child: worker, heir: leaver][$0] }
+        profiles.choose(.named(quiet.id), for: leaver)
+        XCTAssertEqual(profiles.opening(for: heir)?.key, quiet.id.uuidString)
+        profiles.choose(.temporary, for: leaver)
+        XCTAssertEqual(Set(profiles.removeNamedProfile(quiet.id)), [heir])
+        XCTAssertNil(profiles.opening(for: heir), "a deleted profile's child moves to Shared, not to where its parent is now")
+        let quietAgain = try XCTUnwrap(profiles.addNamedProfile(name: "Quiet", passkeys: false))
+        profiles.choose(.temporary, for: heir)
+        profiles.forgetChoice(of: heir)
+        XCTAssertNil(profiles.profile(for: heir), "an archived or deleted task's choice goes at once")
+        nonisolated(unsafe) var observed = false
+        withObservationTracking { _ = profiles.choice(for: isolated) } onChange: { observed = true }
+        defaults.set(BrowserTaskProfiles.Storage.shared.rawValue, forKey: BrowserTaskProfiles.storageKey)
+        try await waitUntil { observed }
+        defaults.set(BrowserTaskProfiles.Storage.perTask.rawValue, forKey: BrowserTaskProfiles.storageKey)
+        try await waitUntil { profiles.storage == .perTask }
 
         XCTAssertTrue(profiles.choose(.temporary, for: privateTask))
         XCTAssertEqual(profiles.profile(for: privateTask), BrowserTabProfile(key: privateTask.uuidString, kind: .ephemeral))
@@ -159,7 +176,7 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertFalse(profiles.takeOwnProfile(for: privateTask))
         XCTAssertEqual(profiles.summary(for: privateTask), BrowserProfileSummary(kind: .ephemeral))
 
-        XCTAssertTrue(profiles.choose(.named(quiet.id), for: plain))
+        XCTAssertTrue(profiles.choose(.named(quietAgain.id), for: plain))
         XCTAssertEqual(profiles.profile(for: plain)?.passkeys, false, "a profile created without Touch ID passkeys gets none")
         XCTAssertTrue(profiles.choose(.shared, for: plain))
         XCTAssertNil(profiles.profile(for: plain))
@@ -178,7 +195,7 @@ final class BrowserTaskProfilesTests: XCTestCase {
 
         let reread = BrowserTaskProfiles(root: folder, defaults: defaults)
         XCTAssertEqual(reread.namedProfiles, profiles.namedProfiles)
-        for task in [worker, child, privateTask, isolated, plain] {
+        for task in [worker, child, privateTask, isolated, plain, heir] {
             XCTAssertEqual(reread.profile(for: task), profiles.profile(for: task), "the person's choice outlives the app")
         }
 
@@ -188,7 +205,7 @@ final class BrowserTaskProfilesTests: XCTestCase {
         XCTAssertFalse(profiles.choose(.isolated, for: plain))
         profiles.storage = .perTask
 
-        let workFolder = "Profile-" + work.id.uuidString, quietFolder = "Profile-" + quiet.id.uuidString
+        let workFolder = "Profile-" + work.id.uuidString, quietFolder = "Profile-" + quietAgain.id.uuidString
         let removedFolder = "Profile-" + UUID().uuidString
         for name in [workFolder, quietFolder, removedFolder, "Profile-not-a-uuid"] { try makeFolder(folder.appending(path: name)) }
         let entry: [String: Any] = ["name": "Person"]
@@ -196,7 +213,8 @@ final class BrowserTaskProfilesTests: XCTestCase {
             .write(to: folder.appending(path: "Local State"))
         profiles.renameNamedProfile(work.id, to: "Client")
         XCTAssertEqual(profiles.namedProfile(work.id)?.name, "Client")
-        XCTAssertEqual(Set(profiles.removeNamedProfile(quiet.id)), [], "no task used it")
+        profiles.choose(.shared, for: plain)
+        XCTAssertEqual(Set(profiles.removeNamedProfile(quietAgain.id)), [], "no task uses it now")
         XCTAssertEqual(Set(profiles.removeNamedProfile(work.id)), [worker, child])
         XCTAssertNil(profiles.profile(for: worker), "a deleted profile's tasks move to the shared profile")
         XCTAssertEqual(profiles.summary(for: child), BrowserProfileSummary(kind: .shared))
