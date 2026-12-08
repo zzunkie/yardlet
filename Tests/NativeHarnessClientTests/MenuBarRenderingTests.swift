@@ -27,6 +27,18 @@ final class MenuBarRenderingTests: XCTestCase {
         let icon = try XCTUnwrap(MenuBarIcon.template(from: try XCTUnwrap(NSImage(contentsOf: iconURL))))
         XCTAssertTrue(icon.isTemplate)
         XCTAssertEqual(icon.size, NSSize(width: 18, height: 18))
+        let mark = try XCTUnwrap(NSBitmapImageRep(
+            cgImage: try XCTUnwrap(icon.cgImage(forProposedRect: nil, context: nil, hints: nil))))
+        var opaque = (minX: mark.pixelsWide, minY: mark.pixelsHigh, maxX: -1, maxY: -1)
+        for y in 0..<mark.pixelsHigh {
+            for x in 0..<mark.pixelsWide where (mark.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.5 {
+                opaque = (min(opaque.minX, x), min(opaque.minY, y), max(opaque.maxX, x), max(opaque.maxY, y))
+            }
+        }
+        XCTAssertEqual(mark.pixelsWide, 36)
+        XCTAssertGreaterThanOrEqual(max(opaque.maxX - opaque.minX, opaque.maxY - opaque.minY) + 1, 30)
+        XCTAssertLessThanOrEqual(abs(opaque.minX - (mark.pixelsWide - 1 - opaque.maxX)), 2)
+        XCTAssertLessThanOrEqual(abs(opaque.minY - (mark.pixelsHigh - 1 - opaque.maxY)), 2)
 
         let size = NSSize(width: 1080, height: MenuPanel.height(lines) + 90)
         let captures = try WindowlessRender.hostedInBothAppearances("menu", in: directory, size: size) { appearance in
