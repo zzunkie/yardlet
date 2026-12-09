@@ -100,7 +100,13 @@ with several answers per question, from a plugin command, for a password, a secr
 show is refused at once (`-32601`), so the agent does not wait for it. An answer the connection could not send
 keeps the card open and says so.
 
-**Scheduled** lists the profile's cron jobs (`cron.manage` `list`), disabled ones marked **Off**. The adapter also
+**Scheduled** lists the room's session heartbeat (`session.control.read`, when Hermes offers it) above the profile's
+cron jobs (`cron.manage` `list`), disabled ones marked **Off**. The two are kept apart because they run differently: a
+heartbeat (`/heartbeat`) re-enters this conversation only while it is idle and merges missed ticks into one, so its row
+says so and shows its interval or **Paused**; a cron job runs in its own session, so its row shows its schedule and,
+when Hermes recorded one, the provider and model it was pinned to when it was made. A job whose last run stopped at
+Hermes's preflight check (`last_status` `blocked_config`, which spends no tokens) shows **Setup needed** with Hermes's
+reason. A Hermes that cannot read the heartbeat lists the jobs alone. The adapter also
 reads, admits and cancels one cron firing (`cron.status`, `cron.submit`, `cron.cancel`); the details panel only
 lists jobs and changes none.
 
@@ -581,7 +587,7 @@ own order of checks:
   them and the full parameters on request. Denying it sends `cancel` with
   `_meta.codex_approval_cancellation_reason` `user`, as the provider's own client does.
   **Always allow** and **Allow this conversation** appear only for the scopes
-  (`persist`) the request offers. A browser approval with an origin and offered scopes
+  (`persist`) the request offers, and never for a sensitive write (below). A browser approval with an origin and offered scopes
   is shown the same way.
 - **One database change.** A sites database delete, insert or update is allowed only
   when its confirmation summary is the provider's canonical form of a valid change
@@ -599,7 +605,8 @@ own order of checks:
 - **Not answered here.** Tool setup suggestions, sign-in and other links, sign-ins in the
   dot's browser, email codes, location, payment setup, device verification, approval
   kinds Yardlet does not know and tool metadata the schema does not take are shown
-  with the provider's words, a reason and **Open This Dot on the Web**. Yardlet sends
+  with the provider's words, a reason and **Open This Dot on the Web**; a link request with
+  a safe `https` address also offers **Open in Browser** (below). Yardlet sends
   no answer for them, and never answers an unknown approval as an empty form.
 
 Before an answer is sent, Yardlet reads the request again
@@ -652,6 +659,39 @@ again** to save without sending. A saved answer that cannot be read locks the op
 until the person keeps it as a backup: its bytes are copied to a private file beside
 it, and then the waiting record itself is removed. Each confirmation to stop waiting
 names the answer it was asked for and lets no later answer go.
+
+### Safety rules every provider's cards share
+
+These rules sit in `PersonalAgentApprovalPolicy` and `PersonalAgentInputRequest`, above the adapters, so Dots,
+Hermes and any later provider get them alike. Each is enforced both on the card and again before an answer is
+sent.
+
+- **Sensitive writes are allowed once.** An approval is a sensitive write when the provider marks it high risk, it
+  is bound to one execution, its tool name says it sends, posts, pays, buys, transfers, books, deletes, shares,
+  invites, grants, revokes or deploys, or its parameters name an amount or a recipient (by the words in the
+  parameter's name, such as `amount`, `price`, `to`, `recipient` or `email`). Such a card never offers **Always
+  allow** or **Allow this conversation**, even when the provider offers a scope, and says why; an answer asking
+  for a scope is refused before it is sent.
+- **A changed amount, recipient or target asks again.** A card compares its amount, recipient and target terms
+  with the latest earlier request in the same conversation for the same tool (or site) that this Mac saw allowed.
+  When any differ, the card lists each change, struck-through old value to new value, with the difference for an
+  amount, offers no remembered scope and needs a new **Allow once**. An earlier request whose answer this Mac did
+  not record (answered elsewhere) is not a baseline. Nothing about earlier allowances is written to disk.
+- **Requests lapse after 30 minutes.** An approval or form stops taking answers 30 minutes after its message was
+  sent (or after this window first saw it, for a provider that gives no time), or at the provider's own
+  `expires_at` when that is sooner. The card shows the time left; when it passes, the card reads **Expired**, says
+  that nothing was sent, and its input is cleared. Yardlet sends no answer for a lapsed request, so the provider
+  keeps its own timeout. The deadline is checked when the answer is chosen and again just before the request is
+  claimed, so a click that outlives it sends nothing.
+- **Secure forms keep nothing.** A text field marked `writeOnly`, or named like a password, passcode, secret,
+  token, one-time code, PIN, card code or API key, is a secure field: it is typed into a password field, shown as
+  dots once answered, and its card says the input stays in memory. A secure form's input is cleared when it is
+  sent, declined or cancelled, when it lapses, when another agent is opened, when the window hides and when the
+  section disconnects. Form values are never written to drafts, the response journal, kept readings or logs.
+- **Web steps hand off to the browser.** A URL request (`mode` `url`) with an `https` address, no user name or
+  password in it and no control characters offers **Open in Browser** with the address's host; any other address
+  is not opened and the card says so. Yardlet sends no answer for it; the provider sees the step finish on its
+  own side.
 
 These answers act on the provider account. Their behavior here was checked with
 synthetic responses, not against the provider, and the response statuses other than

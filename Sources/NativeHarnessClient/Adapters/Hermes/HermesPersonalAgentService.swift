@@ -742,13 +742,41 @@ actor HermesPersonalAgentService: PersonalAgentClient {
     func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule] {
         let reply = try await call("cron.manage", ["action": .string("list"), "include_disabled": .bool(true)], for: agent)
         if let error = reply["error"]?.stringValue, !error.isEmpty { throw PersonalAgentFailure.invalidResponse }
-        return (reply["jobs"]?.arrayValue ?? []).compactMap { job in
-            guard let id = job["job_id"]?.stringValue else { return nil }
-            let name = job["name"]?.stringValue?.trimmed
-            let preview = job["prompt_preview"]?.stringValue?.trimmed
-            let title = name?.isEmpty == false ? name : preview?.isEmpty == false ? preview : nil
-            return PersonalAgentSchedule(id: id, title: title, isEnabled: job["enabled"]?.boolValue)
+        let jobs: [PersonalAgentSchedule] = (reply["jobs"]?.arrayValue ?? []).compactMap(Self.schedule)
+        return (await heartbeat(for: agent).map { [$0] } ?? []) + jobs
+    }
+
+    static func schedule(_ job: JSONValue) -> PersonalAgentSchedule? {
+        guard let id = job["job_id"]?.stringValue else { return nil }
+        let name = job["name"]?.stringValue?.trimmed
+        let preview = job["prompt_preview"]?.stringValue?.trimmed
+        let title = name?.isEmpty == false ? name : preview?.isEmpty == false ? preview : nil
+        var schedule = PersonalAgentSchedule(id: id, title: title, isEnabled: job["enabled"]?.boolValue)
+        schedule.timing = job["schedule"]?.stringValue.flatMap { $0.trimmed.isEmpty || $0 == "?" ? nil : $0.trimmed }
+        let model = [job["provider"]?.stringValue, job["model"]?.stringValue].compactMap { $0?.trimmed }.filter { !$0.isEmpty }
+        schedule.model = model.isEmpty ? nil : model.joined(separator: " · ")
+        if job["last_status"]?.stringValue == "blocked_config" {
+            let detail = job["last_error"]?.stringValue?.replacingOccurrences(of: "[blocked_config]", with: "").trimmed
+            schedule.blockedReason = detail ?? ""
         }
+        return schedule
+    }
+
+    static func heartbeat(_ control: JSONValue) -> PersonalAgentSchedule? {
+        let beat = control["control"]?["heartbeat"] ?? control["heartbeat"]
+        guard let beat, case .object = beat, let status = beat["status"]?.stringValue, status != "cleared" else { return nil }
+        let prompt = beat["prompt"]?.stringValue?.trimmed
+        var schedule = PersonalAgentSchedule(id: "heartbeat", title: prompt?.isEmpty == false ? prompt : nil,
+                                             isEnabled: status == "active")
+        schedule.kind = .heartbeat
+        if case let .integer(seconds)? = beat["interval_seconds"], seconds > 0 { schedule.interval = TimeInterval(seconds) }
+        return schedule
+    }
+
+    private func heartbeat(for agent: PersonalAgent) async -> PersonalAgentSchedule? {
+        guard let room = rooms[agent.id.agentID], let session = room.sessionID,
+              let reply = try? await call("session.control.read", ["session_id": .string(session)], for: agent) else { return nil }
+        return Self.heartbeat(reply)
     }
 
     func cronStatus(session: String, admission: String, for agent: PersonalAgent) async throws -> JSONValue {

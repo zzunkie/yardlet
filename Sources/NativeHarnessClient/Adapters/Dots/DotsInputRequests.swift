@@ -7,6 +7,7 @@ struct DotsInputRequest: Equatable, Sendable {
     let status: String?
     let params: JSONValue
     let kind: Kind
+    var expiresAt: Date?
 
     enum Kind: Equatable, Sendable {
         case form(CodexMCPElicitationForm, variant: FormVariant)
@@ -40,6 +41,22 @@ struct DotsInputRequest: Equatable, Sendable {
         status = value["status"]?.stringValue
         self.params = params
         kind = Self.classify(params)
+        expiresAt = Self.date(value["expires_at"]) ?? Self.date(params["_meta"]?["expires_at"])
+    }
+
+    private static func date(_ value: JSONValue?) -> Date? {
+        switch value {
+        case let .string(text)?:
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+            return formatter.date(from: text)
+        case let .integer(number)?:
+            return Date(timeIntervalSince1970: number > 100_000_000_000 ? Double(number) / 1000 : Double(number))
+        case let .number(number)? where number.isFinite:
+            return Date(timeIntervalSince1970: number > 100_000_000_000 ? number / 1000 : number)
+        default:
+            return nil
+        }
     }
 
     func key(accountID: String, userID: String, roomID: String) -> DotsResponseKey {
@@ -62,7 +79,7 @@ struct DotsInputRequest: Equatable, Sendable {
         }
         switch mode {
         case "url":
-            return .unsupported(.init(reason: .link, message: message))
+            return .unsupported(.init(reason: .link, message: message, link: params["url"]?.stringValue))
         case "openaiForm", "openai/form":
             if approvalKind != nil { return .unsupported(.init(reason: .unknownApproval, message: message)) }
             guard params["serverName"]?.stringValue != nil, message != nil,
@@ -126,6 +143,7 @@ struct DotsUnsupportedRequest: Equatable, Sendable {
     let reason: Reason
     var message: String?
     var detail: String?
+    var link: String?
 }
 
 struct DotsApproval: Equatable, Sendable {

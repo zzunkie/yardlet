@@ -29,6 +29,10 @@ final class PersonalAgentConversation {
         self.draft = draft
         self.optionReply = optionReply
     }
+
+    func forgetSecureInput() {
+        for item in requests.values where item.isSecureForm { item.clearInput() }
+    }
 }
 
 @MainActor @Observable
@@ -126,6 +130,7 @@ final class PersonalAgentCenter {
     @ObservationIgnored private var uploads: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var uploadQueues: [ObjectIdentifier: Task<Void, Never>] = [:]
     @ObservationIgnored let responses: any DotsResponseJournal
+    @ObservationIgnored var now: @MainActor () -> Date = { Date() }
     private var conversations: [PersonalAgentIdentity: PersonalAgentConversation] = [:]
     private var detailsByAgent: [PersonalAgentIdentity: PersonalAgentDetails] = [:]
     private(set) var activityReading: PersonalAgentActivityReading?
@@ -192,6 +197,7 @@ final class PersonalAgentCenter {
         let was = isVisible
         if visible { visibleReporters.insert(reporter) } else { visibleReporters.remove(reporter) }
         guard isVisible != was else { return }
+        if !isVisible { conversation?.forgetSecureInput() }
         reportShown()
         if isVisible { observeSelected() } else { stopObserving() }
     }
@@ -421,6 +427,7 @@ final class PersonalAgentCenter {
     func select(_ id: PersonalAgentIdentity) async {
         if let pending = pendingThread, pending.agent != id { pendingThread = nil }
         guard agents.contains(where: { $0.id == id }), selectedID != id else { return }
+        conversation?.forgetSecureInput()
         closeActivity()
         cancelOutputs()
         events?.cancel()
@@ -1078,6 +1085,8 @@ final class PersonalAgentCenter {
         isLoading = false
         isReconnecting = false
         for state in conversations.values {
+            state.forgetSecureInput()
+            state.requests.values.forEach { $0.lapseTimer?.cancel(); $0.lapseTimer = nil }
             state.isLoading = false
             state.loadID = nil
             for thread in state.replies.threads.values {
@@ -1103,6 +1112,7 @@ final class PersonalAgentCenter {
     }
 
     private func clear() {
+        conversations.values.forEach { $0.forgetSecureInput() }
         stopObserving()
         resumedSinceRead = []
         closeActivity()

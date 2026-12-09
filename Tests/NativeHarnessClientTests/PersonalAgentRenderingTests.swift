@@ -2576,11 +2576,12 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "requests-\(name)"))
                 try scrollToTop(host)
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "requests-top-\(name)"))
-                for label in [L10n.string("Deny"), L10n.string("Always allow"), L10n.string("Allow this conversation"),
-                              L10n.string("Submit"), "2.1 with the fixes", L10n.string("Status unknown"),
+                for label in [L10n.string("Deny"), L10n.string("Submit"), "2.1 with the fixes", L10n.string("Status unknown"),
                               L10n.string("Can't be answered here")] {
                     XCTAssertTrue(shows(label), "\(label) at \(size)")
                 }
+                XCTAssertFalse(shows(L10n.string("Always allow")), "Sending email is allowed once at a time")
+                XCTAssertFalse(shows(L10n.string("Allow this conversation")))
                 guard size.width == 1280, appearance == .light else { continue }
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Deny")))
                 try await waitUntil { await reader.answers.count == 1 }
@@ -2599,6 +2600,94 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 try scrollToTop(host)
                 try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "requests-answered-top-\(name)"))
             }
+        }
+    }
+
+    func testSafetyCardsAndScheduleKindsRenderInBothAppearances() throws {
+        func decode(_ text: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
+        func item(_ id: String, _ params: String, seenAt: Date = Date()) throws -> PersonalAgentInputRequest {
+            let value = try decode(#"{"request_id":"\#(id)","thread_id":"thread","turn_id":null,"status":"pending","params":{"threadId":"thread","serverName":"codex_apps",\#(params)}}"#)
+            let request = try XCTUnwrap(DotsInputRequest(value))
+            let item = PersonalAgentInputRequest(messageID: id, request: request,
+                                                 key: request.key(accountID: "a", userID: "p", roomID: "r"), seenAt: seenAt)
+            item.history = .none
+            item.inspection = try DotsRequestInspection(.object(["elicitation": value, "can_respond": .bool(true),
+                "runtime_status": .string("pending"), "request_fingerprint": .string("f")]))
+            return item
+        }
+        func payment(_ id: String, _ amount: String, _ to: String) throws -> PersonalAgentInputRequest {
+            try item(id, #""mode":"form","message":"Pay the invoice for the venue","requestedSchema":{"type":"object","properties":{},"required":[]},"_meta":{"codex_approval_kind":"mcp_tool_call","connector_id":"bank","connector_name":"Bank","tool_name":"create_payment","tool_title":"Create payment","tool_params":{"amount":"\#(amount)","to":"\#(to)"},"tool_params_display":[{"name":"amount","display_name":"Amount","value":"\#(amount)"},{"name":"to","display_name":"To","value":"\#(to)"}],"persist":["session","always"]}"#)
+        }
+        let allowed = try payment("first", "$40.00", "venue@example.com")
+        allowed.applied = .accept
+        let changed = try payment("second", "$42.50", "billing@example.com")
+        changed.precedents = [allowed]
+        let secure = try item("secure", #""mode":"form","message":"Sign in to the venue's booking site","requestedSchema":{"type":"object","properties":{"email":{"type":"string","title":"Email","format":"email"},"password":{"type":"string","title":"Password"}},"required":["email","password"]}"#)
+        secure.formInput = ["email": .text("ana@example.com"), "password": .text("hunter2")]
+        let link = try item("link", #""mode":"url","message":"Finish the card check with your bank","url":"https://bank.example.com/3ds?session=1""#)
+        let lapsed = try payment("old", "$40.00", "venue@example.com")
+        let old = try item("lapsed", #""mode":"form","message":"Confirm the booking time","requestedSchema":{"type":"object","properties":{},"required":[]}"#,
+                           seenAt: Date().addingTimeInterval(-31 * 60))
+        XCTAssertTrue(old.lapseIfDue(at: Date()))
+        XCTAssertNotNil(lapsed.deadline)
+
+        let agent = PersonalAgent(id: .init(accountID: "mac", userID: "local", agentID: "alpha", roomID: "alpha", provider: .hermes),
+                                  name: "Alpha", rootThreadID: nil, isPaused: false, isPrimary: true)
+        let details = PersonalAgentDetails()
+        var beat = PersonalAgentSchedule(id: "heartbeat", title: "Check the deploy and report changes", isEnabled: true)
+        beat.kind = .heartbeat
+        beat.interval = 600
+        var brief = PersonalAgentSchedule(id: "j1", title: "Morning brief", isEnabled: true)
+        brief.timing = "0 8 * * *"
+        brief.model = "openrouter · small-model"
+        var digest = PersonalAgentSchedule(id: "j3", title: "Post the weekly digest", isEnabled: true)
+        digest.model = "anthropic · claude-sonnet"
+        digest.blockedReason = "Missing credential for the notion toolset"
+        details.schedules = .loaded([beat, brief, PersonalAgentSchedule(id: "j2", title: "Check mail", isEnabled: false), digest])
+        details.memory = .loaded([])
+
+        let directory = try WindowlessRender.directory("personal-agent-requests-qa")
+        for appearance in WindowlessRender.Appearance.allCases {
+            let cards = WindowlessRender.Host(ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach([changed, secure, link, old], id: \.messageID) { item in
+                        PersonalAgentRequestCard(item: item, actions: PersonalAgentRequestActions())
+                    }
+                }
+                .padding(20)
+            }
+            .frame(width: 680, height: 1500).background(ParityTheme.canvas)
+            .environment(\.colorScheme, appearance.colorScheme), size: NSSize(width: 680, height: 1500), appearance: appearance)
+            defer { cards.close() }
+            cards.settle(passes: 8)
+            let shows = { (label: String) in cards.accessibilityElements().contains { $0.label == label || $0.value == label } }
+            for label in [L10n.string("Changed since you last allowed this"), L10n.format("Expires in %lld min", Int64(30)),
+                          L10n.string("The details changed, so this needs a new answer and can only be allowed once."),
+                          L10n.string("What you type here stays only in memory. Yardlet clears it when you send, cancel or leave this conversation."),
+                          L10n.string("Open in Browser"), L10n.string("Expired"), L10n.string("Allow once")] {
+                XCTAssertTrue(shows(label), "\(label) in \(appearance)")
+            }
+            XCTAssertFalse(shows(L10n.string("Always allow")))
+            XCTAssertFalse(cards.accessibilityElements().contains { $0.value.contains("hunter2") || $0.label.contains("hunter2") },
+                           "The password field never shows what was typed")
+            try WindowlessRender.writePNG(cards.capture().bitmap, to: directory.appending(path: "safety-cards-\(appearance.suffix).png"))
+
+            let panel = WindowlessRender.Host(
+                PersonalAgentDetailsPanel(agent: agent, avatar: nil, accountTitle: nil, details: details, isLoadingAttachment: false,
+                                          outputActions: PersonalAgentOutputActions(open: { _ in }, start: {}, readEarlier: {}, retry: {}),
+                                          retry: {}, loadMoreActivity: {})
+                    .frame(width: PersonalAgentDetailsPanel.width, height: 640).background(ParityTheme.canvas)
+                    .environment(\.colorScheme, appearance.colorScheme),
+                size: NSSize(width: PersonalAgentDetailsPanel.width, height: 640), appearance: appearance)
+            defer { panel.close() }
+            panel.settle(passes: 8)
+            let text = panel.accessibilityElements().map { $0.label + " " + $0.value }.joined(separator: "\n")
+            for part in [L10n.string("Heartbeat · checks in this conversation when it's idle"), L10n.format("Every %lld min", Int64(10)),
+                         L10n.format("Runs on its own with %@", "openrouter · small-model"),
+                         L10n.format("Setup needed: %@", "Missing credential for the notion toolset")] {
+                XCTAssertTrue(text.contains(part), "\(part) in \(appearance)")
+            }
+            try WindowlessRender.writePNG(panel.capture().bitmap, to: directory.appending(path: "schedule-kinds-\(appearance.suffix).png"))
         }
     }
 

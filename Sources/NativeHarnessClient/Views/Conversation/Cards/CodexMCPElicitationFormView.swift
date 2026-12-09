@@ -83,6 +83,10 @@ struct CodexMCPElicitationFormView: View {
     @ViewBuilder
     private func control(_ field: CodexMCPElicitationForm.Field) -> some View {
         switch field.kind {
+        case .text where field.isSecret:
+            SecureField(CodexMCPElicitationForm.placeholder(field.kind), text: text(field))
+                .conversationRequestField()
+                .accessibilityLabel(field.label)
         case .text, .number:
             TextField(CodexMCPElicitationForm.placeholder(field.kind), text: text(field))
                 .conversationRequestField()

@@ -415,6 +415,122 @@ final class DotsInputRequestTests: XCTestCase {
         await center.disconnect()
     }
 
+    func testASensitiveWriteIsAllowedOnlyOnceAndAChangedAmountOrRecipientAsksAgain() async throws {
+        let journal = DotsMemoryResponseJournal()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let reader = InputRequestReader(messages: [
+            message("first", try payment("first", amount: "$40.00", to: "ana@example.com"), at: start),
+            message("second", try payment("second", amount: "$42.50", to: "ben@example.com"), at: start),
+            message("list", try request(params(message: "List events",
+                meta: #"{"codex_approval_kind":"mcp_tool_call","connector_id":"calendar","tool_name":"list_events","tool_params":{"calendar":"work"},"persist":["session","always"]}"#)), at: start)
+        ])
+        let center = PersonalAgentCenter(responses: journal)
+        center.now = { start.addingTimeInterval(60) }
+        await center.connect(sourceKey: "home") { reader }
+        let first = try await answerable(center, "first")
+        let second = try await answerable(center, "second")
+        let list = try await answerable(center, "list")
+
+        let always = try XCTUnwrap(try approval(first).allow(.always))
+        XCTAssertEqual(try approval(first).persist, [.session, .always], "The provider offered both scopes")
+        XCTAssertTrue(first.isSensitiveWrite)
+        XCTAssertEqual(first.offeredPersist, [])
+        XCTAssertFalse(first.offers(always))
+        await center.respond(to: first, with: always)
+        var answers = await reader.answers
+        XCTAssertTrue(answers.isEmpty, "Always allow is refused before anything is sent")
+        XCTAssertFalse(list.isSensitiveWrite)
+        XCTAssertEqual(list.offeredPersist, [.session, .always])
+        XCTAssertTrue(second.changes.isEmpty, "Nothing was allowed yet")
+
+        await center.respond(to: first, with: try XCTUnwrap(try approval(first).allow()))
+        answers = await reader.answers
+        XCTAssertEqual(answers.map(\.result.persist), [nil])
+        XCTAssertEqual(first.phase, .closed(.allowed))
+        XCTAssertEqual(second.changes.map(\.name), ["Amount", "To"])
+        XCTAssertEqual(second.changes.first?.before, "$40.00")
+        XCTAssertEqual(second.changes.first?.after, "$42.50")
+        XCTAssertEqual(second.changes.first?.difference, "+$2.50")
+        XCTAssertEqual(second.changes.last?.after, "ben@example.com")
+        XCTAssertEqual(PersonalAgentApprovalPolicy.difference(from: "₩12,000", to: "₩11,500"), "−₩500")
+        await center.disconnect()
+    }
+
+    func testAnUnansweredRequestLapsesAfterThirtyMinutesAndALateClickSendsNothing() async throws {
+        let journal = DotsMemoryResponseJournal()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var soon = try toolRequest(id: "soon")
+        if case var .object(object) = soon {
+            object["expires_at"] = .string("2027-01-15T08:05:00Z")
+            soon = .object(object)
+        }
+        let reader = InputRequestReader(messages: [message("late", try toolRequest(id: "late"), at: start),
+                                                   message("race", try toolRequest(id: "race"), at: start),
+                                                   message("soon", soon, at: start)])
+        var now = start.addingTimeInterval(10 * 60)
+        let center = PersonalAgentCenter(responses: journal)
+        center.now = { now }
+        await center.connect(sourceKey: "home") { reader }
+        let late = try await answerable(center, "late")
+        let race = try await answerable(center, "race")
+        XCTAssertEqual(late.deadline, start.addingTimeInterval(30 * 60))
+        XCTAssertEqual(center.conversation?.requests["soon"]?.deadline, ISO8601DateFormatter().date(from: "2027-01-15T08:05:00Z"),
+                       "A shorter expiry from the provider wins")
+
+        now = start.addingTimeInterval(29 * 60)
+        await reader.holdNextInspect()
+        let pending = Task { await center.respond(to: race, with: self.deny(race)) }
+        try await waitUntil { await reader.hasHeldInspect() }
+        now = start.addingTimeInterval(31 * 60)
+        await reader.releaseInspect()
+        await pending.value
+        XCTAssertEqual(race.phase, .closed(.lapsed))
+        XCTAssertNil(try journal.record(for: race.key), "A click that outlives the deadline claims nothing")
+
+        await center.respond(to: late, with: deny(late))
+        let answers = await reader.answers
+        XCTAssertTrue(answers.isEmpty)
+        XCTAssertEqual(late.phase, .closed(.lapsed))
+        center.lapseInputRequests()
+        XCTAssertEqual(center.conversation?.requests["soon"]?.phase, .closed(.lapsed))
+        await center.disconnect()
+    }
+
+    func testASecureFormKeepsItsInputOnlyUntilItIsAnsweredOrLeftAndHandsOffOnlyHttpsLinks() async throws {
+        let schema = #"{"type":"object","properties":{"password":{"type":"string","title":"Password"},"code":{"type":"string","title":"Code","writeOnly":true},"note":{"type":"string"}},"required":["password"]}"#
+        let reader = InputRequestReader(messages: [message("secure", try request(params(message: "Sign in", schema: schema), id: "secure")),
+                                                   message("again", try request(params(message: "Sign in again", schema: schema), id: "again"))])
+        let center = PersonalAgentCenter()
+        await center.connect(sourceKey: "home") { reader }
+        let secure = try await answerable(center, "secure")
+        guard case let .form(form, _) = secure.request.kind else { return XCTFail() }
+        XCTAssertEqual(form.fields.map(\.isSecret), [true, true, false])
+        XCTAssertTrue(secure.isSecureForm)
+        XCTAssertEqual(form.answered(.resolved(.object(["action": .string("accept"),
+            "content": .object(["password": .string("hunter2")])]))).sentText(of: form.fields[0]), "••••••••")
+
+        secure.formInput = ["password": .text("hunter2"), "note": .text("hi")]
+        await center.respond(to: secure, with: .decline)
+        XCTAssertTrue(secure.formInput.isEmpty, "Declining clears what was typed")
+        let again = try await answerable(center, "again")
+        again.formInput = ["password": .text("hunter2")]
+        await center.select(reader.other.id)
+        XCTAssertTrue(again.formInput.isEmpty, "Leaving the conversation clears it")
+
+        XCTAssertEqual(PersonalAgentHandoff.url("https://example.com/sign-in?x=1")?.host(), "example.com")
+        for blocked in ["http://example.com", "javascript:alert(1)", "file:///etc/hosts", "https://user:secret@example.com",
+                        " https://example.com", "https:///path", "data:text/html,hi", "yardlet://open"] {
+            XCTAssertNil(PersonalAgentHandoff.url(blocked), blocked)
+        }
+        guard case let .unsupported(link) = try kind(params(mode: "url", meta: #"{"url":"x"}"#)) else { return XCTFail() }
+        XCTAssertEqual(link.reason, .link)
+        var withURL = try params(mode: "url")
+        if case var .object(object) = withURL { object["url"] = .string("https://example.com/pay"); withURL = .object(object) }
+        guard case let .unsupported(handoff) = try kind(withURL) else { return XCTFail() }
+        XCTAssertEqual(handoff.link, "https://example.com/pay")
+        await center.disconnect()
+    }
+
     private func value(_ text: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
@@ -437,18 +553,23 @@ final class DotsInputRequestTests: XCTestCase {
         try XCTUnwrap(DotsInputRequest(request(params))).kind
     }
 
-    private func request(_ params: JSONValue) throws -> JSONValue {
-        .object(["request_id": .string("request"), "thread_id": .string("thread"), "turn_id": .string("turn"),
+    private func request(_ params: JSONValue, id: String = "request") throws -> JSONValue {
+        .object(["request_id": .string(id), "thread_id": .string("thread"), "turn_id": .string("turn"),
                  "status": .string("pending"), "params": params])
     }
 
-    private func toolRequest() throws -> JSONValue {
+    private func toolRequest(id: String = "request") throws -> JSONValue {
         try request(params(message: "Send the prepared item",
-            meta: #"{"codex_approval_kind":"mcp_tool_call","connector_id":"connector_example","tool_name":"send_item","tool_params":{"item":"example"}}"#))
+            meta: #"{"codex_approval_kind":"mcp_tool_call","connector_id":"connector_example","tool_name":"send_item","tool_params":{"item":"example"}}"#), id: id)
     }
 
-    private func message(_ id: String, _ request: JSONValue) -> PersonalAgentMessage {
-        var message = PersonalAgentMessage(id: id, author: .agent, text: "", createdAt: nil, isDeleted: false, attachments: [])
+    private func payment(_ id: String, amount: String, to: String) throws -> JSONValue {
+        try request(params(message: "Pay the invoice",
+            meta: #"{"codex_approval_kind":"mcp_tool_call","connector_id":"bank","tool_name":"create_payment","tool_params":{"amount":"\#(amount)","to":"\#(to)"},"tool_params_display":[{"name":"amount","display_name":"Amount","value":"\#(amount)"},{"name":"to","display_name":"To","value":"\#(to)"}],"persist":["session","always"]}"#), id: id)
+    }
+
+    private func message(_ id: String, _ request: JSONValue, at date: Date? = nil) -> PersonalAgentMessage {
+        var message = PersonalAgentMessage(id: id, author: .agent, text: "", createdAt: date, isDeleted: false, attachments: [])
         message.inputRequest = request
         return message
     }

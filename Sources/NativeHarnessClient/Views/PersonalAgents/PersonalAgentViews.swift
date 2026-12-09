@@ -290,7 +290,8 @@ struct PersonalAgentsContent: View {
             respond: { item, result in Task { await center.respond(to: item, with: result) } },
             check: { item in Task { await center.checkInputRequest(item) } },
             choose: { id, index in Task { await center.chooseOption(index, in: id) } },
-            retryOption: { Task { await center.retryOptionReply() } })
+            retryOption: { Task { await center.retryOptionReply() } },
+            openLink: { url in _ = (opener ?? .live).openWeb(url) })
     }
 
     private func dismissRaisedDetails() {
@@ -1029,14 +1030,68 @@ struct PersonalAgentDetailsPanel: View {
 
     private var schedules: some View {
         state(details?.schedules, empty: L10n.string("No scheduled tasks."), isEmpty: \.isEmpty) { items in
-            SessionRailLimitedList(items: items, limit: 5) { item in
-                SessionRailRow(systemName: "clock", title: item.title ?? L10n.string("Scheduled task")) {
-                    if item.isEnabled == false {
-                        Text(L10n.string("Off")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items.filter { $0.kind == .heartbeat }) { heartbeatRow($0) }
+                let jobs = items.filter { $0.kind == .scheduled }
+                if !jobs.isEmpty {
+                    SessionRailLimitedList(items: jobs, limit: 5) { scheduleRow($0) }
                 }
             }
         }
+    }
+
+    private func heartbeatRow(_ item: PersonalAgentSchedule) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            SessionRailRow(systemName: "heart", title: item.title ?? L10n.string("Heartbeat")) {
+                Text(item.isEnabled == false ? L10n.string("Paused") : Self.every(item.interval))
+                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
+            }
+            scheduleNote(L10n.string("Heartbeat · checks in this conversation when it's idle"), systemName: nil)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func scheduleRow(_ item: PersonalAgentSchedule) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            SessionRailRow(systemName: "clock", title: item.title ?? L10n.string("Scheduled task")) {
+                if item.isEnabled == false {
+                    Text(L10n.string("Off")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
+                } else if let timing = item.timing {
+                    Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+                }
+            }
+            if let model = item.model {
+                scheduleNote(L10n.format("Runs on its own with %@", model), systemName: "pin")
+            }
+            if let reason = item.blockedReason {
+                Label {
+                    Text(reason.isEmpty ? L10n.string("Setup needed. It won't run until its setup is fixed.")
+                         : L10n.format("Setup needed: %@", reason))
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                    .font(.yardlet(.caption, scale: interfaceScale))
+                    .foregroundStyle(.orange)
+                    .padding(.leading, 24 * interfaceScale)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func scheduleNote(_ text: String, systemName: String?) -> some View {
+        HStack(spacing: 4) {
+            if let systemName { Image(systemName: systemName).accessibilityHidden(true) }
+            Text(text).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.yardlet(.caption, scale: interfaceScale))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 24 * interfaceScale)
+    }
+
+    static func every(_ interval: TimeInterval?) -> String {
+        guard let interval, interval > 0 else { return L10n.string("On") }
+        let minutes = Int((interval / 60).rounded())
+        if minutes >= 60, minutes % 60 == 0 { return L10n.format("Every %lld h", Int64(minutes / 60)) }
+        return L10n.format("Every %lld min", Int64(max(1, minutes)))
     }
 
     private var computers: some View {
