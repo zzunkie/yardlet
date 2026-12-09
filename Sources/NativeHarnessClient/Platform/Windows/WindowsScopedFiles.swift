@@ -52,6 +52,32 @@ struct ScopedFiles {
         return inFolder(Array(path.dropLast())) { Self.open($0 + "\\" + last, directory: directory, asItself: true) }
     }
 
+    func createPrivateFile(_ path: [String]) -> Bool {
+        guard path.count >= 2, path.allSatisfy(Self.isPlainName) else { return false }
+        let name = path[path.count - 1], folder = path[path.count - 2]
+        let made = inFolder(Array(path.dropLast(2))) { parent -> Bool? in
+            let location = parent + "\\" + folder
+            if let item = Self.open(location, directory: true, asItself: true) {
+                CloseHandle(item.handle)
+                return true
+            }
+            _ = location.withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) }
+            guard let item = Self.open(location, directory: true, asItself: true) else { return false }
+            CloseHandle(item.handle)
+            return true
+        }
+        guard made == true else { return false }
+        let created = inFolder(Array(path.dropLast())) { folder -> Bool? in
+            let handle = (folder + "\\" + name).withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else { return false }
+            CloseHandle(handle)
+            return true
+        }
+        return created == true
+    }
+
     func inFolder<Value>(_ folders: [String], _ body: (String) throws -> Value?) rethrows -> Value? {
         guard folders.allSatisfy(Self.isPlainName),
               let top = Self.open(PathRules.windows.nativePath(of: root), directory: true, asItself: false) else {

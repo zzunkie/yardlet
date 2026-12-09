@@ -125,20 +125,10 @@ struct HermesMemoryFiles: Sendable {
         guard current.revision == revision else { throw PersonalAgentFailure.memoryChanged }
         let root = folders.resolvedRoot
         let files = ScopedFiles(root: root)
-        if current.revision == Self.absent {
-            let folder = Array(path.dropLast())
-            let folderURL = folder.reduce(root) { $0.appending(path: $1, directoryHint: .isDirectory) }
-            if try HermesProfileFolders.kind(of: folderURL) == nil {
-                try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: false,
-                                                        attributes: [.posixPermissions: 0o700])
-            }
-            guard files.isDirectory(folder) else { throw PersonalAgentFailure.memoryRefused }
-            let fileURL = folderURL.appending(path: path[path.count - 1], directoryHint: .notDirectory)
-            do { try Data().write(to: fileURL, options: .withoutOverwriting) } catch {
-                throw PersonalAgentFailure.memoryChanged
-            }
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path(percentEncoded: false))
-            guard files.isRegularFile(path) else { throw PersonalAgentFailure.memoryRefused }
+        if current.revision == Self.absent, !files.createPrivateFile(path) {
+            let now = try? read(kind, profile: profile)
+            throw now.map { $0.revision != Self.absent } == true ? PersonalAgentFailure.memoryChanged
+                : PersonalAgentFailure.memoryRefused
         }
         do {
             try WorkspaceFileReplacement.replace(path: path.joined(separator: "/"), in: root, with: data,

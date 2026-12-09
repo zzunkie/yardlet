@@ -84,17 +84,39 @@ enum HermesCLIRun {
         let process = Process()
         let output = Pipe()
         private let lock = NSLock()
+        private let ended = DispatchSemaphore(value: 0)
         private var data = Data()
+        private var stopped = false
 
-        func collect() {
+        func start() -> Bool {
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let chunk = handle.availableData
-                guard let self, !chunk.isEmpty else { return }
+                guard let self else { return }
+                guard !chunk.isEmpty else {
+                    handle.readabilityHandler = nil
+                    self.ended.signal()
+                    return
+                }
                 self.lock.withLock { if self.data.count < 64 * 1024 { self.data.append(chunk) } }
+            }
+            let started = lock.withLock {
+                guard !stopped else { return false }
+                do { try process.run() } catch { return false }
+                return true
+            }
+            if !started { output.fileHandleForReading.readabilityHandler = nil }
+            return started
+        }
+
+        func stop() {
+            lock.withLock {
+                stopped = true
+                if process.isRunning { process.terminate() }
             }
         }
 
         func collected() -> Data {
+            _ = ended.wait(timeout: .now() + 2)
             output.fileHandleForReading.readabilityHandler = nil
             return lock.withLock { data }
         }
@@ -113,25 +135,22 @@ enum HermesCLIRun {
             await withCheckedContinuation { (done: CheckedContinuation<(exitCode: Int32, stdout: String), Never>) in
                 let timer = Task.detached {
                     try? await Task.sleep(for: timeout)
-                    if !Task.isCancelled, running.process.isRunning { running.process.terminate() }
+                    if !Task.isCancelled { running.stop() }
                 }
                 DispatchQueue.global(qos: .utility).async {
-                    running.collect()
-                    do { try running.process.run() } catch {
+                    guard running.start() else {
                         timer.cancel()
-                        _ = running.collected()
                         return done.resume(returning: (-1, ""))
                     }
                     running.process.waitUntilExit()
                     timer.cancel()
-                    Thread.sleep(forTimeInterval: 0.05)
                     let data = running.collected()
                     let status = running.process.terminationReason == .exit ? running.process.terminationStatus : -1
                     done.resume(returning: (status, String(decoding: data, as: UTF8.self)))
                 }
             }
         } onCancel: {
-            if running.process.isRunning { running.process.terminate() }
+            running.stop()
         }
     }
 }

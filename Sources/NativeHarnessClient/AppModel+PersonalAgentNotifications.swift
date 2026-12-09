@@ -42,6 +42,8 @@ extension AppModel {
         let state = [isOn ? "on" : "off", defaults.string(forKey: accountKey), hermes?.path()]
         guard force || state != personalAgentPreferenceState else { return }
         personalAgentPreferenceState = state
+        personalAgentWatch.preparing?.cancel()
+        personalAgentWatch.preparing = nil
         personalAgentReadings.keepsFiles = isOn
         guard isOn else {
             personalAgentWatch.stop()
@@ -60,9 +62,10 @@ extension AppModel {
         let home = runtime == nil ? "" : account?.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
             ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
         let connection = account?.connection
-        Task {
+        personalAgentWatch.preparing = Task {
             let providers = await personalAgentProviders(runtime: runtime, connection: connection, hermes: hermes)
-            guard personalAgentPreferenceState == state else { return }
+            guard !Task.isCancelled, personalAgentPreferenceState == state else { return }
+            personalAgentWatch.preparing = nil
             guard !providers.isEmpty else { return personalAgentWatch.stop() }
             let key = [accountID, home, runtime?.path() ?? "", hermes?.path() ?? ""].joined(separator: "|")
                 + "|" + providers.map(\.id.rawValue).joined(separator: ",")

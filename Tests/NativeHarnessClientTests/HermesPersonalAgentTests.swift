@@ -322,6 +322,13 @@ final class HermesPersonalAgentTests: XCTestCase {
             #"echo '{"state":"absent","message":"gateway absent: not_running"}'; exit 3"#))
         let attached = await attach.attach(profile: "alpha", mode: .discover)
         XCTAssertEqual(attached, .notRunning)
+        let slow = try script("hermes-slow", "sleep 30")
+        let clock = ContinuousClock.now
+        let stopped = Task { await HermesCLIRun.run(slow, arguments: [], timeout: .seconds(60)) }
+        stopped.cancel()
+        let ended = await stopped.value
+        XCTAssertEqual(ended.exitCode, -1)
+        XCTAssertLessThan(ContinuousClock.now - clock, .seconds(10), "Cancelling the attach ends the CLI it started")
         let refused = await attach.attach(profile: "../alpha", mode: .start)
         XCTAssertEqual(refused, .notRunning, "A profile name outside Hermes's naming never reaches the CLI")
     }
@@ -368,6 +375,10 @@ final class HermesPersonalAgentTests: XCTestCase {
 
         let created = try FileManager.default.attributesOfItem(atPath: root.appending(path: "profiles/alpha/SOUL.md").path())
         XCTAssertEqual((created[.posixPermissions] as? NSNumber)?.intValue, 0o600, "A file Yardlet creates is private")
+        let memories = try FileManager.default.attributesOfItem(atPath: root.appending(path: "profiles/alpha/memories").path())
+        XCTAssertEqual((memories[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        let note = try FileManager.default.attributesOfItem(atPath: root.appending(path: "profiles/alpha/memories/MEMORY.md").path())
+        XCTAssertEqual((note[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         let delta = root.appending(path: "profiles/delta")
         try FileManager.default.createDirectory(at: delta.appending(path: "memories"), withIntermediateDirectories: true)
         try Data([0xff, 0xfe, 0x00]).write(to: delta.appending(path: "memories/USER.md"))
