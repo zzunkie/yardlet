@@ -7,4 +7,5 @@ struct ScopedFiles {
     func directories(_ path: [String], limit: Int) throws -> [String] { [] }
     func names(_ path: [String], limit: Int) throws -> [String] { [] }
     func openRegularFile(_ path: [String]) -> OpenFile? { nil }
+    func createPrivateFile(_ path: [String]) -> Bool { false }
 }

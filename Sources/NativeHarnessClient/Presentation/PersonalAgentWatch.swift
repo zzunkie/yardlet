@@ -44,6 +44,7 @@ final class PersonalAgentWatch {
     @ObservationIgnored private var client: (any PersonalAgentClient)?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored var preparing: Task<Void, Never>?
     @ObservationIgnored private var agents: [String: PersonalAgent] = [:]
     @ObservationIgnored private var rooms: [String: Room] = [:]
     @ObservationIgnored private var shown: [ObjectIdentifier: PersonalAgentIdentity] = [:]
@@ -91,6 +92,8 @@ final class PersonalAgentWatch {
     }
 
     func stop() {
+        preparing?.cancel()
+        preparing = nil
         end()
         source = nil
         makeClient = nil
@@ -136,7 +139,7 @@ final class PersonalAgentWatch {
 
     private static func endsTheWatch(_ error: Error) -> Bool {
         switch error as? PersonalAgentFailure {
-        case .network?, .unavailable?: false
+        case .network?, .unavailable?, .gatewayUnavailable?: false
         default: true
         }
     }

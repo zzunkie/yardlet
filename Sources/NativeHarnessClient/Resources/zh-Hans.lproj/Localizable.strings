@@ -4551,3 +4551,11 @@
 "This task runs without asking you." = "此任务运行时不会询问你。";
 "Model: %@" = "模型：%@";
 "(%lld more characters)" = "（还有 %lld 个字符）";
+"Hermes is not running on this Mac. Try again to start it." = "Hermes 未在这台 Mac 上运行。再试一次即可启动它。";
+"The agent changed this file while you were editing. Revert to read the new version." = "你编辑期间智能体修改了此文件。请点“还原”读取新内容。";
+"This file is not a plain file in the agent's folder, so Yardlet does not open it." = "此文件不是智能体文件夹中的普通文件，Yardlet 不会打开它。";
+"Hermes is waiting for your answer." = "Hermes 正在等待你的回答。";
+"%@ characters, over the limit Hermes keeps" = "%@ 个字符，超过了 Hermes 保留的上限";
+"%@ characters" = "%@ 个字符";
+"Revert" = "还原";
+"This file is not UTF-8 text, so Yardlet does not open it." = "此文件不是 UTF-8 文本，Yardlet 不会打开它。";

@@ -2285,6 +2285,7 @@ struct MainWindow: View {
     private var personalLoadKey: String {
         guard personalAgentsWanted else { return "tasks" }
         return personalDraftKey + "|" + (model.runtimeSelections.knownURL(for: .codex)?.path() ?? "")
+            + "|" + (model.runtimeSelections.knownURL(for: .hermes)?.path() ?? "")
     }
 
     private var personalDraftKey: String {
@@ -2301,21 +2302,26 @@ struct MainWindow: View {
             if let shown = model.splits.shownPersonalAgent, !Task.isCancelled { await showPersonalAgent(shown) }
             return
         }
-        guard let runtime = model.runtimeSelections.selectedURL(for: .codex) else {
+        let codex = model.runtimeSelections.selectedURL(for: .codex)
+        let account = codex == nil ? nil : personalAccounts.first(where: { $0.id == personalAccountID })
+        if codex != nil, account == nil, let first = personalAccounts.first {
+            personalAccountID = first.id
+            return
+        }
+        let key = personalLoadKey
+        let providers = await model.personalAgentProviders(runtime: account == nil ? nil : codex,
+                                                           connection: account?.connection)
+        guard !Task.isCancelled else { return }
+        guard !providers.isEmpty else {
             await personalAgents.disconnect()
             guard !Task.isCancelled else { return }
             personalAgents.showUnavailable(.runtimeUnavailable)
             return
         }
-        guard let account = personalAccounts.first(where: { $0.id == personalAccountID }) else {
-            if let first = personalAccounts.first { personalAccountID = first.id }
-            return
-        }
-        let key = personalLoadKey
-        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey,
-                                     providers: model.personalAgentProviders(runtime: runtime, connection: account.connection))
+        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey, providers: providers)
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
-        model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)
+        model.notePersonalAgentsRead(accountChoiceID: account?.id ?? AppModel.hermesOnlyPersonalAgents,
+                                     hasAgents: !personalAgents.agents.isEmpty)
         if let shown = model.splits.shownPersonalAgent { await showPersonalAgent(shown) }
     }
 

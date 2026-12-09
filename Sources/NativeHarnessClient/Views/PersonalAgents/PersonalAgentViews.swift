@@ -142,7 +142,7 @@ struct PersonalAgentsContent: View {
                             live: center,
                             playsPet: reading == nil,
                             reconnecting: center.isReconnecting,
-                            connectionFailure: center.failure ?? center.providerFailures[agent.provider],
+                            connectionFailure: center.providerFailures[agent.provider] ?? center.failure,
                             showsDetails: showsDetailsBeside || showsDetailsRaised,
                             isLoadingAttachment: loadingAttachment,
                             attachmentFailure: attachmentFailure,
@@ -226,7 +226,7 @@ struct PersonalAgentsContent: View {
     }
 
     private var shownFailure: PersonalAgentFailure? {
-        center.failure ?? showing.flatMap { center.providerFailures[$0.provider] }
+        showing.flatMap { center.providerFailures[$0.provider] } ?? center.failure
     }
 
     private var isMissing: Bool {
@@ -522,7 +522,7 @@ struct PersonalAgentConversationView: View {
                 content: { AnyView(messageRow($0, startsRun: $1, inThread: true)) })) { focus, keys, escape in
                 PersonalAgentComposer(draft: conversation.draft, agentName: agent.name, send: send, files: files,
                                       allowsFiles: conversation.allowsAttachments && agent.capabilities.contains(.attachments), focusRequest: focus, replyKeys: keys,
-                                      onEscape: escape)
+                                      onEscape: escape, stops: agent.capabilities.contains(.stopTurn) ? live : nil)
             }
                 .conversationColumn().padding(.top, 6).padding(.bottom, 16)
         }
@@ -847,7 +847,17 @@ struct PersonalAgentDetailsPanel: View {
                 if agent.capabilities.contains(.computers), agent.rootThreadID != nil {
                     section(L10n.string("Computers")) { computers }
                 }
-                if let outputs = details?.outputs {
+                if agent.capabilities.contains(.memoryFiles) {
+                    section(L10n.string("Memory")) {
+                        state(details?.memory, empty: "", isEmpty: { _ in false }) { files in
+                            if let details, let live {
+                                PersonalAgentMemoryEditor(files: files, details: details, center: live)
+                                    .id(agent.id)
+                            }
+                        }
+                    }
+                }
+                if agent.capabilities.contains(.attachments), let outputs = details?.outputs {
                     section(L10n.string("Outputs")) {
                         PersonalAgentOutputsList(outputs: outputs, isOpening: isLoadingAttachment, actions: outputActions,
                                                  openFailure: outputFailure)
@@ -1098,6 +1108,7 @@ private struct PersonalAgentComposer: View {
     var focusRequest: String? = nil
     var replyKeys: PersonalAgentReplyKeys? = nil
     var onEscape: () -> Void = {}
+    var stops: PersonalAgentCenter? = nil
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @FocusState private var focused: Bool
     @State private var confirmsEditing = false
@@ -1152,6 +1163,7 @@ private struct PersonalAgentComposer: View {
                             .accessibilityLabel(L10n.string("Add files or photos"))
                             .disabled(!allowsFiles || draft.files.count >= PersonalAgentFileRules.maximumCount)
                         Spacer()
+                        if let stops { PersonalAgentStopButton(center: stops) }
                         if draft.isSending { ProgressView().controlSize(.small) }
                         if draft.pending == nil {
                             ParityIconButton(systemName: "arrow.up", help: L10n.string("Send"), isProminent: true,

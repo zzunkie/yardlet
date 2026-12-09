@@ -104,11 +104,15 @@ Yardlet reads and stores beside it.
 - Read [PERSONAL_AGENTS](PERSONAL_AGENTS.md#providers) first.
 - A provider is a `PersonalAgentClient` registered as a `PersonalAgentProvider` with its own
   `PersonalAgentProviderID`; `PersonalAgentRouter` (`Domain/PersonalAgentRouter.swift`) lists every provider's
-  agents and sends each call to the provider named in the agent's identity. Dots is the first adapter
-  (`Adapters/Dots/`), registered in `AppModel.personalAgentProviders`.
+  agents and sends each call to the provider named in the agent's identity. Dots (`Adapters/Dots/`) and Hermes
+  Agent (`Adapters/Hermes/`) are registered in `AppModel.personalAgentProviders`; Hermes only when the selected
+  Hermes CLI offers `hermes gateway attach`.
 - Say what the provider supports with `PersonalAgentProviderCapabilities` on each agent; screens and the router
-  read those flags rather than the provider's name.
-- Tests to extend: `PersonalAgentTests` (a second fixture provider beside Dots), `DotsServiceTests`.
+  read those flags rather than the provider's name. Memory files (`memoryFiles`, `saveMemoryFile`) and stopping a
+  turn (`cancelTurn`) are provider-neutral methods behind the `memoryFiles` and `stopTurn` flags, so another
+  provider reuses the details panel's **Memory** card and the composer's Stop button by implementing them.
+- Tests to extend: `PersonalAgentTests` (a second fixture provider beside Dots), `DotsServiceTests`,
+  `HermesPersonalAgentTests` (a fake `hermes-gateway-v1` socket in `Support/FakeHermesGateway.swift`).
 
 ### MCP tool or connector
 

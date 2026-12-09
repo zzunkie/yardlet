@@ -56,6 +56,30 @@ struct ScopedFiles {
         }
         return result
     }
+    func createPrivateFile(_ path: [String]) -> Bool {
+        guard let name = path.last, path.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") }) else {
+            return false
+        }
+        var fd = openRoot(root.path)
+        guard fd >= 0 else { return false }
+        let folders = Array(path.dropLast())
+        for (index, component) in folders.enumerated() {
+            let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+            var next = openat(fd, component, flags)
+            if next < 0, errno == ENOENT, index == folders.count - 1 {
+                if mkdirat(fd, component, 0o700) != 0, errno != EEXIST { close(fd); return false }
+                next = openat(fd, component, flags)
+            }
+            close(fd)
+            guard next >= 0 else { return false }
+            fd = next
+        }
+        let file = openat(fd, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        close(fd)
+        guard file >= 0 else { return false }
+        close(file)
+        return true
+    }
     func openRegularFile(_ path: [String]) -> OpenFile? {
         let fd = open(path, directory: false)
         guard fd >= 0 else { return nil }

@@ -11,6 +11,7 @@ struct PersonalAgentProviderID: RawRepresentable, Hashable, Codable, Sendable {
     init(rawValue: String) { self.rawValue = rawValue }
 
     static let dots = PersonalAgentProviderID(rawValue: "dots")
+    static let hermes = PersonalAgentProviderID(rawValue: "hermes")
 
     func scoped(_ key: String) -> String { self == .dots ? key : rawValue + "\u{0}" + key }
 }
@@ -28,11 +29,20 @@ struct PersonalAgentProviderCapabilities: OptionSet, Hashable, Codable, Sendable
     static let pets = Self(rawValue: 1 << 7)
     static let originalApp = Self(rawValue: 1 << 8)
     static let memoryFiles = Self(rawValue: 1 << 9)
+    static let stopTurn = Self(rawValue: 1 << 10)
 
     static let dots: Self = [.attachments, .replies, .inputRequests, .cloudActivity, .threads, .schedules, .computers,
                              .pets, .originalApp]
 
-    static func standard(for provider: PersonalAgentProviderID) -> Self { provider == .dots ? .dots : [] }
+    static let hermes: Self = [.inputRequests, .schedules, .memoryFiles, .stopTurn]
+
+    static func standard(for provider: PersonalAgentProviderID) -> Self {
+        switch provider {
+        case .dots: .dots
+        case .hermes: .hermes
+        default: []
+        }
+    }
 }
 
 enum PersonalAgentConnection: Equatable, Sendable {
@@ -229,6 +239,20 @@ struct PersonalAgentSchedule: Identifiable, Equatable, Sendable {
     let id: String
     let title: String?
     let isEnabled: Bool?
+}
+
+struct PersonalAgentMemoryFile: Identifiable, Equatable, Sendable {
+    enum Kind: String, CaseIterable, Sendable {
+        case soul = "SOUL.md", user = "USER.md", memory = "MEMORY.md"
+    }
+
+    let kind: Kind
+    let text: String
+    let revision: String
+    var characterLimit: Int?
+    var failure: PersonalAgentFailure? = nil
+
+    var id: Kind { kind }
 }
 
 struct PersonalAgentThreadBinding: Identifiable, Equatable, Sendable {
@@ -478,6 +502,10 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
     case remoteAddress
     case tooLarge
     case repliesNotAllowed
+    case gatewayUnavailable
+    case memoryChanged
+    case memoryRefused
+    case memoryUnreadable
 
     var message: String {
         switch self {
@@ -508,6 +536,10 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
         case .remoteAddress: L10n.string("This address is on the dot's computer, so it cannot be opened on this Mac.")
         case .tooLarge: L10n.string("This part of the task is too large to show here.")
         case .repliesNotAllowed: L10n.string("Replies cannot be sent in this conversation. Your draft is still here.")
+        case .gatewayUnavailable: L10n.string("Hermes is not running on this Mac. Try again to start it.")
+        case .memoryChanged: L10n.string("The agent changed this file while you were editing. Revert to read the new version.")
+        case .memoryRefused: L10n.string("This file is not a plain file in the agent's folder, so Yardlet does not open it.")
+        case .memoryUnreadable: L10n.string("This file is not UTF-8 text, so Yardlet does not open it.")
         }
     }
 }
@@ -555,6 +587,10 @@ protocol PersonalAgentClient: Actor {
     func outputItems(_ threadID: String, turnID: String, cursor: String?,
                      for agent: PersonalAgent) async throws -> CodexItemPage
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload
+    func memoryFiles(for agent: PersonalAgent) async throws -> [PersonalAgentMemoryFile]
+    func saveMemoryFile(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
+                        for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile
+    func cancelTurn(for agent: PersonalAgent) async throws
     func stop() async
 }
 
@@ -598,6 +634,12 @@ extension PersonalAgentClient {
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         throw PersonalAgentFailure.remoteFile
     }
+    func memoryFiles(for agent: PersonalAgent) async throws -> [PersonalAgentMemoryFile] { [] }
+    func saveMemoryFile(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
+                        for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile {
+        throw PersonalAgentFailure.unavailable
+    }
+    func cancelTurn(for agent: PersonalAgent) async throws { throw PersonalAgentFailure.unavailable }
 }
 
 enum DotsResponseOutcome: Equatable, Sendable {

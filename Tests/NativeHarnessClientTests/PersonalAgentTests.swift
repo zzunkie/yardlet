@@ -1916,6 +1916,11 @@ final class PersonalAgentTests: XCTestCase {
         XCTAssertNil(center.failure, "One provider failing leaves the others in place")
         XCTAssertEqual(center.providerFailures, [other: .network])
         XCTAssertEqual(center.agents.map(\.connection), [.online, .offline])
+        center.accept(PersonalAgentFailure.unavailable, provider: .dots)
+        XCTAssertEqual(center.failure, .unavailable, "The last provider failing at run time shows a failure, not an empty section")
+        await bots.failAgents(nil)
+        await center.connect(sourceKey: "home", providers: providers)
+        XCTAssertNil(center.failure)
         await center.select(dot.id)
         center.accept(PersonalAgentFailure.signInRequired, provider: other)
         XCTAssertEqual(center.agents.map(\.id), [dot.id], "Another provider's sign-in ending leaves the shown one")
@@ -1991,7 +1996,7 @@ private final class PublishedFlag: @unchecked Sendable {
     func set() { lock.withLock { changed = true } }
 }
 
-private actor FixturePersonalAgentReader: PersonalAgentClient {
+actor FixturePersonalAgentReader: PersonalAgentClient {
     let values: [PersonalAgent]
     let delay: Bool
     let paged: Bool
