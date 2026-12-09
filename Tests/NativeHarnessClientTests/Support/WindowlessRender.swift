@@ -257,6 +257,22 @@ enum WindowlessRender {
         withAccessibilityTree { listedElements(in: root, within: visibleFrame) }
     }
 
+    static func pressSegment(_ title: String, in root: NSView) -> Bool {
+        withAccessibilityTree {
+            func visit(_ node: AnyObject) -> AnyObject? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if child.accessibilityRole?() == .radioButton,
+                       (child.accessibilityTitle?() ?? nil) == title || (child.accessibilityLabel?() ?? nil) == title { return child }
+                    if let found = visit(child) { return found }
+                }
+                return nil
+            }
+            guard let segment = visit(root) else { return false }
+            _ = segment.accessibilityPerformPress?()
+            return true
+        }
+    }
+
     static func overlayScrollers() -> () -> Void {
         let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         UserDefaults.standard.setVolatileDomain(arguments.merging(["AppleShowScrollBars": "WhenScrolling"]) { $1 },

@@ -731,8 +731,7 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                 }
                 if scene.name == "calendar-two-1040" {
                     placeOffscreen(host)
-                    let projects = try XCTUnwrap(controls(in: host, role: .radioButton).first { $0.label == L10n.string("Projects") })
-                    try click(projects, in: host)
+                    XCTAssertTrue(WindowlessRender.pressSegment(L10n.string("Projects"), in: host.hosting))
                     await host.settle(until: { !host.accessibilityElements().contains { $0.label.contains(meeting) } })
                     let reads = service.reads
                     try await Task.sleep(for: .milliseconds(450))
@@ -830,9 +829,7 @@ final class NewTaskHomeRenderingTests: XCTestCase {
                 XCTAssertTrue(elements.contains { $0.role == "AXStaticText" && $0.value.hasSuffix("--label bug --draft") },
                               "The card shows the whole command: \(report)")
 
-                let projects = try XCTUnwrap(controls(in: host, role: .radioButton).first { $0.label == L10n.string("Projects") },
-                                             report)
-                try click(projects, in: host)
+                XCTAssertTrue(WindowlessRender.pressSegment(L10n.string("Projects"), in: host.hosting), report)
                 await host.settle(until: { host.accessibilityElements().contains { $0.label.hasPrefix("example-web") } })
                 if name == "reply-1040" {
                     try WindowlessRender.writePNG(try host.capture().bitmap,
