@@ -7,6 +7,7 @@ struct DotsInputRequest: Equatable, Sendable {
     let status: String?
     let params: JSONValue
     let kind: Kind
+    var expiresAt: Date?
 
     enum Kind: Equatable, Sendable {
         case form(CodexMCPElicitationForm, variant: FormVariant)
@@ -40,6 +41,22 @@ struct DotsInputRequest: Equatable, Sendable {
         status = value["status"]?.stringValue
         self.params = params
         kind = Self.classify(params)
+        expiresAt = Self.date(value["expires_at"]) ?? Self.date(params["_meta"]?["expires_at"])
+    }
+
+    private static func date(_ value: JSONValue?) -> Date? {
+        switch value {
+        case let .string(text)?:
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = text.contains(".") ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
+            return formatter.date(from: text)
+        case let .integer(number)?:
+            return Date(timeIntervalSince1970: number > 100_000_000_000 ? Double(number) / 1000 : Double(number))
+        case let .number(number)? where number.isFinite:
+            return Date(timeIntervalSince1970: number > 100_000_000_000 ? number / 1000 : number)
+        default:
+            return nil
+        }
     }
 
     func key(accountID: String, userID: String, roomID: String) -> DotsResponseKey {
@@ -62,7 +79,7 @@ struct DotsInputRequest: Equatable, Sendable {
         }
         switch mode {
         case "url":
-            return .unsupported(.init(reason: .link, message: message))
+            return .unsupported(.init(reason: .link, message: message, link: params["url"]?.stringValue))
         case "openaiForm", "openai/form":
             if approvalKind != nil { return .unsupported(.init(reason: .unknownApproval, message: message)) }
             guard params["serverName"]?.stringValue != nil, message != nil,
@@ -126,6 +143,7 @@ struct DotsUnsupportedRequest: Equatable, Sendable {
     let reason: Reason
     var message: String?
     var detail: String?
+    var link: String?
 }
 
 struct DotsApproval: Equatable, Sendable {
@@ -135,6 +153,7 @@ struct DotsApproval: Equatable, Sendable {
     struct Detail: Equatable, Sendable {
         let name: String
         let value: String
+        var key: String? = nil
     }
 
     struct Presentation: Equatable, Sendable {
@@ -155,7 +174,9 @@ struct DotsApproval: Equatable, Sendable {
     var presentation = Presentation()
     var persist: [Persist] = []
     var connectorName: String?
+    var connectorID: String?
     var toolName: String?
+    var rawToolName: String?
     var origin: String?
     var details: [Detail] = []
     var parameters: JSONValue?
@@ -189,11 +210,13 @@ struct DotsApproval: Equatable, Sendable {
         guard let valid = toolMetadata(meta) else {
             guard let sites else { return nil }
             return .init(family: .tool, message: message, presentation: presentation, toolName: sites.toolName,
-                         details: sites.details, isExecutionBound: true, approveDisabled: true)
+                         rawToolName: sites.toolName, details: sites.details, isExecutionBound: true, approveDisabled: true)
         }
         var approval = DotsApproval(family: .tool, message: message, presentation: presentation)
         approval.connectorName = meta?["connector_name"]?.stringValue ?? valid.connectorID
+        approval.connectorID = valid.connectorID
         approval.toolName = meta?["tool_title"]?.stringValue ?? meta?["tool_name"]?.stringValue
+        approval.rawToolName = meta?["tool_name"]?.stringValue
         approval.parameters = valid.parameters
         approval.details = displayList(meta?["tool_params_display"]) ?? valid.parameters.objectValue.map(details) ?? []
         if let sites {
@@ -260,13 +283,13 @@ struct DotsApproval: Equatable, Sendable {
                 guard let text = display.stringValue?.trimmed, !text.isEmpty else { return nil }
                 label = text
             }
-            details.append(.init(name: label, value: DotsJSONText.plain(value)))
+            details.append(.init(name: label, value: DotsJSONText.plain(value), key: name))
         }
         return details
     }
 
     private static func details(_ object: [String: JSONValue]) -> [Detail] {
-        object.keys.sorted().map { .init(name: $0, value: DotsJSONText.plain(object[$0]!)) }
+        object.keys.sorted().map { .init(name: $0, value: DotsJSONText.plain(object[$0]!), key: $0) }
     }
 }
 

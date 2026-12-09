@@ -85,8 +85,15 @@ final class HermesPersonalAgentTests: XCTestCase {
             "approval.respond": .object(["status": .string("resolved"), "prompt_id": .string("p1")]),
             "clarify.respond": .object(["status": .string("resolved"), "prompt_id": .string("q1")]),
             "cron.manage": .object(["jobs": .array([
-                .object(["job_id": .string("j1"), "name": .string("Morning brief"), "enabled": .bool(true)]),
-                .object(["job_id": .string("j2"), "prompt_preview": .string("Check mail"), "enabled": .bool(false)])])]),
+                .object(["job_id": .string("j1"), "name": .string("Morning brief"), "enabled": .bool(true),
+                         "schedule": .string("0 8 * * *"), "provider": .string("openrouter"), "model": .string("small-model")]),
+                .object(["job_id": .string("j2"), "prompt_preview": .string("Check mail"), "enabled": .bool(false)]),
+                .object(["job_id": .string("j3"), "name": .string("Post digest"), "enabled": .bool(true),
+                         "last_status": .string("blocked_config"),
+                         "last_error": .string("[blocked_config] Missing credential for the notion toolset")])])]),
+            "session.control.read": .object(["control": .object(["heartbeat": .object([
+                "prompt": .string("Check the deploy"), "status": .string("active"), "interval_seconds": .integer(600),
+                "fire_count": .integer(2)])])]),
             "cron.status": .object(["status": .string("completed"), "result": .null]),
             "cron.submit": .object(["session_id": .string("s-alpha"), "admission_id": .string("c1")]),
             "cron.cancel": .object(["ok": .bool(true)])
@@ -215,8 +222,17 @@ final class HermesPersonalAgentTests: XCTestCase {
                        .object(["day": .string("Tue"), "note": .string("Bring snacks")]))
 
         let schedules = try await hermes.schedules(for: agent)
-        XCTAssertEqual(schedules.map(\.title), ["Morning brief", "Check mail"])
-        XCTAssertEqual(schedules.map(\.isEnabled), [true, false])
+        XCTAssertEqual(schedules.map(\.title), ["Check the deploy", "Morning brief", "Check mail", "Post digest"])
+        XCTAssertEqual(schedules.map(\.kind), [.heartbeat, .scheduled, .scheduled, .scheduled])
+        XCTAssertEqual(schedules.map(\.isEnabled), [true, true, false, true])
+        XCTAssertEqual(schedules[0].interval, 600)
+        XCTAssertEqual(schedules[1].model, "openrouter · small-model", "A job shows the model it was pinned to")
+        XCTAssertEqual(schedules[1].timing, "0 8 * * *")
+        XCTAssertFalse(schedules[1].isBlocked)
+        XCTAssertEqual(schedules[3].blockedReason, "Missing credential for the notion toolset")
+        XCTAssertNil(HermesPersonalAgentService.heartbeat(.object(["control": .object(["heartbeat": .null])])))
+        XCTAssertEqual(HermesPersonalAgentService.heartbeat(.object(["heartbeat": .object(["status": .string("active"),
+            "interval_seconds": .number(90)])]))?.interval, 90)
         let status = try await hermes.cronStatus(session: "s-alpha", admission: "c1", for: agent)
         XCTAssertEqual(status["status"], .string("completed"))
         let submitted = try await hermes.submitCron(job: "j1", request: "r1", for: agent)

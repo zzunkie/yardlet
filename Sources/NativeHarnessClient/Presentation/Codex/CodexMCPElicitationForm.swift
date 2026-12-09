@@ -80,8 +80,20 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         let isRequired: Bool
         let kind: Kind
         let defaultValue: CodexMCPElicitationFieldValue?
+        var isWriteOnly = false
 
         var label: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? id }
+
+        var isSecret: Bool {
+            guard case .text = kind else { return false }
+            if isWriteOnly { return true }
+            let words = PersonalAgentApprovalPolicy.words(id).union(PersonalAgentApprovalPolicy.words(title ?? ""))
+            return !words.isDisjoint(with: Self.secretWords) || words.isSuperset(of: ["api", "key"])
+        }
+
+        private static let secretWords: Set<String> = [
+            "password", "passcode", "passphrase", "secret", "token", "otp", "pin", "cvc", "cvv", "apikey"
+        ]
     }
 
     enum Issue: Error, Equatable, Sendable {
@@ -281,7 +293,7 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
 
     func sentText(of field: Field) -> String? {
         switch value(of: field, in: [:]) {
-        case let .text(text)?: return text
+        case let .text(text)?: return field.isSecret && !text.isEmpty ? String(repeating: "•", count: 8) : text
         case let .flag(flag)?: return flag ? L10n.string("Yes") : L10n.string("No")
         case let .picked(picked)?:
             let options: [Option] = switch field.kind {
@@ -411,7 +423,12 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
                 guard keys(["oneOf"]), let options = constOptions(oneOf) else { return nil }
                 return choice(options, defaultValue, make)
             }
-            guard keys(["format", "minLength", "maxLength"]) else { return nil }
+            guard keys(["format", "minLength", "maxLength", "writeOnly"]) else { return nil }
+            var writeOnly = false
+            if let raw = property["writeOnly"] {
+                guard let flag = raw.boolValue else { return nil }
+                writeOnly = flag
+            }
             var format: TextFormat?
             if let raw = property["format"], raw != .null {
                 guard let value = raw.stringValue.flatMap(TextFormat.init(rawValue:)) else { return nil }
@@ -424,7 +441,9 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
                 guard let text = defaultValue.stringValue else { return nil }
                 initial = .text(text)
             }
-            return make(.text(format: format, minLength: minLength.value, maxLength: maxLength.value), initial)
+            var field = make(.text(format: format, minLength: minLength.value, maxLength: maxLength.value), initial)
+            field.isWriteOnly = writeOnly
+            return field
         case "number", "integer":
             guard keys(["minimum", "maximum"]) else { return nil }
             let isInteger = property["type"]?.stringValue == "integer"

@@ -10,7 +10,7 @@ final class PersonalAgentInputRequest {
         case closed(Closure)
     }
 
-    enum Closure: Equatable { case allowed, denied, answered, resolved, expired }
+    enum Closure: Equatable { case allowed, denied, answered, resolved, expired, lapsed }
 
     enum Attempt: Equatable { case notSent(PersonalAgentFailure), storage, uncertain }
 
@@ -25,13 +25,81 @@ final class PersonalAgentInputRequest {
     var isChecking = false
     var attempt: Attempt?
     var applied: DotsInputResult.Action?
+    let deadline: Date?
+    let deadlineIsProviders: Bool
+    let scope: PersonalAgentApprovalPolicy.Scope?
+    private(set) var lapsed = false
+    var precedents: [PersonalAgentInputRequest] = []
     @ObservationIgnored var inspectID: UUID?
     @ObservationIgnored var needsInspect = false
+    @ObservationIgnored var lapseTimer: Task<Void, Never>?
 
-    init(messageID: String, request: DotsInputRequest, key: DotsResponseKey) {
+    init(messageID: String, request: DotsInputRequest, key: DotsResponseKey, seenAt: Date = Date()) {
         self.messageID = messageID
         self.request = request
         self.key = key
+        let window = PersonalAgentApprovalPolicy.deadline(seenAt: seenAt, offered: request.expiresAt)
+        switch request.kind {
+        case let .approval(approval):
+            deadline = window
+            scope = PersonalAgentApprovalPolicy.scope(of: approval)
+        case .form:
+            deadline = window
+            scope = nil
+        case .unsupported:
+            deadline = nil
+            scope = nil
+        }
+        deadlineIsProviders = deadline != nil && window < seenAt.addingTimeInterval(PersonalAgentApprovalPolicy.answerWindow)
+    }
+
+    func inherit(from earlier: PersonalAgentInputRequest) {
+        applied = earlier.applied
+        if let inspection = earlier.inspection, inspection.matches(request) { self.inspection = inspection }
+        lapsed = earlier.lapsed
+    }
+
+    func close() {
+        lapseTimer?.cancel()
+        lapseTimer = nil
+        if isSecureForm { clearInput() }
+    }
+
+    var approval: DotsApproval? {
+        if case let .approval(approval) = request.kind { return approval }
+        return nil
+    }
+
+    var isSensitiveWrite: Bool { approval.map(PersonalAgentApprovalPolicy.isSensitiveWrite) ?? false }
+
+    var changes: [PersonalAgentApprovalPolicy.Change] {
+        guard let scope, let allowed = precedents.last(where: { $0.phase == .closed(.allowed) })?.scope else { return [] }
+        return PersonalAgentApprovalPolicy.changes(from: allowed, to: scope)
+    }
+
+    var offeredPersist: [DotsApproval.Persist] {
+        guard let approval, changes.isEmpty else { return [] }
+        return PersonalAgentApprovalPolicy.offeredPersist(approval)
+    }
+
+    var isSecureForm: Bool {
+        if case let .form(form, _) = request.kind { return form.fields.contains(where: \.isSecret) }
+        return false
+    }
+
+    func clearInput() {
+        if !formInput.isEmpty { formInput = [:] }
+    }
+
+    @discardableResult
+    func lapseIfDue(at now: Date) -> Bool {
+        guard !lapsed else { return true }
+        guard let deadline, now >= deadline, [.answerable, .loading, .unavailable].contains(phase) else { return false }
+        lapsed = true
+        lapseTimer?.cancel()
+        lapseTimer = nil
+        clearInput()
+        return true
     }
 
     private var current: DotsRequestInspection? {
@@ -50,6 +118,7 @@ final class PersonalAgentInputRequest {
         if request.status == "expired" || current?.runtimeStatus == "expired" { return .closed(.expired) }
         if request.status == "resolved" || current?.runtimeStatus == "resolved" { return .closed(.resolved) }
         if isSending { return .sending }
+        if lapsed { return .closed(.lapsed) }
         if attempt == .uncertain || inspectionFailed || history == .unreadable || history == .claimed { return .unconfirmed }
         if case .acknowledged = history { return .unconfirmed }
         if inspection != nil, current == nil || current?.runtimeStatus == nil { return .unconfirmed }
@@ -68,7 +137,7 @@ final class PersonalAgentInputRequest {
     func offers(_ result: DotsInputResult) -> Bool {
         switch request.kind {
         case let .approval(approval):
-            let allows = ([nil] + approval.persist.map(Optional.some)).compactMap { approval.allow($0) }
+            let allows = ([nil] + offeredPersist.map(Optional.some)).compactMap { approval.allow($0) }
             return allows.contains(result) || result == approval.deny || result == approval.cancel
         case let .form(form, _):
             return result == .decline || result == .cancel || result == DotsInputResult.submit(form, formInput)
@@ -192,14 +261,31 @@ final class PersonalAgentOptionReply {
 extension PersonalAgentCenter {
     func syncInputRequests(_ state: PersonalAgentConversation, agent: PersonalAgent) {
         var next: [String: PersonalAgentInputRequest] = [:]
+        var earlier: [String: [PersonalAgentInputRequest]] = [:]
+        let now = now()
         for message in state.messages + state.replies.threadOnlyMessages where message.author == .agent && !message.isDeleted {
             guard let value = message.inputRequest, let request = DotsInputRequest(value) else { continue }
+            let item: PersonalAgentInputRequest
+            let key = request.key(accountID: agent.id.accountID, userID: agent.id.userID, roomID: agent.id.roomKey)
             if let existing = state.requests[message.id], existing.request == request {
-                next[message.id] = existing
+                item = existing
             } else {
-                next[message.id] = PersonalAgentInputRequest(messageID: message.id, request: request,
-                    key: request.key(accountID: agent.id.accountID, userID: agent.id.userID, roomID: agent.id.roomKey))
+                item = PersonalAgentInputRequest(messageID: message.id, request: request, key: key,
+                                                 seenAt: min(message.createdAt ?? now, now))
+                if let existing = state.requests[message.id], existing.key == key, existing.request.params == request.params {
+                    item.inherit(from: existing)
+                }
             }
+            next[message.id] = item
+            if let action = item.scope?.action {
+                let precedents = earlier[action] ?? []
+                if item.precedents.map(ObjectIdentifier.init) != precedents.map(ObjectIdentifier.init) { item.precedents = precedents }
+                earlier[action, default: []].append(item)
+            }
+        }
+        for (id, item) in state.requests where next[id] !== item {
+            item.close()
+            item.clearInput()
         }
         state.requests = next
         if let reply = state.optionReply.pending,
@@ -210,10 +296,30 @@ extension PersonalAgentCenter {
         for item in next.values {
             readHistory(item)
             if case .unsupported = item.request.kind { continue }
+            if !item.lapseIfDue(at: now) { watchDeadline(item) }
             if item.request.isClosedByMessage { continue }
             if case .closed = item.phase { continue }
             Task { await inspectInputRequest(item) }
         }
+    }
+
+    private func watchDeadline(_ item: PersonalAgentInputRequest) {
+        guard let deadline = item.deadline, item.lapseTimer == nil else { return }
+        let delay = max(0, deadline.timeIntervalSince(now()))
+        item.lapseTimer = Task { [weak self, weak item] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self, let item else { return }
+            item.lapseTimer = nil
+            item.lapseIfDue(at: max(self.now(), deadline))
+        }
+    }
+
+    func lapseInputRequests() {
+        let now = now()
+        for item in conversation?.requests.values.map({ $0 }) ?? [] where item.isSecureForm && item.phase != .answerable {
+            item.clearInput()
+        }
+        for item in conversation?.requests.values.map({ $0 }) ?? [] { item.lapseIfDue(at: now) }
     }
 
     private func readHistory(_ item: PersonalAgentInputRequest) {
@@ -260,16 +366,23 @@ extension PersonalAgentCenter {
         case .failure:
             item.inspectionFailed = true
         }
+        if item.isSecureForm, item.phase != .answerable { item.clearInput() }
+        item.lapseIfDue(at: now())
         if again { await inspectInputRequest(item) }
     }
 
     func respond(to item: PersonalAgentInputRequest, with result: DotsInputResult) async {
         guard let agent = selected, let reader = client, isShown(item, agent: agent, generation: generation),
-              item.phase == .answerable, item.offers(result) else { return }
+              !item.lapseIfDue(at: now()), item.phase == .answerable, item.offers(result) else { return }
+        if item.isSecureForm, result.action != .accept { item.clearInput() }
         let current = generation
         item.isSending = true
         item.attempt = nil
-        defer { item.isSending = false }
+        defer {
+            item.isSending = false
+            if item.isSecureForm, item.phase != .answerable { item.clearInput() }
+            item.lapseIfDue(at: now())
+        }
         do {
             if try responses.record(for: item.key) != nil { readHistory(item); return }
         } catch { item.history = .unreadable; item.attempt = .storage; return }
@@ -284,6 +397,12 @@ extension PersonalAgentCenter {
         guard isShown(item, agent: agent, generation: current) else { return }
         item.inspection = inspection
         guard inspection.matches(item.request), inspection.isAnswerable, let fingerprint = inspection.fingerprint else { return }
+        guard item.offers(result) else { return }
+        if let deadline = item.deadline, now() >= deadline {
+            item.isSending = false
+            item.lapseIfDue(at: now())
+            return
+        }
         do {
             guard try responses.claim(item.key) else { readHistory(item); return }
         } catch { item.attempt = .storage; return }
@@ -308,6 +427,7 @@ extension PersonalAgentCenter {
                 item.history = .acknowledged(ack)
             }
             if isShown(item, agent: agent, generation: current) { item.applied = result.action }
+            item.clearInput()
         } catch let DotsResponseFailure.notDispatched(failure) {
             if (try? responses.release(item.key)) != nil, isShown(item, agent: agent, generation: current) { item.history = .none }
             if isShown(item, agent: agent, generation: current) { item.attempt = .notSent(failure) }

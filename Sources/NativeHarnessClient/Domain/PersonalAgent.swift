@@ -236,9 +236,18 @@ struct PersonalAgentActivityPage: Equatable, Sendable {
 }
 
 struct PersonalAgentSchedule: Identifiable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case scheduled, heartbeat }
+
     let id: String
     let title: String?
     let isEnabled: Bool?
+    var kind = Kind.scheduled
+    var timing: String?
+    var interval: TimeInterval?
+    var model: String?
+    var blockedReason: String?
+
+    var isBlocked: Bool { blockedReason != nil }
 }
 
 struct PersonalAgentMemoryFile: Identifiable, Equatable, Sendable {
