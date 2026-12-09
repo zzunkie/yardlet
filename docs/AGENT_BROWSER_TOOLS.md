@@ -292,7 +292,7 @@ metadata. When Yardlet groups tools in Auto, it lists `spawn_task` directly so t
 An agent can find `dismiss_task` with `search_yardlet_tools` and withdraw the chip through `call_yardlet_tool`.
 Claude Code honors its per-tool load hint for listed tools. Antigravity CLI from 1.5.26 loads an ACP client's MCP
 servers lazily through its `call_mcp_tool` unless the client asks otherwise, so Yardlet names its own server, and no
-other, in `_meta.antigravity.eagerMcpServers` (section 7); Antigravity then loads its tools within its shared budget
+other, in `_meta.antigravity.eagerMcpServers` (section 3); Antigravity then loads its tools within its shared budget
 (docs/CONNECTORS.md, "MCP Code Mode").
 They start no model turn and change no files or harness.
 
@@ -324,7 +324,10 @@ its tool search; only `antigravity/alwaysLoad` is set, so Antigravity lists it d
 
 - The view is recognized by the words only Yardlet's answer has, so the Claude app's own `show_widget` in a
   conversation imported from it stays a tool line. An Antigravity `call_mcp_tool` call draws the view from its
-  `Arguments` only when its `ServerName` is Yardlet's (`yardlet`, or `yardlet_` and 8, 16 or 64 hex digits). A connector tool named `show_widget` is left out of the list.
+  `Arguments` only when the activity is that call (kind `call_mcp_tool`, as saved history has it, or kind `other`
+  or none with the title `call_mcp_tool`, `Run call_mcp_tool` or `Run <ToolName> from MCP server <ServerName>`) and
+  its `ServerName` is Yardlet's (`yardlet`, or `yardlet_` and 8, 16 or 64 hex digits). The row's label follows the
+  same rule. A connector tool named `show_widget` is left out of the list.
 
 ### Simulator tools
 
@@ -964,7 +967,7 @@ direct call would be.
   card for such a call is answered at once with its narrowest allow, so the call has one card, Yardlet's, where it
   needs one. Antigravity names the tool in its card's title from the tool's own name (`Run mcp_yardlet_<hex>_<tool>`,
   ACP kind `other`), or calls it through `call_mcp_tool` (`ServerName`, `ToolName`, `Arguments`), which counts only
-  when `ServerName` is Yardlet's server; a title that is not that, another server, or a call whose input (or
+  for kind `other`, a title from the rule under "Widget tool" and Yardlet's `ServerName`; a title that is not that, another server, or a call whose input (or
   `Arguments`) holds anything the tool does not take beside `toolSummary`, keeps Antigravity's card
   (`AgentToolHarnessApproval.antigravityLazyCall`).
 - **Browser tools that act in a page** (`click`, `type`, `press_key`, `select_option`, `evaluate`, `handle_dialog`,

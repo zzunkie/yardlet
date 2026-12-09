@@ -1995,7 +1995,7 @@ final class BrowserAgentTools {
                 let runs = "A batch runs these: " + AgentToolCatalog.batchableNames.joined(separator: ", ") + "."
                 if name == AgentToolCatalog.batch {
                     result = .failure("A batch cannot contain another batch.", .invalidArguments, retry: .withChanges)
-                } else if name.isEmpty {
+                } else if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     result = .failure("Missing action \"name\" (each action uses {\"name\": \"...\", \"input\": {...}}). "
                         + runs, .invalidArguments, retry: .withChanges)
                 } else {
@@ -2015,7 +2015,7 @@ final class BrowserAgentTools {
             }
             for part in result.content {
                 if case .text(let text) = part {
-                    content.append(.text("\(number). \(name.isEmpty ? "action" : name)\(result.isError ? " failed" : ""): \(text)"))
+                    content.append(.text("\(number). \(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "action" : name)\(result.isError ? " failed" : ""): \(text)"))
                 } else {
                     content.append(part)
                 }

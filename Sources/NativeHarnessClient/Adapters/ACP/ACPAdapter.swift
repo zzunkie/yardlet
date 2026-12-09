@@ -983,7 +983,7 @@ actor ACPAdapter:
         let toolCall = value["params"]?["toolCall"] ?? .object([:])
         let titled = kind == .antigravityCLI
             ? AgentToolHarnessApproval.yardletToolName(antigravityTitle: toolCall["title"]?.stringValue,
-                                                     input: toolCall["rawInput"]) : nil
+                                                     kind: toolCall["kind"]?.stringValue, input: toolCall["rawInput"]) : nil
         let yardletTool = titled == nil ? nil : AgentToolHarnessApproval.yardletTool(
             antigravityTitle: toolCall["title"]?.stringValue, kind: toolCall["kind"]?.stringValue,
             input: toolCall["rawInput"])
@@ -1025,6 +1025,10 @@ actor ACPAdapter:
                     id: requestID,
                     title: toolCall["title"]?.stringValue.map { title in
                         let kind = toolCall["kind"]?.stringValue ?? ""
+                        if let call = AgentToolHarnessApproval.antigravityLazyCall(
+                            kind: kind, title: title, input: toolCall["rawInput"]) {
+                            return ConversationLineWording.lazyCallLabel(call) ?? title
+                        }
                         return ConversationLineWording.mcpLabel(
                             title,
                             account: toolCall["rawInput"]?[ConnectorToolNaming.accountArgument]?.stringValue,

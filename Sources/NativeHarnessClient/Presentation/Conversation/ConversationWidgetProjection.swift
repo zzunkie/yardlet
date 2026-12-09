@@ -9,7 +9,8 @@ struct ConversationWidget: Equatable, Sendable {
         var input = ConversationAgentRunProjection.arguments(in: activity.input)
         var lazilyCalled = false
         if activity.input?.contains("\"ServerName\"") == true,
-           let call = AgentToolHarnessApproval.antigravityLazyCall(in: input) {
+           let call = AgentToolHarnessApproval.antigravityLazyCall(kind: activity.kind, title: activity.title,
+                                                                   input: input) {
             guard call.tool == WidgetToolCatalog.showWidget else { return nil }
             input = call.arguments
             lazilyCalled = true

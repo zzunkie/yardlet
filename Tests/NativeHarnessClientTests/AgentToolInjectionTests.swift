@@ -303,6 +303,25 @@ final class AgentToolInjectionTests: XCTestCase {
                 }
             }
         }
+        let transport = MCPRecordingACPTransport()
+        let agy = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"), transportFactory: { transport })
+        let instructed = UUID()
+        let bare = UUID()
+        await agy.setAgentToolServer(launch(session: instructed), for: instructed)
+        await agy.setYardletInstructions(YardletInstructionsDelivery(text: "Yardlet guidance"), for: instructed)
+        await agy.setYardletInstructions(YardletInstructionsDelivery(text: "Yardlet guidance"), for: bare)
+        _ = try await agy.createSession(
+            CreateHarnessSessionRequest(localSessionID: instructed, workspaceURL: workspace, initialPrompt: nil))
+        _ = try await agy.createSession(
+            CreateHarnessSessionRequest(localSessionID: bare, workspaceURL: workspace, initialPrompt: nil))
+        let metas = await transport.requests.filter { $0["method"]?.stringValue == "session/new" }
+            .map { $0["params"]?["_meta"]?["antigravity"] }
+        XCTAssertEqual(metas, [
+            .object(["systemPrompt": .object(["append": .string("Yardlet guidance")]),
+                     "eagerMcpServers": .array([.string(AgentToolEnvironment.serverName)])]),
+            .object(["systemPrompt": .object(["append": .string("Yardlet guidance")])])
+        ], "The guidance and the eager server share one _meta; without a server nothing is named")
+
         XCTAssertEqual(WidgetToolCatalog.tool.json["_meta"], .object(["antigravity/alwaysLoad": .bool(true)]),
                        "show_widget stays a direct call when agy loads a server lazily, and behind Claude Code's tool search")
     }

@@ -407,21 +407,37 @@ enum AgentToolHarnessApproval {
         return tool
     }
 
-    static func yardletToolName(antigravityTitle title: String?, input: JSONValue?) -> String? {
-        antigravityLazyCall(in: input)?.tool ?? yardletToolName(antigravityTitle: title)
+    static func yardletToolName(antigravityTitle title: String?, kind: String?, input: JSONValue?) -> String? {
+        if kind == "other", let call = antigravityLazyCall(kind: kind, title: title, input: input) { return call.tool }
+        return yardletToolName(antigravityTitle: title)
     }
 
-    static func antigravityLazyCall(in input: JSONValue?) -> (tool: String, arguments: JSONValue?)? {
-        guard case let .object(fields)? = input,
+    static func isAntigravityLazyCallTitle(_ title: String?) -> Bool {
+        title == "call_mcp_tool" || title == "Run call_mcp_tool"
+    }
+
+    static func antigravityLazyCall(kind: String?, title: String?, input: JSONValue?)
+        -> (tool: String, arguments: JSONValue?)? {
+        let lazyKind = kind == "call_mcp_tool"
+        guard lazyKind || kind == nil || kind == "" || kind?.lowercased() == "other",
+              case let .object(fields)? = input,
               Set(fields.keys).isSubset(of: ["ServerName", "ToolName", "Arguments", "toolSummary"]),
               let server = fields["ServerName"]?.stringValue, isYardletServer(server),
               let tool = fields["ToolName"]?.stringValue, !tool.isEmpty,
               tool.unicodeScalars.allSatisfy({ scalar in
                   scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-")
-              }) else { return nil }
-        guard case let .string(text)? = fields["Arguments"] else { return (tool, fields["Arguments"]) }
-        guard let decoded = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { return nil }
-        return (tool, decoded)
+              }),
+              lazyKind || isAntigravityLazyCallTitle(title) || title == "Run \(tool) from MCP server \(server)"
+        else { return nil }
+        var arguments = fields["Arguments"]
+        if case let .string(text)? = arguments {
+            arguments = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            guard arguments != nil else { return nil }
+        }
+        switch arguments {
+        case nil, .null?, .object?: return (tool, arguments)
+        default: return nil
+        }
     }
 
     static func isYardletServer(_ name: String) -> Bool {
@@ -434,10 +450,11 @@ enum AgentToolHarnessApproval {
 
     static func yardletTool(antigravityTitle title: String?, kind: String?, input: JSONValue?,
                             labels: ConnectorToolLabels = .shared) -> String? {
-        if let call = antigravityLazyCall(in: input) {
+        guard kind == "other" else { return nil }
+        if let call = antigravityLazyCall(kind: kind, title: title, input: input) {
             return yardletTool(call.tool, taking: call.arguments, labels: labels)
         }
-        guard kind == "other", let tool = yardletToolName(antigravityTitle: title) else { return nil }
+        guard let tool = yardletToolName(antigravityTitle: title) else { return nil }
         return yardletTool(tool, taking: input, labels: labels)
     }
 
