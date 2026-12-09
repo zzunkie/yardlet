@@ -68,7 +68,9 @@ dialed. Yardlet dials it with the reply's two subprotocols and no `Origin` heade
 (`server_requests: true`, `client: {name: "yardlet", version}`). The single-use ticket is used once and never
 logged, stored, put in a URL or shown in an error. A Hermes without `gateway attach` adds nothing to the section;
 one whose gateway cannot be reached reads as that provider's failure, its agents **Offline**, and Dots stays as it
-was. A dropped connection reconnects with a growing pause (1 to 30 seconds), resumes the same session and shows
+was. Hermes needs no Codex account: without one, or without a Codex CLI, the section lists the Hermes agents alone
+and the app's watch for new messages follows them under the account choice `hermes`. The watch treats an
+unreachable gateway as a pause and tries again rather than stopping. A dropped connection reconnects with a growing pause (1 to 30 seconds), resumes the same session and shows
 **Reconnecting** meanwhile; closing the section or the app closes every connection.
 
 `profiles.list` names the agents. Only named profiles, folders directly under `~/.hermes/profiles/` (or the root
@@ -92,20 +94,26 @@ each finished turn or new question.
 Approvals and clarify questions use the same request cards as Dots. An approval offers Allow, Deny and Cancel and
 answers `approval.respond` with `once` or `deny`; **Always allow** and **Allow this conversation** are never
 offered and an answer that asks for one is refused before it is sent. A clarify question is a form with its choices
-and answers `clarify.respond`. An approval Hermes sends as a server request is answered on that request. A request
-for a password, a secret or anything else Yardlet does not show is refused at once (`-32601`), so the agent does
-not wait for it.
+and answers `clarify.respond`. Approvals and clarify questions Hermes sends as server requests (one to five
+questions, `{answers}` keyed by question, `{}` to cancel) are answered on that request; a request for another session,
+with several answers per question, from a plugin command, for a password, a secret or anything else Yardlet does not
+show is refused at once (`-32601`), so the agent does not wait for it. An answer the connection could not send
+keeps the card open and says so.
 
 **Scheduled** lists the profile's cron jobs (`cron.manage` `list`), disabled ones marked **Off**. The adapter also
 reads, admits and cancels one cron firing (`cron.status`, `cron.submit`, `cron.cancel`); the details panel only
 lists jobs and changes none.
 
 **Memory** in the details panel shows the profile's `SOUL.md`, `memories/USER.md` and `memories/MEMORY.md`. Each
-opens in an editor with **Revert**, which reads the files again and drops the edit, and **Save**; `USER.md` and
+opens in an editor with **Revert**, which reads that file again and drops its edit, and **Save**; edits belong to
+the agent they were typed for and are dropped when another agent opens. A file that cannot be read shows why in its
+own row, with **Try again**, and leaves the other files editable; `USER.md` and
 `MEMORY.md` show their size against Hermes's limits (1,375 and 2,200 characters) and say when an edit goes over.
 Only these three names in the profile's own folder are read or written: a profile name outside Hermes's naming,
-a folder or file that is a symbolic link, or a path that leads out of the profile is refused, and a file that
-changed since it was read is not overwritten. Writes replace the file atomically. Only the person's Save writes
+a folder or file that is a symbolic link or not a plain file, a file over 256 KB or not UTF-8 text, or a path that
+leads out of the profile is refused, and a file that changed since it was read is not overwritten. Every folder on
+the way is opened without following links; a write goes to a new private file in the same folder, checks that the
+original is still the file it read, and renames over it. A file Yardlet creates is readable only by the person. Only the person's Save writes
 them; nothing the agent says reaches this path. Hermes reads memory at the start of a session, so a saved change
 applies to the next one.
 
@@ -652,7 +660,8 @@ synthetic responses, not against the provider, and the response statuses other t
 ## Provider boundary
 
 Hermes Agent runs on this Mac under its own control: Yardlet starts only its CLI's `gateway attach`, reaches the
-gateway on the loopback address with the ticket that command returns, and reads or writes no Hermes file except the
+gateway at the address that command returns (the loopback address over `ws`, any other host only over `wss`) with
+its ticket, refuses HTTP redirects and cookies on that connection, and reads or writes no Hermes file except the
 three memory files above.
 
 Dots currently uses private ChatGPT service routes and a legacy authentication

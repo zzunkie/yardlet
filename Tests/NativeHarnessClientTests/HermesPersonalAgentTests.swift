@@ -194,6 +194,26 @@ final class HermesPersonalAgentTests: XCTestCase {
         let gone = try await hermes.inspectRequest(in: "prompt-p2", for: agent)
         XCTAssertTrue(gone.isClosed)
 
+        alpha.push(request: "srq-3", method: "clarify", params: .object(["questions": .array([
+            .object(["qid": .string("day"), "question": .string("Which day?"), "choices": .array([.string("Mon"), .string("Tue")])]),
+            .object(["qid": .string("note"), "question": .string("Anything else?")])])]))
+        alpha.push(request: "srq-4", method: "clarify", params: .object(["session_id": .string("someone-else"),
+            "questions": .array([.object(["qid": .string("x"), "question": .string("Other session")])])]))
+        try await waitUntil { try await hermes.messages(for: agent, before: nil).messages.contains { $0.id == "prompt-request-srq-3" } }
+        try await waitUntil { alpha.clientReplies.contains { $0["id"] == .string("srq-4") } }
+        XCTAssertEqual(alpha.clientReplies.first { $0["id"] == .string("srq-4") }?["error"]?["code"], .integer(-32601),
+                       "A question for another session is refused, not left waiting")
+        let batch = try await hermes.inspectRequest(in: "prompt-request-srq-3", for: agent)
+        await XCTAssertThrowsErrorAsync(try await hermes.respond(DotsInputResult(action: .accept,
+            content: .object(["day": .string("Sun"), "note": .string("no")]), meta: .null),
+            fingerprint: try XCTUnwrap(batch.fingerprint), in: "prompt-request-srq-3", for: agent))
+        _ = try await hermes.respond(DotsInputResult(action: .accept, content: .object(["day": .string("Tue"),
+            "note": .string("Bring snacks")]), meta: .null), fingerprint: try XCTUnwrap(batch.fingerprint),
+            in: "prompt-request-srq-3", for: agent)
+        try await waitUntil { alpha.clientReplies.contains { $0["id"] == .string("srq-3") } }
+        XCTAssertEqual(alpha.clientReplies.first { $0["id"] == .string("srq-3") }?["result"]?["answers"],
+                       .object(["day": .string("Tue"), "note": .string("Bring snacks")]))
+
         let schedules = try await hermes.schedules(for: agent)
         XCTAssertEqual(schedules.map(\.title), ["Morning brief", "Check mail"])
         XCTAssertEqual(schedules.map(\.isEnabled), [true, false])
@@ -244,6 +264,10 @@ final class HermesPersonalAgentTests: XCTestCase {
             PersonalAgentUploadedFile(fileID: "f", name: "a.txt", mimeType: "text/plain", sizeBytes: 1)])
         await XCTAssertThrowsErrorAsync(try await hermes.send(withFile, to: agent))
 
+        beta.push(request: "srq-9", method: "approval", params: .object(["request_id": .string("r1"), "command": .string("ls")]))
+        try await waitUntil { try await hermes.messages(for: agent, before: nil).messages.contains { $0.id == "prompt-r1" } }
+        let pending = try await hermes.inspectRequest(in: "prompt-r1", for: agent)
+
         var updates = await hermes.updates(for: agent).makeAsyncIterator()
         beta.dropConnections()
         let reconnecting = await updates.next()
@@ -253,7 +277,14 @@ final class HermesPersonalAgentTests: XCTestCase {
         XCTAssertTrue(connected)
         XCTAssertTrue(host.attachments.contains { $0.profile == "beta" && $0.mode == .recover }, "A reconnect recovers the gateway")
         XCTAssertEqual(beta.calls("session.resume").last?["session_id"], .string("s-new"), "A reconnect resumes the same session")
+        do {
+            _ = try await hermes.respond(.decline, fingerprint: try XCTUnwrap(pending.fingerprint), in: "prompt-r1", for: agent)
+            XCTFail("A request the dropped connection carried cannot be answered on the new one")
+        } catch {}
+        _ = await hermes.roomUpdates(for: [agent])
+        try await waitUntil { beta.liveSockets == 1 }
         await hermes.stop()
+        XCTAssertEqual(beta.liveSockets, 0, "Stopping closes the watch's connection too")
 
         let old = FakeHermesHost(["default": roots])
         old.set(nil, outcome: .unsupported)
@@ -267,6 +298,32 @@ final class HermesPersonalAgentTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? PersonalAgentFailure, .gatewayUnavailable)
         }
+    }
+
+    func testOnlyAHermesWithGatewayAttachIsOffered() async throws {
+        let bin = root.appending(path: "bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        func script(_ name: String, _ body: String) throws -> URL {
+            let url = bin.appending(path: name)
+            try ("#!/bin/sh\n" + body + "\n").write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path())
+            return url
+        }
+        let current = try script("hermes-new", #"echo "usage: hermes gateway attach [--json] [--start] [--recover]""#)
+        let older = try script("hermes-old", #"echo "invalid choice: 'attach'" >&2; exit 2"#)
+        let support = HermesGatewaySupport()
+        async let first = support.supportsAttach(current)
+        async let second = support.supportsAttach(current)
+        let both = await (first, second)
+        XCTAssertTrue(both.0 && both.1, "Two windows asking at once share one check")
+        let old = await support.supportsAttach(older)
+        XCTAssertFalse(old, "A Hermes without gateway attach adds no provider")
+        let attach = HermesGatewayCLIAttach(executable: try script("hermes-attach",
+            #"echo '{"state":"absent","message":"gateway absent: not_running"}'; exit 3"#))
+        let attached = await attach.attach(profile: "alpha", mode: .discover)
+        XCTAssertEqual(attached, .notRunning)
+        let refused = await attach.attach(profile: "../alpha", mode: .start)
+        XCTAssertEqual(refused, .notRunning, "A profile name outside Hermes's naming never reaches the CLI")
     }
 
     func testMemoryFilesStayInsideTheProfile() throws {
@@ -308,6 +365,18 @@ final class HermesPersonalAgentTests: XCTestCase {
             }
         }
         XCTAssertFalse(HermesProfileFolders(root: root).isProfileFolder(root.appending(path: "profiles/alpha/..").path(), named: "alpha"))
+
+        let created = try FileManager.default.attributesOfItem(atPath: root.appending(path: "profiles/alpha/SOUL.md").path())
+        XCTAssertEqual((created[.posixPermissions] as? NSNumber)?.intValue, 0o600, "A file Yardlet creates is private")
+        let delta = root.appending(path: "profiles/delta")
+        try FileManager.default.createDirectory(at: delta.appending(path: "memories"), withIntermediateDirectories: true)
+        try Data([0xff, 0xfe, 0x00]).write(to: delta.appending(path: "memories/USER.md"))
+        try Data(count: HermesMemoryFiles.byteLimit + 1).write(to: delta.appending(path: "memories/MEMORY.md"))
+        XCTAssertEqual(mkfifo(delta.appending(path: "SOUL.md").path(), 0o600), 0)
+        let mixed = try files.readAll(profile: "delta")
+        XCTAssertEqual(mixed.map(\.failure), [.memoryRefused, .memoryUnreadable, .fileTooLarge],
+                       "A pipe, non-UTF-8 text and an oversized file each fail on their own, without blocking")
+        XCTAssertThrowsError(try files.write(.soul, text: "x", replacing: "absent", profile: "delta"))
     }
 
     @MainActor
@@ -334,13 +403,14 @@ final class HermesPersonalAgentTests: XCTestCase {
             "cron.manage": .object(["jobs": .array([.object(["job_id": .string("j1"), "name": .string("Morning brief"),
                                                              "enabled": .bool(true)])])])
         ])
-        let host = FakeHermesHost(["default": rootGateway(), "alpha": alpha])
+        let beta = FakeHermesGateway(["session.resume": .object(["session_id": .string("s-beta"), "messages": .array([])])])
+        let host = FakeHermesHost(["default": rootGateway(["alpha", "beta"]), "alpha": alpha, "beta": beta])
         let directory = try WindowlessRender.directory("hermes-personal-agent-qa")
         let size = NSSize(width: 1180, height: 760)
         for appearance in WindowlessRender.Appearance.allCases {
             let center = PersonalAgentCenter()
             await center.connect(sourceKey: "hermes", providers: [.hermes { self.service(host) }])
-            XCTAssertEqual(center.agents.map(\.name), ["Alpha"])
+            XCTAssertEqual(center.agents.map(\.name), ["Alpha", "Beta"])
             center.setVisible(true)
             let view = PersonalAgentsContent(center: center, showsDetails: .constant(true), onRetry: {}, onAccounts: {})
                 .environment(\.colorScheme, appearance.colorScheme)
@@ -362,6 +432,15 @@ final class HermesPersonalAgentTests: XCTestCase {
             let capture = try rendered.capture()
             XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6))
             try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "hermes-room-memory-\(appearance.suffix).png"))
+
+            let editor = try XCTUnwrap(Self.views(NSTextView.self, in: rendered.hosting).first { $0.string.contains("Prefers meetings") })
+            XCTAssertTrue(rendered.window.makeFirstResponder(editor))
+            editor.insertText("- New note\n", replacementRange: NSRange(location: 0, length: 0))
+            let edited = { rendered.accessibilityElements().contains { $0.label == "MEMORY.md" && $0.value == L10n.string("Edited") } }
+            await rendered.settle(until: edited)
+            await center.select(try XCTUnwrap(center.agents.last).id)
+            await rendered.settle(until: { visible("MEMORY.md") && !visible(L10n.string("Save")) })
+            XCTAssertFalse(edited(), "An unsaved edit stays with the agent it was typed for")
             center.setVisible(false)
             await center.disconnect()
         }
@@ -422,6 +501,12 @@ final class HermesPersonalAgentTests: XCTestCase {
         XCTAssertEqual(center.providerFailures, [.hermes: .gatewayUnavailable])
         XCTAssertEqual(center.agents.map(\.connection), [.online, .offline])
         await center.disconnect()
+    }
+}
+
+extension HermesPersonalAgentTests {
+    static func views<View: NSView>(_ type: View.Type, in view: NSView) -> [View] {
+        ((view as? View).map { [$0] } ?? []) + view.subviews.flatMap { views(type, in: $0) }
     }
 }
 

@@ -250,6 +250,7 @@ struct PersonalAgentMemoryFile: Identifiable, Equatable, Sendable {
     let text: String
     let revision: String
     var characterLimit: Int?
+    var failure: PersonalAgentFailure? = nil
 
     var id: Kind { kind }
 }
@@ -504,6 +505,7 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
     case gatewayUnavailable
     case memoryChanged
     case memoryRefused
+    case memoryUnreadable
 
     var message: String {
         switch self {
@@ -537,6 +539,7 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
         case .gatewayUnavailable: L10n.string("Hermes is not running on this Mac. Try again to start it.")
         case .memoryChanged: L10n.string("The agent changed this file while you were editing. Revert to read the new version.")
         case .memoryRefused: L10n.string("This file is not a plain file in the agent's folder, so Yardlet does not open it.")
+        case .memoryUnreadable: L10n.string("This file is not UTF-8 text, so Yardlet does not open it.")
         }
     }
 }

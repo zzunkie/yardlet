@@ -26,7 +26,9 @@ struct PersonalAgentMemoryEditor: View {
             open = open == file.kind ? nil : file.kind
         } label: {
             SessionRailRow(systemName: open == file.kind ? "chevron.down" : "chevron.right", title: file.kind.rawValue) {
-                if edited {
+                if file.failure != nil {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary).accessibilityHidden(true)
+                } else if edited {
                     Text(L10n.string("Edited")).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
                 } else if let limit = file.characterLimit {
                     Text(Self.usage(Self.count(file.text), limit: limit))
@@ -44,7 +46,22 @@ struct PersonalAgentMemoryEditor: View {
         .accessibilityAddTraits(open == file.kind ? .isSelected : [])
     }
 
+    @ViewBuilder
     private func editor(_ file: PersonalAgentMemoryFile) -> some View {
+        if let failure = file.failure {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                PersonalAgentTextButton(title: L10n.string("Try again")) { Task { await center.revertMemory(file.kind) } }
+            }
+            .padding(.vertical, 4)
+        } else {
+            fileEditor(file)
+        }
+    }
+
+    private func fileEditor(_ file: PersonalAgentMemoryFile) -> some View {
         let text = Binding(get: { drafts[file.kind] ?? file.text }, set: { drafts[file.kind] = $0 })
         let edited = drafts[file.kind].map { $0 != file.text } ?? false
         let saving = details.savingMemory.contains(file.kind)
@@ -82,7 +99,7 @@ struct PersonalAgentMemoryEditor: View {
                 if saving { ProgressView().controlSize(.small) }
                 PersonalAgentTextButton(title: L10n.string("Revert")) {
                     drafts[file.kind] = nil
-                    Task { await center.revertMemory() }
+                    Task { await center.revertMemory(file.kind) }
                 }
                 .disabled(saving)
                 Button(L10n.string("Save")) {

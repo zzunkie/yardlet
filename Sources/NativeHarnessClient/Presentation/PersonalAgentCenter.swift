@@ -591,10 +591,18 @@ final class PersonalAgentCenter {
         }
     }
 
-    func revertMemory() async {
+    func revertMemory(_ kind: PersonalAgentMemoryFile.Kind) async {
         guard let agent = selected, let reader = client, let details = detailsByAgent[agent.id] else { return }
-        details.memoryFailures = [:]
-        await loadMemory(agent, from: reader, into: details, generation: generation, epoch: details.refreshEpoch)
+        let current = generation
+        details.memoryFailures[kind] = nil
+        do {
+            let files = try await reader.memoryFiles(for: agent)
+            guard current == generation, let fresh = files.first(where: { $0.kind == kind }) else { return }
+            guard let shown = details.memory.value else { details.memory = .loaded(files); return }
+            details.memory = .loaded(shown.map { $0.kind == kind ? fresh : $0 })
+        } catch {
+            if current == generation { details.memoryFailures[kind] = detailFailure(error, provider: agent.provider) }
+        }
     }
 
     @discardableResult

@@ -852,6 +852,7 @@ struct PersonalAgentDetailsPanel: View {
                         state(details?.memory, empty: "", isEmpty: { _ in false }) { files in
                             if let details, let live {
                                 PersonalAgentMemoryEditor(files: files, details: details, center: live)
+                                    .id(agent.id)
                             }
                         }
                     }

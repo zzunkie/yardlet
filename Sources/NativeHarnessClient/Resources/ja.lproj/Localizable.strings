@@ -4558,3 +4558,4 @@
 "%@ characters, over the limit Hermes keeps" = "%@文字、Hermesが保持する上限を超えています";
 "%@ characters" = "%@文字";
 "Revert" = "元に戻す";
+"This file is not UTF-8 text, so Yardlet does not open it." = "UTF-8テキストではないため、Yardletはこのファイルを開きません。";

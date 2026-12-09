@@ -136,7 +136,7 @@ final class PersonalAgentWatch {
 
     private static func endsTheWatch(_ error: Error) -> Bool {
         switch error as? PersonalAgentFailure {
-        case .network?, .unavailable?: false
+        case .network?, .unavailable?, .gatewayUnavailable?: false
         default: true
         }
     }

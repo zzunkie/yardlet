@@ -15,14 +15,19 @@ struct HermesPrompt: Equatable, Sendable {
     enum Kind: Equatable, Sendable { case approval, clarify }
     enum Route: Equatable, Sendable { case authority(generation: Int64), serverRequest(JSONValue) }
 
+    struct Question: Equatable, Sendable {
+        let id: String
+        let text: String
+        let choices: [String]
+    }
+
     let id: String
     let kind: Kind
     let route: Route
     let sessionID: String
-    let command: String?
-    let description: String?
-    let question: String?
-    let choices: [String]
+    var command: String? = nil
+    var description: String? = nil
+    var questions: [Question] = []
 
     var messageID: String { "prompt-" + id }
 
@@ -36,26 +41,25 @@ struct HermesPrompt: Equatable, Sendable {
     var text: String {
         switch kind {
         case .approval: [description, command].compactMap { $0?.trimmed.isEmpty == false ? $0 : nil }.joined(separator: "\n")
-        case .clarify: question ?? ""
+        case .clarify: questions.count == 1 ? questions[0].text : ""
         }
     }
 
     var request: JSONValue {
-        let schema: JSONValue
-        switch kind {
-        case .approval:
-            schema = .object(["type": .string("object"), "properties": .object([:])])
-        case .clarify:
-            var field: [String: JSONValue] = ["type": .string("string"), "title": .string(L10n.string("Answer"))]
-            if !choices.isEmpty { field["enum"] = .array(choices.map(JSONValue.string)) }
-            schema = .object(["type": .string("object"), "properties": .object(["answer": .object(field)]),
-                              "required": .array([.string("answer")])])
+        var properties: [String: JSONValue] = [:]
+        for question in questions {
+            var field: [String: JSONValue] = ["type": .string("string"),
+                "title": .string(questions.count == 1 ? L10n.string("Answer") : question.text)]
+            if !question.choices.isEmpty { field["enum"] = .array(question.choices.map(JSONValue.string)) }
+            properties[question.id] = .object(field)
         }
+        var schema: [String: JSONValue] = ["type": .string("object"), "properties": .object(properties)]
+        if !questions.isEmpty { schema["required"] = .array(questions.map { .string($0.id) }) }
         let message = text.trimmed.isEmpty ? L10n.string("Hermes is waiting for your answer.") : text
         return .object([
             "request_id": .string(id), "thread_id": .string(sessionID), "turn_id": .null, "status": .string("pending"),
             "params": .object(["threadId": .string(sessionID), "turnId": .null, "message": .string(message),
-                               "serverName": .string("Hermes"), "requestedSchema": schema])
+                               "serverName": .string("Hermes"), "requestedSchema": .object(schema)])
         ])
     }
 
@@ -68,10 +72,36 @@ struct HermesPrompt: Equatable, Sendable {
               } else { return nil }
         let generation: Int64? = if case let .integer(number)? = value["execution_generation"] { number } else { fallback }
         guard let generation else { return nil }
+        guard kind == .approval || value["multi_select"] != .bool(true) else { return nil }
+        let questions = kind == .clarify ? [Question(id: "answer", text: value["question"]?.stringValue ?? "",
+            choices: value["choices"]?.arrayValue?.compactMap(\.stringValue) ?? [])] : []
         return HermesPrompt(id: id, kind: kind, route: .authority(generation: generation), sessionID: sessionID,
                             command: value["command"]?.stringValue, description: value["description"]?.stringValue,
-                            question: value["question"]?.stringValue,
-                            choices: value["choices"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+                            questions: questions)
+    }
+
+    static func serverRequest(id: JSONValue, method: String, params: JSONValue, sessionID: String) -> HermesPrompt? {
+        switch method {
+        case "approval":
+            guard let request = params["request_id"]?.stringValue, !request.isEmpty,
+                  params["kind"] == nil || params["kind"] == .string("command") else { return nil }
+            return HermesPrompt(id: request, kind: .approval, route: .serverRequest(id), sessionID: sessionID,
+                                command: params["command"]?.stringValue, description: params["description"]?.stringValue)
+        case "clarify":
+            guard params["owner"] == nil || params["owner"] == .null, let raw = id.stringValue,
+                  let items = params["questions"]?.arrayValue, (1...5).contains(items.count) else { return nil }
+            var questions: [Question] = []
+            for item in items {
+                guard let qid = item["qid"]?.stringValue, !qid.isEmpty, let text = item["question"]?.stringValue,
+                      item["multi_select"] != .bool(true) else { return nil }
+                questions.append(Question(id: qid, text: text, choices: item["choices"]?.arrayValue?.compactMap(\.stringValue) ?? []))
+            }
+            guard Set(questions.map(\.id)).count == questions.count else { return nil }
+            return HermesPrompt(id: "request-" + raw, kind: .clarify, route: .serverRequest(id), sessionID: sessionID,
+                                questions: questions)
+        default:
+            return nil
+        }
     }
 }
 
@@ -112,6 +142,8 @@ actor HermesPersonalAgentService: PersonalAgentClient {
     private var rooms: [String: Room] = [:]
     private var listedSessions: [String: String] = [:]
     private var roomWatch: AsyncStream<PersonalAgentRoomUpdate>.Continuation?
+    private var roomWatchID: UUID?
+    private var roomWatchTask: Task<Void, Never>?
     private var listedOnce = false
     private var stopped = false
 
@@ -212,14 +244,21 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         return .recover
     }
 
+    private func isCurrent(_ room: Room) -> Bool { !stopped && rooms[room.profile] === room }
+
     private func connect(_ room: Room) async throws {
+        guard isCurrent(room) else { throw PersonalAgentFailure.stopped }
         let endpoint: HermesGatewayEndpoint
         switch await attacher.attach(profile: room.profile, mode: attachMode(room)) {
         case .unsupported, .notRunning: throw PersonalAgentFailure.gatewayUnavailable
         case let .attached(value): endpoint = value
         }
-        guard !stopped else { throw PersonalAgentFailure.stopped }
+        guard isCurrent(room), !Task.isCancelled else { throw PersonalAgentFailure.stopped }
         let connection = try await open(endpoint)
+        guard isCurrent(room), !Task.isCancelled else {
+            await connection.close()
+            throw PersonalAgentFailure.stopped
+        }
         room.connection = connection
         room.revision += 1
         room.events = Task { [weak self] in
@@ -235,8 +274,10 @@ actor HermesPersonalAgentService: PersonalAgentClient {
             } catch let HermesGatewayError.rpc(code, _) where code == -32602 || code == 4004 || code == 4040 {
                 room.sessionID = nil
             } catch {
-                await connection.close()
                 room.connection = nil
+                room.events?.cancel()
+                room.events = nil
+                await connection.close()
                 throw Self.failure(error)
             }
         }
@@ -272,9 +313,10 @@ actor HermesPersonalAgentService: PersonalAgentClient {
 
     private func retry(_ room: Room) async {
         guard !stopped, room.connection == nil, room.connecting == nil else { return }
+        room.retry = nil
         let task = Task { try await self.connect(room) }
         room.connecting = task
-        do { try await task.value } catch { scheduleRetry(room) }
+        do { try await task.value } catch { if isCurrent(room) { scheduleRetry(room) } }
         room.connecting = nil
     }
 
@@ -317,10 +359,13 @@ actor HermesPersonalAgentService: PersonalAgentClient {
             let text = row["text"]?.stringValue ?? row["content"]?.stringValue ?? ""
             guard !text.trimmed.isEmpty else { continue }
             let rowID: Int64? = if case let .integer(value)? = row["row_id"] { value } else { nil }
-            let id = rowID.map { room.userRows[$0].map { "sent-" + $0 } ?? "row-\($0)" } ?? "index-\(index)"
+            let submission = rowID.flatMap { room.userRows[$0] }
+            let id = submission.map { "sent-" + $0 } ?? rowID.map { "row-\($0)" } ?? "index-\(index)"
             let created: Date? = row["timestamp"]?.doubleValue.map(Date.init(timeIntervalSince1970:))
-            messages.append(PersonalAgentMessage(id: id, author: author, text: text, createdAt: created, isDeleted: false,
-                                                 attachments: []))
+            var message = PersonalAgentMessage(id: id, author: author, text: text, createdAt: created, isDeleted: false,
+                                               attachments: [])
+            message.requestID = submission
+            messages.append(message)
         }
         return messages
     }
@@ -355,15 +400,14 @@ actor HermesPersonalAgentService: PersonalAgentClient {
 
     private func serverRequest(id: JSONValue, method: String, params: JSONValue, in room: Room,
                                answer connection: HermesGatewayConnection?) {
-        guard method == "approval", let request = params["request_id"]?.stringValue, !request.isEmpty,
-              let session = params["session_id"]?.stringValue ?? room.sessionID else {
-            if method != "clarify", let connection { Task { await connection.decline(id) } }
+        let named = params["session_id"]?.stringValue
+        guard let session = named ?? room.sessionID, named == nil || named == room.sessionID,
+              let prompt = HermesPrompt.serverRequest(id: id, method: method, params: params, sessionID: session) else {
+            if let connection { Task { await connection.decline(id) } }
             return
         }
-        guard room.prompts[request] == nil else { return }
-        room.prompts[request] = HermesPrompt(id: request, kind: .approval, route: .serverRequest(id), sessionID: session,
-            command: params["command"]?.stringValue, description: params["description"]?.stringValue,
-            question: nil, choices: [])
+        guard room.prompts[prompt.id] == nil else { return }
+        room.prompts[prompt.id] = prompt
     }
 
     private func event(_ type: String, payload: JSONValue, in room: Room, from connection: HermesGatewayConnection) async {
@@ -417,6 +461,17 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         guard let session = room.sessionID,
               let reply = try? await connection.call("session.history", ["session_id": .string(session)]),
               let rows = reply["messages"]?.arrayValue else { return }
+        var claimed = Set(room.userRows.keys)
+        for sent in room.sent {
+            guard let request = sent.requestID, !room.userRows.values.contains(request),
+                  let row = rows.last(where: { row in
+                      guard row["role"]?.stringValue == "user", case let .integer(value)? = row["row_id"],
+                            !claimed.contains(value) else { return false }
+                      return (row["text"]?.stringValue ?? row["content"]?.stringValue) == sent.text
+                  }), case let .integer(value)? = row["row_id"] else { continue }
+            room.userRows[value] = request
+            claimed.insert(value)
+        }
         room.history = project(rows, in: room)
         let known = Set(room.history.map(\.id))
         room.sent.removeAll { known.contains($0.id) }
@@ -494,16 +549,20 @@ actor HermesPersonalAgentService: PersonalAgentClient {
 
     func roomUpdates(for agents: [PersonalAgent]) async -> AsyncStream<PersonalAgentRoomUpdate> {
         roomWatch?.finish()
+        roomWatchTask?.cancel()
         let pair = AsyncStream<PersonalAgentRoomUpdate>.makeStream()
         guard !stopped else { pair.continuation.finish(); return pair.stream }
+        let token = UUID()
         roomWatch = pair.continuation
+        roomWatchID = token
         for room in rooms.values { room.watched = false }
-        let watched = agents.filter { $0.provider == .hermes }.map(room)
+        let watched = agents.filter { $0.provider == .hermes && HermesProfileFolders.isProfileName($0.id.agentID) }.map(room)
         watched.forEach { $0.watched = true }
-        pair.continuation.onTermination = { [weak self] _ in Task { await self?.endRoomWatch() } }
-        Task {
+        pair.continuation.onTermination = { [weak self] _ in Task { await self?.endRoomWatch(token) } }
+        roomWatchTask = Task {
             for room in watched where room.connection == nil {
-                if (try? await self.connect(watchedRoom: room)) == nil { self.scheduleWatchRetry(room) }
+                guard !Task.isCancelled else { return }
+                if (try? await self.connect(watchedRoom: room)) == nil, !Task.isCancelled { self.scheduleWatchRetry(room) }
             }
             self.noteRoomConnected()
         }
@@ -527,8 +586,12 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         roomWatch.yield(.connected)
     }
 
-    private func endRoomWatch() {
+    private func endRoomWatch(_ token: UUID) {
+        guard roomWatchID == token else { return }
         roomWatch = nil
+        roomWatchID = nil
+        roomWatchTask?.cancel()
+        roomWatchTask = nil
         for room in rooms.values { room.watched = false }
     }
 
@@ -563,8 +626,9 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         } catch {
             throw PersonalAgentFailure.deliveryUnknown
         }
-        let message = PersonalAgentMessage(id: "sent-" + submission.requestID, author: .person, text: submission.text,
+        var message = PersonalAgentMessage(id: "sent-" + submission.requestID, author: .person, text: submission.text,
                                            createdAt: Date(), isDeleted: false, attachments: [])
+        message.requestID = submission.requestID
         room.sent.removeAll { $0.id == message.id }
         room.sent.append(message)
         return message
@@ -627,8 +691,17 @@ actor HermesPersonalAgentService: PersonalAgentClient {
               let connection = room.connection else { throw DotsResponseFailure.notDispatched(.unavailable) }
         let accepted = result.action == .accept
         if prompt.kind == .approval, result.persist != nil { throw DotsResponseFailure.notDispatched(.sendRejected) }
-        let answer = accepted ? result.content["answer"]?.stringValue ?? "" : ""
-        if prompt.kind == .clarify, accepted, answer.trimmed.isEmpty { throw DotsResponseFailure.notDispatched(.sendRejected) }
+        var answers: [String: JSONValue] = [:]
+        if prompt.kind == .clarify, accepted {
+            for question in prompt.questions {
+                guard let value = result.content[question.id]?.stringValue, !value.trimmed.isEmpty,
+                      question.choices.isEmpty || question.choices.contains(value) else {
+                    throw DotsResponseFailure.notDispatched(.sendRejected)
+                }
+                answers[question.id] = .string(value)
+            }
+        }
+        let answer = answers["answer"]?.stringValue ?? ""
         do {
             switch prompt.route {
             case let .authority(generation):
@@ -648,7 +721,13 @@ actor HermesPersonalAgentService: PersonalAgentClient {
                     throw DotsResponseFailure.uncertain(.invalidResponse)
                 }
             case let .serverRequest(id):
-                await connection.respond(to: id, result: .object(["choice": .string(accepted ? "once" : "deny")]))
+                let reply: JSONValue = switch prompt.kind {
+                case .approval: .object(["choice": .string(accepted ? "once" : "deny")])
+                case .clarify: accepted ? .object(["answers": .object(answers), "outcome": .string("submitted")]) : .object([:])
+                }
+                do { try await connection.respond(to: id, result: reply) } catch HermesGatewayError.closed {
+                    throw DotsResponseFailure.notDispatched(.gatewayUnavailable)
+                }
             }
         } catch let failure as DotsResponseFailure {
             throw failure
@@ -743,7 +822,11 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         stopped = true
         roomWatch?.finish()
         roomWatch = nil
+        roomWatchID = nil
+        roomWatchTask?.cancel()
+        roomWatchTask = nil
         for room in rooms.values {
+            room.connecting?.cancel()
             room.retry?.cancel()
             room.pendingChange?.cancel()
             room.events?.cancel()

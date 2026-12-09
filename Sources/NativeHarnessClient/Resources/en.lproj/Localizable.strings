@@ -4767,3 +4767,4 @@
 "%@ characters, over the limit Hermes keeps" = "%@ characters, over the limit Hermes keeps";
 "%@ characters" = "%@ characters";
 "Revert" = "Revert";
+"This file is not UTF-8 text, so Yardlet does not open it." = "This file is not UTF-8 text, so Yardlet does not open it.";

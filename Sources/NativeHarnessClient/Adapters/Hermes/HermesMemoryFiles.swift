@@ -12,42 +12,33 @@ struct HermesProfileFolders: Sendable {
     }
 
     static func isProfileName(_ name: String) -> Bool {
-        guard (1...64).contains(name.count), let first = name.first, first.isASCII, first.isLetter || first.isNumber else {
+        guard (1...64).contains(name.count), let first = name.first, first.isASCII, first.isLowercase || first.isNumber else {
             return false
         }
         return name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
             && !name.contains("..")
     }
 
-    func folder(of profile: String) throws -> URL {
-        guard Self.isProfileName(profile) else { throw PersonalAgentFailure.memoryRefused }
-        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
-        let profiles = resolvedRoot.appending(path: "profiles", directoryHint: .isDirectory)
-        let folder = profiles.appending(path: profile, directoryHint: .isDirectory)
-        for step in [profiles, folder] {
-            guard try Self.kind(of: step) == .typeDirectory else { throw PersonalAgentFailure.memoryRefused }
-        }
-        guard folder.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-            == folder.standardizedFileURL.path(percentEncoded: false) else { throw PersonalAgentFailure.memoryRefused }
-        return folder
-    }
+    var resolvedRoot: URL { root.resolvingSymlinksInPath().standardizedFileURL }
 
     func isProfileFolder(_ path: String, named profile: String) -> Bool {
-        guard path.hasPrefix("/"), let folder = try? folder(of: profile) else { return false }
+        guard path.hasPrefix("/"), Self.isProfileName(profile),
+              ScopedFiles(root: resolvedRoot).isDirectory(["profiles", profile]) else { return false }
+        let folder = resolvedRoot.appending(path: "profiles/\(profile)", directoryHint: .isDirectory)
         let listed = URL(filePath: path, directoryHint: .isDirectory).resolvingSymlinksInPath().standardizedFileURL
         return listed.path(percentEncoded: false) == folder.path(percentEncoded: false)
     }
 
     static func kind(of url: URL) throws -> FileAttributeType? {
+        var path = url.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         do {
-            var path = url.path(percentEncoded: false)
-            while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-            let attributes = try FileManager.default.attributesOfItem(atPath: path)
-            return attributes[.type] as? FileAttributeType
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         } catch {
-            if (error as NSError).domain == NSPOSIXErrorDomain, (error as NSError).code == Int(ENOENT) { return nil }
+            let value = error as NSError
+            if value.domain == NSPOSIXErrorDomain, value.code == Int(POSIXErrorCode.ENOENT.rawValue) { return nil }
             throw error
         }
     }
@@ -55,6 +46,7 @@ struct HermesProfileFolders: Sendable {
 
 struct HermesMemoryFiles: Sendable {
     static let byteLimit = 256 * 1024
+    static let absent = "absent"
     let folders: HermesProfileFolders
 
     static func characterLimit(_ kind: PersonalAgentMemoryFile.Kind) -> Int? {
@@ -72,66 +64,92 @@ struct HermesMemoryFiles: Sendable {
         }
     }
 
-    func location(of kind: PersonalAgentMemoryFile.Kind, profile: String) throws -> URL {
-        var url = try folders.folder(of: profile)
-        let parts = Self.relativePath(kind)
-        for part in parts.dropLast() {
-            url = url.appending(path: part, directoryHint: .isDirectory)
+    static func revision(_ data: Data?) -> String { data.map(WorkspaceFileReplacement.digest) ?? absent }
+
+    private func components(_ kind: PersonalAgentMemoryFile.Kind, profile: String) throws -> [String] {
+        guard HermesProfileFolders.isProfileName(profile) else { throw PersonalAgentFailure.memoryRefused }
+        return ["profiles", profile] + Self.relativePath(kind)
+    }
+
+    private func isAbsent(_ path: [String], in root: URL) throws -> Bool {
+        var url = root
+        for (index, part) in path.enumerated() {
+            let last = index == path.count - 1
+            url = url.appending(path: part, directoryHint: last ? .notDirectory : .isDirectory)
             switch try HermesProfileFolders.kind(of: url) {
-            case .typeDirectory?, nil: continue
-            default: throw PersonalAgentFailure.memoryRefused
+            case nil: return index >= 2
+            case .typeDirectory? where !last: continue
+            default: return false
             }
         }
-        url = url.appending(path: parts[parts.count - 1], directoryHint: .notDirectory)
-        switch try HermesProfileFolders.kind(of: url) {
-        case .typeRegular?, nil: return url
-        default: throw PersonalAgentFailure.memoryRefused
-        }
+        return false
     }
 
     func read(_ kind: PersonalAgentMemoryFile.Kind, profile: String) throws -> PersonalAgentMemoryFile {
-        let url = try location(of: kind, profile: profile)
-        guard try HermesProfileFolders.kind(of: url) != nil else {
-            return PersonalAgentMemoryFile(kind: kind, text: "", revision: Self.revision(nil),
-                                           characterLimit: Self.characterLimit(kind))
+        let path = try components(kind, profile: profile)
+        let root = folders.resolvedRoot
+        let files = ScopedFiles(root: root)
+        guard files.isDirectory(["profiles", profile]) else { throw PersonalAgentFailure.memoryRefused }
+        guard let file = files.openRegularFile(path) else {
+            guard try isAbsent(path, in: root) else { throw PersonalAgentFailure.memoryRefused }
+            return PersonalAgentMemoryFile(kind: kind, text: "", revision: Self.absent, characterLimit: Self.characterLimit(kind))
         }
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard data.count <= Self.byteLimit, let text = String(data: data, encoding: .utf8) else {
-            throw PersonalAgentFailure.fileTooLarge
-        }
+        guard file.size <= Int64(Self.byteLimit) else { throw PersonalAgentFailure.fileTooLarge }
+        let data = try file.read(Self.byteLimit + 1, at: 0)
+        guard data.count <= Self.byteLimit else { throw PersonalAgentFailure.fileTooLarge }
+        guard let text = String(data: data, encoding: .utf8) else { throw PersonalAgentFailure.memoryUnreadable }
         return PersonalAgentMemoryFile(kind: kind, text: text, revision: Self.revision(data),
                                        characterLimit: Self.characterLimit(kind))
     }
 
     func readAll(profile: String) throws -> [PersonalAgentMemoryFile] {
-        try PersonalAgentMemoryFile.Kind.allCases.map { try read($0, profile: profile) }
+        guard HermesProfileFolders.isProfileName(profile),
+              ScopedFiles(root: folders.resolvedRoot).isDirectory(["profiles", profile]) else {
+            throw PersonalAgentFailure.memoryRefused
+        }
+        return PersonalAgentMemoryFile.Kind.allCases.map { kind in
+            do { return try read(kind, profile: profile) } catch {
+                var file = PersonalAgentMemoryFile(kind: kind, text: "", revision: "", characterLimit: Self.characterLimit(kind))
+                file.failure = error as? PersonalAgentFailure ?? .memoryRefused
+                return file
+            }
+        }
     }
 
     func write(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
                profile: String) throws -> PersonalAgentMemoryFile {
         let data = Data(text.utf8)
         guard data.count <= Self.byteLimit else { throw PersonalAgentFailure.fileTooLarge }
-        guard try read(kind, profile: profile).revision == revision else { throw PersonalAgentFailure.memoryChanged }
-        let url = try location(of: kind, profile: profile)
-        let folder = url.deletingLastPathComponent()
-        if try HermesProfileFolders.kind(of: folder) == nil {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
-                                                    attributes: [.posixPermissions: 0o700])
+        let path = try components(kind, profile: profile)
+        let current = try read(kind, profile: profile)
+        guard current.revision == revision else { throw PersonalAgentFailure.memoryChanged }
+        let root = folders.resolvedRoot
+        let files = ScopedFiles(root: root)
+        if current.revision == Self.absent {
+            let folder = Array(path.dropLast())
+            let folderURL = folder.reduce(root) { $0.appending(path: $1, directoryHint: .isDirectory) }
+            if try HermesProfileFolders.kind(of: folderURL) == nil {
+                try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            }
+            guard files.isDirectory(folder) else { throw PersonalAgentFailure.memoryRefused }
+            let fileURL = folderURL.appending(path: path[path.count - 1], directoryHint: .notDirectory)
+            do { try Data().write(to: fileURL, options: .withoutOverwriting) } catch {
+                throw PersonalAgentFailure.memoryChanged
+            }
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path(percentEncoded: false))
+            guard files.isRegularFile(path) else { throw PersonalAgentFailure.memoryRefused }
         }
-        guard try HermesProfileFolders.kind(of: folder) == .typeDirectory,
-              try location(of: kind, profile: profile) == url else { throw PersonalAgentFailure.memoryRefused }
-        try data.write(to: url, options: [.atomic])
+        do {
+            try WorkspaceFileReplacement.replace(path: path.joined(separator: "/"), in: root, with: data,
+                expectedDigest: current.revision == Self.absent ? Self.revision(Data()) : revision,
+                maximumBytes: Self.byteLimit)
+        } catch WorkspaceFileError.changedOnDisk {
+            throw PersonalAgentFailure.memoryChanged
+        } catch {
+            throw PersonalAgentFailure.memoryRefused
+        }
         return PersonalAgentMemoryFile(kind: kind, text: text, revision: Self.revision(data),
                                        characterLimit: Self.characterLimit(kind))
-    }
-
-    static func revision(_ data: Data?) -> String {
-        guard let data else { return "absent" }
-        var hash: UInt64 = 0xcbf29ce484222325
-        for byte in data {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100000001b3
-        }
-        return "\(data.count)-" + String(hash, radix: 16)
     }
 }

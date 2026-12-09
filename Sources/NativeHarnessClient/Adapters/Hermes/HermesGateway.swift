@@ -18,17 +18,23 @@ struct HermesGatewayEndpoint: Equatable, Sendable, CustomStringConvertible, Cust
     init?(url: URL, protocols: [String], profileID: String? = nil, instanceID: String? = nil) {
         guard Self.isAllowed(url), protocols.count == 2, protocols[0] == Self.protocolName,
               protocols[1].hasPrefix(Self.ticketPrefix), protocols[1].count > Self.ticketPrefix.count,
-              protocols[1].allSatisfy({ $0.isASCII && !$0.isWhitespace }) else { return nil }
+              protocols[1].count <= 512, protocols[1].allSatisfy(Self.isTokenCharacter) else { return nil }
         self.url = url
         self.protocols = protocols
         self.profileID = profileID
         self.instanceID = instanceID
     }
 
+    static func isTokenCharacter(_ character: Character) -> Bool {
+        guard character.isASCII, let value = character.asciiValue else { return false }
+        return (48...57).contains(value) || (65...90).contains(value) || (97...122).contains(value)
+            || "!#$%&'*+-.^_`|~".contains(character)
+    }
+
     static func isAllowed(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased(), url.user() == nil,
-              url.password() == nil, url.query() == nil, url.fragment() == nil,
-              url.path() == "/api/ws" else { return false }
+        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased(), !host.isEmpty,
+              url.user() == nil, url.password() == nil, url.query() == nil, url.fragment() == nil,
+              url.path(percentEncoded: true) == "/api/ws" else { return false }
         let loopback = ["127.0.0.1", "::1", "[::1]", "localhost"].contains(host)
         switch scheme {
         case "ws": return loopback
@@ -65,9 +71,68 @@ struct HermesGatewayCLIAttach: HermesGatewayAttaching {
     var timeout: Duration = .seconds(75)
 
     func attach(profile: String?, mode: HermesGatewayAttachMode) async -> HermesGatewayAttachOutcome {
+        if let profile, !HermesProfileFolders.isProfileName(profile) { return .notRunning }
         let arguments = (profile.map { ["-p", $0] } ?? []) + ["gateway", "attach", "--json"] + mode.flags
-        let result = await CLIProcess.run(CLICommand(executable: executable, arguments: arguments, timeout: timeout))
+        let result = await HermesCLIRun.run(executable, arguments: arguments,
+                                            timeout: mode == .discover ? .seconds(15) : timeout)
         return HermesGatewayAttachReply.outcome(exitCode: result.exitCode, stdout: result.stdout)
+    }
+}
+
+enum HermesCLIRun {
+    private final class Running: @unchecked Sendable {
+        let process = Process()
+        let output = Pipe()
+        private let lock = NSLock()
+        private var data = Data()
+
+        func collect() {
+            output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let chunk = handle.availableData
+                guard let self, !chunk.isEmpty else { return }
+                self.lock.withLock { if self.data.count < 64 * 1024 { self.data.append(chunk) } }
+            }
+        }
+
+        func collected() -> Data {
+            output.fileHandleForReading.readabilityHandler = nil
+            return lock.withLock { data }
+        }
+    }
+
+    static func run(_ executable: URL, arguments: [String], timeout: Duration) async -> (exitCode: Int32, stdout: String) {
+        let running = Running()
+        let process = running.process
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardInput = FileHandle.childNullDevice()
+        process.standardOutput = running.output
+        process.standardError = FileHandle.childNullDevice()
+        process.environment = RuntimeProcessEnvironment.values(executableURL: executable, overrides: ["NO_COLOR": "1"])
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (done: CheckedContinuation<(exitCode: Int32, stdout: String), Never>) in
+                let timer = Task.detached {
+                    try? await Task.sleep(for: timeout)
+                    if !Task.isCancelled, running.process.isRunning { running.process.terminate() }
+                }
+                DispatchQueue.global(qos: .utility).async {
+                    running.collect()
+                    do { try running.process.run() } catch {
+                        timer.cancel()
+                        _ = running.collected()
+                        return done.resume(returning: (-1, ""))
+                    }
+                    running.process.waitUntilExit()
+                    timer.cancel()
+                    Thread.sleep(forTimeInterval: 0.05)
+                    let data = running.collected()
+                    let status = running.process.terminationReason == .exit ? running.process.terminationStatus : -1
+                    done.resume(returning: (status, String(decoding: data, as: UTF8.self)))
+                }
+            }
+        } onCancel: {
+            if running.process.isRunning { running.process.terminate() }
+        }
     }
 }
 
@@ -76,10 +141,11 @@ enum HermesGatewayAttachReply {
         let lines = stdout.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard let line = lines.last(where: { $0.hasPrefix("{") }),
               let reply = try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)),
-              case .object = reply else { return .unsupported }
+              case .object = reply else { return exitCode == 2 ? .unsupported : .notRunning }
         guard exitCode == 0, let text = reply["url"]?.stringValue, let url = URL(string: text),
               reply["protocol"]?.stringValue == HermesGatewayEndpoint.protocolName,
-              let protocols = reply["protocols"]?.arrayValue?.compactMap(\.stringValue),
+              let values = reply["protocols"]?.arrayValue,
+              case let protocols = values.compactMap(\.stringValue), protocols.count == values.count,
               let endpoint = HermesGatewayEndpoint(url: url, protocols: protocols,
                   profileID: reply["endpoint"]?["profile_id"]?.stringValue,
                   instanceID: reply["endpoint"]?["instance_id"]?.stringValue) else { return .notRunning }
@@ -102,13 +168,21 @@ struct HermesGatewayURLSessionDialer: HermesGatewayDialing {
     func dial(_ endpoint: HermesGatewayEndpoint) async throws -> any HermesGatewaySocket {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration, delegate: HermesRedirectPolicy(), delegateQueue: nil)
         let task = session.webSocketTask(with: endpoint.url, protocols: endpoint.protocols)
         task.maximumMessageSize = 16 * 1024 * 1024
         task.resume()
         return HermesURLSessionSocket(session: session, task: task)
+    }
+}
+
+private final class HermesRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 
@@ -220,7 +294,12 @@ actor HermesGatewayConnection {
             socket.close()
         }
         defer { timer.cancel() }
-        do { try await ready.value } catch { throw HermesGatewayError.handshake }
+        do {
+            try await withTaskCancellationHandler { try await ready.value } onCancel: {
+                ready.cancel()
+                socket.close()
+            }
+        } catch { throw HermesGatewayError.handshake }
     }
 
     private func startReading() {
@@ -276,12 +355,16 @@ actor HermesGatewayConnection {
             await self?.fail(id, with: .timedOut)
         }
         defer { timer.cancel() }
-        return try await withCheckedThrowingContinuation { waiter in
-            pending[id] = waiter
-            let socket = socket
-            Task { [weak self] in
-                do { try await socket.send(text) } catch { await self?.fail(id, with: .closed) }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { waiter in
+                pending[id] = waiter
+                let socket = socket
+                Task { [weak self] in
+                    do { try await socket.send(text) } catch { await self?.fail(id, with: .closed) }
+                }
             }
+        } onCancel: {
+            Task { [weak self] in await self?.fail(id, with: .closed) }
         }
     }
 
@@ -289,18 +372,18 @@ actor HermesGatewayConnection {
         pending.removeValue(forKey: id)?.resume(throwing: error)
     }
 
-    func respond(to id: JSONValue, result: JSONValue) async {
-        await reply(.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
+    func respond(to id: JSONValue, result: JSONValue) async throws {
+        try await reply(.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
     }
 
     func decline(_ id: JSONValue) async {
-        await reply(.object(["jsonrpc": .string("2.0"), "id": id,
-                             "error": .object(["code": .integer(-32601), "message": .string("Method not found")])]))
+        try? await reply(.object(["jsonrpc": .string("2.0"), "id": id,
+                                  "error": .object(["code": .integer(-32601), "message": .string("Method not found")])]))
     }
 
-    private func reply(_ frame: JSONValue) async {
-        guard !isClosed, let text = try? Self.encode(frame) else { return }
-        try? await socket.send(text)
+    private func reply(_ frame: JSONValue) async throws {
+        guard !isClosed else { throw HermesGatewayError.closed }
+        try await socket.send(try Self.encode(frame))
     }
 
     private static func encode(_ frame: JSONValue) throws -> String {
@@ -327,17 +410,24 @@ actor HermesGatewaySupport {
     }
 
     private var known: [Key: Bool] = [:]
+    private var running: [Key: Task<(exitCode: Int32, stdout: String), Never>] = [:]
 
     func supportsAttach(_ executable: URL) async -> Bool {
         let path = executable.resolvingSymlinksInPath().path(percentEncoded: false)
         let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
         let key = Key(path: path, modified: modified)
         if let value = known[key] { return value }
-        let result = await CLIProcess.run(CLICommand(executable: executable,
-            arguments: ["gateway", "attach", "--help"], timeout: .seconds(15)))
+        let task = running[key] ?? Task {
+            await HermesCLIRun.run(executable, arguments: ["gateway", "attach", "--help"], timeout: .seconds(15))
+        }
+        running[key] = task
+        let result = await task.value
+        running[key] = nil
         let value = result.exitCode == 0 && result.stdout.contains("--json")
-        known = known.filter { $0.key.path != path }
-        known[key] = value
+        if result.exitCode != -1 {
+            known = known.filter { $0.key.path != path }
+            known[key] = value
+        }
         return value
     }
 }

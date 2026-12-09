@@ -33,10 +33,13 @@ extension AppModel {
         if hasAgents { personalAgentWatch.restart() }
     }
 
+    static let hermesOnlyPersonalAgents = "hermes"
+
     func followPersonalAgents(defaults: UserDefaults = .yardlet, force: Bool = false) {
         let isOn = PersonalAgentNotificationPreference.isOn(in: defaults)
         let accountKey = PersonalAgentNotificationPreference.accountKey
-        let state = [isOn ? "on" : "off", defaults.string(forKey: accountKey)]
+        let hermes = runtimeSelections.selectedURL(for: .hermes)
+        let state = [isOn ? "on" : "off", defaults.string(forKey: accountKey), hermes?.path()]
         guard force || state != personalAgentPreferenceState else { return }
         personalAgentPreferenceState = state
         personalAgentReadings.keepsFiles = isOn
@@ -46,34 +49,35 @@ extension AppModel {
             if defaults.object(forKey: accountKey) != nil { defaults.removeObject(forKey: accountKey) }
             return
         }
+        let account = state[1].flatMap { id in connections.choices(for: [.codex]).first { $0.id == id } }
+        let runtime = account == nil ? nil : runtimeSelections.selectedURL(for: .codex)
         guard !usesVisualFixture, let accountID = state[1],
-              let account = connections.choices(for: [.codex]).first(where: { $0.id == accountID }),
-              let runtime = runtimeSelections.selectedURL(for: .codex) else {
+              runtime != nil || (accountID == Self.hermesOnlyPersonalAgents && hermes != nil) else {
             personalAgentWatch.stop()
             if !personalAgentCloudTasks.isEmpty { personalAgentCloudTasks = [] }
             return
         }
-        let home = account.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
+        let home = runtime == nil ? "" : account?.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
             ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
-        let hermes = runtimeSelections.selectedURL(for: .hermes)
-        let connection = account.connection
+        let connection = account?.connection
         Task {
             let providers = await personalAgentProviders(runtime: runtime, connection: connection, hermes: hermes)
             guard personalAgentPreferenceState == state else { return }
-            let key = ([accountID, home, runtime.path()] + providers.filter { $0.id != .dots }.map(\.id.rawValue))
-                .joined(separator: "|")
+            guard !providers.isEmpty else { return personalAgentWatch.stop() }
+            let key = [accountID, home, runtime?.path() ?? "", hermes?.path() ?? ""].joined(separator: "|")
+                + "|" + providers.map(\.id.rawValue).joined(separator: ",")
             personalAgentWatch.follow(PersonalAgentWatch.Source(key: key, accountChoiceID: accountID),
                                       makeClient: { providers.makeRouter() })
         }
     }
 
-    func personalAgentProviders(runtime: URL, connection: ProviderConnection?) async -> [PersonalAgentProvider] {
+    func personalAgentProviders(runtime: URL?, connection: ProviderConnection?) async -> [PersonalAgentProvider] {
         await personalAgentProviders(runtime: runtime, connection: connection,
                                      hermes: runtimeSelections.selectedURL(for: .hermes))
     }
 
-    func personalAgentProviders(runtime: URL, connection: ProviderConnection?, hermes: URL?) async -> [PersonalAgentProvider] {
-        var providers: [PersonalAgentProvider] = [.dots(dotsReader(runtime: runtime, connection: connection))]
+    func personalAgentProviders(runtime: URL?, connection: ProviderConnection?, hermes: URL?) async -> [PersonalAgentProvider] {
+        var providers: [PersonalAgentProvider] = runtime.map { [.dots(dotsReader(runtime: $0, connection: connection))] } ?? []
         if let hermes, await HermesGatewaySupport.shared.supportsAttach(hermes) {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             providers.append(.hermes {

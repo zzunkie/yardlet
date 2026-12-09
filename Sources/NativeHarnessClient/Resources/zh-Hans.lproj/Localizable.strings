@@ -4558,3 +4558,4 @@
 "%@ characters, over the limit Hermes keeps" = "%@ 个字符，超过了 Hermes 保留的上限";
 "%@ characters" = "%@ 个字符";
 "Revert" = "还原";
+"This file is not UTF-8 text, so Yardlet does not open it." = "此文件不是 UTF-8 文本，Yardlet 不会打开它。";
