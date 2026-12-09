@@ -407,9 +407,58 @@ enum AgentToolHarnessApproval {
         return tool
     }
 
+    static func yardletToolName(antigravityTitle title: String?, kind: String?, input: JSONValue?) -> String? {
+        if kind == "other", let call = antigravityLazyCall(kind: kind, title: title, input: input) { return call.tool }
+        return yardletToolName(antigravityTitle: title)
+    }
+
+    static func isAntigravityLazyCallTitle(_ title: String?) -> Bool {
+        title == "call_mcp_tool" || title == "Run call_mcp_tool"
+    }
+
+    static func antigravityLazyCall(kind: String?, title: String?, input: JSONValue?)
+        -> (tool: String, arguments: JSONValue?)? {
+        let lazyKind = kind == "call_mcp_tool"
+        guard lazyKind || kind == nil || kind == "" || kind?.lowercased() == "other",
+              case let .object(fields)? = input,
+              Set(fields.keys).isSubset(of: ["ServerName", "ToolName", "Arguments", "toolSummary"]),
+              let server = fields["ServerName"]?.stringValue, isYardletServer(server),
+              let tool = fields["ToolName"]?.stringValue, !tool.isEmpty,
+              tool.unicodeScalars.allSatisfy({ scalar in
+                  scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "_" || scalar == "-")
+              }),
+              lazyKind || isAntigravityLazyCallTitle(title) || title == "Run \(tool) from MCP server \(server)"
+        else { return nil }
+        var arguments = fields["Arguments"]
+        if case let .string(text)? = arguments {
+            arguments = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            guard arguments != nil else { return nil }
+        }
+        switch arguments {
+        case nil, .null?, .object?: return (tool, arguments)
+        default: return nil
+        }
+    }
+
+    static func isYardletServer(_ name: String) -> Bool {
+        let server = AgentToolEnvironment.serverName
+        if name == server { return true }
+        guard name.hasPrefix(server + "_") else { return false }
+        let suffix = name.dropFirst(server.count + 1)
+        return [8, 16, 64].contains(suffix.count) && suffix.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
     static func yardletTool(antigravityTitle title: String?, kind: String?, input: JSONValue?,
                             labels: ConnectorToolLabels = .shared) -> String? {
-        guard kind == "other", let tool = yardletToolName(antigravityTitle: title) else { return nil }
+        guard kind == "other" else { return nil }
+        if let call = antigravityLazyCall(kind: kind, title: title, input: input) {
+            return yardletTool(call.tool, taking: call.arguments, labels: labels)
+        }
+        guard let tool = yardletToolName(antigravityTitle: title) else { return nil }
+        return yardletTool(tool, taking: input, labels: labels)
+    }
+
+    private static func yardletTool(_ tool: String, taking input: JSONValue?, labels: ConnectorToolLabels) -> String? {
         let takes: Set<String>
         if let definition = AgentToolBroker.ownDefinition(named: tool) {
             takes = Set(definition.inputSchema["properties"]?.objectValue.map { Array($0.keys) } ?? [])

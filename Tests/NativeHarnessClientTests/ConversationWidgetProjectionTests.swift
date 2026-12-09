@@ -91,6 +91,39 @@ final class ConversationWidgetProjectionTests: XCTestCase {
         )
         XCTAssertEqual(ConversationWidget.of(yardletOutput), expected)
     }
+
+    func testAntigravitysLazyCallOfYardletsShowWidgetStillDrawsTheView() throws {
+        let html = "<div>Architecture diagram</div>"
+        func wrapped(_ server: String, _ tool: String = "show_widget", arguments: Any? = nil) throws -> String {
+            let fields: [String: Any] = ["ServerName": server, "ToolName": tool,
+                                         "Arguments": arguments ?? ["title": "Diagram", "widget_code": html]]
+            return String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+        }
+        func widget(_ input: String, output: String? = nil, kind: String = "other",
+                    title: String = "call_mcp_tool") -> ConversationWidget? {
+            ConversationWidget.of(HarnessActivity(id: "lazy", kind: kind, title: title, input: input, output: output))
+        }
+        let expected = ConversationWidget(title: "Diagram", code: html)
+        XCTAssertEqual(widget(try wrapped("yardlet")), expected)
+        XCTAssertEqual(widget(try wrapped("yardlet_4aa2a2e9")), expected)
+        XCTAssertEqual(widget(try wrapped("yardlet_4aa2a2e9"), output: WidgetToolCatalog.result), expected)
+        XCTAssertEqual(widget(try wrapped("yardlet", arguments: "{\"title\":\"Diagram\",\"widget_code\":\"\(html)\"}")),
+                       expected, "Arguments passed on as a JSON string")
+        for server in ["other", "yardlet_other", "myyardlet", "yardlet_4aa2a2e"] {
+            XCTAssertNil(widget(try wrapped(server)), server)
+            XCTAssertNil(widget(try wrapped(server), output: WidgetToolCatalog.result), server)
+        }
+        XCTAssertNil(widget(try wrapped("yardlet", "browser_snapshot")))
+        XCTAssertEqual(widget(try wrapped("yardlet_4aa2a2e9"), kind: "call_mcp_tool", title: "call mcp tool"), expected,
+                       "Antigravity's saved history")
+        XCTAssertEqual(widget(try wrapped("yardlet"), title: "Run show_widget from MCP server yardlet"), expected)
+        for (kind, title) in [("execute", "call_mcp_tool"), ("execute", "echo"), ("other", "Run mcp_evil_tool"),
+                              ("other", "Run show_widget from MCP server github")] {
+            XCTAssertNil(widget(try wrapped("yardlet"), kind: kind, title: title), "\(kind) \(title)")
+            XCTAssertNil(widget(try wrapped("yardlet"), output: WidgetToolCatalog.result, kind: kind, title: title),
+                         "\(kind) \(title)")
+        }
+    }
 }
 
 extension ConversationWidgetProjectionTests {

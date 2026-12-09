@@ -6,13 +6,22 @@ struct ConversationWidget: Equatable, Sendable {
     var code: String
 
     static func of(_ activity: HarnessActivity) -> ConversationWidget? {
+        var input = ConversationAgentRunProjection.arguments(in: activity.input)
+        var lazilyCalled = false
+        if activity.input?.contains("\"ServerName\"") == true,
+           let call = AgentToolHarnessApproval.antigravityLazyCall(kind: activity.kind, title: activity.title,
+                                                                   input: input) {
+            guard call.tool == WidgetToolCatalog.showWidget else { return nil }
+            input = call.arguments
+            lazilyCalled = true
+        }
         if let result = activity.output {
             guard result.utf8.prefix(longestAnswer + 1).count <= longestAnswer,
                   result.contains(WidgetToolCatalog.resultSignature) else { return nil }
         } else {
-            guard activity.outcome != .failed, isYardletShowWidget(activity) else { return nil }
+            guard activity.outcome != .failed, lazilyCalled || isYardletShowWidget(activity) else { return nil }
         }
-        guard case let .object(arguments)? = ConversationAgentRunProjection.arguments(in: activity.input),
+        guard case let .object(arguments)? = input,
               case let .string(code)? = arguments[WidgetToolCatalog.widgetCode],
               !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               code.utf8.count <= WidgetToolCatalog.maximumCodeLength else { return nil }

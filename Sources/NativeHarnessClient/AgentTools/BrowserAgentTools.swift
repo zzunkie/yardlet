@@ -1992,11 +1992,16 @@ final class BrowserAgentTools {
             let result: AgentToolResult
             var page: BrowserAgentPage?
             if !AgentToolCatalog.batchableNames.contains(name) {
-                result = name == AgentToolCatalog.batch
-                    ? .failure("A batch cannot contain another batch.", .invalidArguments, retry: .withChanges)
-                    : .failure("Unknown browser tool \"\(name)\". A batch runs these: "
-                        + AgentToolCatalog.batchableNames.joined(separator: ", ") + ".", .unknownTool, retry: .withChanges,
-                        details: ["tool": .string(name)])
+                let runs = "A batch runs these: " + AgentToolCatalog.batchableNames.joined(separator: ", ") + "."
+                if name == AgentToolCatalog.batch {
+                    result = .failure("A batch cannot contain another batch.", .invalidArguments, retry: .withChanges)
+                } else if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    result = .failure("Missing action \"name\" (each action uses {\"name\": \"...\", \"input\": {...}}). "
+                        + runs, .invalidArguments, retry: .withChanges)
+                } else {
+                    result = .failure("Unknown browser tool \"\(name)\". " + runs, .unknownTool, retry: .withChanges,
+                                      details: ["tool": .string(name)])
+                }
             } else if case .object = input, let definition = AgentToolCatalog.definition(named: name),
                       let invalid = AgentToolArgumentCheck.failure(tool: name, arguments: ToolJSON(input),
                                                                    schema: definition.inputSchema) {
@@ -2010,7 +2015,7 @@ final class BrowserAgentTools {
             }
             for part in result.content {
                 if case .text(let text) = part {
-                    content.append(.text("\(number). \(name)\(result.isError ? " failed" : ""): \(text)"))
+                    content.append(.text("\(number). \(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "action" : name)\(result.isError ? " failed" : ""): \(text)"))
                 } else {
                     content.append(part)
                 }

@@ -3177,6 +3177,15 @@ final class BrowserAgentToolsTests: XCTestCase {
         let unknown = await run(AgentToolCatalog.batch, ["actions": .array([.object(["name": .string("browser_fly")])])])
         XCTAssertTrue(unknown.isError)
         XCTAssertEqual(unknown.failure?.kind, .unknownTool)
+        let outerKeys = await run(AgentToolCatalog.batch, ["actions": .array([
+            .object(["tool": .string("browser_snapshot"), "arguments": .object([:])])
+        ])])
+        XCTAssertEqual(outerKeys.failure?.kind, .invalidArguments)
+        XCTAssertTrue(outerKeys.text.hasPrefix(
+            "1. action failed: Missing action \"name\" (each action uses {\"name\": \"...\", \"input\": {...}})."),
+            outerKeys.text)
+        let blank = await run(AgentToolCatalog.batch, ["actions": .array([.object(["name": .string("   ")])])])
+        XCTAssertTrue(blank.text.hasPrefix("1. action failed: Missing action \"name\""), blank.text)
         let unchecked = await run(AgentToolCatalog.batch, ["actions": .array([
             .object(["name": .string("browser_wait_for"), "input": .object(["time": .number(0)])]),
             .object(["name": .string("browser_evaluate"), "input": .object(["script": .string("() => 1")])])

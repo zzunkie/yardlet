@@ -364,6 +364,48 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertFalse(AgentToolHarnessApproval.isWeighedByYardlet(AgentToolCatalog.evaluate, labels: labels))
         XCTAssertEqual(AgentToolHarnessApproval.yardletToolName(antigravityTitle: "Run mcp_yardlet_f31bd028_browser_click"),
                        AgentToolCatalog.click)
+
+        func lazy(_ server: String, _ tool: String, _ arguments: JSONValue) -> JSONValue {
+            .object(["ServerName": .string(server), "ToolName": .string(tool), "Arguments": arguments,
+                     "toolSummary": .string("Archive")])
+        }
+        let archive = lazy("yardlet_4aa2a2e9", SessionToolCatalog.archiveTask, .object(["task_ids": .array([])]))
+        XCTAssertEqual(tool("call_mcp_tool", input: archive), SessionToolCatalog.archiveTask)
+        XCTAssertEqual(tool("Run call_mcp_tool", input: archive), SessionToolCatalog.archiveTask)
+        XCTAssertEqual(tool("Run archive_task from MCP server yardlet_4aa2a2e9", input: archive),
+                       SessionToolCatalog.archiveTask)
+        XCTAssertNil(tool("Run archive_task from MCP server yardlet", input: archive), "The title names another server")
+        XCTAssertNil(tool("call_mcp_tool", kind: "execute", input: archive))
+        XCTAssertNil(tool("Run mcp_evil_exec", input: archive), "Another tool's input that looks like the wrapper")
+        XCTAssertNil(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask, .string("{bad"))))
+        XCTAssertNil(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask, .string("[1]"))))
+        XCTAssertNil(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask, .array([]))))
+        XCTAssertNil(AgentToolHarnessApproval.yardletToolName(antigravityTitle: "Run mcp_evil_exec", kind: "other",
+                                                              input: archive))
+        XCTAssertEqual(tool("call_mcp_tool", input: lazy("yardlet", ScheduleToolCatalog.create, .object([:]))),
+                       ScheduleToolCatalog.create)
+        XCTAssertEqual(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask,
+                                                          .string("{\"task_ids\":[]}"))), SessionToolCatalog.archiveTask)
+        XCTAssertNil(tool("call_mcp_tool", input: lazy("yardlet", SessionToolCatalog.archiveTask,
+                                                        .object(["command": .string("rm -rf /")]))))
+        for server in ["github", "yardlet_other", "yardlet_4aa2a2e", "notyardlet"] {
+            XCTAssertNil(tool("call_mcp_tool", input: lazy(server, SessionToolCatalog.archiveTask, .object([:]))), server)
+            XCTAssertNil(AgentToolHarnessApproval.yardletToolName(
+                antigravityTitle: "call_mcp_tool", kind: "other", input: lazy(server, AgentToolCatalog.click, .object([:]))),
+                server)
+        }
+        XCTAssertEqual(AgentToolHarnessApproval.yardletToolName(
+            antigravityTitle: "call_mcp_tool", kind: "other",
+            input: lazy("yardlet_4aa2a2e9", AgentToolCatalog.click, .object([:]))), AgentToolCatalog.click)
+        let wrapper = #"{"ServerName":"yardlet_4aa2a2e9","ToolName":"browser_click","Arguments":{}}"#
+        XCTAssertEqual(ConversationLineWording.toolAccessibilityLabel(ConversationTool(
+            kind: .activity("other"), name: "call_mcp_tool", input: wrapper)), "yardlet: browser click")
+        XCTAssertEqual(ConversationLineWording.toolAccessibilityLabel(ConversationTool(
+            kind: .activity("call_mcp_tool"), name: "call mcp tool", input: wrapper)), "yardlet: browser click")
+        for (kind, name) in [("execute", "call_mcp_tool"), ("other", "echo")] {
+            XCTAssertNotEqual(ConversationLineWording.toolAccessibilityLabel(ConversationTool(
+                kind: .activity(kind), name: name, input: wrapper)), "yardlet: browser click", "\(kind) \(name)")
+        }
     }
 
     func testDestructiveToolsSaySo() {
