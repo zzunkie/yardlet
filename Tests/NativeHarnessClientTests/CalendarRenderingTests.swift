@@ -224,22 +224,6 @@ final class CalendarRenderingTests: XCTestCase {
         host.settle(passes: 4)
     }
 
-    private func pressSegment(_ title: String, in root: NSView) -> Bool {
-        WindowlessRender.withAccessibilityTree {
-            func visit(_ node: AnyObject) -> AnyObject? {
-                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
-                    if child.accessibilityRole?() == .radioButton,
-                       (child.accessibilityTitle?() ?? nil) == title || (child.accessibilityLabel?() ?? nil) == title { return child }
-                    if let found = visit(child) { return found }
-                }
-                return nil
-            }
-            guard let segment = visit(root) else { return false }
-            _ = segment.accessibilityPerformPress?()
-            return true
-        }
-    }
-
     private func fixture() -> [FakeCalendarService] {
         let calendar = Calendar.autoupdatingCurrent
         let week = calendar.dateInterval(of: .weekOfYear, for: Date())!
