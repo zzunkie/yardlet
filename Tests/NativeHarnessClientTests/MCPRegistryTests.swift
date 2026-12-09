@@ -240,6 +240,66 @@ final class MCPRegistryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder))
     }
 
+    func testAgentBridgesAreOfferedOnlyWhenTheirProgramIsOnThisMacAndRunOnlyOnceAdded() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-bridges-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bin = root.appending(path: "bin", directoryHint: .isDirectory)
+        let home = root.appending(path: "home", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        func install(_ name: String) throws {
+            let file = bin.appending(path: name)
+            try Data("#!/bin/sh\nexit 1\n".utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path(percentEncoded: false))
+        }
+        final class Launches: @unchecked Sendable {
+            private let lock = NSLock()
+            private var items: [ConnectorProgramLaunch] = []
+            func add(_ launch: ConnectorProgramLaunch) { lock.withLock { items.append(launch) } }
+            var all: [ConnectorProgramLaunch] { lock.withLock { items } }
+        }
+        let launches = Launches()
+        let server = FakeStdioServer()
+        var environment = ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(), credentials: InMemoryConnectorCredentialStore(),
+            http: ScriptedRegistry { _ in (500, Data()) }, userAgent: nil, sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9")
+        environment.programLauncher = { launch in
+            launches.add(launch)
+            return server
+        }
+        environment.locateProgram = { ConnectorPrograms.locate(bin.appending(path: $0).path(percentEncoded: false), home: home) }
+        environment.home = home
+        environment.programFolders = root.appending(path: "programs", directoryHint: .isDirectory)
+        let center = ConnectorCenter(environment: environment)
+
+        XCTAssertTrue(center.installedLocalBridges.isEmpty, "Nothing is offered without the program")
+        try install("hermes")
+        XCTAssertEqual(center.installedLocalBridges.map(\.bridge.id), ["hermes-mcp"])
+        XCTAssertEqual(center.installedLocalBridges.first?.draft.commandLine([:]), "hermes mcp serve")
+        let plugin = home.appending(path: ".hermes/plugins/mcp-serve", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: plugin, withIntermediateDirectories: true)
+        try Data("name: mcp-serve\n".utf8).write(to: plugin.appending(path: "plugin.yaml"))
+        let hermes = try XCTUnwrap(center.installedLocalBridges.first)
+        XCTAssertEqual(hermes.draft.commandLine([:]), "hermes mcp-serve", "The plugin's command once it is installed")
+        XCTAssertEqual(hermes.draft.origin, bin.appending(path: "hermes").path(percentEncoded: false))
+        try install("openclaw")
+        XCTAssertEqual(center.installedLocalBridges.map(\.bridge.id), ["hermes-mcp", "openclaw-mcp"])
+        XCTAssertEqual(center.installedLocalBridges.last?.draft.commandLine([:]), "openclaw mcp serve")
+        XCTAssertEqual(server.launches, 0, "Finding a program runs nothing")
+        XCTAssertTrue(center.connectors.isEmpty, "Off until the person adds one")
+
+        let (program, spec) = hermes.draft.plan([:])
+        XCTAssertEqual(program.runtime, .command)
+        let record = try await center.addProgram(name: hermes.draft.name, program: program, spec: spec)
+        await center.waitForConnection(record.id)
+        XCTAssertEqual(center.record(record.id)?.status, .connected, center.failures[record.id] ?? "")
+        XCTAssertEqual(launches.all.map { $0.executable.path(percentEncoded: false) }, [bin.appending(path: "hermes").path(percentEncoded: false)])
+        XCTAssertEqual(launches.all.map(\.arguments), [["mcp-serve"]])
+        XCTAssertEqual(center.installedLocalBridges.map(\.bridge.id), ["openclaw-mcp"], "An added bridge is not offered again")
+        center.remove(record.id)
+        await center.waitForPendingDeletions()
+    }
+
     func testAMissingRuntimeSaysWhatToInstall() async throws {
         let folders = FileManager.default.temporaryDirectory.appending(path: "yardlet-programs-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folders) }

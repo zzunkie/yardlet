@@ -141,7 +141,7 @@ registration, the connection error shows the reason the service gave.
 
 | Sign-in | Services |
 |---|---|
-| Dynamic registration OAuth | Linear, Notion, Atlassian, Sentry, Asana, ClickUp, monday.com, Todoist, Airtable, Miro, Dropbox, Intercom, Zapier, Pipedream, Composio, Make, Granola, Fireflies, Gamma, Basecamp, Teamwork, Lucid, PandaDoc, Fathom, DeepL, Mobbin, Apollo.io (read-only), Attio, Customer.io, Klaviyo, MailerLite, Ahrefs, Semrush, Similarweb, Amplitude, Mixpanel, GitLab, Supabase, Neon, Prisma Postgres, Netlify, Cloudflare, PostHog, Semgrep, Postman, Jam, CircleCI, BrowserStack, BugSnag, Swagger, Zephyr, Grafana, Honeycomb, Axiom, Statsig, Port, Aiven, Upstash, Algolia, Contentful, Sanity, WorkOS, Apify, Mapbox, Stripe, PayPal, Square, Mercury (read-only), Webflow, Wix, Ramp (read-only), Brex (read-only), Paddle, Beancount.io, Hostinger, Tavily |
+| Dynamic registration OAuth | Linear, Notion, Atlassian, Sentry, Asana, ClickUp, monday.com, Todoist, Airtable, Miro, Dropbox, Intercom, Zapier, Pipedream, Composio, Make, Granola, Fireflies, Gamma, Basecamp, Teamwork, Lucid, PandaDoc, Fathom, DeepL, Mobbin, Apollo.io (read-only), Attio, Customer.io, Klaviyo, MailerLite, Ahrefs, Semrush, Similarweb, Amplitude, Mixpanel, GitLab, Supabase, Neon, Prisma Postgres, Netlify, Cloudflare, PostHog, Semgrep, Postman, Jam, CircleCI, BrowserStack, BugSnag, Swagger, Zephyr, Grafana, Honeycomb, Axiom, Statsig, Port, Aiven, Upstash, Algolia, Contentful, Sanity, WorkOS, Apify, Mapbox, Stripe, PayPal, Square, Mercury (read-only), Webflow, Wix, Ramp (read-only), Brex (read-only), Paddle, Beancount.io, Hostinger, Tavily, Perplexity Computer |
 | No authentication | Exa, Hugging Face, Context7, DeepWiki, OpenAI Docs, Microsoft Learn, AWS Knowledge, Cloudflare Docs, Twilio Docs, the Figma desktop app server (`http://127.0.0.1:3845/mcp`, turned on in Dev Mode). Exa, Hugging Face and Context7 allow more after a sign-in, but Yardlet does not ask for one |
 | Your own OAuth app | Slack (the "Slack" section), Zoom Meetings, Zoom Team Chat, Zoom Docs |
 | Google account | Gmail, Google Calendar, Google Drive, Google Analytics, Google Ads (the "Google" section) |
@@ -216,6 +216,16 @@ registration, the connection error shows the reason the service gave.
   - Amplitude (`mcp.eu.amplitude.com`), Mixpanel (EU and India) and Port (`mcp.us.port.io`) run a server per region. The
     directory has their default server; an account in another region adds that region's address under "Another MCP
     server". Yardlet has no region control.
+- Perplexity Computer (`https://www.perplexity.ai/rest/computer/mcp`, docs.perplexity.ai, "Computer MCP server") is
+  Perplexity's hosted Computer agent, so a task can hand it work, answer its questions and approvals, and read its
+  threads and files. It has no other official interface for this. Its server answers an unauthenticated `initialize`
+  with 401 naming the scope `asi:query`; its protected resource metadata names the server address itself as the
+  authorization server, whose path-inserted RFC 8414 metadata has a registration endpoint, public clients (`none`) and
+  PKCE `S256`, with the sign-in page on `www.perplexity.ai`. So it is an ordinary dynamic registration entry with the
+  loopback redirect, and nothing is added or signed in until the person presses Connect. Perplexity refuses its API
+  keys here and charges the signed-in account's Computer credits. Its tools go through the same naming, approval,
+  response limits and MCP Code Mode as any remote connector; Yardlet adds nothing for its asynchronous task
+  extension, and a long run is followed with its own thread-reading tool.
 - Twilio Docs (`https://mcp.twilio.com/docs`, twilio.com/docs/ai/mcp) searches and reads Twilio's public API
   documentation without a sign-in (`twilio__search`, `twilio__retrieve`). It has no account's messages or calls, which
   need Twilio's API keys and are not in the directory.
@@ -240,6 +250,9 @@ Not included:
 - App Store Connect MCP servers made by other companies: their code would hold the API key. Yardlet calls Apple's API
   directly (the "Apple" section).
 - Notes and Messages on the Mac: macOS has no public way for an app to read that data.
+- Aside: its terms forbid using its name or branding without written permission and limit building on it, so Yardlet
+  has no Aside entry and does not look for its program. A person can still add their own Aside server like any
+  other program or address.
 - Codex runtime plugins (documents, spreadsheets, presentations, pdf, browser and others), computer-use and node_repl:
   they are not connectors, so they stay in Codex as they are.
 
@@ -287,7 +300,8 @@ Registry (`https://registry.modelcontextprotocol.io/v0.1/servers`). Yardlet keep
 ### Programs on this Mac
 
 A connector can be a program Yardlet starts on this Mac and talks to over standard input and output (stdio): a
-registry package, or a server that another app or harness starts (the "Harnesses' own servers" section).
+registry package, a server that another app or harness starts (the "Harnesses' own servers" section), or an agent's
+own server found on this Mac (below).
 
 - **Nothing runs before the person confirms.** The program's page shows where it comes from (the registry name and its
   source repository, or the app whose settings had it), the exact command line, the values it needs (secret ones
@@ -312,6 +326,17 @@ registry package, or a server that another app or harness starts (the "Harnesses
   everything it started, such as the server that `npx` or `uvx` runs. Removing the connector deletes what npx and uv
   downloaded for it; Docker keeps the image, and the page says so. Nothing is written to harness or app settings.
 - Updates: none on its own. A newer version is added again from the registry.
+- Agents on this Mac: Hermes Agent (`hermes`) and OpenClaw (`openclaw`) each serve their messaging conversations
+  as a stdio MCP server, so a task can read and answer what reached the person's agent on Telegram, Slack, Discord or
+  WhatsApp and settle its open permission requests (`ConnectorLocalBridge`). Add connector lists them under "Agents on
+  this Mac" only when their program is in the folders Yardlet searches for programs (the "Starting" item above); the
+  check looks at files and runs nothing, and without the program the section does not appear. Choosing one opens the
+  same page as any program, and nothing runs until "Run on this Mac". The command is the one their docs give for MCP
+  clients: `openclaw mcp serve`, which uses the Gateway in OpenClaw's own settings, and `hermes mcp-serve` when Hermes'
+  `mcp-serve` plugin is installed (`~/.hermes/plugins/mcp-serve/plugin.yaml`), else `hermes mcp serve`, the command
+  built into Hermes before the plugin. A Hermes that has neither answers with its install line, which shows as the
+  connection error. Once added it is a program connector like the others, and the section stops listing it. Other
+  agents' local MCP servers are added through a harness's settings or a registry, not listed here.
 - Same server twice: a harness that starts the same package itself (`npx|@scope/name` from its settings, without the
   version) keeps its copy, and the program connector stays out of that harness's tasks (`.harnessHasIt`). A program
   without a package is not compared.
@@ -629,7 +654,9 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
     and the Slack page do the same.
 - **Add connector sheet (`ConnectorAddSheet`):** a service search at the top (by name or ID, ignoring case; "Gmail",
   "Calendar" and "Drive" also find the Google line) → "Connect in one click" (dynamic registration and no-authentication
-  services, the three Mac services and Xcode; clicking adds and connects) → "Paste a key or token" (GitHub and
+  services, the three Mac services and Xcode; clicking adds and connects) → "Agents on this Mac" (only when Hermes
+  Agent or OpenClaw is installed; "Review…" opens the program's page, the "Programs on this Mac" section) → "Paste a
+  key or token" (GitHub and
   Browserbase have a field in the row with "Create a token on GitHub" or "Find your API key", and for App Store Connect
   "Set up…" opens its own page) → "Needs an OAuth app of your own" (folded by default) → "Another MCP server" (add by
   URL, with sign-in details in a folded optional field). When the search finds nothing, only a one-line hint and adding
@@ -1150,6 +1177,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Connectors/ConnectorDirectory.swift` | The directory (`ConnectorPreset`), import suggestions, task state (`ConnectorTaskState`, `ConnectorTaskScope`), tool row labels | engine |
 | `Sources/NativeHarnessClient/Connectors/NativeMCPConfigs.swift` | Reading harnesses' own settings (Claude `.claude.json` and `.mcp.json`, Codex `config.toml`, Antigravity `mcp_config.json`) and other apps' (`NativeMCPApp`: the Claude app, Cursor, VS Code), the servers a task loads on its own, one program's launch (`NativeMCPLaunch`) | engine |
 | `Sources/NativeHarnessClient/Connectors/MCPRegistry.swift`, `MCPRegistryDirectory.swift` | Reading and checking registry answers (`MCPRegistryFormat`, `MCPRegistryCheck`), what connecting asks (`Reach`), order and merging, the registry client, what Add connector shows | engine |
+| `Sources/NativeHarnessClient/Connectors/ConnectorLocalBridge.swift` | Agents on this Mac (Hermes Agent, OpenClaw): finding their program and the command their page shows | engine |
 | `Sources/NativeHarnessClient/Connectors/ConnectorProgram.swift` | Program connectors: the record's `ConnectorProgram`, the Keychain `ConnectorProgramSpec`, registry packages as commands, finding the program, its environment, the page's draft (`ConnectorProgramDraft`) | engine |
 | `Sources/NativeHarnessClient/Connectors/MCPHTTPClient.swift` | Streamable HTTP client, `WWW-Authenticate` parsing, event stream, key in the address | engine |
 | `Sources/NativeHarnessClient/Connectors/ConnectorOAuth.swift` | Discovery, dynamic registration, your own client, authorization URL, token exchange and refresh, PKCE | engine |
@@ -1198,7 +1226,7 @@ Tests:
 | `Tests/NativeHarnessClientTests/MicrosoftConnectorTests.swift` | With a fake identity platform and Graph (`FakeMicrosoft`): the public-client sign-in, a tenant of the person's app, rotated refresh tokens, the requests of mail, calendar, OneDrive and Teams tools, and a request card |
 | `Tests/NativeHarnessClientTests/AppleConnectorTests.swift` | The whole flow with a fake App Store Connect (checking the token signature on every request), a fake Mac store and a fake `mcpbridge`: team key and individual key tokens, the key only in Keychain, the request and reply for each tool, refused keys, asking only for writes and the card text, Mac permissions and calendars, reminders and contacts, finding, connecting, restarting and removing Xcode, stdio with a real shell process |
 | `Tests/NativeHarnessClientTests/GitHubDeviceSignInTests.swift` | Device code request, waiting, refusal and expiry, sending it to MCP as a bearer token |
-| `Tests/NativeHarnessClientTests/MCPRegistryTests.swift` | Recorded registry answers (`Fixtures/mcp-registry-*.json`), checks on someone else's data, order, the client's requests, commands from packages, program connectors with a fake stdio server (keys only in Keychain, a harness's own copy, removal), a key in a named header, other apps' settings and one program's launch |
+| `Tests/NativeHarnessClientTests/MCPRegistryTests.swift` | Recorded registry answers (`Fixtures/mcp-registry-*.json`), checks on someone else's data, order, the client's requests, commands from packages, program connectors with a fake stdio server (keys only in Keychain, a harness's own copy, removal), a key in a named header, other apps' settings and one program's launch, agents on this Mac found with fake programs |
 | `Tests/NativeHarnessClientTests/ConnectorRegistryRenderingTests.swift` | Draws the registry list, a search, a program's page and programs offered from other apps under `.build/connector-registry-qa/`, light and dark |
 | `Tests/NativeHarnessClientTests/ConnectorSetupAssistantTests.swift` | The Slack manifest and link encoding, Google and Slack step state, field checks, suggestions read by name only |
 | `Tests/NativeHarnessClientTests/MCPAppConnectorTests.swift`, `MCPAppViewRenderingTests.swift` | MCP Apps with a fake server (`FakeAppServer`): view-only tools, reading and checking a view, kept results per harness's row, a view's calls and the question before a write, the policy's sources, the bridge's order; a view drawn by the real web view in its row (isolation probes, height, both appearances, `.build/mcp-apps-qa/`), and a long conversation |

@@ -1398,6 +1398,10 @@
 "Connect in one click" = "一键连接";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet 会立即添加该服务。对于需要登录的服务，系统会打开你的浏览器：登录并授权即可。";
 "Paste a key or token" = "粘贴密钥或令牌";
+"Agents on this Mac" = "此 Mac 上的智能体";
+"Found on this Mac and off until you add one. Yardlet shows what runs before it starts." = "在此 Mac 上找到，添加前保持关闭。启动前 Yardlet 会显示将运行的内容。";
+"Your Hermes conversations and channels" = "你的 Hermes 对话和频道";
+"Conversations routed through your OpenClaw Gateway" = "通过 OpenClaw Gateway 路由的对话";
 "Create one with the service, paste it, and Yardlet connects." = "在该服务中创建一个密钥或令牌，粘贴后 Yardlet 即可连接。";
 "Another MCP server" = "其他 MCP 服务器";
 "Needs an OAuth app of your own" = "需要你自己的 OAuth 应用";

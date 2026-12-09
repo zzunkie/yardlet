@@ -34,7 +34,7 @@ final class ConnectorsRenderingTests: XCTestCase {
                         tokenQueryParameter: "browserbaseApiKey")
     ]
 
-    private func center() throws -> ConnectorCenter {
+    private func center(installed: Set<String> = []) throws -> ConnectorCenter {
         let root = FileManager.default.temporaryDirectory.appending(path: "connectors-render-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         roots.append(root)
@@ -49,6 +49,8 @@ final class ConnectorsRenderingTests: XCTestCase {
         environment.nativeHomes = {
             [NativeMCPHome(kind: .claude(file: claude), account: "developer@example.test"), NativeMCPHome(kind: .codex(home: codex))]
         }
+        environment.locateProgram = { installed.contains($0) ? URL(filePath: "/opt/homebrew/bin/\($0)") : nil }
+        environment.home = root
         return ConnectorCenter(environment: environment)
     }
 
@@ -230,6 +232,45 @@ final class ConnectorsRenderingTests: XCTestCase {
                 .environment(\.colorScheme, appearance.colorScheme)
         }
         for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+    }
+
+    func testTheDirectoryOffersPerplexityComputerAndOnlyTheAgentBridgesOnThisMac() throws {
+        let directory = try WindowlessRender.directory("connectors-qa")
+        let size = NSSize(width: 580, height: 660)
+        let none = try center()
+        XCTAssertTrue(none.installedLocalBridges.isEmpty)
+        let center = try center(installed: ["hermes", "openclaw"])
+        XCTAssertEqual(center.installedLocalBridges.map(\.bridge.id), ["hermes-mcp", "openclaw-mcp"])
+        for (name, query) in [("perplexity", "perplexity"), ("agents-hermes", "hermes"), ("agents-openclaw", "claw"), ("agents-hidden", "her")] {
+            let shown = name == "agents-hidden" ? none : center
+            let captures = try WindowlessRender.hostedInBothAppearances("settings-add-\(name)", in: directory, size: size) { appearance in
+                ConnectorAddSheet(center: shown, start: .directory, query: query, onClose: {})
+                    .environment(\.colorScheme, appearance.colorScheme)
+            }
+            for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+        }
+        let hermes = try XCTUnwrap(center.installedLocalBridges.first?.draft)
+        let captures = try WindowlessRender.hostedInBothAppearances("settings-add-hermes-review", in: directory, size: size) { appearance in
+            ConnectorAddSheet(center: center, start: .program(hermes), onClose: {})
+                .environment(\.colorScheme, appearance.colorScheme)
+        }
+        for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+
+        func spoken(_ center: ConnectorCenter, _ query: String) -> [String] {
+            let host = WindowlessRender.Host(ConnectorAddSheet(center: center, start: .directory, query: query, onClose: {}), size: size)
+            defer { host.close() }
+            host.settle(passes: 8)
+            return host.accessibilityElements().map { "\($0.label) \($0.value)" }
+        }
+        let offered = spoken(center, "")
+        for text in [L10n.string("Agents on this Mac"), "Hermes Agent", "OpenClaw"] {
+            XCTAssertTrue(offered.contains { $0.contains(text) }, "No \(text): \(offered)")
+        }
+        XCTAssertTrue(spoken(none, "perplexity").contains { $0.contains("Perplexity Computer") })
+        let bare = spoken(none, "")
+        for text in [L10n.string("Agents on this Mac"), "Hermes Agent", "OpenClaw"] {
+            XCTAssertFalse(bare.contains { $0.contains(text) }, "\(text) without the program: \(bare)")
+        }
     }
 
     func testTheSignInElsewhereQuestionDraws() throws {
