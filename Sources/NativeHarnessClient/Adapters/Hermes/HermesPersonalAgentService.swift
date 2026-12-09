@@ -769,7 +769,7 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         var schedule = PersonalAgentSchedule(id: "heartbeat", title: prompt?.isEmpty == false ? prompt : nil,
                                              isEnabled: status == "active")
         schedule.kind = .heartbeat
-        if case let .integer(seconds)? = beat["interval_seconds"], seconds > 0 { schedule.interval = TimeInterval(seconds) }
+        if let seconds = beat["interval_seconds"]?.doubleValue, seconds.isFinite, seconds > 0 { schedule.interval = seconds }
         return schedule
     }
 

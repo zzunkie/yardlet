@@ -453,7 +453,53 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertEqual(second.changes.first?.difference, "+$2.50")
         XCTAssertEqual(second.changes.last?.after, "ben@example.com")
         XCTAssertEqual(PersonalAgentApprovalPolicy.difference(from: "₩12,000", to: "₩11,500"), "−₩500")
+        XCTAssertEqual(PersonalAgentApprovalPolicy.difference(from: "-$10", to: "-$5"), "+$5")
+        XCTAssertEqual(PersonalAgentApprovalPolicy.difference(from: "10 USD", to: "12.5 USD"), "+2.5 USD")
+        XCTAssertNil(PersonalAgentApprovalPolicy.difference(from: "$10", to: "€20"), "Different currencies have no difference")
+        XCTAssertNil(PersonalAgentApprovalPolicy.difference(from: "2 x $10", to: "3 x $10"))
+
+        var resolved = try payment("first", amount: "$40.00", to: "ana@example.com")
+        if case var .object(object) = resolved { object["status"] = .string("resolved"); resolved = .object(object) }
+        await reader.setMessages([message("first", resolved, at: start),
+                                  message("second", try payment("second", amount: "$42.50", to: "ben@example.com"), at: start)])
+        _ = await center.refreshConversation()
+        let refreshed = try XCTUnwrap(center.conversation?.requests["first"])
+        XCTAssertFalse(refreshed === first, "The provider's status change makes a new card")
+        XCTAssertEqual(refreshed.phase, .closed(.allowed), "It keeps the answer this Mac gave")
+        XCTAssertEqual(center.conversation?.requests["second"]?.changes.map(\.name), ["Amount", "To"])
+        XCTAssertEqual(center.conversation?.requests["second"]?.offeredPersist, [])
         await center.disconnect()
+    }
+
+    func testSensitiveWritesAreFoundUnderFriendlyTitlesHiddenParametersAndAcronyms() throws {
+        func tool(_ meta: String) throws -> DotsApproval {
+            guard case let .approval(approval) = try kind(params(meta: meta)) else { throw PersonalAgentFailure.invalidResponse }
+            return approval
+        }
+        let titled = try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"mail","tool_name":"send_email","tool_title":"Notify the team","tool_params":{"subject":"Hi"},"persist":"always"}"#)
+        XCTAssertTrue(PersonalAgentApprovalPolicy.isSensitiveWrite(titled), "The raw tool name counts, not only its title")
+        let hidden = try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"bank","tool_name":"prepare","tool_params":{"amount":"5","memo":"x"},"tool_params_display":[{"name":"memo","display_name":"Memo","value":"x"}],"persist":"always"}"#)
+        XCTAssertTrue(PersonalAgentApprovalPolicy.isSensitiveWrite(hidden), "Parameters the display leaves out still count")
+        XCTAssertEqual(PersonalAgentApprovalPolicy.offeredPersist(hidden), [])
+        let reading = try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"calendar","tool_name":"list_events","tool_params":{"calendar":"work"},"persist":"always"}"#)
+        XCTAssertFalse(PersonalAgentApprovalPolicy.isSensitiveWrite(reading))
+        XCTAssertNotEqual(PersonalAgentApprovalPolicy.scope(of: titled)?.action, PersonalAgentApprovalPolicy.scope(of: hidden)?.action)
+
+        let both = try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"mail","tool_name":"send_email","tool_params":{"to":["a@example.com","b@example.com"]}}"#)
+        let one = try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"mail","tool_name":"send_email","tool_params":{"to":["a@example.com"]}}"#)
+        let changes = PersonalAgentApprovalPolicy.changes(from: try XCTUnwrap(PersonalAgentApprovalPolicy.scope(of: both)),
+                                                          to: try XCTUnwrap(PersonalAgentApprovalPolicy.scope(of: one)))
+        XCTAssertEqual(changes.map(\.before), ["b@example.com"])
+        XCTAssertEqual(changes.map(\.after), [nil])
+        let ids = PersonalAgentApprovalPolicy.changes(from: try XCTUnwrap(PersonalAgentApprovalPolicy.scope(of: one)),
+            to: try XCTUnwrap(PersonalAgentApprovalPolicy.scope(of: try tool(#"{"codex_approval_kind":"mcp_tool_call","connector_id":"mail","tool_name":"send_email","tool_params":{"to":["c@example.com","d@example.com"]}}"#)))).map(\.id)
+        XCTAssertEqual(Set(ids).count, 2, "Each changed entry has its own identity")
+
+        for (text, expected) in [("HTTPPost", ["http", "post"]), ("APISecret", ["api", "secret"]), ("USDAmount", ["usd", "amount"]),
+                                 ("SMSSend", ["sms", "send"]), ("PINCode", ["pin", "code"]), ("CVVCode", ["cvv", "code"]),
+                                 ("MFAOtp", ["mfa", "otp"]), ("send_email", ["send", "email"]), ("toolName2", ["tool", "name2"])] {
+            XCTAssertEqual(PersonalAgentApprovalPolicy.words(text), Set(expected), text)
+        }
     }
 
     func testAnUnansweredRequestLapsesAfterThirtyMinutesAndALateClickSendsNothing() async throws {
@@ -514,12 +560,20 @@ final class DotsInputRequestTests: XCTestCase {
         XCTAssertTrue(secure.formInput.isEmpty, "Declining clears what was typed")
         let again = try await answerable(center, "again")
         again.formInput = ["password": .text("hunter2")]
-        await center.select(reader.other.id)
-        XCTAssertTrue(again.formInput.isEmpty, "Leaving the conversation clears it")
+        await reader.failNextAnswer(.uncertain(.deliveryUnknown))
+        guard case let .form(againForm, _) = again.request.kind else { return XCTFail() }
+        await center.respond(to: again, with: try XCTUnwrap(DotsInputResult.submit(againForm, again.formInput)))
+        XCTAssertEqual(again.phase, .unconfirmed)
+        XCTAssertTrue(again.formInput.isEmpty, "An answer whose fate is unknown keeps nothing typed")
+        let titled = try XCTUnwrap(try CodexMCPElicitationForm.parse(value(#"{"type":"object","properties":{"answer":{"type":"string","title":"Password"}}}"#)).get())
+        XCTAssertTrue(titled.fields[0].isSecret, "A field titled like a secret is secret")
 
         XCTAssertEqual(PersonalAgentHandoff.url("https://example.com/sign-in?x=1")?.host(), "example.com")
         for blocked in ["http://example.com", "javascript:alert(1)", "file:///etc/hosts", "https://user:secret@example.com",
-                        " https://example.com", "https:///path", "data:text/html,hi", "yardlet://open"] {
+                        " https://example.com", "https:///path", "data:text/html,hi", "yardlet://open",
+                        "https://bank.com%0a.evil.com/x", "https://good.com%40evil.com/x", "https://good.com%2fevil.com/x",
+                        "https://example.com/a b", "https://..//x", "https://localhost/admin", "https://127.0.0.1/admin",
+                        "https://[::1]/x", "https://user@example.com/"] {
             XCTAssertNil(PersonalAgentHandoff.url(blocked), blocked)
         }
         guard case let .unsupported(link) = try kind(params(mode: "url", meta: #"{"url":"x"}"#)) else { return XCTFail() }

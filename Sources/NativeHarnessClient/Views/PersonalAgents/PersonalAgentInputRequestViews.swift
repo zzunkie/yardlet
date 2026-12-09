@@ -5,7 +5,7 @@ struct PersonalAgentRequestActions {
     var check: (PersonalAgentInputRequest) -> Void = { _ in }
     var choose: (_ messageID: String, _ index: Int) -> Void = { _, _ in }
     var retryOption: () -> Void = {}
-    var openLink: (URL) -> Void = { _ in }
+    var openLink: (URL) -> Bool = { _ in false }
 }
 
 struct PersonalAgentRequestCard: View {
@@ -13,6 +13,7 @@ struct PersonalAgentRequestCard: View {
     @Bindable var item: PersonalAgentInputRequest
     let actions: PersonalAgentRequestActions
     var openWeb: (() -> Void)?
+    @State private var linkFailed: URL?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -110,10 +111,15 @@ struct PersonalAgentRequestCard: View {
             if request.reason == .link, let link = PersonalAgentHandoff.url(request.link) {
                 note(L10n.string("This request continues on a web page. Open it in your browser, finish there, then come back."))
                 detailRow(L10n.string("Site"), link.host() ?? link.absoluteString)
-                Button(L10n.string("Open in Browser")) { actions.openLink(link) }
+                Button(L10n.string("Open in Browser")) { linkFailed = actions.openLink(link) ? nil : link }
                     .buttonStyle(.bordered)
                     .parityPointer()
                     .accessibilityLabel(L10n.string("Open in Browser"))
+                if let linkFailed {
+                    Text(L10n.format("Could not open %@.", linkFailed.host() ?? linkFailed.absoluteString))
+                        .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if request.reason == .link, request.link != nil {
                 note(L10n.string("This request opens a link that isn't a secure https address, so Yardlet doesn't open it."))
             } else {
@@ -225,7 +231,9 @@ struct PersonalAgentRequestCard: View {
                         : L10n.format("Expires in %lld min", Int64(minutes)), systemImage: "timer", color: .secondary)
             }
         } else if phase == .closed(.lapsed) {
-            note(L10n.string("Yardlet stops taking answers 30 minutes after a request arrives, so an old request isn't answered by mistake. Nothing was sent."))
+            note(item.deadlineIsProviders
+                 ? L10n.string("The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent.")
+                 : L10n.string("Yardlet stops taking answers 30 minutes after a request arrives, so an old request isn't answered by mistake. Nothing was sent."))
         }
     }
 

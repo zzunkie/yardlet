@@ -4581,3 +4581,4 @@
 "Setup needed: %@" = "설정 필요: %@";
 "Every %lld h" = "%lld시간마다";
 "Every %lld min" = "%lld분마다";
+"The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "이 요청은 답할 수 있는 시간이 지나 Yardlet이 더 이상 답을 받지 않습니다. 아무것도 보내지 않았습니다.";

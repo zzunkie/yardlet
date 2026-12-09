@@ -153,6 +153,7 @@ struct DotsApproval: Equatable, Sendable {
     struct Detail: Equatable, Sendable {
         let name: String
         let value: String
+        var key: String? = nil
     }
 
     struct Presentation: Equatable, Sendable {
@@ -173,7 +174,9 @@ struct DotsApproval: Equatable, Sendable {
     var presentation = Presentation()
     var persist: [Persist] = []
     var connectorName: String?
+    var connectorID: String?
     var toolName: String?
+    var rawToolName: String?
     var origin: String?
     var details: [Detail] = []
     var parameters: JSONValue?
@@ -207,11 +210,13 @@ struct DotsApproval: Equatable, Sendable {
         guard let valid = toolMetadata(meta) else {
             guard let sites else { return nil }
             return .init(family: .tool, message: message, presentation: presentation, toolName: sites.toolName,
-                         details: sites.details, isExecutionBound: true, approveDisabled: true)
+                         rawToolName: sites.toolName, details: sites.details, isExecutionBound: true, approveDisabled: true)
         }
         var approval = DotsApproval(family: .tool, message: message, presentation: presentation)
         approval.connectorName = meta?["connector_name"]?.stringValue ?? valid.connectorID
+        approval.connectorID = valid.connectorID
         approval.toolName = meta?["tool_title"]?.stringValue ?? meta?["tool_name"]?.stringValue
+        approval.rawToolName = meta?["tool_name"]?.stringValue
         approval.parameters = valid.parameters
         approval.details = displayList(meta?["tool_params_display"]) ?? valid.parameters.objectValue.map(details) ?? []
         if let sites {
@@ -278,13 +283,13 @@ struct DotsApproval: Equatable, Sendable {
                 guard let text = display.stringValue?.trimmed, !text.isEmpty else { return nil }
                 label = text
             }
-            details.append(.init(name: label, value: DotsJSONText.plain(value)))
+            details.append(.init(name: label, value: DotsJSONText.plain(value), key: name))
         }
         return details
     }
 
     private static func details(_ object: [String: JSONValue]) -> [Detail] {
-        object.keys.sorted().map { .init(name: $0, value: DotsJSONText.plain(object[$0]!)) }
+        object.keys.sorted().map { .init(name: $0, value: DotsJSONText.plain(object[$0]!), key: $0) }
     }
 }
 

@@ -4790,3 +4790,4 @@
 "Setup needed: %@" = "Setup needed: %@";
 "Every %lld h" = "Every %lld h";
 "Every %lld min" = "Every %lld min";
+"The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent.";

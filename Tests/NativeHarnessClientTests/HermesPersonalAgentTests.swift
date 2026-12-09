@@ -231,6 +231,8 @@ final class HermesPersonalAgentTests: XCTestCase {
         XCTAssertFalse(schedules[1].isBlocked)
         XCTAssertEqual(schedules[3].blockedReason, "Missing credential for the notion toolset")
         XCTAssertNil(HermesPersonalAgentService.heartbeat(.object(["control": .object(["heartbeat": .null])])))
+        XCTAssertEqual(HermesPersonalAgentService.heartbeat(.object(["heartbeat": .object(["status": .string("active"),
+            "interval_seconds": .number(90)])]))?.interval, 90)
         let status = try await hermes.cronStatus(session: "s-alpha", admission: "c1", for: agent)
         XCTAssertEqual(status["status"], .string("completed"))
         let submitted = try await hermes.submitCron(job: "j1", request: "r1", for: agent)

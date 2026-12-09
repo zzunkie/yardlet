@@ -6,8 +6,9 @@ enum PersonalAgentApprovalPolicy {
     struct Term: Equatable, Sendable {
         enum Kind: Int, Equatable, Sendable { case amount, recipient, target }
         let kind: Kind
-        let name: String
-        let value: String
+        let key: String
+        let label: String
+        let values: [String]
     }
 
     struct Scope: Equatable, Sendable {
@@ -17,17 +18,20 @@ enum PersonalAgentApprovalPolicy {
 
     struct Change: Equatable, Sendable, Identifiable {
         let kind: Term.Kind
+        let key: String
+        let index: Int
         let name: String
         let before: String?
         let after: String?
         var difference: String? = nil
-        var id: String { name }
+        var id: String { key + "\u{0}" + String(index) }
     }
 
     static func isSensitiveWrite(_ approval: DotsApproval) -> Bool {
         if approval.presentation.isHighRisk || approval.isExecutionBound { return true }
         if scope(of: approval)?.terms.contains(where: { $0.kind != .target }) == true { return true }
-        return !writeActions.isDisjoint(with: words(approval.toolName ?? ""))
+        let names = words(approval.rawToolName ?? "").union(words(approval.toolName ?? ""))
+        return !writeActions.isDisjoint(with: names)
     }
 
     static func offeredPersist(_ approval: DotsApproval) -> [DotsApproval.Persist] {
@@ -36,32 +40,64 @@ enum PersonalAgentApprovalPolicy {
 
     static func scope(of approval: DotsApproval) -> Scope? {
         let action: String
-        if approval.family == .tool, approval.connectorName != nil || approval.toolName != nil {
-            action = "tool:" + (approval.connectorName ?? "") + "/" + (approval.toolName ?? "")
+        if approval.family == .tool, approval.connectorID != nil || approval.connectorName != nil
+            || approval.rawToolName != nil || approval.toolName != nil {
+            action = ["tool", approval.connectorID ?? approval.connectorName ?? "",
+                      approval.rawToolName ?? approval.toolName ?? ""].joined(separator: "\u{0}")
         } else if let origin = approval.origin {
-            action = "site:" + origin
+            action = "site\u{0}" + origin
         } else {
             return nil
         }
-        let pairs: [(String, String)] = approval.details.isEmpty
-            ? (approval.parameters?.objectValue ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, DotsJSONText.plain($0.value)) }
-            : approval.details.map { ($0.name, $0.value) }
-        let terms = pairs.compactMap { name, value in kind(of: name).map { Term(kind: $0, name: name, value: value) } }
+        var labels: [String: String] = [:]
+        for detail in approval.details { if let key = detail.key, labels[key] == nil { labels[key] = detail.name } }
+        var terms: [Term] = []
+        var covered: Set<String> = []
+        for (key, value) in (approval.parameters?.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) {
+            let label = labels[key] ?? key
+            guard let kind = kind(of: key) ?? kind(of: label) else { continue }
+            covered.insert(key)
+            terms.append(Term(kind: kind, key: key, label: label, values: values(value)))
+        }
+        var shown: [String: [String]] = [:]
+        var order: [String] = []
+        for detail in approval.details where !covered.contains(detail.key ?? "\u{0}" + detail.name) {
+            let key = detail.key ?? detail.name
+            if shown[key] == nil { order.append(key) }
+            shown[key, default: []].append(detail.value)
+            labels[key] = labels[key] ?? detail.name
+        }
+        for key in order {
+            let label = labels[key] ?? key
+            guard let kind = kind(of: key) ?? kind(of: label) else { continue }
+            terms.append(Term(kind: kind, key: key, label: label, values: shown[key] ?? []))
+        }
         return Scope(action: action, terms: terms)
+    }
+
+    private static func values(_ value: JSONValue) -> [String] {
+        if case let .array(items) = value { return items.map(DotsJSONText.plain) }
+        return [DotsJSONText.plain(value)]
     }
 
     static func changes(from before: Scope, to after: Scope) -> [Change] {
         guard before.action == after.action else { return [] }
         var changes: [Change] = []
-        for term in after.terms {
-            let old = before.terms.first { $0.name == term.name }
-            guard old?.value != term.value else { continue }
-            var change = Change(kind: term.kind, name: term.name, before: old?.value, after: term.value)
-            if term.kind == .amount, let old { change.difference = difference(from: old.value, to: term.value) }
-            changes.append(change)
+        func compare(_ kind: Term.Kind, key: String, label: String, _ old: [String], _ new: [String]) {
+            for index in 0..<max(old.count, new.count) {
+                let was = old.indices.contains(index) ? old[index] : nil
+                let now = new.indices.contains(index) ? new[index] : nil
+                guard was != now else { continue }
+                var change = Change(kind: kind, key: key, index: index, name: label, before: was, after: now)
+                if kind == .amount, let was, let now { change.difference = difference(from: was, to: now) }
+                changes.append(change)
+            }
         }
-        for term in before.terms where !after.terms.contains(where: { $0.name == term.name }) {
-            changes.append(Change(kind: term.kind, name: term.name, before: term.value, after: nil))
+        for term in after.terms {
+            compare(term.kind, key: term.key, label: term.label, before.terms.first { $0.key == term.key }?.values ?? [], term.values)
+        }
+        for term in before.terms where !after.terms.contains(where: { $0.key == term.key }) {
+            compare(term.kind, key: term.key, label: term.label, term.values, [])
         }
         return changes
     }
@@ -71,7 +107,8 @@ enum PersonalAgentApprovalPolicy {
     }
 
     static func difference(from before: String, to after: String) -> String? {
-        guard let old = amount(before), let new = amount(after) else { return nil }
+        guard let old = amount(before), let new = amount(after), old.prefix == new.prefix, old.suffix == new.suffix
+        else { return nil }
         let delta = new.value - old.value
         guard delta != 0 else { return nil }
         let formatter = NumberFormatter()
@@ -79,21 +116,30 @@ enum PersonalAgentApprovalPolicy {
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = true
         formatter.groupingSeparator = ","
+        formatter.groupingSize = 3
         formatter.minimumFractionDigits = max(old.fraction, new.fraction)
         formatter.maximumFractionDigits = max(old.fraction, new.fraction)
-        guard let number = formatter.string(from: abs(delta) as NSDecimalNumber) else { return nil }
+        guard let number = formatter.string(from: NSDecimalNumber(decimal: delta < 0 ? -delta : delta)) else { return nil }
         return (delta > 0 ? "+" : "−") + new.prefix + number + new.suffix
     }
 
     private struct Amount { let value: Decimal; let fraction: Int; let prefix: String; let suffix: String }
 
     private static func amount(_ text: String) -> Amount? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let range = trimmed.range(of: #"-?[0-9][0-9,]*(\.[0-9]+)?"#, options: .regularExpression) else { return nil }
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var negative = false
+        if let first = trimmed.first, first == "-" || first == "−" { negative = true; trimmed.removeFirst() }
+        let pattern = #"[0-9][0-9,]*(\.[0-9]+)?"#
+        guard let range = trimmed.range(of: pattern, options: .regularExpression),
+              trimmed[range.upperBound...].range(of: "[0-9]", options: .regularExpression) == nil
+        else { return nil }
+        var prefix = String(trimmed[..<range.lowerBound])
+        if let last = prefix.last, last == "-" || last == "−" { negative.toggle(); prefix.removeLast() }
+        guard prefix.range(of: "[0-9]", options: .regularExpression) == nil else { return nil }
         let digits = trimmed[range].replacingOccurrences(of: ",", with: "")
         guard let value = Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
         let fraction = digits.split(separator: ".").dropFirst().first?.count ?? 0
-        return Amount(value: value, fraction: fraction, prefix: String(trimmed[..<range.lowerBound]),
+        return Amount(value: negative ? -value : value, fraction: fraction, prefix: prefix,
                       suffix: String(trimmed[range.upperBound...]))
     }
 
@@ -108,28 +154,35 @@ enum PersonalAgentApprovalPolicy {
     static func words(_ text: String) -> Set<String> {
         var words: Set<String> = []
         var current = ""
-        var previousIsLower = false
-        for character in text {
-            if character.isLetter || character.isNumber {
-                if character.isUppercase, previousIsLower, !current.isEmpty { words.insert(current); current = "" }
-                current.append(contentsOf: character.lowercased())
-                previousIsLower = character.isLowercase
-            } else {
+        let characters = Array(text)
+        for (index, character) in characters.enumerated() {
+            guard character.isLetter || character.isNumber else {
                 if !current.isEmpty { words.insert(current) }
                 current = ""
-                previousIsLower = false
+                continue
             }
+            if !current.isEmpty, character.isUppercase, index > 0 {
+                let previous = characters[index - 1]
+                let next = index + 1 < characters.count ? characters[index + 1] : nil
+                if previous.isLowercase || previous.isNumber
+                    || previous.isUppercase && next?.isLowercase == true {
+                    words.insert(current)
+                    current = ""
+                }
+            }
+            current.append(contentsOf: character.lowercased())
         }
         if !current.isEmpty { words.insert(current) }
         return words
     }
 
     private static let amountWords: Set<String> = [
-        "amount", "price", "total", "subtotal", "cost", "fee", "fees", "tip", "charge", "payment", "currency", "sum"
+        "amount", "price", "total", "subtotal", "cost", "fee", "fees", "tip", "charge", "payment", "currency", "sum",
+        "usd", "eur", "krw", "jpy"
     ]
     private static let recipientWords: Set<String> = [
         "to", "cc", "bcc", "recipient", "recipients", "payee", "email", "emails", "phone", "attendee", "attendees",
-        "invitee", "invitees", "assignee", "assignees", "channel", "members", "address"
+        "invitee", "invitees", "assignee", "assignees", "channel", "members", "address", "sms"
     ]
     private static let targetWords: Set<String> = [
         "target", "scope", "scopes", "permission", "permissions", "role", "roles", "path", "file", "url", "resource",
@@ -144,11 +197,15 @@ enum PersonalAgentApprovalPolicy {
 
 enum PersonalAgentHandoff {
     static func url(_ raw: String?) -> URL? {
-        guard let raw, raw.count <= 4096, raw == raw.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+        guard let raw, raw.count <= 4096,
+              !raw.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0)
+              }),
               let components = URLComponents(string: raw), components.scheme?.lowercased() == "https",
-              let host = components.host, !host.isEmpty, components.user == nil, components.password == nil,
-              let url = components.url else { return nil }
+              components.percentEncodedUser == nil, components.percentEncodedPassword == nil,
+              let host = components.host, !host.isEmpty, components.percentEncodedHost == host,
+              host != ".", host != "..", !host.contains(where: { "/\\@%".contains($0) }),
+              let url = components.url, !PersonalAgentOutputScan.namesItsOwnComputer(url) else { return nil }
         return url
     }
 }

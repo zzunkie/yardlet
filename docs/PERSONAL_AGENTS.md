@@ -667,30 +667,39 @@ Hermes and any later provider get them alike. Each is enforced both on the card 
 sent.
 
 - **Sensitive writes are allowed once.** An approval is a sensitive write when the provider marks it high risk, it
-  is bound to one execution, its tool name says it sends, posts, pays, buys, transfers, books, deletes, shares,
-  invites, grants, revokes or deploys, or its parameters name an amount or a recipient (by the words in the
-  parameter's name, such as `amount`, `price`, `to`, `recipient` or `email`). Such a card never offers **Always
+  is bound to one execution, its tool name (the provider's raw name and its display title both count) says it
+  sends, posts, pays, buys, transfers, books, deletes, shares, invites, grants, revokes or deploys, or its
+  parameters name an amount or a recipient (by the words in the parameter's raw name or display name, such as
+  `amount`, `price`, `to`, `recipient` or `email`; names are split at underscores and at case changes, so
+  `APISecret` reads as `api` and `secret`). The raw parameters are read even when the provider's display list
+  shows fewer. Such a card never offers **Always
   allow** or **Allow this conversation**, even when the provider offers a scope, and says why; an answer asking
   for a scope is refused before it is sent.
 - **A changed amount, recipient or target asks again.** A card compares its amount, recipient and target terms
-  with the latest earlier request in the same conversation for the same tool (or site) that this Mac saw allowed.
-  When any differ, the card lists each change, struck-through old value to new value, with the difference for an
-  amount, offers no remembered scope and needs a new **Allow once**. An earlier request whose answer this Mac did
+  with the latest earlier request in the same conversation for the same connector and raw tool name (or site)
+  that this Mac saw allowed; that answer is kept when the provider later marks the earlier request resolved.
+  A list parameter is compared entry by entry, so a dropped recipient is a change. When any differ, the card
+  lists each change, struck-through old value to new value, with the difference for an
+  amount when both values use the same currency marks, offers no remembered scope and needs a new **Allow once**. An earlier request whose answer this Mac did
   not record (answered elsewhere) is not a baseline. Nothing about earlier allowances is written to disk.
 - **Requests lapse after 30 minutes.** An approval or form stops taking answers 30 minutes after its message was
   sent (or after this window first saw it, for a provider that gives no time), or at the provider's own
   `expires_at` when that is sooner. The card shows the time left; when it passes, the card reads **Expired**, says
-  that nothing was sent, and its input is cleared. Yardlet sends no answer for a lapsed request, so the provider
+  that nothing was sent (naming the 30-minute rule only when that was the limit), and its input is cleared. The
+  deadline is also checked when the window shows again, after each read of the request and after each answer
+  attempt, so a Mac that slept does not leave an old card open. Yardlet sends no answer for a lapsed request, so the provider
   keeps its own timeout. The deadline is checked when the answer is chosen and again just before the request is
   claimed, so a click that outlives it sends nothing.
 - **Secure forms keep nothing.** A text field marked `writeOnly`, or named like a password, passcode, secret,
-  token, one-time code, PIN, card code or API key, is a secure field: it is typed into a password field, shown as
+  token, one-time code, PIN, card code or API key (by its key or its title), is a secure field: it is typed into a password field, shown as
   dots once answered, and its card says the input stays in memory. A secure form's input is cleared when it is
-  sent, declined or cancelled, when it lapses, when another agent is opened, when the window hides and when the
-  section disconnects. Form values are never written to drafts, the response journal, kept readings or logs.
-- **Web steps hand off to the browser.** A URL request (`mode` `url`) with an `https` address, no user name or
-  password in it and no control characters offers **Open in Browser** with the address's host; any other address
-  is not opened and the card says so. Yardlet sends no answer for it; the provider sees the step finish on its
+  sent, declined or cancelled, when its answer ends unconfirmed or the provider closes the request, when it
+  lapses, when another agent is opened, when the window hides, and when the section disconnects or drops a
+  provider or account. Form values are never written to drafts, the response journal, kept readings or logs.
+- **Web steps hand off to the browser.** A URL request (`mode` `url`) offers **Open in Browser** with the
+  address's host only for an `https` address with no spaces or control characters, no user name or password, a
+  host without percent escapes, slashes or `@`, and a host that is not this computer (`localhost`, loopback);
+  any other address is not opened and the card says so. If the browser cannot be opened, the card says so. Yardlet sends no answer for it; the provider sees the step finish on its
   own side.
 
 These answers act on the provider account. Their behavior here was checked with

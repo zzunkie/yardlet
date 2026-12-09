@@ -291,7 +291,7 @@ struct PersonalAgentsContent: View {
             check: { item in Task { await center.checkInputRequest(item) } },
             choose: { id, index in Task { await center.chooseOption(index, in: id) } },
             retryOption: { Task { await center.retryOptionReply() } },
-            openLink: { url in _ = (opener ?? .live).openWeb(url) })
+            openLink: { url in (opener ?? .live).openWeb(url) })
     }
 
     private func dismissRaisedDetails() {
@@ -1088,7 +1088,7 @@ struct PersonalAgentDetailsPanel: View {
     }
 
     static func every(_ interval: TimeInterval?) -> String {
-        guard let interval, interval > 0 else { return L10n.string("On") }
+        guard let interval, interval.isFinite, interval > 0 else { return L10n.string("On") }
         let minutes = Int((interval / 60).rounded())
         if minutes >= 60, minutes % 60 == 0 { return L10n.format("Every %lld h", Int64(minutes / 60)) }
         return L10n.format("Every %lld min", Int64(max(1, minutes)))

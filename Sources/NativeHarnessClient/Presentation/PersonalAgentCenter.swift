@@ -33,6 +33,10 @@ final class PersonalAgentConversation {
     func forgetSecureInput() {
         for item in requests.values where item.isSecureForm { item.clearInput() }
     }
+
+    func close() {
+        requests.values.forEach { $0.close() }
+    }
 }
 
 @MainActor @Observable
@@ -197,7 +201,7 @@ final class PersonalAgentCenter {
         let was = isVisible
         if visible { visibleReporters.insert(reporter) } else { visibleReporters.remove(reporter) }
         guard isVisible != was else { return }
-        if !isVisible { conversation?.forgetSecureInput() }
+        if !isVisible { conversation?.forgetSecureInput() } else { lapseInputRequests() }
         reportShown()
         if isVisible { observeSelected() } else { stopObserving() }
     }
@@ -395,6 +399,7 @@ final class PersonalAgentCenter {
         if selectedID.map({ $0.provider == provider }) ?? true { selectedID = nil }
         reportShown()
         let pets = Set(agents.filter { $0.id.provider == provider }.compactMap(\.petID).map(provider.scoped))
+        conversations.filter { $0.key.provider == provider }.values.forEach { $0.close() }
         conversations = conversations.filter { $0.key.provider != provider }
         detailsByAgent = detailsByAgent.filter { $0.key.provider != provider }
         avatarData = avatarData.filter { $0.key.identity.provider != provider }
@@ -1085,8 +1090,7 @@ final class PersonalAgentCenter {
         isLoading = false
         isReconnecting = false
         for state in conversations.values {
-            state.forgetSecureInput()
-            state.requests.values.forEach { $0.lapseTimer?.cancel(); $0.lapseTimer = nil }
+            state.close()
             state.isLoading = false
             state.loadID = nil
             for thread in state.replies.threads.values {
@@ -1112,7 +1116,7 @@ final class PersonalAgentCenter {
     }
 
     private func clear() {
-        conversations.values.forEach { $0.forgetSecureInput() }
+        conversations.values.forEach { $0.close() }
         stopObserving()
         resumedSinceRead = []
         closeActivity()
@@ -1166,6 +1170,7 @@ final class PersonalAgentCenter {
             agents = []
             selectedID = nil
             reportShown()
+            conversations.values.forEach { $0.close() }
             conversations = [:]
             detailsByAgent = [:]
             avatarData = [:]

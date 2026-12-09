@@ -87,7 +87,7 @@ struct CodexMCPElicitationForm: Equatable, Sendable {
         var isSecret: Bool {
             guard case .text = kind else { return false }
             if isWriteOnly { return true }
-            let words = PersonalAgentApprovalPolicy.words(id)
+            let words = PersonalAgentApprovalPolicy.words(id).union(PersonalAgentApprovalPolicy.words(title ?? ""))
             return !words.isDisjoint(with: Self.secretWords) || words.isSuperset(of: ["api", "key"])
         }
 
