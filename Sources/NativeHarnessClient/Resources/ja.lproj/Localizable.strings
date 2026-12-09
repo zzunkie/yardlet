@@ -4551,3 +4551,10 @@
 "This task runs without asking you." = "このタスクは確認せずに実行します。";
 "Model: %@" = "モデル: %@";
 "(%lld more characters)" = "(ほか%lld文字)";
+"Hermes is not running on this Mac. Try again to start it." = "このMacでHermesが動いていません。もう一度試すとHermesを起動します。";
+"The agent changed this file while you were editing. Revert to read the new version." = "編集中にエージェントがこのファイルを変更しました。「元に戻す」で新しい内容を読み込んでください。";
+"This file is not a plain file in the agent's folder, so Yardlet does not open it." = "エージェントのフォルダ内の通常ファイルではないため、Yardletはこのファイルを開きません。";
+"Hermes is waiting for your answer." = "Hermesが回答を待っています。";
+"%@ characters, over the limit Hermes keeps" = "%@文字、Hermesが保持する上限を超えています";
+"%@ characters" = "%@文字";
+"Revert" = "元に戻す";

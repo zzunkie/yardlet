@@ -4760,3 +4760,10 @@
 "This task runs without asking you." = "This task runs without asking you.";
 "Model: %@" = "Model: %@";
 "(%lld more characters)" = "(%lld more characters)";
+"Hermes is not running on this Mac. Try again to start it." = "Hermes is not running on this Mac. Try again to start it.";
+"The agent changed this file while you were editing. Revert to read the new version." = "The agent changed this file while you were editing. Revert to read the new version.";
+"This file is not a plain file in the agent's folder, so Yardlet does not open it." = "This file is not a plain file in the agent's folder, so Yardlet does not open it.";
+"Hermes is waiting for your answer." = "Hermes is waiting for your answer.";
+"%@ characters, over the limit Hermes keeps" = "%@ characters, over the limit Hermes keeps";
+"%@ characters" = "%@ characters";
+"Revert" = "Revert";

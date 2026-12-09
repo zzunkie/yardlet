@@ -28,12 +28,15 @@ Each provider is a `PersonalAgentClient` registered as a `PersonalAgentProvider`
 `PersonalAgentProviderID`; `PersonalAgentRouter` reads every provider's list at once and sends each later call
 (messages, sending, uploads, details, the room observation) to the provider named in the agent's identity
 (`PersonalAgentIdentity.provider`). A provider's list must hold only its own agents, or the router takes it as an
-answer it cannot read. Dots is the only provider registered today (`AppModel.personalAgentProviders`).
+answer it cannot read. Dots and Hermes Agent are registered today (`AppModel.personalAgentProviders`); Hermes
+only when the Hermes CLI selected in Settings offers `hermes gateway attach`, checked once per CLI binary
+(below, "Hermes Agent").
 
 What a provider supports is on each agent as `PersonalAgentProviderCapabilities`: attachments, replies, input
-requests, Activity, spawned threads, schedules, computers, pets, opening the original app, and memory files. The
-details panel, the composer and the header show only what the agent's provider supports, and the router answers
-an unsupported read with nothing instead of asking the provider. Dots supports everything but memory files.
+requests, Activity, spawned threads, schedules, computers, pets, opening the original app, memory files and
+stopping a turn. The details panel, the composer and the header show only what the agent's provider supports, and
+the router answers an unsupported read with nothing instead of asking the provider. Dots supports everything but
+memory files and stopping a turn; Hermes supports input requests, schedules, memory files and stopping a turn.
 
 When one provider cannot be read and another can, the section keeps the readable provider's agents, keeps the
 agents last shown for the other provider marked **Offline**, and shows no section-wide failure
@@ -41,7 +44,10 @@ agents last shown for the other provider marked **Offline**, and shows no sectio
 provider's agents and kept readings, whether the list read or a later read of that provider's agent found it, and
 the app's watch for new messages stops following only that provider. When every provider fails, the section shows
 the first provider's failure, keeps the agents of providers that could not be reached as **Offline**, and removes
-those whose sign-in ended.
+those whose sign-in ended. This holds also when the last provider still reachable fails later, while the section
+is open: the section shows a failure with **Try again** rather than saying the account has no agents. A
+conversation or split pane shows its own provider's failure before the section's, so two providers failing for
+different reasons each show their own.
 
 Dots keeps every saved form it had: its identities are written without a provider, and anything written
 without one is read as Dots, so `splits.json`, drafts, kept readings, notification identifiers and the agent tools'
@@ -49,6 +55,59 @@ references are unchanged for Dots. Another provider's identity is written with i
 from it carries the provider too (`PersonalAgentProviderID.scoped`, `PersonalAgentIdentity.roomKey` and
 `reference`), so two providers that use the same account, agent or room IDs never share a draft, a kept reading,
 an unread mark or a notification.
+
+## Hermes Agent
+
+Hermes Agent's profiles are personal agents through Hermes's own shared gateway (`hermes-gateway-v1`), the
+protocol its desktop app and terminal UI use; coding tasks keep using `hermes acp`, and new coding tasks do not
+offer Hermes. Yardlet runs the selected Hermes CLI's `hermes [-p <profile>] gateway attach --json`, with `--start`
+on the first attach and `--recover` on a reconnect, at most three recoveries a minute per profile. The reply's
+WebSocket address must be `/api/ws` on the loopback address over `ws`, or any host over `wss`; anything else is not
+dialed. Yardlet dials it with the reply's two subprotocols and no `Origin` header, checks that the gateway chose
+`hermes-gateway-v1`, waits for `gateway.ready`, and declares itself with `client.capabilities`
+(`server_requests: true`, `client: {name: "yardlet", version}`). The single-use ticket is used once and never
+logged, stored, put in a URL or shown in an error. A Hermes without `gateway attach` adds nothing to the section;
+one whose gateway cannot be reached reads as that provider's failure, its agents **Offline**, and Dots stays as it
+was. A dropped connection reconnects with a growing pause (1 to 30 seconds), resumes the same session and shows
+**Reconnecting** meanwhile; closing the section or the app closes every connection.
+
+`profiles.list` names the agents. Only named profiles, folders directly under `~/.hermes/profiles/` (or the root
+`HERMES_HOME` names), are personal agents; the default profile is not, because Yardlet's Hermes coding tasks use
+it and Hermes asks that two agent processes never share one profile's memory. A profile shares the root
+`auth.json` sign-in as Hermes arranges. A row whose folder resolves elsewhere is left out. The agent's name is the
+profile's display name, else its name; its identity is the machine's `install_id` with the profile name, under the
+`hermes` provider.
+
+Each profile is one room. Its conversation is the profile's **Bot Chat** session (`canonical_session`), else its
+newest one; a profile without either starts one at the first message with `session.create` (source `gui` when the
+gateway lists it, else `tui`, and the `client` label when accepted). Opening the room attaches with
+`session.resume`, which also restores a turn still running (`inflight`) and the questions still open (`prompts`,
+`open_requests`); later reads come from what the connection keeps and `session.history` after each turn. Streamed
+text shows as the agent's bubble while it arrives. A message is `prompt.submit` with the draft's request ID as
+`submission_id`, so a retry is never admitted twice; while a turn runs it is `session.steer` into that turn, and
+the composer's Stop button sends `session.interrupt` (`prompt.cancel` when no generation is known). Files and
+replies are not offered. The app's watch for new messages holds one connection per profile and reads a room after
+each finished turn or new question.
+
+Approvals and clarify questions use the same request cards as Dots. An approval offers Allow, Deny and Cancel and
+answers `approval.respond` with `once` or `deny`; **Always allow** and **Allow this conversation** are never
+offered and an answer that asks for one is refused before it is sent. A clarify question is a form with its choices
+and answers `clarify.respond`. An approval Hermes sends as a server request is answered on that request. A request
+for a password, a secret or anything else Yardlet does not show is refused at once (`-32601`), so the agent does
+not wait for it.
+
+**Scheduled** lists the profile's cron jobs (`cron.manage` `list`), disabled ones marked **Off**. The adapter also
+reads, admits and cancels one cron firing (`cron.status`, `cron.submit`, `cron.cancel`); the details panel only
+lists jobs and changes none.
+
+**Memory** in the details panel shows the profile's `SOUL.md`, `memories/USER.md` and `memories/MEMORY.md`. Each
+opens in an editor with **Revert**, which reads the files again and drops the edit, and **Save**; `USER.md` and
+`MEMORY.md` show their size against Hermes's limits (1,375 and 2,200 characters) and say when an edit goes over.
+Only these three names in the profile's own folder are read or written: a profile name outside Hermes's naming,
+a folder or file that is a symbolic link, or a path that leads out of the profile is refused, and a file that
+changed since it was read is not overwritten. Writes replace the file atomically. Only the person's Save writes
+them; nothing the agent says reaches this path. Hermes reads memory at the start of a session, so a saved change
+applies to the next one.
 
 ## Reading
 
@@ -591,6 +650,10 @@ synthetic responses, not against the provider, and the response statuses other t
 `applied` are not known in full.
 
 ## Provider boundary
+
+Hermes Agent runs on this Mac under its own control: Yardlet starts only its CLI's `gateway attach`, reaches the
+gateway on the loopback address with the ticket that command returns, and reads or writes no Hermes file except the
+three memory files above.
 
 Dots currently uses private ChatGPT service routes and a legacy authentication
 broker method of the installed Codex runtime. They may change independently of

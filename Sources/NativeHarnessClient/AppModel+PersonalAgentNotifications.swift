@@ -55,13 +55,32 @@ extension AppModel {
         }
         let home = account.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()
             ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
-        let source = PersonalAgentWatch.Source(key: accountID + "|" + home + "|" + runtime.path(), accountChoiceID: accountID)
-        let providers = personalAgentProviders(runtime: runtime, connection: account.connection)
-        personalAgentWatch.follow(source, makeClient: { providers.makeRouter() })
+        let hermes = runtimeSelections.selectedURL(for: .hermes)
+        let connection = account.connection
+        Task {
+            let providers = await personalAgentProviders(runtime: runtime, connection: connection, hermes: hermes)
+            guard personalAgentPreferenceState == state else { return }
+            let key = ([accountID, home, runtime.path()] + providers.filter { $0.id != .dots }.map(\.id.rawValue))
+                .joined(separator: "|")
+            personalAgentWatch.follow(PersonalAgentWatch.Source(key: key, accountChoiceID: accountID),
+                                      makeClient: { providers.makeRouter() })
+        }
     }
 
-    func personalAgentProviders(runtime: URL, connection: ProviderConnection?) -> [PersonalAgentProvider] {
-        [.dots(dotsReader(runtime: runtime, connection: connection))]
+    func personalAgentProviders(runtime: URL, connection: ProviderConnection?) async -> [PersonalAgentProvider] {
+        await personalAgentProviders(runtime: runtime, connection: connection,
+                                     hermes: runtimeSelections.selectedURL(for: .hermes))
+    }
+
+    func personalAgentProviders(runtime: URL, connection: ProviderConnection?, hermes: URL?) async -> [PersonalAgentProvider] {
+        var providers: [PersonalAgentProvider] = [.dots(dotsReader(runtime: runtime, connection: connection))]
+        if let hermes, await HermesGatewaySupport.shared.supportsAttach(hermes) {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            providers.append(.hermes {
+                HermesPersonalAgentService(attacher: HermesGatewayCLIAttach(executable: hermes), clientVersion: version)
+            })
+        }
+        return providers
     }
 
     func dotsReader(runtime: URL, connection: ProviderConnection?) -> () -> any PersonalAgentClient {

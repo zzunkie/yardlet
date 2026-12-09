@@ -43,6 +43,9 @@ final class PersonalAgentDetails {
     @ObservationIgnored var refreshEpoch = 0
     var schedules: Part<[PersonalAgentSchedule]> = .loading
     var computers: Part<[PersonalAgentComputer]> = .loading
+    var memory: Part<[PersonalAgentMemoryFile]> = .loading
+    var savingMemory: Set<PersonalAgentMemoryFile.Kind> = []
+    var memoryFailures: [PersonalAgentMemoryFile.Kind: PersonalAgentFailure] = [:]
     var outputs: PersonalAgentOutputs?
     var threads: PersonalAgentThreadList?
 }
@@ -565,6 +568,9 @@ final class PersonalAgentCenter {
                 if current == generation, epoch == details.refreshEpoch { details.schedules = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
+        if agent.capabilities.contains(.memoryFiles) {
+            Task { await loadMemory(agent, from: reader, into: details, generation: current, epoch: epoch) }
+        }
         Task {
             do {
                 let values = try await reader.computers(for: agent)
@@ -573,6 +579,46 @@ final class PersonalAgentCenter {
                 if current == generation, epoch == details.refreshEpoch { details.computers = .failed(detailFailure(error, provider: agent.provider)) }
             }
         }
+    }
+
+    private func loadMemory(_ agent: PersonalAgent, from reader: PersonalAgentRouter, into details: PersonalAgentDetails,
+                            generation current: Int, epoch: Int) async {
+        do {
+            let files = try await reader.memoryFiles(for: agent)
+            if current == generation, epoch == details.refreshEpoch { details.memory = .loaded(files) }
+        } catch {
+            if current == generation, epoch == details.refreshEpoch { details.memory = .failed(detailFailure(error, provider: agent.provider)) }
+        }
+    }
+
+    func revertMemory() async {
+        guard let agent = selected, let reader = client, let details = detailsByAgent[agent.id] else { return }
+        details.memoryFailures = [:]
+        await loadMemory(agent, from: reader, into: details, generation: generation, epoch: details.refreshEpoch)
+    }
+
+    @discardableResult
+    func saveMemoryFile(_ file: PersonalAgentMemoryFile, text: String) async -> Bool {
+        guard let agent = selected, let reader = client, let details = detailsByAgent[agent.id],
+              !details.savingMemory.contains(file.kind) else { return false }
+        let current = generation
+        details.savingMemory.insert(file.kind)
+        defer { details.savingMemory.remove(file.kind) }
+        do {
+            let saved = try await reader.saveMemoryFile(file.kind, text: text, replacing: file.revision, for: agent)
+            guard current == generation, let files = details.memory.value else { return false }
+            details.memory = .loaded(files.map { $0.kind == saved.kind ? saved : $0 })
+            details.memoryFailures[file.kind] = nil
+            return true
+        } catch {
+            if current == generation { details.memoryFailures[file.kind] = detailFailure(error, provider: agent.provider) }
+            return false
+        }
+    }
+
+    func cancelTurn() async {
+        guard let agent = selected, agent.capabilities.contains(.stopTurn), let reader = client else { return }
+        do { try await reader.cancelTurn(for: agent) } catch { _ = detailFailure(error, provider: agent.provider) }
     }
 
     func loadMoreActivity() async {
@@ -1080,6 +1126,9 @@ final class PersonalAgentCenter {
             } else {
                 let marked = agents.map { $0.provider == scope ? $0.with(connection: .offline) : $0 }
                 if marked != agents { agents = marked }
+            }
+            if providerIDs.allSatisfy({ providerFailures[$0] != nil }) {
+                failure = providerIDs.first.flatMap { providerFailures[$0] } ?? value
             }
             return
         }

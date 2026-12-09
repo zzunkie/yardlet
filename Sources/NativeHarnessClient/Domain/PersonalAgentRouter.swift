@@ -7,6 +7,10 @@ struct PersonalAgentProvider {
     static func dots(_ makeClient: @escaping () -> any PersonalAgentClient) -> PersonalAgentProvider {
         .init(id: .dots, makeClient: makeClient)
     }
+
+    static func hermes(_ makeClient: @escaping () -> any PersonalAgentClient) -> PersonalAgentProvider {
+        .init(id: .hermes, makeClient: makeClient)
+    }
 }
 
 extension [PersonalAgentProvider] {
@@ -218,6 +222,22 @@ actor PersonalAgentRouter: PersonalAgentClient {
 
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         try await client(for: agent).outputFile(file, for: agent)
+    }
+
+    func memoryFiles(for agent: PersonalAgent) async throws -> [PersonalAgentMemoryFile] {
+        guard agent.capabilities.contains(.memoryFiles) else { return [] }
+        return try await client(for: agent).memoryFiles(for: agent)
+    }
+
+    func saveMemoryFile(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
+                        for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile {
+        guard agent.capabilities.contains(.memoryFiles) else { throw PersonalAgentFailure.unavailable }
+        return try await client(for: agent).saveMemoryFile(kind, text: text, replacing: revision, for: agent)
+    }
+
+    func cancelTurn(for agent: PersonalAgent) async throws {
+        guard agent.capabilities.contains(.stopTurn) else { throw PersonalAgentFailure.unavailable }
+        try await client(for: agent).cancelTurn(for: agent)
     }
 
     func stop() async {

@@ -2285,6 +2285,7 @@ struct MainWindow: View {
     private var personalLoadKey: String {
         guard personalAgentsWanted else { return "tasks" }
         return personalDraftKey + "|" + (model.runtimeSelections.knownURL(for: .codex)?.path() ?? "")
+            + "|" + (model.runtimeSelections.knownURL(for: .hermes)?.path() ?? "")
     }
 
     private var personalDraftKey: String {
@@ -2312,8 +2313,9 @@ struct MainWindow: View {
             return
         }
         let key = personalLoadKey
-        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey,
-                                     providers: model.personalAgentProviders(runtime: runtime, connection: account.connection))
+        let providers = await model.personalAgentProviders(runtime: runtime, connection: account.connection)
+        guard !Task.isCancelled else { return }
+        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey, providers: providers)
         guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account.id, hasAgents: !personalAgents.agents.isEmpty)
         if let shown = model.splits.shownPersonalAgent { await showPersonalAgent(shown) }
