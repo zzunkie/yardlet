@@ -60,7 +60,7 @@ final class ConnectorDirectoryTests: XCTestCase {
             "postman", "jam", "circleci", "browserstack", "bugsnag", "swagger", "zephyr", "grafana", "honeycomb", "axiom", "statsig",
             "port", "aiven", "upstash", "algolia", "contentful", "sanity", "workos", "apify", "mapbox",
             "stripe", "paypal", "square", "mercury", "webflow", "wix", "ramp", "brex", "paddle", "beancount-io", "hostinger",
-            "figma-desktop", "tavily", "exa", "huggingface",
+            "figma-desktop", "tavily", "perplexity-computer", "exa", "huggingface",
             "context7", "deepwiki", "openai-docs", "microsoft-learn", "aws-knowledge", "cloudflare-docs", "twilio-docs"
         ])
         XCTAssertEqual(Set(ConnectorPreset.all.map(\.id)).count, ConnectorPreset.all.count)
@@ -72,7 +72,7 @@ final class ConnectorDirectoryTests: XCTestCase {
         for id in ["asana", "clickup", "monday", "todoist", "airtable", "miro", "dropbox", "intercom", "zapier", "pipedream",
                    "composio", "make", "granola",
                    "fireflies", "gamma", "gitlab", "supabase", "neon", "prisma", "netlify", "cloudflare", "posthog", "semgrep",
-                   "postman", "jam", "stripe", "paypal", "square", "mercury", "webflow", "wix", "tavily",
+                   "postman", "jam", "stripe", "paypal", "square", "mercury", "webflow", "wix", "tavily", "perplexity-computer",
                    "basecamp", "teamwork", "lucid", "pandadoc", "fathom", "deepl", "mobbin", "apollo-io", "attio", "customer-io",
                    "klaviyo", "mailerlite", "ahrefs", "semrush", "similarweb", "amplitude", "mixpanel", "circleci", "browserstack",
                    "bugsnag", "swagger", "zephyr", "grafana", "honeycomb", "axiom", "statsig", "port", "aiven", "upstash", "algolia",
@@ -85,6 +85,14 @@ final class ConnectorDirectoryTests: XCTestCase {
         }
         XCTAssertFalse(ConnectorPreset.all.contains { $0.serverURL.host() == "mcp.vercel.com" || $0.serverURL.host() == "mcp.canva.com" },
                        "Vercel and Canva admit only clients they approved")
+        let computer = try preset("perplexity-computer")
+        XCTAssertEqual(computer.serverURL.absoluteString, "https://www.perplexity.ai/rest/computer/mcp")
+        XCTAssertNil(computer.scope, "The server's own challenge names asi:query")
+        XCTAssertTrue(computer.signInHosts.isEmpty, "It signs in on its own site")
+        XCTAssertEqual(ConnectorSetupGuide.Kind.of(computer), .oneClick)
+        XCTAssertFalse(ConnectorPreset.all.contains { $0.id.contains("aside") || $0.serverURL.host()?.hasSuffix("aside.com") == true },
+                       "Aside's terms keep it out of the directory")
+        XCTAssertFalse(ConnectorLocalBridge.all.contains { $0.command == "aside" })
         for item in ConnectorPreset.all {
             XCTAssertNotNil(NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil), "\(item.id): \(item.symbol)")
         }

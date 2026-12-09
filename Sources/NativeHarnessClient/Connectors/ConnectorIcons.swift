@@ -138,6 +138,7 @@ extension ConnectorPreset {
         "wix": "https://www.wix.com/favicon.ico",
         "figma-desktop": "https://static.figma.com/app/icon/2/touch-180.png",
         "tavily": "https://www.tavily.com/apple-icon.png",
+        "perplexity-computer": "https://www.perplexity.ai/apple-touch-icon.png",
         "exa": "https://exa.ai/favicon.ico",
         "huggingface": "https://huggingface.co/favicon.ico",
         "context7": "https://context7.com/favicon.ico",

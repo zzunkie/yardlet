@@ -1453,6 +1453,10 @@
 "Connect in one click" = "Connect in one click";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all.";
 "Paste a key or token" = "Paste a key or token";
+"Agents on this Mac" = "Agents on this Mac";
+"Found on this Mac and off until you add one. Yardlet shows what runs before it starts." = "Found on this Mac and off until you add one. Yardlet shows what runs before it starts.";
+"Your Hermes conversations and channels" = "Your Hermes conversations and channels";
+"Conversations routed through your OpenClaw Gateway" = "Conversations routed through your OpenClaw Gateway";
 "Create one with the service, paste it, and Yardlet connects." = "Create one with the service, paste it, and Yardlet connects.";
 "Another MCP server" = "Another MCP server";
 "Needs an OAuth app of your own" = "Needs an OAuth app of your own";

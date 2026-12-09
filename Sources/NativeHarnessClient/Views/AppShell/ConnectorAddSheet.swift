@@ -179,6 +179,7 @@ struct ConnectorAddSheet: View {
     @State private var showsCustomAuth = false
     @State private var query = ""
     @State private var highlighted: String?
+    @State private var bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
     @FocusState private var isSearchFocused: Bool
     private let showsGoogleSteps: Bool
     @AppStorage(ClaudeAIConnectorPreference.key) private var claudeAIConnectors = false
@@ -195,6 +196,7 @@ struct ConnectorAddSheet: View {
         _query = State(initialValue: query)
         _showsOwnApps = State(initialValue: showsOwnApps)
         _expanded = State(initialValue: expandedRow)
+        _bridges = State(initialValue: center.installedLocalBridges)
         if case .preset(let preset) = start,
            ConnectorSetupGuide.Kind.of(preset, gitHubSignIn: center.canSignInToGitHub) != .oneClick {
             _focused = State(initialValue: preset)
@@ -296,6 +298,7 @@ struct ConnectorAddSheet: View {
             .map { preset in DirectoryChoice(id: preset.id) {
                 if !isAdded(preset), busy != preset.id { addOneClick(preset) }
             } }
+        choices += shownBridges.map { item in DirectoryChoice(id: item.bridge.id) { program = item.draft } }
         choices += ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
             .filter { ConnectorSetupGuide.matches($0, query: query) }
             .map { preset in DirectoryChoice(id: preset.id) { press(preset) } }
@@ -373,6 +376,15 @@ struct ConnectorAddSheet: View {
                     .padding(.top, 2)
                 }
             }
+            if !shownBridges.isEmpty {
+                section(L10n.string("Agents on this Mac"),
+                        caption: L10n.string("Found on this Mac and off until you add one. Yardlet shows what runs before it starts.")) {
+                    ForEach(Array(shownBridges.enumerated()), id: \.element.bridge.id) { index, item in
+                        if index > 0 { Divider().padding(.leading, 34) }
+                        bridgeRow(item.bridge, draft: item.draft)
+                    }
+                }
+            }
             if !keys.isEmpty {
                 section(L10n.string("Paste a key or token"),
                         caption: L10n.string("Create one with the service, paste it, and Yardlet connects.")) {
@@ -382,7 +394,7 @@ struct ConnectorAddSheet: View {
             if !searching || ownAppMatches {
                 ownAppSection
             }
-            if searching, oneClick.isEmpty, keys.isEmpty, !microsoftSignsIn, !ownAppMatches {
+            if searching, oneClick.isEmpty, keys.isEmpty, shownBridges.isEmpty, !microsoftSignsIn, !ownAppMatches {
                 Text(L10n.string("No service in the directory has that name. Add it by its address below."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -403,6 +415,32 @@ struct ConnectorAddSheet: View {
     }
 
     private var microsoftBuiltIn: Bool { center.microsoftBuiltInApp != nil }
+
+    private var shownBridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)] {
+        let wanted = query.trimmingCharacters(in: .whitespaces)
+        return bridges.filter { wanted.isEmpty || $0.bridge.name.localizedCaseInsensitiveContains(wanted) }
+    }
+
+    private func bridgeRow(_ bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft) -> some View {
+        HStack(spacing: 10) {
+            ConnectorIcon(name: bridge.name, size: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bridge.name).font(.callout.weight(.medium))
+                Text(bridge.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(L10n.string("Review…")) { program = draft }
+                .controlSize(.small)
+        }
+        .padding(.vertical, 8)
+        .directoryHighlight(highlighted == bridge.id)
+        .id(bridge.id)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(bridge.name)
+    }
 
     private var ownAppMatches: Bool {
         ConnectorSetupGuide.matchesGoogle(query: query)

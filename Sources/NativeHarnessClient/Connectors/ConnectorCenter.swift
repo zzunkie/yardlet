@@ -305,6 +305,7 @@ final class ConnectorCenter: ConnectorToolProviding {
                                     directory: $0.directory)
         }
         var locateProgram: @Sendable (String) -> URL? = { ConnectorPrograms.locate($0, home: FileManager.default.homeDirectoryForCurrentUser) }
+        var home: URL = FileManager.default.homeDirectoryForCurrentUser
         var programFolders: URL = FileManager.default.temporaryDirectory.appending(path: "YardletConnectorPrograms", directoryHint: .isDirectory)
         var programStartTimeout: Duration = .seconds(180)
         var toolCallLimit: Duration = AgentToolTimeLimits.connectorCall
@@ -1428,6 +1429,10 @@ final class ConnectorCenter: ConnectorToolProviding {
         case .appStoreConnect?: environment.es256 != nil
         default: true
         }
+    }
+
+    var installedLocalBridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)] {
+        ConnectorLocalBridge.installed(locate: environment.locateProgram, home: environment.home, connected: connectors)
     }
 
     var xcodeDescription: String? {

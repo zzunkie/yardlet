@@ -1398,6 +1398,10 @@
 "Connect in one click" = "ワンクリックで接続";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet がサービスをすぐに追加します。サインインが必要な場合はブラウザが開くので、サインインして許可するだけで完了です。";
 "Paste a key or token" = "キーまたはトークンを貼り付け";
+"Agents on this Mac" = "この Mac のエージェント";
+"Found on this Mac and off until you add one. Yardlet shows what runs before it starts." = "この Mac で見つかりました。追加するまではオフのままです。起動する前に、何が実行されるかを Yardlet が表示します。";
+"Your Hermes conversations and channels" = "Hermes の会話とチャンネル";
+"Conversations routed through your OpenClaw Gateway" = "OpenClaw Gateway 経由の会話";
 "Create one with the service, paste it, and Yardlet connects." = "サービス側で作成して貼り付けると、Yardlet が接続します。";
 "Another MCP server" = "その他の MCP サーバー";
 "Needs an OAuth app of your own" = "ご自身の OAuth アプリが必要";
