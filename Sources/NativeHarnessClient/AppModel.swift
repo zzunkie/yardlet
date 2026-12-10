@@ -991,7 +991,8 @@ final class AppModel {
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
             await submitConversationEdit(CodexComposerDraft(inputs: [.text(input.text)]
                 + input.images.map { .localImage($0.url, detail: .auto) }
-                + input.mentions.compactMap(CodexUserInput.localMention(for:))), to: session)
+                + input.mentions.compactMap(CodexUserInput.localMention(for:))
+                + input.media.compactMap(\.composerInput)), to: session)
             return
         }
         guard !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else {
@@ -1029,7 +1030,7 @@ final class AppModel {
             guard let resetSource = matchingSession(session, allowingInitialAttachment: true) else { return }
             let commands = providerCapabilitiesBySessionID[session.id]?.composerCommands ?? []
             if ClaudeComposerCommands.isSessionReset(input.text, commands: commands) {
-                guard input.images.isEmpty, input.mentions.isEmpty,
+                guard input.images.isEmpty, input.media.isEmpty, input.mentions.isEmpty,
                       input.text.split(whereSeparator: \.isWhitespace).count == 1 else {
                     sourceDraft.notice = L10n.string("Start a new conversation without arguments or attachments.")
                     return
@@ -1086,13 +1087,8 @@ final class AppModel {
             }
             await markSubmissionStarted(for: session.id)
             errorBySessionID.removeValue(forKey: session.id)
-            let submission = try contextualDraft(
-                CodexComposerDraft(inputs: [.text(input.promptText)]),
-                for: session.id
-            )
             var outgoing = input
-            outgoing.text = submission.text
-            outgoing.mentions = []
+            outgoing.text = try contextualDraft(CodexComposerDraft(input.text), for: session.id).text
             try await adapter.send(outgoing, to: handle)
             try await contextWasDelivered(to: session.id)
         } catch {
@@ -1123,6 +1119,7 @@ final class AppModel {
     private static func codexDraft(from input: HarnessUserInput) -> CodexComposerDraft {
         var inputs: [CodexUserInput] = input.text.isEmpty ? [] : [.text(input.text)]
         inputs += input.mentions.compactMap(CodexUserInput.localMention(for:))
+        inputs += input.media.compactMap(\.composerInput)
         inputs += input.images.map { .localImage($0.url, detail: .auto) }
         return CodexComposerDraft(inputs: inputs)
     }
@@ -6054,8 +6051,9 @@ final class AppModel {
                 instructionSourcesBySessionID[session.id] = sources
             }
             await rememberAdvertisedModels(from: adapter, for: session)
-            let negotiatedImageInput = await (adapter as? any HarnessImageInputReporting)?
-                .acceptsImageInput(for: session.id) ?? nil
+            let inputReporting = adapter as? any HarnessImageInputReporting
+            let negotiatedImageInput = await inputReporting?.acceptsImageInput(for: session.id) ?? nil
+            let negotiatedAudioInput = await inputReporting?.acceptsAudioInput(for: session.id) ?? nil
             var providerOptionRestoreErrors: [String] = []
             modelRestoreErrors.removeValue(forKey: session.id)
             if let selection = CodexModelSelection.restored(from: session.providerOptions),
@@ -6121,9 +6119,10 @@ final class AppModel {
                     errors: providerOptionRestoreErrors
                 )
             }
-            if let negotiatedImageInput {
+            if negotiatedImageInput != nil || negotiatedAudioInput != nil {
                 var state = providerCapabilitiesBySessionID[session.id] ?? .empty
-                state.acceptsImageInput = negotiatedImageInput
+                state.acceptsImageInput = negotiatedImageInput ?? state.acceptsImageInput
+                state.acceptsAudioInput = negotiatedAudioInput ?? state.acceptsAudioInput
                 providerCapabilitiesBySessionID[session.id] = state
             }
             errorBySessionID.removeValue(forKey: session.id)
@@ -7295,9 +7294,10 @@ final class AppModel {
         _ next: ProviderCapabilityState,
         for sessionID: UUID
     ) -> ProviderCapabilityState {
-        guard next.acceptsImageInput == nil else { return next }
         var next = next
-        next.acceptsImageInput = providerCapabilitiesBySessionID[sessionID]?.acceptsImageInput
+        let current = providerCapabilitiesBySessionID[sessionID]
+        next.acceptsImageInput = next.acceptsImageInput ?? current?.acceptsImageInput
+        next.acceptsAudioInput = next.acceptsAudioInput ?? current?.acceptsAudioInput
         return next
     }
 

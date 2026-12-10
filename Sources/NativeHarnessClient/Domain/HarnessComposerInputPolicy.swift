@@ -10,10 +10,12 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
     let harness: HarnessKind
     let imageSupport: HarnessImageInputSupport
     let negotiatedImageInput: Bool?
+    let negotiatedAudioInput: Bool?
 
-    init(harness: HarnessKind, negotiatedImageInput: Bool? = nil) {
+    init(harness: HarnessKind, negotiatedImageInput: Bool? = nil, negotiatedAudioInput: Bool? = nil) {
         self.harness = harness
         self.negotiatedImageInput = negotiatedImageInput
+        self.negotiatedAudioInput = negotiatedAudioInput
         if harness == .codex {
             imageSupport = .always
             return
@@ -40,7 +42,9 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
 
     var showsMentionControl: Bool { imageSupport != .unavailable }
 
-    var acceptsAudioAttachments: Bool { harness == .codex }
+    var acceptsAudioAttachments: Bool {
+        harness == .codex || (imageSupport == .negotiated && negotiatedAudioInput == true)
+    }
 
     var attachmentRefusalNotice: String {
         L10n.format(
@@ -52,7 +56,8 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
     func submission(for draft: CodexComposerDraft) -> HarnessComposerSubmission {
         let projection = HarnessUserInput.projecting(draft)
         let losesImages = !projection.input.images.isEmpty && !carriesImages
-        guard projection.carriesEverything, !losesImages else {
+        let losesAudio = !projection.input.media.isEmpty && !acceptsAudioAttachments
+        guard projection.carriesEverything, !losesImages, !losesAudio else {
             return .refuse(attachmentRefusalNotice)
         }
         return .send(projection.input)

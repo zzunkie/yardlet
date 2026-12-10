@@ -1430,17 +1430,23 @@ actor LegacyHarnessProtocolBridge {
     ) throws -> HarnessUserInput {
         var parts: [String] = []
         var images: [HarnessUserInput.ImageAttachment] = []
+        var media: [HarnessUserInput.MediaAttachment] = []
+        var mentions: [URL] = []
         for block in content {
             switch block {
             case let .text(text):
                 parts.append(text)
-            case let .file(path, mimeType):
+            case let .file(path, nil):
+                mentions.append(URL(filePath: path))
+            case let .file(path, mimeType?):
                 let url = URL(filePath: path).standardizedFileURL
-                guard let type = mimeType ?? HarnessUserInput.imageMIMEType(for: url),
-                      type.hasPrefix("image/") else {
+                if mimeType.hasPrefix("image/") {
+                    images.append(HarnessUserInput.ImageAttachment(url: url, mimeType: mimeType))
+                } else if let attachment = HarnessUserInput.MediaAttachment(url: url), attachment.mimeType == mimeType {
+                    media.append(attachment)
+                } else {
                     throw LegacyHarnessProtocolBridgeError.unsupportedContent
                 }
-                images.append(HarnessUserInput.ImageAttachment(url: url, mimeType: type))
             case let .inlineData(mimeType, base64Data):
                 guard let url = InlineImageInput.url(mimeType: mimeType, base64: base64Data) else {
                     throw LegacyHarnessProtocolBridgeError.unsupportedContent
@@ -1450,7 +1456,7 @@ actor LegacyHarnessProtocolBridge {
                 throw LegacyHarnessProtocolBridgeError.unsupportedContent
             }
         }
-        return HarnessUserInput(text: parts.joined(), images: images)
+        return HarnessUserInput(text: parts.joined(), images: images, media: media, mentions: mentions)
     }
 
     private func codexInputs(
@@ -1460,13 +1466,18 @@ actor LegacyHarnessProtocolBridge {
             switch block {
             case let .text(text):
                 return .text(text)
-            case let .file(path, mimeType):
-                let url = URL(filePath: path).standardizedFileURL
-                guard mimeType?.hasPrefix("image/") == true
-                        || CodexUserInput.localAttachmentKind(for: url) == .image else {
+            case let .file(path, nil):
+                guard let mention = CodexUserInput.localMention(for: URL(filePath: path)) else {
                     throw LegacyHarnessProtocolBridgeError.unsupportedContent
                 }
-                return .localImage(url, detail: .auto)
+                return mention
+            case let .file(path, mimeType?):
+                let url = URL(filePath: path).standardizedFileURL
+                if mimeType.hasPrefix("image/") { return .localImage(url, detail: .auto) }
+                guard mimeType.hasPrefix("audio/"), CodexUserInput.localAttachmentKind(for: url) == .audio else {
+                    throw LegacyHarnessProtocolBridgeError.unsupportedContent
+                }
+                return .localAudio(url)
             case let .remoteURL(url, mimeType):
                 guard mimeType?.hasPrefix("image/") == true,
                       let image = CodexUserInput.remoteAttachment(for: url.absoluteString, kind: .image)

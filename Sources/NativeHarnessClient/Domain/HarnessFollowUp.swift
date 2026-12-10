@@ -46,6 +46,11 @@ extension CodexComposerDraft {
         let images = input.images.map { image -> CodexUserInput in
             image.url.scheme == "data" ? .image(image.url) : .localImage(image.url)
         }
-        self.init(inputs: text + images + input.mentions.compactMap(CodexUserInput.localMention(for:)))
+        self.init(inputs: text + images + input.mentions.compactMap(CodexUserInput.localMention(for:))
+            + input.media.compactMap(\.composerInput))
+    }
+
+    init(_ text: String) {
+        self.init(inputs: text.isEmpty ? [] : [.text(text)])
     }
 }

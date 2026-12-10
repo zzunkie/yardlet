@@ -52,6 +52,30 @@ final class ACPAdapterTests: XCTestCase {
         await advertising.close(handle)
     }
 
+    func testMediaTheAgentRefusesEndsTheTurnWithItsReason() async throws {
+        let transport = FakeACPTransport(advertisesMediaPrompts: true)
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"),
+                                 transportFactory: { transport })
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/acp-workspace"), initialPrompt: nil))
+        let recorder = ACPPayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) { await recorder.append(event.payload) }
+        }
+        try await adapter.send("listen", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        let listening = await adapter.acceptsAudioInput(for: handle.localSessionID)
+        XCTAssertEqual(listening, true)
+        let reason = "Invalid prompt: prompt[1]: audio: media exceeds 20MB limit"
+        await transport.failPrompt(HarnessAdapterError.invalidProviderEvent(reason))
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.failed) }
+        let payloads = await recorder.payloads
+        XCTAssertTrue(payloads.contains(.error(message: HarnessAdapterError.invalidProviderEvent(reason).localizedDescription,
+                                               recoverable: true)))
+        collector.cancel()
+        await adapter.close(handle)
+    }
+
     func testAnEndedProcessTakesItsSchemaCopiesBeforeTheNextOneStarts() async throws {
         let mcp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: mcp) }
@@ -2001,6 +2025,7 @@ actor FakeACPTransport: ACPTransport {
     private let exposesGrokModels: Bool
     private let canLoadSession: Bool
     private let advertisesImagePrompts: Bool
+    private let advertisesMediaPrompts: Bool
     private let exposesAntigravity: Bool
     private let advertisesClose: Bool
     private let advertisesFork: Bool
@@ -2025,6 +2050,7 @@ actor FakeACPTransport: ACPTransport {
         exposesGrokModels: Bool = false,
         canLoadSession: Bool = true,
         advertisesImagePrompts: Bool = false,
+        advertisesMediaPrompts: Bool = false,
         exposesAntigravity: Bool = false,
         advertisesClose: Bool = false,
         advertisesFork: Bool = false,
@@ -2039,6 +2065,7 @@ actor FakeACPTransport: ACPTransport {
         self.exposesGrokModels = exposesGrokModels
         self.canLoadSession = canLoadSession
         self.advertisesImagePrompts = advertisesImagePrompts
+        self.advertisesMediaPrompts = advertisesMediaPrompts
         self.exposesAntigravity = exposesAntigravity
         self.advertisesClose = advertisesClose || exposesAntigravity
         self.advertisesFork = advertisesFork
@@ -2065,7 +2092,9 @@ actor FakeACPTransport: ACPTransport {
         case "initialize":
             var capabilities: [String: JSONValue] = [
                 "loadSession": .bool(canLoadSession),
-                "promptCapabilities": .object(["image": .bool(advertisesImagePrompts)])
+                "promptCapabilities": .object(["image": .bool(advertisesImagePrompts),
+                                               "audio": .bool(advertisesMediaPrompts),
+                                               "embeddedContext": .bool(advertisesMediaPrompts)])
             ]
             var sessionCapabilities: [String: JSONValue] = [:]
             if advertisesClose { sessionCapabilities["close"] = .object([:]) }
