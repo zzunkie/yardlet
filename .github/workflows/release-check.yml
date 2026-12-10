@@ -83,19 +83,22 @@ jobs:
           fi
           kill "$pid"
           echo "Yardlet was still running after 30 seconds"
-      # Started without Yardlet, the host loads CEF and stops at the missing Mach bootstrap name, which
-      # it reports on standard output: macOS let it run. Entitlements macOS refuses end it before main
-      # with SIGKILL (status 137) and no output.
+      # Yardlet's --check-browser-host starts its own browser host the way it does for the browser panel,
+      # in a temporary folder, waits until Chromium is ready and exits with 0, or with 1 and the reason
+      # and host.log. The host's launch constraint lets only Yardlet start it, so this is how its profile,
+      # entitlements and CEF are checked: macOS ends a host whose entitlements it refuses with SIGKILL.
+      # perl stops a hung check and exits with 126 when it cannot start Yardlet at all.
       - name: Start the browser host
         if: ${{ !cancelled() }}
         run: |
-          host="$RUNNER_TEMP/Applications/Yardlet.app/Contents/Frameworks/Yardlet Browser Host.app/Contents/MacOS/Yardlet Browser Host"
+          app="$RUNNER_TEMP/Applications/Yardlet.app/Contents/MacOS/Yardlet"
           status=0
-          perl -e 'alarm 60; exec { $ARGV[0] } @ARGV or die "exec: $!\n"' "$host" < /dev/null > host.out 2> host.err || status=$?
+          perl -e 'alarm 120; exec { $ARGV[0] } @ARGV; print STDERR "exec: $!\n"; exit 126' \
+            "$app" --check-browser-host < /dev/null > host.out 2> host.err || status=$?
           cat -v host.out
           cat host.err
-          if ! grep -a -q "Mach bootstrap name" host.out; then
-            echo "::error::the browser host did not start (status $status)"
+          if [[ $status -ne 0 ]] || ! grep -q "is ready" host.out; then
+            echo "::error::the browser host did not start from Yardlet (status $status)"
             log show --last 3m --style compact \
               --predicate 'process == "amfid" OR sender == "AppleMobileFileIntegrity"' | grep -v SecTrust | tail -20 || true
             exit 1
