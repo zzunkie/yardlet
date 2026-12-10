@@ -442,6 +442,13 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum YardletMain {
+    @MainActor static func main() {
+        BrowserHostSelfCheck.runIfRequested()
+        NativeHarnessClientApp.main()
+    }
+}
+
 struct NativeHarnessClientApp: App {
     @NSApplicationDelegateAdaptor(NativeHarnessClientAppDelegate.self) private var appDelegate
     @State private var model = AppModel.live()

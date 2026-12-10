@@ -520,6 +520,11 @@ that names it instead: Yardlet's error when it starts the host, or the host's `f
   variables. For each received message, it checks that the PID in the kernel-attached audit token is the host it started
   and that the token matches, and drops the message otherwise. Even with the installed app and a QA app running together, the names do not collide.
 - Yardlet sends commands over a local socket pair. A team-signed host verifies the sender before starting Chromium. A write to a closed socket returns an error.
+- A team-signed host carries a launch constraint that only Yardlet may be its parent, so macOS ends a host started any
+  other way before `main`. To check a signed build, `Yardlet --check-browser-host` starts the bundle's own host as the
+  browser panel does, in `$TMPDIR/Yardlet-Browser-Host-Check` with the mock keychain, waits for Chromium's `ready`,
+  shuts the host down and exits with 0, or with 1 and the reason and the end of host.log. It takes no other input and
+  starts nothing else. `.github/workflows/release-check.yml` runs it on each draft release's disk images.
 - The helper sandbox is on. If the framework and helpers are outside the host bundle, the sandbox stops the GPU helper
   from loading the framework.
 - URL policy, new windows and the quarantine attribute on downloads: section 3. Certificate errors use CEF's default (a
