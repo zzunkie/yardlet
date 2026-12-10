@@ -153,6 +153,8 @@ enum RemoteTurnProjection {
                                            quotes: (item.sender?.quotes ?? []).map { .init(text: $0.text, sentAt: $0.sentAt) })
         case "backgroundTask":
             sent.backgroundTaskNotice = ClaudeTaskNotification(summary: text, status: item.sender?.status)
+        case "yardletNotice":
+            sent.isSystemNotice = true
         default:
             break
         }

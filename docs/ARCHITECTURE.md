@@ -178,6 +178,7 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 | `TaskRuntimeLintTests` | Only `AppModel+TaskRuntime.swift` decides which CLI a task runs. |
 | `ViewSourceLintTests` | Every prominent button takes the accent. |
 | `SignalHandlerLintTests` | No `main.swift` passes a closure to `signal()`: top-level code runs on the main actor, and such a closure traps when the signal arrives on another thread. |
+| `SystemNoticeLintTests` | Words Yardlet sends a task on the person's behalf come from `YardletSystemNotice`, and no source passes literal words to `HarnessUserInput(text:)` except a slash command. |
 | `SurfaceParityLintTests` | Another computer's window draws the platform's own screens through an adapter, and the engine's desktop projections reach both the Mac's views and the Windows app (see "Desktop cross-surface parity"). |
 
 Where a rule has existing exceptions, the test lists them with a count or a limit that may only fall. A change

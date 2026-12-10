@@ -72,7 +72,7 @@ enum RecentConversationTitle {
     }
 
     private static func personText(_ item: ConversationItem) -> String? {
-        guard item.backgroundTaskNotice == nil else { return nil }
+        guard !item.isNotice else { return nil }
         switch item.kind {
         case let .userMessage(text, _): return nonEmpty(text)
         case let .scheduledTaskMessage(message): return nonEmpty(message.instructions)

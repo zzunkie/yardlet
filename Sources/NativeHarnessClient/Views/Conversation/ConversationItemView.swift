@@ -19,7 +19,7 @@ struct ConversationItemView: View {
         case let .userMessage(text, images):
             ConversationSentMessage(itemID: item.id, text: text, images: images, attachments: item.promptAttachments,
                                     sentFromTask: item.taskMessage, backgroundTaskNotice: item.backgroundTaskNotice,
-                                    phase: item.phase, isHistoryMatch: item.isHistoryMatch, recordedAt: item.recordedAt)
+                                    isSystemNotice: item.isSystemNotice, phase: item.phase, isHistoryMatch: item.isHistoryMatch, recordedAt: item.recordedAt)
         case let .scheduledTaskMessage(message):
             ConversationSentMessage(itemID: item.id, text: message.instructions, images: [],
                                     isSentByScheduledTask: true, claudeSchedule: message.claudeSchedule,

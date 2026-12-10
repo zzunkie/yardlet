@@ -1990,6 +1990,15 @@
 "%lld running tasks" = "%lld running tasks";
 "Background tasks" = "Background tasks";
 "Background task" = "Background task";
+"Yardlet notice" = "Yardlet notice";
+"Finished in browser" = "Finished in browser";
+"Finished in browser · %@" = "Finished in browser · %@";
+"Declined browser request" = "Declined browser request";
+"Entered verification code · %@" = "Entered verification code · %@";
+"Continued after Yardlet restarted" = "Continued after Yardlet restarted";
+"Continued after the computer woke" = "Continued after the computer woke";
+"Continued after usage limit reset" = "Continued after usage limit reset";
+"Continued on another account" = "Continued on another account";
 "Stop all" = "Stop all";
 "Stop all running tasks?" = "Stop all running tasks?";
 "Keep running" = "Keep running";

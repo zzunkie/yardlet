@@ -342,12 +342,13 @@ enum CodexConversationProjection {
             hasWorkDetails: result.hasWorkDetails
         )
         let isReplyTurn = firstMessage(in: turn).map { CodexAsyncQuestionReply.answers(in: $0) != nil } ?? false
-        let editDraft = inHeartbeatTurn || isReplyTurn ? nil : turn.userInputDraft
+        let isNoticeTurn = firstMessage(in: turn).map { YardletSystemNotice.parse($0) != nil } ?? false
+        let editDraft = inHeartbeatTurn || isReplyTurn || isNoticeTurn ? nil : turn.userInputDraft
         let reply = asked.reply ?? input.nextMessage
         let replyAnswers = reply.flatMap { answers(to: asked.questions, in: $0) }
         result.actions = ConversationTurnActions(
             editDraft: editDraft,
-            canEdit: input.isEditable && !inHeartbeatTurn,
+            canEdit: input.isEditable && !inHeartbeatTurn && !isNoticeTurn,
             canFork: isFinished,
             canRetry: input.canRetry,
             planToImplement: input.isLatest ? CodexPlanImplementation.offeredPlan(in: turn) : nil,
@@ -496,6 +497,7 @@ enum CodexConversationProjection {
         let kind: ConversationItemKind
         var prompt: CodexUserPrompt?
         var taskMessage: TaskMessage?
+        var isSystemNotice = false
         switch item.content {
         case let .userMessage(message):
             let sent = message.sentContent
@@ -504,6 +506,9 @@ enum CodexConversationProjection {
                 kind = .userMessage(text: message.body, images: sent.images)
             } else if let scheduled = ConversationScheduledTaskMessage.parse(sent.text) {
                 kind = .scheduledTaskMessage(scheduled)
+            } else if let notice = YardletSystemNotice.parse(sent.text) {
+                isSystemNotice = true
+                kind = .userMessage(text: notice.label, images: sent.images)
             } else if let replied = CodexAsyncQuestionReply.answers(in: sent.text) {
                 kind = .userMessage(text: CodexAsyncQuestionReply.readableText(replied), images: sent.images)
             } else if let request = CodexUserPrompt.parse(sent.text, harness: .codex) {
@@ -630,6 +635,7 @@ enum CodexConversationProjection {
         )
         if let attachments = prompt?.attachments, !attachments.isEmpty { result.promptAttachments = attachments }
         result.taskMessage = taskMessage
+        result.isSystemNotice = isSystemNotice
         switch item.content {
         case .userMessage:
             result.recordedAt = item.startedAt ?? item.completedAt

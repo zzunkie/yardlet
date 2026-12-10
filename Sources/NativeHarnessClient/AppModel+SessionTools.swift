@@ -570,10 +570,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func deliverTaskMessage(_ message: TaskMessage, to target: SessionRecord) async -> TaskMessageDelivery {
-        await deliverMessage(to: target) { message.text(for: $0) }
+        await deliverMessage(.taskMessage(message), to: target)
     }
 
-    func deliverMessage(to target: SessionRecord, text: (SessionRecord) -> String) async -> TaskMessageDelivery {
+    func deliverMessage(_ message: TaskDeliveryText, to target: SessionRecord) async -> TaskMessageDelivery {
         guard let target = store.sessions.first(where: { $0.id == target.id }) else {
             return .undelivered("that task no longer exists.")
         }
@@ -588,7 +588,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if sessionTools.isArchivingSelf(target.id) {
             return .undelivered("that task is archiving itself; its conversation is ending.")
         }
-        let text = text(target)
+        let text = message.text(for: target)
         if sessionTools.appendMessage(text, toQueued: target.id) { return .afterStart }
         if let resetsAt = continuations.holdUntilUsageLimitResets(HarnessUserInput(text: text), for: target.id) {
             return .afterReset(resetsAt)
@@ -1665,7 +1665,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     func startQueuedChildTask(_ start: SessionToolCenter.QueuedStart) async {
         guard let first = start.firstMessage, let child = store.sessions.first(where: { $0.id == start.id }) else { return }
         if Self.isWorking(child) {
-            if case .undelivered = await deliverMessage(to: child, text: { _ in first }) {
+            if case .undelivered = await deliverMessage(.request(first), to: child) {
                 sessionTools.enqueue(start)
                 keepAdmittingSessionToolStarts()
                 return
@@ -1675,7 +1675,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         for text in start.laterMessages {
             guard let current = store.sessions.first(where: { $0.id == start.id }) else { return }
-            _ = await deliverMessage(to: current) { _ in text }
+            _ = await deliverMessage(.request(text), to: current)
         }
     }
 

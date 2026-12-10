@@ -298,6 +298,7 @@ enum RemoteConversationProjection {
         if let notice = item.backgroundTaskNotice {
             return RemoteSender(kind: "backgroundTask", status: RemoteText.short(notice.status, RemoteText.titleLimit))
         }
+        if item.isSystemNotice { return RemoteSender(kind: "yardletNotice") }
         return nil
     }
 

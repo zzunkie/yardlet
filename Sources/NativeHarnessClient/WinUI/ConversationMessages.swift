@@ -15,6 +15,14 @@ enum ConversationMessages {
             try? AutomationProperties.setName(line, L10n.string("Background task"))
             return line
         }
+        if item.isSystemNotice {
+            let line = ConversationStyle.row([
+                ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12),
+                ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
+            ])
+            try? AutomationProperties.setName(line, L10n.string("Yardlet notice"))
+            return line
+        }
         if let message = item.taskMessage {
             let stack = StackPanel()
             stack.spacing = 4

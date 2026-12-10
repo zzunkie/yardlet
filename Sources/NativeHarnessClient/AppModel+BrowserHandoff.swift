@@ -67,24 +67,21 @@ extension AppModel: BrowserHandoffPresenting {
         guard answer == .done || answer == .declined || entered != nil, let session = tab.session,
               let task = store.sessions.first(where: { $0.id == session }), task.status == .ready,
               !followUps.queue(for: session).contains(where: { $0.state != .failed }) else { return }
-        let text: String
+        let scrub = { (text: String) in self.agentTools?.scrubBrowserText(text) ?? VaultSetupText.scrub(CredentialText.scrub(text)) }
+        let notice: YardletSystemNotice
         if let entered {
-            text = BrowserHandoffCode.enteredLine(entered) + " This was in the browser tab you handed them with browser_handoff, "
-                + "after your turn had ended. " + BrowserHandoffCode.enteredNote
+            notice = .handoffCodeEntered(scrub(entered))
         } else if answer == .done {
             let address = tab.currentURL.flatMap { current -> String? in
                 guard !current.isEmpty else { return nil }
                 guard let client = browserWaitSource else { return current }
                 return client.shownAddress(current)
             }
-            let title = tab.title.isEmpty || address == nil ? "" : " (“\(tab.title)”)"
-            text = "The person pressed Done in the browser tab you handed them with browser_handoff after your turn "
-                + "had ended. The page is at \(address ?? "an unknown address")\(title)."
+            notice = .handoffDone(address: address.map(scrub), title: scrub(tab.title))
         } else {
-            text = "The person declined the browser_handoff you left after your turn ended. The tab is as they left it."
+            notice = .browserHandoffDeclined
         }
-        let scrubbed = agentTools?.scrubBrowserText(text) ?? VaultSetupText.scrub(CredentialText.scrub(text))
-        Task { _ = await deliverMessage(to: task) { _ in scrubbed } }
+        Task { _ = await deliverMessage(.systemNotice(notice), to: task) }
     }
 
     func endBrowserHandoffsAfterTurn(in session: UUID) {

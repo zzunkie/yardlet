@@ -206,13 +206,16 @@ enum SessionToolText {
         let remote = RemoteConversationProjection.turn(turn, harness: harness, workspaceURL: workspaceURL)
         var senders: [String: TaskMessage] = [:]
         var notices: Set<String> = []
+        var yardletNotices: Set<String> = []
         for item in turn.prompt + turn.notices + turn.work + turn.answers {
             if let message = item.taskMessage { senders["i:\(item.id)"] = message }
             if item.backgroundTaskNotice != nil { notices.insert("i:\(item.id)") }
+            if item.isSystemNotice { yardletNotices.insert("i:\(item.id)") }
         }
         let items = remote.items.filter { $0.kind == .turn } + remote.items.filter { $0.kind != .turn }
         return items.compactMap { item in
             if notices.contains(item.id) { return "Background task notice: \(item.text ?? "")" }
+            if yardletNotices.contains(item.id) { return "Yardlet notice: \(item.text ?? "")" }
             return line(for: item, sender: senders[item.id])
         }.joined(separator: "\n")
     }

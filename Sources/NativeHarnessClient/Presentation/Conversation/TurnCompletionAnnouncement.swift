@@ -31,7 +31,7 @@ enum TurnCompletionAnnouncement {
 
     private static func isPersonsMessage(_ item: ConversationItem) -> Bool {
         switch item.kind {
-        case .userMessage: item.taskMessage == nil && item.backgroundTaskNotice == nil
+        case .userMessage: item.isPersonMessage
         case .shellCommand: true
         default: false
         }

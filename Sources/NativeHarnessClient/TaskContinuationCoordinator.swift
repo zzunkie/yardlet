@@ -253,9 +253,8 @@ final class TaskContinuationCoordinator {
             if let message = model.errorBySessionID[session.id] { usageLimitSwitchErrorBySessionID[session.id] = message }
             return
         }
-        let text = afterPaymentRefusal ? "I've switched to another account. Please continue from where you left off."
-            : UsageLimitContinuation.afterAccountSwitch
-        await model.send(HarnessUserInput(text: text), to: updated)
+        let notice: YardletSystemNotice = afterPaymentRefusal ? .switchedAccount : .usageLimitSwitchedAccount
+        await model.send(HarnessUserInput(notice), to: updated)
     }
 
     func setUsageLimitAutoContinue(_ enabled: Bool, resetsAt: Date, armedBy: UsageLimitAutoContinue.ArmedBy? = nil,
@@ -383,7 +382,7 @@ final class TaskContinuationCoordinator {
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil,
               let card = UsageLimitContinuation.card(in: model.heldTranscript(of: sessionID) ?? []),
               case let .usageLimit(limit) = card.content, left.waits(for: limit.resetsAt) else { return }
-        await model.send(HarnessUserInput(text: UsageLimitContinuation.afterReset), to: session)
+        await model.send(HarnessUserInput(.usageLimitReset), to: session)
     }
 
     func recordWorkForRestart(trigger: RestartTrigger, now: Date = Date()) {

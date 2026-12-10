@@ -184,8 +184,7 @@ extension AppModel: TaskSuggestionToolHandling {
               taskSuggestions.resolution(of: suggestion.id, in: sourceID) == nil,
               taskSuggestions.progress(of: suggestion.id, in: sourceID)?.isUnderWay != true else { return }
         taskSuggestions.setProgress(.sending, of: suggestion.id, in: sourceID)
-        let message = TaskSuggestionHereMessage.text(for: suggestion)
-        switch await deliverMessage(to: source, text: { _ in message }) {
+        switch await deliverMessage(.request(TaskSuggestionHereMessage.text(for: suggestion)), to: source) {
         case .delivered, .steered, .queued, .afterStart, .afterReset, .afterAccountMove:
             taskSuggestions.markSentHere(suggestion.id, in: sourceID)
         case .undelivered:
