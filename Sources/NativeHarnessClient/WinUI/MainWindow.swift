@@ -15,8 +15,8 @@ final class MainWindow {
     private let content = Border()
     private var sidebar: TaskSidebar?
     private var actions: TaskActions?
-    private let taskFrame = Grid()
     private var header: TaskHeader?
+    private var chrome: WindowChrome?
     private var keys: TaskKeys?
     private let timeline = ConversationTimeline(answersFromComposer: true)
     private let composer: TaskComposer
@@ -100,14 +100,9 @@ final class MainWindow {
         self.sidebar = sidebar
         let header = TaskHeader(actions: actions)
         self.header = header
-        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
-            let row = RowDefinition()
-            row.height = height
-            taskFrame.rowDefinitions.append(row)
-        }
-        taskFrame.children.append(header.view)
-        try? Grid.setRow(taskPane, 1)
-        taskFrame.children.append(taskPane)
+        let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
+        self.chrome = chrome
+        chrome.body.child = taskPane
         let keys = TaskKeys(model: model, sidebar: sidebar, actions: actions)
         keys.shown = { [weak self] in
             guard let self, self.shown == .task, let session = self.selectedSession else { return (.home, nil) }
@@ -134,10 +129,10 @@ final class MainWindow {
         SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
         root.children.append(sidebar.view)
         WindowChrome.styleContent(content)
-        content.child = taskFrame
+        content.child = chrome.surface
         try? Grid.setColumn(content, 1)
         root.children.append(content)
-        WindowChrome.frame(window, title: YardletProduct.name, content: root)
+        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
         window.activated.addHandler { [weak self] _, args in
             guard let self else { return }
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
@@ -165,14 +160,15 @@ final class MainWindow {
         case let .task(id):
             let reads = shown != .task || shownSessionID != id
             newTask?.hide()
-            content.child = taskFrame
+            chrome?.body.child = taskPane
             shown = .task
             choose(id)
             if reads { Task { await model.store.markRead(id: id) } }
         case .settings:
             newTask?.hide()
             let pane = settings ?? makeSettings()
-            content.child = pane.view
+            header?.show(nil)
+            chrome?.body.child = pane.view
             shown = .other
             pane.show()
             log.write("showing settings")
@@ -181,7 +177,8 @@ final class MainWindow {
 
     private func showHome() {
         guard let newTask else { return }
-        content.child = newTask.view
+        header?.show(nil)
+        chrome?.body.child = newTask.view
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
@@ -236,7 +233,7 @@ final class MainWindow {
                 self.showHome()
             }
         }
-        header?.show(session)
+        header?.show(shown == .task ? session : nil)
         if session?.id != shownSessionID {
             shownSessionID = session?.id
             if let session { log.write("showing: \(session.title)") }

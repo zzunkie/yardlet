@@ -22,9 +22,10 @@ final class TaskHeader {
 
     init(actions: TaskActions) {
         self.actions = actions
-        view.height = 44
-        view.padding = Thickness(left: 12, top: 4, right: 16, bottom: 0)
-        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        view.height = WindowChrome.titleBarHeight
+        view.padding = Thickness(left: 12, top: 0, right: 16, bottom: 0)
+        view.horizontalAlignment = .left
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         view.columnSpacing = 8
 
         titleText.fontSize = 13
@@ -60,8 +61,14 @@ final class TaskHeader {
         activity.height = 16
         activity.verticalAlignment = .center
         try? Grid.setColumn(activity, 2)
+        activity.visibility = .collapsed
         view.children.append(activity)
         view.visibility = .collapsed
+    }
+
+    var interactive: [FrameworkElement] {
+        guard view.visibility == .visible else { return [] }
+        return activity.visibility == .visible ? [title, activity] : [title]
     }
 
     func show(_ session: SessionRecord?) {
@@ -89,6 +96,7 @@ final class TaskHeader {
 
     private func showActivity(_ status: SessionStatus) {
         activity.children.clear()
+        activity.visibility = .collapsed
         let mark: FrameworkElement
         switch status {
         case .running:
@@ -109,5 +117,6 @@ final class TaskHeader {
         try? AutomationProperties.setName(mark, status.displayName)
         try? ToolTipService.setToolTip(mark, status.displayName)
         activity.children.append(mark)
+        activity.visibility = .visible
     }
 }
