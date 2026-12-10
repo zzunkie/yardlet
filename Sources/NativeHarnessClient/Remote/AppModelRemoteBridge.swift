@@ -647,7 +647,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                   let item = model.followUps.item(id, in: session.id) else { return RemoteError(.notFound) }
             guard !model.followUps.isClaimed(id) else { return RemoteError(.busy, "The message is on its way", reason: .changing) }
             let queue = model.followUps.queue(for: session.id)
-            guard TaskMessage.parse(item.draft.text) == nil, let policy = FollowUpPolicy(harness: session.harness),
+            guard !item.isNotFromPerson, let policy = FollowUpPolicy(harness: session.harness),
                   let index = queue.firstIndex(where: { $0.id == id }) else { return RemoteError(.notAllowed) }
             let chip = ComposerQueueChip.make(policy: policy, queue: queue, at: index, canSend: true)
             switch action {

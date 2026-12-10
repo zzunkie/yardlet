@@ -245,30 +245,34 @@ final class FollowUpQueueStoreTests: XCTestCase {
                        "↩ \(L10n.string("Send when this turn ends"))")
     }
 
-    func testIsFromAnotherTaskIsCachedAndSurvivesRoundTrip() throws {
+    func testIsNotFromPersonIsCachedAndSurvivesRoundTrip() throws {
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
         let fromTask = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text(taskText)]))
         let fromPerson = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Hello")]))
 
-        XCTAssertTrue(fromTask.isFromAnotherTask)
+        XCTAssertTrue(fromTask.isNotFromPerson)
         XCTAssertFalse(fromTask.isListedInComposer)
-        XCTAssertFalse(fromPerson.isFromAnotherTask)
+        XCTAssertFalse(fromPerson.isNotFromPerson)
         XCTAssertTrue(fromPerson.isListedInComposer)
+        let notice = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text(YardletSystemNotice.browserHandoffDeclined.text)]))
+        XCTAssertTrue(notice.isNotFromPerson)
+        XCTAssertFalse(notice.isListedInComposer)
+        XCTAssertEqual(ComposerQueueChip.title(of: notice.draft), L10n.string("Declined browser request"))
 
         var failed = fromTask
         failed.state = .failed
-        XCTAssertTrue(failed.isFromAnotherTask)
+        XCTAssertTrue(failed.isNotFromPerson)
         XCTAssertTrue(failed.isListedInComposer)
 
         let encoded = try JSONEncoder().encode([fromTask, fromPerson])
         let decoded = try JSONDecoder().decode([QueuedFollowUp].self, from: encoded)
         XCTAssertEqual(decoded.count, 2)
-        XCTAssertTrue(decoded[0].isFromAnotherTask)
-        XCTAssertFalse(decoded[1].isFromAnotherTask)
+        XCTAssertTrue(decoded[0].isNotFromPerson)
+        XCTAssertFalse(decoded[1].isNotFromPerson)
         XCTAssertEqual(decoded, [fromTask, fromPerson])
     }
 
-    func testIsFromAnotherTaskSurvivesSaveAndLoad() {
+    func testIsNotFromPersonSurvivesSaveAndLoad() {
         let (store, repository, _) = makeStore()
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Done").text(in: .yardlet)
         queue(taskText, in: store)
@@ -278,34 +282,34 @@ final class FollowUpQueueStoreTests: XCTestCase {
         reloaded.load(for: [task])
         let items = reloaded.queue(for: task)
         XCTAssertEqual(items.count, 2)
-        XCTAssertTrue(items[0].isFromAnotherTask)
-        XCTAssertFalse(items[1].isFromAnotherTask)
+        XCTAssertTrue(items[0].isNotFromPerson)
+        XCTAssertFalse(items[1].isNotFromPerson)
         XCTAssertFalse(items[0].isListedInComposer)
         XCTAssertTrue(items[1].isListedInComposer)
     }
 
-    func testDraftMutationResyncsCachedIsFromAnotherTask() {
+    func testDraftMutationResyncsCachedIsNotFromPerson() {
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
         var item = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("Hello")]))
-        XCTAssertFalse(item.isFromAnotherTask)
+        XCTAssertFalse(item.isNotFromPerson)
 
         item.draft = CodexComposerDraft(inputs: [.text(taskText)])
-        XCTAssertTrue(item.isFromAnotherTask)
+        XCTAssertTrue(item.isNotFromPerson)
 
         item.draft.inputs = [.text("Back to normal")]
-        XCTAssertFalse(item.isFromAnotherTask)
+        XCTAssertFalse(item.isNotFromPerson)
     }
 
     func testEditTextResyncsCachedIsFromAnotherTask() throws {
         let (store, _, _) = makeStore()
         let itemID = queue("Person message", in: store)
         let before = try XCTUnwrap(store.queue(for: task).first(where: { $0.id == itemID }))
-        XCTAssertFalse(before.isFromAnotherTask)
+        XCTAssertFalse(before.isNotFromPerson)
 
         let taskText = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report").text(in: .yardlet)
         store.editText(itemID, in: task, text: taskText)
         let after = try XCTUnwrap(store.queue(for: task).first(where: { $0.id == itemID }))
-        XCTAssertTrue(after.isFromAnotherTask)
+        XCTAssertTrue(after.isNotFromPerson)
     }
 
     func testCustomEquatableDistinguishesByField() {

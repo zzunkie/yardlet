@@ -45,14 +45,14 @@ enum QueuedFollowUpState: String, Codable, Equatable, Sendable {
 
 struct QueuedFollowUp: Identifiable, Sendable {
     let id: UUID
-    var draft: CodexComposerDraft { didSet { _isFromAnotherTask = TaskMessage.parse(draft.text) != nil } }
+    var draft: CodexComposerDraft { didSet { _isNotFromPerson = Self.isNotFromPerson(draft.text) } }
     let enqueuedAt: Date
     var state: QueuedFollowUpState
     var failureMessage: String?
     var providerMessageID: String?
     var steered: Bool?
 
-    private var _isFromAnotherTask: Bool
+    private var _isNotFromPerson: Bool
 
     private enum CodingKeys: String, CodingKey {
         case id, draft, enqueuedAt, state, failureMessage, providerMessageID, steered
@@ -74,14 +74,18 @@ struct QueuedFollowUp: Identifiable, Sendable {
         self.failureMessage = failureMessage
         self.providerMessageID = providerMessageID
         self.steered = steered
-        self._isFromAnotherTask = TaskMessage.parse(draft.text) != nil
+        self._isNotFromPerson = Self.isNotFromPerson(draft.text)
     }
 
     var waitsToBeSteered: Bool { state == .pending && steered == true }
 
-    var isFromAnotherTask: Bool { _isFromAnotherTask }
+    var isNotFromPerson: Bool { _isNotFromPerson }
 
-    var isListedInComposer: Bool { !isFromAnotherTask || state == .failed }
+    static func isNotFromPerson(_ text: String) -> Bool {
+        TaskMessage.parse(text) != nil || YardletSystemNotice.parse(text) != nil
+    }
+
+    var isListedInComposer: Bool { !isNotFromPerson || state == .failed }
 
     var heldAgain: QueuedFollowUp {
         guard state == .sent else { return self }
@@ -103,7 +107,7 @@ extension QueuedFollowUp: Codable {
         failureMessage = try container.decodeIfPresent(String.self, forKey: .failureMessage)
         providerMessageID = try container.decodeIfPresent(String.self, forKey: .providerMessageID)
         steered = try container.decodeIfPresent(Bool.self, forKey: .steered)
-        _isFromAnotherTask = TaskMessage.parse(draft.text) != nil
+        _isNotFromPerson = Self.isNotFromPerson(draft.text)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -550,7 +554,7 @@ final class FollowUpQueueStore {
     func editText(_ itemID: UUID, in sessionID: UUID, text: String) -> Bool {
         guard let index = queues[sessionID]?.firstIndex(where: { $0.id == itemID }),
               let item = queues[sessionID]?[index], item.state != .sent,
-              !claimed.contains(itemID), !item.isFromAnotherTask else { return false }
+              !claimed.contains(itemID), !item.isNotFromPerson else { return false }
         let attachments = item.draft.inputs.filter { if case .text = $0 { return false }; return true }
         queues[sessionID]?[index].draft = CodexComposerDraft(inputs: [.text(text)] + attachments)
         save(sessionID)
@@ -663,6 +667,6 @@ final class FollowUpQueueStore {
     }
 
     private func holdsPersonsMessage(_ sessionID: UUID) -> Bool {
-        queues[sessionID]?.contains { !$0.isFromAnotherTask } == true
+        queues[sessionID]?.contains { !$0.isNotFromPerson } == true
     }
 }

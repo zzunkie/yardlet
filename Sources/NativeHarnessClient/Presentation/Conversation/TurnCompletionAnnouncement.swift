@@ -6,7 +6,7 @@ enum TurnCompletionAnnouncement {
             switch opener(of: turn) {
             case .person: return true
             case .other: return false
-            case .backgroundNotice: continue
+            case .notice: continue
             }
         }
         return true
@@ -20,12 +20,12 @@ enum TurnCompletionAnnouncement {
     private enum Opener {
         case person
         case other
-        case backgroundNotice
+        case notice
     }
 
     private static func opener(of turn: ConversationTurn) -> Opener {
         if (turn.prompt + turn.work).contains(where: isPersonsMessage) { return .person }
-        if turn.prompt.contains(where: { $0.backgroundTaskNotice != nil }) { return .backgroundNotice }
+        if turn.prompt.contains(where: \.isNotice) { return .notice }
         return .other
     }
 

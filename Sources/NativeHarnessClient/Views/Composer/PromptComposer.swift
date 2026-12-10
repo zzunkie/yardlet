@@ -388,7 +388,7 @@ struct PromptComposer: View {
 
     private func queueChip(_ item: CodexQueuedSubmission, chip: ComposerQueueChip, at index: Int) -> some View {
         ComposerQueueRow(title: ComposerQueueChip.title(of: item.draft), failed: item.state == .failed,
-                         fromTask: item.isFromAnotherTask, chip: chip,
+                         fromTask: item.isNotFromPerson, chip: chip,
                          moveUp: { actions.moveQueued?(item.id, index - 1) },
                          moveDown: { actions.moveQueued?(item.id, index + 1) },
                          retry: { actions.retryQueued?(item.id) },

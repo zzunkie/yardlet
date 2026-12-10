@@ -1330,7 +1330,7 @@ final class AppModel {
             markFollowUpFailed(itemID, message: message, in: session.id)
             return
         }
-        if !item.isFromAnotherTask, await target.delivery.canSendHeldNow() {
+        if !item.isNotFromPerson, await target.delivery.canSendHeldNow() {
             if item.state != .sent {
                 await steerFollowUp(itemID, priority: .next, into: target, in: session.id)
             }

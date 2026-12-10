@@ -730,7 +730,10 @@ nothing to show while it is read shows as loading instead of "Start a conversati
     own words. Both projections, the remote and `read_task` read it back (`YardletSystemNotice.parse`, which also takes
     the plain sentences written before the block, and takes a block only when it is exactly what Yardlet writes) and
     draw it not as the person's bubble but as a quiet line with Yardlet's short words ("Finished in browser ·
-    mail.google.com", "Continued after usage limit reset"). It is not an edit, rewind or file restore point.
+    mail.google.com", "Continued after usage limit reset"). It is not an edit, rewind or file restore point. Held in the
+    queue it shows those words and cannot be edited, as another task's message is (`QueuedFollowUp.isNotFromPerson`),
+    and a turn it opens announces its end only when the turn before it was the person's, as a background task's notice
+    does (`TurnCompletionAnnouncement`).
     `SystemNoticeLintTests` keeps those sentences in that file and keeps literal words out of `HarnessUserInput(text:)`.
   - A prompt sent by Claude Code's own schedule is also an entry that opens its turn (`ClaudeScheduledPrompt`). Stored
     shape (Claude Code 2.1.299): `CronCreate` jobs and `/loop` wake-ups are `type: "user"`, `isMeta: true`,

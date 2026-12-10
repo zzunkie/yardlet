@@ -122,19 +122,26 @@ enum YardletSystemNotice: Equatable, Sendable {
 
     private static func legacy(_ text: String) -> YardletSystemNotice? {
         if text == declinedText { return .browserHandoffDeclined }
-        if text.hasPrefix(doneLead), text.hasSuffix(".") {
+        if text.hasPrefix(doneLead), text.hasSuffix("."), !text.contains(where: \.isNewline) {
             var place = String(text.dropFirst(doneLead.count).dropLast())
             var title: String?
             if place.hasSuffix("”)"), let open = place.range(of: " (“", options: .backwards) {
                 title = String(place[open.upperBound...].dropLast(2))
                 place = String(place[..<open.lowerBound])
             }
-            return .browserHandoffDone(address: place == unknownAddress ? nil : place, title: title)
+            if place == unknownAddress { return title == nil ? .browserHandoffDone(address: nil, title: nil) : nil }
+            guard isOneWord(place.replacingOccurrences(of: "[saved value]", with: "")) else { return nil }
+            return .browserHandoffDone(address: place, title: title)
         }
-        if text.hasPrefix(codeLead), let tail = text.range(of: codeTail) {
-            return .browserHandoffCodeEntered(site: String(text[text.index(text.startIndex, offsetBy: codeLead.count)..<tail.lowerBound]))
+        if text.hasPrefix(codeLead), let tail = text.range(of: codeTail), text[tail.upperBound...] == BrowserHandoffCode.enteredNote {
+            let site = String(text[text.index(text.startIndex, offsetBy: codeLead.count)..<tail.lowerBound])
+            return isOneWord(site) ? .browserHandoffCodeEntered(site: site) : nil
         }
         return nil
+    }
+
+    private static func isOneWord(_ value: String) -> Bool {
+        !value.isEmpty && !value.contains(where: { $0.isWhitespace || $0.isNewline })
     }
 
     private static func value(_ name: String, in head: String) -> String? {
