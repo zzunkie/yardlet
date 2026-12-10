@@ -123,6 +123,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored private var subscribed: [String] = []
+    @ObservationIgnored private(set) var isReconnectPaused = false
     @ObservationIgnored static let keptSubscriptions = 6
 
     init(host: RemoteSavedHost, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello, store: RemoteHostStore?,
@@ -202,7 +203,21 @@ final class RemoteHostModel: Identifiable {
     }
 
     func reconnectNow() {
+        isReconnectPaused = false
         Task { await connector.reconnectNow() }
+    }
+
+    func pauseReconnecting() {
+        guard !isReconnectPaused else { return }
+        isReconnectPaused = true
+        if case .unreachable = connection { connection = .unreachable(retryAt: nil) }
+        Task { await connector.pause() }
+    }
+
+    func resumeReconnecting() {
+        guard isReconnectPaused else { return }
+        isReconnectPaused = false
+        Task { await connector.resume() }
     }
 
     private func handle(_ inbound: RemoteHostConnection.Inbound) {
@@ -230,6 +245,7 @@ final class RemoteHostModel: Identifiable {
             closingReason = nil
             connectionFailure = nil
             host.update(from: reply)
+            if let saved = store?.host(id) { host.autoConnect = saved.autoConnect }
             store?.save(host)
             if let target = host.target { Task { await connector.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }
@@ -241,7 +257,7 @@ final class RemoteHostModel: Identifiable {
             terminals.disconnected(final: false)
             failPending()
             clearAttentionTasks()
-            connection = .unreachable(retryAt: retryAt)
+            connection = .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
         case .revoked:
             terminals.disconnected(final: true)
             failPending()

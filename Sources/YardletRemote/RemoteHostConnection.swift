@@ -85,6 +85,7 @@ public actor RemoteHostConnection {
     private var racing = false
     private var foundWhileRacing = false
     private var retryAfterRace = false
+    private var paused = false
 
     public init(target: RemoteHostTarget, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello,
                 timing: Timing = Timing()) {
@@ -114,8 +115,28 @@ public actor RemoteHostConnection {
         continuation.finish()
     }
 
+    public func pause() {
+        guard running, !paused else { return }
+        paused = true
+        guard socket == nil, !racing else { return }
+        loop?.cancel()
+        loop = nil
+    }
+
+    public func resume() {
+        guard running, paused else { return }
+        paused = false
+        guard socket == nil else { return }
+        if racing {
+            retryAfterRace = true
+        } else {
+            connectSoon(after: 0)
+        }
+    }
+
     public func reconnectNow() {
         guard running else { return }
+        paused = false
         if socket == nil {
             if racing {
                 retryAfterRace = true
@@ -190,6 +211,10 @@ public actor RemoteHostConnection {
                 continuation.yield(.state(.revoked))
                 return
             }
+            guard !paused else {
+                continuation.yield(.state(.waiting(retryAt: Date(), reason: failure.reason)))
+                return
+            }
             let delay = foundWhileRacing || retryAfterRace ? 0 : timing.backoff[min(attempt, timing.backoff.count - 1)]
             attempt += 1
             continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: failure.reason)))
@@ -235,6 +260,10 @@ public actor RemoteHostConnection {
         if closing.isRevoked {
             running = false
             continuation.yield(.state(.revoked))
+            return
+        }
+        guard !paused else {
+            continuation.yield(.state(.waiting(retryAt: Date(), reason: closing.reason)))
             return
         }
         let delay = timing.backoff[min(attempt, timing.backoff.count - 1)]
