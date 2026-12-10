@@ -34,6 +34,7 @@ final class WindowsApplicationAttention: ApplicationAttention {
 
     func bringForward() {
         if let window = ownWindow {
+            if !IsWindowVisible(window) { _ = ShowWindow(window, SW_SHOW) }
             if IsIconic(window) { _ = ShowWindow(window, SW_RESTORE) }
             _ = SetForegroundWindow(window)
         }

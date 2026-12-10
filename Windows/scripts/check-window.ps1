@@ -10,6 +10,7 @@ New-Item -ItemType Directory -Force $OutDirectory | Out-Null
 $OutDirectory = (Resolve-Path $OutDirectory).Path
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+. (Join-Path $PSScriptRoot 'tray.ps1')
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -257,12 +258,26 @@ if ($summary.sidebarUnnamed) { $summary.result = "$($summary.sidebarUnnamed) tas
 
 $process.Refresh()
 $summary.workingSetAfterTypingMB = [math]::Round($process.WorkingSet64 / 1MB, 1)
+$mainWindow = $process.MainWindowHandle
+$tray = [YardletTray]::Window($process.Id)
+$summary.trayIcon = if ($tray -eq [IntPtr]::Zero) { 'no tray window' } elseif ([YardletTray]::HasIcon($tray)) { 'shown' } else { 'not shown' }
 [void]$process.CloseMainWindow()
+$hidden = Wait-For { $process.HasExited -or -not [YardletTray]::IsWindowVisible($mainWindow) } 10
+$summary.closeToTray = if ($process.HasExited) { 'quit' } elseif ($hidden -and (Read-Events) -contains 'window: hidden to tray') { 'hidden' } else { 'still shown' }
+if ($summary.closeToTray -eq 'hidden') {
+    [void][YardletTray]::Click($tray)
+    $summary.trayRestore = if (Wait-For { [YardletTray]::IsWindowVisible($mainWindow) } 10) { 'shown' } else { 'still hidden' }
+    Save-Screen 'restored-from-tray'
+    [void][YardletTray]::Quit($tray)
+}
 if (-not $process.WaitForExit(10000)) {
     $process.Kill()
-    $summary.result = 'the window did not close in time'
+    $summary.result = 'the app did not quit from the tray in time'
 } elseif ($process.ExitCode -ne 0) {
     $summary.result = "the app exited with $($process.ExitCode)"
+}
+if ($summary.result -eq 'window shown' -and ($summary.trayIcon -ne 'shown' -or $summary.closeToTray -ne 'hidden' -or $summary.trayRestore -ne 'shown')) {
+    $summary.result = "tray: icon $($summary.trayIcon), close $($summary.closeToTray), restore $($summary.trayRestore)"
 }
 if (-not $ready) { $summary.result = 'the app did not become ready' }
 if ($MinimumRuntime -and (-not $framework -or [version]$framework.Version -lt $MinimumRuntime)) {

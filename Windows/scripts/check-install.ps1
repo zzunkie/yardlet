@@ -11,6 +11,7 @@ New-Item -ItemType Directory -Force $OutDirectory | Out-Null
 $OutDirectory = (Resolve-Path $OutDirectory).Path
 $Name = 'install'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+. (Join-Path $PSScriptRoot 'tray.ps1')
 Add-Type @'
 using System;
 using System.ComponentModel;
@@ -187,8 +188,8 @@ function Open-Installed([string] $label, [switch] $Medium) {
 }
 
 function Close-Installed([string] $label) {
-    [void]$script:process.CloseMainWindow()
-    if (-not (Wait-For { $script:process.HasExited } 30)) { Finish "$label`: did not quit when its window closed" }
+    $summary["$label-close"] = Close-Yardlet $script:process
+    if ($summary["$label-close"] -ne 'quit from the tray') { Finish "$label`: $($summary["$label-close"])" }
     $code = $script:process.ExitCode
     if ($code -ne 0) { Finish ("$label`: quit with exit code 0x{0:X8}" -f $code) }
 }

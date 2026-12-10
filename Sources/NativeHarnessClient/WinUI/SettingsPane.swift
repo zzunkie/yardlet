@@ -13,6 +13,7 @@ final class SettingsPane {
 
     private let model: AppModel
     private let duplicateSection = StackPanel()
+    var onTrayPreferenceChange: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -29,6 +30,8 @@ final class SettingsPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
         page.children.append(title)
+        page.children.append(SettingsGroup.groupTitle(L10n.string("General")))
+        page.children.append(SettingsGroup([trayRow()]).view)
         page.children.append(duplicateSection)
         showDuplicateAccounts()
         if let remote {
@@ -58,6 +61,27 @@ final class SettingsPane {
                 await model.connections.inspectRegistrations(for: harness, runtimeSelections: model.runtimeSelections)
             }
         }
+    }
+
+    private func trayRow() -> UIElement {
+        let name = L10n.string("Show in notification area")
+        let isOn = MenuBarPreference.isShown()
+        let state = TrayState(isOn: isOn)
+        let toggle = SettingsGroup.toggle(named: name)
+        toggle.isOn = isOn
+        toggle.toggled.addHandler { [weak self] _, _ in
+            state.isOn.toggle()
+            UserDefaults.yardlet.set(state.isOn, forKey: MenuBarPreference.key)
+            self?.onTrayPreferenceChange()
+        }
+        return SettingsGroup.row(title: name, description: L10n.string(
+            "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there."),
+                                 control: toggle).row
+    }
+
+    private final class TrayState {
+        var isOn: Bool
+        init(isOn: Bool) { self.isOn = isOn }
     }
 
     private func showDuplicateAccounts() {

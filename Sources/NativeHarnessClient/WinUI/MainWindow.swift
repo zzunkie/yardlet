@@ -36,6 +36,7 @@ final class MainWindow {
         didSet { model.setShowsTasks(shown == .task, inWindow: windowID) }
     }
     private let windowID = UUID()
+    var onTrayPreferenceChange: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory) {
         self.model = model
@@ -335,10 +336,20 @@ final class MainWindow {
         show(.task(id))
     }
 
+    func hiddenToTray() {
+        model.setShowsTasks(false, inWindow: windowID)
+    }
+
+    func close() {
+        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        try? window.close()
+    }
+
     private func makeSettings() -> SettingsPane {
         let pane = SettingsPane(model: model, directory: directory, log: log)
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.hostWindows[hostID]?.close() }
+        pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
         settings = pane
         return pane
     }
