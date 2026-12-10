@@ -16,9 +16,23 @@ extension RemoteHostStore {
     }
 }
 
+extension RemoteHostConnection.Timing {
+    static var desktop: Self {
+        var timing = Self()
+        timing.backoff = RemoteHostDirectory.offlineBackoff
+        return timing
+    }
+}
+
 @MainActor
 @Observable
 final class RemoteHostDirectory {
+    nonisolated static let offlineBackoff: [TimeInterval] = [5, 15, 30, 60, 180, 300]
+
+    nonisolated static func retryDelay(afterFailures failures: Int) -> TimeInterval {
+        offlineBackoff[min(max(failures, 0), offlineBackoff.count - 1)]
+    }
+
     enum PairingFailure: Error, Equatable {
         case notALink
         case linkSpent
@@ -39,10 +53,15 @@ final class RemoteHostDirectory {
 
     private(set) var hosts: [RemoteSavedHost]
     private(set) var openHostIDs: Set<String> = []
+    private(set) var cachedSidebars: [String: RemoteSidebarSnapshot] = [:]
+    private(set) var isAutoConnecting = false
+    private(set) var isAutoConnectPaused = false
     var openedLink: String?
     @ObservationIgnored var openHostWindow: ((String) -> Void)?
     @ObservationIgnored var openConnectWindow: (() -> Void)?
     @ObservationIgnored private var models: [String: RemoteHostModel] = [:]
+    @ObservationIgnored private var lastLists: [String: (projects: [RemoteProject], tasks: [RemoteTask],
+                                                         snapshot: RemoteSidebarSnapshot)] = [:]
     @ObservationIgnored private let store: RemoteHostStore
     @ObservationIgnored private let keys: any RemoteClientKeyStoring
     @ObservationIgnored private let hello: RemoteHandshakeHello
@@ -54,7 +73,7 @@ final class RemoteHostDirectory {
     @ObservationIgnored var copyText: (String) -> Void = { _ in }
 
     init(store: RemoteHostStore, keys: any RemoteClientKeyStoring, hello: RemoteHandshakeHello,
-         timing: RemoteHostConnection.Timing = .init(), cacheRoot: URL? = nil,
+         timing: RemoteHostConnection.Timing = .desktop, cacheRoot: URL? = nil,
          discovery: RemoteHostDiscovery? = nil) {
         self.store = store
         self.keys = keys
@@ -63,7 +82,115 @@ final class RemoteHostDirectory {
         self.cacheRoot = cacheRoot
         self.discovery = discovery
         hosts = store.all()
-        if let cacheRoot { RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id))) }
+        if let cacheRoot {
+            RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id)))
+            let hostIDs = hosts.map(\.id)
+            Task { [weak self] in
+                let loaded = await RemoteSidebarCache.load(in: cacheRoot, hostIDs: hostIDs)
+                self?.adoptCachedSidebars(loaded)
+            }
+        }
+    }
+
+    private func adoptCachedSidebars(_ loaded: [String: RemoteSidebarSnapshot]) {
+        for (hostID, snapshot) in loaded where host(hostID) != nil && cachedSidebars[hostID] == nil {
+            cachedSidebars[hostID] = snapshot
+        }
+    }
+
+    private func keepSidebar(of model: RemoteHostModel) {
+        if let snapshot = lastList(of: model) { cachedSidebars[model.id] = snapshot }
+        lastLists[model.id] = nil
+    }
+
+    private func lastList(of model: RemoteHostModel) -> RemoteSidebarSnapshot? {
+        guard model.hasSnapshot else { return nil }
+        if let kept = lastLists[model.id], kept.projects == model.projects, kept.tasks == model.tasks,
+           kept.snapshot.savedAt == model.listedAt {
+            return kept.snapshot
+        }
+        let snapshot = RemoteSidebarSnapshot(hostID: model.id, projects: model.projects, tasks: model.tasks,
+                                             savedAt: model.listedAt)
+        lastLists[model.id] = (model.projects, model.tasks, snapshot)
+        return snapshot
+    }
+
+    var sidebarHosts: [MultiHostSidebarProjection.RemoteHost] {
+        _ = openHostIDs
+        return hosts.map { saved in
+            let live = models[saved.id]
+            let state = live.map { DesktopHostConnectionState($0.connection) } ?? .offline
+            guard let live, live.hasSnapshot else {
+                return Self.sidebarHost(saved, state: state, live: nil, cached: cachedSidebars[saved.id])
+            }
+            if state == .connected {
+                return Self.sidebarHost(saved, name: live.name, state: state, live: (live.sidebar, .remote(live)), cached: nil)
+            }
+            return Self.sidebarHost(saved, name: live.name, state: state, live: nil,
+                                    cached: lastList(of: live) ?? cachedSidebars[saved.id])
+        }
+    }
+
+    static func sidebarHost(_ saved: RemoteSavedHost, name: String? = nil, state: DesktopHostConnectionState,
+                            live: (sidebar: RemoteSidebarMirror, capabilities: DesktopHostCapabilities)?,
+                            cached: RemoteSidebarSnapshot?) -> MultiHostSidebarProjection.RemoteHost {
+        if let live, state == .connected {
+            return MultiHostSidebarProjection.RemoteHost(
+                id: saved.id, name: name ?? saved.name, connection: state, autoConnect: saved.connectsAutomatically,
+                capabilities: live.capabilities, sidebar: live.sidebar)
+        }
+        return MultiHostSidebarProjection.RemoteHost(
+            id: saved.id, name: name ?? saved.name, connection: state, autoConnect: saved.connectsAutomatically,
+            capabilities: DesktopHostCapabilities(), sidebar: cached?.mirror ?? RemoteSidebarMirror(),
+            cachedAt: cached?.savedAt ?? saved.lastConnectedAt)
+    }
+
+    func startAutoConnect() {
+        isAutoConnecting = true
+        isAutoConnectPaused = false
+        for saved in hosts where saved.connectsAutomatically {
+            _ = model(for: saved.id)
+        }
+    }
+
+    func pauseAutoConnect() {
+        guard !isAutoConnectPaused else { return }
+        isAutoConnectPaused = true
+        for model in models.values { model.pauseReconnecting() }
+    }
+
+    func wakeAutoConnect() {
+        guard isAutoConnectPaused else { return }
+        isAutoConnectPaused = false
+        for saved in hosts where saved.connectsAutomatically {
+            if let model = models[saved.id] {
+                model.resumeReconnecting()
+            } else if isAutoConnecting {
+                _ = model(for: saved.id)
+            }
+        }
+    }
+
+    func reconnectNow(hostID: String) {
+        if let model = models[hostID] {
+            model.reconnectNow()
+        } else {
+            _ = model(for: hostID)
+        }
+    }
+
+    func setAutoConnect(_ on: Bool, for hostID: String) {
+        guard var saved = store.host(hostID), saved.connectsAutomatically != on else { return }
+        saved.autoConnect = on ? nil : false
+        store.save(saved)
+        hosts = store.all()
+        if !on {
+            models[hostID]?.pauseReconnecting()
+        } else if !isAutoConnectPaused, let model = models[hostID] {
+            model.resumeReconnecting()
+        } else if isAutoConnecting, !isAutoConnectPaused {
+            _ = model(for: hostID)
+        }
     }
 
     func host(_ id: String) -> RemoteSavedHost? {
@@ -99,7 +226,7 @@ final class RemoteHostDirectory {
         model.browser.copyText = { [weak self] text in self?.copyText(text) }
         models[hostID] = model
         openHostIDs.insert(hostID)
-        model.start()
+        model.start(retrying: host.connectsAutomatically && !isAutoConnectPaused)
         return model
     }
 
@@ -121,6 +248,7 @@ final class RemoteHostDirectory {
 
     func close(_ hostID: String) {
         if let model = models.removeValue(forKey: hostID) {
+            keepSidebar(of: model)
             for task in model.tasks { onWithdrawTaskNotification?(hostID, task.id) }
             model.stop()
         }
@@ -232,6 +360,8 @@ final class RemoteHostDirectory {
             model.stop()
         }
         openHostIDs.remove(hostID)
+        cachedSidebars[hostID] = nil
+        lastLists[hostID] = nil
         if let folder = cacheRoot.flatMap({ RemoteHostCache.folder(in: $0, hostID: hostID) }) { RemoteHostCache.remove(folder) }
         keys.delete(hostID: hostID)
         store.remove(hostID)

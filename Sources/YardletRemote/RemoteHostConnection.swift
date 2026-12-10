@@ -85,6 +85,8 @@ public actor RemoteHostConnection {
     private var racing = false
     private var foundWhileRacing = false
     private var retryAfterRace = false
+    private var paused = false
+    public private(set) var hasScheduledAttempt = false
 
     public init(target: RemoteHostTarget, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello,
                 timing: Timing = Timing()) {
@@ -98,7 +100,7 @@ public actor RemoteHostConnection {
     public func start() {
         guard !running else { return }
         running = true
-        connectSoon(after: 0)
+        if !paused { connectSoon(after: 0) }
     }
 
     public func stop() {
@@ -106,12 +108,33 @@ public actor RemoteHostConnection {
         loop?.cancel()
         keepalive?.cancel()
         upgrade?.cancel()
+        hasScheduledAttempt = false
         generation += 1
         socket?.close()
         socket = nil
         path = nil
         continuation.yield(.state(.stopped))
         continuation.finish()
+    }
+
+    public func pause() {
+        guard !paused else { return }
+        paused = true
+        guard socket == nil, !racing else { return }
+        loop?.cancel()
+        loop = nil
+        hasScheduledAttempt = false
+    }
+
+    public func resume() {
+        guard paused else { return }
+        paused = false
+        guard running, socket == nil else { return }
+        if racing {
+            retryAfterRace = true
+        } else {
+            connectSoon(after: 0)
+        }
     }
 
     public func reconnectNow() {
@@ -122,7 +145,7 @@ public actor RemoteHostConnection {
                 return
             }
             attempt = 0
-            connectSoon(after: 0)
+            connectSoon(after: 0, asked: true)
         } else if path == .relay {
             tryDirectUpgrade()
         }
@@ -135,7 +158,7 @@ public actor RemoteHostConnection {
     public func discovered(_ addresses: [String]) {
         let added = !Set(addresses).isSubset(of: discovered)
         discovered = addresses
-        guard running, added else { return }
+        guard running, added, !paused else { return }
         if path == .relay {
             tryDirectUpgrade()
         } else if socket == nil {
@@ -158,17 +181,19 @@ public actor RemoteHostConnection {
         return generation
     }
 
-    private func connectSoon(after delay: TimeInterval) {
+    private func connectSoon(after delay: TimeInterval, asked: Bool = false) {
         loop?.cancel()
+        hasScheduledAttempt = true
         loop = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled else { return }
-            await self?.connect()
+            await self?.connect(asked: asked)
         }
     }
 
-    private func connect() async {
-        guard running, socket == nil else { return }
+    private func connect(asked: Bool) async {
+        hasScheduledAttempt = false
+        guard running, asked || !paused, socket == nil, !Task.isCancelled else { return }
         continuation.yield(.state(.connecting))
         racing = true
         foundWhileRacing = false
@@ -188,6 +213,10 @@ public actor RemoteHostConnection {
             if Self.isRevoked(failure) {
                 running = false
                 continuation.yield(.state(.revoked))
+                return
+            }
+            guard !paused else {
+                continuation.yield(.state(.waiting(retryAt: Date(), reason: failure.reason)))
                 return
             }
             let delay = foundWhileRacing || retryAfterRace ? 0 : timing.backoff[min(attempt, timing.backoff.count - 1)]
@@ -235,6 +264,10 @@ public actor RemoteHostConnection {
         if closing.isRevoked {
             running = false
             continuation.yield(.state(.revoked))
+            return
+        }
+        guard !paused else {
+            continuation.yield(.state(.waiting(retryAt: Date(), reason: closing.reason)))
             return
         }
         let delay = timing.backoff[min(attempt, timing.backoff.count - 1)]

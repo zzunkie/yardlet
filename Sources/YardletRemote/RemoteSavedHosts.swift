@@ -12,6 +12,9 @@ public struct RemoteSavedHost: Codable, Equatable, Identifiable, Sendable {
     public var pairedAt: Date
     public var lastConnectedAt: Date?
     public var fullConversation: Bool?
+    public var autoConnect: Bool?
+
+    public var connectsAutomatically: Bool { autoConnect != false }
 
     public init(id: String = UUID().uuidString, name: String, hostKey: Data, direct: [String], relayURL: String? = nil,
                 room: String? = nil, alternateRelayURL: String? = nil, deviceID: String? = nil, pairedAt: Date = Date(),

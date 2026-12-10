@@ -9,6 +9,7 @@ final class RemoteHostCache {
         var newTask: RemoteNewTask?
         var followUp: RemoteFollowUpMode?
         var conversations: [String] = []
+        var savedAt: Date?
     }
 
     struct Page: Codable, Equatable, Sendable {
@@ -122,6 +123,7 @@ final class RemoteHostCache {
         if model.hasSnapshot {
             let listed = Set(model.tasks.map(\.id))
             kept = kept.filter(listed.contains)
+            if list.projects != model.projects || list.tasks != model.tasks || list.savedAt == nil { list.savedAt = Date() }
             list.projects = model.projects
             list.tasks = model.tasks
             list.newTask = model.newTask
@@ -153,10 +155,14 @@ final class RemoteHostCache {
         folder.appending(path: "conversation-\(RemoteEncoding.base64url(Data(taskID.utf8))).json")
     }
 
+    nonisolated static func readList(_ folder: URL) -> List? {
+        guard let data = try? Data(contentsOf: folder.appending(path: listName)) else { return nil }
+        return try? JSONDecoder().decode(List.self, from: data)
+    }
+
     private nonisolated static func read(_ folder: URL) -> (list: List, pages: [String: Page])? {
         let decoder = JSONDecoder()
-        guard let data = try? Data(contentsOf: folder.appending(path: listName)),
-              let list = try? decoder.decode(List.self, from: data) else { return nil }
+        guard let list = readList(folder) else { return nil }
         var pages: [String: Page] = [:]
         for taskID in list.conversations {
             if let data = try? Data(contentsOf: file(for: taskID, in: folder)),

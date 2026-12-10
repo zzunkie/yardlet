@@ -123,6 +123,10 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored private var subscribed: [String] = []
+    @ObservationIgnored private(set) var isReconnectPaused = false
+    @ObservationIgnored private(set) var listedAt: Date?
+    @ObservationIgnored private var lifecycle: Task<Void, Never>?
+    @ObservationIgnored private static let snapshotBackoff = RemoteHostConnection.Timing().backoff
     @ObservationIgnored static let keptSubscriptions = 6
 
     init(host: RemoteSavedHost, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello, store: RemoteHostStore?,
@@ -173,11 +177,28 @@ final class RemoteHostModel: Identifiable {
             }
         }
         if let discovery, let key = host.target?.hostKey {
-            stopDiscovery = discovery.watch(RemoteIdentity.discoveryID(for: key)) { [connector] addresses in
-                Task { await connector.discovered(addresses) }
+            stopDiscovery = discovery.watch(RemoteIdentity.discoveryID(for: key)) { [weak self] addresses in
+                self?.toConnector { await $0.discovered(addresses) }
             }
         }
-        Task { await connector.start() }
+        let retries = !isReconnectPaused
+        toConnector { connector in
+            await connector.start()
+            if !retries { await connector.reconnectNow() }
+        }
+    }
+
+    func start(retrying: Bool) {
+        if !retrying { pauseReconnecting() }
+        start()
+    }
+
+    private func toConnector(_ step: @escaping @Sendable (RemoteHostConnection) async -> Void) {
+        let previous = lifecycle
+        lifecycle = Task { [connector] in
+            await previous?.value
+            await step(connector)
+        }
     }
 
     func stop() {
@@ -190,7 +211,7 @@ final class RemoteHostModel: Identifiable {
         stopDiscovery?()
         stopDiscovery = nil
         cache?.close()
-        Task { await connector.stop() }
+        toConnector { await $0.stop() }
         failPending()
         clearAttentionTasks()
         connection = .stopped
@@ -202,7 +223,20 @@ final class RemoteHostModel: Identifiable {
     }
 
     func reconnectNow() {
-        Task { await connector.reconnectNow() }
+        toConnector { await $0.reconnectNow() }
+    }
+
+    func pauseReconnecting() {
+        guard !isReconnectPaused else { return }
+        isReconnectPaused = true
+        if case .unreachable = connection { connection = .unreachable(retryAt: nil) }
+        toConnector { await $0.pause() }
+    }
+
+    func resumeReconnecting() {
+        guard isReconnectPaused else { return }
+        isReconnectPaused = false
+        toConnector { await $0.resume() }
     }
 
     private func handle(_ inbound: RemoteHostConnection.Inbound) {
@@ -230,8 +264,9 @@ final class RemoteHostModel: Identifiable {
             closingReason = nil
             connectionFailure = nil
             host.update(from: reply)
+            if let saved = store?.host(id) { host.autoConnect = saved.autoConnect }
             store?.save(host)
-            if let target = host.target { Task { await connector.update(target: target) } }
+            if let target = host.target { toConnector { await $0.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }
             browser.hostName = host.name
             connection = .connected(path)
@@ -241,7 +276,7 @@ final class RemoteHostModel: Identifiable {
             terminals.disconnected(final: false)
             failPending()
             clearAttentionTasks()
-            connection = .unreachable(retryAt: retryAt)
+            connection = .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
         case .revoked:
             terminals.disconnected(final: true)
             failPending()
@@ -260,6 +295,7 @@ final class RemoteHostModel: Identifiable {
         case .tasksChanged:
             if let projects = event.projects { self.projects = projects }
             applyTasks(changed: event.tasks ?? [], removed: event.removedTaskIds ?? [])
+            listedAt = Date()
         case .attention:
             onAttention?(event)
         case .conversation:
@@ -326,7 +362,7 @@ final class RemoteHostModel: Identifiable {
             guard let self, isConnected else { return }
             guard response.ok else {
                 snapshotRefusal = response.error
-                let delay = timing.backoff[min(snapshotRequests - 1, timing.backoff.count - 1)]
+                let delay = Self.snapshotBackoff[min(snapshotRequests - 1, Self.snapshotBackoff.count - 1)]
                 snapshotRetry = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(delay))
                     guard !Task.isCancelled, let self, isConnected else { return }
@@ -336,6 +372,7 @@ final class RemoteHostModel: Identifiable {
             }
             projects = response.projects ?? []
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
+            listedAt = Date()
             resetAttentionTasks(from: tasks)
             newTask = response.newTask
             followUp = response.followUp
