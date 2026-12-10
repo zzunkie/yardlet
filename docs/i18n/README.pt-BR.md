@@ -18,7 +18,7 @@ brew install --cask zzunkie/tap/yardlet
 
 [Baixar para Mac (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [Site (yardlet.app)](https://yardlet.app/pt-BR/) · [Lançamentos](https://github.com/zzunkie/yardlet/releases/latest)
 
-https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
+[![Assistir à demo de 36 s do Yardlet (com áudio)](../images/demo-cover.jpg)](https://yardlet.app/pt-BR/?demo=1)
 
 O Yardlet é escrito em Swift e SwiftUI; não é uma web view. Ele consome 53 MiB de memória em repouso após a primeira abertura e 214 MiB com dez tarefas em streaming ao mesmo tempo, sem contar as CLIs dos próprios agentes (Yardlet 0.11.10 em um MacBook Pro M1 Pro com macOS 15.6, novembro de 2026). Ele não substitui os agentes nem faz proxy das suas contas: apenas inicia a CLI que você já usa, com a conta em que você já fez login.
 
