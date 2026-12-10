@@ -18,7 +18,7 @@ brew install --cask zzunkie/tap/yardlet
 
 [Mac용 다운로드 (Apple Silicon)](https://dl.yardlet.app/readme/arm64) · [Intel (.dmg)](https://dl.yardlet.app/readme/x86_64) · [웹사이트 (yardlet.app)](https://yardlet.app/ko/) · [릴리스](https://github.com/zzunkie/yardlet/releases/latest)
 
-https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
+[![Yardlet 36초 데모 보기 (사운드 포함)](../images/demo-cover.jpg)](https://yardlet.app/ko/?demo=1)
 
 Yardlet은 Swift와 SwiftUI로 만든 네이티브 앱이며 웹 뷰를 쓰지 않습니다. 에이전트 CLI를 빼고, 첫 실행 뒤 대기 상태에서 53 MiB, 작업 열 개가 동시에 스트리밍할 때 214 MiB의 메모리를 씁니다(2026년 11월, macOS 15.6을 설치한 M1 Pro MacBook Pro에서 Yardlet 0.11.10으로 측정). 에이전트를 대신하거나 계정을 프록시하지 않고, 지금 쓰는 CLI를 로그인된 계정 그대로 실행합니다.
 

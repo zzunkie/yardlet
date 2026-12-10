@@ -18,7 +18,7 @@ brew install --cask zzunkie/tap/yardlet
 
 [Mac 版をダウンロード（Apple シリコン）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [Web サイト（yardlet.app）](https://yardlet.app/ja/) · [リリース](https://github.com/zzunkie/yardlet/releases/latest)
 
-https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
+[![Yardlet 36秒デモを見る（音声あり）](../images/demo-cover.jpg)](https://yardlet.app/ja/?demo=1)
 
 Yardlet は Swift と SwiftUI で書いたネイティブアプリで、Web ビューではありません。メモリ使用量は初回起動後の待機時で 53 MiB、10 件のタスクを同時にストリーミングしている状態で 214 MiB です（各エージェント CLI 自体の分は除く。2026年11月、macOS 15.6 搭載の M1 Pro MacBook Pro 上の Yardlet 0.11.10 で計測）。エージェントを置き換えたりアカウントを中継したりせず、普段使っている CLI をサインイン済みのアカウントのまま起動します。
 

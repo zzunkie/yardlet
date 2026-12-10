@@ -18,7 +18,7 @@ brew install --cask zzunkie/tap/yardlet
 
 [下载 Mac 版（Apple 芯片）](https://dl.yardlet.app/readme/arm64) · [Intel（.dmg）](https://dl.yardlet.app/readme/x86_64) · [官网（yardlet.app）](https://yardlet.app/zh-Hans/) · [发布版本](https://github.com/zzunkie/yardlet/releases/latest)
 
-https://github.com/user-attachments/assets/9ef1abab-10d5-4502-8925-9d6bd771f824
+[![观看 36 秒 Yardlet 演示（含音频）](../images/demo-cover.jpg)](https://yardlet.app/zh-Hans/?demo=1)
 
 Yardlet 使用 Swift 和 SwiftUI 编写，并非 Web View 套壳。首次启动静置时内存占用为 53 MiB，十个任务同时流式输出时为 214 MiB，不包含各代理 CLI 自身开销（于 2026 年 11 月在运行 macOS 15.6 的 M1 Pro MacBook Pro 上使用 Yardlet 0.11.10 测得）。它不会取代这些代理，也不代理你的账号：它直接启动你已在使用的 CLI，沿用你现有的登录态。
 
