@@ -6,7 +6,7 @@ enum WindowsTrayMenu {
         case openApp
         case newTask
         case quit
-        case openTask(UUID)
+        case openTask(Foundation.UUID)
         case openRemoteTask(RemoteTaskReveal)
     }
 
@@ -50,7 +50,7 @@ final class WindowsTrayIcon {
     struct Actions {
         var openApp: @MainActor () -> Void
         var newTask: @MainActor () -> Void
-        var openTask: @MainActor (UUID) -> Void
+        var openTask: @MainActor (Foundation.UUID) -> Void
         var openRemoteTask: @MainActor (RemoteTaskReveal) -> Void
         var quit: @MainActor () -> Void
 
@@ -312,7 +312,7 @@ final class WindowsCloseToTray {
     private static let windowProcedureIndex: Int32 = -4
 
     private let window: HWND
-    private var original: WNDPROC?
+    fileprivate private(set) var original: LONG_PTR = 0
     private var sessionEnding = false
     private let keepsRunning: @MainActor () -> Bool
     private let onHide: @MainActor () -> Void
@@ -324,7 +324,7 @@ final class WindowsCloseToTray {
         Self.current = self
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
-        original = previous == 0 ? nil : unsafeBitCast(previous, to: WNDPROC.self)
+        original = previous
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
@@ -343,11 +343,6 @@ final class WindowsCloseToTray {
         }
         return nil
     }
-
-    fileprivate func forward(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
-        guard let original else { return DefWindowProcW(window, message, wParam, lParam) }
-        return CallWindowProcW(original, window, message, wParam, lParam)
-    }
 }
 
 private func trayWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
@@ -356,8 +351,11 @@ private func trayWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPA
 }
 
 private func mainWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
-    MainActor.assumeIsolated {
-        guard let close = WindowsCloseToTray.current else { return DefWindowProcW(window, message, wParam, lParam) }
-        return close.handle(message, wParam, lParam) ?? close.forward(window, message, wParam, lParam)
+    let (handled, original): (LRESULT?, LONG_PTR) = MainActor.assumeIsolated {
+        guard let close = WindowsCloseToTray.current else { return (nil, 0) }
+        return (close.handle(message, wParam, lParam), close.original)
     }
+    if let handled { return handled }
+    guard original != 0 else { return DefWindowProcW(window, message, wParam, lParam) }
+    return CallWindowProcW(unsafeBitCast(original, to: WNDPROC.self), window, message, wParam, lParam)
 }
