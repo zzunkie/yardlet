@@ -5,6 +5,9 @@ document and tests to read first. The rules for contributing are in [CONTRIBUTIN
 the rules for coding agents are in [AGENTS.md](../AGENTS.md). Each document below owns the details of its
 area; this page only points to them.
 
+For what Yardlet does, by product area, start with [FEATURES](FEATURES.md): a one-page tree that links each
+capability to the section that owns it.
+
 ## Targets and layers
 
 All Swift targets are declared in [Package.swift](../Package.swift). Which of them a build includes depends on
@@ -207,6 +210,7 @@ current.
 
 | Document | What it covers |
 | --- | --- |
+| [FEATURES](FEATURES.md) | Index of current capabilities by product area, each linked to its owning section |
 | [ACCOUNT_SELECTION_UX](ACCOUNT_SELECTION_UX.md) | How the person sees signed-in accounts and picks one for a task |
 | [AGENT_BROWSER_TOOLS](AGENT_BROWSER_TOOLS.md) | The Yardlet MCP server, its tools, injection per harness, IPC, code locations and security |
 | [BROWSER_HOST](BROWSER_HOST.md) | The in-window browser on macOS: the CEF host process, the panel, input, accessibility, build and signing |
