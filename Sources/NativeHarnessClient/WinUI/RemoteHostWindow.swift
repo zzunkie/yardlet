@@ -22,6 +22,7 @@ final class RemoteHostWindow {
     private let footer: RemoteHostFooter
     private var sidebar: TaskSidebar?
     private var header: TaskHeader?
+    private var chrome: WindowChrome?
     private let drafts = RemoteComposerDrafts()
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
@@ -60,17 +61,16 @@ final class RemoteHostWindow {
         self.sidebar = sidebar
         let header = TaskHeader(actions: actions)
         self.header = header
+        let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
+        self.chrome = chrome
 
-        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
-                       GridLength(value: 1, gridUnitType: .star)] {
+        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
             let row = RowDefinition()
             row.height = height
             detail.rowDefinitions.append(row)
         }
-        detail.children.append(header.view)
-        try? Grid.setRow(banner.view, 1)
         detail.children.append(banner.view)
-        try? Grid.setRow(body, 2)
+        try? Grid.setRow(body, 1)
         detail.children.append(body)
         makePlaceholders()
         pane.windowHandle = windowHandle
@@ -80,10 +80,11 @@ final class RemoteHostWindow {
         SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
         root.children.append(sidebar.view)
         WindowChrome.styleContent(content)
-        content.child = detail
+        chrome.body.child = detail
+        content.child = chrome.surface
         try? Grid.setColumn(content, 1)
         root.children.append(content)
-        WindowChrome.frame(window, title: model.name, subtitle: connectionLine, content: root)
+        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, content: root)
         window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
         try? window.activate()
 
@@ -185,7 +186,7 @@ final class RemoteHostWindow {
                 if showing == .newTask { newTask.hide() }
                 showing = .unpaired
                 sidebar?.view.visibility = .collapsed
-                content.child = unpaired
+                chrome?.body.child = unpaired
                 pane.show(nil)
                 log.write("remote unpaired: \(model.name)")
             }

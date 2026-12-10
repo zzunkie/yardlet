@@ -22,8 +22,8 @@ final class TaskHeader {
 
     init(actions: TaskActions) {
         self.actions = actions
-        view.height = 44
-        view.padding = Thickness(left: 12, top: 4, right: 16, bottom: 0)
+        view.height = WindowChrome.titleBarHeight
+        view.padding = Thickness(left: 12, top: 0, right: 16, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         view.columnSpacing = 8
 
@@ -62,6 +62,10 @@ final class TaskHeader {
         try? Grid.setColumn(activity, 2)
         view.children.append(activity)
         view.visibility = .collapsed
+    }
+
+    var interactive: [FrameworkElement] {
+        view.visibility == .visible ? [title, activity] : []
     }
 
     func show(_ session: SessionRecord?) {

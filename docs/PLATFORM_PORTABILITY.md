@@ -154,8 +154,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 
 - **Assembly.** `Platform/Windows/AppModel+Live.swift` makes the model with its stores in `%LOCALAPPDATA%\Yardlet`
   and no browser host. `WinUI/YardletApp.swift` makes it once WinUI has started and opens `WinUI/MainWindow.swift`,
-  framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it, the content up to
-  a tall title bar of Yardlet's own with Yardlet's mark and the window's title, and Windows' caption buttons. Its
+  framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it and a tall title
+  bar of Yardlet's own that is one band with the window, as on the Mac. The sidebar and the content run to the
+  window's top edge; the band's 48 points over the sidebar hold Yardlet's mark and the window's title (a remote Mac's
+  window adds its connection), and over the content they hold the task's header, its title menu, harness and state,
+  or stay empty on Home and in Settings, kept clear of Windows' caption buttons by their inset. The whole band drags
+  the window (`Window.SetTitleBar`), except the header's controls, which stay clickable as passthrough regions
+  (`InputNonClientPointerSource`). Its
   colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set;
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar

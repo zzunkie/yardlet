@@ -72,6 +72,7 @@
     "Microsoft.Windows.AppNotifications.AppNotification",
     "Microsoft.UI.Windowing.AppWindow",
     "Microsoft.UI.Windowing.AppWindowTitleBar",
+    "Microsoft.UI.Input.InputNonClientPointerSource",
     "Microsoft.UI.Xaml.Media.MicaBackdrop",
     "Microsoft.UI.Xaml.Media.Imaging.BitmapImage",
     "Microsoft.UI.Xaml.Controls.ImageIcon",
