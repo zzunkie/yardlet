@@ -49,7 +49,7 @@ final class MultiHostSidebarTests: XCTestCase {
         let windows = DesktopHostCapabilities(offersHostSettings: true)
         let layout = MultiHostSidebarProjection.layout(local: local(), remotes: [
             remote("full", "MacBook Pro", capabilities: fullAccess,
-                   tasks: [task("w", "Waiting", project: "p-full", attention: .waiting), task("u", "Unread", unread: true)]),
+                   tasks: [task("w", "Waiting", project: "p-full", attention: .waiting), task("u", "Unread", unread: true, attention: .unread)]),
             remote("basic", "Office Mac", capabilities: basic),
             remote("linux", "Build box", os: .linux, capabilities: linux),
             remote("win", "Game PC", os: .windows, capabilities: windows)
@@ -63,7 +63,7 @@ final class MultiHostSidebarTests: XCTestCase {
 
         let full = try XCTUnwrap(layout.section(.remote("full")))
         XCTAssertEqual(full.unreadCount, 1)
-        XCTAssertEqual(full.attentionCount, 1)
+        XCTAssertEqual(full.attentionCount, 2)
         XCTAssertTrue(full.offersNewTask)
         XCTAssertTrue(full.offersHostSettings)
         XCTAssertEqual(full.layout.sections.first?.group.displayName, "App")
@@ -196,8 +196,11 @@ final class MultiHostSidebarTests: XCTestCase {
         }
         let directory = RemoteHostDirectory(store: store, keys: keys, hello: hello)
         defer { for host in [auto, manual] { directory.close(host.id) } }
+        func connection(_ id: String) -> RemoteHostModel.Connection? {
+            directory.openModels.first { $0.id == id }?.connection
+        }
         func retryAt(_ id: String) -> Date? {
-            guard case let .unreachable(retryAt)? = directory.model(for: id)?.connection else { return nil }
+            guard case let .unreachable(retryAt)? = connection(id) else { return nil }
             return retryAt
         }
 
@@ -208,21 +211,137 @@ final class MultiHostSidebarTests: XCTestCase {
         XCTAssertEqual(first.timeIntervalSinceNow, 5, accuracy: 2)
 
         directory.pauseAutoConnect()
-        XCTAssertNil(retryAt(auto.id))
-        XCTAssertEqual(directory.model(for: auto.id)?.connection, .unreachable(retryAt: nil))
-
         directory.wakeAutoConnect()
         try await waitUntil { (retryAt(auto.id) ?? .distantPast) > first }
         XCTAssertEqual(try XCTUnwrap(retryAt(auto.id)).timeIntervalSinceNow, 15, accuracy: 2)
-        XCTAssertEqual(directory.openModels.map(\.id), [auto.id])
+
+        directory.pauseAutoConnect()
+        XCTAssertEqual(connection(auto.id), .unreachable(retryAt: nil))
+        XCTAssertEqual(directory.sidebarHosts.map(\.connection), [.offline, .offline])
 
         directory.reconnectNow(hostID: manual.id)
         XCTAssertEqual(directory.openModels.map(\.id), [auto.id, manual.id])
+        XCTAssertEqual(directory.sidebarHosts.map(\.id), [auto.id, manual.id])
+        try await waitUntil { connection(manual.id) == .unreachable(retryAt: nil) }
+        directory.wakeAutoConnect()
+        try await waitUntil { retryAt(auto.id) != nil }
+        XCTAssertEqual(directory.openModels.first { $0.id == manual.id }?.isReconnectPaused, true)
 
         directory.setAutoConnect(false, for: auto.id)
         XCTAssertEqual(store.host(auto.id)?.autoConnect, false)
         XCTAssertFalse(try XCTUnwrap(directory.host(auto.id)).connectsAutomatically)
+        XCTAssertEqual(directory.openModels.first { $0.id == auto.id }?.isReconnectPaused, true)
         directory.setAutoConnect(true, for: manual.id)
         XCTAssertTrue(try XCTUnwrap(store.host(manual.id)).connectsAutomatically)
+        XCTAssertEqual(directory.openModels.first { $0.id == manual.id }?.isReconnectPaused, false)
+    }
+
+    func testPausedConnectionIgnoresStartAndDiscoveryUntilResumed() async throws {
+        let connection = RemoteHostConnection(target: RemoteHostTarget(hostKey: RemoteKeyPair.generate().publicKey, direct: []),
+                                              clientKey: RemoteKeyPair.generate(), hello: hello, timing: .desktop)
+        var states = connection.inbound.makeAsyncIterator()
+        await connection.pause()
+        await connection.start()
+        let afterStart = await connection.hasScheduledAttempt
+        XCTAssertFalse(afterStart)
+        await connection.discovered(["127.0.0.1:9"])
+        let afterDiscovery = await connection.hasScheduledAttempt
+        XCTAssertFalse(afterDiscovery)
+        await connection.resume()
+        guard case .state(.connecting)? = await states.next() else { return XCTFail("Resuming did not connect") }
+        guard case .state(.waiting)? = await states.next() else { return XCTFail("The attempt did not end") }
+        await connection.stop()
+    }
+
+    func testOfflineHostDropsLiveStateFromItsLastList() throws {
+        var running = task("t1", "Deploy", attention: .waiting)
+        running.running = true
+        running.indicator = .awaitingApproval
+        running.pendingSummary = "Allow deploy?"
+        running.answerLine = "Working"
+        let seen = Date(timeIntervalSince1970: 1_800_000_000)
+        let saved = RemoteSavedHost(name: "MacBook Pro", hostKey: RemoteKeyPair.generate().publicKey, direct: [],
+                                    lastConnectedAt: seen)
+        let live = RemoteSidebarMirror(hostID: saved.id, projects: [], tasks: [running])
+        XCTAssertNotNil(live.details[RemoteSidebarMirror.sessionID(for: "t1")])
+        let last = RemoteSidebarSnapshot(hostID: saved.id, projects: [], tasks: [running], savedAt: nil)
+
+        let host = RemoteHostDirectory.sidebarHost(saved, state: .reconnecting, live: (live, fullAccess), cached: last)
+        XCTAssertEqual(host.cachedAt, seen)
+        XCTAssertFalse(host.capabilities.canStartTasks)
+        let session = try XCTUnwrap(host.sidebar.sessions.first)
+        XCTAssertNotEqual(session.status, .running)
+        XCTAssertNotEqual(session.status, .waitingForApproval)
+        XCTAssertTrue(host.sidebar.details.isEmpty)
+        XCTAssertTrue(host.sidebar.answerLines.isEmpty)
+
+        let connected = RemoteHostDirectory.sidebarHost(saved, state: .connected, live: (live, fullAccess), cached: last)
+        XCTAssertNil(connected.cachedAt)
+        XCTAssertEqual(connected.sidebar, live)
+    }
+
+    func testCachedListKeepsTheNewestThousandTasks() {
+        let tasks = (0...RemoteSidebarSnapshot.maxTasks).map { task("t\($0)", "Task \($0)", at: Int64($0)) }
+        let snapshot = RemoteSidebarSnapshot(hostID: "h", projects: [], tasks: tasks.shuffled(), savedAt: nil)
+        XCTAssertEqual(snapshot.mirror.sessions.count, RemoteSidebarSnapshot.maxTasks)
+        XCTAssertFalse(snapshot.mirror.sessions.contains { $0.title == "Task 0" })
+        XCTAssertTrue(snapshot.mirror.sessions.contains { $0.title == "Task \(RemoteSidebarSnapshot.maxTasks)" })
+    }
+
+    func testFilesFromEarlierBuildsStillDecode() throws {
+        let host = RemoteSavedHost(name: "Mini", hostKey: RemoteKeyPair.generate().publicKey, direct: [])
+        let hostJSON = try JSONEncoder().encode(host)
+        XCTAssertFalse(String(decoding: hostJSON, as: UTF8.self).contains("autoConnect"))
+        XCTAssertTrue(try JSONDecoder().decode(RemoteSavedHost.self, from: hostJSON).connectsAutomatically)
+
+        let list = Data(#"{"projects":[],"tasks":[{"id":"t1","title":"Old","harness":"codex","harnessName":"Codex","attention":"idle","unread":false,"running":false,"pinned":false,"lastActivityAt":1}],"conversations":[]}"#.utf8)
+        let decoded = try JSONDecoder().decode(RemoteHostCache.List.self, from: list)
+        XCTAssertNil(decoded.savedAt)
+        let seen = Date(timeIntervalSince1970: 1_800_000_000)
+        let saved = RemoteSavedHost(name: "Mini", hostKey: RemoteKeyPair.generate().publicKey, direct: [], lastConnectedAt: seen)
+        let snapshot = RemoteSidebarSnapshot(hostID: saved.id, projects: decoded.projects, tasks: decoded.tasks,
+                                             savedAt: decoded.savedAt)
+        let shown = RemoteHostDirectory.sidebarHost(saved, state: .offline, live: nil, cached: snapshot)
+        XCTAssertEqual(shown.cachedAt, seen)
+        XCTAssertEqual(shown.sidebar.sessions.map(\.title), ["Old"])
+    }
+
+    func testCountsSkipParentReadTasksAndPinnedKeepsFamilies() {
+        let parentID = UUID().uuidString
+        var child = task(UUID().uuidString, "Child step", pinned: true, at: 1_800_000_100_000)
+        child.parentTaskId = parentID
+        var seenChild = task(UUID().uuidString, "Seen by parent", unread: true, pinned: true)
+        seenChild.parentTaskId = parentID
+        let tasks = [task(parentID, "Parent", pinned: true), child, seenChild,
+                     task(UUID().uuidString, "New", unread: true, attention: .unread)]
+        let layout = MultiHostSidebarProjection.layout(local: local(tasks), remotes: [
+            remote("mbp", "MacBook Pro", capabilities: fullAccess, tasks: tasks)
+        ])
+        for section in layout.sections {
+            XCTAssertEqual(section.unreadCount, 1)
+            XCTAssertEqual(section.attentionCount, 1)
+        }
+        XCTAssertEqual(layout.pinnedRows.filter { $0.key.host == .local }.map(\.session.title).sorted(),
+                       ["Child step", "Parent", "Seen by parent"])
+        XCTAssertEqual(layout.pinnedRows.filter { $0.key.host == .remote("mbp") }.count, 3)
+    }
+
+    func testSameNamedAndEmptyHostsStayApart() throws {
+        let layout = MultiHostSidebarProjection.layout(local: local(), remotes: [
+            remote("a", "Mac mini", capabilities: fullAccess, tasks: [task("same", "Build", pinned: true)]),
+            remote("b", "Mac mini", capabilities: fullAccess, tasks: [task("same", "Build", pinned: true)]),
+            .init(id: "empty", name: "New Mac", connection: .connected, capabilities: fullAccess, sidebar: RemoteSidebarMirror())
+        ])
+        XCTAssertEqual(layout.sections.map(\.disclosureKey),
+                       ["host:local", "host:remote:a", "host:remote:b", "host:remote:empty"])
+        XCTAssertEqual(Set(layout.pinnedRows.map(\.key)).count, 2)
+        XCTAssertEqual(layout.pinnedRows.map(\.hostBadge), ["Mac mini", "Mac mini"])
+        XCTAssertEqual(Set(layout.searchRows(matching: "Build").map(\.id)).count, 2)
+        let empty = try XCTUnwrap(layout.section(.remote("empty")))
+        XCTAssertTrue(empty.sessions.isEmpty)
+        XCTAssertTrue(empty.layout.rows.isEmpty)
+        XCTAssertNil(empty.layout.chats)
+        XCTAssertEqual(empty.unreadCount, 0)
+        XCTAssertTrue(empty.offersNewTask)
     }
 }

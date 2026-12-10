@@ -3238,8 +3238,12 @@ chooses Connect), and each paired host opens in a window of its own. The host li
   host named last (kept across networks, at most 8), all at once, and the relay 0.7 s later. While on the relay it
   tries the direct addresses again every minute and as soon as Bonjour finds the host; an address found while it
   waits to connect again starts the next attempt at once. It pings every 25 s, takes a connection that heard
-  nothing for 60 s for gone, and connects again with backoff from 1 s to 30 s. After every new connection it reads
-  the snapshot and its open conversations again.
+  nothing for 60 s for gone, and connects again after 5 s, 15 s, 30 s, 1 min and 3 min, then every 5 min; a
+  refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the snapshot and its open
+  conversations again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
+  it is not retried after that. The engine can also connect each other paired host in the background and pause those
+  attempts, Bonjour's included, while the computer sleeps, checking once on waking (docs/ARCHITECTURE.md, "Several
+  computers in one sidebar"); no window uses this yet.
 - **Order:** responses and events are applied in the order they arrive, so a subscription's page comes before the
   changes to it (§5.3). It keeps at most 6 conversations subscribed, letting go of the one shown longest ago.
 - **What stays on the client:** `~/.yardlet/remote/hosts.json` (each host's name, static key, direct addresses,
@@ -3253,8 +3257,9 @@ chooses Connect), and each paired host opens in a window of its own. The host li
   moment after changes stop (at least every 10 s while they go on) and when the window closes, a conversation only
   when it changed. The same folder keeps the Files panel of each task with unsaved edits (`files.json`: each edit,
   the text and digest it began from, the file open and where it was read; written a moment after typing stops, when
-  the window closes and when Yardlet quits, and removed with the last edit, §15.27). Nothing listens and nothing runs
-  while no host window is open. Removing a host sends `forgetDevice` (§15.6) when the host can be reached and deletes
+  the window closes and when Yardlet quits, and removed with the last edit, §15.27). The saved list also records when
+  it last changed, and the engine reads it, without live state such as pending requests or running marks, to list a
+  host that is not connected. Nothing listens and nothing runs while no host window is open. Removing a host sends `forgetDevice` (§15.6) when the host can be reached and deletes
   all three; a cache folder whose host is no longer saved is removed when Yardlet starts.
 - **Notifications, Dock badge and menu bar:** while a host's window is open and connected, its tasks that need the person
   count in this Mac's Dock badge alongside this Mac's own tasks and appear in this Mac's menu bar item under Running

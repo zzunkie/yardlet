@@ -86,6 +86,7 @@ public actor RemoteHostConnection {
     private var foundWhileRacing = false
     private var retryAfterRace = false
     private var paused = false
+    public private(set) var hasScheduledAttempt = false
 
     public init(target: RemoteHostTarget, clientKey: RemoteKeyPair, hello: RemoteHandshakeHello,
                 timing: Timing = Timing()) {
@@ -99,7 +100,7 @@ public actor RemoteHostConnection {
     public func start() {
         guard !running else { return }
         running = true
-        connectSoon(after: 0)
+        if !paused { connectSoon(after: 0) }
     }
 
     public func stop() {
@@ -107,6 +108,7 @@ public actor RemoteHostConnection {
         loop?.cancel()
         keepalive?.cancel()
         upgrade?.cancel()
+        hasScheduledAttempt = false
         generation += 1
         socket?.close()
         socket = nil
@@ -116,17 +118,18 @@ public actor RemoteHostConnection {
     }
 
     public func pause() {
-        guard running, !paused else { return }
+        guard !paused else { return }
         paused = true
         guard socket == nil, !racing else { return }
         loop?.cancel()
         loop = nil
+        hasScheduledAttempt = false
     }
 
     public func resume() {
-        guard running, paused else { return }
+        guard paused else { return }
         paused = false
-        guard socket == nil else { return }
+        guard running, socket == nil else { return }
         if racing {
             retryAfterRace = true
         } else {
@@ -136,14 +139,13 @@ public actor RemoteHostConnection {
 
     public func reconnectNow() {
         guard running else { return }
-        paused = false
         if socket == nil {
             if racing {
                 retryAfterRace = true
                 return
             }
             attempt = 0
-            connectSoon(after: 0)
+            connectSoon(after: 0, asked: true)
         } else if path == .relay {
             tryDirectUpgrade()
         }
@@ -156,7 +158,7 @@ public actor RemoteHostConnection {
     public func discovered(_ addresses: [String]) {
         let added = !Set(addresses).isSubset(of: discovered)
         discovered = addresses
-        guard running, added else { return }
+        guard running, added, !paused else { return }
         if path == .relay {
             tryDirectUpgrade()
         } else if socket == nil {
@@ -179,17 +181,19 @@ public actor RemoteHostConnection {
         return generation
     }
 
-    private func connectSoon(after delay: TimeInterval) {
+    private func connectSoon(after delay: TimeInterval, asked: Bool = false) {
         loop?.cancel()
+        hasScheduledAttempt = true
         loop = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled else { return }
-            await self?.connect()
+            await self?.connect(asked: asked)
         }
     }
 
-    private func connect() async {
-        guard running, socket == nil else { return }
+    private func connect(asked: Bool) async {
+        hasScheduledAttempt = false
+        guard running, asked || !paused, socket == nil, !Task.isCancelled else { return }
         continuation.yield(.state(.connecting))
         racing = true
         foundWhileRacing = false

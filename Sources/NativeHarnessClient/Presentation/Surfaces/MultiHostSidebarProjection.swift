@@ -122,11 +122,8 @@ enum MultiHostSidebarProjection {
         }
 
         var pinnedRows: [TaskRow] {
-            sections.flatMap { section -> [TaskRow] in
-                let pinned = section.host == .local
-                    ? section.layout.pinned.flatMap(\.sessions)
-                    : section.sessions.filter(\.isPinned).sorted { $0.updatedAt > $1.updatedAt }
-                return pinned.map { row($0, in: section) }
+            sections.flatMap { section in
+                section.layout.pinned.flatMap(\.rowsWithChildren).flatMap(\.sessions).map { row($0, in: section) }
             }
         }
 
@@ -161,11 +158,15 @@ enum MultiHostSidebarProjection {
         let localSection = Section(
             host: .local, name: local.name, os: local.os, connection: .connected, autoConnect: true,
             isCollapsed: remotes.isEmpty ? false : collapsed[DesktopHostID.local.disclosureKey] ?? false,
-            unreadCount: local.sessions.filter(\.hasUnreadUpdate).count,
+            unreadCount: unreadCount(local.sessions, details: local.details),
             attentionCount: TaskAttentionProjection.count(in: local.sessions, details: local.details),
             canStartTasks: capabilities.canStartTasks, hasHostSettings: capabilities.offersHostSettings,
             layout: local.layout, sessions: local.sessions)
         return Layout(sections: [localSection] + remotes.map { section(for: $0, collapsed: collapsed) })
+    }
+
+    private static func unreadCount(_ sessions: [SessionRecord], details: [UUID: TaskAttentionDetail]) -> Int {
+        sessions.filter { TaskAttentionProjection.state(of: $0, detail: details[$0.id]) == .unread }.count
     }
 
     private static func section(for remote: RemoteHost, collapsed: [String: Bool]) -> Section {
@@ -182,7 +183,7 @@ enum MultiHostSidebarProjection {
         return Section(
             host: host, name: remote.name, os: remote.os, connection: remote.connection, autoConnect: remote.autoConnect,
             isCollapsed: collapsed[host.disclosureKey] ?? (remote.connection == .offline),
-            unreadCount: isLive ? sessions.filter(\.hasUnreadUpdate).count : 0,
+            unreadCount: isLive ? unreadCount(sessions, details: sidebar.details) : 0,
             attentionCount: isLive ? TaskAttentionProjection.count(in: sessions, details: sidebar.details) : 0,
             canStartTasks: remote.capabilities.canStartTasks, hasHostSettings: remote.capabilities.offersHostSettings,
             cachedAt: isLive ? nil : remote.cachedAt, layout: layout, sessions: sessions)

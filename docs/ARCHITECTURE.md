@@ -212,25 +212,31 @@ computer's tasks and those of each paired computer. A task is named across compu
 layout holds only this computer's section and turns off the host sections and the "connect another computer" row, so
 the single-machine sidebar stays as it is. With one or more, this computer comes first, then each paired computer in
 the directory's order. Each section has its own disclosure key, a connection state (connected, reconnecting,
-offline), unread and attention counts from connected hosts only, and its own `SidebarProjection.Layout`. New task and
+offline), unread and attention counts from connected hosts only (counted as the attention states count them, so a
+child task its parent has already shown is not unread), and its own `SidebarProjection.Layout`. New task and
 Host Settings are offered only when the host is connected and its `DesktopHostCapabilities` allow them; an offline
-section starts collapsed. The layout also gives Pinned and search rows with a host badge for remote tasks, and the
+section starts collapsed. The layout also gives Pinned rows (pinned subtasks nested under a pinned parent included)
+and search rows with a host badge for remote tasks, and the
 hosts a new task can start on, with the reason a host is unavailable.
 
 A paired computer that is not connected still shows its last list. `RemoteSidebarCache` reads the `list.json` that
 `RemoteHostCache` already keeps in each host's cache folder (projects, tasks and the time the list last changed), drops
 live state such as pending requests, answer lines and running marks, and keeps at most the 1,000 most recent tasks.
 `RemoteHostDirectory` loads these lists at startup, refreshes a host's list from memory when its window closes, and
-deletes the folder when the host is forgotten. Nothing here changes the remote protocol: the cache holds sidebar
+deletes the folder when the host is forgotten. A host that was connected and drops shows the same trimmed list made
+from what it last sent, dated by when that list last changed, never its live state. Nothing here changes the remote protocol: the cache holds sidebar
 metadata only, never conversations or keys.
 
 `RemoteHostDirectory` also runs automatic connections. `startAutoConnect()` opens every paired host whose
 `autoConnect` is on (the default; `setAutoConnect(_:for:)` stores it with the paired host). A host that cannot be
-reached is retried after 5, 15, 30, 60 and 180 seconds, then every 5 minutes (`RemoteHostConnection.Timing.desktop`).
-`pauseAutoConnect()` stops retries while the computer sleeps or the app is in the background, and
-`wakeAutoConnect()` checks each automatic host once and then continues the schedule where it stopped. A host with
-`autoConnect` off is skipped at startup and on wake, while `reconnectNow(hostID:)` or opening the host connects at
-once.
+reached is retried after 5, 15, 30, 60 and 180 seconds, then every 5 minutes (`RemoteHostConnection.Timing.desktop`);
+a refused snapshot on an open connection is asked again on the shorter 1 to 30 second schedule.
+`pauseAutoConnect()` stops retries and connection attempts found through Bonjour while the computer sleeps or the app
+is in the background, and `wakeAutoConnect()` checks each automatic host once and then continues the schedule where it
+stopped. A host with `autoConnect` off never connects on its own: it is skipped at startup and on wake, makes one
+attempt when opened or when `reconnectNow(hostID:)` asks, and is not retried after that attempt fails or a connection
+drops. Each `RemoteHostModel` passes start, stop, pause, resume and reconnect to its connection in the order they were
+called.
 
 ## Documents
 

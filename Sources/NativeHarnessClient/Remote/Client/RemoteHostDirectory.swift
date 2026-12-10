@@ -60,6 +60,8 @@ final class RemoteHostDirectory {
     @ObservationIgnored var openHostWindow: ((String) -> Void)?
     @ObservationIgnored var openConnectWindow: (() -> Void)?
     @ObservationIgnored private var models: [String: RemoteHostModel] = [:]
+    @ObservationIgnored private var lastLists: [String: (projects: [RemoteProject], tasks: [RemoteTask],
+                                                         snapshot: RemoteSidebarSnapshot)] = [:]
     @ObservationIgnored private let store: RemoteHostStore
     @ObservationIgnored private let keys: any RemoteClientKeyStoring
     @ObservationIgnored private let hello: RemoteHandshakeHello
@@ -97,27 +99,50 @@ final class RemoteHostDirectory {
     }
 
     private func keepSidebar(of model: RemoteHostModel) {
-        guard model.hasSnapshot else { return }
-        cachedSidebars[model.id] = RemoteSidebarSnapshot(hostID: model.id, projects: model.projects, tasks: model.tasks,
-                                                         savedAt: Date())
+        if let snapshot = lastList(of: model) { cachedSidebars[model.id] = snapshot }
+        lastLists[model.id] = nil
+    }
+
+    private func lastList(of model: RemoteHostModel) -> RemoteSidebarSnapshot? {
+        guard model.hasSnapshot else { return nil }
+        if let kept = lastLists[model.id], kept.projects == model.projects, kept.tasks == model.tasks,
+           kept.snapshot.savedAt == model.listedAt {
+            return kept.snapshot
+        }
+        let snapshot = RemoteSidebarSnapshot(hostID: model.id, projects: model.projects, tasks: model.tasks,
+                                             savedAt: model.listedAt)
+        lastLists[model.id] = (model.projects, model.tasks, snapshot)
+        return snapshot
     }
 
     var sidebarHosts: [MultiHostSidebarProjection.RemoteHost] {
-        hosts.map { saved in
+        _ = openHostIDs
+        return hosts.map { saved in
             let live = models[saved.id]
             let state = live.map { DesktopHostConnectionState($0.connection) } ?? .offline
-            if let live, live.hasSnapshot {
-                return MultiHostSidebarProjection.RemoteHost(
-                    id: saved.id, name: live.name, connection: state, autoConnect: saved.connectsAutomatically,
-                    capabilities: state == .connected ? .remote(live) : DesktopHostCapabilities(), sidebar: live.sidebar,
-                    cachedAt: state == .connected ? nil : live.host.lastConnectedAt)
+            guard let live, live.hasSnapshot else {
+                return Self.sidebarHost(saved, state: state, live: nil, cached: cachedSidebars[saved.id])
             }
-            let cached = cachedSidebars[saved.id]
-            return MultiHostSidebarProjection.RemoteHost(
-                id: saved.id, name: saved.name, connection: state, autoConnect: saved.connectsAutomatically,
-                capabilities: DesktopHostCapabilities(), sidebar: cached?.mirror ?? RemoteSidebarMirror(),
-                cachedAt: cached?.savedAt ?? saved.lastConnectedAt)
+            if state == .connected {
+                return Self.sidebarHost(saved, name: live.name, state: state, live: (live.sidebar, .remote(live)), cached: nil)
+            }
+            return Self.sidebarHost(saved, name: live.name, state: state, live: nil,
+                                    cached: lastList(of: live) ?? cachedSidebars[saved.id])
         }
+    }
+
+    static func sidebarHost(_ saved: RemoteSavedHost, name: String? = nil, state: DesktopHostConnectionState,
+                            live: (sidebar: RemoteSidebarMirror, capabilities: DesktopHostCapabilities)?,
+                            cached: RemoteSidebarSnapshot?) -> MultiHostSidebarProjection.RemoteHost {
+        if let live, state == .connected {
+            return MultiHostSidebarProjection.RemoteHost(
+                id: saved.id, name: name ?? saved.name, connection: state, autoConnect: saved.connectsAutomatically,
+                capabilities: live.capabilities, sidebar: live.sidebar)
+        }
+        return MultiHostSidebarProjection.RemoteHost(
+            id: saved.id, name: name ?? saved.name, connection: state, autoConnect: saved.connectsAutomatically,
+            capabilities: DesktopHostCapabilities(), sidebar: cached?.mirror ?? RemoteSidebarMirror(),
+            cachedAt: cached?.savedAt ?? saved.lastConnectedAt)
     }
 
     func startAutoConnect() {
@@ -129,18 +154,18 @@ final class RemoteHostDirectory {
     }
 
     func pauseAutoConnect() {
-        guard isAutoConnecting, !isAutoConnectPaused else { return }
+        guard !isAutoConnectPaused else { return }
         isAutoConnectPaused = true
         for model in models.values { model.pauseReconnecting() }
     }
 
     func wakeAutoConnect() {
-        guard isAutoConnecting, isAutoConnectPaused else { return }
+        guard isAutoConnectPaused else { return }
         isAutoConnectPaused = false
         for saved in hosts where saved.connectsAutomatically {
             if let model = models[saved.id] {
                 model.resumeReconnecting()
-            } else {
+            } else if isAutoConnecting {
                 _ = model(for: saved.id)
             }
         }
@@ -159,11 +184,12 @@ final class RemoteHostDirectory {
         saved.autoConnect = on ? nil : false
         store.save(saved)
         hosts = store.all()
-        guard isAutoConnecting, !isAutoConnectPaused else { return }
-        if on {
-            reconnectNow(hostID: hostID)
-        } else if let model = models[hostID], !model.isConnected {
-            model.pauseReconnecting()
+        if !on {
+            models[hostID]?.pauseReconnecting()
+        } else if !isAutoConnectPaused, let model = models[hostID] {
+            model.resumeReconnecting()
+        } else if isAutoConnecting, !isAutoConnectPaused {
+            _ = model(for: hostID)
         }
     }
 
@@ -200,7 +226,7 @@ final class RemoteHostDirectory {
         model.browser.copyText = { [weak self] text in self?.copyText(text) }
         models[hostID] = model
         openHostIDs.insert(hostID)
-        model.start()
+        model.start(retrying: host.connectsAutomatically && !isAutoConnectPaused)
         return model
     }
 
@@ -335,6 +361,7 @@ final class RemoteHostDirectory {
         }
         openHostIDs.remove(hostID)
         cachedSidebars[hostID] = nil
+        lastLists[hostID] = nil
         if let folder = cacheRoot.flatMap({ RemoteHostCache.folder(in: $0, hostID: hostID) }) { RemoteHostCache.remove(folder) }
         keys.delete(hostID: hostID)
         store.remove(hostID)
