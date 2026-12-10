@@ -113,10 +113,11 @@ enum ACPProtocol {
         id: Int64,
         providerSessionID: String,
         text: String,
-        images: [HarnessUserInput.EncodedImage]
+        images: [HarnessUserInput.EncodedImage],
+        media: [ACPEncodedMedia] = []
     ) -> JSONValue {
         var blocks: [JSONValue] = []
-        if images.isEmpty || !text.isEmpty {
+        if (images.isEmpty && media.isEmpty) || !text.isEmpty {
             blocks.append(.object([
                 "type": .string("text"),
                 "text": .string(text)
@@ -129,6 +130,7 @@ enum ACPProtocol {
                 "data": .string(image.base64Data)
             ]))
         }
+        blocks += media.map(\.block)
         return request(
             id: id,
             method: "session/prompt",

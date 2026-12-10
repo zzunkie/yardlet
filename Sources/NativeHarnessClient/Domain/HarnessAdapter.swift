@@ -39,6 +39,7 @@ protocol HarnessInstructionSourceReporting: Actor {
 
 protocol HarnessImageInputReporting: Actor {
     func acceptsImageInput(for localSessionID: UUID) async -> Bool?
+    func acceptsAudioInput(for localSessionID: UUID) async -> Bool?
 }
 
 protocol HarnessModelCatalogReporting: Actor {

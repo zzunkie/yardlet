@@ -282,7 +282,8 @@ enum ComposerSessionOptionsProjection {
         antigravitySteers: Bool = AntigravityLiveSteer.isEnabled()
     ) -> ComposerSessionOptions {
         let input = HarnessComposerInputPolicy(harness: harness,
-                                               negotiatedImageInput: providerCapabilities?.acceptsImageInput)
+                                               negotiatedImageInput: providerCapabilities?.acceptsImageInput,
+                                               negotiatedAudioInput: providerCapabilities?.acceptsAudioInput)
         if harness == .codex {
             return codex(codexCapabilities, tokenUsage: codexTokenUsage, input: input, harness: harness)
         }

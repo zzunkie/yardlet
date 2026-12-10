@@ -1118,6 +1118,18 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   `CHECKPOINT` written while Yardlet is attached shows as a marker live as well as when the log is read back, and none
   shows twice. One outside an agent's own turn shows without marking the task running. When the log file the
   follower reads changes or shrinks, it goes on from the new file's end rather than reading it again.
+- **Attachments:** a message carries what the agent's `initialize` offers in `promptCapabilities`, read for every ACP
+  harness (`ACPPromptMediaSupport`). `image` lets pictures go as `image` blocks. `audio` (`agy` from 1.5.27) lets the
+  composer take a sound file as an attachment, as it does for Codex, and sends it as an `audio` block. With `audio`
+  and `embeddedContext` together, a PDF or a video the person attached or referenced (`@file`) goes as an embedded
+  `resource` with the file's `file://` URI, MIME type and base64 `blob`. `embeddedContext` alone is not enough:
+  earlier `agy` versions offered it but dropped binary resources without a word, and the CLI accepts only
+  `audio/*`, `video/*` and `application/pdf` there (`ACPPromptContent`). Each file must be a non-empty regular file
+  that is not a link, at most 20,000,000 bytes, and at most 50,000,000 bytes in one message; `agy` refuses media
+  over 20 MB with JSON-RPC `-32602`, which then shows as the turn's error. A file that cannot go as media stays a
+  path line in the text, as references always were, so an agent without these capabilities gets the same prompt as
+  before. The message in the conversation names every file as a path line. `session/load` replays only the text of
+  such a message, so a conversation read back from the CLI no longer names the files that went as media.
 - **Messages sent while a turn runs:** `agy acp` takes no message while a prompt runs, so by default one sent meanwhile
   waits in Yardlet's follow-up queue and starts the next turn ("Send when this turn ends"; Stop and send cancels the
   turn for it). Settings › General › "Send now in Antigravity tasks (experimental)" (`YardletAntigravityLiveSteer`, off by

@@ -6054,8 +6054,9 @@ final class AppModel {
                 instructionSourcesBySessionID[session.id] = sources
             }
             await rememberAdvertisedModels(from: adapter, for: session)
-            let negotiatedImageInput = await (adapter as? any HarnessImageInputReporting)?
-                .acceptsImageInput(for: session.id) ?? nil
+            let inputReporting = adapter as? any HarnessImageInputReporting
+            let negotiatedImageInput = await inputReporting?.acceptsImageInput(for: session.id) ?? nil
+            let negotiatedAudioInput = await inputReporting?.acceptsAudioInput(for: session.id) ?? nil
             var providerOptionRestoreErrors: [String] = []
             modelRestoreErrors.removeValue(forKey: session.id)
             if let selection = CodexModelSelection.restored(from: session.providerOptions),
@@ -6121,9 +6122,10 @@ final class AppModel {
                     errors: providerOptionRestoreErrors
                 )
             }
-            if let negotiatedImageInput {
+            if negotiatedImageInput != nil || negotiatedAudioInput != nil {
                 var state = providerCapabilitiesBySessionID[session.id] ?? .empty
-                state.acceptsImageInput = negotiatedImageInput
+                state.acceptsImageInput = negotiatedImageInput ?? state.acceptsImageInput
+                state.acceptsAudioInput = negotiatedAudioInput ?? state.acceptsAudioInput
                 providerCapabilitiesBySessionID[session.id] = state
             }
             errorBySessionID.removeValue(forKey: session.id)
@@ -7295,9 +7297,10 @@ final class AppModel {
         _ next: ProviderCapabilityState,
         for sessionID: UUID
     ) -> ProviderCapabilityState {
-        guard next.acceptsImageInput == nil else { return next }
         var next = next
-        next.acceptsImageInput = providerCapabilitiesBySessionID[sessionID]?.acceptsImageInput
+        let current = providerCapabilitiesBySessionID[sessionID]
+        next.acceptsImageInput = next.acceptsImageInput ?? current?.acceptsImageInput
+        next.acceptsAudioInput = next.acceptsAudioInput ?? current?.acceptsAudioInput
         return next
     }
 

@@ -50,6 +50,7 @@ actor ACPAdapter:
     private var answersWithoutSignIn = false
     private var acceptsStdioMCPServers = true
     private var advertisesImagePrompts: Bool?
+    private var advertisedPromptMedia: ACPPromptMediaSupport?
     private var nextRequestID: Int64 = 1
     private var promptTasks: [UUID: Task<Void, Never>] = [:]
     private var handles: [UUID: HarnessSessionHandle] = [:]
@@ -164,6 +165,10 @@ actor ACPAdapter:
 
     func acceptsImageInput(for localSessionID: UUID) -> Bool? {
         advertisesImagePrompts
+    }
+
+    func acceptsAudioInput(for localSessionID: UUID) -> Bool? {
+        advertisedPromptMedia?.audio
     }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor {
@@ -316,7 +321,11 @@ actor ACPAdapter:
 
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
         let images = input.images.isEmpty ? [] : try requireAdvertisedImages(input)
-        try await sendPrompt(text: input.promptText, images: images, to: session)
+        let support = advertisedPromptMedia ?? .none
+        let content = await Task.detached(priority: .userInitiated) {
+            ACPPromptContent.prepare(input, support: support)
+        }.value
+        try await sendPrompt(text: content.text, images: images, media: content.media, to: session)
     }
 
     private func requireAdvertisedImages(
@@ -333,6 +342,7 @@ actor ACPAdapter:
     private func sendPrompt(
         text: String,
         images: [HarnessUserInput.EncodedImage],
+        media: [ACPEncodedMedia] = [],
         to session: HarnessSessionHandle
     ) async throws {
         await waitForLaneMove(of: session.localSessionID)
@@ -357,7 +367,8 @@ actor ACPAdapter:
                         id: id,
                         providerSessionID: session.providerSessionID,
                         text: text,
-                        images: images
+                        images: images,
+                        media: media
                     ),
                     id: id
                 )
@@ -453,6 +464,7 @@ actor ACPAdapter:
         var state = capabilityStateByLocalSessionID[session.localSessionID]
             ?? capabilityProjector.state(from: .object([:]), harness: kind)
         state.acceptsImageInput = advertisesImagePrompts
+        state.acceptsAudioInput = advertisedPromptMedia?.audio
         return presented(state, for: session.localSessionID)
     }
 
@@ -498,6 +510,7 @@ actor ACPAdapter:
             break
         }
         state.acceptsImageInput = advertisesImagePrompts
+        state.acceptsAudioInput = advertisedPromptMedia?.audio
         return presented(state, for: session.localSessionID)
     }
 
@@ -564,6 +577,7 @@ actor ACPAdapter:
             $0.id == id
         }?.name ?? id)
         state.acceptsImageInput = advertisesImagePrompts
+        state.acceptsAudioInput = advertisedPromptMedia?.audio
         capabilityStateByLocalSessionID[session.localSessionID] = state
         return state
     }
@@ -717,6 +731,8 @@ actor ACPAdapter:
             acceptsStdioMCPServers = ACPProtocol.acceptsStdioMCPServers(initializeResult: result)
             advertisesImagePrompts = result["agentCapabilities"]?["promptCapabilities"]?["image"]?
                 .boolValue == true
+            advertisedPromptMedia = ACPPromptMediaSupport(
+                promptCapabilities: result["agentCapabilities"]?["promptCapabilities"])
             processes[lane]?.initialized = true
             return transport
         } catch {
@@ -947,6 +963,7 @@ actor ACPAdapter:
     private func rememberCapabilities(_ result: JSONValue, for handle: HarnessSessionHandle) {
         var state = capabilityProjector.state(from: result, harness: kind)
         state.acceptsImageInput = advertisesImagePrompts
+        state.acceptsAudioInput = advertisedPromptMedia?.audio
         capabilityStateByLocalSessionID[handle.localSessionID] = state
         capabilitySourceByLocalSessionID[handle.localSessionID] = result
         if kind == .antigravityCLI {

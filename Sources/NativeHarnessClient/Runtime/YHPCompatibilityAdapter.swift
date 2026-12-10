@@ -785,6 +785,10 @@ actor YHPProviderCompatibilityAdapter:
         await imageInputReporting?.acceptsImageInput(for: localSessionID) ?? nil
     }
 
+    func acceptsAudioInput(for localSessionID: UUID) async -> Bool? {
+        await imageInputReporting?.acceptsAudioInput(for: localSessionID) ?? nil
+    }
+
     func mcpServers(for session: HarnessSessionHandle) async throws -> [HarnessMCPServerStatus] {
         guard let mcpStatusReading else {
             throw HarnessAdapterError.capabilityUnavailable("MCP server status is unavailable")
@@ -1017,6 +1021,7 @@ actor YHPProviderCompatibilityAdapter:
         state.acceptsImageInput = await imageInputReporting.acceptsImageInput(
             for: session.localSessionID
         )
+        state.acceptsAudioInput = await imageInputReporting.acceptsAudioInput(for: session.localSessionID)
         return state
     }
 

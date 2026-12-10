@@ -36,6 +36,7 @@ struct ProviderCapabilityState: Equatable, Sendable {
     var errors: [String] = []
     var actionMessage: String?
     var acceptsImageInput: Bool?
+    var acceptsAudioInput: Bool?
     var composerCommands: [ProviderComposerCommand] = []
     var offersModelsBeforeAttach = false
     var mcpServers: [HarnessMCPServerStatus]?
