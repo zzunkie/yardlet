@@ -345,7 +345,11 @@ final class MainWindow {
 
     func cameForward() {
         if shown == .task, let id = shownSessionID, !model.isSessionVisible(id) {
-            Task { await model.store.markRead(id: id) }
+            Task { @MainActor [weak self] in
+                guard let self, self.shown == .task, self.shownSessionID == id,
+                      self.model.splits.focusedSessionID == id else { return }
+                await self.model.store.markRead(id: id)
+            }
         }
         model.setShowsTasks(shown == .task, inWindow: windowID)
     }

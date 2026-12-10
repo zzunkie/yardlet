@@ -125,6 +125,7 @@ final class WindowsTrayIcon {
         window = nil
         if let icon, ownsIcon { DestroyIcon(icon) }
         icon = nil
+        ownsIcon = false
         if Self.current === self { Self.current = nil }
     }
 
