@@ -221,7 +221,7 @@ final class PlusConnectorsQARenderingTests: XCTestCase {
                         "circleci", "browserstack", "bugsnag", "swagger", "zephyr", "grafana", "honeycomb", "axiom", "statsig", "port",
                         "aiven", "upstash", "algolia", "contentful", "sanity", "workos", "apify", "mapbox",
                         "stripe", "paypal", "square", "mercury", "webflow", "wix", "ramp", "brex", "paddle", "beancount-io", "hostinger",
-                        "figma-desktop", "tavily", "exa", "huggingface", "context7", "deepwiki", "openai-docs",
+                        "figma-desktop", "tavily", "perplexity-computer", "exa", "huggingface", "context7", "deepwiki", "openai-docs",
                         "microsoft-learn", "aws-knowledge", "cloudflare-docs", "twilio-docs"])
         XCTAssertEqual(ConnectorSetupGuide.Kind.key.presets.map(\.id), ["github", "browserbase", "app-store-connect", "imap-mail"])
         XCTAssertEqual(ConnectorSetupGuide.Kind.ownApp.presets.map(\.id),
