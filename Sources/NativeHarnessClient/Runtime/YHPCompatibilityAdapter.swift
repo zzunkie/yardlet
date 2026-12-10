@@ -725,13 +725,16 @@ actor YHPProviderCompatibilityAdapter:
     HarnessInterruptedTurnContinuing,
     HarnessIdleCompacting,
     HarnessRunningSessionRenaming,
-    HarnessAccountPluginSwitching
+    HarnessAccountPluginSwitching,
+    HarnessReleasedSessionReopening
 {
     nonisolated let kind: HarnessKind
     nonisolated let protocolManifest: HarnessAdapterManifest
     nonisolated var sessionBranchMethod: HarnessSessionBranchMethod? { sessionBranching?.sessionBranchMethod }
     nonisolated var knowsSessionBranchMethod: Bool { sessionBranching?.knowsSessionBranchMethod ?? true }
     private nonisolated let sessionBranching: (any HarnessSessionBranching)?
+    nonisolated var reopensReleasedSessions: Bool { releasedSessionReopening?.reopensReleasedSessions ?? false }
+    private nonisolated let releasedSessionReopening: (any HarnessReleasedSessionReopening)?
 
     private let core: YHPCompatibilityAdapter
     nonisolated let launchFacets: WrappedAdapterLaunchFacets
@@ -760,6 +763,7 @@ actor YHPProviderCompatibilityAdapter:
         self.kind = adapter.kind
         self.protocolManifest = manifest
         self.sessionBranching = adapter as? any HarnessSessionBranching
+        self.releasedSessionReopening = adapter as? any HarnessReleasedSessionReopening
         self.modelCatalogReporting = adapter as? any HarnessModelCatalogReporting
         self.launchFacets = WrappedAdapterLaunchFacets(wrapping: adapter)
         self.imageInputReporting = adapter as? any HarnessImageInputReporting

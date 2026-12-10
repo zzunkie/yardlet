@@ -638,15 +638,20 @@ final class RestartResumeTests: XCTestCase {
         let kept = runtimes(.claudeProcess, 4, keptBy: "turn")
         let claude = runtimes(.claudeProcess, 14)
         let codex = runtimes(.codexThread, 12)
-        let all = kept + claude + codex
+        let acp = runtimes(.acpSession, 13)
+        let all = kept + claude + codex + acp
         func releases(_ pressure: MacLoad.MemoryPressure?, _ runtimes: [HarnessMemorySaver.Runtime] = all) -> Set<UUID> {
             Set(HarnessMemorySaver.releases(runtimes, now: now, pressureSweep: pressure, physicalMemory: memory))
         }
-        XCTAssertEqual(releases(nil), Set(claude.prefix(4).map(\.task) + codex.prefix(2).map(\.task)),
+        XCTAssertEqual(releases(nil), Set(claude.prefix(4).map(\.task) + codex.prefix(2).map(\.task) + acp.prefix(3).map(\.task)),
                        "The longest idle beyond 10 of each kind")
-        XCTAssertEqual(releases(.warning), Set(claude.prefix(10).map(\.task) + codex.prefix(7).map(\.task)),
-                       "A warning leaves 8 CLIs running, 4 of them kept, and 5 idle threads")
-        XCTAssertEqual(releases(.critical), Set(claude.map(\.task) + codex.map(\.task)), "Critical takes every idle one")
+        XCTAssertEqual(releases(.warning), Set(claude.prefix(10).map(\.task) + codex.prefix(7).map(\.task)
+                                               + acp.prefix(8).map(\.task)),
+                       "A warning leaves 8 CLIs running, 4 of them kept, and 5 idle threads and ACP sessions")
+        XCTAssertEqual(releases(.critical), Set(claude.map(\.task) + codex.map(\.task) + acp.map(\.task)),
+                       "Critical takes every idle one")
+        let unseen = runtimes(.acpSession, 1, idle: 4 * 3_600)
+        XCTAssertEqual(releases(nil, unseen), Set(unseen.map(\.task)), "An ACP session unseen for hours is released too")
         let justEnded = runtimes(.claudeProcess, 2, idle: 0)
         XCTAssertEqual(releases(.critical, kept + justEnded), [], "Nor a kept one, nor one whose turn just ended")
         let manyJustEnded = runtimes(.claudeProcess, 12, idle: 0) + runtimes(.codexThread, 12, idle: 0)
@@ -1389,6 +1394,55 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
+    private func antigravityModel(_ store: SessionStore, root: URL, executable: URL, defaults: UserDefaults,
+                                  transports: ACPTransportLog, transcripts: UserDefaultsTranscriptRepository,
+                                  restoresIndexOnLaunch: Bool = false) -> AppModel {
+        let adapter = YHPProviderCompatibilityAdapter(
+            adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable, transportFactory: { transports.make() }),
+            manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+        return AppModel(store: store, runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+            registry: HarnessRegistry { _, _ in adapter },
+            modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
+                claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
+                codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),
+            codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults), preferences: defaults,
+            codexPendingRequestRepository: UserDefaultsCodexPendingServerRequestRepository(defaults: defaults),
+            codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
+            codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
+            transcriptRepository: transcripts, restoresIndexOnLaunch: restoresIndexOnLaunch)
+    }
+
+    func testTheMemorySaverEndsIdleACPSessionsAndTheLastOneEndsTheirProcess() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let tasks = ["acp-a", "acp-b"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now.addingTimeInterval(-600), providerSessionID: id,
+                          environmentScope: .native)
+        }
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = nil
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults))
+        for task in tasks { await model.resume(task) }
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true])
+        let transport = try XCTUnwrap(transports.all.first)
+        XCTAssertEqual(transports.all.count, 1, "One agy process serves both")
+
+        await model.checkHarnessMemory(now: now.addingTimeInterval(4 * 3_600), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [false, false], "Unseen for hours, as Claude Code and Codex are")
+        let stops = await transport.stopCount
+        XCTAssertEqual(stops, 1, "The last session released ends the process, which is what frees its MCP servers")
+        XCTAssertEqual(model.store.sessions.map(\.status), [.ready, .ready], "Ended to save memory, not failed")
+        await model.shutdown()
+    }
+
     func testAnACPTurnCutByAQuitContinuesWithTheClaudeAppsWordsOnTheLoadedSession() async throws {
         let root = try directory()
         let executable = root.appending(path: "agy")
@@ -1406,19 +1460,8 @@ final class RestartResumeTests: XCTestCase {
         ], for: session.id)
         let transports = ACPTransportLog()
         func model(_ store: SessionStore, restoresIndexOnLaunch: Bool = false) -> AppModel {
-            let adapter = YHPProviderCompatibilityAdapter(
-                adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable, transportFactory: { transports.make() }),
-                manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
-            return AppModel(store: store, runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
-                registry: HarnessRegistry { _, _ in adapter },
-                modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
-                    claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
-                    codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),
-                codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults), preferences: defaults,
-                codexPendingRequestRepository: UserDefaultsCodexPendingServerRequestRepository(defaults: defaults),
-                codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
-                codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
-                transcriptRepository: transcripts, restoresIndexOnLaunch: restoresIndexOnLaunch)
+            antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                             transcripts: transcripts, restoresIndexOnLaunch: restoresIndexOnLaunch)
         }
         try await repository.upsert(session)
         let before = model(SessionStore(sessions: [session], repository: repository))

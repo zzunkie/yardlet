@@ -14,7 +14,8 @@ actor ACPAdapter:
     HarnessLaunchOptionConfiguring,
     HarnessFollowUpQueueing,
     HarnessSessionBranching,
-    HarnessSessionForkOnStartConfiguring {
+    HarnessSessionForkOnStartConfiguring,
+    HarnessReleasedSessionReopening {
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         let transport: any ACPTransport
@@ -44,7 +45,7 @@ actor ACPAdapter:
     private let projector = ACPEventProjector()
     private let capabilityProjector = ACPCapabilityProjector()
 
-    private var canLoadSession = false
+    private let canLoadSession = Mutex(false)
     private let advertisesSessionFork = Mutex<Bool?>(nil)
     private var forkSourceByLocalSessionID: [UUID: String] = [:]
     private var answersWithoutSignIn = false
@@ -128,6 +129,21 @@ actor ACPAdapter:
     }
 
     func setAgentToolServer(_ server: AgentToolServerLaunch?, for localSessionID: UUID) {
+        guard kind == .antigravityCLI, var server else {
+            agentToolServerByLocalSessionID[localSessionID] = server
+            return
+        }
+        if var previous = agentToolServerByLocalSessionID[localSessionID] {
+            let name = previous.name
+            previous.name = server.name
+            if previous == server {
+                server.name = name
+                agentToolServerByLocalSessionID[localSessionID] = server
+                return
+            }
+        }
+        let taken = Set(agentToolServerByLocalSessionID.values.map(\.name))
+        server.name = ACPProtocol.sessionServerName(avoiding: taken)
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 
@@ -158,6 +174,8 @@ actor ACPAdapter:
     }
 
     nonisolated var knowsSessionBranchMethod: Bool { advertisesSessionFork.withLock { $0 } != nil }
+
+    nonisolated var reopensReleasedSessions: Bool { canLoadSession.withLock { $0 } }
 
     func setForkedProviderSessionID(_ providerSessionID: String?, for localSessionID: UUID) {
         forkSourceByLocalSessionID[localSessionID] = providerSessionID
@@ -274,7 +292,7 @@ actor ACPAdapter:
         let lane = beginOpening(localSessionID, in: workspaceURL)
         defer { openingLaneByLocalSessionID.removeValue(forKey: localSessionID) }
         let transport = try await ensureInitialized(lane, workspaceURL: workspaceURL, localSessionID: localSessionID)
-        guard canLoadSession else {
+        guard canLoadSession.withLock({ $0 }) else {
             openingLaneByLocalSessionID.removeValue(forKey: localSessionID)
             await stopProcessIfUnused(lane, used: transport)
             if answersWithoutSignIn { throw HarnessSignInRequired() }
@@ -721,7 +739,8 @@ actor ACPAdapter:
             guard processes[lane]?.transport === transport else {
                 throw HarnessAdapterError.processExited(code: -1, message: "ACP transport stopped")
             }
-            canLoadSession = result["agentCapabilities"]?["loadSession"]?.boolValue == true
+            let loads = result["agentCapabilities"]?["loadSession"]?.boolValue == true
+            canLoadSession.withLock { $0 = loads }
             let forks = ACPProtocol.advertisesSessionFork(agentCapabilities: result["agentCapabilities"])
             advertisesSessionFork.withLock { $0 = forks }
             answersWithoutSignIn = ACPProtocol.answersWithoutSignIn(

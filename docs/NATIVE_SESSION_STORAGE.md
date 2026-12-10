@@ -999,10 +999,13 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
 - **How Yardlet runs it:** from 1.4.11 the CLI serves the Agent Client Protocol (`agy acp`, documented by `agy help acp`),
   and Yardlet runs it as it runs the other ACP agents: one `agy acp` process per account and storage, `session/new` for a
   new task and `session/load` for one that continues. A session no task uses any more (the task detached, or its
-  subagent run ended) is closed on a process other tasks still use with `session/close`, which the CLI advertises, so
-  the process can let go of what it keeps for that session, such as its MCP servers; the last task to leave a process
-  ends it. Another ACP agent that advertises `sessionCapabilities.close` is treated alike, and one that does not keeps
-  such sessions until its process ends. Tasks in Bypass permissions share a second process,
+  subagent run ended) is closed on a process other tasks still use with `session/close`, which the CLI advertises; the
+  last task to leave a process ends it. CLI 1.5.27 answers `session/close` but keeps the session's MCP server processes
+  running until `agy acp` exits, so only the end of the process frees them. Another ACP agent that advertises
+  `sessionCapabilities.close` is treated alike, and one that does not keeps such sessions until its process ends. The
+  memory saver detaches an idle ACP task as it does a Codex thread (unseen for three hours, beyond ten idle ones, and
+  down to five under a memory warning; `HarnessMemorySaver`), when the agent advertises `loadSession`, so the next
+  message loads the same conversation again. Tasks in Bypass permissions share a second process,
   `agy acp --dangerously-skip-permissions` (see Saved options). Antigravity turns run only over ACP. An earlier version
   starts no conversation: its tasks say to update the CLI (Settings › CLI Updates or `agy update`), and the next request
   reads the version again (`AntigravityTransport`; `--version` runs again only when the file changes). A version that
@@ -1022,9 +1025,9 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   removing it leaves these as the CLI wrote them.
 - **Schema copies:** the CLI writes a server's schemas (`<toolName>.json`, `instructions.md`, about 2 MB for Yardlet's)
   when the server starts for a session and when its tool list changes, and its prompt tells the model to read them there,
-  so they have to stay while the process runs; it does not remove them afterwards. It names servers per process: the first
-  spec named `yardlet` keeps `mcp/yardlet/`, and each other one, since every task's server carries its own token and task ID, gets
-  `yardlet_` and 8, 16 or 64 hex digits of its fingerprint, so each task attached to a process left a folder behind.
+  so they have to stay while the process runs; it does not remove them afterwards. Yardlet names each task's server
+  `yardlet_` and 8 hex digits of its own (docs/CONNECTORS.md, "Antigravity"), so each task attached to a process leaves
+  a folder behind; a `mcp/yardlet/` folder is from an earlier Yardlet.
   Yardlet removes a `yardlet_<hex>` folder whose newest file was written before the oldest running `agy` started (any of
   them, when no `agy` runs): every process writes the copies its sessions read after it starts, so such a folder belongs
   to no running process, and a later one that needs it writes it again. This runs in the background after an `agy acp`

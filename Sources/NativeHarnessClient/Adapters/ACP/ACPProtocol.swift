@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 
 struct ACPRawFrame: Sendable {
     let value: JSONValue
@@ -192,6 +193,15 @@ enum ACPProtocol {
         let capabilities = result["agentCapabilities"]?["mcpCapabilities"]
         if capabilities == .bool(false) { return false }
         return capabilities?["stdio"] != .bool(false)
+    }
+
+    static func sessionServerName(avoiding taken: Set<String>,
+                                  random: () -> UInt32 = { UInt32.random(in: .min ... .max) }) -> String {
+        while true {
+            let hex = String(random(), radix: 16)
+            let name = AgentToolEnvironment.serverName + "_" + String(repeating: "0", count: 8 - hex.count) + hex
+            if !taken.contains(name) { return name }
+        }
     }
 
     static func sharesMCPServersInFolder(_ harness: HarnessKind) -> Bool {
