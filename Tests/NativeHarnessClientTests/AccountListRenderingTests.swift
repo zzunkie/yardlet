@@ -36,6 +36,62 @@ import YardletRemote
         }
     }
 
+    func testAccountGroupsNameTheirHarnessSlotsAndAddress() async throws {
+        let store = ProviderConnectionStore()
+        let now = Date()
+        let plan = L10n.format("Claude %@ plan", "Max")
+        let reading = try claude("owner@example.test", short: 28, weekly: 55, at: now)
+        func signedIn(_ id: String, _ harness: HarnessKind, _ email: String) -> HarnessAccountSnapshot {
+            HarnessAccountSnapshot(id: id, harness: harness, providerID: "anthropic", state: .signedIn,
+                accountLabel: email, accountOrganization: "\(email)'s Organization", accountPlan: plan, detail: "",
+                credentialOwner: "", checkedAt: now, usage: harness == .claudeCode ? reading.usage : [],
+                canLogin: false, canLogout: true)
+        }
+        let slots = [(4, "owner@example.test"), (6, "owner@example.test"), (7, "shared@example.test")].map { number, email in
+            (ProviderConnection(id: "e9aa5f60-0000-4000-8000-00000000000\(number)",
+                name: L10n.format("%@ account %lld", HarnessKind.claudeCode.displayName, Int64(number)),
+                harness: .claudeCode, providerID: nil,
+                homePath: "/fixture/accounts/e9aa5f60-0000-4000-8000-00000000000\(number)/claude-code",
+                credentialSelector: nil), email)
+        }
+        for (slot, email) in slots {
+            try store.save(slot)
+            store.publish(signedIn(slot.id, .claudeCode, email), for: slot)
+        }
+        store.registrationLoader = { _, account, _ in
+            account?.id == slots[2].0.id ? .principal(user: "shared", workspace: "personal") : .principal(user: "owner", workspace: "personal")
+        }
+        store.publishDefaults([signedIn("claude-code", .claudeCode, "owner@example.test"),
+                               signedIn("opencode", .openCode, "shared@example.test")])
+        let runtime = RuntimeSelectionStore(discoversRuntimes: false)
+        await store.inspectRegistrations(for: .claudeCode, runtimeSelections: runtime)
+        store.usesFixtureSnapshots = true
+
+        let groups = AccountGroupProjection.groups(from: store.choices(for: [.claudeCode, .openCode], includingMoving: true))
+        XCTAssertEqual(groups.map(AccountListProjection.groupLine), [
+            HarnessKind.claudeCode.displayName + " · " + plan, "Anthropic · " + plan
+        ])
+        XCTAssertEqual(groups[0].choices.map(groups[0].memberTitle),
+            [HarnessKind.claudeCode.displayName + " · " + L10n.string("Default login"), slots[0].0.name, slots[1].0.name])
+        XCTAssertEqual(groups[1].choices.map(groups[1].memberTitle),
+            [HarnessKind.claudeCode.displayName, HarnessKind.openCode.displayName])
+
+        let directory = try WindowlessRender.directory("account-list-qa")
+        let language = L10n.string("All") == "전체" ? "ko" : "en"
+        let size = NSSize(width: 629, height: 860)
+        for capture in try WindowlessRender.hostedInBothAppearances("\(language)-account-groups", in: directory, size: size,
+                                                                    content: { appearance in
+            AccountList(mode: .manage, store: store, runtimeSelections: runtime, onChoose: { _ in },
+                        onRemove: { _, _ in }, harnessFilter: .constant(nil),
+                        harnessUsage: AccountHarnessScope.Usage(withTasks: [.claudeCode, .openCode]))
+                .padding(.horizontal, 16).padding(.top, 16)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .background(ParityTheme.canvas).environment(\.colorScheme, appearance.colorScheme)
+        }) {
+            XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+        }
+    }
+
     func testEachModeDrawsTheSameRows() throws {
         let directory = try WindowlessRender.directory("account-list-qa")
         let (store, task) = try fixture()

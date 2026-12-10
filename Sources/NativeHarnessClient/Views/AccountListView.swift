@@ -338,6 +338,7 @@ struct AccountListSection: View {
         let managesAssignment = mode == .manage && choice.duplicateOf == nil && ProviderConnectionStore.allowsAutomaticAssignment(choice.harness)
         let taskMove = mode == .manage ? choice.connection.flatMap { store.taskMoves[$0.id] } : nil
         return AccountRow(choice: choice, style: style, memberTitle: group.memberTitle(choice),
+            accountLine: style == .member ? group.memberLine(choice) : nil,
             selected: AccountListProjection.isSelected(choice, mode: mode, store: store),
             canChoose: canChoose,
             isHighlighted: highlightedID == choice.id,
