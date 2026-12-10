@@ -462,9 +462,9 @@ final class ProviderConnectionStore {
             return connection.hasAutomaticName ? connection.harness.displayName : connection.name
         }
         let shown = name(choice)
-        guard choices.contains(where: { $0.id != choice.id && name($0) == shown }), let folder = choice.folderName
-        else { return shown }
-        return shown + " · " + L10n.format("Folder %@", folder)
+        let same = choices.filter { name($0) == shown }
+        guard same.count > 1 else { return shown }
+        return shown + " · " + AccountGroupProjection.slotName(choice, among: same)
     }
 
     func selected(for harness: HarnessKind) -> ProviderConnection? {

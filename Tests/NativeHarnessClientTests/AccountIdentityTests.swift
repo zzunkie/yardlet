@@ -68,6 +68,11 @@ import XCTest
         XCTAssertNil(block.title, "A shared reading needs no harness qualifier")
         XCTAssertEqual(block.metrics.count, 3, "The account block keeps every limit, including the +N overflow")
         XCTAssertEqual(block.harnesses, [.codex, .openCode])
+        XCTAssertEqual(AccountListProjection.groupLine(group), ProviderConnection.providerDisplayName("openai-codex"),
+            "Harnesses sharing one provider account are named by the provider")
+        XCTAssertEqual(group.choices.map(group.memberTitle), [HarnessKind.codex.displayName, "Work"])
+        XCTAssertEqual(group.choices.map(group.memberLine),
+            ["owner@example.test", "\(HarnessKind.openCode.displayName) · owner@example.test"])
     }
 
     func testRuntimesWithoutAccountIdentificationKeepOneAccountPerConnection() throws {
@@ -167,6 +172,31 @@ import XCTest
         XCTAssertEqual(group.usageBlocks.flatMap(\.sources), [named[0]])
         XCTAssertEqual(AccountGroupProjection.groups(from: [twice[0]]).first.map { $0.memberTitle(twice[0]) },
                        HarnessKind.claudeCode.displayName, "One folder needs no folder name")
+    }
+
+    func testOneHarnessSignedInTwiceNamesItsHarnessSlotsAndAddress() throws {
+        let store = ProviderConnectionStore()
+        let plan = L10n.format("Claude %@ plan", "Max")
+        let slots = [4, 6].map { number in
+            ProviderConnection(id: "9b3e6d10-7a45-4c82-b1f9-6e2a0c4d8b5\(number)",
+                name: L10n.format("%@ account %lld", HarnessKind.claudeCode.displayName, Int64(number)),
+                harness: .claudeCode, providerID: nil, homePath: "/tmp/accounts/slot-\(number)", credentialSelector: nil)
+        }
+        for slot in slots {
+            try store.save(slot)
+            store.publish(snapshot(.claudeCode, id: slot.id, plan: plan, provider: "anthropic"), for: slot)
+        }
+        store.publishDefaults([snapshot(.claudeCode, plan: plan)])
+        var choices = store.choices(for: [.claudeCode])
+        for index in choices.indices.dropFirst() { choices[index].duplicateOf = choices[0].id }
+        let group = try XCTUnwrap(AccountGroupProjection.groups(from: choices).first)
+        XCTAssertEqual(group.choices.count, 3)
+        XCTAssertEqual(AccountListProjection.groupLine(group), HarnessKind.claudeCode.displayName + " · " + plan,
+            "One harness signed in twice is named by the harness, not the provider")
+        let titles = [HarnessKind.claudeCode.displayName + " · " + L10n.string("Default login")] + slots.map(\.name)
+        XCTAssertEqual(group.choices.map(group.memberTitle), titles, "Slots read by their saved names, not their folders")
+        XCTAssertEqual(group.choices.map(group.memberLine), Array(repeating: "owner@example.test", count: 3))
+        XCTAssertEqual(slots.map(store.displayName(of:)), slots.map { "owner@example.test · " + $0.name })
     }
 
     func testClaudeAuthStatusIdentityUsesEmailOrganizationAndSubscription() throws {

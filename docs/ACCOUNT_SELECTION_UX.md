@@ -51,8 +51,14 @@ share an email or a provider.
   its `.claude.json`, which holds no credential. Until an account says which account it is, it reads as its harness
   and its folder.
   A name the person gave stays, and earlier versions' numbered names ("Claude Code account 6") read as the address.
-  Messages that name a saved account (removing it, moving its tasks, a task's menu) use the same words, with the
-  folder when two folders of one account would read the same. Pi picks the provider first. Sign-in for each provider
+  When several connections are one account, the account header names the harness ("Claude Code · Claude Max plan")
+  when they all belong to one harness, and the provider ("Anthropic") only when different harnesses share it. Each
+  connection row under it is titled by its harness or the name the person gave it, and says the address on the line
+  under it. When two rows would read the same, the default login reads as "Claude Code · Default login" and a saved
+  connection as its saved name, numbered names included ("Claude Code account 4"); the folder is named only when the
+  saved names are the same too. Messages that name a saved account (removing it, moving its tasks, a task's menu) use
+  the address, followed by the same saved name or folder when two connections of one account would read the same.
+  Pi picks the provider first. Sign-in for each provider
   and API-key entry belong to the CLI.
 - In Settings › Harness Accounts, a signed-in account's menu has **Sign In Again…**, which opens the harness's sign-in
   for the same folder, so the account keeps its conversations; Claude Code's sign-in page gets the account's address

@@ -148,7 +148,15 @@ enum AccountListProjection {
 
     static func groupLine(_ group: AccountGroup) -> String {
         var parts: [String] = []
-        if let provider = group.identity.providerDisplayName { parts.append(provider) }
+        if group.harnesses.count == 1, let harness = group.harnesses.first {
+            parts.append(harness.displayName)
+            if let provider = group.identity.providerDisplayName,
+               group.identity.provider != AccountIdentityProjection.defaultProvider(for: harness) {
+                parts.append(provider)
+            }
+        } else if let provider = group.identity.providerDisplayName {
+            parts.append(provider)
+        }
         let hasReading = group.choices.contains { $0.snapshot != nil && $0.snapshot?.state != .signedOut }
         if !group.identity.isIdentified, hasReading { parts.append(L10n.string("Unknown account")) }
         if let plan = group.identity.planLabel, !plan.isEmpty { parts.append(plan) }

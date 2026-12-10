@@ -177,6 +177,10 @@ struct AccountGroup: Identifiable, Equatable {
     func memberTitle(_ choice: AccountChoice) -> String {
         AccountGroupProjection.memberTitle(choice, among: choices)
     }
+
+    func memberLine(_ choice: AccountChoice) -> String {
+        AccountGroupProjection.memberLine(choice, title: memberTitle(choice))
+    }
 }
 
 enum AccountGroupProjection {
@@ -210,8 +214,27 @@ enum AccountGroupProjection {
 
     static func memberTitle(_ choice: AccountChoice, among choices: [AccountChoice]) -> String {
         let title = choice.connectionTitle
-        guard choices.filter({ $0.connectionTitle == title }).count > 1 else { return title }
-        return title + " · " + (choice.folderName.map { L10n.format("Folder %@", $0) } ?? L10n.string("Default login"))
+        let same = choices.filter { $0.connectionTitle == title }
+        guard same.count > 1 else { return title }
+        let slot = slotName(choice, among: same)
+        return slot.localizedCaseInsensitiveContains(title) ? slot : title + " · " + slot
+    }
+
+    static func memberLine(_ choice: AccountChoice, title: String) -> String {
+        var parts: [String] = []
+        if !title.localizedCaseInsensitiveContains(choice.harness.displayName) { parts.append(choice.harness.displayName) }
+        if let email = choice.signInEmail, !title.localizedCaseInsensitiveContains(email) { parts.append(email) }
+        return parts.isEmpty ? choice.status : parts.joined(separator: " · ")
+    }
+
+    static func slotName(_ choice: AccountChoice, among choices: [AccountChoice]) -> String {
+        guard let connection = choice.connection else { return L10n.string("Default login") }
+        let name = connection.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, name != choice.harness.displayName, name.caseInsensitiveCompare(choice.title) != .orderedSame,
+           !choices.contains(where: { $0.id != choice.id && $0.connection?.name.trimmingCharacters(in: .whitespacesAndNewlines) == name }) {
+            return name
+        }
+        return choice.folderName.map { L10n.format("Folder %@", $0) } ?? name
     }
 
     static func usageBlocks(for choices: [AccountChoice]) -> [AccountUsageBlock] {
