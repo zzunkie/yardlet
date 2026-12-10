@@ -196,13 +196,16 @@ enum TranscriptConversationProjection {
                 let fromTask = TaskMessage.parse(text)
                 let notice = fromTask == nil && input.harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil
                 let scheduled = fromTask == nil && notice == nil ? ConversationScheduledTaskMessage.parse(text) : nil
-                let request = scheduled == nil && fromTask == nil && notice == nil
+                let yardlet = fromTask == nil && notice == nil && scheduled == nil ? YardletSystemNotice.parse(text) : nil
+                let request = scheduled == nil && fromTask == nil && notice == nil && yardlet == nil
                     ? CodexUserPrompt.parse(text, harness: input.harness) : nil
                 let message: ConversationItemKind = scheduled.map(ConversationItemKind.scheduledTaskMessage)
-                    ?? .userMessage(text: fromTask?.body ?? notice?.summary ?? request?.request ?? text, images: images ?? [])
+                    ?? .userMessage(text: fromTask?.body ?? notice?.summary ?? yardlet?.label ?? request?.request ?? text,
+                                    images: images ?? [])
                 var sent = item(entry, message, .completed)
                 sent.taskMessage = fromTask
                 sent.backgroundTaskNotice = notice
+                sent.isSystemNotice = yardlet != nil
                 if let attachments = request?.attachments, !attachments.isEmpty { sent.promptAttachments = attachments }
                 if input.harness == .claudeCode, let command = ClaudeBashMessage.parse(text) {
                     prompt.append(item(entry, .shellCommand(command, entryID: entry.id), .completed))
@@ -321,6 +324,7 @@ enum TranscriptConversationProjection {
         var actions = ConversationTurnActions()
         func isHeartbeat(_ text: String) -> Bool {
             ConversationScheduledTaskMessage.parse(text) != nil || ClaudeTaskNotification.parse(text) != nil
+                || YardletSystemNotice.parse(text) != nil
         }
         if !input.isHead, case let .user(text, _) = input.entries[0].content, input.harness == .claudeCode {
             let latest = input.entries.last(where: isMessage)

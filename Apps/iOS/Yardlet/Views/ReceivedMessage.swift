@@ -27,14 +27,16 @@ struct MessageFromTask: View {
 
 struct BackgroundNotice: View {
     let item: RemoteItem
+    var symbol = "gearshape"
+    var label: LocalizedStringKey = "Background task"
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "gearshape").font(.footnote).frame(width: 16).foregroundStyle(.secondary)
+            Image(systemName: symbol).font(.footnote).frame(width: 16).foregroundStyle(.secondary)
             ConversationText(verbatim: item.text ?? "").font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityValue(Text("Background task"))
+        .accessibilityValue(Text(label))
     }
 }
 

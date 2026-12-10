@@ -429,6 +429,8 @@ Unknown kinds: skip them. Text fields are capped (`truncated: true` when cut).
   when it is another Yardlet task, which a client opens while the Mac lists it (§4.1); `quotes`, the person's own
   messages it passed on, each ≤ 16,000 characters);
   a background command's or agent's notice that opened the turn, `{"kind": "backgroundTask", "status": "failed"}`;
+  a line Yardlet sent the task on the person's behalf, `{"kind": "yardletNotice"}`, with `text` its short words
+  ("Finished in browser · mail.google.com");
   or, beside `scheduled: true`, a prompt Claude Code's own schedule sent, `{"kind": "claudeSchedule", "name":
   "Morning check"}` (no `name` for a check-in). A client that does not read it draws the item as before.
 

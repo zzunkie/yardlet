@@ -57,7 +57,9 @@ enum RemoteConversationProjection {
         conversation.turns[last].items += followUps.enumerated().map { index, followUp in
             var item = RemoteItem(id: "queued:\(followUp.id.uuidString)", turnId: turnID, kind: .user)
             let sent = DiffCommentPrompt.parse(followUp.draft.text)
-            setText(&item, sent?.request ?? followUp.draft.text, RemoteText.userLimit)
+            let notice = YardletSystemNotice.parse(followUp.draft.text)
+            setText(&item, sent?.request ?? notice?.label ?? followUp.draft.text, RemoteText.userLimit)
+            if notice != nil { item.sender = RemoteSender(kind: "yardletNotice") }
             if let comments = sent?.comments.count, comments > 0 { item.diffCommentCount = comments }
             let images = followUp.draft.inputs.filter { input in
                 switch input {
@@ -68,7 +70,7 @@ enum RemoteConversationProjection {
             if images > 0 { item.imageCount = images }
             item.queued = true
             if followUp.state == .failed { item.queueFailed = true }
-            if let policy, TaskMessage.parse(followUp.draft.text) == nil {
+            if let policy, !followUp.isNotFromPerson {
                 let chip = ComposerQueueChip.make(policy: policy, queue: followUps, at: index, canSend: true)
                 item.options = [chip.send == nil ? nil : RemoteQueuedAction.sendNow, chip.stopAndSend == nil ? nil : .stopAndSend,
                                 .remove].compactMap { $0?.rawValue }
@@ -298,6 +300,7 @@ enum RemoteConversationProjection {
         if let notice = item.backgroundTaskNotice {
             return RemoteSender(kind: "backgroundTask", status: RemoteText.short(notice.status, RemoteText.titleLimit))
         }
+        if item.isSystemNotice { return RemoteSender(kind: "yardletNotice") }
         return nil
     }
 

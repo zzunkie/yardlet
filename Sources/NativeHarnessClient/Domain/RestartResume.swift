@@ -194,10 +194,10 @@ protocol HarnessInterruptedTurnContinuing: Actor {
 }
 
 enum RestartContinuation {
-    static let claudeText = "The app was quit while you were working. Please continue from where you left off."
+    static let claudeText = YardletSystemNotice.quitText
     static let claudeRetry = "Try again"
     static let claudeAfterConnection = claudeRetry
-    static let claudeAfterSleep = "My computer went to sleep while you were working. Please continue from where you left off."
+    static let claudeAfterSleep = YardletSystemNotice.sleepText
     static let claudeOrigin = "auto-continuation"
     static let codexTurnTrigger = "app_update_resume"
     static let codexResumeTrigger = "resume_interrupted_task"

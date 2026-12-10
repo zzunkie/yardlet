@@ -218,7 +218,7 @@ extension AppModel {
         accountAssignments.record(move.assignment, for: id)
         guard let card = move.continuesFrom, limitCard(of: id)?.id == card,
               let task = store.sessions.first(where: { $0.id == id }) else { return }
-        await send(HarnessUserInput(text: UsageLimitContinuation.afterAccountSwitch), to: task)
+        await send(HarnessUserInput(.usageLimitSwitchedAccount), to: task)
     }
 
     func accountWithRoom(for task: SessionRecord, now: Date) -> AccountStart? {

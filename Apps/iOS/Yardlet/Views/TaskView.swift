@@ -542,6 +542,7 @@ struct ItemView: View {
             switch item.sender?.kind {
             case "task"?: MessageFromTask(item: item, session: context.session)
             case "backgroundTask"?: BackgroundNotice(item: item)
+            case "yardletNotice"?: BackgroundNotice(item: item, symbol: "info.circle", label: "Yardlet notice")
             case "claudeSchedule"?: MessageFromSchedule(item: item)
             default: UserMessageView(item: item, offer: offer.flatMap { $0.messageID == item.id ? $0 : nil }, context: context)
             }

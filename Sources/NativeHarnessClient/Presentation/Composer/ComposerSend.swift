@@ -34,6 +34,7 @@ extension ComposerQueueChip {
         if let message = TaskMessage.parse(draft.text) {
             return L10n.format("%@: %@", message.senderLabel, message.body)
         }
+        if let notice = YardletSystemNotice.parse(draft.text) { return notice.label }
         if let sent = DiffCommentPrompt.parse(draft.text) {
             guard sent.request.isEmpty else { return sent.request }
             return sent.comments.isEmpty ? BrowserComment.countTitle(sent.browserComments.count)

@@ -109,6 +109,7 @@ struct ClaudeFileRewindSheet: View {
         if let message = TaskMessage.parse(text) {
             return L10n.format("%@: %@", message.senderLabel, message.body)
         }
+        if let notice = YardletSystemNotice.parse(text) { return notice.label }
         return ClaudeBashMessage.summary(of: text) ?? text
     }
 

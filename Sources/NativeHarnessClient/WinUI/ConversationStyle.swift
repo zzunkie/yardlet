@@ -259,6 +259,7 @@ enum ConversationStyle {
         static let edit = "\u{E70F}"
         static let compact = "\u{E73F}"
         static let gauge = "\u{EC4A}"
+        static let info = "\u{E946}"
     }
 }
 

@@ -181,6 +181,7 @@ struct ConversationItem: Identifiable, Equatable, Sendable {
     var promptAttachments: CodexPromptAttachments? = nil
     var taskMessage: TaskMessage? = nil
     var backgroundTaskNotice: ClaudeTaskNotification? = nil
+    var isSystemNotice: Bool = false
     var isSentWhileWorking: Bool = false
     var isUnmarkedAnswer: Bool = false
     var wasRefusedForApproval: Bool = false
@@ -190,8 +191,10 @@ struct ConversationItem: Identifiable, Equatable, Sendable {
 
     var isPersonMessage: Bool {
         guard case .userMessage = kind else { return false }
-        return taskMessage == nil && backgroundTaskNotice == nil
+        return taskMessage == nil && !isNotice
     }
+
+    var isNotice: Bool { backgroundTaskNotice != nil || isSystemNotice }
 }
 
 enum ConversationItemPhase: Equatable, Sendable {

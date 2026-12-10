@@ -85,7 +85,7 @@ extension AppModelRemoteBridge {
                   let index = model.followUps.queue(for: session.id).firstIndex(where: { $0.id == id }) else {
                 return .failure(RemoteError(.notFound))
             }
-            guard !item.isFromAnotherTask, item.state != .sent else { return .failure(RemoteError(.notAllowed)) }
+            guard !item.isNotFromPerson, item.state != .sent else { return .failure(RemoteError(.notAllowed)) }
             if action == "edit" {
                 guard item.draft.text.count <= RemoteText.userLimit, DiffCommentPrompt.parse(item.draft.text) == nil,
                       let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

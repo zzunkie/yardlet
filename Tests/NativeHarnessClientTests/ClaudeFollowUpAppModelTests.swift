@@ -428,7 +428,7 @@ import XCTest
             await model.interrupt(task)
             await transport.emit(try json(interruptedResult))
             try await waitUntil { model.store.sessions.first?.status == .ready }
-            let persons = model.followUps.queue(for: task.id).filter { !$0.isFromAnotherTask }
+            let persons = model.followUps.queue(for: task.id).filter { !$0.isNotFromPerson }
             XCTAssertEqual(persons.map(\.draft.text), ["Use Python instead", "Then update the README"])
             XCTAssertEqual(model.followUps.queue(for: task.id).count, 3)
             XCTAssertTrue(model.followUps.isPaused(task.id))
@@ -450,7 +450,7 @@ import XCTest
             }
             XCTAssertFalse(model.followUps.isPaused(task.id), ending)
             XCTAssertFalse(fixture.queueRepository.isPaused(for: task.id), ending)
-            XCTAssertEqual(model.followUps.queue(for: task.id).map(\.isFromAnotherTask), [true], ending)
+            XCTAssertEqual(model.followUps.queue(for: task.id).map(\.isNotFromPerson), [true], ending)
             if ending == "send" {
                 let sent = try await lastSent(transport)
                 XCTAssertEqual(sent["message"]?["content"]?.stringValue, "Then update the README")

@@ -48,11 +48,9 @@ enum UsageLimitAutoContinuePreference {
 }
 
 enum UsageLimitContinuation {
-    static let afterReset =
-        "I hit my usage limit while you were working, but it has reset now. Please continue from where you left off."
+    static let afterReset = YardletSystemNotice.usageLimitReset.text
 
-    static let afterAccountSwitch =
-        "I hit my usage limit while you were working, and I've switched to another account now. Please continue from where you left off."
+    static let afterAccountSwitch = YardletSystemNotice.usageLimitSwitchedAccount.text
 
     static func card(in entries: [TranscriptEntry]) -> TranscriptEntry? {
         for entry in entries.reversed() {

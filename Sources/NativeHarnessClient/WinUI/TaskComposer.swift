@@ -330,7 +330,7 @@ final class TaskComposer {
         actions.edit = { [weak self] in self?.queued(id, .edit) }
         actions.remove = { [weak self] in self?.queued(id, .remove) }
         return ComposerFollowUps.queueRow(title: ComposerQueueChip.title(of: item.draft), failed: item.state == .failed,
-                                          fromTask: item.isFromAnotherTask, chip: chip,
+                                          fromTask: item.isNotFromPerson, chip: chip,
                                           actions: actions)
     }
 

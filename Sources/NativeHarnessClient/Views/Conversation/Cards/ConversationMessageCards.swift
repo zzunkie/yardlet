@@ -10,6 +10,7 @@ struct ConversationSentMessage: View {
     var attachments: CodexPromptAttachments? = nil
     var sentFromTask: TaskMessage? = nil
     var backgroundTaskNotice: ClaudeTaskNotification? = nil
+    var isSystemNotice = false
     var phase: ConversationItemPhase = .completed
     var isHistoryMatch = false
     var recordedAt: Date? = nil
@@ -19,7 +20,9 @@ struct ConversationSentMessage: View {
 
     var body: some View {
         if let backgroundTaskNotice {
-            noticeOfBackgroundTask(backgroundTaskNotice)
+            noticeLine(backgroundTaskNotice.summary, symbol: "gearshape.2", label: L10n.string("Background task"))
+        } else if isSystemNotice {
+            noticeLine(text, symbol: "info.circle", label: L10n.string("Yardlet notice"))
         } else if let claudeSchedule {
             sentByClaudeSchedule(claudeSchedule)
         } else if let sentFromTask {
@@ -29,19 +32,18 @@ struct ConversationSentMessage: View {
         }
     }
 
-    private func noticeOfBackgroundTask(_ notice: ClaudeTaskNotification) -> some View {
+    private func noticeLine(_ words: String, symbol: String, label: String) -> some View {
         Label {
-            Text(notice.summary)
+            Text(words)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         } icon: {
-            Image(systemName: "gearshape.2")
+            Image(systemName: symbol)
         }
         .font(.yardlet(.callout, scale: interfaceScale))
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ConversationMessageFrame(label: L10n.string("Background task"), phase: phase,
-                                           isHistoryMatch: isHistoryMatch))
+        .modifier(ConversationMessageFrame(label: label, phase: phase, isHistoryMatch: isHistoryMatch))
     }
 
     private func receivedFromTask(_ message: TaskMessage) -> some View {

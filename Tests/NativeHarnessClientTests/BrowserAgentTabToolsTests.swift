@@ -526,6 +526,9 @@ final class BrowserAgentTabToolsTests: XCTestCase {
         let message = try XCTUnwrap(first)
         XCTAssertTrue(message.contains("pressed Done") && message.contains("https://example.com"), message)
         XCTAssertFalse(message.contains("filled-secret") || message.contains("JBSWY3DPEHPK3PXP"), message)
+        guard case .browserHandoffDone? = YardletSystemNotice.parse(message) else {
+            return XCTFail("sent as a Yardlet notice, not as the person's words: \(message)")
+        }
 
         _ = try await handOffAndEndTurn(as: .ready)
         model.endBrowserWaitsForPersonsMessage(in: session.id)
