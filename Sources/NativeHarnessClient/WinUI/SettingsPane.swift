@@ -14,6 +14,7 @@ final class SettingsPane {
     private let model: AppModel
     private let duplicateSection = StackPanel()
     var onTrayPreferenceChange: () -> Void = {}
+    private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
 
     init(model: AppModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -55,6 +56,8 @@ final class SettingsPane {
     }
 
     func show() {
+        let isShown = MenuBarPreference.isShown()
+        if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
         remote?.show()
         Task {
             for harness in Set(model.connections.connections.map(\.harness)) {
@@ -64,24 +67,15 @@ final class SettingsPane {
     }
 
     private func trayRow() -> UIElement {
-        let name = L10n.string("Show in notification area")
-        let isOn = MenuBarPreference.isShown()
-        let state = TrayState(isOn: isOn)
-        let toggle = SettingsGroup.toggle(named: name)
-        toggle.isOn = isOn
-        toggle.toggled.addHandler { [weak self] _, _ in
-            state.isOn.toggle()
-            UserDefaults.yardlet.set(state.isOn, forKey: MenuBarPreference.key)
-            self?.onTrayPreferenceChange()
+        trayToggle.isOn = MenuBarPreference.isShown()
+        trayToggle.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
+            UserDefaults.yardlet.set(self.trayToggle.isOn, forKey: MenuBarPreference.key)
+            self.onTrayPreferenceChange()
         }
-        return SettingsGroup.row(title: name, description: L10n.string(
+        return SettingsGroup.row(title: L10n.string("Show in notification area"), description: L10n.string(
             "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there."),
-                                 control: toggle).row
-    }
-
-    private final class TrayState {
-        var isOn: Bool
-        init(isOn: Bool) { self.isOn = isOn }
+                                 control: trayToggle).row
     }
 
     private func showDuplicateAccounts() {

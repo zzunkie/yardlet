@@ -320,14 +320,19 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the
   taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
   its own (class `YardletTrayWindow`), with the executable's icon, else `Yardlet.ico` beside it, and the tooltip
-  Yardlet. A click brings the main window forward; a right click opens a Win32 menu built from the same projection
+  Yardlet. A click brings the main window forward as it was left, and marks its task read if it finished while
+  hidden; a right click opens a Win32 menu built from the same projection
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
   usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. The
   icon is added again when Explorer restarts (`TaskbarCreated`) and removed when the app quits. While the icon is
   shown, closing the main window hides it and the app keeps running, with its tasks, the remote and its schedules;
   the window comes back from the icon, a notification's click, or New task. The main window's `WM_CLOSE` is caught by
-  subclassing its window procedure. Quit Yardlet, Windows signing out or shutting down (`WM_QUERYENDSESSION`), and a
-  close while the icon is off or could not be added close the window and quit as before. The icon follows the Mac's
+  subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, Windows signing
+  out or shutting down (`WM_QUERYENDSESSION`), and a close while the icon is off or could not be added close the
+  window and quit as before; when the session ends (`WM_ENDSESSION`) without a close, the app removes the icon and
+  hands a downloaded update to the updater first. Choosing a task or New task from the menu or a notification moves
+  the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
+  Mac. The icon follows the Mac's
   Show in menu bar preference (`MenuBarPreference`), on by default, as Settings › General › Show in notification area.
 - **Language.** The app's words follow Windows' display language, as WinUI's own controls do. Foundation outside
   Apple's platforms looks for the preferred languages only in `AppleLanguages`, which nothing writes on Windows, so

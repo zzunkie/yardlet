@@ -46,26 +46,28 @@ final class YardletApp: XamlApplication {
             window.open()
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
-            attention.onBringForward = { [weak window] in
-                let shown = window
-                Task { @MainActor in shown?.showSelectedTask() }
-            }
+            attention.onBringForward = { [weak window] in window?.cameForward() }
             let tray = WindowsTrayIcon.live(model: model) { [weak window] in
                 window?.close()
                 PostQuitMessage(0)
             }
             tray.update()
-            window.onTrayPreferenceChange = { tray.update() }
-            let closeToTray = handle.map { handle in
-                WindowsCloseToTray(window: handle, keepsRunning: { tray.isShown && !tray.isQuitting }) { [weak window] in
-                    window?.hiddenToTray()
-                }
-            }
+            window.onTrayPreferenceChange = { [weak tray] in tray?.update() }
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             updater?.start()
+            let closeToTray = handle.map { handle in
+                WindowsCloseToTray(
+                    window: handle,
+                    keepsRunning: { [weak tray] in tray.map { $0.isShown && !$0.isQuitting } ?? false },
+                    onHide: { [weak window] in window?.hiddenToTray() },
+                    onSessionEnd: { [weak tray, weak updater] in
+                        tray?.remove()
+                        updater?.applyOnExit()
+                    })
+            }
             return (window, updater, tray, closeToTray)
         }
         mainWindow = window

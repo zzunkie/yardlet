@@ -146,6 +146,7 @@ final class MainWindow {
             await model.restoreIndex()
             log.write("tasks: \(model.store.sessions.count)")
             model.startPullRequestLookups()
+            followRevealRequests()
             if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
                 show(.task(id))
             } else {
@@ -178,6 +179,7 @@ final class MainWindow {
 
     private func showHome() {
         guard let newTask else { return }
+        model.splits.showNewTask()
         header?.show(nil)
         chrome?.body.child = newTask.view
         shown = .newTask
@@ -202,6 +204,7 @@ final class MainWindow {
     }
 
     private func choose(_ id: SessionRecord.ID) {
+        if model.splits.focusedSessionID != id { model.splits.activate(.session(id)) }
         if model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         sidebar?.choose(.task(id))
         if let session = selectedSession, preparedSessionIDs.insert(id).inserted {
@@ -338,6 +341,28 @@ final class MainWindow {
 
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
+    }
+
+    func cameForward() {
+        if shown == .task, let id = shownSessionID, !model.isSessionVisible(id) {
+            Task { await model.store.markRead(id: id) }
+        }
+        model.setShowsTasks(shown == .task, inWindow: windowID)
+    }
+
+    private func followRevealRequests() {
+        _ = withObservationTracking { model.taskSurfaceRevealRequest } onChange: { [weak self] in
+            Task { @MainActor in self?.revealRequested() }
+        }
+    }
+
+    private func revealRequested() {
+        followRevealRequests()
+        if model.splits.selection == .home {
+            showHome()
+        } else if let id = model.splits.focusedSessionID {
+            show(.task(id))
+        }
     }
 
     func close() {

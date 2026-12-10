@@ -94,6 +94,7 @@ final class WindowsTrayIcon {
     private let log = QAEventLog.shared
     private var window: HWND?
     private var icon: HICON?
+    private var ownsIcon = false
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
     private(set) var isShown = false
@@ -122,7 +123,7 @@ final class WindowsTrayIcon {
         hide()
         if let window { DestroyWindow(window) }
         window = nil
-        if let icon { DestroyIcon(icon) }
+        if let icon, ownsIcon { DestroyIcon(icon) }
         icon = nil
         if Self.current === self { Self.current = nil }
     }
@@ -133,7 +134,7 @@ final class WindowsTrayIcon {
             log.write("tray: no window")
             return
         }
-        if icon == nil { icon = Self.loadIcon() }
+        if icon == nil { (icon, ownsIcon) = Self.loadIcon() }
         var data = Self.notifyData(window)
         data.uFlags = Self.iconFlags
         data.uCallbackMessage = Self.callbackMessage
@@ -263,13 +264,16 @@ final class WindowsTrayIcon {
             case let .submenu(title, children):
                 guard let submenu = CreatePopupMenu() else { continue }
                 append(children, to: submenu, next: &next)
-                Self.append(title, to: menu, flags: Self.popupItem, id: UINT_PTR(UInt(bitPattern: submenu)))
+                if !Self.append(title, to: menu, flags: Self.popupItem, id: UINT_PTR(UInt(bitPattern: submenu))) {
+                    DestroyMenu(submenu)
+                }
             }
         }
     }
 
-    private static func append(_ title: String, to menu: HMENU, flags: UINT, id: UINT_PTR) {
-        _ = title.replacingOccurrences(of: "&", with: "&&").withCString(encodedAs: UTF16.self) { words in
+    @discardableResult
+    private static func append(_ title: String, to menu: HMENU, flags: UINT, id: UINT_PTR) -> Bool {
+        title.replacingOccurrences(of: "&", with: "&&").withCString(encodedAs: UTF16.self) { words in
             AppendMenuW(menu, flags, id, words)
         }
     }
@@ -291,7 +295,7 @@ final class WindowsTrayIcon {
         }
     }
 
-    private static func loadIcon() -> HICON? {
+    private static func loadIcon() -> (HICON?, Bool) {
         let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
         let executable = Bundle.main.executableURL
         let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
@@ -300,9 +304,9 @@ final class WindowsTrayIcon {
             let found = file.nativePath.withCString(encodedAs: UTF16.self) { path in
                 PrivateExtractIconsW(path, 0, size, size, &icon, nil, 1, 0)
             }
-            if found != 0, found != UINT.max, let icon { return icon }
+            if found != 0, found != UINT.max, let icon { return (icon, true) }
         }
-        return LoadIconW(nil, UnsafePointer<WCHAR>(bitPattern: 32512))
+        return (LoadIconW(nil, UnsafePointer<WCHAR>(bitPattern: 32512)), false)
     }
 }
 
@@ -316,11 +320,14 @@ final class WindowsCloseToTray {
     private var sessionEnding = false
     private let keepsRunning: @MainActor () -> Bool
     private let onHide: @MainActor () -> Void
+    private let onSessionEnd: @MainActor () -> Void
 
-    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void) {
+    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
+         onSessionEnd: @escaping @MainActor () -> Void) {
         self.window = window
         self.keepsRunning = keepsRunning
         self.onHide = onHide
+        self.onSessionEnd = onSessionEnd
         Self.current = self
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
@@ -333,6 +340,10 @@ final class WindowsCloseToTray {
             sessionEnding = true
         case UINT(WM_ENDSESSION):
             sessionEnding = wParam != 0
+            if sessionEnding { onSessionEnd() }
+        case UINT(WM_NCDESTROY):
+            _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
+            if Self.current === self { Self.current = nil }
         case UINT(WM_CLOSE) where !sessionEnding && keepsRunning():
             _ = ShowWindow(window, SW_HIDE)
             QAEventLog.shared.write("window: hidden to tray")
