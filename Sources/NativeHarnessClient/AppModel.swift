@@ -174,9 +174,7 @@ final class AppModel {
     var codexCloudTasks: [CodexCloudTask] = [] { didSet { updateCloudItems() } }
     var personalAgentCloudTasks: [PersonalAgentCloudTask] = [] { didSet { updateCloudItems() } }
     private(set) var cloudItems: [SidebarCloudItem] = []
-    @ObservationIgnored var codexCloudCommand: @Sendable (CLICommand) async -> CLICommandResult = {
-        await CLIProcess.run($0)
-    }
+    @ObservationIgnored var codexCloudListing = CodexCloudTasks.Listing()
     @ObservationIgnored var sessionListFollowSkipsFolder: (URL) -> Bool = SessionListFollow.isTemporaryFolder
     @ObservationIgnored var antigravityConversationStore = AntigravityConversationStore.live
     @ObservationIgnored private var antigravityHistoryReads = Set<UUID>()
@@ -4417,14 +4415,25 @@ final class AppModel {
 
     func refreshCodexCloudTasks() async {
         guard !isVisualFixture, let codex = runtimeSelections.selectedURL(for: .codex) else { return }
+        let binary = await CodexCloudTasks.Binary.of(codex)
+        guard !Task.isCancelled else { return }
+        if codexCloudListing.unsupported == binary {
+            if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
+            return
+        }
         let home = (codexEnvironmentManager?.paths ?? CodexEnvironmentPaths.live()).nativeHomeURL.nativePath
         var tasks: [CodexCloudTask] = []
         var cursor: String?
         for pageIndex in 0..<CodexCloudTasks.pageLimit {
-            let result = await codexCloudCommand(CLICommand(
+            let result = await codexCloudListing.command(CLICommand(
                 executable: codex, arguments: CodexCloudTasks.arguments(cursor: cursor),
                 environment: ["CODEX_HOME": home], timeout: .seconds(30), asAgent: true))
             guard !Task.isCancelled else { return }
+            if pageIndex == 0, CodexCloudTasks.isUnsupported(result) {
+                if binary.isKnown { codexCloudListing.unsupported = binary }
+                if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
+                return
+            }
             guard result.succeeded, let page = CodexCloudTasks.page(from: result.stdout) else {
                 if pageIndex == 0 { return }
                 break

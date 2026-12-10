@@ -503,7 +503,7 @@ final class SessionListFollowTests: XCTestCase {
             #"{"tasks":[{"id":"task_e_1","url":"https://chatgpt.com/codex/tasks/task_e_1","title":" Fix the parser ","status":"pending","updated_at":"2026-11-05T10:00:00.123456Z","environment_id":"env","environment_label":"yardlet","summary":{"files_changed":1,"lines_added":2,"lines_removed":0},"is_review":false,"attempt_total":1},{"id":"task_e_2","url":"https://example.test/codex/tasks/task_e_2","title":"Elsewhere","status":"ready","updated_at":"2026-11-04T09:00:00Z"},{"id":"../x","title":"Not an ID","status":"ready"}],"cursor":"page-2"}"#,
             #"{"tasks":[{"id":"task_e_1","url":"https://chatgpt.com/codex/tasks/task_e_1","title":"Fix the parser","status":"pending"},{"id":"task_e_3","url":"https://chatgpt.com/codex/tasks/task_e_9","title":"Other","status":"later"}],"cursor":null}"#
         ])
-        model.codexCloudCommand = { await pages.answer($0) }
+        model.codexCloudListing.command = { await pages.answer($0) }
 
         await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_000))
 
@@ -532,6 +532,52 @@ final class SessionListFollowTests: XCTestCase {
         await pages.reset([#"{"tasks":[],"cursor":null}"#])
         await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_200))
         XCTAssertTrue(model.codexCloudTasks.isEmpty, "An empty listing empties it")
+    }
+
+    func testACodexWithoutTheCloudListingEmptiesTheListAndIsNotAskedAgain() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        model.sessionListFollowIsReady = true
+        let listing = #"{"tasks":[{"id":"task_e_1","title":"Fix the parser","status":"ready"}],"cursor":null}"#
+        let pages = CloudListAnswers([listing])
+        model.codexCloudListing.command = { await pages.answer($0) }
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(model.codexCloudTasks.map(\.id), ["task_e_1"])
+
+        let codex = try XCTUnwrap(model.runtimeSelections.selectedURL(for: .codex))
+        let removedAt = Date(timeIntervalSince1970: 1_850_000_000)
+        try FileManager.default.setAttributes([.modificationDate: removedAt], ofItemAtPath: codex.path(percentEncoded: false))
+        await pages.reset([CloudListAnswers.removed, listing])
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_100))
+        XCTAssertTrue(model.codexCloudTasks.isEmpty, "A Codex without the listing empties the last list")
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_200))
+        let asked = await pages.commands.count
+        XCTAssertEqual(asked, 1, "The same Codex is not asked again")
+        XCTAssertTrue(model.codexCloudTasks.isEmpty)
+
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_900_000_000)],
+                                              ofItemAtPath: codex.path(percentEncoded: false))
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_300))
+        XCTAssertEqual(model.codexCloudTasks.map(\.id), ["task_e_1"], "A changed Codex is asked again")
+
+        await pages.reset([])
+        try FileManager.default.setAttributes([.modificationDate: removedAt], ofItemAtPath: codex.path(percentEncoded: false))
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_400))
+        let askedAgain = await pages.commands.count
+        XCTAssertEqual(askedAgain, 0, "Back on the Codex without the listing, it is not asked")
+        XCTAssertTrue(model.codexCloudTasks.isEmpty, "and the other Codex's list does not stay")
+    }
+
+    func testOnlyARemovedCloudSubcommandCountsAsUnsupported() {
+        func result(_ code: Int32, _ stderr: String) -> CLICommandResult {
+            CLICommandResult(exitCode: code, stdout: "", stderr: stderr)
+        }
+        XCTAssertTrue(CodexCloudTasks.isUnsupported(result(2, "error: unrecognized subcommand 'cloud'")))
+        XCTAssertTrue(CodexCloudTasks.isUnsupported(result(2, "error: unknown subcommand: cloud")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(2, "error: unexpected argument '--json' for cloud")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(2, "error: unrecognized subcommand 'list'")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(1, "error: unrecognized subcommand 'cloud'")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(0, "")))
     }
 
     func testTheAccountMenuOffersTheRefreshAndSaysWhileItRuns() {
@@ -584,6 +630,7 @@ final class SessionListFollowTests: XCTestCase {
     }
 
     private actor CloudListAnswers {
+        static let removed = "removed"
         private var pages: [String?]
         private(set) var commands: [CLICommand] = []
 
@@ -598,6 +645,13 @@ final class SessionListFollowTests: XCTestCase {
             commands.append(command)
             guard !pages.isEmpty, let page = pages.removeFirst() else {
                 return CLICommandResult(exitCode: 1, stdout: "", stderr: "Not signed in")
+            }
+            if page == Self.removed {
+                return CLICommandResult(exitCode: 2, stdout: "", stderr: """
+                    error: unrecognized subcommand 'cloud'
+
+                    Usage: codex [OPTIONS] [PROMPT]
+                    """)
             }
             return CLICommandResult(exitCode: 0, stdout: page, stderr: "")
         }

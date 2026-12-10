@@ -18,6 +18,31 @@ enum CodexCloudTasks {
     static let pageLimit = 5
     static let disclosureKey = "cloud"
 
+    struct Binary: Equatable, Sendable {
+        let path: String
+        let modified: Date?
+        let size: Int?
+
+        var isKnown: Bool { modified != nil || size != nil }
+
+        @concurrent static func of(_ executable: URL) async -> Binary {
+            let resolved = executable.resolvingSymlinksInPath()
+            let values = try? resolved.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            return Binary(path: resolved.nativePath, modified: values?.contentModificationDate, size: values?.fileSize)
+        }
+    }
+
+    struct Listing {
+        var command: @Sendable (CLICommand) async -> CLICommandResult = { await CLIProcess.run($0) }
+        var unsupported: Binary?
+    }
+
+    static func isUnsupported(_ result: CLICommandResult) -> Bool {
+        guard result.exitCode == 2 else { return false }
+        let text = (result.stderr + "\n" + result.stdout).lowercased()
+        return (text.contains("unrecognized subcommand") || text.contains("unknown subcommand")) && text.contains("cloud")
+    }
+
     static func arguments(cursor: String?) -> [String] {
         ["cloud", "list", "--json", "--limit", String(pageSize)] + (cursor.map { ["--cursor", $0] } ?? [])
     }

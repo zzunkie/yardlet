@@ -1291,10 +1291,14 @@ own page.
   command), under the default Codex sign-in (`CODEX_HOME` set to the native Codex home, as for "Following the session
   list" above), at most 5 pages of 20 with `--cursor` (`CodexCloudTasks`, `AppModel.refreshCodexCloudTasks`). It runs
   in the same passes as following the session list: once after the index is restored and when the person asks for a
-  refresh. A listing that fails (no Codex runtime, signed out, no cloud
-  access) keeps the last list; one that succeeds replaces it. The list is kept in memory only: Yardlet writes nothing
-  to its index or preferences for it, and the CLI keeps its own sign-in as it does for any command. No other
-  `codex cloud` command runs (no `exec`, `apply` or `diff`), so no cloud task changes and no model turn starts.
+  refresh. A listing that fails (no Codex runtime, signed out, no cloud access) keeps the last list; one that succeeds
+  replaces it. Codex CLI 0.175.0 removed `codex cloud` and offers no other way to list cloud tasks, so the listing
+  works only with an earlier Codex CLI. When the command exits with code 2 naming `cloud` as an unrecognized
+  subcommand, Yardlet empties the list and does not run it again for that Codex binary (its resolved path,
+  modification time and size) until the selected Codex changes or the app restarts. If it cannot read that
+  modification time or size, it asks again on the next pass. The list is kept in memory only: Yardlet writes nothing
+  to its index or preferences for it, and the CLI keeps its own sign-in as it does for any command. No other `codex
+  cloud` command runs (no `exec`, `apply` or `diff`), so no cloud task changes and no model turn starts.
 - **A dot's Codex tasks:** the tasks the person's dots started, which the dots' details list as **Codex tasks**
   ([PERSONAL_AGENTS.md](PERSONAL_AGENTS.md), "Details"), also list here. They are read through the app's watch on the
   dots (`PersonalAgentWatch.reading`: the reader of the account a window last opened the dots with, while Settings
