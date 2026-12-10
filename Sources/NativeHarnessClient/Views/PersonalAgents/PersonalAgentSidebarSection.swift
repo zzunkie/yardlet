@@ -39,7 +39,7 @@ struct PersonalAgentSidebarSection: View {
                 withAnimation(.easeInOut(duration: 0.16)) { isExpanded.toggle() }
             }
             if isExpanded {
-                if accounts.count > 1 { accountMenu }
+                if accounts.count > 1 { accountMenu.layoutPriority(1) }
                 Group {
                     if center.isLoading {
                         ProgressView().controlSize(.mini)
@@ -70,14 +70,23 @@ struct PersonalAgentSidebarSection: View {
             Divider()
             Button(L10n.string("Accounts…"), action: actions.accounts)
         } label: {
-            Text(title).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 3 * scale) {
+                Text(title)
+                    .font(.system(size: 11 * scale))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7 * scale, weight: .semibold))
+            }
+            .foregroundStyle(.secondary)
+            .frame(height: 20 * scale)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .font(.system(size: 11 * scale))
-        .foregroundStyle(.secondary)
-        .fixedSize()
-        .frame(maxWidth: 110, alignment: .trailing)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .parityPointer()
+        .frame(maxWidth: 110 * scale, alignment: .trailing)
         .help(L10n.string("ChatGPT account"))
         .accessibilityLabel(L10n.string("ChatGPT account"))
         .accessibilityValue(title)
@@ -117,6 +126,7 @@ private struct PersonalAgentSidebarHeading: View {
                     .font(.system(size: SidebarMetrics.projectHeaderFontSize * scale))
                     .foregroundStyle(isHovering ? .primary : .secondary)
                     .lineLimit(1)
+                    .fixedSize()
                 DisclosureCaret(isOpen: isExpanded, size: 8 * scale)
                     .foregroundStyle(.secondary)
                     .opacity(!isExpanded || isHovering ? 1 : 0)
