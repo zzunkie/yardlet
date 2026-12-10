@@ -24,7 +24,7 @@ remove its line. Each capability appears once, under the area that owns it.
   - Signing in when only the Claude app holds the login ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#signing-in-when-a-login-is-missing))
   - Account folder shape, discovery, removal and sign-out ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#account-folder-shape-finding-sign-ins-and-removing-accounts))
 - **Plan limits and automatic routing**
-  - Claude and Antigravity plan limit lookup ([Claude](PROVIDER_CONNECTIONS.md#claude-plan-limit-lookup), [Antigravity](PROVIDER_CONNECTIONS.md#antigravity-account-and-plan-limit-lookup))
+  - Claude, Antigravity and Grok Build (`grok usage --json`) plan limit lookup ([Claude](PROVIDER_CONNECTIONS.md#claude-plan-limit-lookup), [Antigravity and Grok Build](PROVIDER_CONNECTIONS.md#antigravity-account-and-plan-limit-lookup))
   - Automatic account for new tasks ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#what-the-user-does))
   - Continue automatically at a usage limit ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#continuing-after-a-usage-limit))
   - Codex banked limit resets ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#usage-limit-resets))
@@ -73,9 +73,10 @@ remove its line. Each capability appears once, under the area that owns it.
   - Command palette and task search ([code](../Sources/NativeHarnessClient/Views/AppShell/CommandPalette.swift))
   - Session rail: context, changes and agents cards ([code](../Sources/NativeHarnessClient/Views/SessionRail/SessionRailView.swift))
   - Find in conversation ([code](../Sources/NativeHarnessClient/Views/ConversationFindBar.swift))
+  - Approval cards, question forms, plan review and MCP elicitation forms in coding tasks ([cards](../Sources/NativeHarnessClient/Views/Conversation/Cards/ConversationRequestCard.swift), [elicitation](../Sources/NativeHarnessClient/Views/Conversation/Cards/CodexMCPElicitationFormView.swift))
 - **Composer**
   - Model, effort, mode and provider options; slash commands; file mentions ([code](../Sources/NativeHarnessClient/Views/Composer/PromptComposer.swift))
-  - Images and files as input, with image markup ([code](../Sources/NativeHarnessClient/Views/Composer/ImageMarkupEditor.swift))
+  - Images and files as input, with image markup ([code](../Sources/NativeHarnessClient/Views/Composer/ImageMarkupEditor.swift)); audio, video and PDF attachments for ACP harnesses that accept them ([policy](../Sources/NativeHarnessClient/Domain/HarnessComposerInputPolicy.swift), [ACP media](NATIVE_SESSION_STORAGE.md#antigravity-cli-conversations))
   - Background tasks bar ([code](../Sources/NativeHarnessClient/Views/Composer/BackgroundTasksBar.swift))
 - **Conversation media**: pictures, videos and sounds, Mermaid diagrams, Codex visualizations and the same view for other harnesses ([CONVERSATION_MEDIA](CONVERSATION_MEDIA.md))
 - **Review**
@@ -117,7 +118,8 @@ remove its line. Each capability appears once, under the area that owns it.
 - **Vault**: the browser's password manager ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#1-overview))
   - Filling without the model seeing values, and how leaks are blocked ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#5-paths-that-keep-values-away-from-the-model))
   - Per-item confirmation, site binding, usage log and auto-lock ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#6-policy-while-the-person-is-away))
-  - Settings › Passwords, encrypted backup and CSV export ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#81-settings--passwords))
+  - Settings › Passwords, CSV and QR code import, encrypted backup and CSV export ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#81-settings--passwords), [import](../Sources/NativeHarnessClient/Vault/VaultCSVImport.swift))
+  - Passkeys Yardlet holds for agents ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#41-what-to-store), [enrollment](../Sources/NativeHarnessClient/Vault/VaultPasskeyEnrollment.swift))
   - Built-in authenticator ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#14-two-step-verification-for-the-person-a-built-in-authenticator))
   - Strong password suggestions ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#15-strong-password-suggestions))
   - Finding and picking an item ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#16-finding-and-picking-an-item))
