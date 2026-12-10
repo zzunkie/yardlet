@@ -1,4 +1,6 @@
 import Foundation
+import YardletAgentTools
+import YardletRemote
 
 struct ACPRawFrame: Sendable {
     let value: JSONValue
@@ -192,6 +194,18 @@ enum ACPProtocol {
         let capabilities = result["agentCapabilities"]?["mcpCapabilities"]
         if capabilities == .bool(false) { return false }
         return capabilities?["stdio"] != .bool(false)
+    }
+
+    static func sessionServerName(for spec: JSONValue, of localSessionID: UUID, avoiding taken: Set<String>) -> String {
+        let environment = (spec["env"]?.arrayValue ?? []).compactMap { entry -> String? in
+            guard let name = entry["name"]?.stringValue else { return nil }
+            return name + "=" + (entry["value"]?.stringValue ?? "")
+        }.sorted()
+        let fields = [localSessionID.uuidString, spec["command"]?.stringValue ?? ""]
+            + (spec["args"]?.arrayValue ?? []).map { $0.stringValue ?? "" } + environment
+        let digest = RemoteDigest.sha256(fields.joined(separator: "\u{0}"))
+        let names = [8, 16, 64].map { AgentToolEnvironment.serverName + "_" + digest.prefix($0) }
+        return names.first { !taken.contains($0) } ?? names[2]
     }
 
     static func sharesMCPServersInFolder(_ harness: HarnessKind) -> Bool {

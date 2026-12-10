@@ -30,6 +30,7 @@ enum HarnessMemorySaver {
     enum Kind: Equatable, Sendable {
         case claudeProcess
         case codexThread
+        case acpSession
     }
 
     struct Runtime: Equatable, Sendable {
@@ -49,7 +50,7 @@ enum HarnessMemorySaver {
         }
         func idle(_ runtime: Runtime) -> TimeInterval { now.timeIntervalSince(runtime.idleSince) }
         for runtime in free where idle(runtime) >= timing.unseenBeforeRelease { pick(runtime) }
-        for kind in [Kind.claudeProcess, .codexThread] {
+        for kind in [Kind.claudeProcess, .codexThread, .acpSession] {
             let loaded = free.filter { $0.kind == kind && !pickedSet.contains($0.task) }
             loaded.prefix(max(0, loaded.count - idleLoadedLimit))
                 .filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
@@ -65,9 +66,11 @@ enum HarnessMemorySaver {
                 pick(runtime)
                 excess -= 1
             }
-            let codex = free.filter { $0.kind == .codexThread && !pickedSet.contains($0.task) }
-            codex.prefix(max(0, codex.count - idleLoadedLimit / 2))
-                .filter { idle($0) >= timing.pressureIdleGuard }.forEach(pick)
+            for kind in [Kind.codexThread, .acpSession] {
+                let loaded = free.filter { $0.kind == kind && !pickedSet.contains($0.task) }
+                loaded.prefix(max(0, loaded.count - idleLoadedLimit / 2))
+                    .filter { idle($0) >= timing.pressureIdleGuard }.forEach(pick)
+            }
         case .critical?:
             free.filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
         }

@@ -54,6 +54,10 @@ protocol HarnessCleanLaunchConfiguring: Actor {
     func prepareCleanLaunch(for localSessionID: UUID) async -> Bool
 }
 
+protocol HarnessReleasedSessionReopening: Actor {
+    nonisolated var reopensReleasedSessions: Bool { get }
+}
+
 protocol HarnessTaskSightReceiving: Actor {
     func setUnseen(since: Date?, for localSessionID: UUID) async
 }

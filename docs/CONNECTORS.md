@@ -581,10 +581,15 @@ removing it also remain on the host. The wire contract is in [Remote protocol §
 Antigravity CLI runs over ACP (`agy acp`, from 1.4.11) and gets connectors as the other ACP agents do, through
 `mcpServers` of `session/new` and `session/load`.
 
-One `agy acp` process serves several tasks, and it names their servers across the whole process: the first spec named
-`yardlet` keeps the name, and a spec that differs under the same name (each task's token and ID are in its environment)
-becomes `yardlet_` and the first 8 hex digits of the spec's SHA-256 (16, then all 64, when that is taken). Its tools are
-then `mcp_yardlet_<8 hex>_<tool>`, which is why connector tool names stop at 43 characters. The CLI keeps each server
+One `agy acp` process serves several tasks, and it names their servers across the whole process: the first spec under
+a name keeps it, and a spec that differs under the same name becomes that name, `_` and the first 8 hex digits of the
+spec's SHA-256 (16, then all 64, when that is taken). A session that kept an earlier spec under a name another task's
+server now holds could reach that server, so Yardlet gives each Antigravity task's server a name of its own:
+`yardlet_` and the first 8 hex digits of the SHA-256 of the task's ID and of what agy is sent (command, arguments and
+environment, token included), 16 when another task on the adapter holds those 8 (`ACPProtocol.sessionServerName`).
+A task resumed with the same token keeps its name, so agy does not start a second server for it, and a new token gives
+a new name; no two specs on a process then share a name. Its tools are
+`mcp_yardlet_<8 hex>_<tool>`, which is why connector tool names stop at 43 characters. The CLI keeps each server
 name's tool schemas in `~/.gemini/antigravity-cli/mcp/<name>/` and does not remove them.
 
 Because Antigravity CLI packs MCP tools smallest-first into an eager budget that the person's skills, workflows,

@@ -5784,7 +5784,10 @@ final class AppModel {
             switch session.harness {
             case .claudeCode: kind = .claudeProcess
             case .codex: kind = .codexThread
-            default: return nil
+            default:
+                guard (adaptersBySessionID[session.id] as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions == true
+                else { return nil }
+                kind = .acpSession
             }
             let idleSince = [session.updatedAt, providerActivityBySessionID[session.id], lastOnScreen[session.id],
                              runtimeStartedAt[session.id]].compactMap { $0 }.max() ?? session.updatedAt

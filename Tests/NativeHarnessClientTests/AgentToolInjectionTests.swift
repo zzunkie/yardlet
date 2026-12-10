@@ -291,17 +291,26 @@ final class AgentToolInjectionTests: XCTestCase {
             try await forking.setForkedProviderSessionID(handle.providerSessionID, for: forked)
             _ = try await routed.createSession(
                 CreateHarnessSessionRequest(localSessionID: forked, workspaceURL: workspace, initialPrompt: nil))
+            var names: Set<String> = []
             for method in ["session/new", "session/load", "session/fork"] {
                 let servers = await transport.servers(in: method)
                 XCTAssertEqual(servers?.arrayValue?.count, 1, "\(kind) \(method)")
+                let name = try XCTUnwrap(servers?.arrayValue?.first?["name"]?.stringValue)
+                names.insert(name)
                 let antigravity = await transport.meta(in: method)?["antigravity"]
                 if kind == .antigravityCLI {
-                    XCTAssertEqual(antigravity?["eagerMcpServers"], .array([.string(AgentToolEnvironment.serverName)]),
-                                   "Only Yardlet's own server, so the user's large servers stay lazy: \(method)")
+                    XCTAssertEqual(antigravity?["eagerMcpServers"], .array([.string(name)]),
+                                   "Only the task's own server, so the user's large servers stay lazy: \(method)")
+                    XCTAssertTrue(name.hasPrefix(AgentToolEnvironment.serverName + "_")
+                                  && AgentToolHarnessApproval.isYardletServer(name) && AntigravitySchemaCopies.isCopy(named: name),
+                                  "agy keeps every session's servers in one pool, so each task names its own: \(name)")
                 } else {
+                    XCTAssertEqual(name, AgentToolEnvironment.serverName, "\(kind) \(method)")
                     XCTAssertNil(antigravity, "\(kind) \(method)")
                 }
             }
+            XCTAssertEqual(names.count, kind == .antigravityCLI ? 3 : 1,
+                           "No two tasks on one agy process share a server name: \(kind)")
         }
         let transport = MCPRecordingACPTransport()
         let agy = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"), transportFactory: { transport })
@@ -314,13 +323,36 @@ final class AgentToolInjectionTests: XCTestCase {
             CreateHarnessSessionRequest(localSessionID: instructed, workspaceURL: workspace, initialPrompt: nil))
         _ = try await agy.createSession(
             CreateHarnessSessionRequest(localSessionID: bare, workspaceURL: workspace, initialPrompt: nil))
-        let metas = await transport.requests.filter { $0["method"]?.stringValue == "session/new" }
-            .map { $0["params"]?["_meta"]?["antigravity"] }
+        let news = await transport.requests.filter { $0["method"]?.stringValue == "session/new" }
+        let metas = news.map { $0["params"]?["_meta"]?["antigravity"] }
+        let instructedServer = try XCTUnwrap(news.first?["params"]?["mcpServers"]?.arrayValue?.first?["name"])
         XCTAssertEqual(metas, [
             .object(["systemPrompt": .object(["append": .string("Yardlet guidance")]),
-                     "eagerMcpServers": .array([.string(AgentToolEnvironment.serverName)])]),
+                     "eagerMcpServers": .array([instructedServer])]),
             .object(["systemPrompt": .object(["append": .string("Yardlet guidance")])])
         ], "The guidance and the eager server share one _meta; without a server nothing is named")
+
+        func loadedName(_ server: AgentToolServerLaunch) async throws -> JSONValue? {
+            let recording = MCPRecordingACPTransport()
+            let agy = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"), transportFactory: { recording })
+            await agy.setAgentToolServer(server, for: instructed)
+            let handle = try await agy.resumeSession(providerSessionID: "acp-0", localSessionID: instructed,
+                                                     workspaceURL: workspace)
+            await agy.close(handle)
+            return await recording.servers(in: "session/load")?.arrayValue?.first?["name"]
+        }
+        let resumedName = try await loadedName(launch(session: instructed))
+        XCTAssertEqual(resumedName, instructedServer,
+                       "The same spec keeps its name after the task is let go and resumed on a new adapter")
+        var leftOut = launch(session: instructed)
+        leftOut.leftOutServerURLs = [URL(string: "https://example.com/mcp")!]
+        let leftOutName = try await loadedName(leftOut)
+        XCTAssertEqual(leftOutName, instructedServer, "Only what agy is sent names the server")
+        var newToken = launch(session: instructed)
+        newToken.environment[AgentToolEnvironment.token] = "another-secret"
+        let renamed = try await loadedName(newToken)
+        XCTAssertNotEqual(renamed, instructedServer, "A new token is a new spec, so a new name agy will not rename")
+        XCTAssertTrue(AntigravitySchemaCopies.isCopy(named: renamed?.stringValue ?? ""))
 
         XCTAssertEqual(WidgetToolCatalog.tool.json["_meta"], .object(["antigravity/alwaysLoad": .bool(true)]),
                        "show_widget stays a direct call when agy loads a server lazily, and behind Claude Code's tool search")
