@@ -5,7 +5,7 @@ import WinUI
 @MainActor
 enum ComposerParts {
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
-    static let orange = ThemeColor(light: .rgb(1.00, 0.58, 0.00), dark: .rgb(1.00, 0.62, 0.04))
+    static let orange = ThemeColor(light: UWP.Color(a: 255, r: 0xC7, g: 0x5C, b: 0x00), dark: .rgb(1.00, 0.62, 0.04))
     static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
     static let white = ThemeColor(light: .gray(1), dark: .gray(1))
     static let ringTrack = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
@@ -259,7 +259,8 @@ final class ComposerCard {
                                   maxTextHeight: ComposerKeys.maximumHeight, fontSize: WindowsTheme.bodyFontSize,
                                   wrapsControls: true)
         static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 44,
-                                     maxTextHeight: 250, fontSize: WindowsTheme.bodyFontSize + 1)
+                                     maxTextHeight: 250, fontSize: WindowsTheme.bodyFontSize + 1,
+                                     wrapsControls: true)
     }
 
     init(metrics: Metrics) {

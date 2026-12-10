@@ -1,0 +1,55 @@
+import Foundation
+
+struct DesktopWindowPlacement: Codable, Equatable {
+    struct Frame: Codable, Equatable {
+        var x: Int
+        var y: Int
+        var width: Int
+        var height: Int
+    }
+
+    var frame: Frame
+    var isMaximized: Bool
+
+    static let mainWindowKey = "WindowsMainWindowPlacement"
+    static let remoteWindowKey = "WindowsRemoteWindowPlacement"
+
+    func fitted(into area: Frame, minimumWidth: Int, minimumHeight: Int) -> DesktopWindowPlacement {
+        let width = min(max(frame.width, minimumWidth), area.width)
+        let height = min(max(frame.height, minimumHeight), area.height)
+        let x = min(max(frame.x, area.x), area.x + area.width - width)
+        let y = min(max(frame.y, area.y), area.y + area.height - height)
+        return DesktopWindowPlacement(frame: Frame(x: x, y: y, width: width, height: height), isMaximized: isMaximized)
+    }
+
+    static func saved(_ key: String, in defaults: UserDefaults = .yardlet) -> DesktopWindowPlacement? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(DesktopWindowPlacement.self, from: $0) }
+    }
+
+    func save(_ key: String, in defaults: UserDefaults = .yardlet) {
+        guard frame.width > 0, frame.height > 0, let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: key)
+        defaults.synchronize()
+    }
+}
+
+enum DesktopSidebarWidth {
+    static let minimum: Double = 200
+    static let maximum: Double = 360
+    static let standard: Double = 240
+    static let key = "WindowsSidebarWidth"
+
+    static func clamped(_ width: Double) -> Double {
+        min(max(width.rounded(), minimum), maximum)
+    }
+
+    static func saved(in defaults: UserDefaults = .yardlet) -> Double {
+        let width = defaults.double(forKey: key)
+        return width > 0 ? clamped(width) : standard
+    }
+
+    static func save(_ width: Double, in defaults: UserDefaults = .yardlet) {
+        defaults.set(clamped(width), forKey: key)
+        defaults.synchronize()
+    }
+}

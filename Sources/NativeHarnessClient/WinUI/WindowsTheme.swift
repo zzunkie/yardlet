@@ -5,7 +5,6 @@ import WinUI
 @MainActor
 enum WindowsTheme {
 
-    static let sidebarWidth: Double = 240
     static let contentWidth: Double = 768
     static let conversationInset: Double = 32
     static let composerCornerRadius: Double = 14

@@ -20,6 +20,7 @@ enum ConversationImages {
             let frame = framed(image, corner: 8, name: picture.name)
             frame.width = side
             frame.height = side
+            opensPreview(frame, picture)
             return frame
         }
         let rows = StackPanel()
@@ -81,7 +82,49 @@ enum ConversationImages {
         }
         let frame = framed(image, corner: 8, name: picture.name)
         frame.horizontalAlignment = .left
+        opensPreview(frame, picture)
         return frame
+    }
+
+    private static func opensPreview(_ frame: Border, _ picture: ConversationPicture) {
+        frame.tapped.addHandler { sender, args in
+            args?.handled = true
+            preview(picture, over: (sender as? UIElement)?.xamlRoot)
+        }
+    }
+
+    private static var isPreviewing = false
+
+    private static func preview(_ picture: ConversationPicture, over root: XamlRoot?) {
+        guard !isPreviewing, let root, let bitmap = bitmap(for: picture, decodeHeight: nil) else { return }
+        isPreviewing = true
+        let width = Double(root.size.width), height = Double(root.size.height)
+        let scale = max(Double(root.rasterizationScale), 1)
+        let image = Image()
+        image.source = bitmap
+        image.stretch = .uniform
+        image.horizontalAlignment = .center
+        image.verticalAlignment = .center
+        image.maxWidth = max(240, width - 160)
+        image.maxHeight = max(200, height - 220)
+        image.imageOpened.addHandler { sender, _ in
+            guard let shown = sender as? Image, bitmap.pixelWidth > 0, bitmap.pixelHeight > 0 else { return }
+            shown.maxWidth = min(shown.maxWidth, Double(bitmap.pixelWidth) / scale)
+            shown.maxHeight = min(shown.maxHeight, Double(bitmap.pixelHeight) / scale)
+        }
+        try? AutomationProperties.setName(image, picture.name)
+        let dialog = ContentDialog()
+        dialog.title = picture.name
+        dialog.content = image
+        dialog.closeButtonText = L10n.string("Close")
+        dialog.xamlRoot = root
+        _ = dialog.resources?.insert("ContentDialogMaxWidth", max(548, width - 96))
+        _ = dialog.resources?.insert("ContentDialogMaxHeight", max(400, height - 64))
+        QAEventLog.shared.write("image preview: \(picture.name)")
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            isPreviewing = false
+        }
     }
 
     private static func centerCrop(_ image: Image) {

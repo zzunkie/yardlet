@@ -8,27 +8,32 @@ final class TaskKeys {
     var shown: () -> (selection: WindowItem, session: SessionRecord?) = { (.home, nil) }
     var activate: (WindowItem) -> Void = { _ in }
     var newTask: () -> Void = {}
-    var openModelMenu: () -> Void = {}
+    var openModelMenu: (() -> Void)?
+    var openSettings: (() -> Void)?
 
-    private let model: AppModel
+    private let source: TaskSource
     private let sidebar: TaskSidebar
+    private let splitter: SidebarSplitter
     private let actions: TaskActions
 
-    init(model: AppModel, sidebar: TaskSidebar, actions: TaskActions) {
-        self.model = model
+    init(source: TaskSource, sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
+        self.source = source
         self.sidebar = sidebar
+        self.splitter = splitter
         self.actions = actions
     }
 
     func install(on element: UIElement) {
         element.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, let action = self.action(for: args.key) else { return }
+            guard let self, let args,
+                  let action = self.action(for: args.key, typing: args.originalSource is TextBox
+                                               || args.originalSource is PasswordBox) else { return }
             args.handled = true
             action()
         }
     }
 
-    private func action(for key: UWP.VirtualKey) -> (@MainActor () -> Void)? {
+    private func action(for key: UWP.VirtualKey, typing: Bool) -> (@MainActor () -> Void)? {
         let control = Self.isDown(VK_CONTROL), shift = Self.isDown(VK_SHIFT), alt = Self.isDown(VK_MENU)
         if alt, Self.isDown(VK_RMENU) { return nil }
         switch (key.rawValue, control, shift, alt) {
@@ -48,7 +53,7 @@ final class TaskKeys {
                 guard let self, case let .session(id, _)? = self.targets().pin else { return }
                 self.actions.togglePinned(id)
             }
-        case (UWP.VirtualKey.u.rawValue, true, true, false):
+        case (UWP.VirtualKey.u.rawValue, true, true, false) where source.managesTasks:
             return { [weak self] in
                 guard let self, let id = self.targets().markUnread else { return }
                 self.actions.markUnread(id)
@@ -59,8 +64,19 @@ final class TaskKeys {
                 self.actions.archive(id)
             }
         case (UWP.VirtualKey.m.rawValue, true, true, false):
-            return { [weak self] in self?.openModelMenu() }
-        case (UWP.VirtualKey.f2.rawValue, false, false, false):
+            guard openModelMenu != nil else { return nil }
+            return { [weak self] in self?.openModelMenu?() }
+        case (UWP.VirtualKey.b.rawValue, true, false, false), (220, true, false, false):
+            return { [weak self] in self?.splitter.toggle() }
+        case (UWP.VirtualKey.f.rawValue, true, false, false):
+            return { [weak self] in
+                self?.splitter.show()
+                self?.sidebar.focusSearch()
+            }
+        case (188, true, false, false):
+            guard openSettings != nil else { return nil }
+            return { [weak self] in self?.openSettings?() }
+        case (UWP.VirtualKey.f2.rawValue, false, false, false) where !typing && source.managesTasks:
             return { [weak self] in
                 guard let self, let id = self.targets().archive else { return }
                 self.actions.rename(id)
@@ -72,10 +88,11 @@ final class TaskKeys {
 
     private func targets() -> TaskCommandTargets {
         let (selection, session) = shown()
+        let lists = source.lists()
         return TaskCommandTargets.make(
             layout: sidebar.layout, selection: selection, shownSession: session,
-            sidebarSessions: model.sidebarSessions, splits: [], details: model.taskAttentionDetails,
-            shellBusy: model.shellBusySessionIDs)
+            sidebarSessions: lists.groups.flatMap(\.sessions) + lists.chats, splits: [], details: lists.details,
+            shellBusy: lists.shellBusy)
     }
 
     private func go(_ row: KeyPath<TaskCommandTargets, WindowItem?>) {

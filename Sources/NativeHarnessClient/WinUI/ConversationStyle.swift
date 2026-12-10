@@ -25,8 +25,6 @@ enum ConversationStyle {
 
     static func codeFont() -> FontFamily { FontFamily("Cascadia Mono, Consolas") }
 
-    static func lineHeight(_ size: Double) -> Double { (size * 1.2 + proseLineSpacing).rounded() }
-
     static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039))
     static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227))
     static let green = Tint(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294))

@@ -61,6 +61,12 @@ final class TaskSidebar {
         }
     }
 
+    func focusSearch() {
+        try? view.updateLayout()
+        _ = try? search.focus(.programmatic)
+        try? search.selectAll()
+    }
+
     private func markChosen() {
         places.choose(chosen == .home ? Self.homeKey : nil)
         let taskKey: String? = if case let .task(id) = chosen { Self.key(id) } else { nil }
@@ -82,7 +88,6 @@ final class TaskSidebar {
     private static func key(_ id: UUID) -> String { "task:" + id.uuidString }
 
     private func make(footer custom: FrameworkElement?) {
-        view.width = WindowsTheme.sidebarWidth
         for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
                        GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let row = RowDefinition()

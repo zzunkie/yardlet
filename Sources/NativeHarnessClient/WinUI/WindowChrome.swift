@@ -16,6 +16,10 @@ final class WindowChrome {
     private var window: Window?
     private var shownPassthrough: [[Int32]] = []
     private var shownInset: Double = -1
+    private var leading: Double = 0
+    private var brand: Grid?
+    private static let brandLeading: Double = 16
+    private static let brandTrailing: Double = 12
 
     init(header: FrameworkElement, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
@@ -39,7 +43,9 @@ final class WindowChrome {
         sidebar.margin = Thickness(left: 0, top: Self.titleBarHeight, right: 0, bottom: 0)
         let root = Grid()
         root.children.append(content)
-        let bar = Self.titleBar(title, subtitle: subtitle)
+        let (bar, brand) = Self.titleBar(title, subtitle: subtitle)
+        self.brand = brand
+        brand.width = Self.brandWidth(sidebar.width)
         root.children.append(bar)
         window.content = root
         try? window.setTitleBar(bar)
@@ -50,6 +56,17 @@ final class WindowChrome {
         }
         WindowsTheme.follow(root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
+    }
+
+    func follow(sidebarWidth: Double, isShown: Bool) {
+        brand?.width = Self.brandWidth(isShown ? sidebarWidth : DesktopSidebarWidth.standard)
+        leading = isShown ? 0 : DesktopSidebarWidth.standard - Self.brandTrailing
+        band.padding = Thickness(left: leading, top: 0, right: max(shownInset, 0), bottom: 0)
+    }
+
+    private static func brandWidth(_ sidebarWidth: Double) -> Double {
+        max(0, (sidebarWidth.isFinite && sidebarWidth > 0 ? sidebarWidth : DesktopSidebarWidth.standard)
+            - brandLeading - brandTrailing)
     }
 
     static func styleContent(_ content: Border) {
@@ -65,7 +82,7 @@ final class WindowChrome {
         let inset = Double(window.appWindow.titleBar.rightInset) / max(scale, 1)
         if inset != shownInset {
             shownInset = inset
-            band.padding = Thickness(left: 0, top: 0, right: inset, bottom: 0)
+            band.padding = Thickness(left: leading, top: 0, right: inset, bottom: 0)
         }
         let rects = passthrough().compactMap { Self.bounds(of: $0, scale: scale) }
         let edges = rects.map { [$0.x, $0.y, $0.width, $0.height] }
@@ -94,15 +111,14 @@ final class WindowChrome {
     private static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
     private static let layerFill = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
 
-    private static func titleBar(_ title: String, subtitle: TextBlock?) -> Grid {
+    private static func titleBar(_ title: String, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
         let bar = Grid()
         bar.height = titleBarHeight
         bar.verticalAlignment = .top
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         row.columnSpacing = 12
-        row.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
-        row.width = WindowsTheme.sidebarWidth - 28
+        row.margin = Thickness(left: brandLeading, top: 0, right: 0, bottom: 0)
         row.horizontalAlignment = .left
         row.verticalAlignment = .center
         if let mark = PackagedImage.bitmap(named: "yardlet", subdirectory: "AppMark") {
@@ -133,6 +149,6 @@ final class WindowChrome {
         try? Grid.setColumn(lines, 1)
         row.children.append(lines)
         bar.children.append(row)
-        return bar
+        return (bar, row)
     }
 }

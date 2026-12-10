@@ -58,6 +58,16 @@ enum WindowsBrowser {
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard url.scheme == "https" else { return false }
+        return shellOpen(url)
+    }
+
+    @discardableResult
+    static func openLink(_ url: URL) -> Bool {
+        guard let url = ConversationLinkPolicy.externalURL(url) else { return false }
+        return shellOpen(url)
+    }
+
+    private static func shellOpen(_ url: URL) -> Bool {
         let result = url.absoluteString.withCString(encodedAs: UTF16.self) { address in
             "open".withCString(encodedAs: UTF16.self) { verb in
                 ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
