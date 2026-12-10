@@ -103,6 +103,7 @@ struct HostBundleLayout {
 }
 
 final class EventOutput: @unchecked Sendable {
+    static let maximumMessageLength = 64 * 1024 * 1024
     private let descriptor: Int32
     private let lock = NSLock()
 
@@ -114,6 +115,10 @@ final class EventOutput: @unchecked Sendable {
     @discardableResult
     func write(_ event: [String: Any]) -> Int {
         guard let body = try? JSONSerialization.data(withJSONObject: event) else { return 0 }
+        guard body.count <= Self.maximumMessageLength else {
+            HostLog.write("event not sent: \(event.keys.sorted().joined(separator: ",")) is \(body.count) bytes")
+            return 0
+        }
         var length = UInt32(body.count).bigEndian
         var data = Data(bytes: &length, count: 4)
         data.append(body)

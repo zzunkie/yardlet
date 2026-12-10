@@ -229,7 +229,8 @@ CommandReader.start(
     onCommand: { data in MainRunLoop.perform { BrowserHost.shared.receive(data) } },
     onEnd: { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 )
-signal(SIGTERM) { _ in }
+func leaveTerminationToTheSignalSource(_: Int32) {}
+signal(SIGTERM, leaveTerminationToTheSignalSource)
 let terminationSignal = TerminationSignal.start { MainRunLoop.perform { BrowserHost.shared.shutdown() } }
 
 yardlet_cef_run_message_loop()

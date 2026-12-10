@@ -690,7 +690,7 @@ final class BrowserAgentTools {
         }
         if page.cdp.networkLog != nil {
             _ = try? await send(page, "Network.enable", [
-                "maxTotalBufferSize": .integer(0), "maxResourceBufferSize": .integer(0), "maxPostDataSize": .integer(0)
+                "maxTotalBufferSize": .integer(0), "maxResourceBufferSize": .integer(0), "maxPostDataSize": .integer(1)
             ])
         }
         try? await page.cdp.attachFrames()
