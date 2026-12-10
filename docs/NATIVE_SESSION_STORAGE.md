@@ -1295,10 +1295,10 @@ own page.
   replaces it. Codex CLI 0.175.0 removed `codex cloud` and offers no other way to list cloud tasks, so the listing
   works only with an earlier Codex CLI. When the command exits with code 2 naming `cloud` as an unrecognized
   subcommand, Yardlet empties the list and does not run it again for that Codex binary (its resolved path,
-  modification time and size) until the selected Codex changes or the app restarts. The list is kept in memory only:
-  Yardlet writes nothing to its index or preferences for it, and the CLI keeps its own sign-in as it does for any
-  command. No other `codex cloud` command runs (no `exec`, `apply` or `diff`), so no cloud task changes and no model
-  turn starts.
+  modification time and size) until the selected Codex changes or the app restarts. If it cannot read that
+  modification time or size, it asks again on the next pass. The list is kept in memory only: Yardlet writes nothing
+  to its index or preferences for it, and the CLI keeps its own sign-in as it does for any command. No other `codex
+  cloud` command runs (no `exec`, `apply` or `diff`), so no cloud task changes and no model turn starts.
 - **A dot's Codex tasks:** the tasks the person's dots started, which the dots' details list as **Codex tasks**
   ([PERSONAL_AGENTS.md](PERSONAL_AGENTS.md), "Details"), also list here. They are read through the app's watch on the
   dots (`PersonalAgentWatch.reading`: the reader of the account a window last opened the dots with, while Settings

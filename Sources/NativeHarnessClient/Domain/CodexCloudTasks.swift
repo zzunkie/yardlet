@@ -23,12 +23,12 @@ enum CodexCloudTasks {
         let modified: Date?
         let size: Int?
 
-        init(_ executable: URL) {
+        var isKnown: Bool { modified != nil || size != nil }
+
+        @concurrent static func of(_ executable: URL) async -> Binary {
             let resolved = executable.resolvingSymlinksInPath()
-            let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path(percentEncoded: false))
-            path = resolved.path(percentEncoded: false)
-            modified = attributes?[.modificationDate] as? Date
-            size = (attributes?[.size] as? NSNumber)?.intValue
+            let values = try? resolved.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            return Binary(path: resolved.nativePath, modified: values?.contentModificationDate, size: values?.fileSize)
         }
     }
 

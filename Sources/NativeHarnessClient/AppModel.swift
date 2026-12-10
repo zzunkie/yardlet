@@ -4415,8 +4415,12 @@ final class AppModel {
 
     func refreshCodexCloudTasks() async {
         guard !isVisualFixture, let codex = runtimeSelections.selectedURL(for: .codex) else { return }
-        let binary = CodexCloudTasks.Binary(codex)
-        guard codexCloudListing.unsupported != binary else { return }
+        let binary = await CodexCloudTasks.Binary.of(codex)
+        guard !Task.isCancelled else { return }
+        if codexCloudListing.unsupported == binary {
+            if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
+            return
+        }
         let home = (codexEnvironmentManager?.paths ?? CodexEnvironmentPaths.live()).nativeHomeURL.nativePath
         var tasks: [CodexCloudTask] = []
         var cursor: String?
@@ -4426,7 +4430,7 @@ final class AppModel {
                 environment: ["CODEX_HOME": home], timeout: .seconds(30), asAgent: true))
             guard !Task.isCancelled else { return }
             if pageIndex == 0, CodexCloudTasks.isUnsupported(result) {
-                codexCloudListing.unsupported = binary
+                if binary.isKnown { codexCloudListing.unsupported = binary }
                 if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
                 return
             }

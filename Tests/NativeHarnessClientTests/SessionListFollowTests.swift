@@ -544,6 +544,9 @@ final class SessionListFollowTests: XCTestCase {
         await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertEqual(model.codexCloudTasks.map(\.id), ["task_e_1"])
 
+        let codex = try XCTUnwrap(model.runtimeSelections.selectedURL(for: .codex))
+        let removedAt = Date(timeIntervalSince1970: 1_850_000_000)
+        try FileManager.default.setAttributes([.modificationDate: removedAt], ofItemAtPath: codex.path(percentEncoded: false))
         await pages.reset([CloudListAnswers.removed, listing])
         await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_100))
         XCTAssertTrue(model.codexCloudTasks.isEmpty, "A Codex without the listing empties the last list")
@@ -552,11 +555,29 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(asked, 1, "The same Codex is not asked again")
         XCTAssertTrue(model.codexCloudTasks.isEmpty)
 
-        let codex = try XCTUnwrap(model.runtimeSelections.selectedURL(for: .codex))
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_900_000_000)],
                                               ofItemAtPath: codex.path(percentEncoded: false))
         await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_300))
         XCTAssertEqual(model.codexCloudTasks.map(\.id), ["task_e_1"], "A changed Codex is asked again")
+
+        await pages.reset([])
+        try FileManager.default.setAttributes([.modificationDate: removedAt], ofItemAtPath: codex.path(percentEncoded: false))
+        await model.followSessionListsNow(now: Date(timeIntervalSince1970: 1_800_000_400))
+        let askedAgain = await pages.commands.count
+        XCTAssertEqual(askedAgain, 0, "Back on the Codex without the listing, it is not asked")
+        XCTAssertTrue(model.codexCloudTasks.isEmpty, "and the other Codex's list does not stay")
+    }
+
+    func testOnlyARemovedCloudSubcommandCountsAsUnsupported() {
+        func result(_ code: Int32, _ stderr: String) -> CLICommandResult {
+            CLICommandResult(exitCode: code, stdout: "", stderr: stderr)
+        }
+        XCTAssertTrue(CodexCloudTasks.isUnsupported(result(2, "error: unrecognized subcommand 'cloud'")))
+        XCTAssertTrue(CodexCloudTasks.isUnsupported(result(2, "error: unknown subcommand: cloud")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(2, "error: unexpected argument '--json' for cloud")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(2, "error: unrecognized subcommand 'list'")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(1, "error: unrecognized subcommand 'cloud'")))
+        XCTAssertFalse(CodexCloudTasks.isUnsupported(result(0, "")))
     }
 
     func testTheAccountMenuOffersTheRefreshAndSaysWhileItRuns() {
