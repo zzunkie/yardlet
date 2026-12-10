@@ -262,8 +262,8 @@ $mainWindow = $process.MainWindowHandle
 $tray = [YardletTray]::Window($process.Id)
 $summary.trayIcon = if ($tray -eq [IntPtr]::Zero) { 'no tray window' } elseif ([YardletTray]::HasIcon($tray)) { 'shown' } else { 'not shown' }
 [void]$process.CloseMainWindow()
-$hidden = Wait-For { $process.HasExited -or -not [YardletTray]::IsWindowVisible($mainWindow) } 10
-$summary.closeToTray = if ($process.HasExited) { 'quit' } elseif ($hidden -and (Read-Events) -contains 'window: hidden to tray') { 'hidden' } else { 'still shown' }
+$hidden = Wait-For { $process.HasExited -or (-not [YardletTray]::IsWindowVisible($mainWindow) -and (Read-Events) -contains 'window: hidden to tray') } 10
+$summary.closeToTray = if ($process.HasExited) { 'quit' } elseif ($hidden) { 'hidden' } else { 'still shown' }
 if ($summary.closeToTray -eq 'hidden') {
     [void][YardletTray]::Click($tray)
     $summary.trayRestore = if (Wait-For { [YardletTray]::IsWindowVisible($mainWindow) } 10) { 'shown' } else { 'still hidden' }
