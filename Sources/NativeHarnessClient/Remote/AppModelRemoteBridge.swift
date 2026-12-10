@@ -190,8 +190,10 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     static func inputPolicy(_ session: SessionRecord, in model: AppModel) -> HarnessComposerInputPolicy {
-        HarnessComposerInputPolicy(harness: session.harness,
-                                   negotiatedImageInput: model.providerCapabilitiesBySessionID[session.id]?.acceptsImageInput)
+        let capabilities = model.providerCapabilitiesBySessionID[session.id]
+        return HarnessComposerInputPolicy(harness: session.harness,
+                                          negotiatedImageInput: capabilities?.acceptsImageInput,
+                                          negotiatedAudioInput: capabilities?.acceptsAudioInput)
     }
 
     static func inputs(for files: [RemoteFile], policy: HarnessComposerInputPolicy) -> [CodexUserInput]? {

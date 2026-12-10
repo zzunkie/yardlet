@@ -404,8 +404,7 @@ struct ClaudeFollowUpDelivery: FollowUpDelivery {
     ) async throws {
         let input = HarnessUserInput.projecting(draft).input
         var outgoing = input
-        outgoing.text = try contextualize(CodexComposerDraft(inputs: [.text(input.promptText)])).text
-        outgoing.mentions = []
+        outgoing.text = try contextualize(CodexComposerDraft(input.text)).text
         try await adapter.send(outgoing, to: handle)
     }
 
@@ -448,8 +447,7 @@ struct TurnByTurnFollowUpDelivery: FollowUpDelivery {
     ) async throws {
         let input = HarnessUserInput.projecting(draft).input
         var outgoing = input
-        outgoing.text = try contextualize(CodexComposerDraft(inputs: [.text(input.promptText)])).text
-        outgoing.mentions = []
+        outgoing.text = try contextualize(CodexComposerDraft(input.text)).text
         try await adapter.send(outgoing, to: handle)
     }
 

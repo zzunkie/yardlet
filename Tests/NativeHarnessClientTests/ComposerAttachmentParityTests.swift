@@ -295,7 +295,9 @@ final class ComposerAttachmentParityTests: XCTestCase {
 
         let carriedInputs = await carrying.sentInputs
         let received = try XCTUnwrap(carriedInputs.last)
-        XCTAssertEqual(received.text, "look\n@/repo/README.md")
+        XCTAssertEqual(received.text, "look")
+        XCTAssertEqual(received.mentions, [URL(filePath: "/repo/README.md")])
+        XCTAssertEqual(received.promptText, "look\n@/repo/README.md")
         XCTAssertEqual(received.images.map(\.mimeType), ["image/png"])
         XCTAssertEqual(
             received.images.map { $0.url.path(percentEncoded: false) },
@@ -373,8 +375,10 @@ final class ComposerAttachmentParityTests: XCTestCase {
             mentions: [paper, notes, clip]
         )
         func promptBlocks(_ transport: FakeACPTransport) async throws -> [JSONValue] {
-            let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"),
-                                     transportFactory: { transport })
+            let adapter = YHPProviderCompatibilityAdapter(
+                adapter: ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"),
+                                    transportFactory: { transport }),
+                manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
             let handle = try await adapter.createSession(CreateHarnessSessionRequest(
                 localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/acp-workspace"), initialPrompt: nil))
             try await adapter.send(input, to: handle)
@@ -397,6 +401,56 @@ final class ComposerAttachmentParityTests: XCTestCase {
         let earlier = try await promptBlocks(FakeACPTransport())
         XCTAssertEqual(earlier.map { $0["type"]?.stringValue }, ["text"])
         XCTAssertEqual(earlier.first?["text"]?.stringValue, input.promptText)
+    }
+
+    @MainActor
+    func testAMessageAndAQueuedOneCarryTheirFilesFromTheAppToTheAgent() async throws {
+        let sound = try makeImage("note.wav", bytes: [1, 2])
+        let paper = try makeImage("paper.pdf", bytes: Array("%PDF".utf8))
+        let root = sound.deletingLastPathComponent()
+        let agy = try makeExecutable("agy", version: "1.5.27")
+        let transport = FakeACPTransport(advertisesMediaPrompts: true, exposesAntigravity: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("AttachmentParityMedia")))
+        let model = AppModel(
+            store: SessionStore(repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+            registry: HarnessRegistry { _, _ in
+                YHPProviderCompatibilityAdapter(
+                    adapter: ACPAdapter(kind: .antigravityCLI, executableURL: agy,
+                                        transportFactory: { transport }),
+                    manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+            },
+            codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: "queue."),
+            preferences: defaults,
+            restoresIndexOnLaunch: false
+        )
+        addTeardownBlock { await model.shutdown() }
+        let created = await model.createSession(harness: .antigravityCLI, workspaceURL: root,
+                                                runtimeExecutableURL: agy, title: "Media")
+        let task = try XCTUnwrap(created, model.errorBySessionID.values.first ?? "Missing task")
+        let input = HarnessUserInput(text: "listen", media: [try XCTUnwrap(.init(url: sound))], mentions: [paper])
+        func lastPrompt() async -> [JSONValue] {
+            let prompt = await transport.requestValues.last { $0["method"]?.stringValue == "session/prompt" }
+            return prompt?["params"]?["prompt"]?.arrayValue ?? []
+        }
+
+        await model.send(input, to: task)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        let sent = await lastPrompt()
+        XCTAssertEqual(sent.map { $0["type"]?.stringValue }, ["text", "resource", "audio"])
+        XCTAssertEqual(sent.first?["text"]?.stringValue, "listen")
+        XCTAssertEqual(sent[1]["resource"]?["mimeType"]?.stringValue, "application/pdf")
+        XCTAssertEqual(sent[2]["data"]?.stringValue, Data([1, 2]).base64EncodedString())
+
+        let queued = CodexComposerDraft(input)
+        XCTAssertEqual(HarnessUserInput.projecting(queued).input, input)
+        model.followUps.append(QueuedFollowUp(draft: queued), to: task.id)
+        await transport.completePrompt()
+        try await waitUntil { await transport.requestValues.filter { $0["method"]?.stringValue == "session/prompt" }.count == 2 }
+        let next = await lastPrompt()
+        XCTAssertEqual(next.map { $0["type"]?.stringValue }, ["text", "resource", "audio"])
+        XCTAssertEqual(next.first?["text"]?.stringValue, "listen")
+        await transport.completePrompt()
     }
 
     func testMediaThatCannotGoEmbeddedStaysAPathLine() throws {

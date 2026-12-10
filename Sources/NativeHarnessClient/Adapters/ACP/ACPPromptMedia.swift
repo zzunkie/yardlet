@@ -56,6 +56,11 @@ struct ACPPromptContent: Equatable, Sendable {
     static let maximumMediaBytes = 20_000_000
     static let maximumTotalMediaBytes = 50_000_000
 
+    static func mayCarryMedia(_ input: HarnessUserInput, support: ACPPromptMediaSupport) -> Bool {
+        (input.media + input.mentions.compactMap(HarnessUserInput.MediaAttachment.init(url:)))
+            .contains { support.carries($0.kind) }
+    }
+
     static func prepare(
         _ input: HarnessUserInput,
         support: ACPPromptMediaSupport,
@@ -67,7 +72,7 @@ struct ACPPromptContent: Equatable, Sendable {
         var mentions: [URL] = []
         var budget = maximumTotalMediaBytes
         for candidate in candidates {
-            guard let attachment = candidate.attachment, support.carries(attachment.kind),
+            guard budget > 0, let attachment = candidate.attachment, support.carries(attachment.kind),
                   let data = read(attachment.url, min(maximumMediaBytes, budget)) else {
                 mentions.append(candidate.url)
                 continue

@@ -110,8 +110,11 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                 L10n.format("%@ cannot send image attachments", kind.displayName)
             )
         }
+        let files: [HarnessProtocolContentBlock] = input.media.map {
+            .file(path: $0.url.path(percentEncoded: false), mimeType: $0.mimeType)
+        } + input.mentions.map { .file(path: $0.path(percentEncoded: false), mimeType: nil) }
         try await submit(
-            [.text(input.promptText)] + (try input.images.map { image in
+            [.text(input.text)] + (try input.images.map { image in
                 if image.url.scheme == "data" {
                     guard let encoded = InlineImageInput.image(from: image.url), encoded.mimeType == image.mimeType else {
                         throw HarnessAdapterError.capabilityUnavailable(L10n.string("The saved image attachment is unavailable."))
@@ -119,7 +122,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                     return .inlineData(mimeType: encoded.mimeType, base64Data: encoded.base64Data)
                 }
                 return .file(path: image.url.path(percentEncoded: false), mimeType: image.mimeType)
-            }),
+            }) + files,
             to: session
         )
     }

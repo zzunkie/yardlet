@@ -118,7 +118,9 @@ Portable methods:
 
 Session config contains `workspacePath`, optional model/mode IDs, feature values, and namespaced
 extension values. Content blocks are tagged `text`, `inline_data`, `file`, or `remote_url`; adapters
-must reject unsupported blocks before provider dispatch instead of flattening them into text.
+must reject unsupported blocks before provider dispatch instead of flattening them into text. A `file`
+block with a `mimeType` is an attachment (an image, or a sound, video or PDF for an agent that takes
+media); one without is a reference to the path, which the adapter passes on as the person's `@` mention.
 
 ## Event contract
 

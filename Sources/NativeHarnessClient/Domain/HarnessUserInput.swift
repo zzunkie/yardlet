@@ -41,6 +41,10 @@ struct HarnessUserInput: Equatable, Sendable {
             self.url = url.standardizedFileURL
             self.mimeType = mimeType
         }
+
+        var composerInput: CodexUserInput? {
+            kind == .audio ? .localAudio(url) : CodexUserInput.localMention(for: url)
+        }
     }
 
     var text: String

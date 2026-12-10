@@ -1146,8 +1146,9 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   `user_message_chunk`, where its bubble goes, inside the running turn; the log keeps it as a `USER_INPUT` step
   (source `SYSTEM_SDK`), so a later reread shows it once too. Until the hook takes it Yardlet can take it back (edit,
   remove, Stop). A message still in the file when the prompt ends goes back to the queue and starts the next turn, and
-  Stop and send cancels the turn as with the setting off. A message with images, and one sent during a turn the agent
-  started itself (which `agy acp` does not stream), wait for the turn's end.
+  Stop and send cancels the turn as with the setting off. A message with images or with a file the agent takes as
+  media (see "Attachments"), and one sent during a turn the agent started itself (which `agy acp` does not stream),
+  wait for the turn's end, so their files go as blocks rather than as text.
 - **Plan limit and the CLI's other notices:** over ACP the CLI reports nothing structured when its plan limit stops a
   turn. The model request fails with `RESOURCE_EXHAUSTED` (code 429, reason `QUOTA_EXHAUSTED`), which only its own log
   and conversation file keep; the client gets one message chunk the CLI writes itself, `\n⚠ <the service's words>\n`

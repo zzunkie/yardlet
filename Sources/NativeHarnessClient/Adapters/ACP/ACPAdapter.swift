@@ -1201,6 +1201,7 @@ actor ACPAdapter:
     ) async throws {
         try requireRegistered(session)
         guard let liveSteer, liveSteer.isEnabled(), priority == .next, input.images.isEmpty,
+              !ACPPromptContent.mayCarryMedia(input, support: advertisedPromptMedia ?? .none),
               promptTasks[session.localSessionID] != nil else { throw HarnessFollowUpNotNow() }
         var ledger = steerLedgers[session.localSessionID] ?? AntigravitySteerLedger()
         if liveSteer.takeBack(for: session.providerSessionID) == nil { ledger.hookTookWaiting() }

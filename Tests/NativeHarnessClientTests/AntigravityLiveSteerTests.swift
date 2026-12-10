@@ -203,11 +203,12 @@ final class AntigravityLiveSteerTests: XCTestCase {
     }
 
     @MainActor
-    private func runningApp() async throws -> (AppModel, SessionRecord, FakeACPTransport, AntigravityLiveSteer, String) {
+    private func runningApp(media: Bool = false) async throws
+        -> (AppModel, SessionRecord, FakeACPTransport, AntigravityLiveSteer, String) {
         UserDefaults.yardlet.set(true, forKey: AntigravityLiveSteer.preferenceKey)
         addTeardownBlock { UserDefaults.yardlet.removeObject(forKey: AntigravityLiveSteer.preferenceKey) }
         let steer = plugin()
-        let transport = FakeACPTransport(exposesAntigravity: true)
+        let transport = FakeACPTransport(advertisesMediaPrompts: media, exposesAntigravity: true)
         let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/usr/bin/true"), launchArguments: ["acp"],
                                  liveSteer: steer, transportFactory: { transport })
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("AntigravityLiveSteer")))
@@ -233,13 +234,15 @@ final class AntigravityLiveSteerTests: XCTestCase {
 
     @MainActor
     func testAMessageThatCannotJoinTheTurnNowKeepsItsPlaceInTheQueue() async throws {
-        let (model, task, _, steer, conversation) = try await runningApp()
+        let (model, task, _, steer, conversation) = try await runningApp(media: true)
         await model.submitFollowUp(HarnessUserInput(text: "Queued for later"), action: .queue, to: task)
         let image = HarnessUserInput(text: "Like this", images: [.init(url: root.appending(path: "shot.png"), mimeType: "image/png")])
         await model.submitFollowUp(image, action: .steer, to: task)
+        let paper = HarnessUserInput(text: "And this", mentions: [root.appending(path: "paper.pdf")])
+        await model.submitFollowUp(paper, action: .steer, to: task)
         let queue = model.followUps.queue(for: task.id)
-        XCTAssertEqual(queue.map(\.draft.text), ["Queued for later", "Like this"])
-        XCTAssertEqual(queue.map(\.state), [.pending, .pending])
+        XCTAssertEqual(queue.map(\.draft.text), ["Queued for later", "Like this", "And this"])
+        XCTAssertEqual(queue.map(\.state), [.pending, .pending, .pending])
         XCTAssertNil(steer.takeBack(for: conversation), "nothing was left for the hook")
     }
 
