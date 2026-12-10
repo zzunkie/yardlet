@@ -83,9 +83,9 @@ jobs:
           fi
           kill "$pid"
           echo "Yardlet was still running after 30 seconds"
-      # Started without Yardlet, the host loads CEF and stops at the missing Mach bootstrap name, which
-      # it reports on standard output: macOS let it run. Entitlements macOS refuses end it before main
-      # with SIGKILL (status 137) and no output.
+      # Started without Yardlet, the host reaches main and exits with status 1 because its command
+      # socket does not come from Yardlet: macOS let it run. Entitlements macOS refuses end it before
+      # main with SIGKILL (status 137).
       - name: Start the browser host
         if: ${{ !cancelled() }}
         run: |
@@ -94,8 +94,8 @@ jobs:
           perl -e 'alarm 60; exec { $ARGV[0] } @ARGV or die "exec: $!\n"' "$host" < /dev/null > host.out 2> host.err || status=$?
           cat -v host.out
           cat host.err
-          if ! grep -a -q "Mach bootstrap name" host.out; then
-            echo "::error::the browser host did not start (status $status)"
+          if [[ $status -ne 1 ]]; then
+            echo "::error::the browser host did not reach main (status $status)"
             log show --last 3m --style compact \
               --predicate 'process == "amfid" OR sender == "AppleMobileFileIntegrity"' | grep -v SecTrust | tail -20 || true
             exit 1
