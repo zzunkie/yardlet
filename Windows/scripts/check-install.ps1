@@ -188,8 +188,12 @@ function Open-Installed([string] $label, [switch] $Medium) {
 }
 
 function Close-Installed([string] $label) {
+    $tray = Get-Content (Join-Path $OutDirectory "$Name-$label-events.log") -ErrorAction SilentlyContinue |
+        Where-Object { $_ -like 'tray: *' } | Select-Object -First 1
+    $summary["$label-tray"] = "$tray"
+    $expected = if ($tray -eq 'tray: not added') { 'quit when its window closed' } else { 'quit from the tray' }
     $summary["$label-close"] = Close-Yardlet $script:process
-    if ($summary["$label-close"] -ne 'quit from the tray') { Finish "$label`: $($summary["$label-close"])" }
+    if ($summary["$label-close"] -ne $expected) { Finish "$label`: $($summary["$label-close"])" }
     $code = $script:process.ExitCode
     if ($code -ne 0) { Finish ("$label`: quit with exit code 0x{0:X8}" -f $code) }
 }

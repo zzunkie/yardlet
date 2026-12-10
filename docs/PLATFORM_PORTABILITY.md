@@ -491,7 +491,8 @@ pull request does not run it a second time. It builds a release, opens it on the
 runner, measures it, types Korean into its composer through the Microsoft Korean IME, and checks that Shift+Enter
 starts a new line and sends nothing, and that the notification area icon is shown, closing the window hides it,
 a click on the icon shows it again and the icon's Quit command ends the app with exit code 0
-(`Windows/scripts/check-window.ps1`, with `Windows/scripts/tray.ps1`; the install check quits the same way). It then starts the relay (`relay/`) and the fixture host on it
+(`Windows/scripts/check-window.ps1`, with `Windows/scripts/tray.ps1`; the install check quits the same way, and accepts a quit on close only where the icon could not be added: a
+process the check starts at medium integrity cannot reach the runner's elevated Explorer). It then starts the relay (`relay/`) and the fixture host on it
 (`Windows/scripts/start-remote-host.ps1`) and, in the same step, since a Windows runner ends the programs a step
 started when the step ends, pairs the app with the host through Connect to a Mac, opens a task, sends a message and
 waits for the answer to stream in, captures the host's tasks that wait on an approval or a question, ended on an error
