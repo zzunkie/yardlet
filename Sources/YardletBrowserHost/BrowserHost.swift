@@ -906,7 +906,31 @@ final class BrowserHost {
     }
 
     func devTools(tab: Int, message: String) {
-        send(["devTools": ["tab": tab, "message": message]])
+        guard message.utf8.count > EventOutput.maximumMessageLength
+                || output.write(["devTools": ["tab": tab, "message": message]]) == 0 else { return }
+        let size = message.utf8.count
+        guard let id = Self.oversizedDevToolsMessageID(message) else {
+            let method = Self.oversizedDevToolsMethod(message) ?? "-"
+            return HostLog.write("devtools event dropped tab=\(tab) method=\(method) bytes=\(size)")
+        }
+        HostLog.write("devtools response replaced with an error tab=\(tab) id=\(id) bytes=\(size)")
+        let reason = "The response is \(size) bytes, more than the browser host can pass on"
+        guard let data = try? JSONSerialization.data(withJSONObject: ["id": id, "error": ["code": -32000, "message": reason]])
+        else { return }
+        send(["devTools": ["tab": tab, "message": String(decoding: data, as: UTF8.self)]])
+    }
+
+    static func oversizedDevToolsMessageID(_ message: String) -> Int? {
+        let head = String(decoding: message.utf8.prefix(64), as: UTF8.self)
+        let tail = String(decoding: message.utf8.suffix(64), as: UTF8.self)
+        if let match = head.firstMatch(of: /^\{\s*"id"\s*:\s*(\d+)\s*,/) { return Int(match.1) }
+        if let match = tail.firstMatch(of: /,\s*"id"\s*:\s*(\d+)\s*\}\s*$/) { return Int(match.1) }
+        return nil
+    }
+
+    static func oversizedDevToolsMethod(_ message: String) -> String? {
+        let head = String(decoding: message.utf8.prefix(256), as: UTF8.self)
+        return head.firstMatch(of: /"method"\s*:\s*"([^"]{1,128})"/).map { String($0.1) }
     }
 
     private func setHidden(_ tab: Int, _ hidden: Bool) {

@@ -217,6 +217,10 @@ func launchFromYardlet() -> Launch {
 nonisolated(unsafe) var program: pid_t = 0
 let forwarded = [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2]
 
+func forward(_ signalNumber: Int32) {
+    _ = kill(program, signalNumber)
+}
+
 func host(_ launch: Launch) -> Never {
     var blocked = sigset_t()
     sigemptyset(&blocked)
@@ -225,7 +229,7 @@ func host(_ launch: Launch) -> Never {
     program = spawn(launch.executable, launch.arguments, environment: launch.environment, directory: launch.directory,
                     replacing: false, disclaimed: false)
     for signalNumber in forwarded {
-        signal(signalNumber) { _ = kill(program, $0) }
+        signal(signalNumber, forward)
     }
     sigprocmask(SIG_UNBLOCK, &blocked, nil)
     let null = open("/dev/null", O_RDWR)

@@ -124,10 +124,6 @@ do {
     print("Pairing URL\(singleUse ? " (single use, 5 minutes)" : " (reusable)"): \(secureURL?.absoluteString ?? "-")")
     print("Room: \(identity.room)")
 }
-signal(SIGINT) { _ in
-    print("\nStopped.")
-    exit(0)
-}
 while true {
     try? await Task.sleep(for: .seconds(3600))
 }

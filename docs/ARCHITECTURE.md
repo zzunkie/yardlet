@@ -177,6 +177,7 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 | `AppModelStateLintTests` | `AppModel` gains no stored properties and no dictionaries keyed by an ID; a feature's state gets an owner of its own. |
 | `TaskRuntimeLintTests` | Only `AppModel+TaskRuntime.swift` decides which CLI a task runs. |
 | `ViewSourceLintTests` | Every prominent button takes the accent. |
+| `SignalHandlerLintTests` | No `main.swift` passes a closure to `signal()`: top-level code runs on the main actor, and such a closure traps when the signal arrives on another thread. |
 | `SurfaceParityLintTests` | Another computer's window draws the platform's own screens through an adapter, and the engine's desktop projections reach both the Mac's views and the Windows app (see "Desktop cross-surface parity"). |
 
 Where a rule has existing exceptions, the test lists them with a count or a limit that may only fall. A change
