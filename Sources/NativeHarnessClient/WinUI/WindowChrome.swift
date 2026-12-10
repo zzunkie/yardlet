@@ -45,6 +45,9 @@ final class WindowChrome {
         try? window.setTitleBar(bar)
         pointerSource = try? InputNonClientPointerSource.getForWindowId(window.appWindow.id)
         root.layoutUpdated.addHandler { [weak self] _, _ in self?.placeRegions() }
+        root.loaded.addHandler { [weak self, weak root] _, _ in
+            root?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
+        }
         WindowsTheme.follow(root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
     }
@@ -57,8 +60,8 @@ final class WindowChrome {
     }
 
     private func placeRegions() {
-        guard let window else { return }
-        let scale = band.xamlRoot.map { Double($0.rasterizationScale) } ?? 1
+        guard let window, let xamlRoot = band.xamlRoot else { return }
+        let scale = Double(xamlRoot.rasterizationScale)
         let inset = Double(window.appWindow.titleBar.rightInset) / max(scale, 1)
         if inset != shownInset {
             shownInset = inset
@@ -68,7 +71,11 @@ final class WindowChrome {
         let edges = rects.map { [$0.x, $0.y, $0.width, $0.height] }
         guard edges != shownPassthrough, let pointerSource else { return }
         shownPassthrough = edges
-        try? pointerSource.setRegionRects(.passthrough, rects)
+        if rects.isEmpty {
+            try? pointerSource.clearRegionRects(.passthrough)
+        } else {
+            try? pointerSource.setRegionRects(.passthrough, rects)
+        }
     }
 
     private static func bounds(of element: FrameworkElement, scale: Double) -> RectInt32? {
@@ -77,9 +84,11 @@ final class WindowChrome {
               let rect = try? transform.transformBounds(Rect(x: 0, y: 0, width: Float(element.actualWidth),
                                                               height: Float(element.actualHeight)))
         else { return nil }
-        return RectInt32(x: Int32((Double(rect.x) * scale).rounded(.down)), y: Int32((Double(rect.y) * scale).rounded(.down)),
-                         width: Int32((Double(rect.width) * scale).rounded(.up)),
-                         height: Int32((Double(rect.height) * scale).rounded(.up)))
+        let left = Int32((Double(rect.x) * scale).rounded(.down))
+        let top = Int32((Double(rect.y) * scale).rounded(.down))
+        let right = Int32(((Double(rect.x) + Double(rect.width)) * scale).rounded(.up))
+        let bottom = Int32(((Double(rect.y) + Double(rect.height)) * scale).rounded(.up))
+        return RectInt32(x: left, y: top, width: right - left, height: bottom - top)
     }
 
     private static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
@@ -90,7 +99,7 @@ final class WindowChrome {
         bar.height = titleBarHeight
         bar.verticalAlignment = .top
         let row = Grid()
-        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         row.columnSpacing = 12
         row.margin = Thickness(left: 16, top: 0, right: 0, bottom: 0)
         row.width = WindowsTheme.sidebarWidth - 28
@@ -107,22 +116,22 @@ final class WindowChrome {
         let text = TextBlock()
         text.text = title
         text.fontSize = 12
-        text.verticalAlignment = .center
         text.foreground = WindowsTheme.text.brush
         text.textWrapping = .noWrap
         text.textTrimming = .characterEllipsis
-        text.maxWidth = subtitle == nil ? WindowsTheme.sidebarWidth - 56 : 120
-        try? Grid.setColumn(text, 1)
-        row.children.append(text)
+        let lines = StackPanel()
+        lines.verticalAlignment = .center
+        lines.children.append(text)
         if let subtitle {
-            subtitle.fontSize = 12
-            subtitle.verticalAlignment = .center
+            text.fontWeight = UWP.FontWeight(weight: 500)
+            subtitle.fontSize = 11
             subtitle.foreground = WindowsTheme.secondaryText.brush
             subtitle.textWrapping = .noWrap
             subtitle.textTrimming = .characterEllipsis
-            try? Grid.setColumn(subtitle, 2)
-            row.children.append(subtitle)
+            lines.children.append(subtitle)
         }
+        try? Grid.setColumn(lines, 1)
+        row.children.append(lines)
         bar.children.append(row)
         return bar
     }

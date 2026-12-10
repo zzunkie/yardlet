@@ -157,7 +157,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it and a tall title
   bar of Yardlet's own that is one band with the window, as on the Mac. The sidebar and the content run to the
   window's top edge; the band's 48 points over the sidebar hold Yardlet's mark and the window's title (a remote Mac's
-  window adds its connection), and over the content they hold the task's header, its title menu, harness and state,
+  window puts its connection under the title), and over the content they hold the task's header, its harness, its state
+  and its title menu, trimmed to leave them room,
   or stay empty on Home and in Settings, kept clear of Windows' caption buttons by their inset. The whole band drags
   the window (`Window.SetTitleBar`), except the header's controls, which stay clickable as passthrough regions
   (`InputNonClientPointerSource`). Its
