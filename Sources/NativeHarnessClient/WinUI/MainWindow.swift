@@ -18,6 +18,9 @@ final class MainWindow {
     private var header: TaskHeader?
     private var chrome: WindowChrome?
     private var keys: TaskKeys?
+    private var splitter: SidebarSplitter?
+    private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.mainWindowKey,
+                                                 keepsPosition: true)
     private let timeline = ConversationTimeline(answersFromComposer: true)
     private let composer: TaskComposer
     private var projectionCaches: [SessionRecord.ID: ConversationProjectionCache] = [:]
@@ -46,7 +49,8 @@ final class MainWindow {
 
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
-        try? window.appWindow.resize(SizeInt32(width: 1000, height: 680))
+        placement.restore()
+        window.closed.addHandler { [weak self] _, _ in self?.placement.save() }
 
         let grid = taskPane
         let conversationRow = RowDefinition()
@@ -103,7 +107,11 @@ final class MainWindow {
         let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
         self.chrome = chrome
         chrome.body.child = taskPane
-        let keys = TaskKeys(model: model, sidebar: sidebar, actions: actions)
+        WindowChrome.styleContent(content)
+        content.child = chrome.surface
+        let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
+        self.splitter = splitter
+        let keys = TaskKeys(source: .local(model), sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
             guard let self, self.shown == .task, let session = self.selectedSession else { return (.home, nil) }
             return (.session(session.id), session)
@@ -124,14 +132,12 @@ final class MainWindow {
             case .other: break
             }
         }
+        keys.openSettings = { [weak self] in
+            self?.sidebar?.choose(.settings)
+            self?.show(.settings)
+        }
         keys.install(on: root)
         self.keys = keys
-        SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
-        root.children.append(sidebar.view)
-        WindowChrome.styleContent(content)
-        content.child = chrome.surface
-        try? Grid.setColumn(content, 1)
-        root.children.append(content)
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
         window.activated.addHandler { [weak self] _, args in
             guard let self else { return }
@@ -140,6 +146,7 @@ final class MainWindow {
             SidebarBlink.shared.refresh()
         }
         try? window.activate()
+        placement.finishOpening()
 
         Task {
             await model.restoreIndex()

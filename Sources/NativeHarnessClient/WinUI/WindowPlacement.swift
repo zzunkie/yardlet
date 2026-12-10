@@ -1,0 +1,151 @@
+import Foundation
+import UWP
+import WinAppSDK
+import WinSDK
+import WinUI
+
+@MainActor
+final class WindowPlacement {
+    static let minimumWidth: Double = 760
+    static let minimumHeight: Double = 520
+    static let standardWidth: Double = 1000
+    static let standardHeight: Double = 680
+
+    private let window: Window
+    private let key: String
+    private let keepsPosition: Bool
+    private let handle: HWND?
+    private let presenter: OverlappedPresenter?
+    private var opensMaximized = false
+    private var followsScale = false
+
+    init(window: Window, key: String, keepsPosition: Bool) {
+        self.window = window
+        self.key = key
+        self.keepsPosition = keepsPosition
+        handle = HWND(bitPattern: UInt(window.appWindow.id.value))
+        presenter = try? OverlappedPresenter.create()
+    }
+
+    private var scale: Double {
+        guard let handle else { return 1 }
+        let dpi = GetDpiForWindow(handle)
+        return dpi > 0 ? Double(dpi) / 96 : 1
+    }
+
+    func restore() {
+        if let presenter { try? window.appWindow.setPresenter(presenter) }
+        var current = RECT()
+        if let handle { _ = GetWindowRect(handle, &current) }
+        let saved = DesktopWindowPlacement.saved(key)
+        let standard = DesktopWindowPlacement.Frame(
+            x: Int(current.left), y: Int(current.top),
+            width: Int((Self.standardWidth * scale).rounded()), height: Int((Self.standardHeight * scale).rounded()))
+        var frame = saved?.frame ?? standard
+        if !keepsPosition || saved == nil {
+            frame.x = standard.x
+            frame.y = standard.y
+        }
+        guard let area = Self.workArea(of: Self.monitor(near: frame)) else { return }
+        var placement = DesktopWindowPlacement(frame: frame, isMaximized: saved?.isMaximized ?? false)
+            .fitted(into: area, minimumWidth: 0, minimumHeight: 0)
+        place(placement.frame)
+        let minimum = minimumSize(in: area)
+        let fitted = placement.fitted(into: area, minimumWidth: minimum.width, minimumHeight: minimum.height)
+        if fitted != placement {
+            placement = fitted
+            place(placement.frame)
+        }
+        applyMinimum()
+        opensMaximized = placement.isMaximized
+        let shown = placement.frame
+        QAEventLog.shared.write("window placement: \(shown.width)x\(shown.height)\(opensMaximized ? ", maximized" : "")")
+    }
+
+    func finishOpening() {
+        applyMinimum()
+        followScale()
+        guard opensMaximized else { return }
+        try? presenter?.maximize()
+    }
+
+    private func place(_ frame: DesktopWindowPlacement.Frame) {
+        if keepsPosition {
+            try? window.appWindow.moveAndResize(RectInt32(x: Int32(frame.x), y: Int32(frame.y),
+                                                          width: Int32(frame.width), height: Int32(frame.height)))
+        } else {
+            try? window.appWindow.resize(SizeInt32(width: Int32(frame.width), height: Int32(frame.height)))
+        }
+    }
+
+    private func minimumSize(in area: DesktopWindowPlacement.Frame) -> (width: Int, height: Int) {
+        let scale = scale
+        return (min(Int((Self.minimumWidth * scale).rounded()), area.width),
+                min(Int((Self.minimumHeight * scale).rounded()), area.height))
+    }
+
+    private func applyMinimum() {
+        guard let presenter, let handle,
+              let area = Self.workArea(of: MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))) else { return }
+        let minimum = minimumSize(in: area)
+        presenter.preferredMinimumWidth = Int32(minimum.width)
+        presenter.preferredMinimumHeight = Int32(minimum.height)
+    }
+
+    private func followScale() {
+        guard !followsScale, let content = window.content as? FrameworkElement else { return }
+        followsScale = true
+        let apply: () -> Void = { [weak self] in self?.applyMinimum() }
+        let follow: (XamlRoot?) -> Void = { root in
+            root?.changed.addHandler { _, _ in apply() }
+        }
+        if let root = content.xamlRoot {
+            follow(root)
+        } else {
+            content.loaded.addHandler { [weak content] _, _ in follow(content?.xamlRoot) }
+        }
+    }
+
+    func save() {
+        guard let handle else { return }
+        var placement = WINDOWPLACEMENT()
+        placement.length = UINT(MemoryLayout<WINDOWPLACEMENT>.size)
+        guard GetWindowPlacement(handle, &placement) else { return }
+        let restoresMaximized = placement.flags & UINT(WPF_RESTORETOMAXIMIZED) != 0
+        let isMaximized = placement.showCmd == UINT(SW_SHOWMAXIMIZED)
+            || (placement.showCmd == UINT(SW_SHOWMINIMIZED) && restoresMaximized)
+        let normal = placement.rcNormalPosition
+        let offset = Self.workspaceOffset()
+        DesktopWindowPlacement(
+            frame: .init(x: Int(normal.left) + offset.x, y: Int(normal.top) + offset.y,
+                         width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top)),
+            isMaximized: isMaximized
+        ).save(key)
+    }
+
+    private static func monitor(near frame: DesktopWindowPlacement.Frame) -> HMONITOR? {
+        var rect = RECT(left: LONG(frame.x), top: LONG(frame.y), right: LONG(frame.x + frame.width),
+                        bottom: LONG(frame.y + frame.height))
+        return MonitorFromRect(&rect, DWORD(MONITOR_DEFAULTTONEAREST))
+    }
+
+    private static func workArea(of monitor: HMONITOR?) -> DesktopWindowPlacement.Frame? {
+        guard let work = monitorInfo(monitor)?.rcWork else { return nil }
+        return .init(x: Int(work.left), y: Int(work.top), width: Int(work.right - work.left),
+                     height: Int(work.bottom - work.top))
+    }
+
+    private static func workspaceOffset() -> (x: Int, y: Int) {
+        let primary = MonitorFromPoint(POINT(x: 0, y: 0), DWORD(MONITOR_DEFAULTTOPRIMARY))
+        guard let info = monitorInfo(primary) else { return (0, 0) }
+        return (Int(info.rcWork.left - info.rcMonitor.left), Int(info.rcWork.top - info.rcMonitor.top))
+    }
+
+    private static func monitorInfo(_ monitor: HMONITOR?) -> MONITORINFO? {
+        guard let monitor else { return nil }
+        var info = MONITORINFO()
+        info.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+        guard GetMonitorInfoW(monitor, &info) else { return nil }
+        return info
+    }
+}

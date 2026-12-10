@@ -420,6 +420,7 @@ final class RemoteNewTaskPane {
         starting.visibility = controls.isStarting ? .visible : .collapsed
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
+        card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
         accountLine.text = controls.accountLine ?? ""
         accountLine.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible
         if let line = controls.accountLine { try? ToolTipService.setToolTip(accountLine, line) }

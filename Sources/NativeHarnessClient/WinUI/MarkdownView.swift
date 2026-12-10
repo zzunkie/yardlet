@@ -71,7 +71,6 @@ enum MarkdownView {
     static func text(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
                      tone: ConversationStyle.Tone = .primary) -> TextBlock {
         let block = ConversationStyle.text("", size: size, tone: tone)
-        block.lineHeight = ConversationStyle.lineHeight(size)
         let attributed = content.attributed
         for run in attributed.runs {
             let words = Run()
@@ -82,13 +81,22 @@ enum MarkdownView {
                 if intent.contains(.code) { words.fontFamily = ConversationStyle.codeFont() }
                 if intent.contains(.strikethrough) { words.textDecorations = .strikethrough }
             }
-            if run.link != nil {
-                words.foreground = WindowsTheme.accent.brush
-                words.textDecorations = .underline
+            if let link = run.link.flatMap(ConversationLinkPolicy.externalURL) {
+                block.inlines.append(Self.link(words, to: link))
+            } else {
+                block.inlines.append(words)
             }
-            block.inlines.append(words)
         }
         return block
+    }
+
+    private static func link(_ words: Run, to url: URL) -> Hyperlink {
+        let link = Hyperlink()
+        link.foreground = WindowsTheme.accent.brush
+        link.inlines.append(words)
+        try? ToolTipService.setToolTip(link, url.absoluteString)
+        link.click.addHandler { _, _ in _ = WindowsBrowser.openLink(url) }
+        return link
     }
 
     private static func list(_ items: [(mark: String, item: TranscriptMarkdownListItem)], isLoose: Bool,
@@ -106,7 +114,6 @@ enum MarkdownView {
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
             let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
-            mark.lineHeight = ConversationStyle.lineHeight(ConversationStyle.bodySize)
             mark.margin = Thickness(left: 4, top: 0, right: 10, bottom: 0)
             try? Grid.setRow(mark, Int32(index))
             grid.children.append(mark)

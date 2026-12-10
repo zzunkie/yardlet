@@ -502,6 +502,7 @@ final class NewTaskPane {
         starting.visibility = draft.isCreating ? .visible : .collapsed
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
+        card.fitTaskControls(modelLabel: chips.modelLabel)
 
         card.showNotice(draft.notice ?? (draft.creationFailed
             ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil))

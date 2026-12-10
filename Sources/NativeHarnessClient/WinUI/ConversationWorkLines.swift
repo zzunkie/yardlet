@@ -246,7 +246,6 @@ enum ConversationWorkLines {
                     stack.spacing = 6
                     for text in texts {
                         let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
-                        block.lineHeight = ConversationStyle.lineHeight(ConversationStyle.captionSize)
                         stack.children.append(block)
                     }
                     return stack

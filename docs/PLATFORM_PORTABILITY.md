@@ -157,15 +157,21 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it and a tall title
   bar of Yardlet's own that is one band with the window, as on the Mac. The sidebar and the content run to the
   window's top edge; the band's 48 points over the sidebar hold Yardlet's mark and the window's title (a remote Mac's
-  window puts its connection under the title), and over the content they hold the task's header, its harness, its state
+  window puts its connection under the title), as wide as the sidebar, or at the sidebar's usual width with the header
+  moved past them while the sidebar is hidden, and over the content they hold the task's header, its harness, its state
   and its title menu, trimmed to leave them room,
   or stay empty on Home and in Settings, kept clear of Windows' caption buttons by their inset. The whole band drags
   the window (`Window.SetTitleBar`), except the header's controls, which stay clickable as passthrough regions
-  (`InputNonClientPointerSource`). Its
+  (`InputNonClientPointerSource`). The
+  window opens where it was closed, maximized if it was, fitted onto the work area of the monitor nearest that place so
+  that a monitor unplugged since leaves it on screen, and it keeps at least the Mac's 760 by 520 at the monitor's scale
+  (`WinUI/WindowPlacement.swift`, `DesktopWindowPlacement`, saved in Yardlet's preferences). A host's window keeps the
+  size its last one had and lets Windows place it. Its
   colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set;
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
-  (`WinUI/TaskSidebar.swift`) is the Mac's: Home and Search tasks at the top, then Pinned, Chats and Projects, each
+  (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 200 and 360, a width every
+  window keeps, and hidden or shown again with Ctrl+B or Ctrl+\ (`WinUI/SidebarSplitter.swift`; the edge starts below the title bar): Home and Search tasks at the top, then Pinned, Chats and Projects, each
   project under its name, which collapses it and opens its menu, listing five tasks until Show more, and each task
   nested under the task it was started from, joined to it by the Mac's family guide, with its harness's mark, its
   title (semibold while unread, until the window shows it) and its state at the end; a collapsed family ends in the
@@ -181,14 +187,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   while it works. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
-  for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is chosen; Ctrl+Alt keys pressed with AltGr
-  are left to typing. Below the conversation is the task's
+  for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
+  chosen, unless the focus is in a text field. Ctrl+, opens Settings, Ctrl+F shows the sidebar and moves to its search,
+  and Ctrl+B or Ctrl+\ hides or shows the sidebar. A host's window takes the same keys, except Ctrl+, and the model
+  menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
+  tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing. Below the conversation is the task's
   composer as the Mac's (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
   (the mode or Codex's Plan indicator, the permissions and the model menu, from `ComposerSessionOptionsProjection`,
   in Windows' own menus, `WinUI/ComposerOptionChips.swift`), the context ring where the harness reports its window,
   and Send, which Stop replaces while the turn runs and which stops it through the harness's own cancel
-  (`AppModel.interrupt`). While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
+  (`AppModel.interrupt`). When the card is too narrow for one row, the controls on the right move to a second row, in
+  New task's composer as in a task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
   queued for after it, Ctrl+Enter sends the other way, and the queue-or-steer button beside Stop chooses either; the
   queued messages stand above the text with the Mac's actions for each (`ComposerQueueChip`), and Escape denies a
   waiting tool approval or stops the turn. "+" at the start of the bottom row adds files or photos and folders
@@ -263,13 +273,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   only the latest turns are drawn (`ConversationTurnWindow`, 10 at first) and Load more history draws 10 more, so what
   an update compares and draws in the window is bounded by those turns however long the history. Answers draw their
   Markdown from the engine's reading of it (`WinUI/MarkdownView.swift`, `TranscriptMarkdownDocument`): bold,
-  italic, code, struck and linked words, lists, quotes, code blocks with their language, Copy and the Mac's colors
+  italic, code, struck and linked words (a web or mail link opens in the default browser or mail app, and any other
+  address, such as a file or script, stays plain words, `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
   (`TranscriptCodeSyntax`), tables and rules; code is in Cascadia Mono, or Consolas where it is missing. A message's
   copy shows while the pointer is over it or the keyboard's focus is in it. A file's change opens to the Mac's diff box
   (`WinUI/FileChangeView.swift`). Pictures are drawn as the Mac draws them (`WinUI/ConversationImages.swift`): a sent
   message's images as squares above its bubble, and a call's pictures (`ConversationTool.pictures`: its own, then its
-  MCP result's) small at the end of its folded line and whole when it opens; one that cannot be read shows its name,
-  and a click opens nothing yet, where the Mac opens its image viewer. A compaction is the Mac's marker between two
+  MCP result's) small at the end of its folded line and whole when it opens; one that cannot be read shows its name.
+  A click on a sent image or an opened call's picture shows it fitted to the window under its name, closed with Close
+  or Esc. A compaction is the Mac's marker between two
   rules, and a plan limit's card offers what the Mac's does from the same actions (`AppModel.providerNotices`):
   continuing under another account, continuing on its own when the limit resets, or Resume; the Mac's list of the
   limit's windows and its banked resets stay on the Mac (`WinUI/ConversationNotices.swift`). A turn's sent message

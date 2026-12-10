@@ -23,6 +23,10 @@ final class RemoteHostWindow {
     private var sidebar: TaskSidebar?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
+    private var splitter: SidebarSplitter?
+    private var keys: TaskKeys?
+    private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
+                                                 keepsPosition: false)
     private let drafts = RemoteComposerDrafts()
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
@@ -45,8 +49,9 @@ final class RemoteHostWindow {
     }
 
     func open() {
-        try? window.appWindow.resize(SizeInt32(width: 1000, height: 680))
+        placement.restore()
         window.closed.addHandler { [weak self] _, _ in
+            self?.placement.save()
             self?.drafts.save()
             self?.onClose?()
         }
@@ -77,16 +82,16 @@ final class RemoteHostWindow {
         newTask.windowHandle = windowHandle
         drafts.restore(from: model.cacheFolder)
 
-        SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
-        root.children.append(sidebar.view)
         WindowChrome.styleContent(content)
         chrome.body.child = detail
         content.child = chrome.surface
-        try? Grid.setColumn(content, 1)
-        root.children.append(content)
+        let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
+        self.splitter = splitter
+        installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
         chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, content: root)
         window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
         try? window.activate()
+        placement.finishOpening()
 
         followConnection()
         followTasks()
@@ -100,6 +105,25 @@ final class RemoteHostWindow {
 
     func close() {
         try? window.close()
+    }
+
+    private func installKeys(sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
+        let keys = TaskKeys(source: .remote(model), sidebar: sidebar, splitter: splitter, actions: actions)
+        keys.shown = { [weak self] in
+            guard let self, self.showing == .task, let taskID = self.selectedTaskID else { return (.home, nil) }
+            let id = RemoteSidebarMirror.sessionID(for: taskID)
+            return (.session(id), self.model.sidebar.sessions.first { $0.id == id })
+        }
+        keys.activate = { [weak self] item in
+            switch item {
+            case .home: self?.show(.home)
+            case let .session(id): self?.show(.task(id))
+            case .split, .personalAgent: break
+            }
+        }
+        keys.newTask = { [weak self] in self?.show(.home) }
+        keys.install(on: root)
+        self.keys = keys
     }
 
     private func followConnection() {
@@ -185,7 +209,7 @@ final class RemoteHostWindow {
             if showing != .unpaired {
                 if showing == .newTask { newTask.hide() }
                 showing = .unpaired
-                sidebar?.view.visibility = .collapsed
+                splitter?.isAvailable = false
                 chrome?.body.child = unpaired
                 pane.show(nil)
                 log.write("remote unpaired: \(model.name)")

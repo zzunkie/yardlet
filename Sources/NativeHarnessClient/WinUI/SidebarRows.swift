@@ -22,8 +22,8 @@ enum SidebarStyle {
     static let labelFontSize: Double = 12
     static let statusDotSize: Double = 6
 
-    static let green = ThemeColor(light: .rgb(0.20, 0.78, 0.35), dark: .rgb(0.19, 0.82, 0.35))
-    static let orange = ThemeColor(light: .rgb(1.00, 0.58, 0.00), dark: .rgb(1.00, 0.62, 0.04))
+    static let green = ThemeColor(light: UWP.Color(a: 255, r: 0x24, g: 0x8A, b: 0x3D), dark: .rgb(0.19, 0.82, 0.35))
+    static let orange = ComposerParts.orange
     static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
 
