@@ -52,7 +52,8 @@ share an email or a provider.
   and its folder.
   A name the person gave stays, and earlier versions' numbered names ("Claude Code account 6") read as the address.
   When several connections are one account, the account header names the harness ("Claude Code · Claude Max plan")
-  when they all belong to one harness, and the provider ("Anthropic") only when different harnesses share it. Each
+  when they all belong to one harness, followed by the provider when it is not that harness's own ("OpenCode ·
+  Anthropic"), and names only the provider ("Anthropic") when different harnesses share the account. Each
   connection row under it is titled by its harness or the name the person gave it, and says the address on the line
   under it. When two rows would read the same, the default login reads as "Claude Code · Default login" and a saved
   connection as its saved name, numbered names included ("Claude Code account 4"); the folder is named only when the

@@ -215,8 +215,7 @@ enum AccountGroupProjection {
     static func memberTitle(_ choice: AccountChoice, among choices: [AccountChoice]) -> String {
         let title = choice.connectionTitle
         let same = choices.filter { $0.connectionTitle == title }
-        guard same.count > 1 else { return title }
-        let slot = slotName(choice, among: same)
+        guard same.count > 1, let slot = slotName(choice, among: same) else { return title }
         return slot.localizedCaseInsensitiveContains(title) ? slot : title + " · " + slot
     }
 
@@ -227,14 +226,15 @@ enum AccountGroupProjection {
         return parts.isEmpty ? choice.status : parts.joined(separator: " · ")
     }
 
-    static func slotName(_ choice: AccountChoice, among choices: [AccountChoice]) -> String {
+    static func slotName(_ choice: AccountChoice, among choices: [AccountChoice]) -> String? {
         guard let connection = choice.connection else { return L10n.string("Default login") }
         let name = connection.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, name != choice.harness.displayName, name.caseInsensitiveCompare(choice.title) != .orderedSame,
+           name.caseInsensitiveCompare(choice.fullTitle) != .orderedSame,
            !choices.contains(where: { $0.id != choice.id && $0.connection?.name.trimmingCharacters(in: .whitespacesAndNewlines) == name }) {
             return name
         }
-        return choice.folderName.map { L10n.format("Folder %@", $0) } ?? name
+        return choice.folderName.map { L10n.format("Folder %@", $0) }
     }
 
     static func usageBlocks(for choices: [AccountChoice]) -> [AccountUsageBlock] {

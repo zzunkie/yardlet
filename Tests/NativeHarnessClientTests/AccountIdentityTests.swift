@@ -199,6 +199,41 @@ import XCTest
         XCTAssertEqual(slots.map(store.displayName(of:)), slots.map { "owner@example.test · " + $0.name })
     }
 
+    func testSlotsWithoutAFolderOrADistinctNameKeepTheirSharedTitle() throws {
+        for name in ["Work", "", "owner@example.test"] {
+            let rows = ["a", "b"].map { id in
+                AccountChoice(harness: .claudeCode, connection: ProviderConnection(id: id, name: name, harness: .claudeCode,
+                    providerID: nil, homePath: nil, credentialSelector: nil), snapshot: snapshot(.claudeCode, id: id))
+            }
+            let titles = rows.map { AccountGroupProjection.memberTitle($0, among: rows) }
+            XCTAssertEqual(titles, rows.map(\.connectionTitle), "A remote slot with nothing to tell it apart adds nothing")
+            XCTAssertNil(AccountGroupProjection.slotName(rows[0], among: rows))
+        }
+
+        let store = ProviderConnectionStore()
+        let fresh = ProviderConnection(id: "fresh", name: HarnessKind.claudeCode.displayName, harness: .claudeCode,
+            providerID: nil, homePath: "/tmp/accounts/fresh", credentialSelector: nil)
+        let second = ProviderConnection(id: "second", name: "Claude Code account 2", harness: .claudeCode,
+            providerID: nil, homePath: "/tmp/accounts/second", credentialSelector: nil)
+        try store.save(fresh)
+        try store.save(second)
+        XCTAssertEqual(store.displayName(of: second), "Claude Code account 2", "The harness is not said twice")
+        XCTAssertEqual(store.displayName(of: fresh),
+            HarnessKind.claudeCode.displayName + " · " + L10n.format("Folder %@", "fresh"))
+    }
+
+    func testOneHarnessOnAnotherProvidersAccountNamesBoth() throws {
+        var rows = ["work", "home"].map { id in
+            AccountChoice(harness: .openCode, connection: ProviderConnection(id: id, name: id, harness: .openCode,
+                providerID: "anthropic", homePath: "/tmp/opencode-\(id)", credentialSelector: nil),
+                snapshot: snapshot(.openCode, id: id, provider: "anthropic"))
+        }
+        rows[1].duplicateOf = rows[0].id
+        let group = try XCTUnwrap(AccountGroupProjection.groups(from: rows).first)
+        XCTAssertEqual(group.choices.count, 2)
+        XCTAssertEqual(AccountListProjection.groupLine(group), HarnessKind.openCode.displayName + " · Anthropic")
+    }
+
     func testClaudeAuthStatusIdentityUsesEmailOrganizationAndSubscription() throws {
         let output = """
         Checking credentials…

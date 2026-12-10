@@ -463,8 +463,8 @@ final class ProviderConnectionStore {
         }
         let shown = name(choice)
         let same = choices.filter { name($0) == shown }
-        guard same.count > 1 else { return shown }
-        return shown + " · " + AccountGroupProjection.slotName(choice, among: same)
+        guard same.count > 1, let slot = AccountGroupProjection.slotName(choice, among: same) else { return shown }
+        return slot.localizedCaseInsensitiveContains(shown) ? slot : shown + " · " + slot
     }
 
     func selected(for harness: HarnessKind) -> ProviderConnection? {
