@@ -228,9 +228,11 @@ import YardletRemote
         XCTAssertEqual(store.displayName(of: numbered), "owner@example.test (\(L10n.string("Personal")))",
             "Its own account's other folder is named by the person")
         store.publish(reading("owner@example.test", organization: "owner@example.test's Organization"), for: fresh)
-        XCTAssertEqual(store.displayName(of: numbered),
-            "owner@example.test (\(L10n.string("Personal"))) · " + L10n.format("Folder %@", "numbered"),
-            "Two folders of one account that read the same add their folder")
+        XCTAssertEqual(store.displayName(of: numbered), "owner@example.test (\(L10n.string("Personal"))) · Claude Code account 6",
+            "Two folders of one account that read the same add their saved name")
+        XCTAssertEqual(store.displayName(of: fresh),
+            "owner@example.test (\(L10n.string("Personal"))) · " + L10n.format("Folder %@", "fresh"),
+            "and their folder when the saved name is only the harness")
 
         store.publish(HarnessAccountSnapshot(id: "claude-code", harness: harness, providerID: nil, state: .signedOut,
             accountLabel: nil, detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: true,
