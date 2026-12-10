@@ -332,6 +332,28 @@ final class AgentToolInjectionTests: XCTestCase {
             .object(["systemPrompt": .object(["append": .string("Yardlet guidance")])])
         ], "The guidance and the eager server share one _meta; without a server nothing is named")
 
+        func loadedName(_ server: AgentToolServerLaunch) async throws -> JSONValue? {
+            let recording = MCPRecordingACPTransport()
+            let agy = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"), transportFactory: { recording })
+            await agy.setAgentToolServer(server, for: instructed)
+            let handle = try await agy.resumeSession(providerSessionID: "acp-0", localSessionID: instructed,
+                                                     workspaceURL: workspace)
+            await agy.close(handle)
+            return await recording.servers(in: "session/load")?.arrayValue?.first?["name"]
+        }
+        let resumedName = try await loadedName(launch(session: instructed))
+        XCTAssertEqual(resumedName, instructedServer,
+                       "The same spec keeps its name after the task is let go and resumed on a new adapter")
+        var leftOut = launch(session: instructed)
+        leftOut.leftOutServerURLs = [URL(string: "https://example.com/mcp")!]
+        let leftOutName = try await loadedName(leftOut)
+        XCTAssertEqual(leftOutName, instructedServer, "Only what agy is sent names the server")
+        var newToken = launch(session: instructed)
+        newToken.environment[AgentToolEnvironment.token] = "another-secret"
+        let renamed = try await loadedName(newToken)
+        XCTAssertNotEqual(renamed, instructedServer, "A new token is a new spec, so a new name agy will not rename")
+        XCTAssertTrue(AntigravitySchemaCopies.isCopy(named: renamed?.stringValue ?? ""))
+
         XCTAssertEqual(WidgetToolCatalog.tool.json["_meta"], .object(["antigravity/alwaysLoad": .bool(true)]),
                        "show_widget stays a direct call when agy loads a server lazily, and behind Claude Code's tool search")
     }

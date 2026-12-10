@@ -48,6 +48,7 @@ actor ACPAdapter:
     private let canLoadSession = Mutex(false)
     private let advertisesSessionFork = Mutex<Bool?>(nil)
     private var forkSourceByLocalSessionID: [UUID: String] = [:]
+    private var serverNameOwners: [String: UUID] = [:]
     private var answersWithoutSignIn = false
     private var acceptsStdioMCPServers = true
     private var advertisesImagePrompts: Bool?
@@ -133,17 +134,9 @@ actor ACPAdapter:
             agentToolServerByLocalSessionID[localSessionID] = server
             return
         }
-        if var previous = agentToolServerByLocalSessionID[localSessionID] {
-            let name = previous.name
-            previous.name = server.name
-            if previous == server {
-                server.name = name
-                agentToolServerByLocalSessionID[localSessionID] = server
-                return
-            }
-        }
-        let taken = Set(agentToolServerByLocalSessionID.values.map(\.name))
-        server.name = ACPProtocol.sessionServerName(avoiding: taken)
+        let taken = Set(serverNameOwners.filter { $0.value != localSessionID }.keys)
+        server.name = ACPProtocol.sessionServerName(for: server.acpServer, of: localSessionID, avoiding: taken)
+        serverNameOwners[server.name] = localSessionID
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 

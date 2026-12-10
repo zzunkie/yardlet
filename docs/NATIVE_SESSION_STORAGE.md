@@ -1026,7 +1026,7 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
 - **Schema copies:** the CLI writes a server's schemas (`<toolName>.json`, `instructions.md`, about 2 MB for Yardlet's)
   when the server starts for a session and when its tool list changes, and its prompt tells the model to read them there,
   so they have to stay while the process runs; it does not remove them afterwards. Yardlet names each task's server
-  `yardlet_` and 8 hex digits of its own (docs/CONNECTORS.md, "Antigravity"), so each task attached to a process leaves
+  `yardlet_` and 8 hex digits of its spec's digest (docs/CONNECTORS.md, "Antigravity"), so each task attached to a process leaves
   a folder behind; a `mcp/yardlet/` folder is from an earlier Yardlet.
   Yardlet removes a `yardlet_<hex>` folder whose newest file was written before the oldest running `agy` started (any of
   them, when no `agy` runs): every process writes the copies its sessions read after it starts, so such a folder belongs

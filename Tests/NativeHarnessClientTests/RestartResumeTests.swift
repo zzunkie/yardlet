@@ -1412,6 +1412,20 @@ final class RestartResumeTests: XCTestCase {
             transcriptRepository: transcripts, restoresIndexOnLaunch: restoresIndexOnLaunch)
     }
 
+    func testTheMemorySaverReleasesOnlyACPSessionsItsAgentCanLoadAgain() async throws {
+        for loads in [true, false] {
+            let transport = FakeACPTransport(canLoadSession: loads)
+            let wrapped = YHPProviderCompatibilityAdapter(
+                adapter: ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: "/tmp/agy"),
+                                    transportFactory: { transport }),
+                manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+            _ = try await wrapped.createSession(
+                CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: try directory(), initialPrompt: nil))
+            XCTAssertEqual((wrapped as any HarnessAdapter as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions,
+                           loads, "A session its agent cannot load again would be lost, so it stays")
+        }
+    }
+
     func testTheMemorySaverEndsIdleACPSessionsAndTheLastOneEndsTheirProcess() async throws {
         let root = try directory()
         let executable = root.appending(path: "agy")
