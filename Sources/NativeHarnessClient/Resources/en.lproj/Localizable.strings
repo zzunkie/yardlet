@@ -2069,6 +2069,8 @@
 "Relaunch" = "Relaunch";
 "Show in menu bar" = "Show in menu bar";
 "Show Yardlet in the menu bar" = "Show Yardlet in the menu bar";
+"Show in notification area" = "Show in notification area";
+"Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there.";
 "Launch at login" = "Launch at login";
 "Allow Yardlet in Login Items in System Settings" = "Allow Yardlet in Login Items in System Settings";
 "Turn the sidebar activity view on or off" = "Turn the sidebar activity view on or off";

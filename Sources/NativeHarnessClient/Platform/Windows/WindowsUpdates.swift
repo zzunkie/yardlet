@@ -9,6 +9,7 @@ final class WindowsUpdater {
     private let manager: VelopackManager
     private let log: @MainActor (String) -> Void
     private var checks: Task<Void, Never>?
+    private var isApplied = false
 
     static func installed(log: @escaping @MainActor (String) -> Void) -> WindowsUpdater? {
         guard let library = VelopackLibrary.shared,
@@ -38,6 +39,8 @@ final class WindowsUpdater {
     }
 
     func applyOnExit() {
+        guard !isApplied else { return }
+        isApplied = true
         checks?.cancel()
         guard let version = manager.applyPendingAfterExit() else { return }
         log("update: applying \(version) once Yardlet quits")

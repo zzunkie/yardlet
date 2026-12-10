@@ -317,6 +317,23 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   elevated (`AppNotificationManager.IsSupported()`, confirmed in its source), so Yardlet run as administrator shows
   none, nor does the app on a GitHub Actions runner, whose processes run elevated (its event log says
   `notifications: not supported`) unless the install check opens it at medium integrity.
+- **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the
+  taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
+  its own (class `YardletTrayWindow`), with the executable's icon, else `Yardlet.ico` beside it, and the tooltip
+  Yardlet. A click brings the main window forward as it was left, and marks its task read if it finished while
+  hidden; a right click opens a Win32 menu built from the same projection
+  as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
+  usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. The
+  icon is added again when Explorer restarts (`TaskbarCreated`) and removed when the app quits. While the icon is
+  shown, closing the main window hides it and the app keeps running, with its tasks, the remote and its schedules;
+  the window comes back from the icon, a notification's click, or New task. The main window's `WM_CLOSE` is caught by
+  subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, Windows signing
+  out or shutting down (`WM_QUERYENDSESSION`), and a close while the icon is off or could not be added close the
+  window and quit as before; when the session ends (`WM_ENDSESSION`) without a close, the app removes the icon and
+  hands a downloaded update to the updater first. Choosing a task or New task from the menu or a notification moves
+  the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
+  Mac. The icon follows the Mac's
+  Show in menu bar preference (`MenuBarPreference`), on by default, as Settings › General › Show in notification area.
 - **Language.** The app's words follow Windows' display language, as WinUI's own controls do. Foundation outside
   Apple's platforms looks for the preferred languages only in `AppleLanguages`, which nothing writes on Windows, so
   it answered in English on a Korean Windows while WinUI drew Settings and its switches in Korean (seen on a PC).
@@ -472,7 +489,10 @@ the Windows layer, the targets beside them, the relay, the package's manifest, t
 not the Mac's layers or documents), so each such commit on `main` has an installer to try, and a `windows-*` branch's
 pull request does not run it a second time. It builds a release, opens it on the
 runner, measures it, types Korean into its composer through the Microsoft Korean IME, and checks that Shift+Enter
-starts a new line and sends nothing (`Windows/scripts/check-window.ps1`). It then starts the relay (`relay/`) and the fixture host on it
+starts a new line and sends nothing, and that the notification area icon is shown, closing the window hides it,
+a click on the icon shows it again and the icon's Quit command ends the app with exit code 0
+(`Windows/scripts/check-window.ps1`, with `Windows/scripts/tray.ps1`; the install check quits the same way, and accepts a quit on close only where the icon could not be added: a
+process the check starts at medium integrity cannot reach the runner's elevated Explorer). It then starts the relay (`relay/`) and the fixture host on it
 (`Windows/scripts/start-remote-host.ps1`) and, in the same step, since a Windows runner ends the programs a step
 started when the step ends, pairs the app with the host through Connect to a Mac, opens a task, sends a message and
 waits for the answer to stream in, captures the host's tasks that wait on an approval or a question, ended on an error
@@ -603,7 +623,8 @@ notifications (45 of its 60 seconds); it
 puts in an update downloaded earlier that is not yet in place and opens the app again; and it gives the process the
 AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed app whose package names a feed then does
 what Sparkle does on the Mac: it looks for an update when it opens and once a day, downloads one in the background,
-and once its window has closed and it quits, hands the update to Velopack's updater, which waits for the process to
+and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
+the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub
 repository's address is read from its newest ten releases, for the `releases.win.json` among their files, so a release
 made for the Mac alone in between does no harm. Velopack checks a download against the SHA-256 the feed lists; nothing

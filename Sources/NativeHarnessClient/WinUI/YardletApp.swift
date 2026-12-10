@@ -7,6 +7,8 @@ import WinUIApplication
 final class YardletApp: XamlApplication {
     private var mainWindow: MainWindow?
     private var updater: WindowsUpdater?
+    private var tray: WindowsTrayIcon?
+    private var closeToTray: WindowsCloseToTray?
 
     required init() {
         super.init()
@@ -21,15 +23,20 @@ final class YardletApp: XamlApplication {
     }
 
     override func shutDown(exitCode: Int32) {
-        let updater = updater
-        MainActor.assumeIsolated { updater?.applyOnExit() }
+        let (updater, tray) = (updater, tray)
+        MainActor.assumeIsolated {
+            tray?.remove()
+            updater?.applyOnExit()
+        }
         self.updater = nil
+        self.tray = nil
+        closeToTray = nil
         mainWindow = nil
     }
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater) = MainActor.assumeIsolated {
+        let (window, updater, tray, closeToTray) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention)
             let remote = RemoteControlService.live(model: model)
@@ -37,19 +44,35 @@ final class YardletApp: XamlApplication {
             Task { await remote.start() }
             let window = MainWindow(model: model, directory: RemoteHostDirectory.live())
             window.open()
-            attention.mainWindow = HWND(bitPattern: UInt(window.windowHandle))
-            attention.onBringForward = { [weak window] in
-                let shown = window
-                Task { @MainActor in shown?.showSelectedTask() }
+            let handle = HWND(bitPattern: UInt(window.windowHandle))
+            attention.mainWindow = handle
+            attention.onBringForward = { [weak window] in window?.cameForward() }
+            let tray = WindowsTrayIcon.live(model: model) { [weak window] in
+                window?.close()
+                PostQuitMessage(0)
             }
+            tray.update()
+            window.onTrayPreferenceChange = { [weak tray] in tray?.update() }
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             updater?.start()
-            return (window, updater)
+            let closeToTray = handle.map { handle in
+                WindowsCloseToTray(
+                    window: handle,
+                    keepsRunning: { [weak tray] in tray.map { $0.isShown && !$0.isQuitting } ?? false },
+                    onHide: { [weak window] in window?.hiddenToTray() },
+                    onSessionEnd: { [weak tray, weak updater] in
+                        tray?.remove()
+                        updater?.applyOnExit()
+                    })
+            }
+            return (window, updater, tray, closeToTray)
         }
         mainWindow = window
         self.updater = updater
+        self.tray = tray
+        self.closeToTray = closeToTray
     }
 }

@@ -36,6 +36,7 @@ final class MainWindow {
         didSet { model.setShowsTasks(shown == .task, inWindow: windowID) }
     }
     private let windowID = UUID()
+    var onTrayPreferenceChange: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory) {
         self.model = model
@@ -145,6 +146,7 @@ final class MainWindow {
             await model.restoreIndex()
             log.write("tasks: \(model.store.sessions.count)")
             model.startPullRequestLookups()
+            followRevealRequests()
             if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
                 show(.task(id))
             } else {
@@ -177,6 +179,7 @@ final class MainWindow {
 
     private func showHome() {
         guard let newTask else { return }
+        model.splits.showNewTask()
         header?.show(nil)
         chrome?.body.child = newTask.view
         shown = .newTask
@@ -201,6 +204,7 @@ final class MainWindow {
     }
 
     private func choose(_ id: SessionRecord.ID) {
+        if model.splits.focusedSessionID != id { model.splits.activate(.session(id)) }
         if model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         sidebar?.choose(.task(id))
         if let session = selectedSession, preparedSessionIDs.insert(id).inserted {
@@ -335,10 +339,46 @@ final class MainWindow {
         show(.task(id))
     }
 
+    func hiddenToTray() {
+        model.setShowsTasks(false, inWindow: windowID)
+    }
+
+    func cameForward() {
+        if shown == .task, let id = shownSessionID, !model.isSessionVisible(id) {
+            Task { @MainActor [weak self] in
+                guard let self, self.shown == .task, self.shownSessionID == id,
+                      self.model.splits.focusedSessionID == id else { return }
+                await self.model.store.markRead(id: id)
+            }
+        }
+        model.setShowsTasks(shown == .task, inWindow: windowID)
+    }
+
+    private func followRevealRequests() {
+        _ = withObservationTracking { model.taskSurfaceRevealRequest } onChange: { [weak self] in
+            Task { @MainActor in self?.revealRequested() }
+        }
+    }
+
+    private func revealRequested() {
+        followRevealRequests()
+        if model.splits.selection == .home {
+            showHome()
+        } else if let id = model.splits.focusedSessionID {
+            show(.task(id))
+        }
+    }
+
+    func close() {
+        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        try? window.close()
+    }
+
     private func makeSettings() -> SettingsPane {
         let pane = SettingsPane(model: model, directory: directory, log: log)
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.hostWindows[hostID]?.close() }
+        pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
         settings = pane
         return pane
     }

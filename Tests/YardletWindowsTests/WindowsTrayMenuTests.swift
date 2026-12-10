@@ -1,0 +1,38 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsTrayMenuTests: XCTestCase {
+    func testFollowsTheMenuBarProjectionAndEndsWithItsCommands() {
+        let local = UUID()
+        let remote = RemoteTaskReveal(hostID: "host", taskID: UUID().uuidString)
+        let hidden = UUID()
+        var menu = MenuBarMenu(sections: [
+            MenuBarMenu.Section(
+                kind: .running,
+                rows: [MenuBarMenu.TaskRow(sessionID: local, title: "Fix the build", subtitle: "app"),
+                       MenuBarMenu.TaskRow(sessionID: UUID(), title: "Review", subtitle: "Mac · site", remoteTask: remote)],
+                more: [MenuBarMenu.TaskRow(sessionID: hidden, title: "Later", subtitle: "")]),
+        ])
+        menu.usage = [MenuBarMenu.UsageAccount(harness: .codex, line: "me@example.com", help: "", detail: "5h 80% left")]
+
+        let entries = WindowsTrayMenu.entries(for: menu)
+
+        XCTAssertEqual(entries, [
+            .label(MenuBarMenu.SectionKind.running.title),
+            .command("Fix the build\tapp", .openTask(local)),
+            .command("Review\tMac · site", .openRemoteTask(remote)),
+            .submenu(L10n.string("More"), [.command("Later", .openTask(hidden))]),
+            .separator,
+            .label(L10n.string("Usage")),
+            .label("me@example.com\t5h 80% left"),
+            .separator,
+            .command(L10n.string("New task"), .newTask),
+            .separator,
+            .command(L10n.format("Open %@", YardletProduct.name), .openApp),
+            .separator,
+            .command(L10n.format("Quit %@", YardletProduct.name), .quit),
+        ])
+        XCTAssertEqual(WindowsTrayMenu.entries(for: .empty).first, .command(L10n.string("New task"), .newTask))
+    }
+}

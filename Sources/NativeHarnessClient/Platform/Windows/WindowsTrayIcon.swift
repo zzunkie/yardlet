@@ -1,0 +1,373 @@
+import Foundation
+import WinSDK
+
+enum WindowsTrayMenu {
+    enum Command: Equatable {
+        case openApp
+        case newTask
+        case quit
+        case openTask(Foundation.UUID)
+        case openRemoteTask(RemoteTaskReveal)
+    }
+
+    indirect enum Entry: Equatable {
+        case label(String)
+        case command(String, Command)
+        case submenu(String, [Entry])
+        case separator
+    }
+
+    static func entries(for menu: MenuBarMenu) -> [Entry] {
+        var groups: [[Entry]] = menu.sections.map { section in
+            [.label(section.kind.title)] + section.rows.map(task)
+                + (section.more.isEmpty ? [] : [.submenu(L10n.string("More"), section.more.map(task))])
+        }
+        if !menu.usage.isEmpty || menu.usageToday != nil {
+            groups.append([.label(L10n.string("Usage"))] + (menu.usageToday.map { [.label($0)] } ?? [])
+                          + menu.usage.map { .label(line($0.line, $0.detail)) })
+        }
+        var entries = groups.enumerated().flatMap { index, group in index == 0 ? group : [.separator] + group }
+        if !entries.isEmpty { entries.append(.separator) }
+        entries += [
+            .command(L10n.string("New task"), .newTask), .separator,
+            .command(L10n.format("Open %@", YardletProduct.name), .openApp), .separator,
+            .command(L10n.format("Quit %@", YardletProduct.name), .quit),
+        ]
+        return entries
+    }
+
+    private static func task(_ row: MenuBarMenu.TaskRow) -> Entry {
+        .command(line(row.title, row.subtitle), row.remoteTask.map(Command.openRemoteTask) ?? .openTask(row.sessionID))
+    }
+
+    static func line(_ title: String, _ detail: String) -> String {
+        detail.isEmpty ? title : "\(title)\t\(detail)"
+    }
+}
+
+@MainActor
+final class WindowsTrayIcon {
+    struct Actions {
+        var openApp: @MainActor () -> Void
+        var newTask: @MainActor () -> Void
+        var openTask: @MainActor (Foundation.UUID) -> Void
+        var openRemoteTask: @MainActor (RemoteTaskReveal) -> Void
+        var quit: @MainActor () -> Void
+
+        static func routing(to model: AppModel, quit: @escaping @MainActor () -> Void) -> Actions {
+            Actions(
+                openApp: { [weak model] in model?.bringForwardFromMenuBar() },
+                newTask: { [weak model] in model?.showNewTaskFromMenuBar() },
+                openTask: { [weak model] id in Task { await model?.openTaskFromMenuBar(id) } },
+                openRemoteTask: { [weak model] remote in Task { await model?.openRemoteTaskFromMenuBar(remote) } },
+                quit: quit)
+        }
+    }
+
+    static let windowClass = "YardletTrayWindow"
+    static let openCommand: UINT = 1
+    static let newTaskCommand: UINT = 2
+    static let quitCommand: UINT = 3
+    static let callbackMessage = UINT(WM_APP) + 1
+    private static let firstTaskCommand: UINT = 100
+    private static let iconID: UINT = 1
+    private static let selectEvent: UINT = 0x400
+    private static let keySelectEvent: UINT = 0x401
+    private static let contextMenuEvent: UINT = 0x7B
+    private static let addIcon: DWORD = 0
+    private static let deleteIcon: DWORD = 2
+    private static let setVersion: DWORD = 4
+    private static let versionFour: UINT = 4
+    private static let iconFlags: UINT = 0x1 | 0x2 | 0x4 | 0x80
+    private static let grayedItem: UINT = 0x1
+    private static let popupItem: UINT = 0x10
+    private static let separatorItem: UINT = 0x800
+    private static let menuFlags: UINT = 0x2 | 0x20
+    private static let allowMessage: DWORD = 1
+    private static let toolWindow: DWORD = 0x80
+    fileprivate static var current: WindowsTrayIcon?
+
+    private let content: @MainActor () -> MenuBarMenu
+    private let actions: Actions
+    private let checkUsage: @MainActor () async -> Void
+    private let defaults: UserDefaults
+    private let log = QAEventLog.shared
+    private var window: HWND?
+    private var icon: HICON?
+    private var ownsIcon = false
+    private var taskbarCreated: UINT = 0
+    private var commands: [UINT: WindowsTrayMenu.Command] = [:]
+    private(set) var isShown = false
+    private(set) var isQuitting = false
+
+    init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
+         checkUsage: @escaping @MainActor () async -> Void = {}, defaults: UserDefaults = .yardlet) {
+        self.content = content
+        self.actions = actions
+        self.checkUsage = checkUsage
+        self.defaults = defaults
+        Self.current = self
+    }
+
+    static func live(model: AppModel, quit: @escaping @MainActor () -> Void) -> WindowsTrayIcon {
+        WindowsTrayIcon(content: { [weak model] in model?.menuBarMenu() ?? .empty },
+                        actions: .routing(to: model, quit: quit),
+                        checkUsage: { [weak model] in await model?.checkUsageAccounts() })
+    }
+
+    func update() {
+        if MenuBarPreference.isShown(in: defaults) { show() } else { hide() }
+    }
+
+    func remove() {
+        hide()
+        if let window { DestroyWindow(window) }
+        window = nil
+        if let icon, ownsIcon { DestroyIcon(icon) }
+        icon = nil
+        ownsIcon = false
+        if Self.current === self { Self.current = nil }
+    }
+
+    private func show() {
+        guard !isShown else { return }
+        guard let window = window ?? makeWindow() else {
+            log.write("tray: no window")
+            return
+        }
+        if icon == nil { (icon, ownsIcon) = Self.loadIcon() }
+        var data = Self.notifyData(window)
+        data.uFlags = Self.iconFlags
+        data.uCallbackMessage = Self.callbackMessage
+        data.hIcon = icon
+        Self.setTip(YardletProduct.name, in: &data)
+        guard Shell_NotifyIconW(Self.addIcon, &data) else {
+            log.write("tray: not added")
+            return
+        }
+        data.uVersion = Self.versionFour
+        _ = Shell_NotifyIconW(Self.setVersion, &data)
+        isShown = true
+        log.write("tray: added")
+    }
+
+    private func hide() {
+        guard isShown, let window else { return }
+        var data = Self.notifyData(window)
+        _ = Shell_NotifyIconW(Self.deleteIcon, &data)
+        isShown = false
+        log.write("tray: removed")
+    }
+
+    private func makeWindow() -> HWND? {
+        let instance = GetModuleHandleW(nil)
+        let made = Self.windowClass.withCString(encodedAs: UTF16.self) { name -> HWND? in
+            var windowClass = WNDCLASSEXW()
+            windowClass.cbSize = UINT(MemoryLayout<WNDCLASSEXW>.size)
+            windowClass.lpfnWndProc = trayWindowProcedure
+            windowClass.hInstance = instance
+            windowClass.lpszClassName = name
+            _ = RegisterClassExW(&windowClass)
+            return CreateWindowExW(Self.toolWindow, name, name, 0, 0, 0, 0, 0,
+                                   nil, nil, instance, nil)
+        }
+        guard let made else { return nil }
+        taskbarCreated = "TaskbarCreated".withCString(encodedAs: UTF16.self) { RegisterWindowMessageW($0) }
+        if taskbarCreated != 0 { _ = ChangeWindowMessageFilterEx(made, taskbarCreated, Self.allowMessage, nil) }
+        window = made
+        return made
+    }
+
+    fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        if message == Self.callbackMessage {
+            switch UINT(truncatingIfNeeded: lParam & 0xFFFF) {
+            case Self.selectEvent, Self.keySelectEvent:
+                run(.openApp)
+            case Self.contextMenuEvent:
+                showMenu(x: Int32(Int16(truncatingIfNeeded: wParam & 0xFFFF)),
+                         y: Int32(Int16(truncatingIfNeeded: (wParam >> 16) & 0xFFFF)))
+            default:
+                break
+            }
+            return 0
+        }
+        if message == UINT(WM_COMMAND) {
+            if let command = command(for: UINT(truncatingIfNeeded: wParam & 0xFFFF)) { run(command) }
+            return 0
+        }
+        if taskbarCreated != 0, message == taskbarCreated {
+            isShown = false
+            update()
+            return 0
+        }
+        return nil
+    }
+
+    private func command(for id: UINT) -> WindowsTrayMenu.Command? {
+        switch id {
+        case Self.openCommand: .openApp
+        case Self.newTaskCommand: .newTask
+        case Self.quitCommand: .quit
+        default: commands[id]
+        }
+    }
+
+    private func run(_ command: WindowsTrayMenu.Command) {
+        switch command {
+        case .openApp:
+            log.write("tray: open")
+            actions.openApp()
+        case .newTask:
+            actions.newTask()
+        case let .openTask(id):
+            actions.openTask(id)
+        case let .openRemoteTask(remote):
+            actions.openRemoteTask(remote)
+        case .quit:
+            log.write("tray: quit")
+            isQuitting = true
+            let quit = actions.quit
+            Task { @MainActor in quit() }
+        }
+    }
+
+    private func showMenu(x: Int32, y: Int32) {
+        guard let window, let menu = CreatePopupMenu() else { return }
+        defer { DestroyMenu(menu) }
+        Task { [checkUsage] in await checkUsage() }
+        commands = [:]
+        var next = Self.firstTaskCommand
+        append(WindowsTrayMenu.entries(for: content()), to: menu, next: &next)
+        _ = SetForegroundWindow(window)
+        _ = TrackPopupMenuEx(menu, Self.menuFlags, x, y, window, nil)
+        _ = PostMessageW(window, UINT(WM_NULL), 0, 0)
+    }
+
+    private func append(_ entries: [WindowsTrayMenu.Entry], to menu: HMENU, next: inout UINT) {
+        for entry in entries {
+            switch entry {
+            case .separator:
+                _ = AppendMenuW(menu, Self.separatorItem, 0, nil)
+            case let .label(title):
+                Self.append(title, to: menu, flags: Self.grayedItem, id: 0)
+            case let .command(title, command):
+                let id: UINT
+                switch command {
+                case .openApp: id = Self.openCommand
+                case .newTask: id = Self.newTaskCommand
+                case .quit: id = Self.quitCommand
+                case .openTask, .openRemoteTask:
+                    id = next
+                    next += 1
+                    commands[id] = command
+                }
+                Self.append(title, to: menu, flags: 0, id: UINT_PTR(id))
+            case let .submenu(title, children):
+                guard let submenu = CreatePopupMenu() else { continue }
+                append(children, to: submenu, next: &next)
+                if !Self.append(title, to: menu, flags: Self.popupItem, id: UINT_PTR(UInt(bitPattern: submenu))) {
+                    DestroyMenu(submenu)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private static func append(_ title: String, to menu: HMENU, flags: UINT, id: UINT_PTR) -> Bool {
+        title.replacingOccurrences(of: "&", with: "&&").withCString(encodedAs: UTF16.self) { words in
+            AppendMenuW(menu, flags, id, words)
+        }
+    }
+
+    private static func notifyData(_ window: HWND) -> NOTIFYICONDATAW {
+        var data = NOTIFYICONDATAW()
+        data.cbSize = DWORD(MemoryLayout<NOTIFYICONDATAW>.size)
+        data.hWnd = window
+        data.uID = iconID
+        return data
+    }
+
+    private static func setTip(_ tip: String, in data: inout NOTIFYICONDATAW) {
+        let words = Array(tip.utf16.prefix(127)) + [0]
+        withUnsafeMutableBytes(of: &data.szTip) { buffer in
+            for (index, word) in words.enumerated() {
+                buffer.storeBytes(of: word, toByteOffset: index * 2, as: UInt16.self)
+            }
+        }
+    }
+
+    private static func loadIcon() -> (HICON?, Bool) {
+        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
+        let executable = Bundle.main.executableURL
+        let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
+        for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
+            var icon: HICON?
+            let found = file.nativePath.withCString(encodedAs: UTF16.self) { path in
+                PrivateExtractIconsW(path, 0, size, size, &icon, nil, 1, 0)
+            }
+            if found != 0, found != UINT.max, let icon { return (icon, true) }
+        }
+        return (LoadIconW(nil, UnsafePointer<WCHAR>(bitPattern: 32512)), false)
+    }
+}
+
+@MainActor
+final class WindowsCloseToTray {
+    fileprivate static var current: WindowsCloseToTray?
+    private static let windowProcedureIndex: Int32 = -4
+
+    private let window: HWND
+    fileprivate private(set) var original: LONG_PTR = 0
+    private var sessionEnding = false
+    private let keepsRunning: @MainActor () -> Bool
+    private let onHide: @MainActor () -> Void
+    private let onSessionEnd: @MainActor () -> Void
+
+    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
+         onSessionEnd: @escaping @MainActor () -> Void) {
+        self.window = window
+        self.keepsRunning = keepsRunning
+        self.onHide = onHide
+        self.onSessionEnd = onSessionEnd
+        Self.current = self
+        let replacement: WNDPROC = mainWindowProcedure
+        let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
+        original = previous
+    }
+
+    fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        switch message {
+        case UINT(WM_QUERYENDSESSION):
+            sessionEnding = true
+        case UINT(WM_ENDSESSION):
+            sessionEnding = wParam != 0
+            if sessionEnding { onSessionEnd() }
+        case UINT(WM_NCDESTROY):
+            _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
+            if Self.current === self { Self.current = nil }
+        case UINT(WM_CLOSE) where !sessionEnding && keepsRunning():
+            _ = ShowWindow(window, SW_HIDE)
+            QAEventLog.shared.write("window: hidden to tray")
+            onHide()
+            return 0
+        default:
+            break
+        }
+        return nil
+    }
+}
+
+private func trayWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
+    let handled: LRESULT? = MainActor.assumeIsolated { WindowsTrayIcon.current?.handle(message, wParam, lParam) }
+    return handled ?? DefWindowProcW(window, message, wParam, lParam)
+}
+
+private func mainWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
+    let (handled, original): (LRESULT?, LONG_PTR) = MainActor.assumeIsolated {
+        guard let close = WindowsCloseToTray.current else { return (nil, 0) }
+        return (close.handle(message, wParam, lParam), close.original)
+    }
+    if let handled { return handled }
+    guard original != 0 else { return DefWindowProcW(window, message, wParam, lParam) }
+    return CallWindowProcW(unsafeBitCast(original, to: WNDPROC.self), window, message, wParam, lParam)
+}

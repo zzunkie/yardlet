@@ -13,6 +13,8 @@ final class SettingsPane {
 
     private let model: AppModel
     private let duplicateSection = StackPanel()
+    var onTrayPreferenceChange: () -> Void = {}
+    private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
 
     init(model: AppModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -29,6 +31,8 @@ final class SettingsPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
         page.children.append(title)
+        page.children.append(SettingsGroup.groupTitle(L10n.string("General")))
+        page.children.append(SettingsGroup([trayRow()]).view)
         page.children.append(duplicateSection)
         showDuplicateAccounts()
         if let remote {
@@ -52,12 +56,26 @@ final class SettingsPane {
     }
 
     func show() {
+        let isShown = MenuBarPreference.isShown()
+        if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
         remote?.show()
         Task {
             for harness in Set(model.connections.connections.map(\.harness)) {
                 await model.connections.inspectRegistrations(for: harness, runtimeSelections: model.runtimeSelections)
             }
         }
+    }
+
+    private func trayRow() -> UIElement {
+        trayToggle.isOn = MenuBarPreference.isShown()
+        trayToggle.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
+            UserDefaults.yardlet.set(self.trayToggle.isOn, forKey: MenuBarPreference.key)
+            self.onTrayPreferenceChange()
+        }
+        return SettingsGroup.row(title: L10n.string("Show in notification area"), description: L10n.string(
+            "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there."),
+                                 control: trayToggle).row
     }
 
     private func showDuplicateAccounts() {
