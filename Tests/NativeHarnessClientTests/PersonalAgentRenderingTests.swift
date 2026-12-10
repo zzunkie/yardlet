@@ -340,6 +340,61 @@ final class PersonalAgentRenderingTests: XCTestCase {
         }
     }
 
+    func testTheSidebarHeadingKeepsItsTitleBesideALongAccountName() throws {
+        let directory = try WindowlessRender.directory("personal-agent-header-qa")
+        func account(_ email: String) -> AccountChoice {
+            AccountChoice(harness: .codex, connection: ProviderConnection(id: email, name: email, harness: .codex,
+                providerID: nil, homePath: "/tmp/\(email)", credentialSelector: nil), snapshot: nil, knownLabel: email)
+        }
+        let accounts = [account("operations.team.lead@long-company-domain.example"),
+                        account("personal.account.name@another-example.test")]
+        let language = L10n.shownLocalization ?? "en"
+        for width in [SidebarWidth.minimum, 300] {
+            for scale in [YardletInterfaceSizePreference.standard.scale, YardletInterfaceSizePreference.large.scale] {
+                for appearance in WindowlessRender.Appearance.allCases {
+                    let size = NSSize(width: width, height: 120)
+                    let host = WindowlessRender.Host(PersonalAgentSidebarSection(
+                        center: PersonalAgentCenter(), accounts: accounts, accountID: .constant(accounts[0].id),
+                        isExpanded: .constant(true), shown: nil, actions: PersonalAgentSidebarActions())
+                        .environment(\.yardletInterfaceScale, scale)
+                        .environment(\.colorScheme, appearance.colorScheme)
+                        .frame(width: size.width, height: size.height, alignment: .top)
+                        .background(Color(nsColor: .windowBackgroundColor)), size: size, appearance: appearance)
+                    defer { host.close() }
+                    host.settle()
+                    let name = "header-\(language)-\(Int(width))-\(Int(scale * 100))-\(appearance.suffix)"
+                    try WindowlessRender.writePNG(host.capture().bitmap, to: directory.appending(path: "\(name).png"))
+                    let frames = Self.accessibilityFrames(in: host.hosting)
+                    let heading = try XCTUnwrap(frames[L10n.string("Personal agents")], name)
+                    let menu = try XCTUnwrap(frames[L10n.string("ChatGPT account")], name)
+                    let refresh = try XCTUnwrap(frames[L10n.string("Refresh personal agents")], name)
+                    let title = (L10n.string("Personal agents") as NSString)
+                        .size(withAttributes: [.font: NSFont.systemFont(ofSize: SidebarMetrics.projectHeaderFontSize * scale)])
+                    let titleEnd = heading.minX + SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset + title.width
+                    XCTAssertGreaterThan(menu.width, 40, name)
+                    XCTAssertGreaterThanOrEqual(menu.minX, titleEnd, "\(name): the account menu stays clear of the title")
+                    XCTAssertLessThanOrEqual(menu.maxX, refresh.minX + 0.5, "\(name): the account menu stays clear of refresh")
+                    XCTAssertLessThanOrEqual(refresh.maxX, host.window.frame.maxX, name)
+                }
+            }
+        }
+    }
+
+    private static func accessibilityFrames(in root: NSView) -> [String: NSRect] {
+        WindowlessRender.withAccessibilityTree {
+            var frames: [String: NSRect] = [:]
+            func visit(_ node: AnyObject) {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    let label = WindowlessRender.name(of: child)
+                    if !label.isEmpty, frames[label] == nil { frames[label] = child.accessibilityFrame?() ?? .zero }
+                    visit(child)
+                }
+            }
+            visit(root)
+            return frames
+        }
+    }
+
     func testNativeReaderAtNormalAndCompactWindowSizes() async throws {
         let (model, _) = try makeWindowModel()
         let agents = [
