@@ -9,6 +9,8 @@ public struct RemoteWorkspaceFileIndex: Sendable {
 }
 
 extension RemoteFileReader {
+    static let indexSkipped: Set<String> = [".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"]
+
     public static func index(in scope: RemoteFileScope, home: String = NSHomeDirectory()) -> Result<RemoteWorkspaceFileIndex, RemoteError> {
         #if canImport(Darwin)
         guard let root = realPath(scope.folder.path(percentEncoded: false)),
@@ -16,7 +18,6 @@ extension RemoteFileReader {
         let descriptor = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard descriptor >= 0 else { return .failure(refused()) }
         defer { close(descriptor) }
-        let skipped: Set<String> = [".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"]
         var paths: [String] = []
         var visited = 0, bytes = 0
         var limited = false
@@ -37,7 +38,7 @@ extension RemoteFileReader {
                 var info = stat()
                 guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 if info.st_mode & S_IFMT == S_IFDIR {
-                    guard !skipped.contains(name) else { continue }
+                    guard !indexSkipped.contains(name) else { continue }
                     let child = openat(descriptor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     if child >= 0 { walk(child, path + "/", depth: depth + 1); close(child) }
                 } else if info.st_mode & S_IFMT == S_IFREG {
@@ -49,6 +50,8 @@ extension RemoteFileReader {
         }
         walk(descriptor, "", depth: 0)
         return .success(.init(paths: paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, isLimited: limited))
+        #elseif os(Windows)
+        return windowsIndex(in: scope, home: home)
         #else
         return .failure(RemoteError(.unavailable))
         #endif

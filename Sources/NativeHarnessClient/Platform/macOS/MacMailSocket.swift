@@ -2,6 +2,8 @@ import Foundation
 import os
 
 struct LiveMailSockets: MailSocketOpening {
+    static let isSupported = true
+
     func open(host: String, port: Int, tls: Bool) async throws -> any MailSocket {
         let socket = StreamMailSocket(host: host, port: port)
         if tls { try await socket.startTLS() }

@@ -1,6 +1,7 @@
 import Crypto
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum WorkspaceFileReplacement {
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
@@ -10,17 +11,18 @@ enum WorkspaceFileReplacement {
         let names = PathRules.windows.names(path)
         guard let name = names.last, ScopedFiles.isPlainName(name) else { throw WorkspaceFileError.notWritable }
         let replaced = try ScopedFiles(root: root).inFolder(Array(names.dropLast())) { folder -> Bool? in
-            try replaceFile(folder + "\\" + name, in: folder, with: data, expectedDigest: expectedDigest,
+            try replaceFile(name, in: folder, with: data, expectedDigest: expectedDigest,
                             maximumBytes: maximumBytes, authorize: authorize)
             return true
         }
         guard replaced == true else { throw WorkspaceFileError.notWritable }
     }
 
-    private static func replaceFile(_ location: String, in folder: String, with data: Data, expectedDigest: String,
+    private static func replaceFile(_ name: String, in folder: String, with data: Data, expectedDigest: String,
                                     maximumBytes: Int, authorize: () throws -> Void) throws {
-        guard let source = ScopedFiles.open(location, directory: false, asItself: true,
-                                            fileSharing: DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE)) else {
+        let location = WindowsScopedFolder.child(folder, name)
+        guard let source = WindowsScopedFolder.openChild(name, in: folder, directory: false,
+                                                         fileSharing: DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE)) else {
             throw WorkspaceFileError.notWritable
         }
         var sourceOpen = true
@@ -33,7 +35,7 @@ enum WorkspaceFileReplacement {
 
         let kept = original.dwFileAttributes
             & DWORD(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
-        let temporary = folder + "\\.yardlet-save-\(UUID().uuidString)"
+        let temporary = WindowsScopedFolder.child(folder, ".yardlet-save-\(UUID().uuidString)")
         let output = temporary.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_WRITE) | DWORD(DELETE) | DWORD(WRITE_DAC), DWORD(FILE_SHARE_READ), nil,
                         DWORD(CREATE_NEW), DWORD(FILE_FLAG_OPEN_REPARSE_POINT) | DWORD(FILE_ATTRIBUTE_NORMAL), nil)
@@ -62,8 +64,9 @@ enum WorkspaceFileReplacement {
             throw WorkspaceFileError.notWritable
         }
 
-        guard let current = ScopedFiles.open(location, directory: false, asItself: true,
-                                             access: DWORD(FILE_READ_ATTRIBUTES)) else {
+        guard WindowsScopedFolder.childFinalPath(of: output, in: folder) != nil,
+              let current = WindowsScopedFolder.openChild(name, in: folder, directory: false,
+                                                          access: DWORD(FILE_READ_ATTRIBUTES)) else {
             throw WorkspaceFileError.changedOnDisk
         }
         let now = current.information

@@ -94,7 +94,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         cachedSnapshot = snapshot
         snapshot.followUp = model.followUpMode == .steer ? .steer : .queue
         snapshot.taskRail = true
-        snapshot.reviewReading = true
+        snapshot.reviewReading = RemoteFileReader.isSupported
         snapshot.reviewWriting = RemoteFileReader.isSupported
         snapshot.bankedResets = true
         snapshot.browserTabs = browser.isAvailable
@@ -107,7 +107,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         snapshot.hostSettings = true
         snapshot.hostAccounts = true
         snapshot.hostCalendar = true
-        snapshot.hostMail = true
+        snapshot.hostMail = LiveMailSockets.isSupported
         snapshot.mailCalendarV2 = true
         return snapshot
     }

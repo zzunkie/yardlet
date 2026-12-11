@@ -30,7 +30,7 @@ public struct RemoteNamedFiles: Equatable, Sendable {
     public var count: Int { counts.count }
 
     public func contains(_ path: String) -> Bool {
-        counts[Array(Self.key(RemoteFileReader.lexical(path)).utf8)] != nil
+        counts[Array(Self.normalized(path).utf8)] != nil
     }
 
     public mutating func insert(_ path: String) {
@@ -48,9 +48,21 @@ public struct RemoteNamedFiles: Equatable, Sendable {
         guard !trimmed.isEmpty, trimmed.utf8.count <= RemoteFileReader.maxPathBytes, !trimmed.utf8.contains(0) else {
             return nil
         }
+        #if os(Windows)
+        return RemoteFileReader.windowsAbsolute(trimmed, folder: folder, home: home).map(normalized)
+        #else
         let absolute = trimmed == "~" || trimmed.hasPrefix("~/") ? home + trimmed.dropFirst()
             : trimmed.hasPrefix("/") ? trimmed : folder + "/" + trimmed
-        return key(RemoteFileReader.lexical(absolute))
+        return normalized(absolute)
+        #endif
+    }
+
+    static func normalized(_ path: String) -> String {
+        #if os(Windows)
+        PathRules.windows.key(path)
+        #else
+        key(RemoteFileReader.lexical(path))
+        #endif
     }
 
     static func key(_ path: String) -> String {
@@ -88,7 +100,7 @@ public struct RemoteFileWriteTarget: Equatable, Sendable {
 
 public enum RemoteFileReader {
     public static var isSupported: Bool {
-        #if canImport(Darwin)
+        #if canImport(Darwin) || os(Windows)
         true
         #else
         false
@@ -144,14 +156,17 @@ public enum RemoteFileReader {
                 && lstat(candidate.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
         }) else { return .failure(refused()) }
         return serve(target.path, from: offset, withheldFrom: target.isNamed ? realHome : nil)
+        #elseif os(Windows)
+        return windowsRead(path, offset: offset, in: scope, home: home)
         #else
         return .failure(RemoteError(.unavailable))
         #endif
     }
 
     public static func allowsPage(_ path: String, in scope: RemoteFileScope, home: String = NSHomeDirectory()) -> Bool {
-        guard path.hasPrefix("/"), path.utf8.count <= maxPathBytes, !path.utf8.contains(0) else { return false }
+        guard path.utf8.count <= maxPathBytes, !path.utf8.contains(0) else { return false }
         #if canImport(Darwin)
+        guard path.hasPrefix("/") else { return false }
         let requested = lexical(path)
         let realHome = realPath(home) ?? lexical(home)
         var written: [String] = []
@@ -169,6 +184,8 @@ public enum RemoteFileReader {
         }
         if case .success = read(requested, offset: max(0, (fileSize(requested) ?? 1) - 1), in: scope, home: home) { return true }
         return false
+        #elseif os(Windows)
+        return windowsAllowsPage(path, in: scope, home: home)
         #else
         return false
         #endif
@@ -221,6 +238,8 @@ public enum RemoteFileReader {
             return .failure(RemoteError(.tooLarge, "A file written is at most 4 MiB"))
         }
         return .success(RemoteFileWriteTarget(folder: URL(filePath: folder, directoryHint: .isDirectory), path: relative))
+        #elseif os(Windows)
+        return windowsWriteTarget(path, in: scope, home: home)
         #else
         return .failure(RemoteError(.unavailable))
         #endif
@@ -277,13 +296,19 @@ public enum RemoteFileReader {
             sized.size = lstat(output.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? Int(info.st_size) : nil
             return sized
         }
+        #elseif os(Windows)
+        outputs.map { output in
+            var sized = output
+            sized.size = windowsSize(output.path)
+            return sized
+        }
         #else
         outputs
         #endif
     }
 
     static func auditName(_ path: String) -> String {
-        let last = path.split(separator: "/").last.map(String.init) ?? ""
+        let last = rules.names(path).last { !$0.isEmpty } ?? ""
         let cleaned = String(String.UnicodeScalarView(last.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0)
         }))
@@ -400,16 +425,20 @@ public enum RemoteFileReader {
     }
 
     private static func mediaType(name: String, descriptor: Int32) -> String {
-        if let known = mediaTypes[(name as NSString).pathExtension.lowercased()] { return known }
         var bytes = [UInt8](repeating: 0, count: 512)
         let count = pread(descriptor, &bytes, bytes.count, 0)
         guard count >= 0 else { return "application/octet-stream" }
-        let start = bytes.prefix(count)
+        return mediaType(name: name, start: Data(bytes.prefix(count)))
+    }
+    #endif
+
+    static func mediaType(name: String, start: Data) -> String {
+        let suffix = name.split(separator: ".", omittingEmptySubsequences: false)
+        if suffix.count > 1, let last = suffix.last, let known = mediaTypes[last.lowercased()] { return known }
         guard !start.contains(0) else { return "application/octet-stream" }
         let isText = (0...min(3, start.count)).contains { String(bytes: start.dropLast($0), encoding: .utf8) != nil }
         return isText ? "text/plain" : "application/octet-stream"
     }
-    #endif
 
     static let mediaTypes: [String: String] = [
         "pdf": "application/pdf",

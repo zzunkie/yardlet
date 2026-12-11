@@ -286,7 +286,7 @@ let package = Package(
     ] : []) + (windowsTests ? [
         .testTarget(
             name: "YardletWindowsTests",
-            dependencies: ["NativeHarnessClient"]
+            dependencies: ["NativeHarnessClient", "YardletRemote"]
         )
     ] : []) + (engineOnly || windowsApp || linuxHost ? [] : [
         .testTarget(
