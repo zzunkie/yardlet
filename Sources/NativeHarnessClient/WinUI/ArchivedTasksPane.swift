@@ -47,7 +47,7 @@ final class ArchivedTasksPane {
         }
     }
 
-    private func makeList() -> UIElement {
+    private func makeList() -> FrameworkElement {
         let frame = Border()
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
@@ -96,7 +96,7 @@ final class ArchivedTasksPane {
         return frame
     }
 
-    private func makePreview() -> UIElement {
+    private func makePreview() -> FrameworkElement {
         let column = Grid()
         for height in [SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
@@ -197,7 +197,7 @@ final class ArchivedTasksPane {
         words.verticalAlignment = .center
         words.spacing = 1
         words.children.append(SidebarStyle.label(session.title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text))
-        words.children.append(SidebarStyle.label("\(row.project) · \(session.harness.shortDisplayName)", size: 11))
+        words.children.append(SidebarStyle.label("\(row.project) · \(session.harness.displayName)", size: 11))
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
         let item = ListViewItem()
