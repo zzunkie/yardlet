@@ -280,7 +280,6 @@ struct VisualFixtureScenario: Sendable {
             model.splits.openInNewTab(.session(session.id))
             if model.splits.tabs.count >= 3 { break }
         }
-        model.splits.newTab()
         model.splits.selectTab(shown)
     }
 

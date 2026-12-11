@@ -672,6 +672,7 @@ struct RemoteHostView: View {
         }
         commands.activate = activate
         commands.tabs.canCloseTab = tabStrip != nil
+        commands.tabs.canSelectTab = tabStrip != nil
         commands.tabs.canReopenClosedTab = shell.canReopenClosedTab(from: windowSelection, isVisitable: isVisitable)
         commands.tabs.newTab = newTab
         commands.tabs.closeTab = { closeTab(windowSelection) }

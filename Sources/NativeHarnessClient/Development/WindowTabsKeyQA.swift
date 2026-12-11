@@ -30,6 +30,7 @@ enum WindowTabsKeyQA {
                 ("⌃Tab", "\t", "\t", 48, [.control]),
                 ("⌃⇧Tab", "\u{19}", "\u{19}", 48, [.control, .shift]),
                 ("⌘T", "t", "t", 17, [.command]),
+                ("⌃Tab", "\t", "\t", 48, [.control]),
                 ("⌘W", "w", "w", 13, [.command]),
                 ("⌘⇧T", "T", "T", 17, [.command, .shift]),
                 ("⌘W", "w", "w", 13, [.command]),
@@ -84,7 +85,8 @@ enum WindowTabsKeyQA {
         }
         let tabs = model.splits.tabs.map { ($0 == model.splits.selection ? "*" : "") + name($0) }
         let focused = model.store.selectedSession?.title ?? "none"
-        return "tabs=[\(tabs.joined(separator: ", "))] focused=\(focused)"
+        let home = model.splits.selection == .home ? " *home" : ""
+        return "tabs=[\(tabs.joined(separator: ", "))]\(home) focused=\(focused)"
     }
 }
 #endif

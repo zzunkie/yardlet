@@ -28,6 +28,7 @@ struct YardletSplitCommandSet {
 
 struct YardletTabCommandSet {
     var canCloseTab = false
+    var canSelectTab = false
     var canReopenClosedTab = false
     var newTab: () -> Void = {}
     var closeTab: () -> Void = {}
@@ -68,7 +69,7 @@ struct YardletTabCommands: Commands {
                 .disabled(!(tabs?.canReopenClosedTab ?? false))
         }
         CommandGroup(before: .windowArrangement) {
-            if tabs?.canCloseTab ?? false {
+            if tabs?.canSelectTab ?? false {
                 Button(L10n.string("Show Previous Tab")) { tabs?.selectPreviousTab() }
                     .keyboardShortcut(MacShortcut.previousTab.menuBinding)
                 Button(L10n.string("Show Next Tab")) { tabs?.selectNextTab() }
