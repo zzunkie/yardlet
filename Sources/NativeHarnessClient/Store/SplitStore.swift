@@ -314,8 +314,14 @@ final class SplitStore {
 
     var tabs: [WindowItem] { slots.map(\.item) }
     var pinnedTabs: Set<WindowItem> { Set(slots.filter(\.isPinned).map(\.item)) }
-    var showsTabStrip: Bool { slots.count > (selection == .home ? 0 : 1) }
-    var canCloseTab: Bool { showsTabStrip && activeSlotID != nil }
+    var showsTabStrip: Bool { showsTabStrip(isShowingTab: selection != .home) }
+    var canCloseTab: Bool { canCloseTab(isShowingTab: selection != .home) }
+
+    func showsTabStrip(isShowingTab: Bool) -> Bool { slots.count > (isShowingTab ? 1 : 0) }
+
+    func canCloseTab(isShowingTab: Bool) -> Bool {
+        isShowingTab && activeSlotID != nil && showsTabStrip(isShowingTab: true)
+    }
     var canReopenClosedTab: Bool { closedTabs.contains { resolved($0.slot.item) != nil } }
     var canGoBack: Bool { activeSlot?.history.backItems.contains(where: isVisitable) ?? false }
     var canGoForward: Bool { activeSlot?.history.forwardItems.contains(where: isVisitable) ?? false }
@@ -447,9 +453,9 @@ final class SplitStore {
         changed()
     }
 
-    func selectTab(offset: Int) {
+    func selectTab(offset: Int, isShowingTab: Bool = true) {
         guard !tabs.isEmpty, offset != 0 else { return }
-        guard let active = activeSlotIndex else { return selectTab(offset > 0 ? tabs[0] : tabs[tabs.count - 1]) }
+        guard isShowingTab, let active = activeSlotIndex else { return selectTab(offset > 0 ? tabs[0] : tabs[tabs.count - 1]) }
         let index = (active + offset % tabs.count + tabs.count) % tabs.count
         selectTab(tabs[index])
     }

@@ -814,7 +814,7 @@ struct MainWindow: View {
     }
 
     private var showsWindowTabBar: Bool {
-        !model.isRestoringIndex && model.splits.tabs.count > (isShowingWindowTab ? 1 : 0)
+        !model.isRestoringIndex && model.splits.showsTabStrip(isShowingTab: isShowingWindowTab)
     }
 
     private var windowTopRowHeight: CGFloat {
@@ -1148,17 +1148,19 @@ struct MainWindow: View {
     }
 
     private func selectTab(offset: Int) {
+        let isShowingTab = isShowingWindowTab
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.selectTab(offset: offset)
+        model.splits.selectTab(offset: offset, isShowingTab: isShowingTab)
         focusCurrentContent()
     }
 
     private func closeTab(_ item: WindowItem? = nil) {
+        let isShowingTab = isShowingWindowTab
         shellFocusBookmark = nil
         model.splits.closeTab(item)
-        focusCurrentContent()
+        if isShowingTab { focusCurrentContent() }
     }
 
     private func reopenClosedTab() {
@@ -1170,11 +1172,7 @@ struct MainWindow: View {
     }
 
     private func newTab() {
-        sidebarSection = .tasks
-        shellFocusBookmark = nil
-        closeStandIns()
-        model.splits.newTab()
-        focusCurrentContent()
+        showNewTask()
     }
 
     private var windowTabs: [WindowTab] {
@@ -1435,8 +1433,8 @@ struct MainWindow: View {
             toggleMaximizedPane: toggleMaximizedPane,
             activate: activateRow,
             tabs: YardletTabCommandSet(
-                canCloseTab: sidebarSection == .tasks && model.splits.canCloseTab,
-                canSelectTab: sidebarSection == .tasks && model.splits.showsTabStrip,
+                canCloseTab: model.splits.canCloseTab(isShowingTab: isShowingWindowTab),
+                canSelectTab: showsWindowTabBar,
                 canReopenClosedTab: model.splits.canReopenClosedTab,
                 newTab: newTab,
                 closeTab: { closeTab() },

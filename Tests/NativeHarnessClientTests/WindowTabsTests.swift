@@ -87,6 +87,14 @@ final class WindowTabsTests: XCTestCase {
         store.selectTab(offset: -1)
         XCTAssertEqual(store.selection, .session(c), "the previous tab from Home is the last")
 
+        XCTAssertTrue(store.showsTabStrip(isShowingTab: false), "Mail or scheduled tasks over a tab keep the strip")
+        XCTAssertFalse(store.canCloseTab(isShowingTab: false), "⌘W there closes the window, not the hidden tab")
+        XCTAssertTrue(store.canCloseTab(isShowingTab: true))
+        store.selectTab(offset: 1, isShowingTab: false)
+        XCTAssertEqual(store.selection, .session(a), "the next tab over another screen is the first")
+        store.selectTab(offset: -1, isShowingTab: false)
+        XCTAssertEqual(store.selection, .session(c))
+
         store.closeTab()
         store.activate(.home)
         store.reopenClosedTab()
