@@ -55,6 +55,10 @@ final class RemoteComposerDrafts {
         }
     }
 
+    func stopSaving() {
+        file = nil
+    }
+
     func save() {
         guard let file else { return }
         var words: [String: String] = [:]

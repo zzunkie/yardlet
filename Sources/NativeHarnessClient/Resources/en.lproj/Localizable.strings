@@ -4815,3 +4815,11 @@
 "Turn off auto-connect" = "Turn off auto-connect";
 "Turn on auto-connect" = "Turn on auto-connect";
 "No tasks yet" = "No tasks yet";
+"This PC" = "This PC";
+"Open in new window" = "Open in new window";
+"Connect automatically" = "Connect automatically";
+"Reconnect to %@" = "Reconnect to %@";
+"Can't start tasks on this computer" = "Can't start tasks on this computer";
+"Start on" = "Start on";
+"Show this computer's tasks" = "Show this computer's tasks";
+"Hide this computer's tasks" = "Hide this computer's tasks";

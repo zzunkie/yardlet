@@ -8,6 +8,8 @@ import YardletRemote
 @MainActor
 final class RemoteNewTaskPane {
     let view = Grid()
+    var onStarted: ((String) -> Void)?
+    var onOpenTask: ((String) -> Void)?
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -185,11 +187,11 @@ final class RemoteNewTaskPane {
         chips.prepare = { [weak self] in await self?.form?.readOptions() }
     }
 
-    func show() {
+    func show(projectID: String? = nil) {
         let form = RemoteNewTaskForm(model: model, draft: drafts.newTask)
-        if let chosen = drafts.newTaskProjectID {
-            drafts.newTaskProjectID = nil
-            if !form.take(chosenProjectID: chosen) { form.appear() }
+        form.openTask = onStarted
+        if let projectID {
+            if !form.take(chosenProjectID: projectID) { form.appear() }
         } else {
             form.appear()
         }
@@ -216,6 +218,8 @@ final class RemoteNewTaskPane {
         ticking = nil
         lists.hide()
         form = nil
+        autosave?.cancel()
+        autosave = nil
         drafts.save()
     }
 
@@ -321,16 +325,21 @@ final class RemoteNewTaskPane {
         for session in sessions {
             let id = session.id
             recent.children.append(NewTaskParts.recentRow(session, place: names[id] ?? L10n.string("Chats")) {
-                [weak self] in self?.model.select(.task(id.uuidString))
+                [weak self] in self?.open(id)
             })
         }
+    }
+
+    private func open(_ id: UUID) {
+        let taskID = model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
+        if let onOpenTask { onOpenTask(taskID) } else { model.select(.task(taskID)) }
     }
 
     private func perform(_ action: NewTaskHomeAction) {
         guard let form else { return }
         switch action {
         case let .openTask(id), let .reply(id):
-            model.select(.task(id.uuidString))
+            open(id)
         case let .draft(prompt):
             form.draft.text = form.draft.text.isEmpty ? prompt : form.draft.text + "\n\n" + prompt
             focus()

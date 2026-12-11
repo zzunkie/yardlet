@@ -341,8 +341,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the window comes back from the icon, a notification's click, or New task. The main window's `WM_CLOSE` is caught by
   subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, Windows signing
   out or shutting down (`WM_QUERYENDSESSION`), and a close while the icon is off or could not be added close the
-  window and quit as before; when the session ends (`WM_ENDSESSION`) without a close, the app removes the icon and
-  hands a downloaded update to the updater first. Choosing a task or New task from the menu or a notification moves
+  window and quit as before; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
+  and the paired hosts' unsent words, removes the icon and hands a downloaded update to the updater first; hiding the
+  window to the icon saves them too. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
+  `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`. Choosing a task or New task from the menu or a notification moves
   the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
   Mac. The icon follows the Mac's
   Show in menu bar preference (`MenuBarPreference`), on by default, as Settings › General › Show in notification area.
@@ -404,6 +406,31 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. Without Bonjour, a host is
   reached at the direct addresses it named, on the same network or over Tailscale, and through its relay. A host's
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
+- **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
+  (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
+  the single-machine sidebar above, unchanged. With one or more, `TaskSidebar` draws `MultiHostSidebarProjection`:
+  Home, Search and Pinned stay on top, a paired host's pinned rows and search results carry its name and are dimmed
+  while it is offline, and a search lists every host's matches in one list. Below them come This PC, with this
+  computer's name under it, then each paired host (`WinUI/SidebarHosts.swift`): its mark, name and a dot (green
+  connected, amber reconnecting, gray offline), what needs attention and what is unread while connected, and a
+  heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
+  a menu: This PC's opens Settings; a paired host's has Open in new window, which keeps the host's own window
+  (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
+  (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
+  task for Home and forgets it. An offline host starts collapsed, offers Offline · Reconnect under its name, and lists
+  its last tasks dimmed. Connect another computer… at the end opens Settings at the connection link. A paired host's
+  task opens in the main window (`WinUI/RemoteHostDetail.swift`, the host window's banner, task pane, composer and
+  New task, which both windows share with one `RemoteComposerDrafts` per host), its header naming the host with its
+  dot beside the harness. Each view keeps its own choice of task: the host's window follows `RemoteHostModel.selection`
+  as on the Mac, while the main window shows its task with `RemoteHostModel.showTask(_:in:)`, as the Mac's inline task
+  does, so the same host's task can be open in both and choosing one in either window leaves the other where it was;
+  a task started or opened from New task opens in the window that showed it. A project's New task on hover is hidden while its host is offline or cannot
+  start one. When the host drops, the task stays open under the reconnecting banner with its unsent
+  words and queue. New task shows Start on with This PC and each paired host (`MultiHostSidebarProjection.newTaskHosts`),
+  a host that cannot take a task shown off with the reason; choosing a host, or a host heading's New task, opens that
+  host's New task in place. A host's window no longer closes its connection when it closes, since the sidebar follows
+  every paired host. Removing a host from its window, from the sidebar, or from Settings, or its pairing ending,
+  closes its window and clears what the main window held for it.
 - **This computer's tasks elsewhere.** Settings, at the foot of the sidebar, draws related settings together in one
   box with a divider between rows (`WinUI/SettingsPane.swift`). It holds Settings › Remote as the Mac's
   (`WinUI/RemoteSettingsPane.swift`): Allow remote connections, off until turned on and then served on the same

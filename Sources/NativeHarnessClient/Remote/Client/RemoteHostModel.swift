@@ -391,6 +391,8 @@ final class RemoteHostModel: Identifiable {
             offersReviewChanges = response.reviewWriting == true
             offersTaskRail = response.taskRail == true
             if !offersTaskRail { taskRailFacts.removeAll() }
+            let listed = Set(tasks.map(\.id))
+            viewers = viewers.filter { listed.contains($0.value) }
             for taskID in Set(viewers.values).union(selection.taskID.map { [$0] } ?? []) {
                 Task { await readTaskRail(taskID) }
             }
@@ -484,7 +486,10 @@ final class RemoteHostModel: Identifiable {
             browser.forgetTask(id)
             if attentionTaskIDs.remove(id) != nil { onWithdrawTaskNotification?(id) }
         }
-        if !gone.isEmpty { next.removeAll { gone.contains($0.id) } }
+        if !gone.isEmpty {
+            next.removeAll { gone.contains($0.id) }
+            viewers = viewers.filter { !gone.contains($0.value) }
+        }
         for task in changed {
             if let index = next.firstIndex(where: { $0.id == task.id }) { next[index] = task } else { next.append(task) }
             if isConnected, RemoteSidebarMirror.needsAttention(task) {

@@ -115,6 +115,10 @@ final class RemoteComposer {
     func show(_ taskID: String?) {
         guard taskID != self.taskID else { return }
         if queuedEdit != nil { cancelQueueEdit() }
+        if taskID == nil {
+            autosave?.cancel()
+            autosave = nil
+        }
         drafts.save()
         self.taskID = taskID
         shown = nil
