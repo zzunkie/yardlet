@@ -3902,9 +3902,6 @@
 "Integrations" = "통합";
 "Not signed in" = "로그인하지 않음";
 "This Yardlet server doesn't offer sign-in." = "이 Yardlet 서버는 로그인을 제공하지 않습니다.";
-"Cloud" = "클라우드";
-"Codex Cloud" = "Codex Cloud";
-"Applied" = "적용됨";
 "Not signed in. Sign in, then send your message again." = "로그인되어 있지 않습니다. 로그인한 뒤 메시지를 다시 보내세요.";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "여기서 Claude Code에 한 번 로그인해야 합니다. Claude 앱의 로그인은 따로 유지됩니다.";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "셸 설정의 CLAUDE_CONFIG_DIR 때문에 터미널의 Claude Code는 다른 폴더를 씁니다. 그 폴더를 계정에 추가하거나 여기서 로그인하세요.";

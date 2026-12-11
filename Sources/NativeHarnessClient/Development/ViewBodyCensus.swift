@@ -4,7 +4,6 @@ enum ViewBodyCensus {
     enum Body: Hashable, Sendable {
         case mainWindow
         case sidebarRow
-        case sidebarCloudRow
         case composer
         case taskSurface
         case sessionRail
