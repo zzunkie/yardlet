@@ -186,7 +186,21 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`); the search narrows by titles and project
   names. With no task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
   (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, and a progress ring
-  while it works. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
+  while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
+  panel at the conversation's right (`WinUI/TaskSidePanel.swift`), one at a time; pressing the open one, or the panel's
+  close button, closes it. The panel takes about 45% of the task's width, between 300 and 560 pixels, leaving the
+  conversation at least 340; a window too narrow for both shows the panel alone until it is closed. Each window
+  remembers which panel each task had open while it runs. Review (`WinUI/DiffReviewPane.swift`) reads the Mac's Review
+  (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) as the Mac's
+  Unstaged and Staged scopes, in the repository the Mac's Review picks (`DiffReviewPreferences`): the changed files
+  with their status and added and removed lines, and the chosen file's diff below them, its lines numbered and
+  tinted, scrolling sideways for long lines and showing its first 2,000 lines; staging, discarding and comments stay
+  on the Mac for now. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
+  with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, at most 400 matches listed,
+  and the chosen file's text, its first 3,000 lines or 400,000 bytes, read-only, with the Mac's notes for a large or
+  not UTF-8 file. A host's task offers each only where the host does (`DesktopHostCapabilities`: `reviewReading` and
+  `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
+  once it is. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
@@ -651,7 +665,7 @@ in a message while it works (`request_user_input_async`); a new task's account, 
 commands; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
-one of npm's shims, is refused. A host's window has none of the host's panels or Settings, its sidebar none of the
+one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+", as the
 task composer has none. The remote has nothing that keeps the computer awake on power. Until Foundation
 there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that

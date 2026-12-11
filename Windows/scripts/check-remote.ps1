@@ -216,6 +216,17 @@ $summary.hostWindowKeptOwnSelection = [bool]$found -and -not (Test-Selected $fou
 [void][RemoteDesktop]::BringForward($process.MainWindowHandle)
 Start-Sleep -Seconds 1
 Save-Screen 'main-inline-task'
+$button = [System.Windows.Automation.ControlType]::Button
+$summary.inlineReviewButton = [bool](Find-Named $main 'Review' $button)
+$filesButton = Wait-For { Find-Named $main 'Files' $button } 10
+if (-not $filesButton) { Finish 'no Files button on the inline task' }
+$filesButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+if (-not (Wait-For { (Read-Events) -contains 'side panel: files' } 10)) { Finish 'the inline task''s Files did not open' }
+$summary.inlineFiles = "$(Wait-For { Read-Events | Where-Object { $_ -like 'files: *' } | Select-Object -Last 1 } 30)"
+Start-Sleep -Seconds 1
+Save-Screen 'main-inline-files'
+$filesButton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+$summary.inlineFilesClosed = [bool](Wait-For { (Read-Events) -contains 'side panel: closed' } 10)
 $mainHome = Wait-For { $found = Find-Item $main 'Home'; if ($found) { Select-Item $found; $true } } 10
 if ($mainHome) {
     $summary.newTaskHosts = [bool](Wait-For { Find-Named $main 'This PC' ([System.Windows.Automation.ControlType]::Button) } 10)

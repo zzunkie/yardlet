@@ -151,6 +151,10 @@ async function prompt(message) {
   if (stopped()) return
   if (allowed) {
     const file = path.join(folders.get(sessionId) || process.cwd(), 'README.md')
+    if (folders.get(sessionId)) {
+      fs.writeFileSync(file, '# Project\n\nA project.\n\n## Install\n\n    npm install\n')
+      fs.appendFileSync(path.join(__dirname, 'edits.log'), folders.get(sessionId) + '\n')
+    }
     update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'edit-' + turns, title: 'Edit README.md', kind: 'edit',
       status: 'completed', locations: [{ path: file }],
       content: [{ type: 'diff', path: file, oldText: '# Project\n\nA project.\n',

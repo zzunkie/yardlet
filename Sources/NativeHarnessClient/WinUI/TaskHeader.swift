@@ -5,6 +5,14 @@ import WinUI
 @MainActor
 final class TaskHeader {
     let view = Grid()
+    private let line = Grid()
+    private let panelButtons = StackPanel()
+    private let reviewButton = ComposerParts.iconButton(ComposerParts.Glyph.file, name: L10n.string("Review"), size: 14,
+                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 14,
+                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    private weak var panel: TaskSidePanel?
+    private var shownPanel: TaskSidePanel.State?
     private var actions: TaskActions
     private let title = DropDownButton()
     private let titleText = TextBlock()
@@ -33,9 +41,26 @@ final class TaskHeader {
         self.actions = actions
         view.height = WindowChrome.titleBarHeight
         view.padding = Thickness(left: 12, top: 0, right: 16, bottom: 0)
-        view.horizontalAlignment = .left
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.columnSpacing = 8
+        line.horizontalAlignment = .left
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
+        line.columnSpacing = 8
+        view.children.append(line)
+        let plusMinus = ComposerParts.label("\u{00B1}", size: 16, color: WindowsTheme.secondaryText, weight: 400)
+        plusMinus.horizontalAlignment = .center
+        reviewButton.content = plusMinus
+        panelButtons.orientation = .horizontal
+        panelButtons.spacing = 2
+        panelButtons.verticalAlignment = .center
+        for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
+            button.visibility = .collapsed
+            button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
+            panelButtons.children.append(button)
+        }
+        panelButtons.visibility = .collapsed
+        try? Grid.setColumn(panelButtons, 1)
+        view.children.append(panelButtons)
 
         titleText.fontSize = 13
         titleText.fontWeight = UWP.FontWeight(weight: 500)
@@ -50,7 +75,7 @@ final class TaskHeader {
         title.padding = Thickness(left: 8, top: 4, right: 6, bottom: 4)
         title.maxWidth = 480
         title.verticalAlignment = .center
-        view.children.append(title)
+        line.children.append(title)
 
         let harness = StackPanel()
         harness.orientation = .horizontal
@@ -64,14 +89,14 @@ final class TaskHeader {
         harnessName.verticalAlignment = .center
         harness.children.append(harnessName)
         try? Grid.setColumn(harness, 1)
-        view.children.append(harness)
+        line.children.append(harness)
 
         activity.width = 16
         activity.height = 16
         activity.verticalAlignment = .center
         try? Grid.setColumn(activity, 2)
         activity.visibility = .collapsed
-        view.children.append(activity)
+        line.children.append(activity)
 
         hostBadge.orientation = .horizontal
         hostBadge.spacing = 5
@@ -89,16 +114,18 @@ final class TaskHeader {
         hostBadge.children.append(hostDot)
         hostBadge.visibility = .collapsed
         try? Grid.setColumn(hostBadge, 3)
-        view.children.append(hostBadge)
+        line.children.append(hostBadge)
         view.visibility = .collapsed
     }
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
-        return activity.visibility == .visible ? [title, activity] : [title]
+        let buttons = [reviewButton, filesButton].filter { $0.visibility == .visible }
+        return (activity.visibility == .visible ? [title, activity] : [title]) + buttons
     }
 
-    func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil) {
+    func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil) {
+        bind(session == nil ? nil : panel)
         let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
         let swapped = actions.map { $0 !== self.actions } ?? false
         if let actions { self.actions = actions }
@@ -123,6 +150,30 @@ final class TaskHeader {
         }
         if before?.status != state.status { showActivity(state.status) }
         if before == nil || before?.host != state.host { showHost(state.host) }
+    }
+
+    private func bind(_ panel: TaskSidePanel?) {
+        if self.panel !== panel {
+            self.panel?.onState = {}
+            self.panel = panel
+            panel?.onState = { [weak self, weak panel] in
+                guard let self, let panel, self.panel === panel else { return }
+                self.showPanel(panel.state)
+            }
+        }
+        showPanel(panel?.state)
+    }
+
+    private func showPanel(_ state: TaskSidePanel.State?) {
+        guard state != shownPanel else { return }
+        shownPanel = state
+        let offered = state?.offered ?? []
+        for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
+            button.visibility = offered.contains(mode) ? .visible : .collapsed
+            let isOn = state?.mode == mode
+            ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)
+        }
+        panelButtons.visibility = offered.isEmpty ? .collapsed : .visible
     }
 
     private func showHost(_ host: Host?) {
