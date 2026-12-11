@@ -267,7 +267,11 @@ function Select-Exact($root, [string] $text) {
 function Invoke-Exact($root, [string] $text, $type) {
     $element = Find-Exact $root $text $type
     if (-not $element) { return $false }
-    $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ($element.GetSupportedPatterns() -contains [System.Windows.Automation.TogglePattern]::Pattern) {
+        $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    } else {
+        $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
     return $true
 }
 
