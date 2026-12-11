@@ -41,7 +41,7 @@ final class TaskSidePanel {
     private var generation = 0
     private(set) var state = State()
 
-    private enum Content {
+    @MainActor private enum Content {
         case review(DiffReviewPane)
         case files(WorkspaceFilesPane)
 
