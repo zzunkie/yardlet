@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 
 final class AppModelStateLintTests: XCTestCase {
-    private static let storedPropertyLimit = 232
+    private static let storedPropertyLimit = 228
     private static let idKeyedDictionaryLimit = 61
 
     func testAppModelTakesOnNoNewState() throws {

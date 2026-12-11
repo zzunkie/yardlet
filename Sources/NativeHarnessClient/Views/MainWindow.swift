@@ -39,7 +39,6 @@ struct MainWindow: View {
     @State private var personalAccountID = AccountChoice.nativeID(for: .codex)
     @State private var personalAgentsExpanded = MainWindow.personalAgentsInitiallyExpanded()
     @State private var showsPersonalAgentDetails = false
-    @State private var revealedPersonalThread: (agent: PersonalAgentIdentity, thread: PersonalAgentThread)?
     @State private var sidebarWidth = SidebarWidthState()
     @State private var taskSurfaceHostings = TaskSurfaceHostings()
     @State private var sidebarHoverCard = SidebarHoverCardState()
@@ -450,17 +449,9 @@ struct MainWindow: View {
         return defaults.string(forKey: PersonalAgentNotificationPreference.accountKey) != nil
     }
 
-    private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String? = nil,
-                                     thread: PersonalAgentThread? = nil) {
+    private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String? = nil) {
         if let accountChoiceID, personalAccounts.contains(where: { $0.id == accountChoiceID }) {
             personalAccountID = accountChoiceID
-        }
-        if let thread {
-            if model.splits.shownPersonalAgent == identity {
-                Task { await personalAgents.reveal(identity, thread: thread) }
-            } else {
-                revealedPersonalThread = (identity, thread)
-            }
         }
         isSidebarVisible = true
         if NSApp.currentEvent?.modifierFlags.contains(.command) == true,
@@ -478,10 +469,8 @@ struct MainWindow: View {
     }
 
     private func showPersonalAgent(_ identity: PersonalAgentIdentity) async {
-        let pending = revealedPersonalThread.flatMap { $0.agent == identity ? $0.thread : nil }
-        revealedPersonalThread = nil
-        guard pending != nil || personalAgents.selectedID != identity else { return }
-        await personalAgents.reveal(identity, thread: pending)
+        guard personalAgents.selectedID != identity else { return }
+        await personalAgents.reveal(identity)
     }
 
     private var canOpenPersonalAgentInSplitView: Bool {
@@ -529,15 +518,6 @@ struct MainWindow: View {
                                   onAccounts: { presentSettings(.harnesses) })
         }
         .environment(\.personalAgentHeaderChrome, chrome)
-    }
-
-    private func openCloudItem(_ item: SidebarCloudItem) {
-        switch item {
-        case let .codexCloud(task):
-            OutsideBrowser.open(task.url)
-        case let .personalAgent(task):
-            revealPersonalAgent(task.agent.id, accountChoiceID: task.accountChoiceID, thread: task.thread)
-        }
     }
 
     private func showTasksSection() {
@@ -2230,8 +2210,6 @@ struct MainWindow: View {
                         personalAgents: personalAgentSidebar,
                         disclosure: sidebarDisclosure,
                         activity: sidebarSection == .tasks ? sidebarActivity : nil,
-                        cloudItems: model.cloudItems,
-                        onOpenCloudItem: openCloudItem,
                         onListAtTopChange: { atTop in
                             isSidebarListAtTop = atTop
                             holdSidebarOrder()

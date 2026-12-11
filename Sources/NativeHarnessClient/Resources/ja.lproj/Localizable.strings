@@ -3902,9 +3902,6 @@
 "Integrations" = "インテグレーション";
 "Not signed in" = "サインインしていません";
 "This Yardlet server doesn't offer sign-in." = "この Yardlet サーバーはサインインに対応していません。";
-"Cloud" = "クラウド";
-"Codex Cloud" = "Codex Cloud";
-"Applied" = "適用済み";
 "Not signed in. Sign in, then send your message again." = "サインインしていません。サインインしてから、メッセージをもう一度送信してください。";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "ここで Claude Code に一度サインインする必要があります。Claude アプリ側のサインイン状態はそのまま維持されます。";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "シェルで CLAUDE_CONFIG_DIR が設定されているため、ターミナルの Claude Code は別のフォルダを使用しています。そのフォルダを「アカウント」に追加するか、ここでサインインしてください。";

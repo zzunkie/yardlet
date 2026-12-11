@@ -156,7 +156,6 @@ final class PersonalAgentCenter {
         didSet { if oldValue !== watch { oldValue?.setShown(nil, by: ObjectIdentifier(self)); reportShown() } }
     }
     @ObservationIgnored private var preferredID: PersonalAgentIdentity?
-    @ObservationIgnored private var pendingThread: (agent: PersonalAgentIdentity, thread: PersonalAgentThread)?
     @ObservationIgnored let readings: PersonalAgentReadings?
     @ObservationIgnored private var keptAccounts: [PersonalAgentProviderID: (accountID: String, userID: String)] = [:]
 
@@ -210,25 +209,13 @@ final class PersonalAgentCenter {
         watch?.setShown(isVisible ? selectedID : nil, by: ObjectIdentifier(self))
     }
 
-    func reveal(_ id: PersonalAgentIdentity, thread: PersonalAgentThread? = nil) async {
-        pendingThread = thread.map { (id, $0) }
+    func reveal(_ id: PersonalAgentIdentity) async {
         if agents.contains(where: { $0.id == id }) {
             preferredID = nil
             await select(id)
-            openPendingThread()
         } else {
             preferredID = id
         }
-    }
-
-    private func openPendingThread() {
-        guard let pending = pendingThread, let agent = selected, agent.id == pending.agent, client != nil else { return }
-        pendingThread = nil
-        if let open = activityReading, open.agentID == agent.id, open.activity.id == pending.thread.id { return }
-        closeActivity()
-        let reading = PersonalAgentActivityReading(agentID: agent.id, activity: pending.thread.activity, isBoundThread: true)
-        activityReading = reading
-        startActivity(reading)
     }
 
     private func observeSelected() {
@@ -347,12 +334,9 @@ final class PersonalAgentCenter {
             unavailableSprites = []
             loadAvatars(values, from: reader, generation: current)
             await showSelected()
-            guard current == generation, !Task.isCancelled else { return }
-            openPendingThread()
         } catch {
             let failures = ids.count > 1 ? await reader.providerFailures() : [:]
             guard current == generation, !Task.isCancelled else { return }
-            pendingThread = nil
             isLoading = false
             guard ids.count > 1 else { return acceptAll(error) }
             if providerFailures != failures { providerFailures = failures }
@@ -430,7 +414,6 @@ final class PersonalAgentCenter {
     }
 
     func select(_ id: PersonalAgentIdentity) async {
-        if let pending = pendingThread, pending.agent != id { pendingThread = nil }
         guard agents.contains(where: { $0.id == id }), selectedID != id else { return }
         conversation?.forgetSecureInput()
         closeActivity()
@@ -924,7 +907,6 @@ final class PersonalAgentCenter {
     }
 
     func disconnect() async {
-        pendingThread = nil
         let old = detach()
         await old?.stop()
     }

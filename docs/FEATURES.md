@@ -42,7 +42,6 @@ remove its line. Each capability appears once, under the area that owns it.
   - Following the Codex and Claude Code session lists without import ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#following-the-session-list))
   - Importing conversations from other apps and folders ([apps](NATIVE_SESSION_STORAGE.md#importing-conversations-from-other-apps), [folders](PROVIDER_CONNECTIONS.md#importing-conversations-from-other-folders))
   - Antigravity CLI conversations ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#antigravity-cli-conversations))
-  - Cloud tasks in the sidebar ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#cloud-tasks))
   - Provider titles ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#provider-titles))
 - **Changing a conversation**
   - Edit the latest message, fork, and restore files ([NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md#editing-forking-and-restoring-files))

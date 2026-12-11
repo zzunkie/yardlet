@@ -171,10 +171,6 @@ final class AppModel {
     @ObservationIgnored var sessionListFollowSchedule = SessionListFollow.Schedule()
     @ObservationIgnored var sessionListFollowIsReady = false
     private(set) var isFollowingSessionLists = false
-    var codexCloudTasks: [CodexCloudTask] = [] { didSet { updateCloudItems() } }
-    var personalAgentCloudTasks: [PersonalAgentCloudTask] = [] { didSet { updateCloudItems() } }
-    private(set) var cloudItems: [SidebarCloudItem] = []
-    @ObservationIgnored var codexCloudListing = CodexCloudTasks.Listing()
     @ObservationIgnored var sessionListFollowSkipsFolder: (URL) -> Bool = SessionListFollow.isTemporaryFolder
     @ObservationIgnored var antigravityConversationStore = AntigravityConversationStore.live
     @ObservationIgnored private var antigravityHistoryReads = Set<UUID>()
@@ -4388,11 +4384,7 @@ final class AppModel {
             sessionListFollowSchedule.end()
             isFollowingSessionLists = false
         }
-        async let cloud: Void = refreshCodexCloudTasks()
-        async let dots: Void = refreshPersonalAgentCloudTasks()
         await followSessionLists(now: now)
-        await cloud
-        await dots
     }
 
     func followSessionListsNow(now: Date = Date()) async {
@@ -4403,72 +4395,7 @@ final class AppModel {
             sessionListFollowSchedule.end()
             isFollowingSessionLists = false
         }
-        async let cloud: Void = refreshCodexCloudTasks()
-        async let dots: Void = refreshPersonalAgentCloudTasks()
         await followSessionLists(now: now)
-        await cloud
-        await dots
-    }
-
-    func refreshCodexCloudTasks() async {
-        guard !isVisualFixture, let codex = runtimeSelections.selectedURL(for: .codex) else { return }
-        let binary = await CodexCloudTasks.Binary.of(codex)
-        guard !Task.isCancelled else { return }
-        if codexCloudListing.unsupported == binary {
-            if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
-            return
-        }
-        let home = (codexEnvironmentManager?.paths ?? CodexEnvironmentPaths.live()).nativeHomeURL.nativePath
-        var tasks: [CodexCloudTask] = []
-        var cursor: String?
-        for pageIndex in 0..<CodexCloudTasks.pageLimit {
-            let result = await codexCloudListing.command(CLICommand(
-                executable: codex, arguments: CodexCloudTasks.arguments(cursor: cursor),
-                environment: ["CODEX_HOME": home], timeout: .seconds(30), asAgent: true))
-            guard !Task.isCancelled else { return }
-            if pageIndex == 0, CodexCloudTasks.isUnsupported(result) {
-                if binary.isKnown { codexCloudListing.unsupported = binary }
-                if !codexCloudTasks.isEmpty { codexCloudTasks = [] }
-                return
-            }
-            guard result.succeeded, let page = CodexCloudTasks.page(from: result.stdout) else {
-                if pageIndex == 0 { return }
-                break
-            }
-            tasks += page.tasks
-            cursor = page.cursor
-            guard cursor != nil else { break }
-        }
-        var seen = Set<String>()
-        tasks = tasks.filter { seen.insert($0.id).inserted }
-        if tasks != codexCloudTasks { codexCloudTasks = tasks }
-    }
-
-    func refreshPersonalAgentCloudTasks(agents listed: [PersonalAgent]? = nil) async {
-        guard !isVisualFixture else { return }
-        guard let reading = personalAgentWatch.reading else {
-            if !personalAgentCloudTasks.isEmpty { personalAgentCloudTasks = [] }
-            return
-        }
-        do {
-            let agents: [PersonalAgent]
-            if let listed { agents = listed } else { agents = try await reading.reader.agents() }
-            var tasks: [PersonalAgentCloudTask] = []
-            for agent in agents {
-                let threads = try await PersonalAgentThreads.read(from: reading.reader, agent: agent)
-                tasks += threads.filter { $0.kind == .task }.map {
-                    PersonalAgentCloudTask(agent: agent, accountChoiceID: reading.accountChoiceID, thread: $0)
-                }
-            }
-            guard !Task.isCancelled, personalAgentWatch.reading?.accountChoiceID == reading.accountChoiceID else { return }
-            if tasks != personalAgentCloudTasks { personalAgentCloudTasks = tasks }
-        } catch {
-        }
-    }
-
-    private func updateCloudItems() {
-        let items = SidebarCloudItem.merged(codexCloud: codexCloudTasks, personalAgents: personalAgentCloudTasks)
-        if items != cloudItems { cloudItems = items }
     }
 
     func followSessionLists(now: Date = Date()) async {

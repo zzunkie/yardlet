@@ -218,8 +218,6 @@ struct TaskSidebar: View {
     var personalAgents: AnyView? = nil
     var disclosure: SidebarDisclosureStore? = nil
     var activity: SidebarActivity? = nil
-    var cloudItems: [SidebarCloudItem] = []
-    var onOpenCloudItem: ((SidebarCloudItem) -> Void)? = nil
     var onListAtTopChange: (Bool) -> Void = { _ in }
     var onPointerOverList: (Bool) -> Void = { _ in }
     var place: SidebarListPlace? = nil
@@ -405,13 +403,12 @@ struct TaskSidebar: View {
             ForEach(layout.states) { section in
                 stateEntry(section)
             }
-            if layout.states.isEmpty, layout.pinned.isEmpty, !searchText.isEmpty, cloudRows.all.isEmpty {
+            if layout.states.isEmpty, layout.pinned.isEmpty, !searchText.isEmpty {
                 Text(L10n.string("No matching tasks."))
                     .font(.yardlet(.caption, scale: interfaceScale))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 13)
             }
-            cloudEntry()
         } else {
             if let chats = layout.chats {
                 chatsEntry(chats)
@@ -425,8 +422,7 @@ struct TaskSidebar: View {
                 taskToMakeProject: taskToMakeProject, onMakeProject: onMakeProject,
                 chatDrag: onMakeProject == nil ? nil : chatDrag)
 
-            if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty,
-               cloudRows.all.isEmpty {
+            if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty {
                 Text(L10n.string("No matching tasks."))
                     .font(.yardlet(.caption, scale: interfaceScale))
                     .foregroundStyle(.secondary)
@@ -436,7 +432,6 @@ struct TaskSidebar: View {
                     projectEntry(section)
                 }
             }
-            cloudEntry()
         }
     }
 
@@ -514,34 +509,6 @@ struct TaskSidebar: View {
         if chats.hiddenRowCount > 0 {
             SidebarShowMoreButton { disclosure?.showMore(SidebarChats.disclosureKey) }
                 .padding(.horizontal, 4)
-        }
-    }
-
-    private var cloudRows: (all: [SidebarCloudItem], shown: [SidebarCloudItem]) {
-        guard onOpenCloudItem != nil else { return ([], []) }
-        let all = SidebarCloudItem.matching(cloudItems, search: searchText)
-        let limit = disclosure?.disclosure.limit(for: CodexCloudTasks.disclosureKey)
-        return (all, limit.map { Array(all.prefix($0)) } ?? all)
-    }
-
-    @ViewBuilder
-    private func cloudEntry() -> some View {
-        let rows = cloudRows
-        if let onOpenCloudItem, !rows.all.isEmpty {
-            ParitySectionTitle(title: L10n.string("Cloud"))
-                .padding(.horizontal, 13)
-                .padding(.top, 16)
-                .padding(.bottom, 2)
-            ForEach(rows.shown) { item in
-                SidebarCloudTaskRow(item: item) { onOpenCloudItem(item) }
-                    .equatable()
-                    .padding(.horizontal, 4)
-                    .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 2)
-            }
-            if rows.all.count > rows.shown.count {
-                SidebarShowMoreButton { disclosure?.showMore(CodexCloudTasks.disclosureKey) }
-                    .padding(.horizontal, 4)
-            }
         }
     }
 

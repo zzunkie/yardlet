@@ -6,7 +6,6 @@ extension AppModel {
         let watch = personalAgentWatch
         watch.isActive = { [weak self] in self?.applicationAttention?.isActive ?? false }
         watch.announce = { [weak self] in await self?.postPersonalAgentNotification($0) }
-        watch.agentsRead = { [weak self] agents in Task { await self?.refreshPersonalAgentCloudTasks(agents: agents) } }
         watch.withdraw = { [weak self] identity in
             self?.systemNotificationCenter.removeNotifications(identifiers: [false, true].map {
                 PersonalAgentAnnouncement.identifier(room: identity, isRequest: $0)
@@ -47,7 +46,6 @@ extension AppModel {
         personalAgentReadings.keepsFiles = isOn
         guard isOn else {
             personalAgentWatch.stop()
-            if !personalAgentCloudTasks.isEmpty { personalAgentCloudTasks = [] }
             if defaults.object(forKey: accountKey) != nil { defaults.removeObject(forKey: accountKey) }
             return
         }
@@ -56,7 +54,6 @@ extension AppModel {
         guard !usesVisualFixture, let accountID = state[1],
               runtime != nil || (accountID == Self.hermesOnlyPersonalAgents && hermes != nil) else {
             personalAgentWatch.stop()
-            if !personalAgentCloudTasks.isEmpty { personalAgentCloudTasks = [] }
             return
         }
         let home = runtime == nil ? "" : account?.connection?.homePath ?? codexEnvironmentManager?.paths.nativeHomeURL.path()

@@ -52,7 +52,6 @@ final class PersonalAgentWatch {
     @ObservationIgnored var coalescing: Duration = .seconds(2)
     @ObservationIgnored var isActive: @MainActor () -> Bool = { false }
     @ObservationIgnored var announce: @MainActor (PersonalAgentAnnouncement) async -> Void = { _ in }
-    @ObservationIgnored var agentsRead: @MainActor ([PersonalAgent]) -> Void = { _ in }
     @ObservationIgnored var withdraw: @MainActor (PersonalAgentIdentity) -> Void = { _ in }
 #if DEBUG
     @ObservationIgnored private(set) var roomReads = 0
@@ -158,7 +157,6 @@ final class PersonalAgentWatch {
         }
         guard current == generation, !values.isEmpty else { return current == generation ? end() : () }
         agents = Dictionary(values.map { ($0.id.roomKey, $0) }, uniquingKeysWith: { first, _ in first })
-        agentsRead(values)
         let stream = await reader.roomUpdates(for: values)
         for room in agents.keys.sorted() {
             await read(room, from: reader, generation: current)

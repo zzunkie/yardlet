@@ -1309,50 +1309,13 @@ the person chose, once; following adds and updates the rest, read-only (`Session
   index rows (new rows, `updated_at`, provider titles, `archived` and `provider_archived`), the projects that import
   creates, and the one preference above.
 
-## Cloud tasks
+## Cloud sessions
 
-The sidebar lists the person's cloud sessions under **Cloud**, after the tasks, for each agent that offers a supported
-way to list them, in a group of its own as the Codex app's sidebar keeps its cloud group. A cloud session runs on the
-provider's machines and has no local history, so it is not a task: it has no row in Yardlet's index and opens on its
-own page.
-
-- **Codex Cloud tasks:** read with the Codex CLI's own listing, `codex cloud list --json` (an experimental CLI
-  command), under the default Codex sign-in (`CODEX_HOME` set to the native Codex home, as for "Following the session
-  list" above), at most 5 pages of 20 with `--cursor` (`CodexCloudTasks`, `AppModel.refreshCodexCloudTasks`). It runs
-  in the same passes as following the session list: once after the index is restored and when the person asks for a
-  refresh. A listing that fails (no Codex runtime, signed out, no cloud access) keeps the last list; one that succeeds
-  replaces it. Codex CLI 0.175.0 removed `codex cloud` and offers no other way to list cloud tasks, so the listing
-  works only with an earlier Codex CLI. When the command exits with code 2 naming `cloud` as an unrecognized
-  subcommand, Yardlet empties the list and does not run it again for that Codex binary (its resolved path,
-  modification time and size) until the selected Codex changes or the app restarts. If it cannot read that
-  modification time or size, it asks again on the next pass. The list is kept in memory only: Yardlet writes nothing
-  to its index or preferences for it, and the CLI keeps its own sign-in as it does for any command. No other `codex
-  cloud` command runs (no `exec`, `apply` or `diff`), so no cloud task changes and no model turn starts.
-- **A dot's Codex tasks:** the tasks the person's dots started, which the dots' details list as **Codex tasks**
-  ([PERSONAL_AGENTS.md](PERSONAL_AGENTS.md), "Details"), also list here. They are read through the app's watch on the
-  dots (`PersonalAgentWatch.reading`: the reader of the account a window last opened the dots with, while Settings
-  keeps their notifications on), with the same reads as the details (`PersonalAgentThreads`: each dot's bound threads,
-  keeping the tasks a conversation spawned), once the watch has the dots and in the same passes as above
-  (`AppModel.refreshPersonalAgentCloudTasks`). No second login or connection is made, and nothing is written. Without
-  the watch (the setting off, no dots opened yet, a login that ended) there are none; a read that fails keeps the last
-  list. The two lists are one section, newest first (`SidebarCloudItem`).
-- **What a row shows:** the task's title, Codex's mark, the running dot while a Codex Cloud task is `pending` or a
-  dot's task is running, and the error mark when it is `error` or ended on one; its help and accessibility value add
-  where it comes from ("Codex Cloud", or the dot's name), the state and, for a Codex Cloud task, the environment's
-  label. The section lists five tasks and "Show more" lists ten more, as Chats does, and the sidebar search filters it
-  by title, source and environment.
-- **Opening one:** a click on a Codex Cloud task, or "Open in default browser" in its menu, opens the task's page in
-  the default browser (`OutsideBrowser`), the address the CLI prints for it. Only `https://chatgpt.com/codex/tasks/<id>`
-  for the task's own ID is taken; any other address in the listing is replaced by that page, so a listing never opens
-  another site. "Copy link" copies the same address. A click on a dot's task opens that dot's tab, under
-  the account it was read with, and opens the task in the dot's reader as the details' list does
-  (`PersonalAgentCenter.reveal(_:thread:)`, through the bound-thread reads, on the connection the window makes for
-  the dot). A cloud row is never the selected row: the arrow keys and Return move through the tasks only, and nothing
-  else in the window changes when one opens.
-- **Not listed:** Claude Code cloud sessions (Claude Code lists them only in its interactive `--teleport` and `/tasks`
-  pickers, and the Claude app reads them from its own server), and the threads of Codex's newer cloud service, which
-  the Codex app reads over its own hosted connection and neither the Codex CLI nor the App Server lists. They stay in
-  each agent's own app or web page.
+The sidebar lists only tasks with local history. A cloud session runs on the provider's machines and has no local
+history, so it has no row in Yardlet's index and no section of its own in the sidebar. Codex Cloud tasks, Claude Code
+cloud sessions and the threads of Codex's newer cloud service stay in each agent's own app or web page; Codex CLI
+0.175.0 removed `codex cloud`, the only command-line listing of Codex Cloud tasks. The Codex tasks a person's dots
+started list in the dots' details ([PERSONAL_AGENTS.md](PERSONAL_AGENTS.md), "Details").
 
 ## Index of tasks that touched a file
 

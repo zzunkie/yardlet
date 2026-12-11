@@ -17,7 +17,7 @@ presets' values and a person's own colors are in
 | --- | --- |
 | Conversation, composer, task rows, popovers, menus, settings controls, terminal, review | **A: familiar agent UI.** Follow the Claude and Codex apps' hierarchy, density, disclosure, focus and keyboard behavior. Preserve each provider's names and capabilities. Use native controls where appropriate. |
 | App icon/accent, home/new task, sidebar project grouping, empty states | **B: Yardlet identity.** Settled on the quiet A+B direction: neutral default surfaces, typography, spacing and subtle selection details carry Yardlet's identity. Projects stay neutral without random colored dots in the sidebar, Home or Desk. No beige canvas, decorative numbered labels or badge-covered cards. |
-| Split view, accounts/limits, built-in browser, Cloud, remote, mailbox, schedules | **B in structure, A in controls.** Make Yardlet's purpose clear while reusing the same rows, menus, headers and composer. |
+| Split view, accounts/limits, built-in browser, remote, mailbox, schedules | **B in structure, A in controls.** Make Yardlet's purpose clear while reusing the same rows, menus, headers and composer. |
 
 The sidebar's task row belongs to A; its project grouping belongs to B. Settings controls belong to
 A even when their setting is Yardlet-specific. A remote conversation retains the local components.
