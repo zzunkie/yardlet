@@ -17,6 +17,26 @@ struct WindowsRemoteIdentityStore: RemoteIdentityStoring {
     }
 }
 
+struct WindowsRemoteSecret: RemoteSecretStoring {
+    let target: String
+
+    static func accountToken() -> Self {
+        WindowsRemoteSecret(target: "\(YardletProduct.bundleIdentifier).remote/account")
+    }
+
+    func load() -> String? {
+        WindowsCredential.read(target).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    func save(_ value: String) {
+        WindowsCredential.write(Data(value.utf8), to: target)
+    }
+
+    func delete() {
+        WindowsCredential.delete(target)
+    }
+}
+
 extension RemoteHostPlatform {
     static var current: RemoteHostPlatform {
         RemoteHostPlatform(
@@ -41,6 +61,8 @@ extension RemoteControlService {
             bridge: AppModelRemoteBridge(model: model),
             deviceStore: RemoteDeviceStore(fileURL: folder.appending(path: "devices.json")),
             audit: RemoteAuditLog(fileURL: folder.appending(path: "audit.log")),
-            identityStore: WindowsRemoteIdentityStore.live())
+            identityStore: WindowsRemoteIdentityStore.live(),
+            accountToken: WindowsRemoteSecret.accountToken(),
+            openInBrowser: { WindowsBrowser.open($0) })
     }
 }

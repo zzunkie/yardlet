@@ -10,6 +10,7 @@ final class WindowsUpdater {
     private let log: @MainActor (String) -> Void
     private var checks: Task<Void, Never>?
     private var isApplied = false
+    private(set) var downloaded: String?
 
     static func installed(log: @escaping @MainActor (String) -> Void) -> WindowsUpdater? {
         guard let library = VelopackLibrary.shared,
@@ -32,10 +33,27 @@ final class WindowsUpdater {
                 let outcome = await Task.detached { manager.checkAndDownload() }.value
                 guard let self else { return }
                 self.log("update: \(outcome.note)")
-                if case .downloaded = outcome { return }
+                if case let .downloaded(version) = outcome {
+                    self.downloaded = version
+                    return
+                }
                 try? await Task.sleep(for: Self.checkInterval)
             }
         }
+    }
+
+    var currentVersion: String { manager.currentVersion }
+
+    func check() async -> VelopackManager.Outcome {
+        if let downloaded { return .downloaded(downloaded) }
+        let manager = manager
+        let outcome = await Task.detached { manager.checkAndDownload() }.value
+        log("update: checked, \(outcome.note)")
+        if case let .downloaded(version) = outcome {
+            downloaded = version
+            checks?.cancel()
+        }
+        return outcome
     }
 
     func applyOnExit() {
@@ -65,6 +83,8 @@ enum VelopackStart {
         library.setHookBeforeUninstall { _, _ in
             QAEventLog.append(WindowsNotificationRegistration.remove(appUserModelID: VelopackStart.appUserModelID,
                                                                      within: 45))
+            QAEventLog.append(WindowsLinkProtocol.remove(
+                executableFolder: Bundle.main.executableURL?.deletingLastPathComponent()))
         }
         library.appRun(nil)
     }

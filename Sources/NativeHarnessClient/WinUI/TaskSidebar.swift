@@ -8,6 +8,7 @@ enum SidebarPlace: Equatable {
     case task(UUID)
     case remoteTask(String, UUID)
     case settings
+    case archived
 }
 
 @MainActor
@@ -164,7 +165,11 @@ final class TaskSidebar {
         try? Grid.setRow(scroller, 2)
         view.children.append(scroller)
 
-        footer.fill([(key: "settings", item: SidebarList.actionRow(glyph: "\u{E713}", title: L10n.string("Settings")))])
+        footer.fill([
+            (key: "archived", item: SidebarList.actionRow(glyph: "\u{E7B8}", title: L10n.string("Archived tasks"))),
+            (key: "settings", item: SidebarList.actionRow(glyph: "\u{E713}", title: L10n.string("Settings"))),
+        ])
+        footerPlaces["archived"] = .archived
         footerPlaces["settings"] = .settings
         footer.onPick = { [weak self] key in
             guard let self, let place = self.footerPlaces[key] else { return }

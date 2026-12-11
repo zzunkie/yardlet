@@ -14,6 +14,7 @@ final class WindowChrome {
     private let passthrough: () -> [FrameworkElement]
     private var pointerSource: InputNonClientPointerSource?
     private var window: Window?
+    private var root: Grid?
     private var shownPassthrough: [[Int32]] = []
     private var shownInset: Double = -1
     private var leading: Double = 0
@@ -42,6 +43,7 @@ final class WindowChrome {
         window.appWindow.titleBar.preferredHeightOption = .tall
         sidebar.margin = Thickness(left: 0, top: Self.titleBarHeight, right: 0, bottom: 0)
         let root = Grid()
+        self.root = root
         root.children.append(content)
         let (bar, brand) = Self.titleBar(title, subtitle: subtitle)
         self.brand = brand

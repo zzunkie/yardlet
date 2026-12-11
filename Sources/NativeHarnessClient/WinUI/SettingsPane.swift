@@ -7,47 +7,91 @@ import YardletRemote
 
 @MainActor
 final class SettingsPane {
-    let view = ScrollViewer()
+    let view = Grid()
+    private let log: QAEventLog
+    private let nav = SidebarList()
+    private let page = StackPanel()
+    private let title = TextBlock()
+    private let body = Border()
+    private let scroller = ScrollViewer()
+    private let sections: [SettingsSection]
+    private var panels: [SettingsSection: UIElement] = [:]
+    private(set) var section: SettingsSection
+    private let general: GeneralSettings
+    private let accounts: HarnessAccountSettings
     private let remote: RemoteSettingsPane?
+    private let yardletAccount: YardletAccountSettings?
     private let connect: ConnectToMacSection
+    private static let sectionKey = "Yardlet.windows.settingsSection"
 
-    private let model: AppModel
-    private let duplicateSection = StackPanel()
-    var onTrayPreferenceChange: () -> Void = {}
-    private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
+    var onTrayPreferenceChange: () -> Void {
+        get { general.onTrayPreferenceChange }
+        set { general.onTrayPreferenceChange = newValue }
+    }
 
-    init(model: AppModel, directory: RemoteHostDirectory, log: QAEventLog) {
-        self.model = model
+    init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
+         log: QAEventLog) {
+        self.log = log
+        general = GeneralSettings(updater: updater, log: log)
+        accounts = HarnessAccountSettings(model: model, signIn: signIn)
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
         connect = ConnectToMacSection(directory: directory, log: log)
-        let page = StackPanel()
+        yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
+        sections = [.general, .appearance, .accounts] + (service == nil ? [] : [.remote])
+        section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
+
+        SidebarStyle.columns(view, [SidebarStyle.pixels(Self.navWidth), SidebarStyle.star])
+        let side = StackPanel()
+        side.padding = Thickness(left: 4, top: 20, right: 4, bottom: 12)
+        let heading = TextBlock()
+        heading.text = L10n.string("Settings")
+        heading.fontSize = 20
+        heading.fontWeight = UWP.FontWeight(weight: 600)
+        heading.foreground = WindowsTheme.text.brush
+        heading.margin = Thickness(left: SidebarStyle.labelLeading, top: 0, right: 8, bottom: 12)
+        side.children.append(heading)
+        nav.fill(sections.map { (key: $0.rawValue, item: SidebarList.actionRow(glyph: Self.glyph($0), title: $0.title)) })
+        try? AutomationProperties.setName(nav.view, L10n.string("Settings"))
+        nav.onPick = { [weak self] key in
+            guard let section = SettingsSection(rawValue: key) else { return }
+            self?.show(section)
+        }
+        side.children.append(nav.view)
+        view.children.append(side)
+
         page.padding = Thickness(left: 36, top: 24, right: 36, bottom: 36)
-        page.maxWidth = 1000
-        let title = TextBlock()
-        title.text = L10n.string("Settings")
+        page.maxWidth = 860
         title.fontSize = 28
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.foreground = WindowsTheme.text.brush
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         page.children.append(title)
-        page.children.append(SettingsGroup.groupTitle(L10n.string("General")))
-        page.children.append(SettingsGroup([trayRow()]).view)
-        page.children.append(duplicateSection)
-        showDuplicateAccounts()
-        if let remote {
-            page.children.append(SettingsGroup.groupTitle(L10n.string("Remote")))
-            page.children.append(remote.view)
+        page.children.append(body)
+        scroller.content = page
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        try? Grid.setColumn(scroller, 1)
+        view.children.append(scroller)
+    }
+
+    private static let navWidth: Double = 216
+
+    private static func glyph(_ section: SettingsSection) -> String {
+        switch section {
+        case .appearance: "\u{E790}"
+        case .accounts: "\u{E77B}"
+        case .remote: "\u{E703}"
+        default: "\u{E713}"
         }
-        page.children.append(SettingsGroup.groupTitle(L10n.string("Connect to a Mac")))
-        page.children.append(connect.view)
-        view.content = page
-        view.verticalScrollBarVisibility = .auto
     }
 
     var onOpenHost: (String) -> Void {
         get { connect.onOpen }
-        set { connect.onOpen = newValue }
+        set {
+            connect.onOpen = newValue
+            yardletAccount?.onOpen = newValue
+        }
     }
 
     var onRemoveHost: (String) -> Void {
@@ -56,64 +100,152 @@ final class SettingsPane {
     }
 
     func revealConnect() {
+        show(.remote)
         try? view.updateLayout()
         connect.focusLink()
     }
 
-    func show() {
-        let isShown = MenuBarPreference.isShown()
-        if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
-        remote?.show()
-        Task {
-            for harness in Set(model.connections.connections.map(\.harness)) {
-                await model.connections.inspectRegistrations(for: harness, runtimeSelections: model.runtimeSelections)
-            }
-        }
+    func connect(link: URL) {
+        show(.remote)
+        connect.connect(link: link)
     }
 
-    private func trayRow() -> UIElement {
+    func show() {
+        show(section, force: true)
+        general.show()
+        remote?.show()
+        yardletAccount?.show()
+        accounts.show()
+    }
+
+    func show(_ section: SettingsSection, force: Bool = false) {
+        guard sections.contains(section), force || section != self.section || body.child == nil else { return }
+        self.section = section
+        UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
+        nav.choose(section.rawValue)
+        title.text = section.title
+        body.child = panel(for: section)
+        _ = try? scroller.changeView(nil, 0, nil, true)
+        log.write("settings section: \(section.rawValue)")
+    }
+
+    private func panel(for section: SettingsSection) -> UIElement {
+        if let panel = panels[section] { return panel }
+        let panel = StackPanel()
+        switch section {
+        case .appearance:
+            panel.children.append(AppearanceSettings.make())
+        case .accounts:
+            panel.children.append(accounts.view)
+        case .remote:
+            if let remote { panel.children.append(remote.view) }
+            if let yardletAccount {
+                panel.children.append(SettingsGroup.groupTitle(L10n.string("Yardlet Account")))
+                panel.children.append(yardletAccount.view)
+            }
+            panel.children.append(SettingsGroup.groupTitle(L10n.string("Connect to a Mac")))
+            panel.children.append(connect.view)
+        default:
+            panel.children.append(general.view)
+        }
+        panels[section] = panel
+        return panel
+    }
+}
+
+@MainActor
+final class GeneralSettings {
+    let view = StackPanel()
+    var onTrayPreferenceChange: () -> Void = {}
+    private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
+    private let updater: WindowsUpdater?
+    private let log: QAEventLog
+    private let checkButton = Button()
+    private var updateLine = TextBlock()
+    private var isChecking = false
+
+    init(updater: WindowsUpdater?, log: QAEventLog) {
+        self.updater = updater
+        self.log = log
         trayToggle.isOn = MenuBarPreference.isShown()
         trayToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
             UserDefaults.yardlet.set(self.trayToggle.isOn, forKey: MenuBarPreference.key)
             self.onTrayPreferenceChange()
         }
-        return SettingsGroup.row(title: L10n.string("Show in notification area"), description: L10n.string(
+        let tray = SettingsGroup.row(title: L10n.string("Show in notification area"), description: L10n.string(
             "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there."),
-                                 control: trayToggle).row
+                                     control: trayToggle).row
+        let language = SettingsGroup.row(title: L10n.string("Language"),
+                                         description: L10n.string("Applies the next time you open Yardlet"),
+                                         control: Self.languageChoice()).row
+        checkButton.content = L10n.string("Check for Updates")
+        try? AutomationProperties.setName(checkButton, L10n.string("Check for Updates"))
+        checkButton.click.addHandler { [weak self] _, _ in self?.check() }
+        let version = updater.map { L10n.format("Version %@", $0.currentVersion) } ?? YardletProduct.name
+        let (row, line) = SettingsGroup.row(title: version, description: Self.updateText(updater),
+                                           control: updater == nil ? nil : checkButton)
+        updateLine = line
+        view.children.append(SettingsGroup([tray, language, row]).view)
     }
 
-    private func showDuplicateAccounts() {
-        let duplicates = withObservationTracking {
-            model.connections.connections.filter { model.connections.duplicateOwners[$0.id] != nil }
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.showDuplicateAccounts() }
-        }
-        duplicateSection.children.clear()
-        guard !duplicates.isEmpty else { return }
-        duplicateSection.children.append(SettingsGroup.groupTitle(L10n.string("Harness Accounts")))
-        let group = SettingsGroup()
-        for connection in duplicates {
-            let title = model.connections.displayName(of: connection) + " · " + L10n.string("Duplicate sign-in")
-            let remove = SettingsGroup.button(L10n.string("Remove from List")) { [weak self] in self?.removeDuplicate(connection) }
-            group.append(SettingsGroup.row(title: title, description: AccountChoice.duplicateGuidance, control: remove).row)
-        }
-        duplicateSection.children.append(group.view)
+    func show() {
+        let isShown = MenuBarPreference.isShown()
+        if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
     }
 
-    private func removeDuplicate(_ connection: ProviderConnection) {
-        let dialog = ContentDialog()
-        dialog.title = L10n.format("Remove %@?", model.connections.displayName(of: connection))
-        dialog.content = AccountChoice.duplicateGuidance
-        dialog.primaryButtonText = L10n.string("Remove from List")
-        dialog.closeButtonText = L10n.string("Cancel")
-        dialog.xamlRoot = view.xamlRoot
+    private static func updateText(_ updater: WindowsUpdater?) -> String {
+        guard let updater else { return L10n.string("This copy of Yardlet was not installed, so it does not update itself.") }
+        if let downloaded = updater.downloaded {
+            return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
+        }
+        return L10n.string("Yardlet checks for updates once a day.")
+    }
+
+    private func check() {
+        guard let updater, !isChecking else { return }
+        isChecking = true
+        checkButton.isEnabled = false
+        updateLine.text = L10n.string("Checking…")
+        updateLine.visibility = .visible
+        log.write("settings: checking for updates")
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary,
-                  model.connections.duplicateOwners[connection.id] != nil else { return }
-            do { try await model.connections.remove(connection, runtimeSelections: model.runtimeSelections) }
-            catch { duplicateSection.children.append(SettingsGroup.text(error.localizedDescription)) }
+            let outcome = await updater.check()
+            isChecking = false
+            checkButton.isEnabled = true
+            switch outcome {
+            case .none: updateLine.text = L10n.string("Up to date")
+            case let .downloaded(version):
+                updateLine.text = L10n.format("Version %@ is ready and installs when Yardlet quits.", version)
+            case let .failed(reason): updateLine.text = L10n.format("Couldn't check for updates: %@", reason)
+            }
         }
+    }
+
+    private static func languageChoice() -> Button {
+        let stored = (UserDefaults.standard.stringArray(forKey: AppLanguagePreference.key)?.first)
+            .flatMap { code in AppLanguagePreference.availableCases.first { $0 != .system && code.hasPrefix($0.rawValue) } }
+            ?? .system
+        return SettingsGroup.choice(named: L10n.string("Language"),
+                                    options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
+                                    selected: stored.rawValue) { value in
+            guard let language = AppLanguagePreference(rawValue: value) else { return }
+            AppLanguagePreference.store(language, in: .standard)
+            QAEventLog.shared.write("settings: language \(value)")
+        }
+    }
+}
+
+@MainActor
+enum AppearanceSettings {
+    static func make() -> UIElement {
+        let theme = SettingsGroup.choice(named: L10n.string("Theme"),
+                                         options: YardletAppearancePreference.allCases.map { ($0.rawValue, $0.title) },
+                                         selected: WindowsTheme.preference.rawValue) { value in
+            if let preference = YardletAppearancePreference(rawValue: value) { WindowsTheme.choose(preference) }
+        }
+        let row = SettingsGroup.row(title: L10n.string("Theme"), control: theme).row
+        return SettingsGroup([row]).view
     }
 }
 
@@ -195,6 +327,34 @@ final class SettingsGroup {
         return toggle
     }
 
+    static func choice(named name: String, options: [(value: String, title: String)], selected: String,
+                       pick: @escaping @MainActor (String) -> Void) -> Button {
+        var captured: ComposerParts.ControlLabel?
+        let current = options.first { $0.value == selected }?.title ?? ""
+        let control = ComposerParts.control(title: current, chevron: true, tint: WindowsTheme.text, name: name) {
+            captured = $0
+        }
+        let label = captured
+        control.background = WindowsTheme.subtleFill.brush
+        _ = control.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
+        label?.title.maxWidth = 220
+        let menu = MenuFlyout()
+        for option in options {
+            let item = RadioMenuFlyoutItem()
+            item.text = option.title
+            item.groupName = name
+            item.isChecked = option.value == selected
+            item.click.addHandler { [weak item] _, _ in
+                item?.isChecked = true
+                label?.title.text = option.title
+                pick(option.value)
+            }
+            menu.items.append(item)
+        }
+        control.flyout = menu
+        return control
+    }
+
     static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         button.content = title
@@ -249,6 +409,11 @@ final class ConnectToMacSection {
 
     func focusLink() {
         _ = try? linkField.focus(.programmatic)
+    }
+
+    func connect(link: URL) {
+        linkField.text = link.absoluteString
+        connect()
     }
 
     private func followHosts() {

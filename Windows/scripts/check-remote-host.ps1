@@ -123,6 +123,15 @@ function Select-Item($root, [string] $text) {
     return $false
 }
 
+function Select-Section($root, [string] $text) {
+    $item = $root.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.AndCondition(@(
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, $text)),
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))))
+    if (-not $item) { return $false }
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    return $true
+}
+
 function Invoke-Named($root, [string] $text) {
     $button = Find-Named $root $text
     if (-not $button) { return $false }
@@ -214,6 +223,7 @@ function Copy-PairingLink([string] $previous, [switch] $showing) {
         if (-not (Wait-For { Select-Item $main 'Settings' } 15)) { Finish 'no Settings item' }
         if (-not (Wait-For { @(Read-Events | Where-Object { $_ -eq 'showing settings' }).Count -gt $settingsShown } 10)) { Finish 'settings not shown' }
     }
+    if (-not (Wait-For { Select-Section $main 'Remote' } 10)) { Finish 'no Remote section' }
     $shown = @(Read-Events | Where-Object { $_ -eq 'remote host pairing shown' }).Count
     $copied = @(Read-Events | Where-Object { $_ -eq 'remote host link copied' }).Count
     $pair = 'Pair' + [char]0x2026
@@ -292,6 +302,7 @@ $summary.networks = (Get-NetConnectionProfile | ForEach-Object { "$($_.Interface
 
 if (-not (Wait-For { Select-Item $main 'Settings' } 15)) { Finish 'no Settings item' }
 if (-not (Wait-For { (Read-Events) -contains 'showing settings' } 10)) { Finish 'settings not shown' }
+if (-not (Wait-For { Select-Section $main 'Remote' } 10)) { Finish 'no Remote section' }
 if (-not (Wait-For { Find-Toggle } 10)) { Finish 'no remote switch' }
 Start-Sleep -Milliseconds 500
 Save-Screen 'settings-off'
@@ -340,6 +351,7 @@ if ($relayed -notlike '*Phone: connected through relay*') { Finish 'the phone di
 $shownBefore = @(Read-Events | Where-Object { $_ -eq 'showing settings' }).Count
 if (-not (Wait-For { Select-Item $main 'Settings' } 15)) { Finish 'no Settings item' }
 if (-not (Wait-For { @(Read-Events | Where-Object { $_ -eq 'showing settings' }).Count -gt $shownBefore } 10)) { Finish 'settings not shown again' }
+if (-not (Wait-For { Select-Section $main 'Remote' } 10)) { Finish 'no Remote section' }
 $devices = Wait-For { Read-Events | Where-Object { $_ -like 'remote host devices: *Fixture phone*Fixture phone*' } | Select-Object -Last 1 } 15
 $summary.devices = "$devices"
 if (-not (Wait-For { Find-Named $main 'Fixture phone' } 10)) { Finish 'the phone is not shown' }

@@ -9,6 +9,7 @@ final class YardletApp: XamlApplication {
     private var updater: WindowsUpdater?
     private var tray: WindowsTrayIcon?
     private var closeToTray: WindowsCloseToTray?
+    private var links: WindowsLinkReceiver?
 
     required init() {
         super.init()
@@ -17,6 +18,9 @@ final class YardletApp: XamlApplication {
     override class func willStart() {
         let timeZone = WindowsTimeZone.adopt()
         VelopackStart.run()
+        if let link = WindowsLinkProtocol.link(in: CommandLine.arguments), WindowsLinkForwarding.forward(link) {
+            exit(0)
+        }
         MainActor.assumeIsolated { QAEventLog.shared.write(timeZone) }
         let note = WindowsAppRuntimeDeployment.ensure(within: 180)
         MainActor.assumeIsolated { QAEventLog.shared.write(note) }
@@ -28,6 +32,9 @@ final class YardletApp: XamlApplication {
             tray?.remove()
             updater?.applyOnExit()
         }
+        let links = links
+        MainActor.assumeIsolated { links?.remove() }
+        self.links = nil
         self.updater = nil
         self.tray = nil
         closeToTray = nil
@@ -36,15 +43,21 @@ final class YardletApp: XamlApplication {
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater, tray, closeToTray) = MainActor.assumeIsolated {
+        let (window, updater, tray, closeToTray, links) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention)
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
             Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
-            let window = MainWindow(model: model, directory: directory)
+            let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
+            let window = MainWindow(model: model, directory: directory, updater: updater)
             window.open()
+            let executable = Bundle.main.executableURL
+            QAEventLog.shared.write(WindowsLinkProtocol.register(
+                executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
+            let links = WindowsLinkReceiver { [weak window] link in window?.receive(link) }
+            if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { window.receive(link) }
             directory.startAutoConnect()
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
@@ -58,7 +71,6 @@ final class YardletApp: XamlApplication {
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
-            let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             updater?.start()
             let closeToTray = handle.map { handle in
                 WindowsCloseToTray(
@@ -74,11 +86,12 @@ final class YardletApp: XamlApplication {
                         if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
                     })
             }
-            return (window, updater, tray, closeToTray)
+            return (window, updater, tray, closeToTray, links)
         }
         mainWindow = window
         self.updater = updater
         self.tray = tray
         self.closeToTray = closeToTray
+        self.links = links
     }
 }

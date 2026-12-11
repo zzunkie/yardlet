@@ -4823,3 +4823,19 @@
 "Start on" = "Start on";
 "Show this computer's tasks" = "Show this computer's tasks";
 "Hide this computer's tasks" = "Hide this computer's tasks";
+
+/* The Windows app's Settings: harness sign-out, updates and the Yardlet account's computers. */
+"Sign out of %@" = "Sign out of %@";
+"Signs %@ out on this computer." = "Signs %@ out on this computer.";
+"This copy of Yardlet was not installed, so it does not update itself." = "This copy of Yardlet was not installed, so it does not update itself.";
+"Version %@ is ready and installs when Yardlet quits." = "Version %@ is ready and installs when Yardlet quits.";
+"Yardlet checks for updates once a day." = "Yardlet checks for updates once a day.";
+"Couldn't check for updates: %@" = "Couldn't check for updates: %@";
+"Find your computers and connect to them from here." = "Find your computers and connect to them from here.";
+"Computers signed in to this account can connect to this one." = "Computers signed in to this account can connect to this one.";
+"Turn on remote connections to connect to this computer from another device." = "Turn on remote connections to connect to this computer from another device.";
+"Computers on your account" = "Computers on your account";
+"No more computers to connect on this account." = "No more computers to connect on this account.";
+"Couldn't load the computers on your account. Try refreshing." = "Couldn't load the computers on your account. Try refreshing.";
+"Confirm %@ on the other computer or on a phone already connected to it." = "Confirm %@ on the other computer or on a phone already connected to it.";
+"Check that both computers are signed in to the same Yardlet account." = "Check that both computers are signed in to the same Yardlet account.";
