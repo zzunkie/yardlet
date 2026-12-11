@@ -127,7 +127,7 @@ final class TaskSidePanel {
         }
         let wanted = target.flatMap { modes[$0.key] }.flatMap { offered.contains($0) ? $0 : nil }
         let next = State(offered: offered, mode: wanted)
-        let changedContent = next.mode != state.mode || placedKey != target?.key
+        let changedContent = next.mode != state.mode || placedTarget != target
         if changedContent { place(next.mode) }
         if next != state {
             state = next
@@ -135,13 +135,13 @@ final class TaskSidePanel {
         }
     }
 
-    private var placedKey: String?
+    private var placedTarget: Target?
 
     private func place(_ mode: Mode?) {
         content?.stop()
         content = nil
         slot.child = nil
-        placedKey = target?.key
+        placedTarget = target
         guard let mode, let target else {
             separator.visibility = .collapsed
             slot.visibility = .collapsed

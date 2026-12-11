@@ -28,9 +28,11 @@ final class WorkspaceFilesPane {
     private var drawn: Drawn?
     private var listedKey: ListedKey?
     private var connected: Bool?
+    private var indexTask: Task<Void, Never>?
+    private var isStopped = false
 
     private struct ListedKey: Equatable {
-        let count: Int
+        let paths: [String]
         let isLimited: Bool
         let query: String
     }
@@ -59,11 +61,14 @@ final class WorkspaceFilesPane {
         }
         make(onClose: onClose)
         follow()
-        Task { [weak self] in await self?.loadIndex(force: false) }
+        loadIndex(force: false)
     }
 
     func stop() {
+        isStopped = true
         generation += 1
+        indexTask?.cancel()
+        indexTask = nil
     }
 
     private var workspace: URL {
@@ -76,10 +81,22 @@ final class WorkspaceFilesPane {
         }
     }
 
-    private func loadIndex(force: Bool) async {
-        await state.loadIndex(in: workspace, force: force)
-        log.write("files: \(state.index.paths.count)")
-        state.restore(in: workspace)
+    private func loadIndex(force: Bool) {
+        guard !isStopped else { return }
+        if case .remote = source, connected != true { return }
+        indexTask?.cancel()
+        let state = state
+        let workspace = workspace
+        indexTask = Task { [weak self] in
+            await state.loadIndex(in: workspace, force: force)
+            guard let self, !Task.isCancelled, !self.isStopped else { return }
+            self.log.write("files: \(state.index.paths.count)")
+            if force, let path = state.preferences.selectedPath {
+                state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
+            } else {
+                state.restore(in: self.workspace)
+            }
+        }
     }
 
     private func make(onClose: @escaping @MainActor () -> Void) {
@@ -90,9 +107,7 @@ final class WorkspaceFilesPane {
         }
         let refresh = ComposerParts.iconButton(ConversationStyle.Glyph.sync, name: L10n.string("Refresh"),
                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        refresh.click.addHandler { [weak self] _, _ in
-            Task { [weak self] in await self?.loadIndex(force: true) }
-        }
+        refresh.click.addHandler { [weak self] _, _ in self?.loadIndex(force: true) }
         view.children.append(SidePanelParts.toolbar(title: L10n.string("Files"), trailing: [refresh], onClose: onClose))
 
         search.placeholderText = L10n.string("Find files")
@@ -136,10 +151,9 @@ final class WorkspaceFilesPane {
                 self.follow()
             }
         }
-        if connected == false, isConnected {
-            Task { [weak self] in await self?.loadIndex(force: true) }
-        }
+        let reconnected = connected == false && isConnected
         connected = isConnected
+        if reconnected { loadIndex(force: true) }
         draw(Drawn(place: place))
     }
 
@@ -205,7 +219,7 @@ final class WorkspaceFilesPane {
     }
 
     private func drawList() {
-        let key = ListedKey(count: state.index.paths.count, isLimited: state.index.isLimited, query: state.preferences.query)
+        let key = ListedKey(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
         guard key != listedKey else { return }
         listedKey = key
         list.children.clear()
@@ -319,6 +333,8 @@ private struct WorkspaceFilePreviewExcerpt {
         let cut = lastNewline ?? index
         text = String(decoding: bytes[..<cut], as: UTF8.self)
         lineCount = max(1, newlines)
-        hiddenLineCount = max(1, bytes[cut...].reduce(0) { $1 == 10 ? $0 + 1 : $0 })
+        let rest = lastNewline.map { bytes[bytes.index(after: $0)...] } ?? bytes[index...]
+        let breaks = rest.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
+        hiddenLineCount = max(1, breaks + (rest.last == 10 ? 0 : 1))
     }
 }

@@ -628,7 +628,7 @@ in a message while it works (`request_user_input_async`); a new task's account, 
 commands; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
-one of npm's shims, is refused. A host's window has none of the host's panels or Settings, its sidebar none of the
+one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+", as the
 task composer has none. The remote has no relay account to sign in to or link through
 (docs/REMOTE_PROTOCOL.md, "12.1 Linking through an account"), and nothing that keeps the computer awake on power. Until Foundation
