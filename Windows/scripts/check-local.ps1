@@ -168,12 +168,28 @@ function Select-Named($root, [string] $text) {
     return $true
 }
 
+function Use-GitForEdit {
+    $edits = Join-Path $env:APPDATA 'npm\node_modules\yardlet-fake-harness\edits.log'
+    if (-not (Test-Path $edits)) { return 'the stand-in wrote no file' }
+    $folder = (Get-Content $edits | Select-Object -Last 1).Trim()
+    $readme = Join-Path $folder 'README.md'
+    $edited = [IO.File]::ReadAllText($readme)
+    [IO.File]::WriteAllText($readme, "# Project`n`nA project.`n")
+    & git -C $folder init -q 2>&1 | Out-Null
+    & git -C $folder -c user.name=QA -c user.email=qa@example.invalid -c core.autocrlf=false add README.md 2>&1 | Out-Null
+    & git -C $folder -c user.name=QA -c user.email=qa@example.invalid commit -q -m 'Before the edit' 2>&1 | Out-Null
+    [IO.File]::WriteAllText($readme, $edited)
+    return "git $LASTEXITCODE in $folder"
+}
+
 function Check-SidePanels($root) {
+    $script:summary.reviewRepository = Use-GitForEdit
     $review = Wait-For { Find-Named $root 'Review' $Types::Button } 10
     if (-not $review) { return 'no Review button in the header' }
     Invoke-Element $review
     if (-not (Wait-For { (Read-Events) -contains 'side panel: review' } 10)) { return 'Review did not open' }
     $script:summary.reviewPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'review: *' } | Select-Object -Last 1 } 30)"
+    if ($script:summary.reviewPanel -ne 'review: 1 files') { return "Review read $($script:summary.reviewPanel)" }
     Start-Sleep -Seconds 1
     Save-Screen 'review-panel'
     $files = Find-Named $root 'Files' $Types::Button
@@ -183,6 +199,12 @@ function Check-SidePanels($root) {
     $script:summary.filesPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'files: *' } | Select-Object -Last 1 } 30)"
     Start-Sleep -Seconds 1
     Save-Screen 'files-panel'
+    $readme = Wait-For { Find-Named $root 'README.md' $Types::Button } 10
+    if (-not $readme) { return 'README.md is not listed in Files' }
+    Invoke-Element $readme
+    if (-not (Wait-For { (Read-Events) -contains 'files preview: README.md' } 15)) { return 'README.md did not open in Files' }
+    Start-Sleep -Seconds 1
+    Save-Screen 'files-preview'
     try {
         $transform = $root.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
         $bounds = $root.Current.BoundingRectangle
