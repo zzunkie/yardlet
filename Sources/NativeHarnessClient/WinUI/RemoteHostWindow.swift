@@ -118,7 +118,7 @@ final class RemoteHostWindow {
             switch item {
             case .home: self?.show(.home)
             case let .session(id): self?.show(.task(id))
-            case .split, .personalAgent: break
+            case .split, .personalAgent, .remoteTask: break
             }
         }
         keys.newTask = { [weak self] in self?.show(.home) }

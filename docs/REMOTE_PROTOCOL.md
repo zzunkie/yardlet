@@ -3143,6 +3143,11 @@ link from §12 (copied on the host, pasted or opened as a `yardlet-remote` link;
 chooses Connect), and each paired host opens in a window of its own. The host lists it among its devices with the
 `platform` `macos` it sends in message 1, and removes it as it removes a phone.
 
+Once a computer is paired, the main window's sidebar also lists it below this Mac's tasks, from the same snapshot,
+and its tasks open in the main window's tabs and split panes with the same task view the host's window draws; the
+host sees the same requests either way (docs/ARCHITECTURE.md, "Several computers in one sidebar"). Paired computers
+connect on their own at launch and after sleep unless the person turns that off for one.
+
 - **In its own words:** it draws a line's `words` as the Mac does, its verb muted (§6.4), and a choice's `text` in its
   own language when its catalog has the key (§15.19), so two Macs set to different languages each read the card in
   their own.

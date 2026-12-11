@@ -367,10 +367,18 @@ struct NewTaskHeroTitle<Destination: View>: View {
     var onClearProject: (() -> Void)? = nil
     @ViewBuilder let destination: () -> Destination
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.newTaskHostPicker) private var hostPicker
 
     var body: some View {
+        VStack(spacing: 8) {
+            title
+            if let hostPicker { NewTaskHostPicker(context: hostPicker) }
+        }
+    }
+
+    private var title: some View {
         let parts = kind.parts
-        ViewThatFits(in: .horizontal) {
+        return ViewThatFits(in: .horizontal) {
             line(parts, size: 28)
             line(parts, size: 22)
             VStack(spacing: 2) {

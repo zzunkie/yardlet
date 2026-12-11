@@ -22,18 +22,25 @@ enum PaneFocusDirection: String, Codable, Sendable, CaseIterable {
     case down
 }
 
+struct RemoteTaskRef: Codable, Hashable, Sendable {
+    var hostID: String
+    var taskID: UUID
+}
+
 struct SplitPane: Identifiable, Codable, Hashable, Sendable {
     var id: UUID
     var sessionID: UUID?
     var agent: PersonalAgentIdentity?
+    var remote: RemoteTaskRef?
 
-    init(id: UUID = UUID(), sessionID: UUID? = nil, agent: PersonalAgentIdentity? = nil) {
+    init(id: UUID = UUID(), sessionID: UUID? = nil, agent: PersonalAgentIdentity? = nil, remote: RemoteTaskRef? = nil) {
         self.id = id
         self.sessionID = sessionID
         self.agent = sessionID == nil ? agent : nil
+        self.remote = sessionID == nil && agent == nil ? remote : nil
     }
 
-    var isEmpty: Bool { sessionID == nil && agent == nil }
+    var isEmpty: Bool { sessionID == nil && agent == nil && remote == nil }
 }
 
 indirect enum SplitNode: Codable, Hashable, Sendable {
@@ -41,7 +48,7 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
     case branch(axis: SplitAxis, children: [SplitNode], fractions: [Double])
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, sessionID, agent, axis, children, fractions
+        case kind, id, sessionID, agent, remote, axis, children, fractions
     }
 
     init(from decoder: Decoder) throws {
@@ -56,7 +63,8 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
             self = .pane(SplitPane(
                 id: try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
                 sessionID: try container.decodeIfPresent(UUID.self, forKey: .sessionID),
-                agent: try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent)
+                agent: try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent),
+                remote: try? container.decodeIfPresent(RemoteTaskRef.self, forKey: .remote)
             ))
         }
     }
@@ -69,6 +77,7 @@ indirect enum SplitNode: Codable, Hashable, Sendable {
             try container.encode(pane.id, forKey: .id)
             try container.encodeIfPresent(pane.sessionID, forKey: .sessionID)
             try container.encodeIfPresent(pane.agent, forKey: .agent)
+            try container.encodeIfPresent(pane.remote, forKey: .remote)
         case let .branch(axis, children, fractions):
             try container.encode("branch", forKey: .kind)
             try container.encode(axis, forKey: .axis)
@@ -263,11 +272,15 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
 
     var agent: PersonalAgentIdentity? { panes.lazy.compactMap(\.agent).first }
 
-    var isComplete: Bool { panes.count > 1 && (!sessionIDs.isEmpty || agent != nil) }
+    var remoteTasks: [RemoteTaskRef] { panes.compactMap(\.remote) }
+
+    var isComplete: Bool { panes.count > 1 && (!sessionIDs.isEmpty || agent != nil || !remoteTasks.isEmpty) }
 
     var remainingItem: WindowItem {
         if let agent = focusedPane.agent { return .personalAgent(agent) }
-        return (focusedSessionID ?? sessionIDs.first).map(WindowItem.session) ?? agent.map(WindowItem.personalAgent) ?? .home
+        if let remote = focusedPane.remote { return .remoteTask(remote) }
+        return (focusedSessionID ?? sessionIDs.first).map(WindowItem.session) ?? agent.map(WindowItem.personalAgent)
+            ?? remoteTasks.first.map(WindowItem.remoteTask) ?? .home
     }
 
     func pane(hosting sessionID: UUID) -> SplitPane? {
@@ -278,18 +291,23 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         panes.first { $0.agent == agent }
     }
 
+    func pane(hostingRemote remote: RemoteTaskRef) -> SplitPane? {
+        panes.first { $0.remote == remote }
+    }
+
     @discardableResult
     mutating func split(
         _ direction: SplitDirection,
         from paneID: UUID? = nil,
         placing sessionID: UUID? = nil,
-        agent: PersonalAgentIdentity? = nil
+        agent: PersonalAgentIdentity? = nil,
+        remote: RemoteTaskRef? = nil
     ) -> UUID {
         if agent != nil, sessionID == nil, panes.count > 1, let held = panes.first(where: { $0.agent != nil }) {
             closePane(held.id)
         }
         let target = paneID.flatMap { id in panes.contains { $0.id == id } ? id : nil } ?? focusedPaneID
-        let pane = SplitPane(sessionID: sessionID, agent: agent)
+        let pane = SplitPane(sessionID: sessionID, agent: agent, remote: remote)
         root = root.splitting(target, direction: direction, with: pane)
         focusedPaneID = pane.id
         normalize()
@@ -349,6 +367,7 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
             if pane.id == paneID {
                 pane.sessionID = sessionID
                 pane.agent = nil
+                pane.remote = nil
             } else if pane.sessionID == sessionID { pane.sessionID = nil }
             return pane
         }
@@ -361,8 +380,8 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
               first != second else { return }
         root = root.mapPanes { pane in
             var pane = pane
-            if pane.id == first { (pane.sessionID, pane.agent) = (b.sessionID, b.agent) }
-            else if pane.id == second { (pane.sessionID, pane.agent) = (a.sessionID, a.agent) }
+            if pane.id == first { (pane.sessionID, pane.agent, pane.remote) = (b.sessionID, b.agent, b.remote) }
+            else if pane.id == second { (pane.sessionID, pane.agent, pane.remote) = (a.sessionID, a.agent, a.remote) }
             return pane
         }
         focusedPaneID = second
@@ -400,6 +419,28 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
+    mutating func place(remote: RemoteTaskRef, in paneID: UUID) {
+        root = root.mapPanes { pane in
+            if pane.id == paneID { return SplitPane(id: pane.id, remote: remote) }
+            var pane = pane
+            if pane.remote == remote { pane.remote = nil }
+            return pane
+        }
+        focusedPaneID = paneID
+        normalize()
+    }
+
+    mutating func removeRemote(where matches: (RemoteTaskRef) -> Bool) {
+        for pane in panes where pane.remote.map(matches) == true {
+            if panes.count > 1 {
+                closePane(pane.id)
+            } else {
+                root = .pane(SplitPane(id: pane.id))
+                normalize()
+            }
+        }
+    }
+
     mutating func retainSessions(_ known: Set<UUID>) {
         for sessionID in sessionIDs where !known.contains(sessionID) {
             removeSession(sessionID)
@@ -434,6 +475,7 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
         var root = self.root.normalized() ?? .pane(SplitPane())
         var usedPanes = Set<UUID>()
         var usedSessions = Set<UUID>()
+        var usedRemotes = Set<RemoteTaskRef>()
         var hasAgent = false
         root = root.mapPanes { pane in
             var pane = pane
@@ -443,6 +485,9 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
             }
             if pane.agent != nil {
                 if pane.sessionID != nil || hasAgent { pane.agent = nil } else { hasAgent = true }
+            }
+            if let remote = pane.remote, pane.sessionID != nil || pane.agent != nil || !usedRemotes.insert(remote).inserted {
+                pane.remote = nil
             }
             return pane
         }
@@ -465,9 +510,10 @@ enum WindowItem: Codable, Hashable, Sendable {
     case session(UUID)
     case split(UUID)
     case personalAgent(PersonalAgentIdentity)
+    case remoteTask(RemoteTaskRef)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, agent
+        case kind, id, agent, remote
     }
 
     init(from decoder: Decoder) throws {
@@ -478,12 +524,18 @@ enum WindowItem: Codable, Hashable, Sendable {
         case "split": self = id.map(WindowItem.split) ?? .home
         case "personalAgent":
             self = (try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent)).map(WindowItem.personalAgent) ?? .home
+        case "remoteTask":
+            self = (try? container.decodeIfPresent(RemoteTaskRef.self, forKey: .remote)).map(WindowItem.remoteTask) ?? .home
         default: self = .home
         }
     }
 
     var personalAgent: PersonalAgentIdentity? {
         if case let .personalAgent(agent) = self { agent } else { nil }
+    }
+
+    var remoteTask: RemoteTaskRef? {
+        if case let .remoteTask(remote) = self { remote } else { nil }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -500,6 +552,9 @@ enum WindowItem: Codable, Hashable, Sendable {
         case let .personalAgent(agent):
             try container.encode("personalAgent", forKey: .kind)
             try container.encode(agent, forKey: .agent)
+        case let .remoteTask(remote):
+            try container.encode("remoteTask", forKey: .kind)
+            try container.encode(remote, forKey: .remote)
         }
     }
 }

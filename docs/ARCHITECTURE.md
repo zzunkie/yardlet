@@ -239,6 +239,24 @@ attempt when opened or when `reconnectNow(hostID:)` asks, and is not retried aft
 drops. Each `RemoteHostModel` passes start, stop, pause, resume and reconnect to its connection in the order they were
 called.
 
+The macOS main window draws this model in its sidebar (`Views/AppShell/MultiHostSidebar.swift`). The app calls
+`startAutoConnect()` at launch and pauses and wakes it with the system's sleep and wake. With no paired computer
+`TaskSidebar` draws exactly what it drew before. With one or more it keeps Home, search, personal agents and Pinned (a
+remote row names its computer and is dimmed while that computer is offline), then a "This Mac" section, a section per
+paired computer with its connection dot, counts, New Task and a menu (Host Settings, archived tasks, a window of its
+own, Reconnect, automatic connection, and Remove Computer, which closes the computer's tabs, panes and window first),
+and a row to connect another computer. Each remote section reads only `RemoteHostDirectory.sidebarHost(_:)` for its own
+host, so a task streaming on one computer redraws only that computer's section.
+
+A remote task opens in the main window as a tab, in a split pane, or in place of the shown task, as a local task does.
+`WindowItem.remoteTask` and `SplitPane.remote` hold a `RemoteTaskRef` (the paired host's ID and the task's ID), saved in
+`splits.json` as `{"kind": "remoteTask", "remote": {"hostID": ..., "taskID": ...}}` and as a pane's `remote`. An
+earlier Yardlet reads such a tab as Home and such a pane as an empty pane. `RemoteInlineTaskView` draws the remote
+window's task view with a host badge in its header, keeps the tab and its draft while the computer is away, and says
+so when the computer or the task is gone. The new-task screen picks the computer to start on from
+`MultiHostSidebarProjection.Layout.newTaskHosts`, and the command palette lists remote tasks with their computer's
+name.
+
 ## Documents
 
 Documents in `docs/` describe how Yardlet works now. `docs/design/` holds design records, which are not kept

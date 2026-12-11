@@ -480,6 +480,12 @@ struct NativeHarnessClientApp: App {
                     appDelegate.stagedUpdate.checkNow()
                     Task { await model.refreshNotificationPermission() }
                 }
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+                    if !model.usesVisualFixture { remoteHosts.pauseAutoConnect() }
+                }
+                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+                    if !model.usesVisualFixture { remoteHosts.wakeAutoConnect() }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                     model.resourceMonitor.setApplicationActive(false)
                     model.pullRequests.setApplicationActive(false)
@@ -493,6 +499,7 @@ struct NativeHarnessClientApp: App {
                     if !model.usesVisualFixture {
                         appDelegate.remoteHosts = remoteHosts
                         model.followRemoteHosts(remoteHosts)
+                        remoteHosts.startAutoConnect()
                     }
                     if !model.usesVisualFixture, appDelegate.workActivity.lidHelper == nil {
                         let lidHelper = LidSleepHelper.live()

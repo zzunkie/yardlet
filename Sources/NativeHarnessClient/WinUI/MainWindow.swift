@@ -121,7 +121,7 @@ final class MainWindow {
             switch item {
             case .home: self?.showHome()
             case let .session(id): self?.show(.task(id))
-            case .split, .personalAgent: break
+            case .split, .personalAgent, .remoteTask: break
             }
         }
         keys.newTask = { [weak self] in self?.showHome() }

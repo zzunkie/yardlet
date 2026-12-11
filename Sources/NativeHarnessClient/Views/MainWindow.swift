@@ -22,6 +22,11 @@ private struct ProjectEditID: Identifiable {
     let id: UUID
 }
 
+private struct RemoteSettingsRequest: Identifiable {
+    let hostID: String
+    var id: String { hostID }
+}
+
 struct MainWindow: View {
     @Bindable var model: AppModel
     @State private var isSidebarVisible = true
@@ -70,6 +75,9 @@ struct MainWindow: View {
     @State private var contentSize: CGSize = .zero
     @State private var windowDrag = WindowDragState()
     @State private var windowSize: CGSize = .zero
+    @State private var remoteInline = RemoteInlineHosts()
+    @State private var newTaskHost: DesktopHostID = .local
+    @State private var remoteSettingsHost: RemoteSettingsRequest?
     private struct ConnectionPresentation: Identifiable {
         let id = UUID()
         let tab: ConnectionCenterTab
@@ -99,7 +107,7 @@ struct MainWindow: View {
         let known = Set(model.store.sessions.map(\.id))
         let ids = model.splits.tabs.flatMap { item -> [UUID] in
             switch item {
-            case .home, .personalAgent: []
+            case .home, .personalAgent, .remoteTask: []
             case .session(let id): [id]
             case .split(let id): model.splits.splits.first { $0.id == id }?.sessionIDs ?? []
             }
@@ -187,7 +195,7 @@ struct MainWindow: View {
         switch model.splits.selection {
         case let .session(id): shown = [id]
         case let .split(id): shown = Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])
-        case .home, .personalAgent: shown = []
+        case .home, .personalAgent, .remoteTask: shown = []
         }
         if isPointerOverSidebarList {
             sidebarOrderHold.holdAll(showing: shown, listing: listed, state: state)
@@ -475,7 +483,7 @@ struct MainWindow: View {
 
     private var canOpenPersonalAgentInSplitView: Bool {
         switch model.splits.selection {
-        case .home, .personalAgent: false
+        case .home, .personalAgent, .remoteTask: false
         case .session: canSplit(.right)
         case .split: model.splits.activeSplit?.agent != nil || canSplit(.right)
         }
@@ -729,8 +737,30 @@ struct MainWindow: View {
         let item = model.splits.selection
         switch item {
         case .home:
-            newTaskWorkspace
-                .environment(\.taskAreaHeader, titleBarHeader(for: item))
+            if case let .remote(hostID) = newTaskHost, let directory = model.remoteHosts,
+               let host = directory.liveModel(hostID) {
+                VStack(spacing: 0) {
+                    titleBar(for: item)
+                    RemoteInlineNewTask(model: host, directory: directory, hosts: remoteInline) { started in
+                        show(.remoteTask(started))
+                    }
+                }
+                .environment(\.newTaskHostPicker, newTaskHostPicker)
+            } else {
+                newTaskWorkspace
+                    .environment(\.taskAreaHeader, titleBarHeader(for: item))
+                    .environment(\.newTaskHostPicker, newTaskHostPicker)
+            }
+        case let .remoteTask(ref):
+            if let directory = model.remoteHosts {
+                RemoteInlineTaskView(ref: ref, directory: directory, hosts: remoteInline,
+                                     titleBar: remoteTitleBar(hostID: ref.hostID))
+            } else {
+                VStack(spacing: 0) {
+                    titleBar(for: item)
+                    newTaskHome
+                }
+            }
         case let .session(id):
             if let session = sessionRecord(id) {
                 TaskSurfaceHost(taskID: id, hostings: taskSurfaceHostings, content: AnyView(
@@ -789,21 +819,25 @@ struct MainWindow: View {
 
     private func toggleMaximizedPane() { model.splits.toggleMaximizedPane() }
 
+    private var titleBarTabs: TitleBarTabs {
+        TitleBarTabs(
+            tabs: windowTabs,
+            selection: model.splits.selection,
+            onSelect: selectTab,
+            onClose: closeTab,
+            onCloseOthers: { model.splits.closeOtherTabs(than: $0) },
+            onNewTab: newTab,
+            onOpenTask: openInOwnTab,
+            onCloseToRight: { model.splits.closeTabs(toTheRightOf: $0) },
+            onTogglePin: { model.splits.togglePinTab($0) },
+            onReopenClosed: reopenClosedTab,
+            canReopenClosed: model.splits.canReopenClosedTab
+        )
+    }
+
     private var windowTabBar: some View {
         WindowTabBar(
-            tabs: TitleBarTabs(
-                tabs: windowTabs,
-                selection: model.splits.selection,
-                onSelect: selectTab,
-                onClose: closeTab,
-                onCloseOthers: { model.splits.closeOtherTabs(than: $0) },
-                onNewTab: newTab,
-                onOpenTask: openInOwnTab,
-                onCloseToRight: { model.splits.closeTabs(toTheRightOf: $0) },
-                onTogglePin: { model.splits.togglePinTab($0) },
-                onReopenClosed: reopenClosedTab,
-                canReopenClosed: model.splits.canReopenClosedTab
-            ),
+            tabs: titleBarTabs,
             windowLead: isSidebarVisible ? nil : AnyView(TitleBarSidebarPart(
                 isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                 onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight)),
@@ -818,6 +852,8 @@ struct MainWindow: View {
                 WindowTabTitle(title: L10n.string("New task"))
             case let .personalAgent(agent):
                 WindowTabTitle(title: personalAgentName(agent))
+            case let .remoteTask(ref):
+                WindowTabTitle(title: remoteSession(ref)?.title ?? L10n.string("Task"))
             }
         }
     }
@@ -848,6 +884,12 @@ struct MainWindow: View {
                         content: AnyView(paneHeader(pane, session: session, isFocused: isFocused,
                                                     isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow,
                                                     history: history, isMaximized: isMaximized))))
+            } else if let remote = pane.remote, let directory = model.remoteHosts {
+                RemoteInlineTaskView(ref: remote, directory: directory, hosts: remoteInline,
+                                     titleBar: remotePaneTitleBar(pane, hostID: remote.hostID, isFocused: isFocused,
+                                                                  isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow,
+                                                                  history: history, isMaximized: isMaximized),
+                                     isFocused: isFocused)
             } else if let agent = pane.agent {
                 personalAgentContent(agent, chrome: PersonalAgentHeaderChrome(
                     height: isAtWindowTop ? ParityTheme.titleBarHeight : SplitLayoutMetrics.paneHeaderHeight,
@@ -1131,7 +1173,117 @@ struct MainWindow: View {
     private var windowTabs: [WindowTab] {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
-                                 pinned: model.splits.pinnedTabs, agentNames: personalAgentNames)
+                                 pinned: model.splits.pinnedTabs, agentNames: personalAgentNames,
+                                 remoteTasks: remoteTabSessions)
+    }
+
+    private func remoteSession(_ ref: RemoteTaskRef) -> SessionRecord? {
+        model.remoteHosts?.sidebarHost(ref.hostID)?.sidebar.sessions.first { $0.id == ref.taskID }
+    }
+
+    private var remoteTabSessions: [RemoteTaskRef: SessionRecord] {
+        let refs = Set(model.splits.tabs.compactMap(\.remoteTask) + model.splits.splits.flatMap(\.remoteTasks))
+        guard !refs.isEmpty, let directory = model.remoteHosts else { return [:] }
+        var sessions: [RemoteTaskRef: SessionRecord] = [:]
+        for hostID in Set(refs.map(\.hostID)) {
+            guard let listed = directory.sidebarHost(hostID)?.sidebar.sessions else { continue }
+            for session in listed {
+                let ref = RemoteTaskRef(hostID: hostID, taskID: session.id)
+                if refs.contains(ref) { sessions[ref] = session }
+            }
+        }
+        return sessions
+    }
+
+    private func remoteTitleBar(hostID: String) -> RemoteTitleBarContext {
+        RemoteTitleBarContext(
+            isSidebarVisible: isSidebarVisible, toggleSidebar: toggleSidebar, newTask: showNewTask,
+            banner: AnyView(EmptyView()), tabs: showsWindowTabBar ? titleBarTabs : nil, history: titleBarHistory,
+            openInNewTab: { item in
+                if case let .session(id) = item { openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id))) }
+            })
+    }
+
+    private func remotePaneTitleBar(_ pane: SplitPane, hostID: String, isFocused: Bool, isAtWindowTop: Bool,
+                                    leadsWindow: Bool, history: TitleBarHistory?, isMaximized: Bool) -> RemoteTitleBarContext {
+        var context = remoteTitleBar(hostID: hostID)
+        context.tabs = nil
+        context.history = nil
+        context.pane = RemoteTitleBarContext.Pane(
+            height: isAtWindowTop ? ParityTheme.titleBarHeight : SplitLayoutMetrics.paneHeaderHeight,
+            isTitleBar: isAtWindowTop,
+            wrap: { content in
+                AnyView(paneHeader(pane, session: nil, agentHeader: content, isFocused: isFocused,
+                                   isAtWindowTop: isAtWindowTop, leadsWindow: leadsWindow, history: history,
+                                   isMaximized: isMaximized))
+            })
+        return context
+    }
+
+    private var remoteSidebar: MultiHostSidebarContext? {
+        guard let directory = model.remoteHosts else { return nil }
+        return MultiHostSidebarContext(
+            directory: directory, disclosure: sidebarDisclosure,
+            shownRemote: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
+                ? model.splits.shownRemoteTask : nil,
+            actions: MultiHostSidebarActions(
+                open: openRemoteTask,
+                newTask: startNewTask(on:),
+                connectAnother: { openWindow(id: RemoteConnectWindow.sceneID) },
+                openInNewWindow: { directory.openHostWindow?($0) },
+                showHostSettings: showRemoteHostSettings,
+                showArchivedTasks: { hostID in
+                    directory.liveModel(hostID)?.showsArchive = true
+                    directory.openHostWindow?(hostID)
+                },
+                remove: removeRemoteHost))
+    }
+
+    private var newTaskHostPicker: NewTaskHostPickerContext? {
+        guard let directory = model.remoteHosts else { return nil }
+        return NewTaskHostPickerContext.make(directory: directory, selected: newTaskHost) { host in
+            newTaskHost = host
+            if host == .local { homeKeyboardFocus.move(to: .chat) }
+        }
+    }
+
+    private func openRemoteTask(_ ref: RemoteTaskRef, _ place: RemoteTaskOpenPlace) {
+        switch place {
+        case .here: show(.remoteTask(ref))
+        case .newTab: openInNewTab(.remoteTask(ref))
+        case .splitView:
+            sidebarSection = .tasks
+            shellFocusBookmark = nil
+            closeStandIns()
+            if !model.splits.openRemoteInSplitView(ref) { show(.remoteTask(ref)) }
+        }
+    }
+
+    private func startNewTask(on host: DesktopHostID) {
+        newTaskHost = host
+        showNewTask()
+    }
+
+    private func showRemoteHostSettings(_ hostID: String) {
+        guard let host = model.remoteHosts?.liveModel(hostID), host.offersHostSettings else { return }
+        if RemoteHostWindow.bringForward(hostID: hostID) != nil {
+            host.openSettings()
+        } else {
+            host.openSettings()
+            remoteSettingsHost = RemoteSettingsRequest(hostID: hostID)
+        }
+    }
+
+    private func removeRemoteHost(_ hostID: String) {
+        guard let directory = model.remoteHosts else { return }
+        model.splits.removeRemoteHost(hostID)
+        remoteInline.forget(hostID)
+        if newTaskHost == .remote(hostID) { newTaskHost = .local }
+        if remoteSettingsHost?.hostID == hostID { remoteSettingsHost = nil }
+        Task {
+            await directory.forget(hostID)
+            NSApp.windows.first { $0.identifier == RemoteHostWindow.windowIdentifier(hostID: hostID) }?.close()
+        }
     }
 
     private func placeDroppedTask(_ sessionID: UUID, beside paneID: UUID?, direction: SplitDirection) {
@@ -2077,7 +2229,8 @@ struct MainWindow: View {
                             isPointerOverSidebarList = isOver
                             holdSidebarOrder()
                         },
-                        place: sidebarListPlace
+                        place: sidebarListPlace,
+                        hosts: remoteSidebar
                     )
                     .environment(\.yardletFeedbackSurface, model.splits.selection == .home ? .home : .localTask)
                     .environment(\.shellBusyTaskIDs, model.shellBusySessionIDs)
@@ -2628,6 +2781,15 @@ struct MainWindow: View {
                 ConnectorAddSheet(center: center, start: start) { connectorAddStart = nil }
             }
         }
+        .sheet(item: $remoteSettingsHost, onDismiss: {
+            for host in model.remoteHosts?.openModels ?? [] where host.showsSettings { host.closeSettings() }
+            finishShellModal()
+        }) { request in
+            if let host = model.remoteHosts?.liveModel(request.hostID) {
+                SettingsCenterView(size: SettingsCenterView.fittingSize(in: windowSize),
+                                   initialSection: host.requestedSettingsSection, remoteHost: host)
+            }
+        }
         .sheet(isPresented: $isPresentingCommandPalette, onDismiss: finishCommandPalette) {
             CommandPaletteView(items: commandPaletteItems, tasks: commandPaletteTasks, settings: commandPaletteSettings,
                                onSelect: { pendingCommand = $0 })
@@ -3038,19 +3200,34 @@ struct MainWindow: View {
     }
 
     private var commandPaletteTasks: [CommandPaletteItem] {
-        model.sidebarSessions
+        let local = model.sidebarSessions
             .filter { $0.id != model.store.selectedSessionID }
-            .sorted { $0.updatedAt > $1.updatedAt }
             .map { session in
-                CommandPaletteItem(
+                (session.updatedAt, CommandPaletteItem(
                     id: "task-\(session.id)",
                     title: session.title,
                     subtitle: projects.displayName(for: session),
                     systemName: "text.bubble",
                     isTask: true,
                     action: { activateTask(session.id) }
-                )
+                ))
             }
+        let shown = model.splits.shownRemoteTask
+        let remote = (model.remoteHosts?.sidebarHosts ?? []).flatMap { host in
+            host.sidebar.sessions.compactMap { session -> (Date, CommandPaletteItem)? in
+                let ref = RemoteTaskRef(hostID: host.id, taskID: session.id)
+                guard ref != shown else { return nil }
+                return (session.updatedAt, CommandPaletteItem(
+                    id: "remote-task-\(host.id)-\(session.id)",
+                    title: session.title,
+                    subtitle: L10n.format("%@ · %@", host.name, host.sidebar.place(of: session)),
+                    systemName: "desktopcomputer",
+                    isTask: true,
+                    action: { openRemoteTask(ref, .here) }
+                ))
+            }
+        }
+        return (local + remote).sorted { $0.0 > $1.0 }.map(\.1)
     }
 
     private func commandPaletteSettings(_ query: String) -> [CommandPaletteItem] {

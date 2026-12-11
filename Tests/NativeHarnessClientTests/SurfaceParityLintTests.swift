@@ -27,6 +27,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "Views/Remote/RemoteHostCalendar.swift",
         "Views/Remote/RemoteHostMail.swift",
         "Views/Remote/RemoteHostModel+FileRewind.swift",
+        "Views/Remote/RemoteInlineTask.swift",
         "Views/Remote/RemoteReviewPane.swift",
         "Views/Remote/RemoteSchedules+Editing.swift",
         "Views/Remote/RemoteSettingsAccounts.swift",

@@ -48,7 +48,7 @@ struct RemoteHostWindow: View {
         .onDisappear {
             if let hostID {
                 Self.unregister(window: nil, forHostID: hostID)
-                directory.close(hostID)
+                if !directory.isAutoConnecting { directory.close(hostID) }
             }
         }
     }
@@ -546,7 +546,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.task(id.uuidString) != nil
         case .home: model.newTask != nil
-        case .split, .personalAgent: false
+        case .split, .personalAgent, .remoteTask: false
         }
     }
 
@@ -695,7 +695,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.select(.task(id.uuidString))
         case .home: showNewTask()
-        case .split, .personalAgent: break
+        case .split, .personalAgent, .remoteTask: break
         }
     }
 
@@ -959,8 +959,26 @@ struct RemoteTitleBarContext {
     var tabs: TitleBarTabs?
     var history: TitleBarHistory? = nil
     var openInNewTab: (WindowItem) -> Void = { _ in }
+    var hostBadge: AnyView? = nil
+    var pane: Pane? = nil
+
+    struct Pane {
+        var height: CGFloat
+        var isTitleBar: Bool
+        var wrap: (AnyView) -> AnyView
+    }
 
     var rowHeight: CGFloat { tabs == nil ? ParityTheme.titleBarHeight : ParityTheme.areaHeaderHeight }
+
+    @MainActor
+    func areaHeader<Content: View>(@ViewBuilder _ content: () -> Content) -> TaskAreaHeader {
+        if let pane {
+            return TaskAreaHeader(height: pane.height, isTitleBar: pane.isTitleBar,
+                                  content: pane.wrap(AnyView(HStack(spacing: 8) { content() })))
+        }
+        return TaskAreaHeader(height: rowHeight, isTitleBar: tabs == nil,
+                              content: AnyView(RemoteTitleBar(context: self) { content() }))
+    }
 }
 
 struct RemoteTitleBar<Content: View>: View {
@@ -987,7 +1005,7 @@ struct RemoteTitleBar<Content: View>: View {
     }
 }
 
-private struct RemotePresence: ViewModifier {
+struct RemotePresence: ViewModifier {
     let model: RemoteHostModel
     @Environment(\.controlActiveState) private var activeState
 
@@ -1018,7 +1036,7 @@ extension RemoteHostView {
 
 }
 
-private struct RemoteDraftAutosave: View {
+struct RemoteDraftAutosave: View {
     @Bindable var draft: TaskComposerDraft
     let drafts: RemoteComposerDrafts
 
@@ -1280,8 +1298,7 @@ struct RemoteTaskView: View {
             rail: { rail },
             trailing: { sidePanel.environment(\.workSurfaceNavigation, sidePanelNavigation) },
             bottom: { terminal(inSidePanel: false) })
-        .environment(\.taskAreaHeader, TaskAreaHeader(height: titleBar.rowHeight, isTitleBar: titleBar.tabs == nil,
-                                                      content: AnyView(RemoteTitleBar(context: titleBar) { header })))
+        .environment(\.taskAreaHeader, titleBar.areaHeader { header })
         .onChange(of: watchedSurfaceID, initial: true) { _, watched in
             if let watched, panels.trailingSurfaceID != watched { showSidePanelTab(watched) }
         }
@@ -1605,9 +1622,10 @@ struct RemoteTaskView: View {
     @ViewBuilder
     private var header: some View {
         if let session = model.sidebar.sessions.first(where: { $0.id.uuidString == conversation.taskID }) {
-            TaskHeaderIdentity(session: session, actions: headerActions)
+            TaskHeaderIdentity(session: session, actions: headerActions, compact: titleBar.pane?.isTitleBar == false)
         }
-        if titleBar.tabs == nil {
+        if let badge = titleBar.hostBadge { badge }
+        if titleBar.tabs == nil, titleBar.pane?.isTitleBar != false {
             WindowDragRegion().frame(minWidth: 8, maxWidth: .infinity)
         } else {
             Color.clear.frame(minWidth: 8, maxWidth: .infinity)

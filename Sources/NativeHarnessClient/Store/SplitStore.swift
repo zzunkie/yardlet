@@ -221,6 +221,7 @@ final class SplitStore {
     @ObservationIgnored private var isStepping = false
     @ObservationIgnored private var endedSplits: [UUID: WindowItem] = [:]
     @ObservationIgnored private var removedSessionIDs: Set<UUID> = []
+    @ObservationIgnored private var removedRemoteHostIDs: Set<String> = []
     @ObservationIgnored private var closedTabs: [ClosedWindowTab] = []
     @ObservationIgnored private var visitedSelection: WindowItem
     @ObservationIgnored private let now: () -> Date
@@ -258,7 +259,7 @@ final class SplitStore {
 
     var focusedSessionID: UUID? {
         switch selection {
-        case .home, .personalAgent: nil
+        case .home, .personalAgent, .remoteTask: nil
         case let .session(id): id
         case .split: activeSplit?.focusedSessionID
         }
@@ -268,8 +269,20 @@ final class SplitStore {
         switch selection {
         case let .personalAgent(agent): agent
         case .split: activeSplit?.agent
-        case .home, .session: nil
+        case .home, .session, .remoteTask: nil
         }
+    }
+
+    var shownRemoteTask: RemoteTaskRef? {
+        switch selection {
+        case let .remoteTask(remote): remote
+        case .split: activeSplit?.focusedPane.remote
+        case .home, .session, .personalAgent: nil
+        }
+    }
+
+    func split(holdingRemote remote: RemoteTaskRef) -> SplitGroup? {
+        splits.first { $0.pane(hostingRemote: remote) != nil }
     }
 
     func split(holding agent: PersonalAgentIdentity) -> SplitGroup? {
@@ -377,6 +390,16 @@ final class SplitStore {
                     mutateSplit(splitID) { $0.focus(paneID: pane.id) }
                 }
             }
+        case let .remoteTask(remote):
+            removedRemoteHostIDs.remove(remote.hostID)
+            if fillsEmptyPane, let split = activeSplit, split.focusedPane.isEmpty, self.split(holdingRemote: remote) == nil {
+                mutateSplit(split.id) { $0.place(remote: remote, in: $0.focusedPaneID) }
+            } else {
+                selection = self.item(showing: remote)
+                if case let .split(splitID) = selection, let pane = self.split(holdingRemote: remote)?.pane(hostingRemote: remote) {
+                    mutateSplit(splitID) { $0.focus(paneID: pane.id) }
+                }
+            }
         }
         changed()
     }
@@ -402,6 +425,7 @@ final class SplitStore {
 
     func openInNewTab(_ item: WindowItem) {
         if case let .session(id) = item { removedSessionIDs.remove(id) }
+        if case let .remoteTask(remote) = item { removedRemoteHostIDs.remove(remote.hostID) }
         guard let target = resolved(item) else { return }
         if let existing = slotID(of: target) {
             activeSlotID = existing
@@ -572,6 +596,13 @@ final class SplitStore {
             split.split(direction, placing: sessionID)
             splits.append(split)
             selection = .split(split.id)
+        case let .remoteTask(remote):
+            detach(sessionID)
+            detachRemote(remote)
+            var split = SplitGroup(isPinned: pinned, root: .pane(SplitPane(remote: remote)))
+            split.split(direction, placing: sessionID)
+            splits.append(split)
+            selection = .split(split.id)
         case let .split(id):
             if let sessionID, let pane = activeSplit?.pane(hosting: sessionID) {
                 mutateSplit(id) { $0.focus(paneID: pane.id) }
@@ -604,7 +635,7 @@ final class SplitStore {
         case let .session(current):
             guard sessionID != current else { return }
             split(direction, placing: sessionID, pinned: pinned)
-        case .personalAgent:
+        case .personalAgent, .remoteTask:
             split(direction, placing: sessionID, pinned: pinned)
         case let .split(id):
             guard activeSplit?.pane(hosting: sessionID)?.id != paneID else { return }
@@ -618,9 +649,62 @@ final class SplitStore {
     }
 
     @discardableResult
+    func openRemoteInSplitView(_ remote: RemoteTaskRef) -> Bool {
+        removedRemoteHostIDs.remove(remote.hostID)
+        let root: SplitPane
+        switch selection {
+        case .home:
+            return false
+        case let .remoteTask(current):
+            guard current != remote else { return false }
+            root = SplitPane(remote: current)
+        case let .session(current):
+            root = SplitPane(sessionID: current)
+        case let .personalAgent(agent):
+            root = SplitPane(agent: agent)
+        case let .split(id):
+            if let pane = activeSplit?.pane(hostingRemote: remote) {
+                mutateSplit(id) { $0.focus(paneID: pane.id) }
+            } else {
+                detachRemote(remote, keeping: id)
+                mutateSplit(id) { $0.split(.right, remote: remote) }
+            }
+            changed()
+            return true
+        }
+        detachRemote(remote)
+        var split = SplitGroup(root: .pane(root))
+        split.split(.right, remote: remote)
+        splits.append(split)
+        selection = .split(split.id)
+        changed()
+        return true
+    }
+
+    func removeRemoteHost(_ hostID: String) {
+        removedRemoteHostIDs.insert(hostID)
+        if selection.remoteTask?.hostID == hostID {
+            if let index = activeSlotIndex, slots.count > 1 {
+                slots.remove(at: index)
+                let next = slots[min(index, slots.count - 1)]
+                selection = next.item
+                activeSlotID = next.id
+            } else {
+                selection = .home
+            }
+        }
+        for split in splits where split.remoteTasks.contains(where: { $0.hostID == hostID }) {
+            mutateSplit(split.id) { $0.removeRemote { $0.hostID == hostID } }
+        }
+        if selection.remoteTask?.hostID == hostID { selection = .home }
+        closedTabs.removeAll { $0.slot.item.remoteTask?.hostID == hostID }
+        changed()
+    }
+
+    @discardableResult
     func openPersonalAgentInSplitView(_ agent: PersonalAgentIdentity) -> Bool {
         switch selection {
-        case .home, .personalAgent:
+        case .home, .personalAgent, .remoteTask:
             return false
         case let .session(current):
             detachAgent(agent)
@@ -756,6 +840,15 @@ final class SplitStore {
         split(holding: agent).map { .split($0.id) } ?? .personalAgent(agent)
     }
 
+    private func item(showing remote: RemoteTaskRef) -> WindowItem {
+        split(holdingRemote: remote).map { .split($0.id) } ?? .remoteTask(remote)
+    }
+
+    private func detachRemote(_ remote: RemoteTaskRef, keeping keptSplitID: UUID? = nil) {
+        guard let holder = split(holdingRemote: remote), holder.id != keptSplitID else { return }
+        mutateSplit(holder.id) { $0.removeRemote { $0 == remote } }
+    }
+
     private func detachAgent(_ agent: PersonalAgentIdentity, keeping keptSplitID: UUID? = nil) {
         guard let holder = split(holding: agent), holder.id != keptSplitID else { return }
         mutateSplit(holder.id) { $0.removeAgent(agent) }
@@ -771,7 +864,8 @@ final class SplitStore {
         body(&splits[index])
         guard !splits[index].isComplete else { return }
         let ended = splits.remove(at: index)
-        let remaining = ended.sessionIDs.first.map(WindowItem.session) ?? ended.agent.map(WindowItem.personalAgent) ?? .home
+        let remaining = ended.sessionIDs.first.map(WindowItem.session) ?? ended.agent.map(WindowItem.personalAgent)
+            ?? ended.remoteTasks.first.map(WindowItem.remoteTask) ?? .home
         endedSplits[id] = remaining
         if selection == .split(id) {
             selection = remaining
@@ -814,6 +908,8 @@ final class SplitStore {
             return endedSplits[id].flatMap { $0 == item ? nil : resolved($0) }
         case let .personalAgent(agent):
             return self.item(showing: agent)
+        case let .remoteTask(remote):
+            return removedRemoteHostIDs.contains(remote.hostID) ? nil : self.item(showing: remote)
         }
     }
 

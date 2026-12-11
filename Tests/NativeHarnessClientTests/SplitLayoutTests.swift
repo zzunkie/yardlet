@@ -460,6 +460,95 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(SplitStore(repository: repository).tabs, [.home], "A tab whose agent cannot be read opens Home")
     }
 
+    func testRemoteTasksOpenInTabsAndSplitsAndLeaveWithTheirHost() throws {
+        let store = SplitStore()
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let a = UUID(), b = UUID()
+        let mac = RemoteTaskRef(hostID: "mac", taskID: UUID())
+        let macOther = RemoteTaskRef(hostID: "mac", taskID: UUID())
+        let pc = RemoteTaskRef(hostID: "pc", taskID: UUID())
+
+        store.activate(.session(a))
+        store.openInNewTab(.remoteTask(mac))
+        XCTAssertEqual(store.tabs, [.session(a), .remoteTask(mac)])
+        XCTAssertEqual(store.shownRemoteTask, mac)
+        XCTAssertNil(store.focusedSessionID)
+
+        XCTAssertFalse(store.openRemoteInSplitView(mac))
+        XCTAssertTrue(store.openRemoteInSplitView(pc))
+        let split = try XCTUnwrap(store.activeSplit)
+        XCTAssertEqual(split.panes.map(\.remote), [mac, pc])
+        XCTAssertEqual(store.tabs, [.session(a), .split(split.id)])
+        XCTAssertEqual(store.shownRemoteTask, pc)
+        XCTAssertTrue(store.openRemoteInSplitView(macOther))
+        XCTAssertEqual(store.activeSplit?.panes.map(\.remote), [mac, pc, macOther])
+
+        store.activate(.remoteTask(mac))
+        XCTAssertEqual(store.activeSplit?.focusedPane.remote, mac, "Choosing a remote task in a split focuses its pane")
+        store.split(.down)
+        store.activate(.session(b))
+        XCTAssertEqual(store.activeSplit?.sessionIDs, [b], "A task fills the empty pane beside remote tasks")
+
+        store.openInNewTab(.remoteTask(RemoteTaskRef(hostID: "mac", taskID: UUID())))
+        store.removeRemoteHost("mac")
+        XCTAssertEqual(store.activeSplit?.panes.map(\.remote), [nil, pc])
+        XCTAssertEqual(store.activeSplit?.sessionIDs, [b])
+        XCTAssertFalse(store.tabs.contains { $0.remoteTask?.hostID == "mac" })
+        XCTAssertNotEqual(store.selection.remoteTask?.hostID, "mac")
+        store.reopenClosedTab()
+        XCTAssertFalse(store.tabs.contains { $0.remoteTask?.hostID == "mac" }, "A removed computer's tabs stay closed")
+
+        store.removeSession(b)
+        XCTAssertEqual(store.selection, .remoteTask(pc), "The split ends on its remaining remote task")
+        store.removeRemoteHost("pc")
+        XCTAssertTrue(store.splits.isEmpty)
+        XCTAssertFalse(store.tabs.contains { $0.remoteTask != nil })
+    }
+
+    func testRemoteTabsAndPanesSurviveSplitsFileAndOlderBuildsSeeHomeOrAnEmptyPane() throws {
+        let directory = temporaryDirectory()
+        let repository = FileSplitRepository(fileURL: directory.appending(path: "splits.json"))
+        let store = SplitStore(repository: repository)
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let a = UUID()
+        let mac = RemoteTaskRef(hostID: "mac", taskID: UUID())
+        let pc = RemoteTaskRef(hostID: "pc", taskID: UUID())
+        store.activate(.session(a))
+        XCTAssertTrue(store.openRemoteInSplitView(pc))
+        store.openInNewTab(.remoteTask(mac))
+        store.togglePinTab(.remoteTask(mac))
+        store.persistNow()
+
+        let restored = SplitStore(repository: repository)
+        restored.adopt(selection: nil, knownSessionIDs: [a], isFinal: true)
+        XCTAssertEqual(restored.tabs, store.tabs)
+        XCTAssertEqual(restored.selection, .remoteTask(mac))
+        XCTAssertTrue(restored.isPinned(.remoteTask(mac)))
+        XCTAssertEqual(restored.splits.first?.panes.map(\.remote), [nil, pc])
+        XCTAssertEqual(restored.splits.first?.sessionIDs, [a])
+
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: repository.fileURL)) as? [String: Any])
+        let selection = try XCTUnwrap(saved["selection"] as? [String: Any])
+        XCTAssertEqual(selection["kind"] as? String, "remoteTask", "Older builds read an unknown kind as Home")
+        XCTAssertNil(selection["id"])
+        let root = try XCTUnwrap((saved["splits"] as? [[String: Any]])?.first?["root"] as? [String: Any])
+        let panes = try XCTUnwrap(root["children"] as? [[String: Any]])
+        XCTAssertNil(panes[1]["sessionID"], "Older builds read a remote pane as an empty pane")
+        XCTAssertNil(panes[1]["agent"])
+        XCTAssertNotNil(panes[1]["remote"])
+
+        let unreadable = """
+            {"version":1,"tabs":[{"kind":"remoteTask","remote":{"hostID":"mac"}},{"kind":"session","id":"\(a)"}],
+             "splits":[{"id":"\(UUID())","root":{"kind":"branch","axis":"horizontal","fractions":[0.5,0.5],
+               "children":[{"kind":"pane","id":"\(UUID())","remote":{"taskID":"x"}},{"kind":"pane","id":"\(UUID())"}]}}]}
+            """
+        try Data(unreadable.utf8).write(to: repository.fileURL)
+        let damaged = SplitStore(repository: repository)
+        damaged.adopt(selection: nil, knownSessionIDs: [a], isFinal: true)
+        XCTAssertEqual(damaged.tabs, [.home, .session(a)], "A tab whose remote task cannot be read opens Home")
+        XCTAssertTrue(damaged.splits.isEmpty, "A split left with no readable content is dropped")
+    }
+
     func testTheEarlierWorkspaceGridBecomesSplitViewsAndItsFileIsKept() throws {
         let directory = temporaryDirectory()
         let desksURL = directory.appending(path: "desks.json")
