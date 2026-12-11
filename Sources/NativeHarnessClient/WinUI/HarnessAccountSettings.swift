@@ -181,6 +181,7 @@ final class HarnessAccountSettings {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.xamlRoot = view.xamlRoot
+        dialog.requestedTheme = view.actualTheme
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             signIn.signOut(choice.harness)
@@ -194,6 +195,7 @@ final class HarnessAccountSettings {
         dialog.primaryButtonText = L10n.string("Remove from List")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.xamlRoot = view.xamlRoot
+        dialog.requestedTheme = view.actualTheme
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary,
                   model.connections.duplicateOwners[connection.id] != nil else { return }

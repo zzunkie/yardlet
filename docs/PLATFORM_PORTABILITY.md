@@ -478,8 +478,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   process for a link; before the Windows App Runtime starts, it finds the running app's message-only window (class
   `YardletLinkWindow`), hands it the link with `WM_COPYDATA`, lets it come forward and ends. The running app passes a
   sign-in's answer to `RemoteControlService.receiveSignInCallback(_:)` and shows Settings › Remote, and puts a pairing
-  link in Connect to a Mac and connects. With no app running, the new process starts as usual and takes the link
-  itself; a sign-in's answer then has no sign-in waiting for it and is ignored.
+  link in Connect to a Mac's field without connecting, as the Mac does: the person chooses Connect, so a link a page
+  opens never pairs on its own. With no app running, the new process starts as usual and takes the link itself, and
+  the task the app would otherwise restore does not replace Settings; a sign-in's answer then has no sign-in waiting
+  for it and is ignored.
 - **Harness CLIs.** The engine finds a harness's runtime by Windows' rules (`Runtime/ExecutableLookup.swift`, "Paths
   and executable lookup" below), so Claude Code's `claude.exe` in `%USERPROFILE%\.local\bin` and npm's shims in
   `%APPDATA%\npm` are found as a person's own terminal would find them. Harnesses, their account commands and

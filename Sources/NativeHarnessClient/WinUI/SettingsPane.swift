@@ -107,6 +107,7 @@ final class SettingsPane {
 
     func connect(link: URL) {
         show(.remote)
+        try? view.updateLayout()
         connect.connect(link: link)
     }
 
@@ -192,6 +193,7 @@ final class GeneralSettings {
     func show() {
         let isShown = MenuBarPreference.isShown()
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
+        if !isChecking, updater?.downloaded != nil { updateLine.text = Self.updateText(updater) }
     }
 
     private static func updateText(_ updater: WindowsUpdater?) -> String {
@@ -413,7 +415,8 @@ final class ConnectToMacSection {
 
     func connect(link: URL) {
         linkField.text = link.absoluteString
-        connect()
+        showStatus("")
+        focusLink()
     }
 
     private func followHosts() {
@@ -431,6 +434,7 @@ final class ConnectToMacSection {
     }
 
     private func connect() {
+        guard connectButton.isEnabled else { return }
         let link = linkField.text
         guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         connectButton.isEnabled = false

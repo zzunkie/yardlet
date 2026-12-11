@@ -26,7 +26,9 @@ enum WindowsLinkProtocol {
 
     static func remove(executableFolder: URL?) -> String {
         guard let current = read(commandKey) else { return "links: none" }
-        if let folder = executableFolder?.nativePath, !current.localizedCaseInsensitiveContains(folder) {
+        guard let path = executableFolder?.nativePath, !path.isEmpty else { return "links: left, no folder" }
+        let folder = path.hasSuffix("\\") ? path : path + "\\"
+        guard current.lowercased().hasPrefix(("\"" + folder).lowercased()) else {
             return "links: left another registration"
         }
         let removed = classKey.withCString(encodedAs: UTF16.self) { RegDeleteTreeW(HKEY_CURRENT_USER, $0) }
@@ -79,9 +81,12 @@ enum WindowsLinkForwarding {
             data.dwData = copyDataKind
             data.cbData = DWORD(bytes.count)
             data.lpData = bytes.baseAddress
-            return withUnsafeMutablePointer(to: &data) { pointer in
-                SendMessageW(target, UINT(WM_COPYDATA), 0, LPARAM(Int(bitPattern: pointer)))
+            var reply: DWORD_PTR = 0
+            let sent = withUnsafeMutablePointer(to: &data) { pointer in
+                SendMessageTimeoutW(target, UINT(WM_COPYDATA), 0, LPARAM(Int(bitPattern: pointer)),
+                                    UINT(SMTO_ABORTIFHUNG), 5000, &reply)
             }
+            return sent == 0 ? 0 : LRESULT(Int(bitPattern: UInt(reply)))
         }
         return result != 0
     }
@@ -123,8 +128,9 @@ final class WindowsLinkReceiver {
         guard let pointer = UnsafePointer<COPYDATASTRUCT>(bitPattern: Int(lParam)) else { return false }
         let data = pointer.pointee
         guard data.dwData == WindowsLinkForwarding.copyDataKind, let bytes = data.lpData, data.cbData > 0,
-              data.cbData <= 64 * 1024 else { return false }
-        let words = UnsafeRawBufferPointer(start: bytes, count: Int(data.cbData)).bindMemory(to: UInt16.self)
+              data.cbData <= 64 * 1024, data.cbData % 2 == 0 else { return false }
+        var words = [UInt16](repeating: 0, count: Int(data.cbData) / 2)
+        words.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(start: bytes, count: Int(data.cbData))) }
         guard let link = URL(string: String(decoding: words, as: UTF16.self)),
               link.scheme?.lowercased() == WindowsLinkProtocol.scheme else { return false }
         QAEventLog.shared.write("links: received \(link.host ?? "")")

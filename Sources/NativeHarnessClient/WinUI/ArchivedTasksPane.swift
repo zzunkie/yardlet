@@ -275,11 +275,13 @@ final class ArchivedTasksPane {
         log.write("unarchive: \(record.session.title)")
         Task {
             await model.unarchive(record)
+            let isShown = reading?.record.id == record.id
             guard model.store.sessions.contains(where: { $0.id == record.id }) else {
-                unarchive.isEnabled = true
+                if isShown { unarchive.isEnabled = true }
                 return
             }
             log.write("unarchived: \(record.session.title)")
+            guard isShown else { return }
             close()
             onUnarchived(record.id)
         }

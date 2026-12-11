@@ -178,7 +178,9 @@ final class MainWindow {
             model.startPullRequestLookups()
             followRevealRequests()
             followPairedHosts()
-            if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
+            if shown == .other {
+                return
+            } else if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
                 show(.task(id))
             } else {
                 showHome()

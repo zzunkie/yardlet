@@ -81,6 +81,7 @@ final class YardletAccountSettings {
         draw(state)
         if state.accountID != loadedAccountID {
             loadedAccountID = state.accountID
+            attempt?.cancel()
             macs = []
             macError = nil
             if state.accountID != nil { Task { await loadMacs() } }
@@ -181,17 +182,23 @@ final class YardletAccountSettings {
     }
 
     private func loadMacs() async {
-        guard !loadingMacs else { return }
+        guard !loadingMacs, let account = service.account?.id else { return }
         loadingMacs = true
         macError = nil
         drawMacs()
+        let found: [RemoteAccountClient.Mac]?
         do {
-            macs = try await service.otherAccountMacs()
+            found = try await service.otherAccountMacs()
         } catch {
-            macs = []
-            macError = L10n.string("Couldn't load the computers on your account. Try refreshing.")
+            found = nil
         }
         loadingMacs = false
+        guard service.account?.id == account, loadedAccountID == account else {
+            drawMacs()
+            return
+        }
+        macs = found ?? []
+        macError = found == nil ? L10n.string("Couldn't load the computers on your account. Try refreshing.") : nil
         log.write("yardlet account computers: \(macs.count)")
         drawMacs()
     }
@@ -228,7 +235,7 @@ final class YardletAccountSettings {
             } else {
                 control = SettingsGroup.button(L10n.string("Connect")) { [weak self] in self?.connect(mac) }
                 control.isEnabled = connectingRoom == nil
-                try? AutomationProperties.setName(control, L10n.format("Open %@", mac.name))
+                try? AutomationProperties.setName(control, L10n.format("Connect to %@", mac.name))
             }
             let detail = connectingRoom == mac.room ? L10n.string("Connecting…") : nil
             macsPanel.children.append(SettingsGroup.row(title: mac.name, description: detail, control: control).row)
