@@ -218,7 +218,10 @@ function Check-SidePanels($root) {
     }
     Invoke-Element (Find-Named $root 'Files' $Types::Button)
     if (-not (Wait-For { (Read-Events) -contains 'side panel: closed' } 10)) { return 'Files did not close' }
+    $gone = Wait-For { -not (Find-Named $root 'Close panel' $Types::Button) } 10
+    Start-Sleep -Seconds 1
     Save-Screen 'side-panel-closed'
+    if (-not $gone) { return 'the panel stayed on screen after it closed' }
     return 'review and files'
 }
 
