@@ -233,12 +233,21 @@ final class RemoteTabTitles {
     private(set) var sessions: [RemoteTaskRef: SessionRecord] = [:]
 
     func update(_ next: [RemoteTaskRef: SessionRecord]) {
-        let changed = next.count != sessions.count || next.contains { ref, session in
-            guard let kept = sessions[ref] else { return true }
-            return kept.title != session.title || kept.harness != session.harness || kept.status != session.status
-                || kept.hasUnreadUpdate != session.hasUnreadUpdate
+        if next.mapValues(Shown.init) != sessions.mapValues(Shown.init) { sessions = next }
+    }
+
+    private struct Shown: Equatable {
+        let title: String
+        let kind: HarnessKind
+        let status: SessionStatus
+        let unread: Bool
+
+        init(_ session: SessionRecord) {
+            title = session.title
+            kind = session.harness
+            status = session.status
+            unread = session.hasUnreadUpdate
         }
-        if changed { sessions = next }
     }
 }
 
