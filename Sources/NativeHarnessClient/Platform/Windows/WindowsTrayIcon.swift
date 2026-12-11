@@ -322,13 +322,15 @@ final class WindowsCloseToTray {
     private let keepsRunning: @MainActor () -> Bool
     private let onHide: @MainActor () -> Void
     private let onSessionEnd: @MainActor () -> Void
+    private let onSleep: @MainActor (Bool) -> Void
 
     init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
-         onSessionEnd: @escaping @MainActor () -> Void) {
+         onSessionEnd: @escaping @MainActor () -> Void, onSleep: @escaping @MainActor (Bool) -> Void = { _ in }) {
         self.window = window
         self.keepsRunning = keepsRunning
         self.onHide = onHide
         self.onSessionEnd = onSessionEnd
+        self.onSleep = onSleep
         Self.current = self
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
@@ -342,6 +344,12 @@ final class WindowsCloseToTray {
         case UINT(WM_ENDSESSION):
             sessionEnding = wParam != 0
             if sessionEnding { onSessionEnd() }
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
+            QAEventLog.shared.write("power: suspend")
+            onSleep(true)
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
+            QAEventLog.shared.write("power: resume")
+            onSleep(false)
         case UINT(WM_NCDESTROY):
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             if Self.current === self { Self.current = nil }

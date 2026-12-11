@@ -5,19 +5,28 @@ import WinUI
 @MainActor
 final class TaskHeader {
     let view = Grid()
-    private let actions: TaskActions
+    private var actions: TaskActions
     private let title = DropDownButton()
     private let titleText = TextBlock()
     private let harnessMark = Border()
     private let harnessName = TextBlock()
     private let activity = Grid()
+    private let hostBadge = StackPanel()
+    private let hostName = TextBlock()
+    private let hostDot = Ellipse()
     private var drawn: State?
+
+    struct Host: Equatable {
+        var name: String
+        var connection: DesktopHostConnectionState
+    }
 
     private struct State: Equatable {
         let id: UUID
         let title: String
         let harness: HarnessKind
         let status: SessionStatus
+        let host: Host?
     }
 
     init(actions: TaskActions) {
@@ -25,7 +34,7 @@ final class TaskHeader {
         view.height = WindowChrome.titleBarHeight
         view.padding = Thickness(left: 12, top: 0, right: 16, bottom: 0)
         view.horizontalAlignment = .left
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         view.columnSpacing = 8
 
         titleText.fontSize = 13
@@ -63,6 +72,24 @@ final class TaskHeader {
         try? Grid.setColumn(activity, 2)
         activity.visibility = .collapsed
         view.children.append(activity)
+
+        hostBadge.orientation = .horizontal
+        hostBadge.spacing = 5
+        hostBadge.verticalAlignment = .center
+        hostName.fontSize = 12
+        hostName.foreground = WindowsTheme.secondaryText.brush
+        hostName.textTrimming = .characterEllipsis
+        hostName.maxLines = 1
+        hostName.maxWidth = 180
+        hostName.verticalAlignment = .center
+        hostBadge.children.append(hostName)
+        hostDot.width = SidebarStyle.statusDotSize
+        hostDot.height = SidebarStyle.statusDotSize
+        hostDot.verticalAlignment = .center
+        hostBadge.children.append(hostDot)
+        hostBadge.visibility = .collapsed
+        try? Grid.setColumn(hostBadge, 3)
+        view.children.append(hostBadge)
         view.visibility = .collapsed
     }
 
@@ -71,17 +98,20 @@ final class TaskHeader {
         return activity.visibility == .visible ? [title, activity] : [title]
     }
 
-    func show(_ session: SessionRecord?) {
-        let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status) }
-        guard state != drawn else { return }
+    func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil) {
+        let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
+        let swapped = actions.map { $0 !== self.actions } ?? false
+        if let actions { self.actions = actions }
+        guard state != drawn || swapped else { return }
         let before = drawn
         drawn = state
         guard let state else {
             view.visibility = .collapsed
+            showHost(nil)
             return
         }
         view.visibility = .visible
-        if before?.id != state.id { title.flyout = actions.titleMenu(for: state.id) }
+        if before?.id != state.id || swapped { title.flyout = self.actions.titleMenu(for: state.id) }
         if before?.title != state.title {
             titleText.text = state.title
             try? AutomationProperties.setName(title, state.title)
@@ -92,6 +122,19 @@ final class TaskHeader {
             harnessName.text = state.harness.displayName
         }
         if before?.status != state.status { showActivity(state.status) }
+        if before == nil || before?.host != state.host { showHost(state.host) }
+    }
+
+    private func showHost(_ host: Host?) {
+        guard let host else {
+            hostBadge.visibility = .collapsed
+            return
+        }
+        hostName.text = host.name
+        hostDot.fill = SidebarHostStyle.color(host.connection).brush
+        let line = L10n.format("%@, %@", host.name, SidebarHostStyle.connectionName(host.connection))
+        try? AutomationProperties.setName(hostBadge, line)
+        hostBadge.visibility = .visible
     }
 
     private func showActivity(_ status: SessionStatus) {

@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)] [string] $OutDirectory,
     [string] $Task = 'Fix the footer links',
     [string] $Message = 'Point the links at the docs',
-    [string] $NewTask = 'Tidy the release checklist'
+    [string] $NewTask = 'Tidy the release checklist',
+    [string] $InlineTask = 'Summarize the crash reports'
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -104,6 +105,11 @@ function Find-Item($root, [string] $text) {
     return $null
 }
 
+function Test-Selected($item) {
+    if (-not $item) { return $false }
+    try { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch { $false }
+}
+
 function Select-Item($item) {
     try {
         $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -121,6 +127,8 @@ function Finish([string] $result) {
     $summary | ConvertTo-Json | Set-Content (Join-Path $OutDirectory "$Name-summary.json") -Encoding UTF8
     $summary | ConvertTo-Json
     if ($result -ne 'answered') { exit 1 }
+    if ($summary.Contains('hostWindowKeptOwnSelection') -and -not $summary.hostWindowKeptOwnSelection) { exit 1 }
+    if ($summary.Contains('mainKeptOwnSelection') -and -not $summary.mainKeptOwnSelection) { exit 1 }
     exit 0
 }
 
@@ -177,6 +185,34 @@ if (-not $connected) { Finish 'not connected' }
 $tasks = Wait-For { Read-Events | Where-Object { $_ -match '^remote tasks: [1-9]' } | Select-Object -Last 1 } 30
 $summary.tasks = "$tasks"
 if (-not $tasks) { Finish 'no tasks' }
+[void][RemoteDesktop]::BringForward($process.MainWindowHandle)
+$heading = Wait-For { $main.FindAll($Scope::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+    Where-Object { $_.Current.Name -like "$hostName, Connected*" } | Select-Object -First 1 } 20
+$summary.mainHostHeading = if ($heading) { $heading.Current.Name } else { $null }
+$summary.mainThisPC = [bool]($main.FindAll($Scope::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+    Where-Object { $_.Current.Name -like 'This PC, *' })
+Start-Sleep -Seconds 1
+Save-Screen 'main-hosts'
+$inline = Wait-For { $found = Find-Item $main $InlineTask; if ($found) { Select-Item $found; $true } } 20
+if (-not $inline) { Finish "no task named $InlineTask in the main window" }
+if (-not (Wait-For { (Read-Events) -contains "inline remote: $hostName" } 20)) { Finish 'inline task not shown' }
+$summary.inlineTask = [bool](Wait-For { (Read-Events) -contains "remote showing: $InlineTask" } 20)
+$summary.inlineComposer = [bool](Wait-For { Find-Field $main } 10)
+Start-Sleep -Seconds 1
+$found = Find-Item $hostWindow $InlineTask
+$summary.hostWindowKeptOwnSelection = [bool]$found -and -not (Test-Selected $found)
+[void][RemoteDesktop]::BringForward($process.MainWindowHandle)
+Start-Sleep -Seconds 1
+Save-Screen 'main-inline-task'
+$mainHome = Wait-For { $found = Find-Item $main 'Home'; if ($found) { Select-Item $found; $true } } 10
+if ($mainHome) {
+    $summary.newTaskHosts = [bool](Wait-For { Find-Named $main 'This PC' ([System.Windows.Automation.ControlType]::Button) } 10)
+    Start-Sleep -Seconds 1
+    Save-Screen 'main-new-task-hosts'
+}
+
 try {
     $hostWindow.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern).Move(0, 0)
 } catch {
@@ -208,6 +244,7 @@ if (-not $item) { Finish "no task named $Task" }
 if (-not (Wait-For { (Read-Events) -contains "remote showing: $Task" } 20)) { Finish 'task not shown' }
 Start-Sleep -Seconds 2
 Save-Screen 'task'
+$summary.mainKeptOwnSelection = (Test-Selected (Find-Item $main 'Home')) -and -not (Test-Selected (Find-Item $main $Task))
 $composer = Wait-For { Find-Field $hostWindow } 10
 if (-not $composer) { Finish 'no composer' }
 $composer.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Message)

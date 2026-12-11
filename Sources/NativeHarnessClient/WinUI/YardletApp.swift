@@ -42,8 +42,10 @@ final class YardletApp: XamlApplication {
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
             Task { await remote.start() }
-            let window = MainWindow(model: model, directory: RemoteHostDirectory.live())
+            let directory = RemoteHostDirectory.live()
+            let window = MainWindow(model: model, directory: directory)
             window.open()
+            directory.startAutoConnect()
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
             attention.onBringForward = { [weak window] in window?.cameForward() }
@@ -63,9 +65,13 @@ final class YardletApp: XamlApplication {
                     window: handle,
                     keepsRunning: { [weak tray] in tray.map { $0.isShown && !$0.isQuitting } ?? false },
                     onHide: { [weak window] in window?.hiddenToTray() },
-                    onSessionEnd: { [weak tray, weak updater] in
+                    onSessionEnd: { [weak window, weak tray, weak updater] in
+                        window?.saveWindowState()
                         tray?.remove()
                         updater?.applyOnExit()
+                    },
+                    onSleep: { asleep in
+                        if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
                     })
             }
             return (window, updater, tray, closeToTray)

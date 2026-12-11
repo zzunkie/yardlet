@@ -183,6 +183,8 @@ final class SidebarTaskRow {
         var isUnread: Bool
         var status: SidebarTaskStatus?
         var place: SidebarFamilyPlace?
+        var hostBadge: String?
+        var isOffline = false
     }
 
     let item = ListViewItem()
@@ -190,15 +192,17 @@ final class SidebarTaskRow {
     private let guides = Grid()
     private let mark = Border()
     private let title = TextBlock()
+    private let badge = TextBlock()
     private let end = Grid()
     private var drawn: State?
+    private var hasMenu = false
 
-    init(id: UUID, actions: TaskActions, family: @escaping @MainActor () -> TaskActions.Family?) {
+    init(id: UUID, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
         SidebarList.shape(item)
         grid.height = SidebarStyle.rowHeight
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         guides.isHitTestVisible = false
-        try? Grid.setColumnSpan(guides, 3)
+        try? Grid.setColumnSpan(guides, 4)
         grid.children.append(guides)
         mark.width = SidebarStyle.gutterWidth
         grid.children.append(mark)
@@ -210,13 +214,31 @@ final class SidebarTaskRow {
         title.verticalAlignment = .center
         try? Grid.setColumn(title, 1)
         grid.children.append(title)
+        badge.fontSize = 11
+        badge.foreground = WindowsTheme.tertiaryText.brush
+        badge.textWrapping = .noWrap
+        badge.textTrimming = .characterEllipsis
+        badge.maxLines = 1
+        badge.maxWidth = 88
+        badge.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+        badge.verticalAlignment = .center
+        badge.visibility = .collapsed
+        try? Grid.setColumn(badge, 2)
+        grid.children.append(badge)
         end.width = 14
         end.height = 14
         end.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
         end.verticalAlignment = .center
-        try? Grid.setColumn(end, 2)
+        try? Grid.setColumn(end, 3)
         grid.children.append(end)
         item.content = grid
+        offerMenu(actions, id: id, family: family)
+    }
+
+    func offerMenu(_ actions: TaskActions?, id: UUID,
+                   family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
+        guard !hasMenu, let actions else { return }
+        hasMenu = true
         item.contextFlyout = actions.rowMenu(for: id, family: family)
     }
 
@@ -243,7 +265,13 @@ final class SidebarTaskRow {
             end.children.clear()
             if let status = state.status { end.children.append(SidebarStatusMark.view(status)) }
         }
-        let help = ([state.title] + (state.status.map { [$0.help] } ?? [])).joined(separator: "\n")
+        if before?.hostBadge != state.hostBadge {
+            badge.text = state.hostBadge ?? ""
+            badge.visibility = state.hostBadge == nil ? .collapsed : .visible
+        }
+        if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
+        let help = ([state.title] + (state.hostBadge.map { [$0] } ?? []) + (state.status.map { [$0.help] } ?? []))
+            .joined(separator: "\n")
         try? ToolTipService.setToolTip(item, help)
     }
 }

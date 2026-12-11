@@ -55,6 +55,11 @@ final class SettingsPane {
         set { connect.onRemove = newValue }
     }
 
+    func revealConnect() {
+        try? view.updateLayout()
+        connect.focusLink()
+    }
+
     func show() {
         let isShown = MenuBarPreference.isShown()
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
@@ -240,6 +245,10 @@ final class ConnectToMacSection {
         pairedMacs.onRemove = { [weak self] hostID in self?.onRemove(hostID) }
         view.children.append(pairedMacs.view)
         followHosts()
+    }
+
+    func focusLink() {
+        _ = try? linkField.focus(.programmatic)
     }
 
     private func followHosts() {

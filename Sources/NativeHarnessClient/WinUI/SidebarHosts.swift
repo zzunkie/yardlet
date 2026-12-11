@@ -1,0 +1,276 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+enum SidebarHostStyle {
+    static func color(_ connection: DesktopHostConnectionState) -> ThemeColor {
+        switch connection {
+        case .connected: SidebarStyle.green
+        case .reconnecting: SidebarStyle.orange
+        case .offline: WindowsTheme.tertiaryText
+        }
+    }
+
+    static func connectionName(_ connection: DesktopHostConnectionState) -> String {
+        switch connection {
+        case .connected: L10n.string("Connected")
+        case .reconnecting: L10n.string("Reconnecting…")
+        case .offline: L10n.string("Offline")
+        }
+    }
+
+    static func glyph(_ host: DesktopHostID, os: DesktopHostOS) -> String {
+        if host == .local { return "\u{E977}" }
+        return switch os {
+        case .windows: "\u{E977}"
+        case .linux: "\u{E756}"
+        case .mac, .unknown: "\u{E7F4}"
+        }
+    }
+
+    static func unavailable(_ reason: MultiHostSidebarProjection.HostChoice.Unavailable) -> String {
+        switch reason {
+        case .offline: L10n.string("Offline")
+        case .reconnecting: L10n.string("Reconnecting…")
+        case .cannotStartTasks: L10n.string("Can't start tasks on this computer")
+        }
+    }
+
+    static func dot(_ connection: DesktopHostConnectionState) -> Ellipse {
+        let dot = Ellipse()
+        dot.width = SidebarStyle.statusDotSize
+        dot.height = SidebarStyle.statusDotSize
+        dot.fill = color(connection).brush
+        dot.verticalAlignment = .center
+        return dot
+    }
+}
+
+struct SidebarHostEvents {
+    var newTask: @MainActor (DesktopHostID) -> Void = { _ in }
+    var newTaskInProject: @MainActor (String, URL) -> Void = { _, _ in }
+    var openWindow: @MainActor (String) -> Void = { _ in }
+    var remove: @MainActor (String) -> Void = { _ in }
+    var settings: @MainActor () -> Void = {}
+    var connectAnother: @MainActor () -> Void = {}
+}
+
+@MainActor
+struct SidebarHostSource {
+    let directory: RemoteHostDirectory
+    let localName: String
+    let actions: @MainActor (String) -> TaskActions?
+}
+
+@MainActor
+final class SidebarHostHeader {
+    struct State: Equatable {
+        var host: DesktopHostID
+        var title: String
+        var subtitle: String?
+        var os: DesktopHostOS
+        var connection: DesktopHostConnectionState?
+        var unread = 0
+        var attention = 0
+        var isCollapsed: Bool
+        var offersNewTask: Bool
+        var autoConnect = true
+    }
+
+    let view = StackPanel()
+    var onToggle: () -> Void = {}
+    var onNewTask: () -> Void = {}
+    var onReconnect: () -> Void = {}
+    var fillMenu: (MenuFlyout, State) -> Void = { _, _ in }
+    private(set) var drawn: State?
+    private let row = Grid()
+    private let header = Button()
+    private let mark = Border()
+    private let name = SidebarStyle.label("", size: SidebarStyle.titleFontSize, color: WindowsTheme.text, semibold: true)
+    private let dot = Border()
+    private let subtitle = SidebarStyle.label("", size: 11, color: WindowsTheme.tertiaryText)
+    private let caret = SidebarStyle.glyph("\u{E76C}", size: 8, color: WindowsTheme.secondaryText)
+    private let counts = TextBlock()
+    private let hoverButtons = StackPanel()
+    private let newTask = Button()
+    private let options = Button()
+    private let menu = MenuFlyout()
+    private let offline = Button()
+
+    init() {
+        let words = Grid()
+        SidebarStyle.columns(words, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.auto, SidebarStyle.auto,
+                                     SidebarStyle.star, SidebarStyle.auto])
+        mark.verticalAlignment = .center
+        words.children.append(mark)
+        let lines = StackPanel()
+        lines.verticalAlignment = .center
+        let top = StackPanel()
+        top.orientation = .horizontal
+        top.spacing = 6
+        top.children.append(name)
+        dot.verticalAlignment = .center
+        top.children.append(dot)
+        lines.children.append(top)
+        subtitle.visibility = .collapsed
+        lines.children.append(subtitle)
+        try? Grid.setColumn(lines, 1)
+        words.children.append(lines)
+        caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
+        caret.verticalAlignment = .center
+        try? Grid.setColumn(caret, 2)
+        words.children.append(caret)
+        counts.fontSize = 11
+        counts.verticalAlignment = .center
+        counts.margin = Thickness(left: 4, top: 0, right: 2, bottom: 0)
+        try? Grid.setColumn(counts, 4)
+        words.children.append(counts)
+
+        SidebarStyle.stylePlain(header)
+        header.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
+        header.minHeight = SidebarStyle.rowHeight
+        header.content = words
+        header.click.addHandler { [weak self] _, _ in self?.onToggle() }
+        row.margin = Thickness(left: SidebarStyle.rowInset, top: 10, right: SidebarStyle.rowInset, bottom: 0)
+        row.children.append(header)
+
+        hoverButtons.orientation = .horizontal
+        hoverButtons.horizontalAlignment = .right
+        hoverButtons.verticalAlignment = .center
+        hoverButtons.margin = Thickness(left: 0, top: 0, right: 3, bottom: 0)
+        hoverButtons.opacity = 0
+        newTask.click.addHandler { [weak self] _, _ in self?.onNewTask() }
+        for (button, glyph) in [(options, "\u{E712}"), (newTask, "\u{E710}")] {
+            SidebarStyle.stylePlain(button)
+            button.width = 24
+            button.height = 24
+            button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+            button.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
+            button.isTabStop = false
+            let symbol = SidebarStyle.glyph(glyph, size: glyph == "\u{E710}" ? 10 : 11, color: WindowsTheme.secondaryText)
+            symbol.horizontalAlignment = .center
+            button.content = symbol
+            hoverButtons.children.append(button)
+        }
+        menu.opening.addHandler { [weak self] _, _ in
+            guard let self, let state = self.drawn else { return }
+            self.menu.items.clear()
+            self.fillMenu(self.menu, state)
+        }
+        options.flyout = menu
+        row.children.append(hoverButtons)
+        row.pointerEntered.addHandler { [weak self] _, _ in self?.showHoverButtons(true) }
+        row.pointerExited.addHandler { [weak self] _, _ in self?.showHoverButtons(false) }
+        view.children.append(row)
+
+        SidebarStyle.stylePlain(offline)
+        offline.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
+        offline.padding = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 8, bottom: 0)
+        offline.height = 24
+        let line = TextBlock()
+        line.fontSize = SidebarStyle.labelFontSize
+        line.verticalAlignment = .center
+        let state = Run()
+        state.text = L10n.string("Offline") + " · "
+        state.foreground = WindowsTheme.tertiaryText.brush
+        line.inlines.append(state)
+        let action = Run()
+        action.text = L10n.string("Reconnect")
+        action.foreground = WindowsTheme.secondaryText.brush
+        line.inlines.append(action)
+        offline.content = line
+        offline.click.addHandler { [weak self] _, _ in self?.onReconnect() }
+        offline.visibility = .collapsed
+        view.children.append(offline)
+    }
+
+    private func showHoverButtons(_ shown: Bool) {
+        hoverButtons.opacity = shown ? 1 : 0
+        counts.opacity = shown ? 0 : 1
+    }
+
+    func show(_ state: State) {
+        guard state != drawn else { return }
+        let before = drawn
+        drawn = state
+        if before?.os != state.os || before?.host != state.host {
+            let glyph = SidebarStyle.glyph(SidebarHostStyle.glyph(state.host, os: state.os), size: 14,
+                                           color: WindowsTheme.secondaryText)
+            glyph.horizontalAlignment = .center
+            glyph.verticalAlignment = .center
+            mark.child = glyph
+        }
+        name.text = state.title
+        subtitle.text = state.subtitle ?? ""
+        subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
+        dot.child = state.connection.map { SidebarHostStyle.dot($0) }
+        dot.visibility = state.connection == nil ? .collapsed : .visible
+        caret.visibility = state.isCollapsed ? .visible : .collapsed
+        counts.inlines.clear()
+        if state.attention > 0 { appendCount(state.attention, color: SidebarStyle.orange, gap: false) }
+        if state.unread > 0 { appendCount(state.unread, color: WindowsTheme.accent, gap: state.attention > 0) }
+        counts.visibility = state.attention > 0 || state.unread > 0 ? .visible : .collapsed
+        newTask.visibility = state.offersNewTask ? .visible : .collapsed
+        offline.visibility = state.connection == .offline ? .visible : .collapsed
+
+        var spoken = [state.title] + (state.subtitle.map { [$0] } ?? [])
+        if let connection = state.connection { spoken.append(SidebarHostStyle.connectionName(connection)) }
+        if state.attention > 0 { spoken.append(L10n.format("%lld need attention", state.attention)) }
+        if state.unread > 0 { spoken.append(L10n.format("%lld unread", state.unread)) }
+        let label = spoken.joined(separator: ", ")
+        try? AutomationProperties.setName(header, label)
+        try? ToolTipService.setToolTip(header, ([label, L10n.string(state.isCollapsed ? "Show this computer's tasks" : "Hide this computer's tasks")])
+            .joined(separator: "\n"))
+        let newTaskName = L10n.format("New task on %@", state.title)
+        try? AutomationProperties.setName(newTask, newTaskName)
+        try? ToolTipService.setToolTip(newTask, newTaskName)
+        let optionsName = L10n.format("%@ options", state.title)
+        try? AutomationProperties.setName(options, optionsName)
+        try? ToolTipService.setToolTip(options, optionsName)
+        let reconnectName = L10n.format("Reconnect to %@", state.title)
+        try? AutomationProperties.setName(offline, reconnectName)
+    }
+
+    private func appendCount(_ count: Int, color: ThemeColor, gap: Bool) {
+        if gap {
+            let gap = Run()
+            gap.text = "  "
+            counts.inlines.append(gap)
+        }
+        let mark = Run()
+        mark.text = "\u{25CF} "
+        mark.fontSize = 7
+        mark.foreground = color.brush
+        counts.inlines.append(mark)
+        let number = Run()
+        number.text = "\(count)"
+        number.foreground = WindowsTheme.secondaryText.brush
+        counts.inlines.append(number)
+    }
+}
+
+@MainActor
+final class SidebarHostSection {
+    let id: String
+    let view = StackPanel()
+    let header = SidebarHostHeader()
+    let body: SidebarTaskBody
+    let hasActions: Bool
+
+    init(id: String, actions: TaskActions?, disclosure: SidebarDisclosureStore) {
+        self.id = id
+        hasActions = actions != nil
+        body = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: false)
+        view.children.append(header.view)
+        view.children.append(body.view)
+    }
+
+    func show(_ state: SidebarHostHeader.State, body drawing: SidebarTaskBody.Drawing) {
+        header.show(state)
+        body.view.visibility = state.isCollapsed ? .collapsed : .visible
+        body.view.opacity = state.connection == .offline ? 0.55 : 1
+        body.offersNewTask = state.offersNewTask
+        body.draw(drawing)
+    }
+}

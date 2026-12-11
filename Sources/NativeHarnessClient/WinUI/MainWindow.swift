@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UWP
 import WinAppSDK
-import WindowsFoundation
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -33,8 +33,19 @@ final class MainWindow {
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
     private var hostWindows: [String: RemoteHostWindow] = [:]
+    private var hostDetails: [String: RemoteHostDetail] = [:]
+    private var hostDrafts: [String: RemoteComposerDrafts] = [:]
+    private var hostActions: [String: TaskActions] = [:]
+    private var shownHost: String?
+    private var hostsGeneration = 0
+    private let hostFrame = Grid()
+    private let hostContent = Border()
+    private var placedContent: UIElement?
+    private let hostPicker = NewTaskHostPicker()
+    private var pickerGeneration = 0
+    private var pickerChosen: DesktopHostID?
     private var settings: SettingsPane?
-    private enum Shown { case task, newTask, other }
+    private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
         didSet { model.setShowsTasks(shown == .task, inWindow: windowID) }
     }
@@ -51,7 +62,7 @@ final class MainWindow {
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
         placement.restore()
-        window.closed.addHandler { [weak self] _, _ in self?.placement.save() }
+        window.closed.addHandler { [weak self] _, _ in self?.saveWindowState() }
 
         let grid = taskPane
         let conversationRow = RowDefinition()
@@ -98,11 +109,22 @@ final class MainWindow {
         let actions = TaskActions(source: .local(model), log: log, host: { [weak self] in self?.root },
                                   windowHandle: { [weak self] in self?.windowHandle ?? 0 })
         self.actions = actions
-        let sidebar = TaskSidebar(source: .local(model), actions: actions)
+        let hosts = SidebarHostSource(
+            directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
+            actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
+        let sidebar = TaskSidebar(source: .local(model), actions: actions, hosts: hosts)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         sidebar.onAddProject = { [weak self] in self?.addProject() }
+        sidebar.hostEvents = SidebarHostEvents(
+            newTask: { [weak self] host in self?.showNewTask(on: host) },
+            newTaskInProject: { [weak self] hostID, folder in self?.showRemoteNewTask(hostID, folder: folder) },
+            openWindow: { [weak self] hostID in self?.openHost(hostID) },
+            remove: { [weak self] hostID in self?.confirmRemoval(of: hostID) },
+            settings: { [weak self] in self?.showSettings() },
+            connectAnother: { [weak self] in self?.showSettings(connecting: true) })
         self.sidebar = sidebar
+        makeHostFrame()
         let header = TaskHeader(actions: actions)
         self.header = header
         let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
@@ -130,13 +152,10 @@ final class MainWindow {
             switch self.shown {
             case .task: self.composer.openModelMenu()
             case .newTask: self.newTask?.openModelMenu()
-            case .other: break
+            case .remote, .other: break
             }
         }
-        keys.openSettings = { [weak self] in
-            self?.sidebar?.choose(.settings)
-            self?.show(.settings)
-        }
+        keys.openSettings = { [weak self] in self?.showSettings() }
         keys.install(on: root)
         self.keys = keys
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
@@ -154,6 +173,7 @@ final class MainWindow {
             log.write("tasks: \(model.store.sessions.count)")
             model.startPullRequestLookups()
             followRevealRequests()
+            followPairedHosts()
             if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
                 show(.task(id))
             } else {
@@ -168,16 +188,22 @@ final class MainWindow {
             showHome()
         case let .task(id):
             let reads = shown != .task || shownSessionID != id
+            leaveRemote()
+            stopPicker()
             newTask?.hide()
-            chrome?.body.child = taskPane
+            setBody(taskPane)
             shown = .task
             choose(id)
             if reads { Task { await model.store.markRead(id: id) } }
+        case let .remoteTask(hostID, id):
+            showRemoteTask(hostID, id: id)
         case .settings:
+            leaveRemote()
+            stopPicker()
             newTask?.hide()
             let pane = settings ?? makeSettings()
             header?.show(nil)
-            chrome?.body.child = pane.view
+            setBody(pane.view)
             shown = .other
             pane.show()
             log.write("showing settings")
@@ -186,12 +212,187 @@ final class MainWindow {
 
     private func showHome() {
         guard let newTask else { return }
+        leaveRemote()
         model.splits.showNewTask()
         header?.show(nil)
-        chrome?.body.child = newTask.view
+        if directory.hosts.isEmpty {
+            stopPicker()
+            setBody(newTask.view)
+        } else {
+            setBody(hostFrame, content: newTask.view)
+            followPicker(chosen: .local)
+        }
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
+    }
+
+    private func showSettings(connecting: Bool = false) {
+        sidebar?.choose(.settings)
+        show(.settings)
+        if connecting { settings?.revealConnect() }
+    }
+
+    private func setBody(_ element: UIElement, content: UIElement? = nil) {
+        if placedContent !== content {
+            hostContent.child = nil
+            placedContent = nil
+        }
+        chrome?.body.child = element
+        if let content, placedContent !== content {
+            hostContent.child = content
+            placedContent = content
+        }
+    }
+
+    private func makeHostFrame() {
+        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
+            let row = RowDefinition()
+            row.height = height
+            hostFrame.rowDefinitions.append(row)
+        }
+        hostFrame.children.append(hostPicker.view)
+        try? Grid.setRow(hostContent, 1)
+        hostFrame.children.append(hostContent)
+        hostPicker.onPick = { [weak self] host in self?.showNewTask(on: host) }
+    }
+
+    private func followPicker(chosen: DesktopHostID) {
+        pickerGeneration += 1
+        pickerChosen = chosen
+        let generation = pickerGeneration
+        let hosts = withObservationTracking {
+            MultiHostSidebarProjection.layout(
+                local: MultiHostSidebarProjection.LocalHost(name: "", os: .windows, layout: SidebarProjection.Layout(),
+                                                            sessions: []),
+                remotes: directory.sidebarHosts).newTaskHosts
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == self.pickerGeneration else { return }
+                self.followPicker(chosen: chosen)
+            }
+        }
+        hostPicker.show(hosts, chosen: chosen)
+        hostPicker.view.visibility = hosts.count > 1 ? .visible : .collapsed
+    }
+
+    private func stopPicker() {
+        pickerGeneration += 1
+        pickerChosen = nil
+        hostPicker.view.visibility = .collapsed
+    }
+
+    private func showNewTask(on host: DesktopHostID) {
+        switch host {
+        case .local: showHome()
+        case let .remote(hostID): showRemoteNewTask(hostID)
+        }
+    }
+
+    private func showRemoteNewTask(_ hostID: String, folder: URL? = nil) {
+        guard let detail = hostDetail(hostID) else { return }
+        log.write("new task host: \(detail.model.name)")
+        detail.showNewTask(projectID: folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
+        presentRemote(hostID, detail: detail)
+        sidebar?.choose(nil)
+    }
+
+    private func showRemoteTask(_ hostID: String, id: UUID) {
+        guard let detail = hostDetail(hostID) else { return }
+        let hostModel = detail.model
+        let taskID = hostModel.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
+        detail.choose(.task(taskID))
+        presentRemote(hostID, detail: detail)
+        sidebar?.choose(.remoteTask(hostID, id))
+        log.write("inline remote: \(hostModel.name)")
+    }
+
+    private func presentRemote(_ hostID: String, detail: RemoteHostDetail) {
+        newTask?.hide()
+        if let shownHost, shownHost != hostID { hostDetails[shownHost]?.hide() }
+        shownHost = hostID
+        setBody(hostFrame, content: detail.view)
+        shown = .remote
+        detail.show()
+    }
+
+    private func leaveRemote() {
+        guard let hostID = shownHost else { return }
+        shownHost = nil
+        hostDetails[hostID]?.hide()
+        stopPicker()
+    }
+
+    private func remoteUpdated(_ hostID: String, _ shown: RemoteHostDetail.Shown) {
+        guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
+        header?.show(shown.session, actions: hostTaskActions(hostID),
+                     host: TaskHeader.Host(name: hostModel.name, connection: shown.connection))
+        if shown.selection == .newTask {
+            if pickerChosen != .remote(hostID) { followPicker(chosen: .remote(hostID)) }
+        } else {
+            stopPicker()
+        }
+        switch shown.selection {
+        case let .task(taskID): sidebar?.choose(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: taskID)))
+        default: sidebar?.choose(nil)
+        }
+    }
+
+    private func hostDetail(_ hostID: String) -> RemoteHostDetail? {
+        if let detail = hostDetails[hostID] { return detail }
+        guard let hostModel = directory.model(for: hostID) else { return nil }
+        let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log,
+                                      followsModel: false, windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        detail.onUnpaired = { [weak self] in
+            Task { @MainActor in self?.forgetHost(hostID) }
+        }
+        detail.onUpdate = { [weak self] shown in self?.remoteUpdated(hostID, shown) }
+        hostDetails[hostID] = detail
+        return detail
+    }
+
+    private func drafts(for hostModel: RemoteHostModel) -> RemoteComposerDrafts {
+        if let drafts = hostDrafts[hostModel.id] { return drafts }
+        let drafts = RemoteComposerDrafts()
+        drafts.restore(from: hostModel.cacheFolder)
+        hostDrafts[hostModel.id] = drafts
+        return drafts
+    }
+
+    private func hostTaskActions(_ hostID: String) -> TaskActions? {
+        if let actions = hostActions[hostID] { return actions }
+        guard let hostModel = directory.openModels.first(where: { $0.id == hostID }) else { return nil }
+        let actions = TaskActions(source: .remote(hostModel), log: log, host: { [weak self] in self?.root },
+                                  windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        hostActions[hostID] = actions
+        return actions
+    }
+
+    private func confirmRemoval(of hostID: String) {
+        guard let saved = directory.host(hostID) else { return }
+        let dialog = ContentDialog()
+        dialog.title = L10n.format("Remove %@?", saved.name)
+        dialog.content = L10n.string("Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote.")
+        dialog.primaryButtonText = L10n.string("Remove")
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root.xamlRoot
+        Task { [weak self] in
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
+            self.log.write("remote host removed: \(saved.name)")
+            self.forgetHost(hostID)
+            await self.directory.forget(hostID)
+        }
+    }
+
+    private func forgetHost(_ hostID: String) {
+        hostDrafts[hostID]?.stopSaving()
+        hostWindows[hostID]?.close()
+        if shownHost == hostID { showHome() }
+        hostDetails[hostID]?.forget()
+        hostDetails[hostID] = nil
+        hostDrafts[hostID] = nil
+        hostActions[hostID] = nil
     }
 
     private func showNewTask(in folder: URL) {
@@ -244,7 +445,7 @@ final class MainWindow {
                 self.showHome()
             }
         }
-        header?.show(shown == .task ? session : nil)
+        if shown == .task { header?.show(session, actions: actions) } else if shown != .remote { header?.show(nil) }
         if session?.id != shownSessionID {
             shownSessionID = session?.id
             if let session { log.write("showing: \(session.title)") }
@@ -348,6 +549,12 @@ final class MainWindow {
 
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
+        saveWindowState()
+    }
+
+    func saveWindowState() {
+        placement.save()
+        for drafts in hostDrafts.values { drafts.save() }
     }
 
     func cameForward() {
@@ -359,6 +566,21 @@ final class MainWindow {
             }
         }
         model.setShowsTasks(shown == .task, inWindow: windowID)
+    }
+
+    private func followPairedHosts() {
+        hostsGeneration += 1
+        let generation = hostsGeneration
+        let paired = withObservationTracking {
+            Set(directory.hosts.map(\.id))
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == self.hostsGeneration else { return }
+                self.followPairedHosts()
+            }
+        }
+        let known = Set(hostDetails.keys).union(hostDrafts.keys).union(hostActions.keys).union(hostWindows.keys)
+        for hostID in known.subtracting(paired) { forgetHost(hostID) }
     }
 
     private func followRevealRequests() {
@@ -384,7 +606,7 @@ final class MainWindow {
     private func makeSettings() -> SettingsPane {
         let pane = SettingsPane(model: model, directory: directory, log: log)
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
-        pane.onRemoveHost = { [weak self] hostID in self?.hostWindows[hostID]?.close() }
+        pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
         pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
         settings = pane
         return pane
@@ -396,10 +618,11 @@ final class MainWindow {
             return
         }
         guard let hostModel = directory.model(for: hostID) else { return }
-        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, log: log)
-        hostWindow.onClose = { [weak self] in
+        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
+        hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
+        hostWindow.onRemove = { [weak self] in
             self?.hostWindows[hostID] = nil
-            self?.directory.close(hostID)
+            self?.forgetHost(hostID)
         }
         hostWindows[hostID] = hostWindow
         hostWindow.open()
