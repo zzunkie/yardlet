@@ -233,7 +233,7 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(part.data, Data("%PDF-1.7\n".utf8))
         XCTAssertTrue(PathRules.windows.isInside(part.path, folder: try finalPath(outside)), part.path)
         XCTAssertTrue(RemoteFileReader.allowsPage(part.path, in: scope, home: homePath), part.path)
-        XCTAssertEqual(try RemoteFileReader.read(part.path, offset: 4, in: scope, home: homePath).get().data, Data("1.7\n".utf8))
+        XCTAssertEqual(try RemoteFileReader.read(part.path, offset: 4, in: scope, home: homePath).get().data, Data("-1.7\n".utf8))
         XCTAssertEqual(RemoteFileReader.sized([RemoteOutput(path: PathRules.windows.path(of: output), name: "report.pdf")])
             .first?.size, 9)
 
