@@ -308,7 +308,7 @@ public enum RemoteFileReader {
     }
 
     static func auditName(_ path: String) -> String {
-        let last = path.split(separator: "/").last.map(String.init) ?? ""
+        let last = rules.names(path).last { !$0.isEmpty } ?? ""
         let cleaned = String(String.UnicodeScalarView(last.unicodeScalars.filter {
             !CharacterSet.controlCharacters.contains($0)
         }))

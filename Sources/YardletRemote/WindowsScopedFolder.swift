@@ -33,7 +33,33 @@ public struct WindowsScopedFolder: Sendable {
             return directory ? Self.open(rootPath, directory: true, asItself: false) : nil
         }
         guard Self.isPlainName(last) else { return nil }
-        return inFolder(Array(path.dropLast())) { Self.open($0 + "\\" + last, directory: directory, asItself: true) }
+        return inFolder(Array(path.dropLast())) { location in
+            Self.openChild(last, in: location, directory: directory)
+        }
+    }
+
+    public static func openChild(_ name: String, in location: String, directory: Bool,
+                                 access: DWORD = DWORD(GENERIC_READ),
+                                 fileSharing: DWORD = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)) -> Item? {
+        guard isPlainName(name),
+              let item = open(child(location, name), directory: directory, asItself: true, access: access,
+                              fileSharing: fileSharing) else { return nil }
+        guard childFinalPath(of: item.handle, in: location) != nil else {
+            CloseHandle(item.handle)
+            return nil
+        }
+        return item
+    }
+
+    public static func childFinalPath(of handle: HANDLE, in location: String) -> String? {
+        guard let resolved = finalPath(of: handle),
+              let relative = PathRules.windows.relativePath(of: resolved, in: location),
+              !relative.isEmpty, !relative.contains("/") else { return nil }
+        return resolved
+    }
+
+    public static func child(_ parent: String, _ name: String) -> String {
+        parent.hasSuffix("\\") ? parent + name : parent + "\\" + name
     }
 
     public func inFolder<Value>(_ folders: [String], _ body: (String) throws -> Value?) rethrows -> Value? {
@@ -44,9 +70,10 @@ public struct WindowsScopedFolder: Sendable {
         defer { held.forEach { CloseHandle($0) } }
         guard var location = Self.finalPath(of: top.handle) else { return nil }
         for name in folders {
-            location += "\\" + name
-            guard let folder = Self.open(location, directory: true, asItself: true) else { return nil }
+            guard let folder = Self.open(Self.child(location, name), directory: true, asItself: true) else { return nil }
             held.append(folder.handle)
+            guard let resolved = Self.childFinalPath(of: folder.handle, in: location) else { return nil }
+            location = resolved
         }
         return try body(location)
     }
@@ -94,7 +121,7 @@ public struct WindowsScopedFolder: Sendable {
     }
 
     public static func isPlainName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".."
+        !name.isEmpty && name != "." && name != ".." && !PathRules.isReadAsAnotherNameOnWindows(name)
             && !name.unicodeScalars.contains { $0.value < 32 || "\\/:*?\"<>|".unicodeScalars.contains($0) }
     }
 

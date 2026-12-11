@@ -84,11 +84,11 @@ extension RemoteFileReader {
         let names = windowsNames(relative)
         guard let leaf = names.last, WindowsScopedFolder.isPlainName(leaf),
               names.dropLast().allSatisfy(WindowsScopedFolder.isPlainName) else { return nil }
-        let parent = drive + "\\" + names.dropLast().joined(separator: "\\")
+        let parent = #"\\?\"# + drive + "\\" + names.dropLast().joined(separator: "\\")
         guard let folder = WindowsScopedFolder.open(parent, directory: true, asItself: false) else { return nil }
         defer { CloseHandle(folder.handle) }
         guard let location = WindowsScopedFolder.finalPath(of: folder.handle),
-              let item = WindowsScopedFolder.open(location + "\\" + leaf, directory: false, asItself: true),
+              let item = WindowsScopedFolder.openChild(leaf, in: location, directory: false),
               let file = windowsOpened(item) else { return nil }
         if let home, isWithheldOnWindows(file.path, home: home) {
             CloseHandle(file.item.handle)
@@ -112,11 +112,25 @@ extension RemoteFileReader {
         guard let requested = windowsAbsolute(path, folder: rules.path(of: scope.folder), home: home),
               rules.isAbsolute(requested) else { return nil }
         let roots = windowsRoots([scope.folder] + scope.otherFolders, home: home)
-        let isOutput = scope.outputs.contains { rules.key(rules.path(of: $0)) == rules.key(requested) }
+        var outputs: Set<String> = []
+        var placedOutputs: Set<String> = []
+        for output in scope.outputs {
+            let written = rules.path(of: output)
+            outputs.insert(rules.key(written))
+            if let placed = windowsPlaced(written, withheldFrom: nil) {
+                CloseHandle(placed.item.handle)
+                outputs.insert(rules.key(placed.path))
+                placedOutputs.insert(rules.key(placed.path))
+            }
+        }
+        let isOutput = outputs.contains(rules.key(requested))
         let isUnderRoot = roots.contains { rules.isInside(requested, folder: $0.written) || rules.isInside(requested, folder: $0.final) }
         let isNamed = scope.named.contains(requested)
         guard isOutput || isUnderRoot || isNamed else { return nil }
-        if isOutput, let file = windowsPlaced(requested, withheldFrom: nil) { return file }
+        if isOutput, let file = windowsPlaced(requested, withheldFrom: nil) {
+            if placedOutputs.contains(rules.key(file.path)) { return file }
+            CloseHandle(file.item.handle)
+        }
         if isUnderRoot, let file = windowsUnderRoot(requested, roots: roots) { return file }
         if isNamed, let file = windowsPlaced(requested, withheldFrom: home) { return file }
         return nil
@@ -193,20 +207,22 @@ extension RemoteFileReader {
         var limited = false
         func walk(_ handle: HANDLE, _ location: String, _ prefix: String, depth: Int) {
             guard depth < 64 else { limited = true; return }
-            guard let entries = WindowsScopedFolder.entries(of: handle, limit: 100_000 - visited) else {
+            guard visited < 100_000, let entries = WindowsScopedFolder.entries(of: handle, limit: 100_000 - visited) else {
                 limited = true
                 return
             }
             for entry in entries where !limited {
                 visited += 1
+                guard visited <= 100_000 else { limited = true; break }
                 guard !entry.isReparsePoint, WindowsScopedFolder.isPlainName(entry.name) else { continue }
                 let path = prefix + entry.name
                 if entry.isDirectory {
-                    guard !indexSkipped.contains(entry.name),
-                          let child = WindowsScopedFolder.open(location + "\\" + entry.name, directory: true, asItself: true) else {
-                        continue
+                    guard !indexSkipped.contains(entry.name.lowercased()),
+                          let child = WindowsScopedFolder.open(WindowsScopedFolder.child(location, entry.name),
+                                                               directory: true, asItself: true) else { continue }
+                    if let resolved = WindowsScopedFolder.childFinalPath(of: child.handle, in: location) {
+                        walk(child.handle, resolved, path + "/", depth: depth + 1)
                     }
-                    walk(child.handle, location + "\\" + entry.name, path + "/", depth: depth + 1)
                     CloseHandle(child.handle)
                 } else {
                     guard paths.count < 20_000, bytes + path.utf8.count <= 128 * 1024 else { limited = true; break }

@@ -1610,7 +1610,9 @@ that conversation. Together these are the task's files. Files the other way, fro
 - The snapshot carries `taskFiles: true` when the host answers the requests below: a Mac or a Windows host, not yet a
   Linux one. A phone offers them only then. A Windows host takes and answers paths by its own rules (a drive path
   such as `C:\Users\example\report.pdf`, `\` or `/` between names, names compared as NTFS does), withholds a named
-  file under the home folder's hidden entries or `AppData`, and serves no file through a reparse point of any kind
+  file under the home folder's hidden entries or `AppData`, and, as a Mac does, lets a task's folder itself and the folder
+  an output or a named file sits in be links, while the file itself and every folder between a task's folder and
+  the file must be none: no reparse point of any kind (symbolic link, junction, cloud placeholder) is followed there
   (docs/PLATFORM_PORTABILITY.md, "Paths and executable lookup").
 - ```json
   {"id": "34", "type": "taskOutputs", "taskId": "4C1F…"}

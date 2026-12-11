@@ -129,7 +129,8 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
         for path in refused {
             XCTAssertNil(try? RemoteFileReader.read(path, offset: 0, in: scope).get(), path)
-            XCTAssertFalse(RemoteFileReader.allowsPage(PathRules.windows.nativePath(of: workspace) + "\\" + path, in: scope), path)
+            let page = PathRules.windows.isAbsolute(path) ? path : PathRules.windows.nativePath(of: workspace) + "\\" + path
+            XCTAssertFalse(RemoteFileReader.allowsPage(page, in: scope), path)
             XCTAssertNil(try? RemoteFileReader.writeTarget(path, in: scope).get(), path)
             XCTAssertNotNil(AppModelRemoteBridge.writeWorkspaceFile(
                 path, data: Data("changed\n".utf8), sha256: WorkspaceFileReplacement.digest(Data("secret\n".utf8)),
@@ -190,6 +191,68 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertNil(try? RemoteFileReader.read("Workspace/notes.txt", offset: 0, in: holdingHome, home: homePath).get())
         XCTAssertNil(try? RemoteFileReader.index(in: holdingHome, home: homePath).get())
         XCTAssertNil(try? RemoteFileReader.writeTarget("Workspace/notes.txt", in: holdingHome, home: homePath).get())
+    }
+
+    func testOutputsThroughLinksSharesAndDriveRoots() throws {
+        XCTAssertEqual(WindowsScopedFolder.child(#"\\?\D:\"#, "report.pdf"), #"\\?\D:\report.pdf"#)
+        XCTAssertEqual(WindowsScopedFolder.child(#"\\?\C:\work"#, "a.txt"), #"\\?\C:\work\a.txt"#)
+        for name in ["CON", "nul.txt", "COM1.log", "notes.", "notes "] {
+            XCTAssertFalse(WindowsScopedFolder.isPlainName(name), name)
+        }
+        XCTAssertEqual(RemoteFileReader.auditName(#"C:\Users\example\private\notes.txt"#), "notes.txt")
+        XCTAssertEqual(RemoteFileReader.auditName(#"\\server\share\folder\plan.pdf"#), "plan.pdf")
+        XCTAssertEqual(RemoteFileReader.auditName("/C:/Users/example/report.pdf"), "report.pdf")
+
+        let home = folder.appending(path: "Home", directoryHint: .isDirectory)
+        for name in [".ssh", "AppData/Roaming", "Documents"] {
+            try FileManager.default.createDirectory(at: home.appending(path: name, directoryHint: .isDirectory),
+                                                    withIntermediateDirectories: true)
+        }
+        try Data("key\n".utf8).write(to: home.appending(path: ".ssh/id_ed25519"))
+        try Data("token\n".utf8).write(to: home.appending(path: "AppData/Roaming/token.json"))
+        try Data("plan\n".utf8).write(to: home.appending(path: "Documents/plan.txt"))
+        try Data("%PDF-1.7\n".utf8).write(to: outside.appending(path: "report.pdf"))
+        let homeLink = outside.appending(path: "homelink", directoryHint: .isDirectory)
+        try makeJunction(homeLink, to: home)
+        let linkedOutputs = folder.appending(path: "LinkedOutputs", directoryHint: .isDirectory)
+        try makeJunction(linkedOutputs, to: outside)
+        let homePath = PathRules.windows.nativePath(of: home)
+        let workspacePath = PathRules.windows.nativePath(of: workspace)
+        let drive = String(workspacePath.prefix(2))
+        let share = #"\\127.0.0.1\"# + String(drive.prefix(1)) + "$"
+            + String(PathRules.windows.nativePath(of: outside).dropFirst(2)) + #"\report.pdf"#
+        let viaHome = ["homelink/.ssh/id_ed25519", "homelink/AppData/Roaming/token.json", "homelink/Documents/plan.txt"]
+            .map { PathRules.windows.nativePath(of: outside) + "\\" + $0 }
+        let named = RemoteNamedFiles((viaHome + [share]).compactMap {
+            RemoteNamedFiles.path($0, folder: workspacePath, home: homePath)
+        })
+        let output = linkedOutputs.appending(path: "report.pdf")
+        let scope = RemoteFileScope(folder: workspace, outputs: [output, URL(filePath: share)], named: named)
+
+        let part = try RemoteFileReader.read(PathRules.windows.nativePath(of: output), offset: 0, in: scope, home: homePath).get()
+        XCTAssertEqual(part.data, Data("%PDF-1.7\n".utf8))
+        XCTAssertTrue(PathRules.windows.isInside(part.path, folder: try finalPath(outside)), part.path)
+        XCTAssertTrue(RemoteFileReader.allowsPage(part.path, in: scope, home: homePath), part.path)
+        XCTAssertEqual(try RemoteFileReader.read(part.path, offset: 4, in: scope, home: homePath).get().data, Data("1.7\n".utf8))
+        XCTAssertEqual(RemoteFileReader.sized([RemoteOutput(path: PathRules.windows.path(of: output), name: "report.pdf")])
+            .first?.size, 9)
+
+        for path in [share, "/" + share.replacingOccurrences(of: "\\", with: "/").dropFirst()] {
+            XCTAssertNil(try? RemoteFileReader.read(String(path), offset: 0, in: scope, home: homePath).get(), String(path))
+            XCTAssertFalse(RemoteFileReader.allowsPage(String(path), in: scope, home: homePath), String(path))
+        }
+        XCTAssertNil(RemoteFileReader.sized([RemoteOutput(path: share, name: "report.pdf")]).first?.size)
+        XCTAssertNil(try? RemoteFileReader.read(viaHome[0], offset: 0, in: scope, home: homePath).get())
+        XCTAssertNil(try? RemoteFileReader.read(viaHome[1], offset: 0, in: scope, home: homePath).get())
+        XCTAssertEqual(try RemoteFileReader.read(viaHome[2], offset: 0, in: scope, home: homePath).get().data, Data("plan\n".utf8))
+
+        let rooted = drive + #"\yardlet-remote-files-\#(UUID().uuidString).txt"#
+        let rootedURL = URL(filePath: rooted)
+        guard (try? Data("root\n".utf8).write(to: rootedURL)) != nil else { return }
+        defer { try? FileManager.default.removeItem(at: rootedURL) }
+        let rootScope = RemoteFileScope(folder: workspace, outputs: [rootedURL])
+        XCTAssertEqual(try RemoteFileReader.read(rooted, offset: 0, in: rootScope, home: homePath).get().data, Data("root\n".utf8))
+        XCTAssertEqual(RemoteFileReader.sized([RemoteOutput(path: rooted, name: "root.txt")]).first?.size, 5)
     }
 
     func testRefusesWritesWithoutTheWritePermission() throws {
