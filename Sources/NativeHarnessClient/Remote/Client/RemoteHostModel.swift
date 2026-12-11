@@ -21,6 +21,10 @@ final class RemoteHostModel: Identifiable {
         case task(String)
         case newTask
         case schedule(String)
+
+        var taskID: String? {
+            if case let .task(id) = self { id } else { nil }
+        }
     }
 
     nonisolated let id: String
@@ -123,6 +127,9 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored private var subscribed: [String] = []
+    @ObservationIgnored private var viewers: [UUID: String] = [:]
+    @ObservationIgnored private var presentViewers: Set<UUID> = []
+    @ObservationIgnored private var frontViewers: Set<UUID> = []
     @ObservationIgnored private(set) var isReconnectPaused = false
     @ObservationIgnored private(set) var listedAt: Date?
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
@@ -313,7 +320,7 @@ final class RemoteHostModel: Identifiable {
             subscribed.removeAll { $0 == taskID }
             applyTasks(changed: [], removed: [taskID])
         case .taskRailChanged:
-            guard let taskID = event.taskId, selection == .task(taskID) else { return }
+            guard let taskID = event.taskId, isShowingTask(taskID) else { return }
             Task { await readTaskRail(taskID) }
         case .taskSettingsChanged:
             guard let taskID = event.taskId, conversations[taskID] != nil else { return }
@@ -384,7 +391,9 @@ final class RemoteHostModel: Identifiable {
             offersReviewChanges = response.reviewWriting == true
             offersTaskRail = response.taskRail == true
             if !offersTaskRail { taskRailFacts.removeAll() }
-            if case let .task(taskID) = selection { Task { await readTaskRail(taskID) } }
+            for taskID in Set(viewers.values).union(selection.taskID.map { [$0] } ?? []) {
+                Task { await readTaskRail(taskID) }
+            }
             offersWorkspaceFiles = response.workspaceFiles == true
             offersWorkspaceFileWrites = response.workspaceFileWrites == true
             offersTerminals = response.terminals == true
@@ -429,9 +438,35 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    func setPresence(_ present: Bool) {
-        isPresent = present
+    func setPresence(_ present: Bool, front: Bool, for viewer: UUID) {
+        if present { presentViewers.insert(viewer) } else { presentViewers.remove(viewer) }
+        if front { frontViewers.insert(viewer) } else { frontViewers.remove(viewer) }
+        isWindowInFront = !frontViewers.isEmpty
+        isPresent = !presentViewers.isEmpty
         tellPresence()
+    }
+
+    func isShowingTask(_ taskID: String) -> Bool {
+        selection == .task(taskID) || viewers.values.contains(taskID)
+    }
+
+    func showTask(_ taskID: String, in viewer: UUID) {
+        let previous = viewers[viewer]
+        guard previous != taskID else { return }
+        viewers[viewer] = taskID
+        if let previous { stopWatchingRail(previous) }
+        openConversation(taskID)
+        Task { await readTaskRail(taskID) }
+    }
+
+    func hideTasks(in viewer: UUID) {
+        guard let previous = viewers.removeValue(forKey: viewer) else { return }
+        stopWatchingRail(previous)
+    }
+
+    private func stopWatchingRail(_ taskID: String) {
+        guard offersTaskRail, isConnected, !isShowingTask(taskID) else { return }
+        requestInOrder(.taskRail(taskID: taskID, watching: false))
     }
 
     private func tellPresence() {
@@ -504,10 +539,9 @@ final class RemoteHostModel: Identifiable {
 
     func select(_ selection: Selection) {
         guard selection != self.selection else { return }
-        if offersTaskRail, isConnected, case let .task(previous) = self.selection {
-            requestInOrder(.taskRail(taskID: previous, watching: false))
-        }
+        let previous = self.selection
         self.selection = selection
+        if case let .task(previous) = previous { stopWatchingRail(previous) }
         commandError = nil
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
         browser.follow(shownTask)
@@ -518,6 +552,10 @@ final class RemoteHostModel: Identifiable {
         Task { await readTaskRail(taskID) }
         showsSchedules = false
         showsArchive = false
+        openConversation(taskID)
+    }
+
+    func openConversation(_ taskID: String) {
         if conversations[taskID] == nil {
             let harness = HarnessKind(rawValue: task(taskID)?.harness ?? HarnessKind.claudeCode.rawValue)
             let conversation = RemoteConversationModel(taskID: taskID, harness: harness, hostName: host.name)
@@ -537,8 +575,9 @@ final class RemoteHostModel: Identifiable {
     private func subscribe(_ taskID: String) {
         subscribed.removeAll { $0 == taskID }
         subscribed.append(taskID)
-        while subscribed.count > Self.keptSubscriptions {
-            let dropped = subscribed.removeFirst()
+        while subscribed.count > Self.keptSubscriptions,
+              let index = subscribed.firstIndex(where: { !isShowingTask($0) }) {
+            let dropped = subscribed.remove(at: index)
             conversations[dropped] = nil
             taskSettings[dropped] = nil
             taskRailFacts[dropped] = nil

@@ -20,6 +20,7 @@ final class RemoteNewTaskForm {
     private(set) var loadingCommands = false
     @ObservationIgnored private var commandContext: String?
     private(set) var optionReadID: UUID?
+    @ObservationIgnored var openTask: ((String) -> Void)?
 
     init(model: RemoteHostModel, draft: TaskComposerDraft) {
         self.model = model
@@ -225,7 +226,7 @@ final class RemoteNewTaskForm {
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { mentions.contains($0) }
             RemoteAttachments.discard(attachments)
-            model.select(.task(taskID))
+            if let open = self.openTask { open(taskID) } else { model.select(.task(taskID)) }
         }
     }
 }

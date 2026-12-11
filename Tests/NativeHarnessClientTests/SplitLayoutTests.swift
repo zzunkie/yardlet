@@ -503,6 +503,29 @@ final class SplitLayoutTests: XCTestCase {
         store.removeRemoteHost("pc")
         XCTAssertTrue(store.splits.isEmpty)
         XCTAssertFalse(store.tabs.contains { $0.remoteTask != nil })
+
+        let tabs = SplitStore()
+        tabs.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let first = RemoteTaskRef(hostID: "mac1", taskID: UUID())
+        tabs.activate(.session(a))
+        tabs.openInNewTab(.remoteTask(first))
+        tabs.openInNewTab(.remoteTask(RemoteTaskRef(hostID: "mac2", taskID: UUID())))
+        tabs.activate(.remoteTask(first))
+        tabs.removeRemoteHost("mac1")
+        XCTAssertEqual(tabs.tabs.count, 2)
+        XCTAssertFalse(tabs.tabs.contains(.home), "Removing a computer opens no Home tab while other tabs remain")
+        XCTAssertEqual(tabs.selection.remoteTask?.hostID, "mac2")
+        tabs.removeRemoteHost("mac2")
+        XCTAssertEqual(tabs.tabs, [.session(a)])
+        XCTAssertEqual(tabs.selection, .session(a))
+
+        let sameHost = RemoteTaskRef(hostID: "mac", taskID: UUID())
+        tabs.openInNewTab(.remoteTask(sameHost))
+        tabs.openInNewTab(.remoteTask(RemoteTaskRef(hostID: "mac", taskID: UUID())))
+        tabs.activate(.remoteTask(sameHost))
+        tabs.removeRemoteHost("mac")
+        XCTAssertEqual(tabs.tabs, [.session(a)])
+        XCTAssertEqual(tabs.selection, .session(a))
     }
 
     func testRemoteTabsAndPanesSurviveSplitsFileAndOlderBuildsSeeHomeOrAnEmptyPane() throws {

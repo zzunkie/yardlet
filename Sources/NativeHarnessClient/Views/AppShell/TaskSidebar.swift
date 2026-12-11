@@ -284,11 +284,12 @@ struct TaskSidebar: View {
                             activityEntry(activity)
                         } else if let hosts, hosts.showsHostSections {
                             pinnedEntry()
-                            RemotePinnedSidebarRows(context: hosts, showsTitle: layout.pinned.isEmpty)
+                            RemotePinnedSidebarRows(context: hosts, showsTitle: layout.pinned.isEmpty, searchText: searchText)
                             LocalHostSidebarHeader(disclosure: hosts.disclosure, isFirst: layout.pinned.isEmpty) {
                                 hosts.actions.newTask(.local)
                             }
-                            if !hosts.disclosure.isCollapsed(DesktopHostID.local.disclosureKey) {
+                            if !hosts.disclosure.isCollapsed(DesktopHostID.local.disclosureKey)
+                                || isSearching && !layout.rows.isEmpty {
                                 localEntries
                             }
                             ForEach(hosts.hostIDs, id: \.self) { hostID in
@@ -395,6 +396,8 @@ struct TaskSidebar: View {
         .background(ParityTheme.sidebar)
         .focusSection()
     }
+
+    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     @ViewBuilder
     private var localEntries: some View {
@@ -1240,6 +1243,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     var nesting: SidebarNesting? = nil
     var onNewNestedTask: ((SessionRecord) -> Void)? = nil
     var mergedNestedArchive: SidebarMergedNestedArchive? = nil
+    var changesList = true
     @State private var isDropTargeted = false
     @State private var nestDrop: TaskNesting.Drop?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1260,7 +1264,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
         lhs.session == rhs.session && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle
             && lhs.projectName == rhs.projectName && lhs.familyPlace == rhs.familyPlace && lhs.familyToggle?.isCollapsed == rhs.familyToggle?.isCollapsed
             && lhs.isSelected == rhs.isSelected && lhs.projectMove == rhs.projectMove
-            && lhs.nesting === rhs.nesting
+            && lhs.nesting === rhs.nesting && lhs.changesList == rhs.changesList
             && (lhs.onRename != nil) == (rhs.onRename != nil)
             && (lhs.onRenameFromConversation != nil) == (rhs.onRenameFromConversation != nil)
             && (lhs.chooseAccount != nil) == (rhs.chooseAccount != nil)
@@ -1293,6 +1297,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
             Button(session.isPinned ? L10n.string("Unpin") : L10n.string("Pin")) {
                 onTogglePinned(session)
             }
+            .disabled(!changesList)
             Button(L10n.string("Rename…")) { onRename?(session) }
                 .disabled(onRename == nil)
             if let onRenameFromConversation {
@@ -1321,6 +1326,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
                                      onMakeProject: onMakeProject)
                 .disabled(onMoveToProject == nil)
             Button(L10n.string("Archive"), role: .destructive) { onArchive(session) }
+                .disabled(!changesList)
             if let mergedNestedArchive, !nestedTaskIDs.isEmpty {
                 ArchiveMergedNestedTasksMenuItem(nestedTaskIDs: nestedTaskIDs, archive: mergedNestedArchive)
             }

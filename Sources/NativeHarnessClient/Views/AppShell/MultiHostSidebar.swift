@@ -267,16 +267,19 @@ struct RemoteHostSidebarSection: View {
                 } message: {
                     Text(L10n.format("To connect again, pair with a new link from %@'s Settings › Remote.", section.name))
                 }
-            if !section.isCollapsed {
-                if section.connection == .offline {
+            if !section.isCollapsed || isSearching {
+                if section.connection == .offline, !section.isCollapsed {
                     RemoteHostOfflineLine { directory.reconnectNow(hostID: hostID) }
                         .padding(.horizontal, SidebarMetrics.rowInset)
                 }
-                RemoteHostSidebarRows(hostID: hostID, host: host, context: context, searchText: searchText)
+                RemoteHostSidebarRows(hostID: hostID, host: host, context: context, searchText: searchText,
+                                      hidesEmpty: section.isCollapsed)
                     .opacity(section.connection == .offline ? 0.55 : 1)
             }
         }
     }
+
+    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func subtitle(_ section: MultiHostSidebarProjection.Section) -> String? {
         switch section.connection {
@@ -337,15 +340,25 @@ struct RemoteHostSidebarRows: View {
     let host: MultiHostSidebarProjection.RemoteHost
     let context: MultiHostSidebarContext
     let searchText: String
+    var hidesEmpty = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     private var mirror: RemoteSidebarMirror { host.sidebar }
 
-    private var layout: SidebarProjection.Layout {
+    static func chatsKey(_ hostID: String) -> String { DesktopHostID.remote(hostID).disclosureKey + ":chats" }
+
+    static func disclosure(_ hostID: String, in store: SidebarDisclosureStore) -> SidebarDisclosure {
+        var disclosure = store.disclosure
+        disclosure.revealedPages[SidebarChats.disclosureKey] = disclosure.revealedPages[chatsKey(hostID)]
+        return disclosure
+    }
+
+    static func layout(_ mirror: RemoteSidebarMirror, hostID: String, searchText: String,
+                       disclosure store: SidebarDisclosureStore,
+                       selection: WindowItem? = nil, waiting: Set<UUID> = []) -> SidebarProjection.Layout {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let names = Dictionary(mirror.groups.map { ($0.workspaceURL, $0.displayName) }, uniquingKeysWith: { first, _ in first })
-        let live = host.connection == .connected
         return SidebarProjection.layout(
             visibleGroups: query.isEmpty ? mirror.groups
                 : TaskNavigationProjection.filteredGroups(in: mirror.groups, query: query, projectNames: names),
@@ -354,7 +367,15 @@ struct RemoteHostSidebarRows: View {
             allChats: mirror.chats,
             splits: [],
             isFiltering: !query.isEmpty,
-            disclosure: context.disclosure.disclosure,
+            disclosure: disclosure(hostID, in: store),
+            selection: selection,
+            waiting: waiting)
+    }
+
+    private var layout: SidebarProjection.Layout {
+        let live = host.connection == .connected
+        return Self.layout(
+            mirror, hostID: hostID, searchText: searchText, disclosure: context.disclosure,
             selection: context.shownRemote.flatMap { $0.hostID == hostID ? .session($0.taskID) : nil },
             waiting: live ? Set(mirror.sessions.filter {
                 TaskAttentionProjection.waitingRequest(of: $0, detail: mirror.details[$0.id]) != nil
@@ -364,7 +385,7 @@ struct RemoteHostSidebarRows: View {
     var body: some View {
         let layout = layout
         let model = host.connection == .connected ? context.directory.liveModel(hostID) : nil
-        let rows = RemoteSidebarRowActions(hostID: hostID, model: model, context: context)
+        let rows = RemoteSidebarRowActions(hostID: hostID, model: model, mirror: mirror, context: context)
         Group {
             if let chats = layout.chats {
                 SidebarStateHeader(title: L10n.string("Chats"), isCollapsed: false, isFirst: true, onToggle: {})
@@ -373,7 +394,7 @@ struct RemoteHostSidebarRows: View {
                     rows.entries(row, under: nil, inChats: true)
                 }
                 if chats.hiddenRowCount > 0 {
-                    SidebarShowMoreButton { context.disclosure.showMore(SidebarChats.disclosureKey) }
+                    SidebarShowMoreButton { context.disclosure.showMore(Self.chatsKey(hostID)) }
                         .padding(.horizontal, 4)
                 }
             }
@@ -393,7 +414,7 @@ struct RemoteHostSidebarRows: View {
                     }
                 }
             }
-            if layout.chats == nil, layout.sections.isEmpty {
+            if layout.chats == nil, layout.sections.isEmpty, !hidesEmpty {
                 Text(L10n.string(searchText.isEmpty ? "No tasks yet" : "No matching tasks."))
                     .font(.parity(.control, scale: interfaceScale))
                     .foregroundStyle(.secondary)
@@ -411,15 +432,14 @@ struct RemoteHostSidebarRows: View {
 struct RemotePinnedSidebarRows: View {
     let context: MultiHostSidebarContext
     let showsTitle: Bool
+    var searchText = ""
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
         let hosts = context.hostIDs.compactMap { id in context.directory.sidebarHost(id).map { (id, $0) } }
         let pinned = hosts.map { id, host -> (String, MultiHostSidebarProjection.RemoteHost, [SidebarRow]) in
-            let mirror = host.sidebar
-            let layout = SidebarProjection.layout(visibleGroups: mirror.groups, allGroups: mirror.groups,
-                                                  chats: mirror.chats, allChats: mirror.chats, splits: [],
-                                                  isFiltering: false, disclosure: context.disclosure.disclosure)
+            let layout = RemoteHostSidebarRows.layout(host.sidebar, hostID: id, searchText: searchText,
+                                                      disclosure: context.disclosure)
             return (id, host, layout.pinned)
         }.filter { !$0.2.isEmpty }
         if !pinned.isEmpty {
@@ -430,7 +450,8 @@ struct RemotePinnedSidebarRows: View {
             }
             ForEach(pinned, id: \.0) { id, host, rows in
                 let model = host.connection == .connected ? context.directory.liveModel(id) : nil
-                let actions = RemoteSidebarRowActions(hostID: id, model: model, context: context, badge: host.name)
+                let actions = RemoteSidebarRowActions(hostID: id, model: model, mirror: host.sidebar, context: context,
+                                                      badge: host.name)
                 ForEach(rows) { row in
                     actions.entries(row, under: nil, inChats: true)
                 }
@@ -480,6 +501,7 @@ struct ConnectAnotherComputerRow: View {
 private struct RemoteSidebarRowActions {
     let hostID: String
     let model: RemoteHostModel?
+    let mirror: RemoteSidebarMirror
     let context: MultiHostSidebarContext
     var badge: String? = nil
 
@@ -508,7 +530,7 @@ private struct RemoteSidebarRowActions {
     @ViewBuilder
     private func entry(_ row: SidebarRow, under group: WorkspaceGroup?, inChats: Bool) -> some View {
         if case let .session(session) = row.content {
-            let place = model?.sidebar.place(of: session)
+            let place = mirror.place(of: session)
             SidebarTaskEntry(
                 session: session,
                 title: inChats ? SidebarProjection.chatRowTitle(for: row)
@@ -532,7 +554,8 @@ private struct RemoteSidebarRowActions {
                 onMoveToProject: model?.taskActions == true ? { [model] project in
                     model?.taskAction(session, .init(.move, value: project?.id.uuidString))
                 } : nil,
-                onDropTask: nil
+                onDropTask: nil,
+                changesList: model != nil
             )
             .equatable()
             .padding(.horizontal, 4)
@@ -549,17 +572,19 @@ private struct RemoteSidebarRowActions {
 
 @MainActor
 struct NewTaskHostPickerContext {
-    var choices: [MultiHostSidebarProjection.HostChoice]
+    let directory: RemoteHostDirectory
     var selected: DesktopHostID
     var select: (DesktopHostID) -> Void
 
+    var choices: [MultiHostSidebarProjection.HostChoice] {
+        let local = MultiHostSidebarProjection.LocalHost(name: LocalHostName.current, os: .mac, layout: .init(), sessions: [])
+        return MultiHostSidebarProjection.layout(local: local, remotes: directory.sidebarHosts).newTaskHosts
+    }
+
     static func make(directory: RemoteHostDirectory, selected: DesktopHostID,
                      select: @escaping (DesktopHostID) -> Void) -> NewTaskHostPickerContext? {
-        let remotes = directory.sidebarHosts
-        guard !remotes.isEmpty else { return nil }
-        let local = MultiHostSidebarProjection.LocalHost(name: LocalHostName.current, os: .mac, layout: .init(), sessions: [])
-        let choices = MultiHostSidebarProjection.layout(local: local, remotes: remotes).newTaskHosts
-        return NewTaskHostPickerContext(choices: choices, selected: selected, select: select)
+        guard !directory.hosts.isEmpty else { return nil }
+        return NewTaskHostPickerContext(directory: directory, selected: selected, select: select)
     }
 }
 
@@ -595,8 +620,9 @@ struct NewTaskHostPicker: View {
     }
 
     var body: some View {
+        let choices = context.choices
         Menu {
-            ForEach(context.choices) { choice in
+            ForEach(choices) { choice in
                 Button {
                     context.select(choice.host)
                 } label: {
@@ -613,7 +639,7 @@ struct NewTaskHostPicker: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: context.choices.first { $0.host == context.selected }?.os.systemImage ?? "desktopcomputer")
+                Image(systemName: choices.first { $0.host == context.selected }?.os.systemImage ?? "desktopcomputer")
                 Text(L10n.format("On %@", selectedTitle))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")

@@ -66,6 +66,7 @@ struct RemoteInlineTaskView: View {
             if let model = directory.liveModel(ref.hostID) {
                 RemoteInlineTaskContent(ref: ref, model: model, directory: directory, hosts: hosts,
                                         titleBar: titleBar, isFocused: isFocused)
+                    .id(ref.hostID)
             } else {
                 RemoteInlineWaiting(name: directory.host(ref.hostID)?.name, titleBar: titleBar,
                                     isPaired: directory.host(ref.hostID) != nil)
@@ -86,6 +87,7 @@ private struct RemoteInlineTaskContent: View {
     let hosts: RemoteInlineHosts
     let titleBar: RemoteTitleBarContext
     let isFocused: Bool
+    @State private var viewer = UUID()
 
     private var taskID: String { ref.taskID.uuidString }
 
@@ -120,15 +122,18 @@ private struct RemoteInlineTaskContent: View {
                                     isMissing: model.hasSnapshot && model.isConnected && model.task(taskID) == nil)
             }
         }
-        .modifier(RemoteTaskActionAlerts(model: model))
         .modifier(RemotePresence(model: model))
-        .onChange(of: isFocused, initial: true) { _, focused in
-            if focused { model.select(.task(taskID)) }
-        }
+        .task(id: ref) { model.showTask(taskID, in: viewer) }
         .onChange(of: model.hasSnapshot) { _, has in
-            if has, isFocused, model.conversations[taskID] == nil { model.select(.task(taskID)) }
+            if has, model.conversations[taskID] == nil { model.openConversation(taskID) }
         }
-        .onDisappear { drafts.save() }
+        .onChange(of: isFocused, initial: true) { _, focused in
+            if focused, model.selection.taskID == nil { model.browser.follow(taskID) }
+        }
+        .onDisappear {
+            model.hideTasks(in: viewer)
+            drafts.save()
+        }
     }
 }
 
@@ -150,17 +155,7 @@ private struct RemoteInlineWaiting: View {
         VStack(spacing: 0) {
             header.content.frame(height: header.height)
             titleBar.banner
-            VStack(spacing: 10) {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(.tertiary)
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            RemoteInlineNotice(text: message)
         }
     }
 
@@ -171,11 +166,38 @@ private struct RemoteInlineWaiting: View {
     }
 }
 
+private struct RemoteInlineNotice<Above: View>: View {
+    let text: String
+    let above: Above
+
+    init(text: String, @ViewBuilder above: () -> Above = { EmptyView() }) {
+        self.text = text
+        self.above = above()
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            above
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 struct RemoteInlineNewTask: View {
     let model: RemoteHostModel
     let directory: RemoteHostDirectory
     let hosts: RemoteInlineHosts
     let onStarted: (RemoteTaskRef) -> Void
+    var manageAccounts: () -> Void = {}
+    @Environment(\.newTaskHostPicker) private var picker
 
     var body: some View {
         let drafts = hosts.drafts(for: model)
@@ -184,26 +206,93 @@ struct RemoteInlineNewTask: View {
             if model.hasSnapshot, model.newTask != nil {
                 RemoteNewTaskView(model: model, draft: drafts.newTask,
                                   chosenProjectID: Binding(get: { drafts.newTaskProjectID },
-                                                           set: { drafts.newTaskProjectID = $0 }))
+                                                           set: { drafts.newTaskProjectID = $0 }),
+                                  openTask: open, manageAccounts: manageAccounts)
             } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "desktopcomputer")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(.tertiary)
-                    Text(L10n.format("Connecting to %@…", model.name))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                RemoteInlineNotice(text: model.hasSnapshot
+                                   ? L10n.string("Can't start tasks from this computer")
+                                   : L10n.format("Connecting to %@…", model.name)) {
+                    if let picker { NewTaskHostPicker(context: picker).padding(.bottom, 8) }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .modifier(RemotePresence(model: model))
         .background(RemoteDraftAutosave(draft: drafts.newTask, drafts: drafts))
-        .onAppear { model.select(.newTask) }
-        .onChange(of: model.selection) { old, selection in
-            guard case .newTask = old, case let .task(id) = selection, let uuid = UUID(uuidString: id) else { return }
-            onStarted(RemoteTaskRef(hostID: model.id, taskID: uuid))
-        }
         .onDisappear { drafts.save() }
+    }
+
+    private func open(_ taskID: String) {
+        guard let uuid = UUID(uuidString: taskID) else { return }
+        onStarted(RemoteTaskRef(hostID: model.id, taskID: uuid))
+    }
+}
+
+@MainActor
+@Observable
+final class RemoteTabTitles {
+    private(set) var sessions: [RemoteTaskRef: SessionRecord] = [:]
+
+    func update(_ next: [RemoteTaskRef: SessionRecord]) {
+        let changed = next.count != sessions.count || next.contains { ref, session in
+            guard let kept = sessions[ref] else { return true }
+            return kept.title != session.title || kept.harness != session.harness || kept.status != session.status
+                || kept.hasUnreadUpdate != session.hasUnreadUpdate
+        }
+        if changed { sessions = next }
+    }
+}
+
+struct RemoteTabTitleFollower: View {
+    let refs: Set<RemoteTaskRef>
+    let directory: RemoteHostDirectory
+    let titles: RemoteTabTitles
+
+    var body: some View {
+        Color.clear
+            .onChange(of: listed, initial: true) { _, next in titles.update(next) }
+    }
+
+    private var listed: [RemoteTaskRef: SessionRecord] {
+        guard !refs.isEmpty else { return [:] }
+        var sessions: [RemoteTaskRef: SessionRecord] = [:]
+        for hostID in Set(refs.map(\.hostID)) {
+            guard let listed = directory.sidebarHost(hostID)?.sidebar.sessions else { continue }
+            for session in listed {
+                let ref = RemoteTaskRef(hostID: hostID, taskID: session.id)
+                if refs.contains(ref) { sessions[ref] = session }
+            }
+        }
+        return sessions
+    }
+}
+
+struct RemoteHostAlerts: View {
+    let directory: RemoteHostDirectory
+
+    var body: some View {
+        ZStack {
+            ForEach(directory.openModels, id: \.id) { model in
+                RemoteHostAlertHost(model: model)
+            }
+        }
+    }
+}
+
+private struct RemoteHostAlertHost: View {
+    let model: RemoteHostModel
+    @Environment(\.controlActiveState) private var activeState
+    @State private var owns = false
+
+    private var hasRequest: Bool {
+        model.renameTask != nil || model.deleteTask != nil || model.accountTask != nil || model.archiveProject != nil
+    }
+
+    var body: some View {
+        ZStack {
+            if owns { Color.clear.modifier(RemoteTaskActionAlerts(model: model)) }
+        }
+        .onChange(of: hasRequest, initial: true) { _, has in
+            owns = has && (owns || activeState == .key && RemoteHostWindow.openWindow(hostID: model.id) == nil)
+        }
     }
 }

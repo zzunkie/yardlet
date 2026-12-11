@@ -150,9 +150,24 @@ final class MultiHostSidebarRenderingTests: XCTestCase {
         XCTAssertTrue(opened.contains { $0.hasPrefix("Update the controller bindings") }, opened.description)
         XCTAssertTrue(opened.contains(L10n.string("Reconnect")), opened.description)
 
+        HostDisclosure.toggle(.remote(offline.id), isCollapsed: false, in: disclosure)
         HostDisclosure.toggle(.local, isCollapsed: false, in: disclosure)
-        _ = try render("multi-host-this-mac-closed", size: NSSize(width: ParityTheme.sidebarWidth, height: 700),
+        let searchSize = NSSize(width: ParityTheme.sidebarWidth, height: 700)
+        _ = try render("multi-host-this-mac-closed", size: searchSize,
                        sidebar(hosts: context, disclosure: disclosure, searchText: "release"))
+        let searched = labels(sidebar(hosts: context, disclosure: disclosure, searchText: "release"), size: searchSize)
+        XCTAssertFalse(searched.contains { $0.hasPrefix("Profile the shader cache") }, "Search filters remote pinned rows")
+        XCTAssertTrue(searched.contains { $0.hasPrefix("Review the release notes") }, "Search shows a closed This Mac's matches")
+        XCTAssertFalse(searched.contains(L10n.string("No matching tasks.")), searched.description)
+        let offlineMatch = labels(sidebar(hosts: context, disclosure: disclosure, searchText: "controller"), size: searchSize)
+        XCTAssertTrue(offlineMatch.contains { $0.hasPrefix("Update the controller bindings") },
+                      "Search shows a collapsed offline computer's matches")
+
+        let scoped = try self.disclosure("MultiHostChats")
+        scoped.showMore(RemoteHostSidebarRows.chatsKey("a"))
+        XCTAssertEqual(RemoteHostSidebarRows.disclosure("a", in: scoped).revealedPages[SidebarChats.disclosureKey], 1)
+        XCTAssertNil(RemoteHostSidebarRows.disclosure("b", in: scoped).revealedPages[SidebarChats.disclosureKey])
+        XCTAssertNil(scoped.disclosure.revealedPages[SidebarChats.disclosureKey])
 
         let headers = VStack(alignment: .leading, spacing: 0) {
             ForEach([DesktopHostConnectionState.connected, .reconnecting, .offline], id: \.title) { state in
@@ -192,6 +207,68 @@ final class MultiHostSidebarRenderingTests: XCTestCase {
         }
     }
 
+    func testInlineTasksOpenTheirOwnConversationsWithoutTakingTheHostWindowsSelection() async throws {
+        typealias ID = RemoteFixtureBridge.ID
+        let directory = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(), hello: hello)
+        let stack = try await LoopbackStack(name: "MacBook Pro", bridge: RemoteFixtureBridge(speed: 1))
+        defer { stack.stop() }
+        let model = try await pair(stack, name: "MacBook Pro", in: directory)
+        defer { directory.close(model.id) }
+        func ref(_ id: String) throws -> RemoteTaskRef {
+            RemoteTaskRef(hostID: model.id, taskID: try XCTUnwrap(UUID(uuidString: id)))
+        }
+        model.select(.task(ID.idle))
+        let shown = ShownRemoteTask(try ref(ID.history))
+        let hosts = RemoteInlineHosts()
+        let titleBar = RemoteTitleBarContext(isSidebarVisible: true, toggleSidebar: {}, newTask: {},
+                                             banner: AnyView(EmptyView()), tabs: nil)
+        let second = try ref(ID.approval)
+        let view = HStack(spacing: 0) {
+            ShownRemoteTaskView(shown: shown, directory: directory, hosts: hosts, titleBar: titleBar)
+            RemoteInlineTaskView(ref: second, directory: directory, hosts: hosts, titleBar: titleBar, isFocused: false)
+        }
+        .environment(\.yardletSendFeedback, YardletSendFeedbackAction { _ in })
+        let size = NSSize(width: 1400, height: 600)
+        let host = WindowlessRender.Host(view.frame(width: size.width, height: size.height), size: size)
+        defer { host.close() }
+        await host.settle {
+            model.conversations[ID.history]?.isLoaded == true && model.conversations[ID.approval]?.isLoaded == true
+        }
+        shown.ref = try ref(ID.question)
+        await host.settle { model.conversations[ID.question]?.isLoaded == true }
+        XCTAssertEqual(model.selection, .task(ID.idle), "Inline tasks leave the host window's task alone")
+        XCTAssertTrue(model.isShowingTask(ID.approval))
+        XCTAssertTrue(model.isShowingTask(ID.question))
+        XCTAssertFalse(model.isShowingTask(ID.history), "Switching a tab stops following its earlier task")
+
+        let one = UUID(), two = UUID()
+        model.setPresence(true, front: true, for: one)
+        model.setPresence(true, front: true, for: two)
+        model.setPresence(false, front: false, for: two)
+        XCTAssertTrue(model.isWindowInFront, "Closing one view keeps the other's presence")
+        model.setPresence(false, front: false, for: one)
+        XCTAssertFalse(model.isWindowInFront)
+    }
+
+    func testInlineNewTaskOpensTheStartedTaskWithoutSelectingIt() async throws {
+        let directory = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(), hello: hello)
+        let stack = try await LoopbackStack(name: "MacBook Pro", bridge: RemoteFixtureBridge(speed: 1))
+        defer { stack.stop() }
+        let model = try await pair(stack, name: "MacBook Pro", in: directory)
+        defer { directory.close(model.id) }
+        let before = model.selection
+        var opened: String?
+        let draft = TaskComposerDraft()
+        draft.text = "Write the release notes"
+        let form = RemoteNewTaskForm(model: model, draft: draft)
+        form.openTask = { opened = $0 }
+        form.start()
+        try await waitUntil { opened != nil || model.commandError != nil }
+        XCTAssertNil(model.commandError)
+        XCTAssertNotNil(opened)
+        XCTAssertEqual(model.selection, before)
+    }
+
     func testHostSectionsFollowOnlyTheirOwnComputer() async throws {
         let directory = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(), hello: hello)
         var task = RemoteTask(id: UUID().uuidString, title: "First", harness: "codex", harnessName: "Codex", projectId: nil,
@@ -220,5 +297,24 @@ final class MultiHostSidebarRenderingTests: XCTestCase {
         try await waitUntil { busyModel.tasks.first?.title == "Streaming update" }
         XCTAssertTrue(busyFlag.changed)
         XCTAssertFalse(quietFlag.changed, "A change on one computer redrew another computer's section")
+    }
+}
+
+@MainActor
+@Observable
+private final class ShownRemoteTask {
+    var ref: RemoteTaskRef
+
+    init(_ ref: RemoteTaskRef) { self.ref = ref }
+}
+
+private struct ShownRemoteTaskView: View {
+    let shown: ShownRemoteTask
+    let directory: RemoteHostDirectory
+    let hosts: RemoteInlineHosts
+    let titleBar: RemoteTitleBarContext
+
+    var body: some View {
+        RemoteInlineTaskView(ref: shown.ref, directory: directory, hosts: hosts, titleBar: titleBar)
     }
 }

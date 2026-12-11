@@ -78,6 +78,7 @@ struct MainWindow: View {
     @State private var remoteInline = RemoteInlineHosts()
     @State private var newTaskHost: DesktopHostID = .local
     @State private var remoteSettingsHost: RemoteSettingsRequest?
+    @State private var remoteTitles = RemoteTabTitles()
     private struct ConnectionPresentation: Identifiable {
         let id = UUID()
         let tab: ConnectionCenterTab
@@ -379,6 +380,7 @@ struct MainWindow: View {
             || projectToEdit != nil || newProjectRequest != nil || hasManagementAlert
             || schedulesWindow.hasModal
             || model.pendingCodexReview != nil || accountSwitchSession != nil
+            || remoteSettingsHost != nil
     }
 
     private var hasManagementAlert: Bool {
@@ -433,6 +435,7 @@ struct MainWindow: View {
     }
 
     private func showNewTask() {
+        newTaskHost = .local
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
@@ -741,9 +744,10 @@ struct MainWindow: View {
                let host = directory.liveModel(hostID) {
                 VStack(spacing: 0) {
                     titleBar(for: item)
-                    RemoteInlineNewTask(model: host, directory: directory, hosts: remoteInline) { started in
-                        show(.remoteTask(started))
-                    }
+                    RemoteInlineNewTask(model: host, directory: directory, hosts: remoteInline,
+                                        onStarted: { show(.remoteTask($0)) },
+                                        manageAccounts: { presentRemoteSettings(hostID) })
+                        .id(hostID)
                 }
                 .environment(\.newTaskHostPicker, newTaskHostPicker)
             } else {
@@ -853,7 +857,7 @@ struct MainWindow: View {
             case let .personalAgent(agent):
                 WindowTabTitle(title: personalAgentName(agent))
             case let .remoteTask(ref):
-                WindowTabTitle(title: remoteSession(ref)?.title ?? L10n.string("Task"))
+                WindowTabTitle(title: remoteTitles.sessions[ref]?.title ?? L10n.string("Task"))
             }
         }
     }
@@ -934,7 +938,8 @@ struct MainWindow: View {
         })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Pane"))
-        .accessibilityValue(paneAccessibilityValue(session: session, agent: pane.agent, isFocused: isFocused))
+        .accessibilityValue(paneAccessibilityValue(session: session ?? pane.remote.flatMap { remoteTitles.sessions[$0] },
+                                                   agent: pane.agent, isFocused: isFocused))
         .accessibilitySortPriority(ParityAccessibility.mainContent - Double(order))
         .focusSection()
     }
@@ -1174,25 +1179,22 @@ struct MainWindow: View {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
                                  pinned: model.splits.pinnedTabs, agentNames: personalAgentNames,
-                                 remoteTasks: remoteTabSessions)
+                                 remoteTasks: remoteTitles.sessions)
     }
 
-    private func remoteSession(_ ref: RemoteTaskRef) -> SessionRecord? {
-        model.remoteHosts?.sidebarHost(ref.hostID)?.sidebar.sessions.first { $0.id == ref.taskID }
-    }
-
-    private var remoteTabSessions: [RemoteTaskRef: SessionRecord] {
-        let refs = Set(model.splits.tabs.compactMap(\.remoteTask) + model.splits.splits.flatMap(\.remoteTasks))
-        guard !refs.isEmpty, let directory = model.remoteHosts else { return [:] }
-        var sessions: [RemoteTaskRef: SessionRecord] = [:]
-        for hostID in Set(refs.map(\.hostID)) {
-            guard let listed = directory.sidebarHost(hostID)?.sidebar.sessions else { continue }
-            for session in listed {
-                let ref = RemoteTaskRef(hostID: hostID, taskID: session.id)
-                if refs.contains(ref) { sessions[ref] = session }
+    @ViewBuilder
+    private var remoteHostFollowers: some View {
+        if let directory = model.remoteHosts {
+            ZStack {
+                RemoteTabTitleFollower(refs: openRemoteRefs, directory: directory, titles: remoteTitles)
+                RemoteHostAlerts(directory: directory)
             }
+            .onChange(of: directory.hosts.map(\.id)) { old, new in leaveRemovedHosts(old, new) }
         }
-        return sessions
+    }
+
+    private var openRemoteRefs: Set<RemoteTaskRef> {
+        Set(model.splits.tabs.compactMap(\.remoteTask) + model.splits.splits.flatMap(\.remoteTasks))
     }
 
     private func remoteTitleBar(hostID: String) -> RemoteTitleBarContext {
@@ -1201,6 +1203,9 @@ struct MainWindow: View {
             banner: AnyView(EmptyView()), tabs: showsWindowTabBar ? titleBarTabs : nil, history: titleBarHistory,
             openInNewTab: { item in
                 if case let .session(id) = item { openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id))) }
+            },
+            openTask: { taskID in
+                if let id = UUID(uuidString: taskID) { openRemoteTask(RemoteTaskRef(hostID: hostID, taskID: id), .here) }
             })
     }
 
@@ -1260,29 +1265,34 @@ struct MainWindow: View {
     }
 
     private func startNewTask(on host: DesktopHostID) {
-        newTaskHost = host
         showNewTask()
+        newTaskHost = host
     }
 
     private func showRemoteHostSettings(_ hostID: String) {
         guard let host = model.remoteHosts?.liveModel(hostID), host.offersHostSettings else { return }
-        if RemoteHostWindow.bringForward(hostID: hostID) != nil {
-            host.openSettings()
-        } else {
-            host.openSettings()
-            remoteSettingsHost = RemoteSettingsRequest(hostID: hostID)
-        }
+        host.openSettings()
+        presentRemoteSettings(hostID)
+    }
+
+    private func presentRemoteSettings(_ hostID: String) {
+        guard RemoteHostWindow.bringForward(hostID: hostID) == nil else { return }
+        rememberShellFocus()
+        remoteSettingsHost = RemoteSettingsRequest(hostID: hostID)
     }
 
     private func removeRemoteHost(_ hostID: String) {
         guard let directory = model.remoteHosts else { return }
-        model.splits.removeRemoteHost(hostID)
-        remoteInline.forget(hostID)
-        if newTaskHost == .remote(hostID) { newTaskHost = .local }
-        if remoteSettingsHost?.hostID == hostID { remoteSettingsHost = nil }
-        Task {
-            await directory.forget(hostID)
-            NSApp.windows.first { $0.identifier == RemoteHostWindow.windowIdentifier(hostID: hostID) }?.close()
+        Task { await directory.forget(hostID) }
+    }
+
+    private func leaveRemovedHosts(_ old: [String], _ new: [String]) {
+        for hostID in Set(old).subtracting(new) {
+            model.splits.removeRemoteHost(hostID)
+            remoteInline.forget(hostID)
+            if newTaskHost == .remote(hostID) { newTaskHost = .local }
+            if remoteSettingsHost?.hostID == hostID { remoteSettingsHost = nil }
+            RemoteHostWindow.openWindow(hostID: hostID)?.close()
         }
     }
 
@@ -1597,6 +1607,7 @@ struct MainWindow: View {
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? split.panes.compactMap { pane in
             sessionRecord(pane.sessionID)?.title ?? pane.agent.map(personalAgentName)
+                ?? pane.remote.flatMap { remoteTitles.sessions[$0]?.title }
         }.joined(separator: " + ")
     }
 
@@ -2781,6 +2792,7 @@ struct MainWindow: View {
                 ConnectorAddSheet(center: center, start: start) { connectorAddStart = nil }
             }
         }
+        .background(remoteHostFollowers)
         .sheet(item: $remoteSettingsHost, onDismiss: {
             for host in model.remoteHosts?.openModels ?? [] where host.showsSettings { host.closeSettings() }
             finishShellModal()

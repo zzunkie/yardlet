@@ -183,8 +183,12 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     }
     private var pendingLinks: [URL] = []
     var remoteHosts: RemoteHostDirectory? {
-        didSet { openPendingLinks() }
+        didSet {
+            followSleep()
+            openPendingLinks()
+        }
     }
+    private var sleepObservers: [NSObjectProtocol] = []
     let workActivity = RunningWorkActivity()
     let networkWatch = NetworkWatch()
     var menuBar: MenuBarStatusItem?
@@ -221,6 +225,21 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         if QABackground.isOn { return }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func followSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in sleepObservers { center.removeObserver(observer) }
+        sleepObservers = []
+        guard remoteHosts != nil else { return }
+        sleepObservers = [
+            center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.remoteHosts?.pauseAutoConnect() }
+            },
+            center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.remoteHosts?.wakeAutoConnect() }
+            },
+        ]
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -479,12 +498,6 @@ struct NativeHarnessClientApp: App {
                     model.pullRequests.setApplicationActive(true)
                     appDelegate.stagedUpdate.checkNow()
                     Task { await model.refreshNotificationPermission() }
-                }
-                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
-                    if !model.usesVisualFixture { remoteHosts.pauseAutoConnect() }
-                }
-                .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
-                    if !model.usesVisualFixture { remoteHosts.wakeAutoConnect() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                     model.resourceMonitor.setApplicationActive(false)

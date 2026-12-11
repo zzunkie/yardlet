@@ -684,11 +684,11 @@ final class SplitStore {
     func removeRemoteHost(_ hostID: String) {
         removedRemoteHostIDs.insert(hostID)
         if selection.remoteTask?.hostID == hostID {
-            if let index = activeSlotIndex, slots.count > 1 {
-                slots.remove(at: index)
-                let next = slots[min(index, slots.count - 1)]
-                selection = next.item
-                activeSlotID = next.id
+            let index = activeSlotIndex ?? slots.endIndex
+            let staying = slots.indices.filter { slots[$0].item.remoteTask?.hostID != hostID }
+            if let next = staying.first(where: { $0 > index }) ?? staying.last(where: { $0 < index }) {
+                activeSlotID = slots[next].id
+                selection = slots[next].item
             } else {
                 selection = .home
             }

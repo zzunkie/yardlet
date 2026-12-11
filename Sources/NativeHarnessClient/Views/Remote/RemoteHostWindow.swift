@@ -105,6 +105,14 @@ struct RemoteHostWindow: View {
     @MainActor
     @discardableResult
     static func bringForward(hostID: String?) -> NSWindow? {
+        guard let window = openWindow(hostID: hostID) else { return nil }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    @MainActor
+    static func openWindow(hostID: String?) -> NSWindow? {
         guard let hostID else { return nil }
         if let registered = windowsByHostID.object(forKey: hostID as NSString),
            !registered.isVisible, !registered.isMiniaturized {
@@ -117,8 +125,6 @@ struct RemoteHostWindow: View {
                     && $0.canBecomeMain
             }
         guard let window, window.isVisible || window.isMiniaturized else { return nil }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
         return window
     }
 }
@@ -961,6 +967,7 @@ struct RemoteTitleBarContext {
     var openInNewTab: (WindowItem) -> Void = { _ in }
     var hostBadge: AnyView? = nil
     var pane: Pane? = nil
+    var openTask: ((String) -> Void)? = nil
 
     struct Pane {
         var height: CGFloat
@@ -1008,6 +1015,7 @@ struct RemoteTitleBar<Content: View>: View {
 struct RemotePresence: ViewModifier {
     let model: RemoteHostModel
     @Environment(\.controlActiveState) private var activeState
+    @State private var viewer = UUID()
 
     static let idleLimit: Double = 120
     static let checkInterval: Duration = .seconds(30)
@@ -1015,15 +1023,14 @@ struct RemotePresence: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task(id: activeState == .key) {
-                model.isWindowInFront = activeState == .key
+                let front = activeState == .key
                 while !Task.isCancelled {
-                    model.setPresence(activeState == .key && UserIdleTime.seconds < Self.idleLimit)
+                    model.setPresence(front && UserIdleTime.seconds < Self.idleLimit, front: front, for: viewer)
                     try? await Task.sleep(for: Self.checkInterval)
                 }
             }
             .onDisappear {
-                model.isWindowInFront = false
-                model.setPresence(false)
+                model.setPresence(false, front: false, for: viewer)
             }
     }
 }
@@ -1655,7 +1662,9 @@ struct RemoteTaskView: View {
                 if case let .turn(turnID) = point { model.fork(taskID, turnID: turnID) } else { model.fork(taskID, turnID: nil) }
             }
         }
-        actions.openCodexSubagent = { [model] taskID in model.select(.task(taskID)) }
+        actions.openCodexSubagent = { [model, open = titleBar.openTask] taskID in
+            if let open { open(taskID) } else { model.select(.task(taskID)) }
+        }
         if model.nextSteps, model.isConnected {
             if model.offersRetry(in: conversation, isEditing: editing != nil) {
                 actions.retryTurn = { turnID in model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: .retry)) }
@@ -1719,7 +1728,9 @@ struct RemoteTaskView: View {
             },
             optionsUnavailable: offersOptions ? nil : L10n.format("It starts with the choices set on %@.", model.name),
             dismiss: { act($0, .dismiss) },
-            openTask: { model.select(.task($0.uuidString)) },
+            openTask: { [open = titleBar.openTask] id in
+                if let open { open(id.uuidString) } else { model.select(.task(id.uuidString)) }
+            },
             canOpenTask: { model.task($0.uuidString) != nil })
     }
 
@@ -1738,6 +1749,8 @@ struct RemoteTaskView: View {
             guard model.task(id.uuidString) != nil else { return .discarded }
             if RemoteHostView.isCommandClick(NSApp.currentEvent) {
                 titleBar.openInNewTab(.session(id))
+            } else if let open = titleBar.openTask {
+                open(id.uuidString)
             } else {
                 model.select(.task(id.uuidString))
             }

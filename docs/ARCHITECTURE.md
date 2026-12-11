@@ -240,22 +240,35 @@ drops. Each `RemoteHostModel` passes start, stop, pause, resume and reconnect to
 called.
 
 The macOS main window draws this model in its sidebar (`Views/AppShell/MultiHostSidebar.swift`). The app calls
-`startAutoConnect()` at launch and pauses and wakes it with the system's sleep and wake. With no paired computer
+`startAutoConnect()` at launch, and its delegate pauses and wakes it with the system's sleep and wake, whichever windows
+are open. With no paired computer
 `TaskSidebar` draws exactly what it drew before. With one or more it keeps Home, search, personal agents and Pinned (a
 remote row names its computer and is dimmed while that computer is offline), then a "This Mac" section, a section per
 paired computer with its connection dot, counts, New Task and a menu (Host Settings, archived tasks, a window of its
 own, Reconnect, automatic connection, and Remove Computer, which closes the computer's tabs, panes and window first),
-and a row to connect another computer. Each remote section reads only `RemoteHostDirectory.sidebarHost(_:)` for its own
-host, so a task streaming on one computer redraws only that computer's section.
+and a row to connect another computer. A search also lists the matches of collapsed and offline sections and filters
+remote Pinned rows, and each computer keeps its own Chats "Show more". Pin and Archive are dimmed on an offline
+computer's rows. Each remote section reads only `RemoteHostDirectory.sidebarHost(_:)` for its own host, and the main
+window reads remote tab titles through `RemoteTabTitles`, which changes only when a shown title, harness, status or
+unread mark does, so a task streaming on one computer redraws only that computer's section.
 
 A remote task opens in the main window as a tab, in a split pane, or in place of the shown task, as a local task does.
 `WindowItem.remoteTask` and `SplitPane.remote` hold a `RemoteTaskRef` (the paired host's ID and the task's ID), saved in
 `splits.json` as `{"kind": "remoteTask", "remote": {"hostID": ..., "taskID": ...}}` and as a pane's `remote`. An
 earlier Yardlet reads such a tab as Home and such a pane as an empty pane. `RemoteInlineTaskView` draws the remote
 window's task view with a host badge in its header, keeps the tab and its draft while the computer is away, and says
-so when the computer or the task is gone. The new-task screen picks the computer to start on from
-`MultiHostSidebarProjection.Layout.newTaskHosts`, and the command palette lists remote tasks with their computer's
-name.
+so when the computer or the task is gone. An inline view never changes `RemoteHostModel.selection`, which belongs to
+the computer's own window: each view registers the task it shows with `showTask(_:in:)`, which opens its
+conversation and follows its rail; a conversation shown anywhere is not dropped from the kept subscriptions, a rail
+stops being followed only when no view shows it, and presence counts every view, so two panes and the host's window
+on the same computer do not undo each other. A link to another task, a suggestion's Open task and a Codex subagent
+open in the main window's tab. Rename, Delete and the other confirmations a sidebar row asks for are shown by the key
+main window when the computer's own window is not open. However a computer is removed, from the sidebar, a banner or
+its window, each main window closes its tabs and panes, its window and the settings sheet, and resets the new-task
+computer. The new-task screen picks the computer to start on from `MultiHostSidebarProjection.Layout.newTaskHosts`;
+a task started there opens in the main window from the ID the host returns, every local way into a new task goes back
+to this Mac, and a computer that is connecting or cannot start tasks keeps the picker and says why. The command
+palette lists remote tasks with their computer's name.
 
 ## Documents
 

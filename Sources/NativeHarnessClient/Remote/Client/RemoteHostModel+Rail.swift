@@ -3,7 +3,7 @@ import YardletRemote
 
 extension RemoteHostModel {
     func readTaskRail(_ taskID: String) async {
-        guard offersTaskRail, isConnected, selection == .task(taskID) else { return }
+        guard offersTaskRail, isConnected, isShowingTask(taskID) else { return }
         guard readingTaskRails.insert(taskID).inserted else {
             dirtyTaskRails.insert(taskID)
             return
@@ -14,7 +14,7 @@ extension RemoteHostModel {
             let answer: RemoteResponse = await withCheckedContinuation { continuation in
                 requestInOrder(.taskRail(taskID: taskID)) { continuation.resume(returning: $0) }
             }
-            guard selection == .task(taskID), offersTaskRail else { return }
+            guard isShowingTask(taskID), offersTaskRail else { return }
             if answer.ok, taskRailFacts[taskID] != answer.rail { taskRailFacts[taskID] = answer.rail }
         } while dirtyTaskRails.contains(taskID) && isConnected
     }

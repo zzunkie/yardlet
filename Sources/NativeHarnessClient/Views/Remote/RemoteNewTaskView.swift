@@ -7,6 +7,8 @@ struct RemoteNewTaskView: View {
     @Binding var chosenProjectID: String?
     var onOpenEvent: (CalendarEvent) -> Void = { _ in }
     var onOpenSchedule: (UUID) -> Void = { _ in }
+    var openTask: ((String) -> Void)?
+    var manageAccounts: (() -> Void)?
     @State private var form: RemoteNewTaskForm
     @State private var showsAccounts = false
     @State private var isRefreshingAccounts = false
@@ -22,13 +24,22 @@ struct RemoteNewTaskView: View {
     @State private var projectFacts = NewTaskHomeProjectFacts()
 
     init(model: RemoteHostModel, draft: TaskComposerDraft, chosenProjectID: Binding<String?>,
-         onOpenEvent: @escaping (CalendarEvent) -> Void = { _ in }, onOpenSchedule: @escaping (UUID) -> Void = { _ in }) {
+         onOpenEvent: @escaping (CalendarEvent) -> Void = { _ in }, onOpenSchedule: @escaping (UUID) -> Void = { _ in },
+         openTask: ((String) -> Void)? = nil, manageAccounts: (() -> Void)? = nil) {
         self.model = model
         self.draft = draft
         _chosenProjectID = chosenProjectID
         self.onOpenEvent = onOpenEvent
         self.onOpenSchedule = onOpenSchedule
-        _form = State(initialValue: RemoteNewTaskForm(model: model, draft: draft))
+        self.openTask = openTask
+        self.manageAccounts = manageAccounts
+        let form = RemoteNewTaskForm(model: model, draft: draft)
+        form.openTask = openTask
+        _form = State(initialValue: form)
+    }
+
+    private func open(_ taskID: String) {
+        if let openTask { openTask(taskID) } else { model.select(.task(taskID)) }
     }
 
     private var projects: [RemoteProject] { form.projects }
@@ -201,7 +212,7 @@ struct RemoteNewTaskView: View {
             columns: columns, selectedProjectID: isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
             recentSessions: mirror.sessions.sorted { $0.updatedAt > $1.updatedAt },
             projectName: { names[$0.workspaceURL.standardizedFileURL] ?? $0.workspaceURL.lastPathComponent },
-            onSelectSession: { model.select(.task($0.id.uuidString)) },
+            onSelectSession: { open($0.id.uuidString) },
             onAction: perform,
             keyboard: $listKeyboard, focus: $listFocus,
             onListed: { _, entries in listKeyboard.list(entries) },
@@ -213,7 +224,7 @@ struct RemoteNewTaskView: View {
     private func perform(_ action: NewTaskHomeAction) {
         switch action {
         case let .openTask(id), let .reply(id):
-            model.select(.task(id.uuidString))
+            open(id.uuidString)
         case let .draft(prompt):
             draft.text = draft.text.isEmpty ? prompt : draft.text + "\n\n" + prompt
             isFocused = true
@@ -281,6 +292,7 @@ struct RemoteNewTaskView: View {
             onManage: model.offersHostSettings && model.offersHostAccounts ? {
                 showsAccounts = false
                 model.openSettings(section: SettingsSection.accounts.rawValue)
+                manageAccounts?()
             } : nil)
     }
 
