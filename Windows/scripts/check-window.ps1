@@ -179,7 +179,7 @@ try {
     $listItem = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
     $sessionItems = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listItem) |
-        Where-Object { $_.Current.Name -notin @('Home', 'Settings') })
+        Where-Object { $_.Current.Name -notin @('Home', 'Archived tasks', 'Settings') })
     $summary.sidebarItems = $sessionItems.Count
     $summary.sidebarNames = @($sessionItems | ForEach-Object { $_.Current.Name }) -join ' / '
     $summary.sidebarUnnamed = @($sessionItems | Where-Object { $_.Current.Name -in @('NavigationViewItem', 'ListViewItem', '') }).Count
@@ -251,7 +251,108 @@ try {
 } catch {
     $summary.shiftEnterError = "$_"
 }
+function Find-Exact($root, [string] $text, $type) {
+    $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $text)),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)))))
+}
+
+function Select-Exact($root, [string] $text) {
+    $item = Find-Exact $root $text ([System.Windows.Automation.ControlType]::ListItem)
+    if (-not $item) { return $false }
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    return $true
+}
+
+function Invoke-Exact($root, [string] $text, $type) {
+    $element = Find-Exact $root $text $type
+    if (-not $element) { return $false }
+    if ($element.GetSupportedPatterns() -contains [System.Windows.Automation.TogglePattern]::Pattern) {
+        $element.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    } else {
+        $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    return $true
+}
+
+function Seen([string] $line) { @(Read-Events | Where-Object { $_ -eq $line }).Count -gt 0 }
+
+$button = [System.Windows.Automation.ControlType]::Button
+$menuItem = [System.Windows.Automation.ControlType]::MenuItem
+$sections = @()
+try {
+    $automation = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    [void][Desktop]::BringForward($window)
+    $archivedBefore = @(Read-Events | Where-Object { $_ -like 'archived: *' }).Count
+    [Desktop]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)
+    [Desktop]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+    [Desktop]::Press(0x41)
+    [Desktop]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero)
+    [Desktop]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+    $archivedTitle = $null
+    if (Wait-For { @(Read-Events | Where-Object { $_ -like 'archived: *' }).Count -gt $archivedBefore } 5) {
+        $archivedTitle = (Read-Events | Where-Object { $_ -like 'archived: *' } | Select-Object -Last 1).Substring(10)
+    }
+    $summary.archivedTask = "$archivedTitle"
+    if (-not (Wait-For { Select-Exact $automation 'Archived tasks' } 10)) { throw 'no Archived tasks item' }
+    if (-not (Wait-For { Seen 'showing archived tasks' } 10)) { throw 'archived tasks not shown' }
+    [void](Wait-For { Read-Events | Where-Object { $_ -like 'archived tasks: *' } } 15)
+    $summary.archivedTasks = "$(Read-Events | Where-Object { $_ -like 'archived tasks: *' } | Select-Object -Last 1)"
+    Start-Sleep -Milliseconds 800
+    Save-Screen 'archived'
+    if ($archivedTitle) {
+        $row = $null
+        [void](Wait-For {
+            $script:row = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::ListItem))) |
+                Where-Object { $_.Current.Name.StartsWith("$archivedTitle, ") }) | Select-Object -Last 1
+            [bool]$script:row } 10)
+        if (-not $row) { throw "no archived row for $archivedTitle" }
+        $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        if (-not (Wait-For { Seen "archived task shown: $archivedTitle" } 10)) { throw 'the archived task was not shown' }
+        Start-Sleep -Seconds 2
+        Save-Screen 'archived-preview'
+        if (-not (Wait-For { Invoke-Exact $automation "Unarchive $archivedTitle" $button } 10)) { throw 'no Unarchive button' }
+        if (-not (Wait-For { Seen "unarchived: $archivedTitle" } 20)) { throw 'the task was not unarchived' }
+        $summary.archiveRoundTrip = 'restored'
+        Start-Sleep -Seconds 1
+        Save-Screen 'unarchived'
+    }
+
+    if (-not (Wait-For { Select-Exact $automation 'Settings' } 10)) { throw 'no Settings item' }
+    if (-not (Wait-For { Seen 'showing settings' } 10)) { throw 'settings not shown' }
+    foreach ($section in @(@('General', 'general'), @('Appearance', 'appearance'), @('Harness Accounts', 'accounts'), @('Remote', 'remote'))) {
+        if (-not (Wait-For { Select-Exact $automation $section[0] } 10)) { throw "no $($section[0]) section" }
+        if (-not (Wait-For { Seen "settings section: $($section[1])" } 10)) { throw "$($section[0]) not shown" }
+        Start-Sleep -Milliseconds 1200
+        Save-Screen "settings-$($section[1])"
+        $sections += $section[1]
+        if ($section[1] -eq 'appearance') {
+            if ((Wait-For { Invoke-Exact $automation 'Theme' $button } 10) -and (Wait-For { Invoke-Exact $automation 'Dark' $menuItem } 10) -and
+                (Wait-For { Seen 'theme preference: dark' } 10)) {
+                Start-Sleep -Milliseconds 1200
+                Save-Screen 'settings-appearance-dark'
+                $summary.darkTheme = if (Seen 'theme: dark') { 'dark' } else { 'not applied' }
+                [void]((Wait-For { Invoke-Exact $automation 'Theme' $button } 10) -and (Wait-For { Invoke-Exact $automation 'System' $menuItem } 10))
+                [void](Wait-For { Seen 'theme preference: system' } 10)
+                Start-Sleep -Milliseconds 800
+            } else {
+                $summary.darkTheme = 'not chosen'
+            }
+        }
+    }
+} catch {
+    $summary.settingsError = "$_"
+    Save-Screen 'settings-error'
+}
+$summary.settingsSections = $sections -join ', '
+$summary.yardletAccount = "$(Read-Events | Where-Object { $_ -like 'yardlet account: *' } | Select-Object -Last 1)"
+$summary.links = "$(Read-Events | Where-Object { $_ -like 'links: *' } | Select-Object -First 2)"
+
 $summary.result = 'window shown'
+if ($summary.settingsError) { $summary.result = "settings and archived tasks: $($summary.settingsError)" }
+if ($summary.darkTheme -eq 'not applied') { $summary.result = "dark theme: $($summary.darkTheme)" }
 $summary.timeZone = "$(Read-Events | Where-Object { $_ -like 'time zone: *' } | Select-Object -First 1)"
 if ($summary.timeZone -ne 'time zone: Asia/Seoul') { $summary.result = "the app read another time zone: $($summary.timeZone)" }
 if ($summary.sidebarUnnamed) { $summary.result = "$($summary.sidebarUnnamed) task rows named for their type" }

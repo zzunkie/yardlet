@@ -46,6 +46,32 @@ final class HarnessSignIn {
         }
     }
 
+    func signOut(_ harness: HarnessKind) {
+        guard running.insert(harness).inserted else { return }
+        Task {
+            await runSignOut(harness)
+            running.remove(harness)
+        }
+    }
+
+    private func runSignOut(_ harness: HarnessKind) async {
+        guard let executable = model.runtimeSelections.selectedURL(for: harness),
+              let command = await HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
+                .logoutCommand(for: harness, executableURL: executable) else { return }
+        log.write("sign-out: \(harness.rawValue)")
+        guard let console = try? WindowsSignInConsole.open(command) else {
+            log.write("sign-out window failed")
+            return
+        }
+        while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }
+        phases[harness] = nil
+        if let choice = account(harness) {
+            await model.connections.check(choice, policy: .restart, rechecksSubscription: true,
+                                          runtimeSelections: model.runtimeSelections)
+        }
+        log.write("sign-out ended: \(harness.rawValue)")
+    }
+
     func cancel(_ harness: HarnessKind) {
         guard harness == .codex, let codex else { return }
         Task { await codex.cancel() }

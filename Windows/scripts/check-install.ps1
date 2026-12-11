@@ -350,6 +350,10 @@ if (Get-ItemProperty $uninstallKey -ErrorAction SilentlyContinue) { Finish 'the 
 if ($summary.uninstallNotifications -ne 'notifications: removed the notifications, unregistered') {
     Finish "uninstall: $($summary.uninstallNotifications)"
 }
+$summary.uninstallLinks = (Get-Content $uninstallEvents -ErrorAction SilentlyContinue | Where-Object { $_ -like 'links: *' }) -join ' | '
+if ($summary.uninstallLinks -ne 'links: removed' -or (Test-Path 'HKCU:\Software\Classes\yardlet-remote')) {
+    Finish "uninstall: $($summary.uninstallLinks)"
+}
 if (Test-Path $appUserModelIDKey) { Finish 'the notifications'' AppUserModelId entry is left' }
 if (Test-Path "HKCU:\Software\Classes\CLSID\$activator") { Finish 'the notifications'' CLSID entry is left' }
 $summary.notificationsLeft = Notification-Count

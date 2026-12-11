@@ -34,6 +34,11 @@ enum WindowsTheme {
     private(set) static var isDark = false
 
     static func follow(_ root: FrameworkElement) {
+        requestedRoots.removeAll { $0.root == nil }
+        let requested = RequestedRoot()
+        requested.root = root
+        requestedRoots.append(requested)
+        request(root)
         root.actualThemeChanged.addHandler { sender, _ in
             guard let sender else { return }
             WindowsTheme.apply(dark: sender.actualTheme == .dark)
@@ -45,11 +50,43 @@ enum WindowsTheme {
         apply(dark: root.actualTheme == .dark)
     }
 
+    private static var requestedRoots: [RequestedRoot] = []
+
+    static var preference: YardletAppearancePreference {
+        UserDefaults.yardlet.string(forKey: YardletPreferenceKeys.appearance)
+            .flatMap(YardletAppearancePreference.init(rawValue:)) ?? .system
+    }
+
+    static func choose(_ preference: YardletAppearancePreference) {
+        guard preference != self.preference else { return }
+        if preference == .system {
+            UserDefaults.yardlet.removeObject(forKey: YardletPreferenceKeys.appearance)
+        } else {
+            UserDefaults.yardlet.set(preference.rawValue, forKey: YardletPreferenceKeys.appearance)
+        }
+        QAEventLog.shared.write("theme preference: \(preference.rawValue)")
+        for requested in requestedRoots { requested.root.map(request) }
+    }
+
+    private static func request(_ root: FrameworkElement) {
+        let theme: ElementTheme = switch preference {
+        case .system: .default
+        case .light: .light
+        case .dark: .dark
+        }
+        if root.requestedTheme != theme { root.requestedTheme = theme }
+    }
+
     private static func apply(dark: Bool) {
         isDark = dark
         for color in colors { color.apply(dark: dark) }
         QAEventLog.shared.write("theme: \(dark ? "dark" : "light")")
     }
+}
+
+@MainActor
+private final class RequestedRoot {
+    weak var root: FrameworkElement?
 }
 
 @MainActor

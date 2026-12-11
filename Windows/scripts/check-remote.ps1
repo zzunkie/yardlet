@@ -110,6 +110,15 @@ function Test-Selected($item) {
     try { $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch { $false }
 }
 
+function Select-Section($root, [string] $text) {
+    $item = $root.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.AndCondition(@(
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, $text)),
+        (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))))
+    if (-not $item) { return $false }
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    return $true
+}
+
 function Select-Item($item) {
     try {
         $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -158,6 +167,7 @@ while (-not $field -and (Get-Date) -lt $deadline) {
         }
         $true } } 10
     if (-not $chosen) { Finish 'no Settings item' }
+    [void](Wait-For { Select-Section $main 'Remote' } 5)
     $field = Wait-For { Find-Named $main 'Connection link' ([System.Windows.Automation.ControlType]::Edit) } 4
 }
 $summary.uiaAnswerSeconds = [math]::Round((Measure-Command { try { [void]$main.FindFirst($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition) } catch {} }).TotalSeconds, 2)
@@ -368,6 +378,7 @@ while (-not $remove -and (Get-Date) -lt $deadline) {
             Select-Item $found
         }
         $true } } 10)
+    [void](Wait-For { Select-Section $main 'Remote' } 5)
     $remove = Wait-For { Find-Named $main $removeName ([System.Windows.Automation.ControlType]::Button) } 4
 }
 if (-not $remove) { Finish 'no Remove button' }

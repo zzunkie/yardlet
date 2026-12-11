@@ -1,0 +1,290 @@
+import Foundation
+import Observation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+import YardletRemote
+
+@MainActor
+final class YardletAccountSettings {
+    let view = StackPanel()
+    var onOpen: (String) -> Void = { _ in }
+    private let service: RemoteControlService
+    private let directory: RemoteHostDirectory
+    private let log: QAEventLog
+    private var detail = TextBlock()
+    private let accessory = StackPanel()
+    private let notes = StackPanel()
+    private let macsPanel = StackPanel()
+    private var macs: [RemoteAccountClient.Mac] = []
+    private var loadingMacs = false
+    private var macError: String?
+    private var number: String?
+    private var connectingRoom: String?
+    private var attempt: Task<Void, Never>?
+    private var loadedAccountID: String?
+    private var copied: URL?
+    private var generation = 0
+
+    init(service: RemoteControlService, directory: RemoteHostDirectory, log: QAEventLog) {
+        self.service = service
+        self.directory = directory
+        self.log = log
+        accessory.orientation = .horizontal
+        accessory.spacing = 6
+        let (row, detail) = SettingsGroup.row(title: L10n.string("Account"), control: accessory)
+        self.detail = detail
+        let content = StackPanel()
+        content.spacing = 8
+        content.children.append(row)
+        notes.spacing = 6
+        content.children.append(notes)
+        macsPanel.spacing = 8
+        content.children.append(macsPanel)
+        view.children.append(SettingsGroup([content]).view)
+        follow()
+    }
+
+    func show() {
+        Task {
+            await service.refreshAccountPage()
+            if service.account != nil { await loadMacs() }
+        }
+    }
+
+    private struct State: Equatable {
+        var accountID: String?
+        var accountName: String?
+        var providers: [String]
+        var providersRead: Bool?
+        var signingIn: Bool
+        var error: String?
+        var browserURL: URL?
+        var isEnabled: Bool
+        var paired: [String]
+    }
+
+    private func follow() {
+        generation += 1
+        let current = generation
+        let state = withObservationTracking {
+            State(accountID: service.account?.id, accountName: service.account.map(Self.name(of:)),
+                  providers: service.accountProviders, providersRead: service.accountProvidersRead,
+                  signingIn: service.isSigningIn, error: service.accountError, browserURL: service.browserSignInURL,
+                  isEnabled: service.isEnabled, paired: directory.hosts.map(\.id))
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        draw(state)
+        if state.accountID != loadedAccountID {
+            loadedAccountID = state.accountID
+            attempt?.cancel()
+            macs = []
+            macError = nil
+            if state.accountID != nil { Task { await loadMacs() } }
+        }
+        drawMacs()
+    }
+
+    private func draw(_ state: State) {
+        detail.text = Self.detail(state)
+        detail.foreground = (state.error == nil ? WindowsTheme.secondaryText : Self.warning).brush
+        detail.visibility = .visible
+        accessory.children.clear()
+        if state.accountID != nil {
+            let signOut = SettingsGroup.button(L10n.string("Sign out")) { [weak self] in
+                Task { await self?.service.signOut() }
+            }
+            signOut.isEnabled = !state.signingIn
+            accessory.children.append(signOut)
+        } else if !state.providers.isEmpty {
+            for provider in state.providers {
+                let title = L10n.format("Sign in with %@", Self.providerName(provider))
+                let button = SettingsGroup.button(title) { [weak self] in
+                    self?.log.write("yardlet account: sign in with \(provider)")
+                    Task { await self?.service.signIn(with: provider) }
+                }
+                button.isEnabled = !state.signingIn
+                accessory.children.append(button)
+            }
+        } else if state.providersRead == nil {
+            let ring = ProgressRing()
+            ring.width = 16
+            ring.height = 16
+            accessory.children.append(ring)
+        }
+        notes.children.clear()
+        if let url = state.browserURL {
+            let row = StackPanel()
+            row.orientation = .horizontal
+            row.spacing = 8
+            row.children.append(SettingsGroup.button(L10n.string("Copy link")) { [weak self] in self?.copy(url) })
+            if copied == url {
+                let words = SettingsGroup.text(L10n.string("Copied"))
+                words.verticalAlignment = .center
+                row.children.append(words)
+            }
+            notes.children.append(row)
+        }
+        if state.accountID != nil, state.isEnabled {
+            notes.children.append(SettingsGroup.text(L10n.string("Computers signed in to this account can connect to this one.")))
+        }
+        if !state.isEnabled {
+            notes.children.append(SettingsGroup.text(L10n.string("Turn on remote connections to connect to this computer from another device.")))
+        }
+        notes.visibility = notes.children.size == 0 ? .collapsed : .visible
+        log.write("yardlet account: \(state.accountID == nil ? "signed out" : "signed in")\(state.browserURL == nil ? "" : ", waiting for the browser")")
+    }
+
+    private static func detail(_ state: State) -> String {
+        if let error = state.error { return error }
+        if let name = state.accountName { return name }
+        if state.browserURL != nil { return L10n.string("Finish signing in in your browser.") }
+        switch state.providersRead {
+        case false?: return L10n.string("Can't reach the Yardlet server")
+        case true? where state.providers.isEmpty: return L10n.string("This Yardlet server doesn't offer sign-in.")
+        default: return L10n.string("Find your computers and connect to them from here.")
+        }
+    }
+
+    private static let warning = ThemeColor(light: .rgb(0.80, 0.36, 0.13), dark: .rgb(0.96, 0.58, 0.32))
+
+    private static func name(of account: RemoteAccountClient.Account) -> String {
+        [providerName(account.provider), account.name].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private static func providerName(_ provider: String) -> String {
+        switch provider {
+        case "github": "GitHub"
+        case "google": "Google"
+        default: provider
+        }
+    }
+
+    private func copy(_ url: URL) {
+        let package = DataPackage()
+        guard (try? package.setText(url.absoluteString)) != nil else { return }
+        let options = ClipboardContentOptions()
+        options.isAllowedInHistory = false
+        options.isRoamable = false
+        guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
+        copied = url
+        follow()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, self.copied == url else { return }
+            self.copied = nil
+            self.follow()
+        }
+    }
+
+    private func loadMacs() async {
+        guard !loadingMacs, let account = service.account?.id else { return }
+        loadingMacs = true
+        macError = nil
+        drawMacs()
+        let found: [RemoteAccountClient.Mac]?
+        do {
+            found = try await service.otherAccountMacs()
+        } catch {
+            found = nil
+        }
+        loadingMacs = false
+        guard service.account?.id == account, loadedAccountID == account else {
+            drawMacs()
+            return
+        }
+        macs = found ?? []
+        macError = found == nil ? L10n.string("Couldn't load the computers on your account. Try refreshing.") : nil
+        log.write("yardlet account computers: \(macs.count)")
+        drawMacs()
+    }
+
+    private func drawMacs() {
+        macsPanel.children.clear()
+        guard service.account != nil else {
+            macsPanel.visibility = .collapsed
+            return
+        }
+        macsPanel.visibility = .visible
+        let header = Grid()
+        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
+        header.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
+        let title = SettingsGroup.text(L10n.string("Computers on your account"), isTitle: true)
+        title.verticalAlignment = .center
+        header.children.append(title)
+        let refresh = SettingsGroup.button(L10n.string("Refresh")) { [weak self] in Task { await self?.loadMacs() } }
+        refresh.isEnabled = !loadingMacs && connectingRoom == nil
+        try? Grid.setColumn(refresh, 1)
+        header.children.append(refresh)
+        macsPanel.children.append(header)
+        let paired = Set(directory.hosts.map(\.hostKey))
+        let available = macs.filter { !paired.contains($0.macKey) }
+        if loadingMacs {
+            macsPanel.children.append(SettingsGroup.text(L10n.string("Loading…")))
+        } else if available.isEmpty, macError == nil {
+            macsPanel.children.append(SettingsGroup.text(L10n.string("No more computers to connect on this account.")))
+        }
+        for mac in available {
+            let control: Button
+            if connectingRoom == mac.room {
+                control = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.attempt?.cancel() }
+            } else {
+                control = SettingsGroup.button(L10n.string("Connect")) { [weak self] in self?.connect(mac) }
+                control.isEnabled = connectingRoom == nil
+                try? AutomationProperties.setName(control, L10n.format("Connect to %@", mac.name))
+            }
+            let detail = connectingRoom == mac.room ? L10n.string("Connecting…") : nil
+            macsPanel.children.append(SettingsGroup.row(title: mac.name, description: detail, control: control).row)
+        }
+        if let number {
+            macsPanel.children.append(SettingsGroup.text(
+                L10n.format("Confirm %@ on the other computer or on a phone already connected to it.", number)))
+        }
+        if let macError { macsPanel.children.append(SettingsGroup.text(macError)) }
+    }
+
+    private func connect(_ mac: RemoteAccountClient.Mac) {
+        guard connectingRoom == nil else { return }
+        connectingRoom = mac.room
+        number = nil
+        macError = nil
+        drawMacs()
+        log.write("yardlet account: connecting to \(mac.name)")
+        attempt = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.connectingRoom = nil
+                self.number = nil
+                self.drawMacs()
+            }
+            do {
+                let host = try await self.directory.connect(to: mac, service: self.service) { code in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.connectingRoom == mac.room else { return }
+                        self.number = code
+                        self.drawMacs()
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self.log.write("yardlet account: connected to \(mac.name)")
+                self.onOpen(host.id)
+            } catch let failure as RemoteHostDirectory.PairingFailure {
+                if !Task.isCancelled { self.macError = failure.message }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.macError = switch error as? RemoteHostConnection.LinkFailure {
+                case .refused?: L10n.format("%@ didn't accept the connection.", mac.name)
+                case let .declined(reason)? where reason.code == .linkUnavailable || reason.code == .notAllowed:
+                    L10n.string("Check that both computers are signed in to the same Yardlet account.")
+                case .expired?: L10n.string("The connection request expired. Try again.")
+                default: L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", mac.name)
+                }
+                self.log.write("yardlet account: connection failed: \(self.macError ?? "")")
+            }
+        }
+    }
+}

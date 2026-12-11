@@ -167,7 +167,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that a monitor unplugged since leaves it on screen, and it keeps at least the Mac's 760 by 520 at the monitor's scale
   (`WinUI/WindowPlacement.swift`, `DesktopWindowPlacement`, saved in Yardlet's preferences). A host's window keeps the
   size its last one had and lets Windows place it. Its
-  colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set;
+  colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set,
+  or as Settings › Appearance › Theme chooses: the Mac's preference (`YardletPreferenceKeys.appearance`) set as each
+  window's requested theme, which every open window takes at once;
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
   (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 200 and 360, a width every
@@ -240,6 +242,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   login reads signed out says so in the card with Sign in, and its account chip says it too. Choosing a task
   reads its saved history as the Mac does (`refreshConversationStatus`, which starts no turn), and its conversation
   draws from the projection the Mac's timeline reads; a change to files opens to each file's diff.
+- **Archived tasks.** Archived tasks, above Settings at the foot of the sidebar, lists this computer's archived tasks
+  (`WinUI/ArchivedTasksPane.swift`, `AppModel.loadArchivedTasks()`) with their project and harness, and
+  a search over their titles, earlier titles, projects and harnesses, as the Mac's list. Choosing one reads its
+  conversation from the harness's own history without starting it (`ArchivedTaskReading`,
+  `AppModel.readArchivedConversation`) and draws it read-only in the main window's conversation view, with Load more
+  history where the history has more, and the Mac's note that the task is archived with Unarchive under it.
+  Unarchive (`AppModel.unarchive`) puts the task back in the sidebar and shows it.
 - **Import conversation.** Import conversation…, New task's link as on the Mac's home, opens a dialog over the window
   with the Mac's sheet's look (`WinUI/ImportConversationPane.swift`) and continues a conversation a harness's own CLI
   or app started, as the Mac's File › Import conversation… does (docs/NATIVE_SESSION_STORAGE.md, "Importing
@@ -309,6 +318,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   is read again once the window closes, or while it is open for a CLI that stays open after signing in (Antigravity,
   Pi). Whether the Antigravity CLI is signed in is read from Credential Manager, where its keyring library
   (go-keyring, as on the Mac) keeps the generic credential `gemini:antigravity`; only whether it exists is asked.
+  Settings › Harness Accounts (`WinUI/HarnessAccountSettings.swift`) lists each found harness's accounts as the
+  Mac's account list reads them (`AccountListProjection`'s manage mode): the account, its plan and status, and a bar
+  for each limit the harness reports with when it resets. The account New task uses offers Sign in through the same
+  sign-in, and a harness's own login offers Sign out, which asks first and runs the harness's sign-out command
+  (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does; a duplicate sign-in offers Remove from
+  List.
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
@@ -353,8 +368,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   it answered in English on a Korean Windows while WinUI drew Settings and its switches in Korean (seen on a PC).
   A bundle made from a `.lproj` folder searches the same list, so `L10n` (`Localization.swift`) asks Windows for the
   user's display languages (`GetUserPreferredUILanguages`), chooses the bundle's localization they name, and reads its
-  `Localizable.strings` itself, unless Yardlet's own defaults name a language. The QA event log's `language:` line says
-  which it chose.
+  `Localizable.strings` itself, unless Yardlet's own defaults name a language, which Settings › General › Language
+  writes (`AppLanguagePreference`) for the next launch. The QA event log's `language:` line says which it chose.
 - **Time zone.** Foundation on Windows names the current time zone from `GetTimeZoneInformation`'s `StandardName`
   (confirmed in swift-foundation's source), which Windows writes in its display language, while ICU maps only the
   zone's registry name (`Korea Standard Time`); on a Korean Windows `TimeZone.current` was GMT, and a chat started at
@@ -369,7 +384,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (seen on the CI runner). At launch the app makes a console with no window for those programs to share
   (`Platform/Windows/WindowsConsole.swift`, `AllocConsoleWithOptions` with `ALLOC_CONSOLE_MODE_NO_WINDOW`, Windows 11
   24H2 and later); a Windows without that call keeps the console windows.
-- **Another computer's Yardlet.** Connect to a Mac, a group of Settings, pairs with the link a host
+- **Another computer's Yardlet.** Connect to a Mac, a group of Settings › Remote, pairs with the link a host
   copies in Settings › Remote, as File › Connect to Mac… does on the Mac (docs/REMOTE_PROTOCOL.md, "Yardlet as a
   client"), and lists the paired Macs with Open and Remove…, which forgets the host and asks it to forget this
   computer when it can be reached. `WinUI/RemoteHostWindow.swift` opens each paired host in a window of its own, as the
@@ -431,8 +446,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   host's New task in place. A host's window no longer closes its connection when it closes, since the sidebar follows
   every paired host. Removing a host from its window, from the sidebar, or from Settings, or its pairing ending,
   closes its window and clears what the main window held for it.
-- **This computer's tasks elsewhere.** Settings, at the foot of the sidebar, draws related settings together in one
-  box with a divider between rows (`WinUI/SettingsPane.swift`). It holds Settings › Remote as the Mac's
+- **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
+  does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
+  Updates), Appearance (Theme), Harness Accounts and Remote, with the section's title over its page. It opens on the
+  section shown last. Each page draws related settings together in one box with a divider between rows.
+- **This computer's tasks elsewhere.** Settings holds Settings › Remote as the Mac's
   (`WinUI/RemoteSettingsPane.swift`): Allow remote connections, off until turned on and then served on the same
   network and over Tailscale by a listener on every interface at port 47616, advertised with DNS-SD, and through the
   relay; the paths a device can take now; pairing with a QR code (Swift QR Code Generator) and Copy link, which keeps the link
@@ -446,6 +464,24 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its relay as the Mac's does, written from `YARDLET_RELAY_URL` or Packaging/RelayURL (out of git), but in a file
   beside the executable, `YardletRelayURL`, rather than in Info.plist (`Windows/scripts/place-relay.ps1`); a build
   without it has no relay, and the app CI gathers carries `https://relay.yardlet.app`, as a public Mac build does.
+- **The Yardlet account and links.** Settings › Remote › Yardlet Account signs in to the relay's account as the Mac's
+  Settings › Yardlet Account does (`WinUI/YardletAccountSettings.swift`, `RemoteControlService.signIn(with:)`,
+  docs/REMOTE_PROTOCOL.md, "12.1 Linking through an account"): Sign in with each provider the relay offers opens the
+  browser, Copy link copies its address while the app waits, and the relay's answer comes back to
+  `yardlet-remote://auth`. The account's token is kept in Credential Manager (`WindowsRemoteSecret` in
+  `Platform/Windows/WindowsRemoteHost.swift`). Signed in, the page lists the account's other computers that are not
+  paired here, with Connect, which links through the account (`RemoteHostDirectory.connect(to:service:onCode:)`),
+  shows the number to confirm on the other computer, and opens the computer once linked.
+  `Platform/Windows/WindowsLinks.swift` registers the `yardlet-remote` scheme for the current user
+  (`HKCU\Software\Classes\yardlet-remote`, the executable with the link as its argument) as the app starts: an
+  installed app always, a build run from elsewhere only when nothing else is registered. Windows starts a second
+  process for a link; before the Windows App Runtime starts, it finds the running app's message-only window (class
+  `YardletLinkWindow`), hands it the link with `WM_COPYDATA`, lets it come forward and ends. The running app passes a
+  sign-in's answer to `RemoteControlService.receiveSignInCallback(_:)` and shows Settings › Remote, and puts a pairing
+  link in Connect to a Mac's field without connecting, as the Mac does: the person chooses Connect, so a link a page
+  opens never pairs on its own. With no app running, the new process starts as usual and takes the link itself, and
+  the task the app would otherwise restore does not replace Settings; a sign-in's answer then has no sign-in waiting
+  for it and is ignored.
 - **Harness CLIs.** The engine finds a harness's runtime by Windows' rules (`Runtime/ExecutableLookup.swift`, "Paths
   and executable lookup" below), so Claude Code's `claude.exe` in `%USERPROFILE%\.local\bin` and npm's shims in
   `%APPDATA%\npm` are found as a person's own terminal would find them. Harnesses, their account commands and
@@ -603,21 +639,21 @@ bindings; fork it and keep only the fixes the app needs; as a last resort, write
 keep the engine in Swift, which needs a layer that carries the engine's state and events to the C# screens.
 
 **What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned. Settings has no
-switch for checking for updates and no Check for Updates, as the Mac's has. The
+switch for checking for updates, and Appearance has no interface size, color preset or code font size, as the Mac's
+has: the Windows screens draw at fixed sizes. The
 Yardlet MCP server: its endpoint is a Unix domain socket (`Sources/YardletAgentTools/Platform/UnixDomainSocket.swift`)
 with no named pipe in its place, and the app carries no `yardlet-mcp.exe`, so a Windows task has no connectors and none
 of Yardlet's session, schedule, task or browser tools. A Windows layer for the rest of what `Platform/Portable/` stands in for:
 the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
-from a send here; an accounts page (signing in to a saved account, signing out); answering the questions Codex asks
+from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); a new task's account, attachments, worktree and slash
 commands; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's window has none of the host's panels or Settings, its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+", as the
-task composer has none. The remote has no relay account to sign in to or link through
-(docs/REMOTE_PROTOCOL.md, "12.1 Linking through an account"), and nothing that keeps the computer awake on power. Until Foundation
+task composer has none. The remote has nothing that keeps the computer awake on power. Until Foundation
 there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that
 does not decrypt from a piece of one: a paired device that sends such a frame holds the frames after it, other phones'
 too, until the bytes reach the limit (4 + 65,535 bytes) and are dropped, and a phone whose frame was dropped is out of
@@ -668,7 +704,9 @@ end and puts the update in place without showing anything or opening the app aga
 repository's address is read from its newest ten releases, for the `releases.win.json` among their files, so a release
 made for the Mac alone in between does no harm. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
-checks.
+checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
+what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
+that it does not update itself.
 
 Signing takes a certificate and nothing more. `-SignParameters`, or `YARDLET_WINDOWS_SIGN_PARAMETERS`, hands the
 signtool `vpk` carries the arguments for a certificate in the Windows user's store, as a smart card's or a cloud
@@ -688,7 +726,8 @@ which prepares the Mac's, does not do this part.
 Removing the app takes its notifications with it: before Velopack deletes the app, its uninstall hook clears what
 the app left in Windows' notification center and lets go of its notifications' registration, the
 `HKCU\Software\Classes\AppUserModelId\velopack.YardletApp` entry, the activator's `CLSID` and the notification
-platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), since none of it means anything once the
+platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), and the `yardlet-remote` link
+registration when it names the app's folder (`Platform/Windows/WindowsLinks.swift`), since none of it means anything once the
 app is gone. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run
 elevated has none to take, and a removal run elevated leaves them. Removing the app leaves `%LOCALAPPDATA%\Yardlet`, its
 keys in Credential Manager and the firewall's permission, as moving the Mac app to the Trash leaves its data, and

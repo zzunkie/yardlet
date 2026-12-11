@@ -4,6 +4,7 @@ import UWP
 import WinAppSDK
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 final class MainWindow {
@@ -45,6 +46,8 @@ final class MainWindow {
     private var pickerGeneration = 0
     private var pickerChosen: DesktopHostID?
     private var settings: SettingsPane?
+    private var archived: ArchivedTasksPane?
+    private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
         didSet { model.setShowsTasks(shown == .task, inWindow: windowID) }
@@ -52,9 +55,10 @@ final class MainWindow {
     private let windowID = UUID()
     var onTrayPreferenceChange: () -> Void = {}
 
-    init(model: AppModel, directory: RemoteHostDirectory) {
+    init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
         self.model = model
         self.directory = directory
+        self.updater = updater
         signIn = HarnessSignIn(model: model)
         composer = TaskComposer(model: model, log: QAEventLog.shared)
     }
@@ -174,7 +178,9 @@ final class MainWindow {
             model.startPullRequestLookups()
             followRevealRequests()
             followPairedHosts()
-            if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
+            if shown == .other {
+                return
+            } else if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
                 show(.task(id))
             } else {
                 showHome()
@@ -207,6 +213,16 @@ final class MainWindow {
             shown = .other
             pane.show()
             log.write("showing settings")
+        case .archived:
+            leaveRemote()
+            stopPicker()
+            newTask?.hide()
+            let pane = archived ?? makeArchived()
+            header?.show(nil)
+            setBody(pane.view)
+            shown = .other
+            pane.show()
+            log.write("showing archived tasks")
         }
     }
 
@@ -603,8 +619,28 @@ final class MainWindow {
         try? window.close()
     }
 
+    func receive(_ link: URL) {
+        model.bringForwardFromMenuBar()
+        if RemoteAccountClient.isSignInCallback(link) {
+            let accepted = model.remoteControl?.receiveSignInCallback(link) ?? false
+            log.write("yardlet account callback: \(accepted ? "accepted" : "ignored")")
+            showSettings()
+            settings?.show(.remote)
+        } else if link.host?.lowercased() == "pair" {
+            showSettings()
+            settings?.connect(link: link)
+        }
+    }
+
+    private func makeArchived() -> ArchivedTasksPane {
+        let pane = ArchivedTasksPane(model: model, log: log)
+        pane.onUnarchived = { [weak self] id in self?.show(.task(id)) }
+        archived = pane
+        return pane
+    }
+
     private func makeSettings() -> SettingsPane {
-        let pane = SettingsPane(model: model, directory: directory, log: log)
+        let pane = SettingsPane(model: model, directory: directory, signIn: signIn, updater: updater, log: log)
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
         pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }

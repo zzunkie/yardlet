@@ -9,7 +9,9 @@ final class WindowsUpdater {
     private let manager: VelopackManager
     private let log: @MainActor (String) -> Void
     private var checks: Task<Void, Never>?
+    private var activeCheck: Task<VelopackManager.Outcome, Never>?
     private var isApplied = false
+    private(set) var downloaded: String?
 
     static func installed(log: @escaping @MainActor (String) -> Void) -> WindowsUpdater? {
         guard let library = VelopackLibrary.shared,
@@ -26,16 +28,41 @@ final class WindowsUpdater {
     func start() {
         guard checks == nil else { return }
         log("update: current \(manager.currentVersion)")
-        let manager = manager
         checks = Task { [weak self] in
             while !Task.isCancelled {
-                let outcome = await Task.detached { manager.checkAndDownload() }.value
+                guard let outcome = await self?.checkOnce() else { return }
                 guard let self else { return }
                 self.log("update: \(outcome.note)")
-                if case .downloaded = outcome { return }
+                if case let .downloaded(version) = outcome {
+                    self.downloaded = version
+                    return
+                }
                 try? await Task.sleep(for: Self.checkInterval)
             }
         }
+    }
+
+    var currentVersion: String { manager.currentVersion }
+
+    func check() async -> VelopackManager.Outcome {
+        if let downloaded { return .downloaded(downloaded) }
+        let outcome = await checkOnce()
+        log("update: checked, \(outcome.note)")
+        if case let .downloaded(version) = outcome {
+            downloaded = version
+            checks?.cancel()
+        }
+        return outcome
+    }
+
+    private func checkOnce() async -> VelopackManager.Outcome {
+        if let activeCheck { return await activeCheck.value }
+        let manager = manager
+        let check = Task.detached { manager.checkAndDownload() }
+        activeCheck = check
+        let outcome = await check.value
+        if activeCheck == check { activeCheck = nil }
+        return outcome
     }
 
     func applyOnExit() {
@@ -65,6 +92,8 @@ enum VelopackStart {
         library.setHookBeforeUninstall { _, _ in
             QAEventLog.append(WindowsNotificationRegistration.remove(appUserModelID: VelopackStart.appUserModelID,
                                                                      within: 45))
+            QAEventLog.append(WindowsLinkProtocol.remove(
+                executableFolder: Bundle.main.executableURL?.deletingLastPathComponent()))
         }
         library.appRun(nil)
     }
