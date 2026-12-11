@@ -45,6 +45,7 @@ final class RemoteHostDetail {
         self.drafts = drafts
         self.log = log
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
+        banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
         newTask = RemoteNewTaskPane(model: model, drafts: drafts, log: log)
         pane.windowHandle = windowHandle

@@ -6,6 +6,7 @@ import WinUI
 @MainActor
 final class RemoteConnectionBanner {
     let view = Border()
+    var onRemove: () -> Void = {}
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
@@ -105,6 +106,7 @@ final class RemoteConnectionBanner {
         if removes {
             log.write("remote forget: \(model.name)")
             let directory = directory, id = model.id
+            onRemove()
             Task { await directory.forget(id) }
         } else {
             model.reconnectNow()
