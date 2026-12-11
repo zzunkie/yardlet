@@ -13,7 +13,7 @@ final class WindowTabsTests: XCTestCase {
     func testChoosingARowReplacesTheActiveTabOrMovesToTheTabThatShowsIt() {
         let store = readyStore()
         let a = UUID(), b = UUID(), c = UUID()
-        XCTAssertEqual(store.tabs, [.home])
+        XCTAssertEqual(store.tabs, [])
 
         store.activate(.session(a))
         XCTAssertEqual(store.tabs, [.session(a)])
@@ -41,13 +41,85 @@ final class WindowTabsTests: XCTestCase {
         store.activate(.session(a))
 
         store.newTab()
-        XCTAssertEqual(store.tabs, [.session(a), .home])
+        XCTAssertEqual(store.tabs, [.session(a)])
+        XCTAssertEqual(store.selection, .home)
         XCTAssertNil(store.focusedSessionID)
         XCTAssertEqual(published.last, .some(nil))
 
         store.focusSession(started)
         XCTAssertEqual(store.tabs, [.session(a), .session(started)])
         XCTAssertEqual(published.last, started)
+    }
+
+    func testHomeStandsOutsideTheTabsAndKeepsEveryOneOpen() throws {
+        let store = readyStore()
+        let a = UUID(), b = UUID(), c = UUID()
+        store.activate(.session(a))
+        store.openInNewTab(.session(b))
+        store.selectTab(.session(a))
+
+        store.showNewTask()
+        XCTAssertEqual(store.tabs, [.session(a), .session(b)])
+        XCTAssertEqual(store.selection, .home)
+        XCTAssertTrue(store.showsTabStrip)
+        XCTAssertFalse(store.canCloseTab, "⌘W closes the window, not a tab behind Home")
+        store.closeTab()
+        XCTAssertEqual(store.tabs, [.session(a), .session(b)])
+        XCTAssertFalse(store.canGoBack)
+        store.goBack()
+        XCTAssertEqual(store.selection, .home)
+
+        store.focusSession(c)
+        XCTAssertEqual(store.tabs, [.session(a), .session(b), .session(c)], "a task opened from Home takes a new tab")
+        store.newTab()
+        XCTAssertEqual(store.tabs, [.session(a), .session(b), .session(c)])
+        store.activate(.session(a))
+        XCTAssertEqual(store.tabs, [.session(a), .session(b), .session(c)], "a task a tab shows moves to that tab")
+        XCTAssertEqual(store.selection, .session(a))
+
+        store.activate(.home)
+        store.openInNewTab(.session(b))
+        XCTAssertEqual(store.selection, .session(b))
+        store.activate(.home)
+        store.selectTab(offset: 1)
+        XCTAssertEqual(store.selection, .session(a), "the next tab from Home is the first")
+        store.activate(.home)
+        store.selectTab(offset: -1)
+        XCTAssertEqual(store.selection, .session(c), "the previous tab from Home is the last")
+
+        XCTAssertTrue(store.showsTabStrip(isShowingTab: false), "Mail or scheduled tasks over a tab keep the strip")
+        XCTAssertFalse(store.canCloseTab(isShowingTab: false), "⌘W there closes the window, not the hidden tab")
+        XCTAssertTrue(store.canCloseTab(isShowingTab: true))
+        store.selectTab(offset: 1, isShowingTab: false)
+        XCTAssertEqual(store.selection, .session(a), "the next tab over another screen is the first")
+        store.selectTab(offset: -1, isShowingTab: false)
+        XCTAssertEqual(store.selection, .session(c))
+
+        store.closeTab()
+        store.activate(.home)
+        store.reopenClosedTab()
+        XCTAssertEqual(store.tabs, [.session(a), .session(b), .session(c)])
+        XCTAssertEqual(store.selection, .session(c))
+
+        store.activate(.home)
+        store.closeOtherTabs(than: .session(b))
+        XCTAssertEqual(store.tabs, [.session(b)])
+        XCTAssertEqual(store.selection, .home)
+        XCTAssertTrue(store.showsTabStrip, "Home draws the strip for one tab, which a task alone does not")
+        XCTAssertTrue(store.canClose(.session(b)))
+        store.closeTab(.session(b))
+        XCTAssertEqual(store.tabs, [])
+        XCTAssertFalse(store.showsTabStrip)
+
+        let legacy = try JSONEncoder().encode(SplitSnapshot(selection: .home, tabs: [.session(a), .home, .session(b)]))
+        let legacyRepository = InMemorySplitRepository(snapshot: try JSONDecoder().decode(SplitSnapshot.self, from: legacy))
+        let reopened = SplitStore(repository: legacyRepository)
+        reopened.restore(knownSessionIDs: [a, b], fallbackSessionID: nil)
+        XCTAssertEqual(reopened.tabs, [.session(a), .session(b)], "an earlier file's Home tab is dropped")
+        XCTAssertEqual(reopened.selection, .home)
+        reopened.persistNow()
+        XCTAssertEqual(legacyRepository.load()?.tabs, [.session(a), .session(b)])
+        XCTAssertEqual(legacyRepository.load()?.selection, .home)
     }
 
     func testClosingATabLeavesItsTaskAndShowsTheNeighbour() {
@@ -66,10 +138,13 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(store.tabs, [.session(a)])
         XCTAssertEqual(store.selection, .session(a))
 
-        XCTAssertFalse(store.canCloseTab)
+        XCTAssertFalse(store.canCloseTab, "⌘W closes the window while one tab draws no strip")
         store.closeTab()
-        XCTAssertEqual(store.tabs, [.session(a)])
+        XCTAssertEqual(store.tabs, [])
+        XCTAssertEqual(store.selection, .home, "closing the last tab shows Home")
 
+        store.reopenClosedTab()
+        XCTAssertEqual(store.tabs, [.session(a)])
         store.reopenClosedTab()
         XCTAssertEqual(store.tabs, [.session(a), .session(c)])
         XCTAssertEqual(store.selection, .session(c))
@@ -112,13 +187,16 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(store.selection, .session(b))
 
         store.activate(.home)
-        XCTAssertFalse(store.canGoForward)
-        store.removeSession(b)
-        store.goBack()
-        XCTAssertEqual(store.selection, .session(a), "an archived task is passed over")
-        store.goBack()
-        XCTAssertEqual(store.selection, .home, "the first thing shown")
+        XCTAssertEqual(store.tabs, [.session(b)], "Home leaves the tab where it was")
         XCTAssertFalse(store.canGoBack)
+        XCTAssertFalse(store.canGoForward)
+        store.selectTab(.session(b))
+        XCTAssertTrue(store.canGoBack, "the tab keeps its Back and Forward")
+        store.removeSession(a)
+        XCTAssertFalse(store.canGoBack, "an archived task is passed over")
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(c))
+        XCTAssertEqual(store.tabs, [.session(c)])
     }
 
     func testEachTabKeepsItsOwnBackAndForward() {
@@ -477,7 +555,8 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(store.tabs, [.session(c)])
 
         store.removeSession(c)
-        XCTAssertEqual(store.tabs, [.session(c)])
+        XCTAssertEqual(store.tabs, [])
+        XCTAssertEqual(store.selection, .home)
         store.focusSession(b)
         XCTAssertEqual(store.tabs, [.session(b)], "an unarchived task chosen again has a tab again")
     }
@@ -505,7 +584,7 @@ final class WindowTabsTests: XCTestCase {
         let later = SplitStore(repository: repository, now: { saved.addingTimeInterval(SplitStore.relaunchWindow + 1) })
         later.restore(knownSessionIDs: [a, b], fallbackSessionID: a)
         XCTAssertEqual(later.selection, .home)
-        XCTAssertEqual(later.tabs, [.home, .session(b)])
+        XCTAssertEqual(later.tabs, [.session(a), .session(b)], "Home after a later launch keeps every tab")
         XCTAssertNil(later.focusedSessionID)
 
         let older = Data(#"{"version":1,"splits":[],"selection":{"kind":"session","id":"\#(a.uuidString)"}}"#.utf8)

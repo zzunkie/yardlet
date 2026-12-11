@@ -788,11 +788,13 @@ struct MainWindow: View {
         }
     }
 
-    private var hasTabBar: Bool { model.splits.tabs.count > 1 }
+    private var isShowingWindowTab: Bool {
+        sidebarSection == .tasks && model.splits.selection != .home
+            && !(isShowingArchivedTasks && archivedReading != nil) && !schedulesWindow.isShowing
+    }
 
     private var showsWindowTabBar: Bool {
-        hasTabBar && sidebarSection == .tasks && !model.isRestoringIndex
-            && !(isShowingArchivedTasks && archivedReading != nil) && !schedulesWindow.isShowing
+        !model.isRestoringIndex && model.splits.showsTabStrip(isShowingTab: isShowingWindowTab)
     }
 
     private var windowTopRowHeight: CGFloat {
@@ -806,7 +808,7 @@ struct MainWindow: View {
     private var titleBarTabs: TitleBarTabs {
         TitleBarTabs(
             tabs: windowTabs,
-            selection: model.splits.selection,
+            selection: isShowingWindowTab ? model.splits.selection : .home,
             onSelect: selectTab,
             onClose: closeTab,
             onCloseOthers: { model.splits.closeOtherTabs(than: $0) },
@@ -1126,17 +1128,19 @@ struct MainWindow: View {
     }
 
     private func selectTab(offset: Int) {
+        let isShowingTab = isShowingWindowTab
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.selectTab(offset: offset)
+        model.splits.selectTab(offset: offset, isShowingTab: isShowingTab)
         focusCurrentContent()
     }
 
     private func closeTab(_ item: WindowItem? = nil) {
+        let isShowingTab = isShowingWindowTab
         shellFocusBookmark = nil
         model.splits.closeTab(item)
-        focusCurrentContent()
+        if isShowingTab { focusCurrentContent() }
     }
 
     private func reopenClosedTab() {
@@ -1148,11 +1152,7 @@ struct MainWindow: View {
     }
 
     private func newTab() {
-        sidebarSection = .tasks
-        shellFocusBookmark = nil
-        closeStandIns()
-        model.splits.newTab()
-        focusCurrentContent()
+        showNewTask()
     }
 
     private var windowTabs: [WindowTab] {
@@ -1413,7 +1413,8 @@ struct MainWindow: View {
             toggleMaximizedPane: toggleMaximizedPane,
             activate: activateRow,
             tabs: YardletTabCommandSet(
-                canCloseTab: sidebarSection == .tasks && model.splits.canCloseTab,
+                canCloseTab: model.splits.canCloseTab(isShowingTab: isShowingWindowTab),
+                canSelectTab: showsWindowTabBar,
                 canReopenClosedTab: model.splits.canReopenClosedTab,
                 newTab: newTab,
                 closeTab: { closeTab() },
@@ -2239,70 +2240,74 @@ struct MainWindow: View {
                     }
                 }
 
-                Group {
-                    if sidebarSection == .mail {
-                        MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
-                                      panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
-                                      onNewMessage: {
-                                          let mailbox = model.mailbox
-                                          guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account)
-                                              ?? mailbox.accounts.first else { return }
-                                          mailWindow.write(.new, account: account)
-                                      },
-                                      onRefresh: { Task { await model.mailbox.refresh() } },
-                                      googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
-                                          .compactMap(\.address) ?? [],
-                                      onAddGoogleAccountsToMail: presentGoogleConnector)
-                            .environment(\.taskAreaHeader, TaskAreaHeader(height: ParityTheme.titleBarHeight, isTitleBar: true,
-                                                                          content: AnyView(titleBar(for: nil, title: L10n.string("Mail")))))
-                    } else if sidebarSection == .calendar {
-                        CalendarWorkspace(center: model.calendar, window: calendarWindow, schedules: model.scheduledTasks.schedules,
-                                          titleBar: { AnyView(titleBar(for: nil, accessory: $0)) }, onOpenSchedule: showSchedule,
-                                          onSelectEvent: showEvent,
-                                          onOpenConnectors: { presentSettings(.connectors) },
-                                          onAskAgent: { event, account in
-                                              newTaskDraft.takeReference(CalendarText.handoff(event, account: account,
-                                                                                              calendar: calendarWindow.calendar))
-                                              showNewTask()
-                                          })
-                    } else if model.isRestoringIndex {
-                        VStack(spacing: 0) {
-                            titleBar(for: nil)
-                            VStack(spacing: 10) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text(L10n.string("Restoring tasks…"))
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
+                VStack(spacing: 0) {
+                    if showsWindowTabBar { windowTabBar }
+                    Group {
+                        if sidebarSection == .mail {
+                            MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
+                                          panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
+                                          onNewMessage: {
+                                              let mailbox = model.mailbox
+                                              guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account)
+                                                  ?? mailbox.accounts.first else { return }
+                                              mailWindow.write(.new, account: account)
+                                          },
+                                          onRefresh: { Task { await model.mailbox.refresh() } },
+                                          googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
+                                              .compactMap(\.address) ?? [],
+                                          onAddGoogleAccountsToMail: presentGoogleConnector)
+                                .environment(\.taskAreaHeader, TaskAreaHeader(height: showsWindowTabBar ? ParityTheme.areaHeaderHeight
+                                                                                    : ParityTheme.titleBarHeight,
+                                                                              isTitleBar: !showsWindowTabBar,
+                                                                              content: AnyView(titleBar(for: nil, title: L10n.string("Mail")))))
+                        } else if sidebarSection == .calendar {
+                            CalendarWorkspace(center: model.calendar, window: calendarWindow, schedules: model.scheduledTasks.schedules,
+                                              titleBar: { AnyView(titleBar(for: nil, accessory: $0)) }, onOpenSchedule: showSchedule,
+                                              onSelectEvent: showEvent,
+                                              onOpenConnectors: { presentSettings(.connectors) },
+                                              onAskAgent: { event, account in
+                                                  newTaskDraft.takeReference(CalendarText.handoff(event, account: account,
+                                                                                                  calendar: calendarWindow.calendar))
+                                                  showNewTask()
+                                              })
+                        } else if model.isRestoringIndex {
+                            VStack(spacing: 0) {
+                                titleBar(for: nil)
+                                VStack(spacing: 10) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(L10n.string("Restoring tasks…"))
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
-                            .accessibilityElement(children: .combine)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                    } else if isShowingArchivedTasks, let archivedReading {
-                        VStack(spacing: 0) {
-                            titleBar(for: nil, title: archivedReading.session.title)
-                            ArchivedTaskConversation(
-                                reading: archivedReading,
-                                isUnarchiving: model.unarchivingSessionIDs.contains(archivedReading.record.id),
-                                onUnarchive: { unarchiveShownTask(archivedReading.record) },
-                                onReadEarlier: { Task { await model.readEarlierArchivedHistory(archivedReading) } })
-                        }
-                        .onChange(of: model.store.archivedSessions) { _, archived in
-                            guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
-                            self.archivedReading = nil
-                        }
-                    } else if schedulesWindow.isShowing {
-                        VStack(spacing: 0) {
-                            titleBar(for: nil)
-                            ScheduledTasksMain(model: model, state: schedulesWindow, actions: scheduleActions,
-                                               projectName: { projects.displayName(for: $0) })
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            if showsWindowTabBar { windowTabBar }
-                            windowItemContent
-                                .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
-                                .environment(\.taskWindowHeight, windowSize.height > 0 ? windowSize.height : nil)
+                        } else if isShowingArchivedTasks, let archivedReading {
+                            VStack(spacing: 0) {
+                                titleBar(for: nil, title: archivedReading.session.title)
+                                ArchivedTaskConversation(
+                                    reading: archivedReading,
+                                    isUnarchiving: model.unarchivingSessionIDs.contains(archivedReading.record.id),
+                                    onUnarchive: { unarchiveShownTask(archivedReading.record) },
+                                    onReadEarlier: { Task { await model.readEarlierArchivedHistory(archivedReading) } })
+                            }
+                            .onChange(of: model.store.archivedSessions) { _, archived in
+                                guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
+                                self.archivedReading = nil
+                            }
+                        } else if schedulesWindow.isShowing {
+                            VStack(spacing: 0) {
+                                titleBar(for: nil)
+                                ScheduledTasksMain(model: model, state: schedulesWindow, actions: scheduleActions,
+                                                   projectName: { projects.displayName(for: $0) })
+                            }
+                        } else {
+                            VStack(spacing: 0) {
+                                windowItemContent
+                                    .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
+                                    .environment(\.taskWindowHeight, windowSize.height > 0 ? windowSize.height : nil)
+                            }
                         }
                     }
                 }
@@ -2510,7 +2515,7 @@ struct MainWindow: View {
                 model.taskWorkspaces.state(for: $0.id, initialSurface: model.initialTaskSurface).conversationFind
             },
             draftPanels: item == .home ? taskPanelState : nil,
-            isBelowTabBar: item != nil && showsWindowTabBar,
+            isBelowTabBar: showsWindowTabBar,
             title: title,
             accessory: accessory,
             history: titleBarHistory

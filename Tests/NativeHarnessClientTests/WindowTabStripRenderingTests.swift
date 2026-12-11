@@ -62,9 +62,8 @@ final class WindowTabStripRenderingTests: XCTestCase {
         splits.openInNewTab(.session(fixture.left.id))
         splits.combine(fixture.right.id, with: fixture.left.id)
         let split = try XCTUnwrap(splits.activeSplit)
-        splits.newTab()
         splits.selectTab(.session(fixture.running.id))
-        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .split(split.id), .home])
+        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .split(split.id)])
 
         for appearance in WindowlessRender.Appearance.allCases {
             let host = WindowlessRender.Host(window(fixture.model, appearance), size: Self.size, appearance: appearance)
@@ -74,7 +73,7 @@ final class WindowTabStripRenderingTests: XCTestCase {
             let elements = host.accessibilityElements()
             let labels = Set(elements.map(\.label))
             XCTAssertTrue(labels.contains(L10n.string("New Tab")), "the strip's new-tab button")
-            for title in ["Build the task tab strip", "Check split view + Render check", L10n.string("New task")] {
+            for title in ["Build the task tab strip", "Check split view + Render check"] {
                 XCTAssertTrue(labels.contains(title), "tab \(title)")
             }
             XCTAssertTrue(labels.contains(L10n.format("Close tab %@", "Build the task tab strip")),
@@ -86,6 +85,17 @@ final class WindowTabStripRenderingTests: XCTestCase {
                                           to: directory.appending(path: "split-tab-\(appearance.suffix).png"))
             XCTAssertEqual(fixture.model.store.selectedSessionID, fixture.right.id,
                            "the split's focused pane is the selected task")
+            splits.showNewTask()
+            host.settle(passes: 20, interval: 0.03)
+            try WindowlessRender.writePNG(host.capture().bitmap,
+                                          to: directory.appending(path: "home-with-tabs-\(appearance.suffix).png"))
+            let homeLabels = Set(host.accessibilityElements().map(\.label))
+            for title in ["Build the task tab strip", "Check split view + Render check"] {
+                XCTAssertTrue(homeLabels.contains(title), "Home keeps tab \(title)")
+            }
+            XCTAssertFalse(homeLabels.contains(L10n.format("Close tab %@", "Build the task tab strip")),
+                           "no tab is shown while Home is")
+            XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .split(split.id)])
             splits.selectTab(.session(fixture.running.id))
             host.close()
         }
@@ -98,6 +108,15 @@ final class WindowTabStripRenderingTests: XCTestCase {
                                           to: directory.appending(path: "one-tab-\(appearance.suffix).png"))
             XCTAssertFalse(host.accessibilityElements().map(\.label).contains(L10n.string("New Tab")),
                            "one tab draws no strip")
+
+            splits.showNewTask()
+            host.settle(passes: 20, interval: 0.03)
+            try WindowlessRender.writePNG(host.capture().bitmap,
+                                          to: directory.appending(path: "home-with-one-tab-\(appearance.suffix).png"))
+            let labels = Set(host.accessibilityElements().map(\.label))
+            XCTAssertTrue(labels.contains(L10n.string("New Tab")), "Home draws the strip for the one tab it keeps")
+            XCTAssertTrue(labels.contains("Build the task tab strip"))
+            splits.selectTab(.session(fixture.running.id))
             host.close()
         }
     }

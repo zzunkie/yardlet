@@ -432,7 +432,7 @@ final class WindowStructureQATests: XCTestCase {
             let split = try XCTUnwrap(splits.activeSplit)
             let leftPane = try XCTUnwrap(split.pane(hosting: fixture.left.id))
             let rightPane = try XCTUnwrap(split.pane(hosting: fixture.right.id))
-            splits.newTab()
+            splits.openInNewTab(.session(fixture.third.id))
             splits.selectTab(.split(split.id))
             splits.focusPane(leftPane.id)
             host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
@@ -513,12 +513,12 @@ final class WindowStructureQATests: XCTestCase {
             splits.closePane()
             host.close()
 
-            splits.selectTab(.home)
+            splits.showNewTask()
             host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
                                          appearance: appearance)
             host.settle(passes: 20, interval: 0.03)
             try draw(host, "home", appearance)
-            if light { describe("New task screen (tab)", titleBarControls(in: host), width: Self.size.width,
+            if light { describe("New task screen", titleBarControls(in: host), width: Self.size.width,
                                 notes: ["Terminal and browser out of scope here (suggested as a separate task)"]) }
             host.close()
             splits.closeOtherTabs(than: .session(fixture.running.id))
@@ -642,7 +642,7 @@ final class WindowStructureQATests: XCTestCase {
             splits.activate(.session(fixture.running.id))
             splits.closeOtherTabs(than: .session(fixture.running.id))
             splits.openInNewTab(.session(fixture.left.id))
-            splits.newTab()
+            splits.openInNewTab(.session(fixture.third.id))
             splits.selectTab(.session(fixture.running.id))
             model.taskWorkspaces.state(for: fixture.running.id).setPanels(panel)
             var host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size,
@@ -710,7 +710,7 @@ final class WindowStructureQATests: XCTestCase {
         XCTAssertEqual(fromTop, ParityTheme.titleBarHeight / 2, accuracy: 1.5)
         notes.append("Traffic light center: \(String(format: "%.1f", fromTop)) pt from the window top (middle of the 50 pt title row)")
         titled.close()
-        splits.newTab()
+        splits.openInNewTab(.session(fixture.third.id))
         XCTAssertEqual(splits.tabs.count, 2)
         let tabbed = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: Self.size.width, height: Self.size.height),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -741,7 +741,7 @@ final class WindowStructureQATests: XCTestCase {
         splits.activate(.session(fixture.running.id))
         splits.closeOtherTabs(than: .session(fixture.running.id))
         splits.openInNewTab(.session(fixture.left.id))
-        splits.newTab()
+        splits.openInNewTab(.session(fixture.third.id))
         splits.selectTab(.session(fixture.running.id))
         let host = WindowlessRender.Host(window(model, .light, size: Self.size), size: Self.size, appearance: .light)
         defer { host.close() }
@@ -778,18 +778,18 @@ final class WindowStructureQATests: XCTestCase {
         hold(from: middle(second), to: before)
         try snapshot("drag-tab-sliding")
         release(before)
-        XCTAssertEqual(splits.tabs, [.session(fixture.left.id), .session(fixture.running.id), .home])
+        XCTAssertEqual(splits.tabs, [.session(fixture.left.id), .session(fixture.running.id), .session(fixture.third.id)])
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
-        notes.append("Back window tab dragged before the first → order [\(fixture.left.title), \(fixture.running.title), New task], dragged tab shown")
+        notes.append("Back window tab dragged before the first → order [\(fixture.left.title), \(fixture.running.title), \(fixture.third.title)], dragged tab shown")
 
         let shown = try XCTUnwrap(tab(fixture.left.title))
-        let home = try XCTUnwrap(tab(L10n.string("New task")))
-        let last = NSPoint(x: home.frame.maxX - 4, y: home.frame.midY)
+        let thirdTab = try XCTUnwrap(tab(fixture.third.title))
+        let last = NSPoint(x: thirdTab.frame.maxX - 4, y: thirdTab.frame.midY)
         hold(from: mark(shown), to: last)
         try snapshot("drag-shown-tab")
         release(last)
-        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .home, .session(fixture.left.id)])
-        notes.append("Shown tab dragged by its icon to the end of the bar → [\(fixture.running.title), New task, \(fixture.left.title)]")
+        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .session(fixture.third.id), .session(fixture.left.id)])
+        notes.append("Shown tab dragged by its icon to the end of the bar → [\(fixture.running.title), \(fixture.third.title), \(fixture.left.title)]")
 
         let running = try XCTUnwrap(tab(fixture.running.title))
         let from = middle(running)
@@ -801,7 +801,7 @@ final class WindowStructureQATests: XCTestCase {
         }
         host.settle(passes: 6, interval: 0.03)
         release(NSPoint(x: from.x + 300, y: from.y))
-        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .home, .session(fixture.left.id)], "Esc cancels the drag")
+        XCTAssertEqual(splits.tabs, [.session(fixture.running.id), .session(fixture.third.id), .session(fixture.left.id)], "Esc cancels the drag")
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
         notes.append("Esc while dragging a window tab → order and shown tab unchanged after release")
 
@@ -812,7 +812,7 @@ final class WindowStructureQATests: XCTestCase {
         release(rightSide)
         let split = try XCTUnwrap(splits.activeSplit, "a task's tab dropped beside the shown task makes a split view")
         XCTAssertEqual(split.panes.map(\.sessionID), [fixture.left.id, fixture.running.id])
-        XCTAssertEqual(splits.tabs, [.home, .split(split.id)])
+        XCTAssertEqual(splits.tabs, [.session(fixture.third.id), .split(split.id)])
         notes.append("Another task's window tab onto the shown task's right edge → split view [\(fixture.left.title) | \(fixture.running.title)], "
                      + "that task's tab merges into the split view's tab")
 
@@ -859,16 +859,16 @@ final class WindowStructureQATests: XCTestCase {
             .min { $0.frame.minY < $1.frame.minY })
         let topHandle = try XCTUnwrap(controls(in: host).filter { abs($0.frame.midY - top.frame.midY) < 4 }
             .first { $0.role == NSAccessibility.Role.menuButton.rawValue })
-        let homeTab = try XCTUnwrap(tab(L10n.string("New task")))
+        let target = try XCTUnwrap(tab(fixture.third.title))
         let grip = NSPoint(x: topHandle.frame.maxX + 60, y: top.frame.midY)
-        let onBar = NSPoint(x: homeTab.frame.minX + 6, y: homeTab.frame.midY)
+        let onBar = NSPoint(x: target.frame.minX + 6, y: target.frame.midY)
         hold(from: grip, to: onBar)
         try snapshot("drag-pane-to-tabs")
         release(onBar)
         XCTAssertNil(splits.activeSplit)
-        XCTAssertEqual(splits.tabs, [.session(fixture.left.id), .home, .session(fixture.running.id)])
+        XCTAssertEqual(splits.tabs, [.session(fixture.left.id), .session(fixture.third.id), .session(fixture.running.id)])
         XCTAssertEqual(splits.selection, .session(fixture.left.id))
-        notes.append("Top pane header before the tab bar's \"New task\" tab → that task becomes its own tab and shows, the other stays alone in the split view's place")
+        notes.append("Top pane header before the third task's tab → that task becomes its own tab and shows, the other stays alone in the split view's place")
 
         splits.activate(.session(fixture.running.id))
         model.taskWorkspaces.state(for: fixture.running.id).setPanels(panel)
@@ -887,6 +887,53 @@ final class WindowStructureQATests: XCTestCase {
 
         try (["# One-row header (option A) and dragging in the window", ""] + notes.map { "- " + $0 }).joined(separator: "\n")
             .write(to: directory.appending(path: "header-and-drag.md"), atomically: true, encoding: .utf8)
+    }
+
+    func testOpenTabsKeepTheTopRowWhileHomeMailAndSchedulesShow() throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        let splits = model.splits
+        model.mailbox.setEnabled(true)
+        splits.activate(.session(fixture.running.id))
+        splits.openInNewTab(.session(fixture.left.id))
+        let directory = try WindowlessRender.directory(Self.folder)
+        for appearance in WindowlessRender.Appearance.allCases {
+            splits.selectTab(.session(fixture.running.id))
+            let host = WindowlessRender.Host(window(model, appearance, size: Self.size), size: Self.size, appearance: appearance)
+            defer { host.close() }
+            orderIn(host)
+            host.settle(passes: 20, interval: 0.03)
+            func tab(_ title: String) -> Control? {
+                elements(in: host, buttonsOnly: false).first { $0.label == title && $0.frame.midY < ParityTheme.windowTabBarHeight
+                    && $0.frame.minX > ParityTheme.sidebarWidth && $0.frame.width > 30 }
+            }
+            func sidebarRow(_ label: String) -> Control? {
+                controls(in: host).first { $0.label == label && $0.frame.maxX <= ParityTheme.sidebarWidth }
+            }
+            let sidebarTop = try XCTUnwrap(controls(in: host).first { $0.frame.maxX <= ParityTheme.sidebarWidth
+                && $0.frame.midY < ParityTheme.windowTabBarHeight }, "the sidebar's title bar button")
+            let shownTab = try XCTUnwrap(tab(fixture.running.title)).frame
+            let closeShown = L10n.format("Close tab %@", fixture.running.title)
+            XCTAssertTrue(controls(in: host).contains { $0.label == closeShown })
+            for (name, row) in [("home", "Home"), ("schedules", "Scheduled tasks"), ("mail", "Mail")] {
+                XCTAssertTrue(press(sidebarRow(L10n.string(row)), in: host), row)
+                host.settle(passes: 20, interval: 0.03)
+                try WindowlessRender.writePNG(host.capture().bitmap,
+                                              to: directory.appending(path: "tabs-over-\(name)-\(appearance.suffix).png"))
+                let kept = try XCTUnwrap(tab(fixture.running.title), "\(name) keeps the tab bar")
+                XCTAssertEqual(kept.frame.minY, shownTab.minY, accuracy: 0.5, name)
+                XCTAssertEqual(kept.frame.height, shownTab.height, accuracy: 0.5, name)
+                XCTAssertNotNil(tab(fixture.left.title), name)
+                let sidebarButton = try XCTUnwrap(controls(in: host).first { $0.label == sidebarTop.label
+                    && $0.frame.maxX <= ParityTheme.sidebarWidth }, name)
+                XCTAssertEqual(sidebarButton.frame.minY, sidebarTop.frame.minY, accuracy: 0.5, "\(name) keeps the sidebar's top row")
+                XCTAssertFalse(controls(in: host).contains { $0.label == closeShown }, "\(name) shows no tab")
+                XCTAssertTrue(press(kept, in: host), name)
+                host.settle(passes: 20, interval: 0.03)
+                XCTAssertEqual(splits.selection, .session(fixture.running.id), name)
+                XCTAssertTrue(controls(in: host).contains { $0.label == closeShown }, "a tab chosen over \(name) shows again")
+            }
+        }
     }
 
     func testATopPanesHeaderMovesTheWindowByItsEmptyPart() throws {

@@ -129,7 +129,7 @@ struct WindowTabStrip<SelectedTitle: View>: View {
 
     private func menu(for index: Int) -> WindowTabMenu {
         let tab = tabs[index]
-        let canClose = tabs.count > 1 && !tab.isPinned
+        let canClose = !tab.isPinned
         return WindowTabMenu(
             close: canClose ? { onClose(tab.id) } : nil,
             closeOthers: tabs.contains { $0.id != tab.id && !$0.isPinned } ? { onCloseOthers(tab.id) } : nil,

@@ -267,7 +267,8 @@ final class SplitLayoutTests: XCTestCase {
 
         store.activate(.session(single))
         store.removeSession(single)
-        XCTAssertEqual(store.selection, .session(single))
+        XCTAssertEqual(store.selection, .home)
+        XCTAssertEqual(store.tabs, [])
     }
 
     func testEndingASplitKeepsTheFocusedTaskOnScreenAndRowsCanBeRenamedAndPinned() throws {
@@ -457,7 +458,7 @@ final class SplitLayoutTests: XCTestCase {
 
         let unreadable = #"{"version":1,"tabs":[{"kind":"personalAgent","agent":{"agentID":"dot"}}]}"#
         try Data(unreadable.utf8).write(to: repository.fileURL)
-        XCTAssertEqual(SplitStore(repository: repository).tabs, [.home], "A tab whose agent cannot be read opens Home")
+        XCTAssertEqual(SplitStore(repository: repository).tabs, [], "A tab whose agent cannot be read is dropped")
     }
 
     func testRemoteTasksOpenInTabsAndSplitsAndLeaveWithTheirHost() throws {
@@ -568,7 +569,7 @@ final class SplitLayoutTests: XCTestCase {
         try Data(unreadable.utf8).write(to: repository.fileURL)
         let damaged = SplitStore(repository: repository)
         damaged.adopt(selection: nil, knownSessionIDs: [a], isFinal: true)
-        XCTAssertEqual(damaged.tabs, [.home, .session(a)], "A tab whose remote task cannot be read opens Home")
+        XCTAssertEqual(damaged.tabs, [.session(a)], "A tab whose remote task cannot be read is dropped")
         XCTAssertTrue(damaged.splits.isEmpty, "A split left with no readable content is dropped")
     }
 
