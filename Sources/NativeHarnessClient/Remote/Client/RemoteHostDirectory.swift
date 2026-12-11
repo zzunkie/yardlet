@@ -117,18 +117,30 @@ final class RemoteHostDirectory {
 
     var sidebarHosts: [MultiHostSidebarProjection.RemoteHost] {
         _ = openHostIDs
-        return hosts.map { saved in
-            let live = models[saved.id]
-            let state = live.map { DesktopHostConnectionState($0.connection) } ?? .offline
-            guard let live, live.hasSnapshot else {
-                return Self.sidebarHost(saved, state: state, live: nil, cached: cachedSidebars[saved.id])
-            }
-            if state == .connected {
-                return Self.sidebarHost(saved, name: live.name, state: state, live: (live.sidebar, .remote(live)), cached: nil)
-            }
-            return Self.sidebarHost(saved, name: live.name, state: state, live: nil,
-                                    cached: lastList(of: live) ?? cachedSidebars[saved.id])
+        return hosts.map(sidebarHost)
+    }
+
+    func sidebarHost(_ id: String) -> MultiHostSidebarProjection.RemoteHost? {
+        _ = openHostIDs
+        return host(id).map(sidebarHost)
+    }
+
+    private func sidebarHost(_ saved: RemoteSavedHost) -> MultiHostSidebarProjection.RemoteHost {
+        let live = models[saved.id]
+        let state = live.map { DesktopHostConnectionState($0.connection) } ?? .offline
+        guard let live, live.hasSnapshot else {
+            return Self.sidebarHost(saved, state: state, live: nil, cached: cachedSidebars[saved.id])
         }
+        if state == .connected {
+            return Self.sidebarHost(saved, name: live.name, state: state, live: (live.sidebar, .remote(live)), cached: nil)
+        }
+        return Self.sidebarHost(saved, name: live.name, state: state, live: nil,
+                                cached: lastList(of: live) ?? cachedSidebars[saved.id])
+    }
+
+    func liveModel(_ hostID: String) -> RemoteHostModel? {
+        _ = openHostIDs
+        return models[hostID]
     }
 
     static func sidebarHost(_ saved: RemoteSavedHost, name: String? = nil, state: DesktopHostConnectionState,

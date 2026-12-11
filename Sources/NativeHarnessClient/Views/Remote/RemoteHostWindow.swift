@@ -48,7 +48,7 @@ struct RemoteHostWindow: View {
         .onDisappear {
             if let hostID {
                 Self.unregister(window: nil, forHostID: hostID)
-                directory.close(hostID)
+                if !directory.isAutoConnecting { directory.close(hostID) }
             }
         }
     }
@@ -105,6 +105,14 @@ struct RemoteHostWindow: View {
     @MainActor
     @discardableResult
     static func bringForward(hostID: String?) -> NSWindow? {
+        guard let window = openWindow(hostID: hostID) else { return nil }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    @MainActor
+    static func openWindow(hostID: String?) -> NSWindow? {
         guard let hostID else { return nil }
         if let registered = windowsByHostID.object(forKey: hostID as NSString),
            !registered.isVisible, !registered.isMiniaturized {
@@ -117,8 +125,6 @@ struct RemoteHostWindow: View {
                     && $0.canBecomeMain
             }
         guard let window, window.isVisible || window.isMiniaturized else { return nil }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
         return window
     }
 }
@@ -546,7 +552,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.task(id.uuidString) != nil
         case .home: model.newTask != nil
-        case .split, .personalAgent: false
+        case .split, .personalAgent, .remoteTask: false
         }
     }
 
@@ -695,7 +701,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.select(.task(id.uuidString))
         case .home: showNewTask()
-        case .split, .personalAgent: break
+        case .split, .personalAgent, .remoteTask: break
         }
     }
 
@@ -959,8 +965,27 @@ struct RemoteTitleBarContext {
     var tabs: TitleBarTabs?
     var history: TitleBarHistory? = nil
     var openInNewTab: (WindowItem) -> Void = { _ in }
+    var hostBadge: AnyView? = nil
+    var pane: Pane? = nil
+    var openTask: ((String) -> Void)? = nil
+
+    struct Pane {
+        var height: CGFloat
+        var isTitleBar: Bool
+        var wrap: (AnyView) -> AnyView
+    }
 
     var rowHeight: CGFloat { tabs == nil ? ParityTheme.titleBarHeight : ParityTheme.areaHeaderHeight }
+
+    @MainActor
+    func areaHeader<Content: View>(@ViewBuilder _ content: () -> Content) -> TaskAreaHeader {
+        if let pane {
+            return TaskAreaHeader(height: pane.height, isTitleBar: pane.isTitleBar,
+                                  content: pane.wrap(AnyView(HStack(spacing: 8) { content() })))
+        }
+        return TaskAreaHeader(height: rowHeight, isTitleBar: tabs == nil,
+                              content: AnyView(RemoteTitleBar(context: self) { content() }))
+    }
 }
 
 struct RemoteTitleBar<Content: View>: View {
@@ -987,9 +1012,10 @@ struct RemoteTitleBar<Content: View>: View {
     }
 }
 
-private struct RemotePresence: ViewModifier {
+struct RemotePresence: ViewModifier {
     let model: RemoteHostModel
     @Environment(\.controlActiveState) private var activeState
+    @State private var viewer = UUID()
 
     static let idleLimit: Double = 120
     static let checkInterval: Duration = .seconds(30)
@@ -997,15 +1023,14 @@ private struct RemotePresence: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task(id: activeState == .key) {
-                model.isWindowInFront = activeState == .key
+                let front = activeState == .key
                 while !Task.isCancelled {
-                    model.setPresence(activeState == .key && UserIdleTime.seconds < Self.idleLimit)
+                    model.setPresence(front && UserIdleTime.seconds < Self.idleLimit, front: front, for: viewer)
                     try? await Task.sleep(for: Self.checkInterval)
                 }
             }
             .onDisappear {
-                model.isWindowInFront = false
-                model.setPresence(false)
+                model.setPresence(false, front: false, for: viewer)
             }
     }
 }
@@ -1018,7 +1043,7 @@ extension RemoteHostView {
 
 }
 
-private struct RemoteDraftAutosave: View {
+struct RemoteDraftAutosave: View {
     @Bindable var draft: TaskComposerDraft
     let drafts: RemoteComposerDrafts
 
@@ -1280,8 +1305,7 @@ struct RemoteTaskView: View {
             rail: { rail },
             trailing: { sidePanel.environment(\.workSurfaceNavigation, sidePanelNavigation) },
             bottom: { terminal(inSidePanel: false) })
-        .environment(\.taskAreaHeader, TaskAreaHeader(height: titleBar.rowHeight, isTitleBar: titleBar.tabs == nil,
-                                                      content: AnyView(RemoteTitleBar(context: titleBar) { header })))
+        .environment(\.taskAreaHeader, titleBar.areaHeader { header })
         .onChange(of: watchedSurfaceID, initial: true) { _, watched in
             if let watched, panels.trailingSurfaceID != watched { showSidePanelTab(watched) }
         }
@@ -1605,9 +1629,10 @@ struct RemoteTaskView: View {
     @ViewBuilder
     private var header: some View {
         if let session = model.sidebar.sessions.first(where: { $0.id.uuidString == conversation.taskID }) {
-            TaskHeaderIdentity(session: session, actions: headerActions)
+            TaskHeaderIdentity(session: session, actions: headerActions, compact: titleBar.pane?.isTitleBar == false)
         }
-        if titleBar.tabs == nil {
+        if let badge = titleBar.hostBadge { badge }
+        if titleBar.tabs == nil, titleBar.pane?.isTitleBar != false {
             WindowDragRegion().frame(minWidth: 8, maxWidth: .infinity)
         } else {
             Color.clear.frame(minWidth: 8, maxWidth: .infinity)
@@ -1637,7 +1662,9 @@ struct RemoteTaskView: View {
                 if case let .turn(turnID) = point { model.fork(taskID, turnID: turnID) } else { model.fork(taskID, turnID: nil) }
             }
         }
-        actions.openCodexSubagent = { [model] taskID in model.select(.task(taskID)) }
+        actions.openCodexSubagent = { [model, open = titleBar.openTask] taskID in
+            if let open { open(taskID) } else { model.select(.task(taskID)) }
+        }
         if model.nextSteps, model.isConnected {
             if model.offersRetry(in: conversation, isEditing: editing != nil) {
                 actions.retryTurn = { turnID in model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: .retry)) }
@@ -1701,7 +1728,9 @@ struct RemoteTaskView: View {
             },
             optionsUnavailable: offersOptions ? nil : L10n.format("It starts with the choices set on %@.", model.name),
             dismiss: { act($0, .dismiss) },
-            openTask: { model.select(.task($0.uuidString)) },
+            openTask: { [open = titleBar.openTask] id in
+                if let open { open(id.uuidString) } else { model.select(.task(id.uuidString)) }
+            },
             canOpenTask: { model.task($0.uuidString) != nil })
     }
 
@@ -1720,6 +1749,8 @@ struct RemoteTaskView: View {
             guard model.task(id.uuidString) != nil else { return .discarded }
             if RemoteHostView.isCommandClick(NSApp.currentEvent) {
                 titleBar.openInNewTab(.session(id))
+            } else if let open = titleBar.openTask {
+                open(id.uuidString)
             } else {
                 model.select(.task(id.uuidString))
             }

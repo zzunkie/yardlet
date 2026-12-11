@@ -223,6 +223,7 @@ struct TaskSidebar: View {
     var onListAtTopChange: (Bool) -> Void = { _ in }
     var onPointerOverList: (Bool) -> Void = { _ in }
     var place: SidebarListPlace? = nil
+    var hosts: MultiHostSidebarContext? = nil
     @FocusState private var isTaskListFocused: Bool
     @State private var position = ScrollPosition()
     @State private var pickedInList: WindowItem?
@@ -281,45 +282,23 @@ struct TaskSidebar: View {
                             .accessibilityElement(children: .combine)
                         } else if let activity {
                             activityEntry(activity)
-                        } else if grouping?.wrappedValue == .state {
+                        } else if let hosts, hosts.showsHostSections {
                             pinnedEntry()
-                            ForEach(layout.states) { section in
-                                stateEntry(section)
+                            RemotePinnedSidebarRows(context: hosts, showsTitle: layout.pinned.isEmpty, searchText: searchText)
+                            LocalHostSidebarHeader(disclosure: hosts.disclosure, isFirst: layout.pinned.isEmpty) {
+                                hosts.actions.newTask(.local)
                             }
-                            if layout.states.isEmpty, layout.pinned.isEmpty, !searchText.isEmpty, cloudRows.all.isEmpty {
-                                Text(L10n.string("No matching tasks."))
-                                    .font(.yardlet(.caption, scale: interfaceScale))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 13)
+                            if !hosts.disclosure.isCollapsed(DesktopHostID.local.disclosureKey)
+                                || isSearching && !layout.rows.isEmpty {
+                                localEntries
                             }
-                            cloudEntry()
+                            ForEach(hosts.hostIDs, id: \.self) { hostID in
+                                RemoteHostSidebarSection(hostID: hostID, context: hosts, searchText: searchText)
+                            }
+                            ConnectAnotherComputerRow(action: hosts.actions.connectAnother)
                         } else {
                             pinnedEntry()
-
-                            if let chats = layout.chats {
-                                chatsEntry(chats)
-                            }
-
-                            SidebarProjectsTitle(
-                                isListed: !layout.sections.isEmpty || (layout.pinned.isEmpty && layout.chats == nil),
-                                onAdd: onAddProject ?? onNewTask,
-                                addLabel: L10n.string(onAddProject == nil ? "New task" : "Add project…"),
-                                topPadding: layout.pinned.isEmpty && layout.chats == nil ? 0 : 16,
-                                taskToMakeProject: taskToMakeProject, onMakeProject: onMakeProject,
-                                chatDrag: onMakeProject == nil ? nil : chatDrag)
-
-                            if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty,
-                               cloudRows.all.isEmpty {
-                                Text(L10n.string("No matching tasks."))
-                                    .font(.yardlet(.caption, scale: interfaceScale))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 13)
-                            } else {
-                                ForEach(layout.sections) { section in
-                                    projectEntry(section)
-                                }
-                            }
-                            cloudEntry()
+                            localEntries
                         }
                     }
                     .padding(.top, 16)
@@ -416,6 +395,49 @@ struct TaskSidebar: View {
         }
         .background(ParityTheme.sidebar)
         .focusSection()
+    }
+
+    private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    @ViewBuilder
+    private var localEntries: some View {
+        if grouping?.wrappedValue == .state {
+            ForEach(layout.states) { section in
+                stateEntry(section)
+            }
+            if layout.states.isEmpty, layout.pinned.isEmpty, !searchText.isEmpty, cloudRows.all.isEmpty {
+                Text(L10n.string("No matching tasks."))
+                    .font(.yardlet(.caption, scale: interfaceScale))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 13)
+            }
+            cloudEntry()
+        } else {
+            if let chats = layout.chats {
+                chatsEntry(chats)
+            }
+
+            SidebarProjectsTitle(
+                isListed: !layout.sections.isEmpty || (layout.pinned.isEmpty && layout.chats == nil),
+                onAdd: onAddProject ?? onNewTask,
+                addLabel: L10n.string(onAddProject == nil ? "New task" : "Add project…"),
+                topPadding: layout.pinned.isEmpty && layout.chats == nil ? 0 : 16,
+                taskToMakeProject: taskToMakeProject, onMakeProject: onMakeProject,
+                chatDrag: onMakeProject == nil ? nil : chatDrag)
+
+            if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty,
+               cloudRows.all.isEmpty {
+                Text(L10n.string("No matching tasks."))
+                    .font(.yardlet(.caption, scale: interfaceScale))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 13)
+            } else {
+                ForEach(layout.sections) { section in
+                    projectEntry(section)
+                }
+            }
+            cloudEntry()
+        }
     }
 
     @ViewBuilder
@@ -809,7 +831,7 @@ private struct SidebarGroupingMenu: View {
     }
 }
 
-private struct SidebarStateHeader: View {
+struct SidebarStateHeader: View {
     let title: String
     let isCollapsed: Bool
     let isFirst: Bool
@@ -1032,7 +1054,7 @@ private struct SidebarNestedLine<Content: View>: View {
     }
 }
 
-private struct SidebarShowMoreButton: View {
+struct SidebarShowMoreButton: View {
     let action: () -> Void
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1221,6 +1243,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
     var nesting: SidebarNesting? = nil
     var onNewNestedTask: ((SessionRecord) -> Void)? = nil
     var mergedNestedArchive: SidebarMergedNestedArchive? = nil
+    var changesList = true
     @State private var isDropTargeted = false
     @State private var nestDrop: TaskNesting.Drop?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1241,7 +1264,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
         lhs.session == rhs.session && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle
             && lhs.projectName == rhs.projectName && lhs.familyPlace == rhs.familyPlace && lhs.familyToggle?.isCollapsed == rhs.familyToggle?.isCollapsed
             && lhs.isSelected == rhs.isSelected && lhs.projectMove == rhs.projectMove
-            && lhs.nesting === rhs.nesting
+            && lhs.nesting === rhs.nesting && lhs.changesList == rhs.changesList
             && (lhs.onRename != nil) == (rhs.onRename != nil)
             && (lhs.onRenameFromConversation != nil) == (rhs.onRenameFromConversation != nil)
             && (lhs.chooseAccount != nil) == (rhs.chooseAccount != nil)
@@ -1274,6 +1297,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
             Button(session.isPinned ? L10n.string("Unpin") : L10n.string("Pin")) {
                 onTogglePinned(session)
             }
+            .disabled(!changesList)
             Button(L10n.string("Rename…")) { onRename?(session) }
                 .disabled(onRename == nil)
             if let onRenameFromConversation {
@@ -1302,6 +1326,7 @@ struct SidebarTaskEntry: View, @MainActor Equatable {
                                      onMakeProject: onMakeProject)
                 .disabled(onMoveToProject == nil)
             Button(L10n.string("Archive"), role: .destructive) { onArchive(session) }
+                .disabled(!changesList)
             if let mergedNestedArchive, !nestedTaskIDs.isEmpty {
                 ArchiveMergedNestedTasksMenuItem(nestedTaskIDs: nestedTaskIDs, archive: mergedNestedArchive)
             }

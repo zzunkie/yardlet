@@ -169,7 +169,7 @@ enum MultiHostSidebarProjection {
         sessions.filter { TaskAttentionProjection.state(of: $0, detail: details[$0.id]) == .unread }.count
     }
 
-    private static func section(for remote: RemoteHost, collapsed: [String: Bool]) -> Section {
+    static func section(for remote: RemoteHost, collapsed: [String: Bool]) -> Section {
         let host = DesktopHostID.remote(remote.id)
         let sidebar = remote.sidebar
         let sessions = sidebar.sessions

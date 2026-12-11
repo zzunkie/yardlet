@@ -75,6 +75,7 @@ enum WindowTabsKeyQA {
             switch item {
             case .home: return "home"
             case .personalAgent: return "agent"
+            case .remoteTask: return "remote"
             case let .session(id): return model.store.sessions.first { $0.id == id }?.title ?? "?"
             case let .split(id):
                 let split = model.splits.splits.first { $0.id == id }

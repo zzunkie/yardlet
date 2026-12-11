@@ -183,8 +183,12 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     }
     private var pendingLinks: [URL] = []
     var remoteHosts: RemoteHostDirectory? {
-        didSet { openPendingLinks() }
+        didSet {
+            followSleep()
+            openPendingLinks()
+        }
     }
+    private var sleepObservers: [NSObjectProtocol] = []
     let workActivity = RunningWorkActivity()
     let networkWatch = NetworkWatch()
     var menuBar: MenuBarStatusItem?
@@ -221,6 +225,21 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         if QABackground.isOn { return }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func followSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in sleepObservers { center.removeObserver(observer) }
+        sleepObservers = []
+        guard remoteHosts != nil else { return }
+        sleepObservers = [
+            center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.remoteHosts?.pauseAutoConnect() }
+            },
+            center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.remoteHosts?.wakeAutoConnect() }
+            },
+        ]
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -493,6 +512,7 @@ struct NativeHarnessClientApp: App {
                     if !model.usesVisualFixture {
                         appDelegate.remoteHosts = remoteHosts
                         model.followRemoteHosts(remoteHosts)
+                        remoteHosts.startAutoConnect()
                     }
                     if !model.usesVisualFixture, appDelegate.workActivity.lidHelper == nil {
                         let lidHelper = LidSleepHelper.live()
