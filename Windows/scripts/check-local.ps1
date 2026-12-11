@@ -168,6 +168,38 @@ function Select-Named($root, [string] $text) {
     return $true
 }
 
+function Check-SidePanels($root) {
+    $review = Wait-For { Find-Named $root 'Review' $Types::Button } 10
+    if (-not $review) { return 'no Review button in the header' }
+    Invoke-Element $review
+    if (-not (Wait-For { (Read-Events) -contains 'side panel: review' } 10)) { return 'Review did not open' }
+    $script:summary.reviewPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'review: *' } | Select-Object -Last 1 } 30)"
+    Start-Sleep -Seconds 1
+    Save-Screen 'review-panel'
+    $files = Find-Named $root 'Files' $Types::Button
+    if (-not $files) { return 'no Files button in the header' }
+    Invoke-Element $files
+    if (-not (Wait-For { (Read-Events) -contains 'side panel: files' } 10)) { return 'Files did not open' }
+    $script:summary.filesPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'files: *' } | Select-Object -Last 1 } 30)"
+    Start-Sleep -Seconds 1
+    Save-Screen 'files-panel'
+    try {
+        $transform = $root.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
+        $bounds = $root.Current.BoundingRectangle
+        $transform.Resize(760, 640)
+        Start-Sleep -Seconds 1
+        Save-Screen 'files-panel-narrow'
+        $transform.Resize($bounds.Width, $bounds.Height)
+        Start-Sleep -Milliseconds 500
+    } catch {
+        $script:summary.sidePanelResize = "$_"
+    }
+    Invoke-Element (Find-Named $root 'Files' $Types::Button)
+    if (-not (Wait-For { (Read-Events) -contains 'side panel: closed' } 10)) { return 'Files did not close' }
+    Save-Screen 'side-panel-closed'
+    return 'review and files'
+}
+
 function Open-App([string] $label) {
     $script:eventLog = Join-Path $OutDirectory "$Name-$label-events.log"
     $env:YARDLET_QA_EVENT_LOG = $script:eventLog
@@ -251,6 +283,8 @@ $summary.opened = $opened -join ' | '
 Save-Screen 'file-change'
 if (-not $diffLine) { Finish 'the file change did not open to its diff' }
 $summary.fileChange = "$($diffLine.Current.Name)"
+$summary.sidePanels = Check-SidePanels $main
+if ($summary.sidePanels -ne 'review and files') { Finish "side panels: $($summary.sidePanels)" }
 $process.Kill()
 $process.WaitForExit()
 

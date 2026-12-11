@@ -69,7 +69,7 @@ final class RemoteHostWindow {
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.onUpdate = { [weak self] shown in
             self?.markSelection(shown.selection)
-            self?.header?.show(shown.session)
+            self?.header?.show(shown.session, panel: self?.detail?.panel)
         }
         self.detail = detail
 

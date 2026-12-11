@@ -114,6 +114,24 @@ final class SurfaceParityLintTests: XCTestCase {
         }
     }
 
+    private static let windowsCapabilityReads: [DesktopSurface: String] = [
+        .sidePanelFiles: "offersFilesPanel",
+        .sidePanelReview: "offersReviewPanel"
+    ]
+
+    func testWindowsRemoteSurfacesReadTheirCapability() throws {
+        let windows = try Self.code(in: ["WinUI/"])
+        for surface in DesktopSurface.allCases
+        where DesktopSurfaceRegistry.state(of: surface, on: .windowsRemote) == .capabilityGated {
+            guard let capability = Self.windowsCapabilityReads[surface] else {
+                XCTFail("\(surface) is gated on Windows; name the capability the Windows app reads for it")
+                continue
+            }
+            XCTAssertTrue(Self.references(capability, in: windows),
+                          "\(surface) is gated on Windows, but the Windows app does not read \(capability)")
+        }
+    }
+
     func testSurfaceRegistryMatchesFilesAndAllowlists() throws {
         let files = try Self.remoteScreenFiles()
         let registered = DesktopSurfaceRegistry.parallelLegacyFiles

@@ -29,6 +29,7 @@ final class MainWindow {
     private var shownSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
     private let taskPane = Grid()
+    private lazy var localPanel = TaskSidePanel(conversation: taskPane, log: log)
     private var newTask: NewTaskPane?
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
@@ -129,7 +130,7 @@ final class MainWindow {
         self.header = header
         let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
         self.chrome = chrome
-        chrome.body.child = taskPane
+        chrome.body.child = localPanel.view
         WindowChrome.styleContent(content)
         content.child = chrome.surface
         let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
@@ -191,7 +192,7 @@ final class MainWindow {
             leaveRemote()
             stopPicker()
             newTask?.hide()
-            setBody(taskPane)
+            setBody(localPanel.view)
             shown = .task
             choose(id)
             if reads { Task { await model.store.markRead(id: id) } }
@@ -326,7 +327,8 @@ final class MainWindow {
     private func remoteUpdated(_ hostID: String, _ shown: RemoteHostDetail.Shown) {
         guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
         header?.show(shown.session, actions: hostTaskActions(hostID),
-                     host: TaskHeader.Host(name: hostModel.name, connection: shown.connection))
+                     host: TaskHeader.Host(name: hostModel.name, connection: shown.connection),
+                     panel: hostDetails[hostID]?.panel)
         if shown.selection == .newTask {
             if pickerChosen != .remote(hostID) { followPicker(chosen: .remote(hostID)) }
         } else {
@@ -445,7 +447,14 @@ final class MainWindow {
                 self.showHome()
             }
         }
-        if shown == .task { header?.show(session, actions: actions) } else if shown != .remote { header?.show(nil) }
+        localPanel.show(session.map {
+            .local(id: $0.id, workspace: $0.workspaceURL, additionalRoots: $0.additionalRootURLs)
+        })
+        if shown == .task {
+            header?.show(session, actions: actions, panel: localPanel)
+        } else if shown != .remote {
+            header?.show(nil)
+        }
         if session?.id != shownSessionID {
             shownSessionID = session?.id
             if let session { log.write("showing: \(session.title)") }

@@ -16,6 +16,7 @@ final class RemoteHostDetail {
     private let body = Border()
     private let banner: RemoteConnectionBanner
     private let pane: RemoteTaskPane
+    let panel: TaskSidePanel
     private let newTask: RemoteNewTaskPane
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
@@ -47,6 +48,7 @@ final class RemoteHostDetail {
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
         banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
+        panel = TaskSidePanel(conversation: pane.view, host: model, log: log)
         newTask = RemoteNewTaskPane(model: model, drafts: drafts, log: log)
         pane.windowHandle = windowHandle
         newTask.windowHandle = windowHandle
@@ -109,6 +111,7 @@ final class RemoteHostDetail {
         showing = nil
         body.child = nil
         pane.show(nil)
+        panel.show(nil)
     }
 
     private func watchOwnTask() {
@@ -117,6 +120,7 @@ final class RemoteHostDetail {
 
     func forget() {
         hide()
+        panel.forgetAll()
         if !followsModel { ownSelection = .none }
     }
 
@@ -154,6 +158,7 @@ final class RemoteHostDetail {
                 showing = .unpaired
                 body.child = unpaired
                 pane.show(nil)
+                panel.show(nil)
                 log.write("remote unpaired: \(model.name)")
                 onUnpaired()
             }
@@ -163,11 +168,13 @@ final class RemoteHostDetail {
             if showing == .newTask { newTask.hide() }
             if showing != .task {
                 showing = .task
-                body.child = pane.view
+                body.child = panel.view
             }
             pane.show(taskID)
+            panel.show(.remote(taskID: taskID))
         } else if isNewTask {
             pane.show(nil)
+            panel.show(nil)
             if showing != .newTask {
                 showing = .newTask
                 body.child = newTask.view
@@ -176,6 +183,7 @@ final class RemoteHostDetail {
             }
         } else {
             pane.show(nil)
+            panel.show(nil)
             if showing == .newTask { newTask.hide() }
             if showing != .placeholder {
                 showing = .placeholder
