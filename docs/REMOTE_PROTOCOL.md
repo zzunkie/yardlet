@@ -1607,7 +1607,11 @@ The phone opens what a task made and what its conversation names: the files the 
 the task's own folders, and a file elsewhere that the task's conversation names, as the Mac's window opens it from
 that conversation. Together these are the task's files. Files the other way, from the phone to the Mac, are §15.20.
 
-- The snapshot carries `taskFiles: true` when the Mac answers the requests below. A phone offers them only then.
+- The snapshot carries `taskFiles: true` when the host answers the requests below: a Mac or a Windows host, not yet a
+  Linux one. A phone offers them only then. A Windows host takes and answers paths by its own rules (a drive path
+  such as `C:\Users\example\report.pdf`, `\` or `/` between names, names compared as NTFS does), withholds a named
+  file under the home folder's hidden entries or `AppData`, and serves no file through a reparse point of any kind
+  (docs/PLATFORM_PORTABILITY.md, "Paths and executable lookup").
 - ```json
   {"id": "34", "type": "taskOutputs", "taskId": "4C1F…"}
   ```
@@ -2156,7 +2160,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
 
 ### 15.26 Review
 
-A snapshot may advertise `reviewReading: true`. Older hosts omit it; clients keep the panel unavailable.
+A snapshot may advertise `reviewReading: true`, and does when the host serves files (§15.22). Older hosts, and hosts
+that serve no files, omit it; clients keep the panel unavailable.
 `readReview` takes `taskId` and `reviewQuery`, an object with `operation` and optional `repository`,
 `target`, `revision`, and `path`. The answer holds a `review` object. The desktop uses the same Review
 pane and scope/file selectors as its local window, backed by these reads. The window passes only `taskId`;
@@ -2995,7 +3000,8 @@ capability. The shared connector list still contains only the normal display pro
 
 ### 15.38 The host's mail and calendar
 
-The optional snapshot flags `hostCalendar: true` and `hostMail: true` advertise the requests and event below, with
+The optional snapshot flags `hostCalendar: true` and `hostMail: true` advertise the requests and event below
+(`hostMail` only from a host that opens mail connections: a Mac, not yet a Windows or Linux one), with
 which a remote desktop window shows the host's own calendar and mailbox: the accounts they hold there
 (docs/CALENDAR.md, "Accounts"; docs/MAILBOX.md, "Accounts"), read through the host's own transports, while each is on.
 Phones and older clients may ignore the flags and the event.
