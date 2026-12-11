@@ -19,7 +19,7 @@ final class YardletApp: XamlApplication {
         let timeZone = WindowsTimeZone.adopt()
         VelopackStart.run()
         if let link = WindowsLinkProtocol.link(in: CommandLine.arguments), WindowsLinkForwarding.forward(link) {
-            exit(0)
+            ExitProcess(0)
         }
         MainActor.assumeIsolated { QAEventLog.shared.write(timeZone) }
         let note = WindowsAppRuntimeDeployment.ensure(within: 180)
