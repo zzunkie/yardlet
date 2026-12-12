@@ -81,7 +81,7 @@ final class YardletSparkle: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
                  state: SPUUserUpdateState) {
-        if choice == .skip, readyVersion == updateItem.displayVersionString { readyVersion = nil }
+        if choice == .skip || choice == .dismiss && state.stage != .installing { readyVersion = nil }
     }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
@@ -89,6 +89,7 @@ final class YardletSparkle: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        if error != nil { readyVersion = nil }
         updateCycleEnded()
     }
 }

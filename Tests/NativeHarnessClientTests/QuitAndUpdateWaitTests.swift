@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
@@ -252,6 +253,30 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         let strip = SidebarUpdateStrip(line: context.update() ?? .waiting) { context.onSelect(.installUpdate) }
         strip.onRestart()
         XCTAssertEqual(box.chosen, [.installUpdate], "The strip asks for the update the build installs with")
+    }
+
+    func testAReadySparkleUpdateLastsUntilItsCycleFails() throws {
+        let sparkle = try XCTUnwrap(YardletSparkle(info: ["SUFeedURL": "https://example.com/appcast.xml",
+                                                          "SUPublicEDKey": "key"]))
+        let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main,
+                                 userDriver: SPUStandardUserDriver(hostBundle: .main, delegate: nil), delegate: nil)
+        let item = try XCTUnwrap(SUAppcastItem(dictionary: [
+            "title": "Yardlet 0.12.3", "sparkle:version": "123", "sparkle:shortVersionString": "0.12.3",
+            "enclosure": ["url": "https://example.com/Yardlet.zip", "length": "1"],
+        ]))
+        var ended = 0
+        sparkle.updateCycleEnded = { ended += 1 }
+
+        XCTAssertFalse(sparkle.updater(updater, willInstallUpdateOnQuit: item, immediateInstallationBlock: {}))
+        XCTAssertEqual(sparkle.readyVersion, "0.12.3")
+        sparkle.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(sparkle.readyVersion, "0.12.3", "The update waits for the next quit")
+
+        sparkle.updater(updater, willInstallUpdate: item)
+        sparkle.updater(updater, didFinishUpdateCycleFor: .updates,
+                        error: NSError(domain: SUSparkleErrorDomain, code: Int(SUError.installationError.rawValue)))
+        XCTAssertNil(sparkle.readyVersion, "A failed install leaves nothing to restart for")
+        XCTAssertEqual(ended, 2)
     }
 
     func testCheckForUpdatesIsEnabledTheSameWayInBothMenus() throws {
