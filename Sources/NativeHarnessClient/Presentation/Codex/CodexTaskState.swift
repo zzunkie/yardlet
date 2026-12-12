@@ -317,27 +317,36 @@ enum CodexAsyncQuestionReply {
         "[\"request_user_input_async\",\(json(messageID)),\(index)]"
     }
 
-    static func message(_ answers: [Answer]) -> String {
+    static func message(_ answers: [Answer]) -> String? {
+        guard !answers.isEmpty else { return nil }
         let entries = answers.map { answer in
             "{\"questionItemId\":\(json(answer.questionItemID)),\"question\":\(json(answer.question)),\"answer\":\(json(answer.answer))}"
         }
         return "\(opening)\n[\(entries.joined(separator: ","))]\n\(closing)"
     }
 
+    static func isSkip(_ text: String) -> Bool {
+        entries(in: text)?.isEmpty == true
+    }
+
     static func answers(in text: String) -> [Answer]? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix(opening), trimmed.hasSuffix(closing),
-              trimmed.count >= opening.count + closing.count else { return nil }
-        let body = trimmed.dropFirst(opening.count).dropLast(closing.count)
-        guard let data = String(body).data(using: .utf8),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return nil }
-        let entries: [JSONValue] = value.arrayValue ?? (value.objectValue != nil ? [value] : [])
+        guard let entries = entries(in: text) else { return nil }
         let answers = entries.compactMap { entry -> Answer? in
             guard let id = entry["questionItemId"]?.stringValue, let question = entry["question"]?.stringValue,
                   let answer = entry["answer"]?.stringValue else { return nil }
             return Answer(questionItemID: id, question: question, answer: answer)
         }
         return answers.isEmpty || answers.count != entries.count ? nil : answers
+    }
+
+    private static func entries(in text: String) -> [JSONValue]? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(opening), trimmed.hasSuffix(closing),
+              trimmed.count >= opening.count + closing.count else { return nil }
+        let body = trimmed.dropFirst(opening.count).dropLast(closing.count)
+        guard let data = String(body).data(using: .utf8),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return nil }
+        return value.arrayValue ?? (value.objectValue != nil ? [value] : nil)
     }
 
     static func readableText(_ answers: [Answer]) -> String {

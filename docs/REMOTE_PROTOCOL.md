@@ -2559,7 +2559,7 @@ is capped at 500 characters, custom answers at 8,000 and the offered plan at 200
 `implementPlan`, `answer`, `answerWhileWorking`, `retry`, and `resumeAfterReset`. Question answers carry
 `text` (at most 32,000 characters), the same provider-native reply the local question form submits.
 The host rereads the named turn and validates that the action remains available. Question replies must
-use the provider-native answer envelope and reference only current question IDs; the host rebuilds
+use the provider-native answer envelope, answer at least one question and reference only current question IDs (a client whose person skips every question sends no command and closes its card); the host rebuilds
 the reply with its own question titles. A working-turn answer requires that same turn to remain active.
 The client captures the shown turn ID in the button's handler, so a stale button cannot target a newer turn. Plan implementation
 uses the plan on the host, ignoring client text. Retry uses the host's retry path. Resume targets the

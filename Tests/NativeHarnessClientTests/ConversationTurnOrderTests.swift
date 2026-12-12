@@ -182,9 +182,9 @@ final class ConversationTurnOrderTests: XCTestCase {
         }
         XCTAssertTrue(sentTo.isEmpty)
 
-        let reply = CodexAsyncQuestionReply.message([.init(
+        let reply = try XCTUnwrap(CodexAsyncQuestionReply.message([.init(
             questionItemID: questionID, question: "Sign in again in the Apple Developer tab, then tell me.", answer: "Done"
-        )])
+        )]))
         asking.items.append(decoder.item(from: Self.user("u9", reply), fallbackID: "u9", lifecycle: .completed))
         XCTAssertEqual(try project(asking).actions.questionsToAnswer, [], "a reply named it")
     }

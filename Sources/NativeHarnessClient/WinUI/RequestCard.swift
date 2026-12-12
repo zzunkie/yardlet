@@ -1059,6 +1059,13 @@ final class CodexQuestionCard {
         refreshers = []
         fields = []
         let steps = self.steps
+        if answers == nil, CodexQuestionSkips.shared.unskipped(questions).isEmpty {
+            view.background = nil
+            view.borderBrush = nil
+            view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+            view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+            return
+        }
         if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
             content.spacing = 0
             view.background = nil
@@ -1255,8 +1262,9 @@ final class CodexQuestionCard {
             guard let value = input.answer(for: ConversationQuestionStep(question))?.values.first else { return nil }
             return CodexAsyncQuestionReply.Answer(questionItemID: question.itemID, question: question.title, answer: value)
         })
+        if reply == nil { CodexQuestionSkips.shared.skip(questions) }
         draw()
-        onAnswer(reply)
+        if let reply { onAnswer(reply) }
     }
 
     private func refresh() {

@@ -35,9 +35,9 @@ extension AppModelRemoteBridge {
             let questions = Dictionary(turn.actions.questionsToAnswer.map { ($0.itemID, $0) }, uniquingKeysWith: { _, newer in newer })
             guard Set(answers.map(\.questionItemID)).count == answers.count,
                   answers.allSatisfy({ questions[$0.questionItemID] != nil }) else { return RemoteError(.notAllowed) }
-            let reply = CodexAsyncQuestionReply.message(answers.map { answer in
+            guard let reply = CodexAsyncQuestionReply.message(answers.map { answer in
                 .init(questionItemID: answer.questionItemID, question: questions[answer.questionItemID]!.title, answer: answer.answer)
-            })
+            }) else { return RemoteError(.notAllowed) }
             if action == .answerWhileWorking {
                 guard Self.codexState(of: session, in: model)?.activeTurnID == turnID else { return RemoteError(.notAllowed) }
             }

@@ -140,7 +140,9 @@ struct CodexQuestionOptions: View {
     var body: some View {
         let steps = steps
         Group {
-            if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
+            if answers == nil, CodexQuestionSkips.shared.unskipped(questions).isEmpty {
+                EmptyView()
+            } else if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
                 ConversationAnsweredBlock {
                     ConversationOutcomeLabel(symbol: "checkmark.circle", state: L10n.string("Answered"),
                                              title: L10n.string("Questions"))
@@ -174,10 +176,14 @@ struct CodexQuestionOptions: View {
     private func send() {
         guard canSend, let onAnswer else { return }
         sent = input
-        onAnswer(Self.reply(questions, input: input))
+        if let reply = Self.reply(questions, input: input) {
+            onAnswer(reply)
+        } else {
+            CodexQuestionSkips.shared.skip(questions)
+        }
     }
 
-    static func reply(_ questions: [CodexAsyncQuestion], input: ConversationRequestFormInput) -> String {
+    static func reply(_ questions: [CodexAsyncQuestion], input: ConversationRequestFormInput) -> String? {
         CodexAsyncQuestionReply.message(questions.compactMap { question in
             guard let value = input.answer(for: ConversationQuestionStep(question))?.values.first else { return nil }
             return CodexAsyncQuestionReply.Answer(questionItemID: question.itemID, question: question.title, answer: value)

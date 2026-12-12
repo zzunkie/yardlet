@@ -49,6 +49,9 @@ final class RemoteTaskControlsTests: XCTestCase {
         let staleAnswer = CodexAsyncQuestionReply.message([.init(questionItemID: "old-question", question: "Old?", answer: "/init")])
         let rejected = await client.response(to: .nextStep(taskID: taskID, turnID: remote.id, action: .answer, text: staleAnswer))
         XCTAssertEqual(rejected.error?.code, .notAllowed)
+        let skipped = await client.response(to: .nextStep(taskID: taskID, turnID: remote.id, action: .answer,
+            text: CodexAsyncQuestionReply.opening + "\n[]\n" + CodexAsyncQuestionReply.closing))
+        XCTAssertEqual(skipped.error?.code, .notAllowed, "an empty reply never reaches the model")
         let lateSteer = await client.response(to: .nextStep(taskID: taskID, turnID: remote.id, action: .answerWhileWorking,
             text: CodexAsyncQuestionReply.message([.init(questionItemID: remote.actions.questionsToAnswer[0].itemID,
                 question: "Wrong client title", answer: "JSON")])))

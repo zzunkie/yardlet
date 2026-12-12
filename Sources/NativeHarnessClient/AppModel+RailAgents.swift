@@ -17,8 +17,9 @@ extension AppModel {
         var questions: [CodexAsyncQuestion] = []
         if child.harness == .codex, followUps.queue(for: child.id).isEmpty,
            let turn = codexPresentationBySessionID[child.id]?.thread?.turns.last {
-            questions = turn.status.isTerminal ? CodexConversationProjection.questionsToAnswer(in: turn)
-                : CodexConversationProjection.pendingQuestions(in: turn)
+            questions = CodexQuestionSkips.shared.unskipped(
+                turn.status.isTerminal ? CodexConversationProjection.questionsToAnswer(in: turn)
+                    : CodexConversationProjection.pendingQuestions(in: turn))
         }
         guard waitsOnRequest || !questions.isEmpty else { return nil }
         let pending = waitsOnRequest

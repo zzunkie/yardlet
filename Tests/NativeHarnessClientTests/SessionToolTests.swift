@@ -932,7 +932,7 @@ final class SessionToolTests: XCTestCase {
         }
         func reply(to id: String, _ title: String, _ answer: String) -> String {
             CodexAsyncQuestionReply.message([.init(questionItemID: CodexAsyncQuestionReply.itemID(messageID: id, index: 0),
-                                                   question: title, answer: answer)])
+                                                   question: title, answer: answer)])!
         }
         let decoder = CodexTaskDecoder()
         var thread = try XCTUnwrap(decoder.thread(from: .object(["id": .string("thread-quotes")])))
@@ -1149,8 +1149,8 @@ final class SessionToolTests: XCTestCase {
 
         let codex = try XCTUnwrap(model.store.sessions.first { $0.id == fixture.codex.id })
         let step = ConversationQuestionStep(codexRow.questions[0])
-        let reply = CodexQuestionOptions.reply(codexRow.questions,
-                                               input: ConversationRequestFormInput(text: [step.id: "No, I'll read them first"]))
+        let reply = try XCTUnwrap(CodexQuestionOptions.reply(codexRow.questions,
+                                               input: ConversationRequestFormInput(text: [step.id: "No, I'll read them first"])))
         await model.submitCodex(CodexComposerDraft(inputs: [.text(reply)]), action: .automatic, to: codex)
         let submitted = await fixture.codexAdapter.codexSubmissions.map(\.0.text)
         XCTAssertEqual(submitted.last, reply)
