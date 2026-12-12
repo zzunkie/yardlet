@@ -89,11 +89,11 @@ final class TaskContinuationCoordinator {
             await model.switchAccount(to: connection, for: current)
             return
         }
-        guard connection != current.connection else {
+        guard TaskAccountSwitch.binding(for: connection) != current.connection else {
             cancelAccountSwitchAfterTurn(for: current.id)
             return
         }
-        guard TaskAccountSwitch.allows(connection, for: current) else { return }
+        guard TaskAccountSwitch.allows(connection, for: current, defaultHome: model.connections.codexDefaultHome) else { return }
         accountSwitchesAfterTurn[current.id] = connection
         if !working { switchAccountAfterTurn(current.id) }
     }
@@ -182,14 +182,16 @@ final class TaskContinuationCoordinator {
                                        automatic: AutomaticAccountMove? = nil) async {
         guard let model else { return }
         let target = model.connections.connections.first { $0.id == target.id } ?? target
-        if TaskAccountSwitch.allows(target, for: task) {
+        if TaskAccountSwitch.allows(target, for: task, defaultHome: model.connections.codexDefaultHome) {
             await model.switchAccount(to: target, for: task)
+        } else if task.harness == .codex {
+            model.errorBySessionID[task.id] = ProviderConnectionError.invalidBinding.localizedDescription
         } else {
             model.errorBySessionID[task.id] = L10n.format(
                 "%@ no longer shares this task's conversation history, so the task stays on its account.",
                 model.accountChoice(harness: task.harness, connection: target).title)
         }
-        let moved = model.store.sessions.first(where: { $0.id == task.id })?.connection == target
+        let moved = model.store.sessions.contains { $0.id == task.id && $0.connection == TaskAccountSwitch.binding(for: target) }
         if let automatic, moved {
             await model.finishAutomaticAccountMove(automatic, of: task.id)
         } else if !moved, automatic == nil {
@@ -244,14 +246,15 @@ final class TaskContinuationCoordinator {
     func continueWithAccount(_ connection: ProviderConnection, for session: SessionRecord, afterPaymentRefusal: Bool = false) async {
         guard let model else { return }
         if afterPaymentRefusal {
-            guard model.connections.snapshots[connection.id]?.state == .signedIn,
+            guard model.connections.snapshot(for: session.harness,
+                  connection: TaskAccountSwitch.binding(for: connection))?.state == .signedIn,
                   !model.connections.isMovingAway(connection) else { return }
         }
         usageLimitSwitchErrorBySessionID.removeValue(forKey: session.id)
         model.errorBySessionID.removeValue(forKey: session.id)
         await model.switchAccount(to: connection, for: session)
         guard let updated = model.store.sessions.first(where: { $0.id == session.id }),
-              updated.connection == connection, model.handlesBySessionID[updated.id] != nil,
+              updated.connection == TaskAccountSwitch.binding(for: connection), model.handlesBySessionID[updated.id] != nil,
               model.errorBySessionID[updated.id] == nil else {
             if let message = model.errorBySessionID[session.id] { usageLimitSwitchErrorBySessionID[session.id] = message }
             return

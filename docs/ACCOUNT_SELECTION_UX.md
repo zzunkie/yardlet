@@ -21,11 +21,15 @@ share an email or a provider.
   ago", and Yardlet looks them up again in the background and updates each one as its answer arrives. A signed-out
   account shows as signed out, and a lookup that could not finish shows "Couldn't refresh · updated N min. ago". Every
   harness uses the same rows, limits and wording.
-- In a Claude Code task, **Choose account…** opens the account sheet from the task title menu or the sidebar row's
+- In a Claude Code or Codex task, **Choose account…** opens the account sheet from the task title menu or the sidebar row's
   context menu. Both menus offer it in a remote Mac window when the host supports task actions.
+  The same choices appear in the session rail under **Settings › Account**. Claude accounts need shared
+  history. For a saved native Codex thread, choosing a different signed-in home copies the conversation
+  there and resumes the same thread. Choosing the default login again brings the latest copy back. The
+  previous home retains its copy. A pending choice can be cancelled while the current turn finishes.
 - There is one account list (`AccountList`), and it shows in four places with the same rows, update wording and
   refresh position: the popover of the new task's account chip (that harness's default sign-in and
-  saved accounts), a task's **Choose account** sheet (only accounts that share that task's history, most remaining limit
+  saved accounts), a task's **Choose account** sheet (eligible accounts, most remaining limit
   first), the limit card's **Continue with another account** popover (the same list) and Settings › Harness Accounts (harness
   filter and search, grouped by account). Where an account is chosen for a task, its limits are bars with their reset
   times. Settings › Harness Accounts is about the accounts themselves (sign-in, which account new tasks use, adding and
@@ -85,7 +89,10 @@ share an email or a provider.
 When a local send would use an exhausted plan, the new-task or task composer keeps the draft and attachments.
 A notice above the input names the account, says the plan is 100% used, gives the reset time when available
 and warns that sending now could cost extra. **Switch account** is available when another usable account
-has room. An existing task can switch only where its history is shared. Switching leaves the draft for review.
+has room. Claude Code requires shared history. A saved native Codex task can switch to a different signed-in
+home, including the default login. Switching leaves the draft for review. With a Codex switch pending, a
+normal send waits in the queue and the account that delivers it is checked then. Sending directly into
+the running turn still checks the current account.
 
 **Send anyway** submits the current draft once. The host checks the account, model and exhausted window again
 at delivery. The confirmation belongs to this call alone. It is never saved, attached to a queued message,

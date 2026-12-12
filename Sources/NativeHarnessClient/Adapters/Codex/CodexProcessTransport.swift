@@ -65,9 +65,13 @@ actor CodexProcessTransport: CodexTransport {
         let environment = try await environmentManager?.processEnvironment(scope: environmentScope).values
         if let channel, channel.isRunning { return }
         try requireNotStopped()
+        var arguments = ["app-server", "--stdio"]
+        if case .codexAppServer = resourceOwner {
+            arguments += ["-c", "thread_unload_delay_secs=0"]
+        }
         let channel = try LineDelimitedProcessChannel(
             .init(executableURL: executableURL,
-                  arguments: ["app-server", "--stdio"],
+                  arguments: arguments,
                   environment: environment,
                   resourceOwner: resourceOwner,
                   processRegistry: processRegistry),

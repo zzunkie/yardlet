@@ -4848,3 +4848,7 @@
 "Sending now may incur extra charges." = "Sending now may incur extra charges.";
 "Send anyway" = "Send anyway";
 "Switch account" = "Switch account";
+"Codex couldn't find the saved conversation in this account." = "Codex couldn't find the saved conversation in this account.";
+"This account has more than one copy of the Codex conversation." = "This account has more than one copy of the Codex conversation.";
+"Codex can't safely copy the conversation between these folders." = "Codex can't safely copy the conversation between these folders.";
+"Another process is using this Codex conversation. Try again when it finishes." = "Another process is using this Codex conversation. Try again when it finishes.";

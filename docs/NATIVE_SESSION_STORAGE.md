@@ -29,8 +29,8 @@ every read of saved history use the values stored on the task; none of them look
   that reads settings follows the native default.
 - Importing native history compares the scope and the ID together. Even if the same string ID exists in a separate
   home, the wrong existing task is not chosen.
-- Config, authentication, history and SQLite are not copied to a new home, and `sqlite_home` in the original config is
-  not rewritten.
+- Creating an account copies no config, authentication, history or SQLite database and leaves `sqlite_home`
+  alone. An explicit Codex account switch copies only the selected thread's rollout as described below.
 
 ## Continuing after a task folder is removed
 
@@ -71,7 +71,20 @@ accounts share. No built-in harness chooses an account that way, so `ProviderCon
 binding whose selector is not nil, and creating, attaching or rebinding a task with such a binding fails. The field
 stays only so that a saved task's binding is written back exactly as it was read.
 
-No action moves an existing task to another account folder, with one exception for Claude: a task's binding changes only
+**Codex account switch.** Only a native task with a saved thread can switch homes. The legacy dedicated
+scope stays isolated. After detach, `CodexAccountRollout` finds the thread's unique rollout in `sessions`
+or `archived_sessions` under the source home. It copies the bytes of the JSONL or Zstandard file into
+`sessions/YYYY/MM/DD` in the destination, using the date in the filename. The write uses a temporary file
+and atomic replacement. Older copies of that ID in other locations or formats in the destination are removed.
+The active source wins on each return trip. No other thread moves. Each App Server owns its local index.
+
+The source stays intact. A missing or ambiguous source, a busy writer or a failed copy leaves the original
+binding in place. Yardlet restores that binding if the new App Server cannot resume the same thread.
+A return to the default login stores a null binding. Task ID, workspace, drafts and reading position
+belong to the same Yardlet task throughout. See [Provider connections](PROVIDER_CONNECTIONS.md) for
+the limits of cross-account replay.
+
+**Claude account switch.** A task's binding changes only
 when the `projects` folders of the two account folders resolve to the same real folder (`TaskAccountSwitch`,
 `ClaudeConversationStorage`). The history is then already in the same place, so nothing is moved or copied, and the
 provider ID, scope and history location stay the same. Reading Claude history follows only the one `projects` link

@@ -152,7 +152,7 @@ final class TaskComposer {
         let draft = model.composerDrafts.tasks.draft(for: id)
         let (state, text, notice, carried, edit, limit) = withObservationTracking {
             (read(id), draft.text, draft.notice, draft.attachments, draft.editState,
-             draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0) })
+             draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }

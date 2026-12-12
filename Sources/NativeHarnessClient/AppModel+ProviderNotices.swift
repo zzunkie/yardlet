@@ -14,9 +14,15 @@ extension AppModel {
         if session.harness == .codex {
             return TaskProviderNotices(
                 resumedAfterRestart: resumedAfterRestart, reconnecting: reconnecting, canContinue: canContinue,
+                switchError: usageLimitSwitchErrorBySessionID[session.id],
+                accounts: { [self] in usageLimitAccountOptions(for: session) },
                 refreshAccounts: { [self] in
+                    await refreshUsageLimitAccounts(for: session)
                     await connections.check(connections.choice(for: .codex, connection: session.connection),
                         runtimeSelections: runtimeSelections)
+                },
+                continueWithAccount: { [self] connection in
+                    Task { await continueAfterUsageLimit(using: connection, for: session) }
                 },
                 usageReset: usageReset)
         }

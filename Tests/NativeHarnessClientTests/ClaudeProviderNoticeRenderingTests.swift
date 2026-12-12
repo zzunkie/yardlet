@@ -22,7 +22,7 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                 draft.text = width == 320 ? "보고서를 검토해 주세요." : "Review the project report."
                 draft.blockedAction = .automatic
                 var actions = ComposerActions()
-                actions.planLimit = { limit }
+                actions.planLimit = { _ in limit }
                 actions.switchAccount = { {} }
                 actions.sendOnce = { _, _ in }
                 let view = PromptComposer(harness: .claudeCode, composerDraft: draft, isRunning: false, actions: actions)

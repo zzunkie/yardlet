@@ -17,6 +17,37 @@ final class PosixFilesTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    func testCodexTransferRespectsAnIndependentLinuxWriter() throws {
+        let id = UUID().uuidString.lowercased()
+        let source = folder.appending(path: "source")
+        let target = folder.appending(path: "target")
+        let history = "sessions/2026/01/02/rollout-2026-01-02T03-04-05-\(id).jsonl"
+        let lock = target.appending(path: "thread-writer-locks/\(id).lock")
+        try FileManager.default.createDirectory(at: source.appending(path: history).deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: lock.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data("saved".utf8)
+        try bytes.write(to: source.appending(path: history))
+        let writer = Process()
+        let input = Pipe(), output = Pipe()
+        writer.executableURL = URL(filePath: "/usr/bin/flock")
+        writer.arguments = ["-n", lock.path, "/bin/sh", "-c", "printf x; cat"]
+        writer.standardInput = input
+        writer.standardOutput = output
+        try writer.run()
+        defer { if writer.isRunning { try? input.fileHandleForWriting.close() } }
+        XCTAssertEqual(try output.fileHandleForReading.read(upToCount: 1), Data("x".utf8))
+        XCTAssertThrowsError(try CodexAccountRollout.copy(threadID: id, from: source, to: target)) {
+            XCTAssertEqual($0 as? CodexAccountRollout.Failure, .busy)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.appending(path: history).path))
+        try input.fileHandleForWriting.close()
+        writer.waitUntilExit()
+        XCTAssertEqual(writer.terminationStatus, 0)
+        try CodexAccountRollout.copy(threadID: id, from: source, to: target)
+        XCTAssertEqual(try Data(contentsOf: target.appending(path: history)), bytes)
+    }
+
     func testReadsBeneathTheRootAndRefusesLinks() throws {
         let root = folder.appending(path: "projects", directoryHint: .isDirectory)
         let project = root.appending(path: "-work-app", directoryHint: .isDirectory)

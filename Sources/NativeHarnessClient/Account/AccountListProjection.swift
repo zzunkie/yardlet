@@ -1,5 +1,11 @@
 import Foundation
 
+extension AccountChoice {
+    var switchTarget: ProviderConnection? {
+        connection ?? (harness == .codex ? TaskAccountSwitch.defaultCodex : nil)
+    }
+}
+
 enum AccountListMode: Hashable {
     case newTask(HarnessKind)
     case switchTask(SessionRecord)
@@ -37,9 +43,12 @@ enum AccountListProjection {
         case let .switchTask(session), let .continueAfterLimit(session):
             let accounts = store.connections(for: session.harness).filter {
                 $0.id == session.connection?.id || (store.duplicateOwners[$0.id] == nil
-                    && !store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session))
+                    && !store.isMovingAway($0) && TaskAccountSwitch.allows($0, for: session, defaultHome: store.codexDefaultHome))
             }
             var choices = accounts.map { store.choice(for: $0.harness, connection: $0) }
+            if TaskAccountSwitch.allows(TaskAccountSwitch.defaultCodex, for: session, defaultHome: store.codexDefaultHome) {
+                choices.append(store.choice(for: session.harness, connection: nil))
+            }
             if case .switchTask = mode, TaskAccountSwitch.supports(session.harness),
                !choices.contains(where: { $0.connection?.id == session.connection?.id }) {
                 choices.append(store.choice(for: session.harness, connection: session.connection))
@@ -74,6 +83,7 @@ enum AccountListProjection {
     static func canChoose(_ choice: AccountChoice, mode: AccountListMode) -> Bool {
         guard let session = mode.session else { return choice.canSelect }
         return choice.connection?.id != session.connection?.id && choice.canSelect && choice.snapshot?.state != .signedOut
+            && (session.harness != .codex || choice.snapshot?.state == .signedIn)
     }
 
     static func offersConnect(_ choice: AccountChoice, mode: AccountListMode) -> Bool {

@@ -309,7 +309,7 @@ struct PromptComposer: View {
             }
         ) {
             if let action = composerDraft.blockedAction, !currentDraft.isEmpty, !isBashMode,
-               let limit = actions.planLimit?(), let sendOnce = actions.sendOnce {
+               let limit = actions.planLimit?(action), let sendOnce = actions.sendOnce {
                 PlanLimitBanner(limit: limit, switchAccount: actions.switchAccount?()) {
                     sendOnce(action, limit)
                 }
@@ -604,7 +604,7 @@ struct PromptComposer: View {
             actions.showHarnessSettings?(section)
             return
         }
-        if action != .queue, actions.planLimit?() != nil {
+        if action != .queue, actions.planLimit?(action) != nil {
             composerDraft.blockedAction = action
             return
         }

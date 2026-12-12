@@ -19,11 +19,11 @@ extension AppModelRemoteBridge {
             let mode = AccountListMode.switchTask(session)
             guard let choice = AccountListProjection.choices(mode, store: model.connections)
                 .first(where: { $0.id == action.value }),
-                  AccountListProjection.canChoose(choice, mode: mode), let connection = choice.connection else {
+                  AccountListProjection.canChoose(choice, mode: mode), let connection = choice.switchTarget else {
                 return RemoteError(.notAllowed)
             }
             await model.chooseAccount(connection, for: session)
-            guard model.store.sessions.first(where: { $0.id == id })?.connection == connection
+            guard model.store.sessions.first(where: { $0.id == id })?.connection == TaskAccountSwitch.binding(for: connection)
                     || model.accountSwitchesAfterTurn[id] == connection else {
                 return RemoteError(.internal, "The task did not move to the account")
             }

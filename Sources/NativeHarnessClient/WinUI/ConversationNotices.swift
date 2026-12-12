@@ -84,7 +84,7 @@ enum ConversationNotices {
         if offersActions, let notices {
             var actions: [UIElement] = []
             if let accounts = notices.accounts(), !accounts.others.isEmpty {
-                actions.append(accountMenu(accounts.others, choose: notices.continueWithAccount))
+                actions.append(accountMenu(accounts, notices: notices))
             } else if let hostAccounts = notices.hostAccounts {
                 actions.append(hostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount))
             }
@@ -117,14 +117,21 @@ enum ConversationNotices {
         return (frame, waitsForReset)
     }
 
-    private static func accountMenu(_ accounts: [ProviderConnection],
-                                    choose: @escaping @MainActor (ProviderConnection) -> Void) -> UIElement {
+    private static func accountMenu(_ accounts: UsageLimitAccounts, notices: TaskProviderNotices) -> UIElement {
         let menu = MenuFlyout()
-        for account in accounts {
-            let item = MenuFlyoutItem()
-            item.text = account.name
-            item.click.addHandler { _, _ in choose(account) }
-            menu.items.append(item)
+        menu.items.append(disabledItem(L10n.string("Loading…")))
+        Task { @MainActor in
+            await notices.refreshAccounts()
+            let mode = AccountListMode.continueAfterLimit(accounts.session)
+            menu.items.clear()
+            for choice in AccountListProjection.choices(mode, store: accounts.store) {
+                guard AccountListProjection.canChoose(choice, mode: mode), let target = choice.switchTarget else { continue }
+                let item = MenuFlyoutItem()
+                item.text = choice.fullTitle
+                item.click.addHandler { _, _ in notices.continueWithAccount(target) }
+                menu.items.append(item)
+            }
+            if menu.items.size == 0 { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
         }
         return menuButton(menu)
     }

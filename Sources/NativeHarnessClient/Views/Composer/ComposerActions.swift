@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor
 struct ComposerActions {
     var send: (HarnessUserInput) -> Void = { _ in }
-    var planLimit: (() -> PlanLimit?)?
+    var planLimit: ((CodexComposerAction) -> PlanLimit?)?
     var switchAccount: (() -> (() -> Void)?)?
     var sendOnce: ((CodexComposerAction, PlanLimit) -> Void)?
     var interrupt: () -> Void = {}

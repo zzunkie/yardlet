@@ -16,7 +16,7 @@ extension AppModelRemoteBridge {
             notices.worktreeBranch = missing.worktreeBranch
         }
         if let connection = model.accountSwitchesAfterTurn[session.id] {
-            notices.accountName = model.accountChoice(harness: session.harness, connection: connection).title
+            notices.accountName = model.accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title
             notices.accountMoveInTurn = AppModel.isWorking(session)
         }
         if let error = model.errorBySessionID[session.id], let shown = TaskErrorNotice.message(

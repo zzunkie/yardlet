@@ -61,7 +61,7 @@ struct UsageLimitCard: View {
                                 runtimeSelections: accounts.runtimeSelections,
                                 onChoose: { choice in
                                     showsAccounts = false
-                                    if let connection = choice.connection { notices.continueWithAccount(connection) }
+                                    if let connection = choice.switchTarget { notices.continueWithAccount(connection) }
                                 }, maxListHeight: 330)
                                 .padding(16).frame(width: 610)
                         }

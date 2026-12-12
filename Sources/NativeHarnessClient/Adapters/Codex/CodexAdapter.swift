@@ -18,7 +18,18 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private var transportStopped = false
     private var sessionsStarting = 0
     private var unsubscribing: [String: Task<Void, Never>] = [:]
+    private var accountResumes = Set<UUID>()
     private var checkingResumeWorkspaces: Set<UUID> = []
+
+    func resumeTransferredThread(for id: UUID) {
+        accountResumes.insert(id)
+    }
+
+    func releaseWriter(_ session: HarnessSessionHandle) async throws {
+        try requireRegistered(session)
+        guard resolvedActiveTurnID(for: session.localSessionID) == nil else { throw CodexAccountRollout.Failure.busy }
+        _ = try await transport.request(CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: session.providerSessionID))
+    }
 
     func requireWorkspaceConfirmation(onNextResumeOf id: UUID) {
         checkingResumeWorkspaces.insert(id)
@@ -313,6 +324,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         localSessionID: UUID,
         workspaceURL: URL
     ) async throws -> HarnessSessionHandle {
+        let transferred = accountResumes.remove(localSessionID) != nil
         let checksWorkspace = checkingResumeWorkspaces.remove(localSessionID) != nil
         if let closing = unsubscribing[providerSessionID] { await closing.value }
         try await ensureInitialized()
@@ -321,49 +333,24 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         let runLocation = runLocationByLocalSessionID[localSessionID] ?? .askForApproval
         let response: CodexRPCIncomingMessage
         do {
-            do {
-                response = try await transport.request(
-                    CodexProtocol.resumeThread(
-                        id: takeRequestID(),
-                        threadID: providerSessionID,
-                        workspaceURL: workspaceURL,
-                        excludeTurns: true,
-                        initialTurnsPage: .object([
-                            "sortDirection": .string("desc"),
-                            "itemsView": .string("full"),
-                            "limit": .integer(3)
-                        ]),
-                        additionalRoots: additionalRoots,
-                        config: overrides.config,
-                        developerInstructions: overrides.developerInstructions,
-                        runLocation: runLocation
-                    )
-                )
-            } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict {
-                response = try await transport.request(
-                    CodexProtocol.resumeThread(
-                        id: takeRequestID(),
-                        threadID: providerSessionID,
-                        workspaceURL: workspaceURL,
-                        additionalRoots: additionalRoots,
-                        config: overrides.config,
-                        developerInstructions: overrides.developerInstructions,
-                        runLocation: runLocation
-                    )
-                )
-            }
+            response = try await resumeWithPaging(
+                providerSessionID, workspaceURL: workspaceURL, additionalRoots: additionalRoots,
+                config: overrides.config, developerInstructions: overrides.developerInstructions, runLocation: runLocation)
         } catch let failure as CodexRPCRequestFailure where failure.isThreadWriterConflict {
             throw CodexThreadHeldElsewhere(providerMessage: failure.localizedDescription)
         }
         let resumedThreadID = try threadID(from: response)
-        if checksWorkspace {
+        if transferred || checksWorkspace {
             let reported = response.result?["cwd"]?.stringValue
-            guard resumedThreadID == providerSessionID, let reported, PathRules.current.isAbsolute(reported),
-                  Project.isSamePath(URL(filePath: reported).resolvingSymlinksInPath(), workspaceURL.resolvingSymlinksInPath())
-            else {
+            let matchesWorkspace = !checksWorkspace || reported.map {
+                PathRules.current.isAbsolute($0)
+                    && Project.isSamePath(URL(filePath: $0).resolvingSymlinksInPath(), workspaceURL.resolvingSymlinksInPath())
+            } == true
+            guard resumedThreadID == providerSessionID, matchesWorkspace else {
                 if !handles.values.contains(where: { $0.providerSessionID == resumedThreadID }) {
                     _ = try? await transport.request(CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: resumedThreadID))
                 }
+                if transferred { throw CodexAccountRollout.Failure.unsafe }
                 throw CancellationError()
             }
         }
@@ -386,6 +373,23 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             for: localSessionID
         )
         return handle
+    }
+
+    private func resumeWithPaging(_ threadID: String, workspaceURL: URL, additionalRoots: [URL],
+                                  config: JSONValue?, developerInstructions: String?,
+                                  runLocation: CodexRunLocation) async throws -> CodexRPCIncomingMessage {
+        func request(page: JSONValue?) -> CodexRPCRequest {
+            CodexProtocol.resumeThread(id: takeRequestID(), threadID: threadID, workspaceURL: workspaceURL,
+                excludeTurns: page != nil, initialTurnsPage: page, additionalRoots: additionalRoots,
+                config: config, developerInstructions: developerInstructions, runLocation: runLocation)
+        }
+        do {
+            return try await transport.request(request(page: .object([
+                "sortDirection": .string("desc"), "itemsView": .string("full"), "limit": .integer(3)
+            ])))
+        } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict {
+            return try await transport.request(request(page: nil))
+        }
     }
 
     private func hydrateResumeItemHistory(for session: HarnessSessionHandle) async {
