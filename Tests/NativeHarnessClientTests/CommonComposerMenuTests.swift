@@ -31,7 +31,10 @@ final class CommonComposerMenuTests: XCTestCase {
     func testCommonEffortMenuCannotSwitchTheModelOrOfferUnsupportedEffort() throws {
         let catalog = models()
         let selector = try XCTUnwrap(CodexModelMenuProjection.reasoning(catalog))
-        XCTAssertEqual(selector.choices.map(\.value), ["high", "ultra"])
+        XCTAssertEqual(selector.choices.map(\.value), ["high", "ultra", "persistent"])
+        XCTAssertEqual(selector.choices.last?.name, L10n.string("Persistent"))
+        XCTAssertEqual(CodexModelMenuProjection.selection(id: selector.id, value: "persistent", catalog: catalog),
+            .init(model: "model/large", reasoningEffort: "persistent"))
         XCTAssertEqual(CodexModelMenuProjection.selection(id: selector.id, value: "ultra", catalog: catalog),
             .init(model: "model/large", reasoningEffort: "ultra"))
         XCTAssertNil(CodexModelMenuProjection.selection(id: selector.id, value: "low", catalog: catalog))
@@ -41,7 +44,7 @@ final class CommonComposerMenuTests: XCTestCase {
     private func models() -> CodexModelCatalog {
         .init(models: [
             .init(id: "large-catalog-id", model: "model/large", displayName: "Large UI name", defaultReasoningEffort: "high",
-                  supportedReasoningEfforts: ["high", "ultra"], isDefault: true),
+                  supportedReasoningEfforts: ["high", "ultra", "persistent"], isDefault: true),
             .init(id: "small-catalog-id", model: "model/small", displayName: "Small UI name", defaultReasoningEffort: "low",
                   supportedReasoningEfforts: ["low"], isDefault: false)
         ], selection: .init(model: "model/large", reasoningEffort: "ultra"))

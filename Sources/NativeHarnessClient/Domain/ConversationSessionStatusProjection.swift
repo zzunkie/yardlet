@@ -119,6 +119,7 @@ enum ConversationSessionStatusProjection {
         case "xhigh", "extra high": 5
         case "max": 6
         case "ultra": 7
+        case "persistent": 8
         default: nil
         }
     }
