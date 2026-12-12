@@ -48,8 +48,13 @@ final class BrowserHostMemorySaverQA {
         try? await second.emulate(.init(BrowserViewportEmulation.mobile, owner: .person))
         try? await second.emulateColorScheme(scheme)
 
+        media.setMuted(true)
         let playing = await value(media, "start()", userGesture: true)
         check("the media page plays sound", playing == .string("playing"), Self.describe(playing))
+        let mutedAudible = await waitUntil(.seconds(10)) { media.audio == .muted }
+        check("a muted tab reports the sound it plays", mutedAudible, "audio \(String(describing: media.audio))")
+        media.setMuted(false)
+        check("an unmuted tab shows its sound playing", media.audio == .playing, "audio \(String(describing: media.audio))")
         _ = await value(form, "document.getElementById('name').focus(); 1")
         _ = try? await form.devTools.send("Input.insertText", ["text": .string("typed by the person")], timeout: .seconds(10))
         let typed = await value(form, "document.getElementById('name').value")

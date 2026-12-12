@@ -62,7 +62,7 @@ extension TaskWorkspaceState {
             browserTabs.update(tab.key, address: tab.lastPageURL, title: tab.title, favicon: tab.favicon,
                                isLoading: tab.isLoading, isDiscarded: tab.isDiscarded)
             browserTabs.mark(tab.key, wait: client.personWait(of: tab), site: tab.currentURL.flatMap { URL(string: $0)?.host() },
-                             isAgentUsing: tab === agentTab, audio: tab.isMuted ? .muted : tab.isAudible ? .playing : nil)
+                             isAgentUsing: tab === agentTab, audio: tab.audio, isMuted: tab.isMuted)
         }
         let openKeys = Set(open.map(\.key))
         if client.isHostRunning {

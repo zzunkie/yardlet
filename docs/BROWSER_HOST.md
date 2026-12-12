@@ -247,12 +247,18 @@ change and when Yardlet quits (`StateFileWriter`). Chromium's own `History` in e
 - Zoom: while the page is not at 100%, the address field shows its zoom (`110%`), and a click returns it to 100%, as
   Safari's does. The host reports the zoom after each zoom command and whenever loading starts or stops, since Chromium
   keeps a zoom for each site (`zoomLevel`).
-- Sound: a tab that has played sound since its document started shows a speaker on its tab, and a muted tab a crossed
-  speaker; clicking it, or Mute Tab and Unmute Tab in the tab's menu, mutes or unmutes the tab
-  (`BrowserTab.setMuted` → `audioMuted` → CEF `set_audio_muted`). A silent, unmuted tab shows nothing. The host learns
+- Sound: as in Chrome and Safari, only a tab that has played sound since its document started shows a speaker, on its
+  tab and in the panel's header (`BrowserTab.audio`): a speaker while it plays aloud, a crossed speaker once muted.
+  Clicking it, or Mute Tab and Unmute Tab in the tab's menu, mutes or unmutes the tab
+  (`BrowserTab.setMuted` → `audioMuted` → CEF `set_audio_muted`). A tab that has played no sound shows nothing, muted
+  or not, so the pages the agent's muted tabs open show no speaker. The menu follows the tab's mute itself
+  (`isMuted`), so a silent muted tab offers Unmute Tab. The host learns
   of sound when Chromium asks the audio handler for stream parameters (`get_audio_parameters`, which returns 0 so no
-  audio is captured) and reports it once per document (`audible`); Chromium does not say when sound stops, so the
-  speaker stays until the next document, a renderer that ends, or a release by the memory saver. With "Mute tabs the agent uses" in Settings › Browser (on by default), a tab
+  audio is captured) and reports it once per document (`audible`). Chromium asks whenever its audio monitor finds the
+  page audible, which it measures before the mute, so a muted tab that plays sound reports it too (Chrome's crossed
+  speaker rests on the same signal). With no capture there is no callback when sound stops (CEF's
+  `on_audio_stream_stopped` follows a capture), so the speaker stays until the next document, a renderer that ends, or
+  a release by the memory saver. With "Mute tabs the agent uses" in Settings › Browser (on by default), a tab
   is muted when the agent opens or uses it (`followAgentMute`, on every change of `isDrivenByAgent`): a tab the agent
   opens, a popup it inherits, and a tab the person opened that the agent then navigates or clicks in. Once the person
   mutes or unmutes a tab, the agent's use no longer changes it, and a tab reopened in place, or a popup it opens,
@@ -842,7 +848,7 @@ agent's unseen time 4 seconds and keeps eight tabs of
 one task with no panel: two pages that hold memory and have an iframe from another site (one moved on to a next page, so
 its history has two entries), a page whose CSP allows no script of its own, a page playing sound, a form the person typed
 into, a page that opened a pop-up and that pop-up (sharing one renderer), and a PDF. It checks that the ordinary pages and shared-renderer tabs are
-released and media, edited forms and PDF content stay, and that the media tab reported its sound and is released once muted; the host's process count and footprint before and after
+released and media, edited forms and PDF content stay, that the media tab, muted when it starts, reported its sound, and that once unmuted it shows its sound playing, stays, and is released when muted again; the host's process count and footprint before and after
 (`before`, `afterDiscard` and `afterRestore` in `result.json`; run-check.sh samples too at the phase markers `saver-1-live`,
 `saver-2-discarded` and `saver-3-restored`); that the saved address loads again when the
 agent's tools use a discarded tab; that a panel showing a discarded tab loads it again; and that turning the setting off

@@ -84,7 +84,7 @@ struct WorkSurfaceTabMenu: View {
                 .disabled(!browser.isOpen(key))
             Button(L10n.string("Duplicate")) { browser.duplicate(key) }
             if browser.canMute(key) {
-                let muted = navigation.tabs.first(where: { $0.id == tabID })?.audio == .muted
+                let muted = navigation.tabs.first(where: { $0.id == tabID })?.isMuted == true
                 Button(muted ? L10n.string("Unmute Tab") : L10n.string("Mute Tab")) { browser.setMuted(key, !muted) }
             }
             if let copied = BrowserTabMenuActions.copiableAddress(address) {

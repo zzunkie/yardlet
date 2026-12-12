@@ -1236,6 +1236,10 @@ final class BrowserTab {
     private(set) var isMuted = false
     private(set) var isAudible = false
     fileprivate(set) var mutedByPerson: Bool?
+    var audio: BrowserTabAudio? {
+        guard isAudible else { return nil }
+        return isMuted ? .muted : .playing
+    }
     private(set) var hasDevToolsWindow = false
     var unresponsive: BrowserTabUnresponsiveness? {
         if hangReported, waitedUntil.map({ ContinuousClock.now >= $0 }) ?? true { return .hangMonitor }

@@ -38,6 +38,7 @@ final class TaskBrowserTabs {
         var isAgentUsing = false
         var isDiscarded = false
         var audio: BrowserTabAudio?
+        var isMuted = false
     }
 
     private(set) var tabs: [UUID: Tab]
@@ -108,9 +109,11 @@ final class TaskBrowserTabs {
         if visited.count != count { onChange?() }
     }
 
-    func mark(_ key: UUID, wait: BrowserPersonWait?, site: String?, isAgentUsing: Bool, audio: BrowserTabAudio? = nil) {
+    func mark(_ key: UUID, wait: BrowserPersonWait?, site: String?, isAgentUsing: Bool, audio: BrowserTabAudio? = nil,
+              isMuted: Bool = false) {
         guard var tab = tabs[key] else { return }
         tab.audio = audio
+        tab.isMuted = isMuted
         tab.wait = wait
         tab.site = wait == nil ? nil : site
         tab.isAgentUsing = isAgentUsing

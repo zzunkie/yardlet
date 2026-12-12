@@ -23,6 +23,7 @@ struct WorkSurfaceTab: Identifiable, Equatable, Sendable {
     var isAgentUsing = false
     var isDiscarded = false
     var audio: BrowserTabAudio? = nil
+    var isMuted = false
 }
 
 enum TaskSidePanelTabs {
@@ -39,7 +40,7 @@ enum TaskSidePanelTabs {
                               systemName: "globe", favicon: tab?.favicon, isLoading: tab?.isLoading ?? false,
                               waitNote: tab?.wait.map { BrowserPersonWaitText.describe($0, site: tab?.site) },
                               isAgentUsing: tab?.isAgentUsing ?? false, isDiscarded: tab?.isDiscarded ?? false,
-                              audio: tab?.audio)
+                              audio: tab?.audio, isMuted: tab?.isMuted ?? false)
     }
 
     @MainActor

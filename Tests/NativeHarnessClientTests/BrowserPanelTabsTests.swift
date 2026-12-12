@@ -741,7 +741,9 @@ final class BrowserPanelTabsTests: XCTestCase {
         tabs.update(keys[2], address: "https://example.com/", title: "Example Domain", favicon: nil, isLoading: true)
         tabs.update(keys[3], address: nil, title: "about:blank", favicon: nil, isLoading: false)
         tabs.mark(keys[0], wait: nil, site: nil, isAgentUsing: false, audio: .playing)
-        tabs.mark(keys[1], wait: nil, site: nil, isAgentUsing: false, audio: .muted)
+        tabs.mark(keys[1], wait: nil, site: nil, isAgentUsing: false, audio: .muted, isMuted: true)
+        tabs.mark(keys[2], wait: nil, site: nil, isAgentUsing: false, isMuted: true)
+        let muting = MuteRecorder()
         let ids = keys.map(id)
         let titles = keys.map { TaskSidePanelTabs.browserTab($0, in: tabs).title }
         XCTAssertEqual(titles, ["example/yardlet", "localhost", "Example Domain", L10n.string("New tab")])
@@ -752,7 +754,9 @@ final class BrowserPanelTabsTests: XCTestCase {
             choices: TaskSidePanelTabs.choices(canOpenSideChat: true),
             select: { _ in }, open: { _ in }, closeTab: { _ in }, closeTabs: { _ in }, closePanel: {},
             browserMenu: BrowserTabMenuActions(address: { _ in nil }, isOpen: { _ in true }, newTabToTheRight: { _ in },
-                                               reload: { _ in }, duplicate: { _ in }, setMuted: { _, _ in }, canMute: { _ in true }))
+                                               reload: { _ in }, duplicate: { _ in },
+                                               setMuted: { key, muted in muting.calls.append((key, muted)) },
+                                               canMute: { _ in true }))
         for appearance in WindowlessRender.Appearance.allCases {
             let header = WorkSurfaceHeader(title: titles[0], systemName: "globe", favicon: Self.icon(.systemPurple),
                                            workspaceURL: URL(filePath: "/tmp/yardlet"), status: L10n.string("Ready"),
@@ -768,9 +772,24 @@ final class BrowserPanelTabsTests: XCTestCase {
             XCTAssertTrue(labels.contains(L10n.string("Review")))
             XCTAssertTrue(labels.contains(L10n.format("Mute tab %@", titles[0])), "\(labels)")
             XCTAssertTrue(labels.contains(L10n.format("Unmute tab %@", titles[1])), "\(labels)")
-            XCTAssertFalse(labels.contains(L10n.format("Mute tab %@", titles[2])), "a silent tab shows no speaker")
+            XCTAssertFalse(labels.contains(L10n.format("Unmute tab %@", titles[2])), "a silent muted tab shows no speaker")
+            XCTAssertFalse(labels.contains(L10n.format("Mute tab %@", titles[3])), "a silent tab shows no speaker")
+            for (index, muted) in [(2, true), (3, false)] {
+                let menu = try host.contextMenu(forAccessibilityLabel: titles[index])
+                let item = try XCTUnwrap(menu.items.first { [L10n.string("Mute Tab"), L10n.string("Unmute Tab")].contains($0.title) },
+                                         "\(menu.items.map(\.title))")
+                XCTAssertEqual(item.title, L10n.string(muted ? "Unmute Tab" : "Mute Tab"), titles[index])
+                muting.calls.removeAll()
+                menu.performActionForItem(at: menu.index(of: item))
+                XCTAssertEqual(muting.calls.map(\.0), [keys[index]])
+                XCTAssertEqual(muting.calls.map(\.1), [!muted], titles[index])
+            }
             host.close()
         }
+    }
+
+    @MainActor final class MuteRecorder {
+        var calls: [(UUID, Bool)] = []
     }
 
     static func icon(_ color: NSColor) -> Data {
