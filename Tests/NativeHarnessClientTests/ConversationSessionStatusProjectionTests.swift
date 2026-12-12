@@ -122,6 +122,8 @@ final class ConversationSessionStatusProjectionTests: XCTestCase {
 
     func testOrdersKnownReasoningChoicesFromLowToHigh() {
         let reversed = [
+            ProviderCapabilityChoice(value: "persistent", name: "Persistent", description: nil),
+            ProviderCapabilityChoice(value: "ultra", name: "Ultra", description: nil),
             ProviderCapabilityChoice(value: "xhigh", name: "Extra High Effort", description: nil),
             ProviderCapabilityChoice(value: "high", name: "High Effort", description: nil),
             ProviderCapabilityChoice(value: "low", name: "Low Effort", description: nil)
@@ -129,7 +131,7 @@ final class ConversationSessionStatusProjectionTests: XCTestCase {
 
         XCTAssertEqual(
             ConversationSessionStatusProjection.orderedReasoningChoices(reversed).map(\.value),
-            ["low", "high", "xhigh"]
+            ["low", "high", "xhigh", "ultra", "persistent"]
         )
     }
 

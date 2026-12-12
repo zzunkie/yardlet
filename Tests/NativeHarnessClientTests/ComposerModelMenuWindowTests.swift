@@ -264,7 +264,7 @@ private struct TaskComposerUnderTest: View {
 }
 
 enum ModelMenuCatalogFixture {
-    static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra"]
+    static let codexEfforts = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     static let claudeEfforts = ["low", "medium", "high", "xhigh", "max"]
     static let claudeScope = "29D9F1F4-2404-418D-BDFF-9FE16A4B9F37"
     static let codexModels: [(id: String, name: String)] = [
@@ -283,7 +283,7 @@ enum ModelMenuCatalogFixture {
     static var json: Data {
         let codex: [[String: Any]] = codexModels.enumerated().map { index, model in
             ["id": model.id, "model": model.id, "displayName": model.name, "isDefault": index == 0,
-             "defaultReasoningEffort": "medium", "supportedReasoningEfforts": codexEfforts,
+             "defaultReasoningEffort": "persistent", "supportedReasoningEfforts": codexEfforts,
              "serviceTiers": [["id": "priority", "name": "Fast", "description": "2x speed, increased usage"]]]
         }
         let claude: [[String: Any]] = claudeModels.map { model in

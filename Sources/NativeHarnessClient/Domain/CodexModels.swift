@@ -95,6 +95,7 @@ enum CodexReasoningLabel {
         case "xhigh": L10n.string("Extra high")
         case "max": L10n.string("Max")
         case "ultra": L10n.string("Ultra")
+        case "persistent": L10n.string("Persistent")
         default: effort
         }
     }
