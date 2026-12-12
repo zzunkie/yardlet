@@ -80,22 +80,23 @@ final class TaskContinuationCoordinator {
             || connectionResumes[id] != nil
     }
 
-    func chooseAccount(_ connection: ProviderConnection, for session: SessionRecord) async {
-        guard let model, let current = model.store.sessions.first(where: { $0.id == session.id }) else { return }
+    @discardableResult
+    func chooseAccount(_ connection: ProviderConnection, for session: SessionRecord) async -> Bool {
+        guard let model, let current = model.matchingSession(session, allowingInitialAttachment: true) else { return false }
         automaticAccountMoves.removeValue(forKey: current.id)
         let working = AppModel.isWorking(current)
         guard working || !model.settlesForAccountMove(current) else {
             cancelAccountSwitchAfterTurn(for: current.id)
-            await model.switchAccount(to: connection, for: current)
-            return
+            return await model.switchAccount(to: connection, for: current) != nil
         }
         guard connection != current.connection else {
             cancelAccountSwitchAfterTurn(for: current.id)
-            return
+            return false
         }
-        guard TaskAccountSwitch.allows(connection, for: current) else { return }
+        guard TaskAccountSwitch.allows(connection, for: current) else { return false }
         accountSwitchesAfterTurn[current.id] = connection
         if !working { switchAccountAfterTurn(current.id) }
+        return true
     }
 
     func moveAutomatically(_ id: UUID, to connection: ProviderConnection, as move: AutomaticAccountMove) {
@@ -181,15 +182,18 @@ final class TaskContinuationCoordinator {
     private func completeAccountSwitch(_ task: SessionRecord, to target: ProviderConnection,
                                        automatic: AutomaticAccountMove? = nil) async {
         guard let model else { return }
-        let target = model.connections.connections.first { $0.id == target.id } ?? target
-        if TaskAccountSwitch.allows(target, for: task) {
-            await model.switchAccount(to: target, for: task)
+        let target = model.connections.connections.first { $0.id == target.id && $0.homePath == target.homePath } ?? target
+        let moved: Bool
+        if target == task.connection {
+            moved = true
+        } else if TaskAccountSwitch.allows(target, for: task) {
+            moved = await model.switchAccount(to: target, for: task) != nil
         } else {
+            moved = false
             model.errorBySessionID[task.id] = L10n.format(
                 "%@ no longer shares this task's conversation history, so the task stays on its account.",
                 model.accountChoice(harness: task.harness, connection: target).title)
         }
-        let moved = model.store.sessions.first(where: { $0.id == task.id })?.connection == target
         if let automatic, moved {
             await model.finishAutomaticAccountMove(automatic, of: task.id)
         } else if !moved, automatic == nil {
@@ -246,13 +250,13 @@ final class TaskContinuationCoordinator {
         }
         usageLimitSwitchErrorBySessionID.removeValue(forKey: session.id)
         model.errorBySessionID.removeValue(forKey: session.id)
-        await model.switchAccount(to: connection, for: session)
-        guard let updated = model.store.sessions.first(where: { $0.id == session.id }),
-              updated.connection == connection, model.handlesBySessionID[updated.id] != nil,
+        guard let updated = await model.switchAccount(to: connection, for: session),
+              updated.harness == .codex || model.handlesBySessionID[updated.id] != nil,
               model.errorBySessionID[updated.id] == nil else {
             if let message = model.errorBySessionID[session.id] { usageLimitSwitchErrorBySessionID[session.id] = message }
             return
         }
+        if updated.id != session.id, !model.followUps.queue(for: updated.id).isEmpty { return }
         let notice: YardletSystemNotice = afterPaymentRefusal ? .switchedAccount : .usageLimitSwitchedAccount
         await model.send(HarnessUserInput(notice), to: updated)
     }

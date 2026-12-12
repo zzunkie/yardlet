@@ -8,6 +8,88 @@ import XCTest
 final class CodexDetachedThreadReadTests: XCTestCase {
     private static let threadID = "thread-saved"
 
+    func testAccountContinuationKeepsTheOriginalAndStartsFreshOnTheFirstSend() async throws {
+        let fixture = try DetachedCodexFixture(in: self)
+        let model = fixture.model, source = fixture.session
+        let target = try fixture.secondAccount()
+        model.composerDrafts.tasks.draft(for: source.id).text = "Unsent"
+        await model.chooseAccount(target, for: source)
+        let child = try XCTUnwrap(model.store.sessions.first { $0.parentTaskID == source.id })
+        XCTAssertEqual(model.store.selectedSessionID, child.id)
+        XCTAssertEqual(model.matchingSession(source)?.providerSessionID, Self.threadID)
+        XCTAssertEqual(child.connection, target)
+        XCTAssertEqual(child.workspaceURL, source.workspaceURL)
+        XCTAssertEqual(child.environmentScope, .native)
+        XCTAssertNil(child.providerSessionID)
+        XCTAssertEqual(child.inheritedContext?.messages.map(\.role), ["user", "assistant", "user", "assistant"])
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: child.id).text, "Unsent")
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: source.id).text, "Unsent")
+        let beforeSend = await fixture.transport.requestMethods
+        XCTAssertEqual(beforeSend, ["initialize", "thread/read", "thread/turns/list"])
+        await model.send("What remains?", to: child)
+        let requests = await fixture.transport.requests
+        XCTAssertFalse(requests.contains { $0.method == "thread/resume" })
+        let start = try XCTUnwrap(requests.first { $0.method == "thread/start" })
+        XCTAssertTrue(Project.isSamePath(URL(filePath: try XCTUnwrap(start.params["cwd"]?.stringValue)), source.workspaceURL))
+        let turn = try XCTUnwrap(requests.first { $0.method == "turn/start" }, model.errorBySessionID[child.id] ?? "")
+        XCTAssertEqual(turn.params["threadId"]?.stringValue, "fresh")
+        let text = try XCTUnwrap(turn.params["input"]?.arrayValue?.compactMap { $0["text"]?.stringValue }.joined())
+        XCTAssertTrue(text.contains("Fix the flaky test"))
+        XCTAssertTrue(text.contains("All tests pass now."))
+        XCTAssertTrue(text.hasSuffix("What remains?"))
+        XCTAssertFalse(text.contains("Reading the failing test"))
+        XCTAssertFalse(text.contains("swift test --filter"))
+        let saved = try XCTUnwrap(model.store.sessions.first { $0.id == child.id })
+        XCTAssertEqual(saved.providerSessionID, "fresh")
+        XCTAssertEqual(saved.inheritedContext?.isDelivered, true)
+    }
+
+    func testPendingAccountChoiceCanBeCancelledAndOnlyDrainsOnTheNewTask() async throws {
+        let fixture = try DetachedCodexFixture(in: self)
+        let model = fixture.model, source = fixture.session
+        let target = try fixture.secondAccount()
+        try await model.store.updateSession(id: source.id, status: .running)
+        await model.chooseAccount(target, for: source)
+        XCTAssertEqual(model.accountSwitchesAfterTurn[source.id], target)
+        model.cancelAccountSwitchAfterTurn(for: source.id)
+        XCTAssertNil(model.accountSwitchesAfterTurn[source.id])
+        await model.chooseAccount(target, for: source)
+        await model.send("Queued request", to: source)
+        XCTAssertEqual(model.followUps.queue(for: source.id).map(\.draft.text), ["Queued request"])
+        try await model.store.updateSession(id: source.id, status: .completed)
+        model.continuations.switchAccountAfterTurn(source.id)
+        try await waitUntil { model.store.sessions.contains { $0.inheritedContext?.isDelivered == true } }
+        XCTAssertTrue(model.followUps.queue(for: source.id).isEmpty)
+        let turns = await fixture.transport.requests.filter { $0.method == "turn/start" }
+        XCTAssertEqual(turns.count, 1)
+        XCTAssertEqual(turns.first?.params["threadId"]?.stringValue, "fresh")
+        XCTAssertEqual(turns.first?.params["input"]?.arrayValue?.last?["text"]?.stringValue, "Queued request")
+    }
+
+    func testLimitContinuationRequiresASignedInAccountAndCanReturnToTheDefaultLogin() async throws {
+        let fixture = try DetachedCodexFixture(in: self)
+        let model = fixture.model, source = fixture.session
+        let target = try fixture.secondAccount(signedIn: false)
+        await model.continueAfterUsageLimit(using: target, for: source)
+        XCTAssertEqual(model.store.sessions.count, 1)
+        XCTAssertNotNil(model.usageLimitSwitchErrorBySessionID[source.id])
+        _ = try fixture.secondAccount()
+        let notices = try XCTUnwrap(model.providerNotices(for: source))
+        XCTAssertEqual(notices.accounts()?.others, [target])
+        notices.continueWithAccount(target)
+        try await waitUntil { model.store.sessions.contains { $0.inheritedContext?.isDelivered == true } }
+        let turns = await fixture.transport.requests.filter { $0.method == "turn/start" }
+        XCTAssertEqual(turns.count, 1)
+        XCTAssertTrue(turns.first?.params["input"]?.arrayValue?.last?["text"]?.stringValue?
+            .contains(YardletSystemNotice.usageLimitSwitchedText) == true)
+        let child = try XCTUnwrap(model.store.sessions.first { $0.parentTaskID == source.id })
+        let mode = AccountListMode.switchTask(child)
+        let native = try XCTUnwrap(AccountListProjection.choices(mode, store: model.connections).first { $0.connection == nil })
+        XCTAssertTrue(AccountListProjection.canChoose(native, mode: mode))
+        XCTAssertNil(TaskAccountSwitch.binding(for: try XCTUnwrap(native.switchTarget)))
+        XCTAssertFalse(model.connections.canMoveTasks(from: target, to: TaskAccountSwitch.defaultCodex))
+    }
+
     func testOpeningADetachedTaskReadsItsThreadWithoutResumingIt() async throws {
         let fixture = try DetachedCodexFixture(in: self)
         let model = fixture.model, session = fixture.session
@@ -114,6 +196,21 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         let session: SessionRecord
         let snapshot: [TranscriptEntry]
 
+        func secondAccount(signedIn: Bool = true) throws -> ProviderConnection {
+            let store = model.connections
+            store.usesFixtureSnapshots = true
+            let target = ProviderConnection(id: "second", name: "Work", harness: .codex, providerID: nil,
+                homePath: session.workspaceURL.nativePath, credentialSelector: nil)
+            try store.save(target)
+            store.publishDefaults([HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: nil, state: .signedIn,
+                accountLabel: "default@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+                usage: [], canLogin: false, canLogout: true)])
+            store.publish(HarnessAccountSnapshot(id: target.id, harness: .codex, providerID: nil,
+                state: signedIn ? .signedIn : .signedOut, accountLabel: "work@example.test", detail: "", credentialOwner: "",
+                checkedAt: Date(), usage: [], canLogin: false, canLogout: true), for: target)
+            return target
+        }
+
         init(threadRead: JSONValue? = CodexDetachedThreadReadTests.savedThread, in test: XCTestCase) throws {
             let root = FileManager.default.temporaryDirectory.appending(path: "codex-thread-read-\(UUID().uuidString)")
             test.addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -126,6 +223,8 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                 responses["thread/read"] = [CodexSavedThreadResponses.metadata(threadRead)]
                 responses["thread/turns/list"] = [CodexSavedThreadResponses.page(threadRead)]
             }
+            responses["thread/start"] = [.object(["thread": .object(["id": .string("fresh")])])]
+            responses["turn/start"] = [.object(["turn": .object(["id": .string("first")])])]
             transport = FakeCodexTransport(responses: responses)
             let adapter = YHPCodexCompatibilityAdapter(
                 adapter: CodexAdapter(executableURL: executable, transport: transport),
@@ -142,6 +241,7 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                 store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
                 runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
                 registry: HarnessRegistry { _, _ in adapter },
+                connections: ProviderConnectionStore(),
                 modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
                     claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
                     codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),

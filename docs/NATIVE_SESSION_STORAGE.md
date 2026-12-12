@@ -71,7 +71,20 @@ accounts share. No built-in harness chooses an account that way, so `ProviderCon
 binding whose selector is not nil, and creating, attaching or rebinding a task with such a binding fails. The field
 stays only so that a saved task's binding is written back exactly as it was read.
 
-No action moves an existing task to another account folder, with one exception for Claude: a task's binding changes only
+Choosing another account in a Codex task creates a linked continuation (`AppModel.continueCodexTask`).
+It keeps the workspace, project roots and options and uses the target's native scope and binding. The default
+login has a null binding. The parent keeps its original ID, scope, binding, draft and history, including when
+the parent uses the legacy dedicated home. An unsent draft is available in the continuation too. Pending
+messages follow the choice after a turn, retaining a pause. Cancelling leaves them on the parent.
+
+Yardlet takes recent user and assistant messages and plans from the source thread or a saved transcript.
+The snapshot uses the latest 24,000 characters of available text and excludes tool output, reasoning and
+image data. A saved thread with no readable context stays on its account. The child keeps the snapshot as
+`SideChatContext` and sends it as quoted history with the first request. The usual first send calls
+`thread/start` in the destination home. This also lets a continuation survive a quit before the first send,
+since Codex can leave an empty thread without a rollout to resume.
+
+Only Claude can change the binding of an existing task: a task's binding changes only
 when the `projects` folders of the two account folders resolve to the same real folder (`TaskAccountSwitch`,
 `ClaudeConversationStorage`). The history is then already in the same place, so nothing is moved or copied, and the
 provider ID, scope and history location stay the same. Reading Claude history follows only the one `projects` link

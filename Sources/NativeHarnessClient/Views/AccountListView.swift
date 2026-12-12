@@ -77,6 +77,9 @@ struct AccountList: View {
                     Text(L10n.string(mode == .switchTask(session) ? "Choose account" : "Continue with another account"))
                         .font(.headline)
                     Text(session.title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    if let explanation = TaskAccountSwitch.explanation(for: session.harness) {
+                        Text(explanation).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
             case .manage:

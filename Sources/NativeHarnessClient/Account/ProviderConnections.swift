@@ -147,11 +147,27 @@ enum ClaudeConversationStorage {
 }
 
 enum TaskAccountSwitch {
-    static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode }
+    static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode || harness == .codex }
+
+    static let defaultCodex = ProviderConnection(id: AccountChoice.nativeID(for: .codex), name: HarnessKind.codex.displayName,
+        harness: .codex, providerID: nil, homePath: nil, credentialSelector: nil)
+
+    static func binding(for target: ProviderConnection) -> ProviderConnection? {
+        target == defaultCodex ? nil : target
+    }
+
+    static func explanation(for harness: HarnessKind) -> String? {
+        guard harness == .codex else { return nil }
+        return L10n.string("Codex opens a new task and includes recent messages with your next request. The original stays here.")
+    }
 
     static func allows(_ connection: ProviderConnection, for session: SessionRecord) -> Bool {
         guard connection.harness == session.harness else { return false }
         switch session.harness {
+        case .codex:
+            if connection == defaultCodex { return session.connection != nil }
+            return connection.id != session.connection?.id && connection.id != defaultCodex.id
+                && connection.homePath != nil && (try? connection.validate(for: .codex)) != nil
         case .claudeCode:
             return connection.homePath != nil && connection.credentialSelector == nil
                 && ClaudeConversationStorage.isShared(session.connection, connection)
@@ -165,7 +181,7 @@ extension TaskAccountSwitch {
     static func sharesConversations(_ first: ProviderConnection?, _ second: ProviderConnection?, harness: HarnessKind,
                                     environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         if first?.id == second?.id { return true }
-        return supports(harness) && ClaudeConversationStorage.isShared(first, second, environment: environment)
+        return harness == .claudeCode && ClaudeConversationStorage.isShared(first, second, environment: environment)
     }
 }
 
@@ -621,7 +637,7 @@ final class ProviderConnectionStore {
     }
 
     func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
-        TaskAccountSwitch.supports(source.harness) && source.id != target.id && source.harness == target.harness
+        source.harness == .claudeCode && source.id != target.id && source.harness == target.harness
             && duplicateOwners[target.id] == nil && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
             && ClaudeConversationStorage.isShared(source, target)
     }

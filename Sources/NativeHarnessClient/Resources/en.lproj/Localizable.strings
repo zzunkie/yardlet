@@ -4840,3 +4840,5 @@
 "Confirm %@ on the other computer or on a phone already connected to it." = "Confirm %@ on the other computer or on a phone already connected to it.";
 "Check that both computers are signed in to the same Yardlet account." = "Check that both computers are signed in to the same Yardlet account.";
 "Connect to %@" = "Connect to %@";
+"Codex opens a new task and includes recent messages with your next request. The original stays here." = "Codex opens a new task and includes recent messages with your next request. The original stays here.";
+"Couldn’t read the conversation to continue on another account." = "Couldn’t read the conversation to continue on another account.";

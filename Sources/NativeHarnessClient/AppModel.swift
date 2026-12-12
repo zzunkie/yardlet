@@ -1149,6 +1149,10 @@ final class AppModel {
             keepUnsent(draft, for: session.id, reason: refusal.message)
             return
         }
+        if action == .automatic, continuations.accountSwitchesAfterTurn[session.id] != nil {
+            queueCodexDraft(draft, for: session)
+            return
+        }
         appendCodexDraftToTranscript(draft, for: session.id)
 
         if action == .queue {
@@ -5334,17 +5338,27 @@ final class AppModel {
         await registry.invalidateAll()
     }
 
-    func switchAccount(to connection: ProviderConnection, for session: SessionRecord) async {
+    @discardableResult
+    func switchAccount(to connection: ProviderConnection, for session: SessionRecord) async -> SessionRecord? {
         guard let current = store.sessions.first(where: { $0.id == session.id }),
               !isHeld(current, by: TaskBlocker.holdingOffRuntimeUse),
               current.connection == session.connection, current.providerSessionID == session.providerSessionID,
               current.status != .running, current.status != .waitingForApproval,
-              connection != current.connection, TaskAccountSwitch.allows(connection, for: current) else { return }
-        do { try await changeAccount(of: current, to: connection, .chosen) }
-        catch { errorBySessionID[current.id] = error.localizedDescription }
+              connection != current.connection, TaskAccountSwitch.allows(connection, for: current) else { return nil }
+        do {
+            if current.harness == .codex {
+                return try await continueCodexTask(current, on: connection)
+            }
+            try await changeAccount(of: current, to: connection, .chosen)
+            return store.sessions.first { $0.id == current.id && $0.connection == connection }
+        } catch {
+            errorBySessionID[current.id] = error.localizedDescription
+            return nil
+        }
     }
 
     func changeAccount(of task: SessionRecord, to connection: ProviderConnection, _ change: AccountChange) async throws {
+        guard task.harness == .claudeCode else { throw ProviderConnectionError.invalidBinding }
         var held = false
         defer { if held { endAccountSwitch(of: task.id) } }
         func hold() throws {
@@ -5628,7 +5642,7 @@ final class AppModel {
     func usageLimitAccounts(for session: SessionRecord) -> [ProviderConnection] {
         guard let current = store.sessions.first(where: { $0.id == session.id }) else { return [] }
         return AccountListProjection.choices(.continueAfterLimit(current), store: connections)
-            .compactMap { $0.connection == current.connection ? nil : $0.connection }
+            .compactMap { $0.connection == current.connection ? nil : $0.switchTarget }
     }
 
     func usageLimitAccountOptions(for session: SessionRecord) -> UsageLimitAccounts {
@@ -5640,7 +5654,8 @@ final class AppModel {
     func refreshUsageLimitAccounts(for session: SessionRecord) async {
         let offered = usageLimitAccounts(for: session)
         guard !offered.isEmpty else { return }
-        await connections.check(defaultsOf: [], savedOf: [session.harness], connectionIDs: Set(offered.map(\.id)),
+        await connections.check(defaultsOf: offered.contains(TaskAccountSwitch.defaultCodex) ? [session.harness] : [],
+            savedOf: [session.harness], connectionIDs: Set(offered.map(\.id)),
             runtimeSelections: runtimeSelections)
     }
 

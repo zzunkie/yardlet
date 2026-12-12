@@ -13,6 +13,21 @@ import YardletRemote
         super.tearDown()
     }
 
+    func testCodexAccountContinuation() async throws {
+        let fixture = try CodexDetachedThreadReadTests.DetachedCodexFixture(in: self)
+        _ = try fixture.secondAccount()
+        let directory = try WindowlessRender.directory("account-list-qa")
+        let size = NSSize(width: 660, height: 320)
+        for capture in try WindowlessRender.hostedInBothAppearances("codex-switch", in: directory, size: size, content: { appearance in
+            TaskAccountSelectionView(session: fixture.session, store: fixture.model.connections,
+                runtimeSelections: fixture.model.runtimeSelections, onSelect: { _ in })
+                .frame(width: size.width, height: size.height).background(ParityTheme.canvas)
+                .environment(\.colorScheme, appearance.colorScheme)
+        }) {
+            XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4, from: 4, background: (1, 1)))
+        }
+    }
+
     func testDuplicateSignInInSettings() async throws {
         let store = ProviderConnectionStore()
         let saved = ProviderConnection(id: "duplicate", name: "Work folder", harness: .codex, providerID: nil,

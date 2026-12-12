@@ -21,7 +21,7 @@ struct SessionRailAccountMenuItems: View {
                 if AccountListProjection.isSelected(choice, mode: mode, store: store) {
                     return RailAccountRow(id: choice.id, choice: choice)
                 }
-                guard AccountListProjection.canChoose(choice, mode: mode), let connection = choice.connection else { return nil }
+                guard AccountListProjection.canChoose(choice, mode: mode), let connection = choice.switchTarget else { return nil }
                 return RailAccountRow(id: choice.id, choice: choice, choose: { choose(connection) })
             }
             RailAccountRows(rows: rows, currentName: currentName, cancel: pendingMove?.cancel, manage: manage,
@@ -51,6 +51,9 @@ private struct RailAccountRows: View {
             Toggle(currentName, isOn: .constant(true))
                 .disabled(true)
                 .task(id: currentName) { await refresh?() }
+        }
+        if let harness = rows.first?.choice.harness, let explanation = TaskAccountSwitch.explanation(for: harness) {
+            Text(explanation)
         }
         ForEach(rows) { row in
             if let choose = row.choose {

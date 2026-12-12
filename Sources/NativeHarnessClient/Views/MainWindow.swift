@@ -331,12 +331,12 @@ struct MainWindow: View {
         let account = model.connections.choice(for: session.harness, connection: session.connection)
         guard account.snapshot?.state != .signedIn else { return nil }
         let other = model.connections.choices(for: [session.harness]).first { choice in
-            guard let connection = choice.connection, connection != session.connection,
+            guard let connection = choice.switchTarget, connection != session.connection,
                   choice.snapshot?.state == .signedIn else { return false }
             return TaskAccountSwitch.allows(connection, for: session)
         }
         return ConversationSignIn(signIn: { presentAccounts(session.harness, connect: account) },
-            moveTo: other.flatMap { choice in choice.connection.map { connection in
+            moveTo: other.flatMap { choice in choice.switchTarget.map { connection in
                 let move: () -> Void = { Task { await model.chooseAccount(connection, for: session) } }
                 return (choice.title, move)
             } })
@@ -1681,7 +1681,7 @@ struct MainWindow: View {
             }
         })
         .environment(\.taskAccountMove, model.accountSwitchesAfterTurn[session.id].map { connection in
-            TaskAccountMoveNotice(accountName: model.accountChoice(harness: session.harness, connection: connection).title,
+            TaskAccountMoveNotice(accountName: model.accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title,
                                   waitsFor: AppModel.isWorking(session)
                                       ? .turn : model.accountMoveHolds[session.id]?.waitsFor ?? .backgroundWork,
                                   cancel: { model.cancelAccountSwitchAfterTurn(for: session.id) })

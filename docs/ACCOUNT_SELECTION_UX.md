@@ -21,12 +21,14 @@ share an email or a provider.
   ago", and Yardlet looks them up again in the background and updates each one as its answer arrives. A signed-out
   account shows as signed out, and a lookup that could not finish shows "Couldn't refresh · updated N min. ago". Every
   harness uses the same rows, limits and wording.
-- In a Claude Code task, **Choose account…** opens the account sheet from the task title menu or the sidebar row's
+- In a Claude Code or Codex task, **Choose account…** opens the account sheet from the task title menu or the sidebar row's
   context menu. Both menus offer it in a remote Mac window when the host supports task actions.
+  For Codex, choosing a signed-in account opens a linked task with recent context. The original stays on its
+  account. The limit card also requests continuation. While a turn runs, either harness can wait to switch
+  until the turn ends, and the person can cancel.
 - There is one account list (`AccountList`), and it shows in four places with the same rows, update wording and
   refresh position: the popover of the new task's account chip (that harness's default sign-in and
-  saved accounts), a task's **Choose account** sheet (only accounts that share that task's history, most remaining limit
-  first), the limit card's **Continue with another account** popover (the same list) and Settings › Harness Accounts (harness
+  saved accounts), a task's **Choose account** sheet (eligible accounts, most remaining limit first), the limit card's **Continue with another account** popover (the same list) and Settings › Harness Accounts (harness
   filter and search, grouped by account). Where an account is chosen for a task, its limits are bars with their reset
   times. Settings › Harness Accounts is about the accounts themselves (sign-in, which account new tasks use, adding and
   removing), so it says the limits on one line in the menus' words ("5h 72% left · Weekly 41% left", a nearly spent

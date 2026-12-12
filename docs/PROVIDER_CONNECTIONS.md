@@ -34,8 +34,11 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
   the same and no file is moved or copied. Session Switch account folders have this structure (`projects` and the like link to `~/.claude`, and only the sign-in is kept
   per account). If the CLI of the target account does not confirm the sign-in in `auth status`, the switch does not
   happen. After the switch it reconnects with the same session ID.
+- In a Codex task the same controls open a linked continuation on the chosen signed-in account. **Continue with
+  another account** on the latest usage limit also sends a request to continue. Other choices wait for the first
+  message. The original task stays on its account. See "Codex account continuations" below.
 - An account chosen while the task is in a turn or waiting for approval takes effect when that turn ends
-  (`AppModel.chooseAccount`), since switching closes the task's CLI. Until then the task keeps working where it is, a
+  (`AppModel.chooseAccount`). Until then the task keeps working where it is, a
   line above the composer says "Moving to <account> after this turn" with **Cancel**, the rail menu offers **Cancel
   account change**, and the send key queues what the person sends (the key that sends the other way, ⌘Return by
   default, still delivers it at Claude's next step). Once the turn has ended (finished, stopped or failed), the switch
@@ -775,31 +778,21 @@ keychain item presence, the row says "Unknown account". Yardlet never reads the 
   the chosen account folder's `projects` (`ClaudeConversationCatalog.recentConversations`), so
   conversations held in that folder through a terminal or another tool appear too. Each conversation's folder is the `cwd` its transcript records.
 
-### Codex: not given the same shape
+### Codex account continuations
 
-Codex 0.163.0 accepts a shared-link layout too: two temporary homes with `sessions` and the like linked, and App Servers
-started without a sign-in, both read the same thread with `thread/list` and `thread/read`, and the links stayed (source
-`openai/codex` `rust-v0.163.0`). New Codex accounts still keep their own folder.
+A switch creates a child task with a new thread in the chosen account's own home. Only an explicit choice
+can do this. Automatic moves, shared history detection and bulk moves when removing an account remain separate.
+The account list includes the default login for a task on a saved account. A check of the target login must
+confirm it is signed in. The original task, its native thread and its home stay together. See
+[NATIVE_SESSION_STORAGE.md](NATIVE_SESSION_STORAGE.md), "Choosing an additional account".
 
-- Codex resends stored encrypted reasoning (`reasoning.encrypted_content`) and compaction results unchanged in the next
-  request (`core/src/client.rs`), and OpenAI's servers reject that ciphertext from any organization other than the one
-  that made it with "Encrypted content organization_id did not match the target organization" (a case of switching from a
-  ChatGPT sign-in to an API key:
-  [community](https://community.openai.com/t/codex-app-cannot-resume-session-after-api-key-switch-encrypted-content-organization-id-mismatch/1374803),
-  [LiteLLM incident report](https://docs.litellm.ai/blog/responses-api-encrypted-content-incident)). Codex has no
-  recovery that resends without it (no such string in the 0.163 executable;
-  [#53713](https://github.com/openai/codex/issues/53713) is open). Continuing from ChatGPT account A to B is supported only
-  by user reports ([#50859](https://github.com/openai/codex/issues/50859)). A thread continued under another account
-  could become unusable.
-- Sharing would also need SQLite moved with `sqlite_home` (`CODEX_SQLITE_HOME`; with file links, corruption recovery moves
-  the link and that account alone diverges), `thread-writer-locks`, `rollout-migrations` and `.tmp` shared together with
-  `sessions`, and would break a file link to `session_index.jsonl` (rewritten by rename) and the macOS sandbox's writes
-  for memory consolidation if `memories` were linked.
-- Per account regardless: `auth.json`, `secrets/`, `app-server-daemon/` and `app-server-control/`, `models_cache.json`.
-- Confirming it needs two paid turns (one reasoning turn on account A, then the same thread on account B), which the
-  user has to approve. Session Switch's Codex support keeps one home and swaps authentication headers per request through
-  a proxy, so it carries the same risk, and its help says compatibility of thinking and server threads across accounts is
-  not guaranteed. Yardlet adds no proxy (see the first section).
+With Codex 0.177.1, a synthetic rollout in another empty home, both plain and Zstandard compressed, could be
+indexed and read after a stable `thread/resume` by ID alone. This establishes local readability. It does not
+establish that a subsequent request can use encrypted reasoning or compaction items across organizations.
+OpenAI has rejected such requests with `invalid_encrypted_content` when the organization differed
+([Codex issue 13724](https://github.com/openai/codex/issues/13724)). No stable resume parameter rekeys the data.
+Yardlet leaves rollouts, SQLite databases, writer locks and authentication in their original homes. It uses
+neither a proxy nor a shared history directory for Codex.
 
 ### Verification
 

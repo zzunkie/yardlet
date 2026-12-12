@@ -21,6 +21,9 @@ struct RemoteTaskAccounts: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.string("Choose account")).font(.headline)
                     Text(session.title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    if let explanation = TaskAccountSwitch.explanation(for: session.harness) {
+                        Text(explanation).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
                 Button { Task { await refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
