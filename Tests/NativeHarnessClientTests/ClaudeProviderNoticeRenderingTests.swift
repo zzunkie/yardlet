@@ -9,6 +9,37 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
         .turn, .request, .messages, .shellCommand, .backgroundWork, .agents, .edit, .otherChange
     ]
 
+    func testPlanLimitInTheComposer() throws {
+        let directory = try WindowlessRender.directory("plan-limit-qa")
+        let reading = HarnessAccountSnapshot(id: "work", harness: .claudeCode, providerID: nil, state: .signedIn,
+            accountLabel: "engineering-team@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: 1, detail: "",
+                resetsAt: Date().addingTimeInterval(86400), evidence: .exactQuota)], canLogin: false, canLogout: false)
+        let limit = try XCTUnwrap(PlanLimit(AccountChoice(harness: .claudeCode, connection: nil, snapshot: reading), model: nil))
+        for appearance in [ColorScheme.light, .dark] {
+            for width in [320, 660] {
+                let draft = TaskComposerDraft()
+                draft.text = width == 320 ? "보고서를 검토해 주세요." : "Review the project report."
+                draft.blockedAction = .automatic
+                var actions = ComposerActions()
+                actions.planLimit = { limit }
+                actions.switchAccount = { {} }
+                actions.sendOnce = { _, _ in }
+                let view = PromptComposer(harness: .claudeCode, composerDraft: draft, isRunning: false, actions: actions)
+                    .padding(12).frame(width: CGFloat(width)).background(ParityTheme.canvas)
+                    .environment(\.locale, Locale(identifier: width == 320 ? "ko" : "en"))
+                    .environment(\.colorScheme, appearance)
+                let host = NSHostingView(rootView: view)
+                host.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+                host.frame = CGRect(origin: .zero, size: host.fittingSize)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThan(host.frame.height, 120)
+                let name = appearance == .dark ? "dark" : "light"
+                try WindowlessRender.writePNG(WindowlessRender.capture(host), to: directory.appending(path: "\(name)-\(width).png"))
+            }
+        }
+    }
+
     func testLimitCardsCompactionMarkersAndNoticeLinesRender() throws {
         let directory = try WindowlessRender.directory("claude-provider-notices-qa")
         let account = ProviderConnection(id: "work", name: "work@example.test", harness: .claudeCode, providerID: nil,

@@ -99,6 +99,24 @@ final class NewTaskDraft {
         }
     }
 
+    private var blockedLimit: PlanLimit?
+
+    func hold(_ submission: Submission, at limit: PlanLimit) {
+        guard pendingSubmission?.id == submission.id else { return }
+        pendingSubmission = nil
+        blockedLimit = limit
+    }
+
+    func planLimit(in connections: ProviderConnectionStore) -> PlanLimit? {
+        guard let blockedLimit, let harness, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let choice = connections.choices(for: [harness]).first(where: { $0.id == blockedLimit.accountID }),
+              connections.startsNewTasksAutomatically(for: harness) || choice.connection?.id == connections.selection[harness],
+              let current = PlanLimit(choice, model: modelChoices[harness].flatMap {
+                  AppModel.modelOption($0.providerOptions(for: harness), harness: harness)
+              }), current == blockedLimit else { return nil }
+        return current
+    }
+
     private(set) var creationFailed = false
     private(set) var creationError: String?
     private var pendingSubmission: Submission?
@@ -154,6 +172,7 @@ final class NewTaskDraft {
         var titleOverride: String? = nil
         var selectsTask = true
         var sentByPerson = false
+        var approvedLimit: PlanLimit? = nil
         var parentTaskID: UUID? = nil
         var takesDraftWorkspace = false
         var registersProject = false
@@ -224,6 +243,7 @@ final class NewTaskDraft {
             suggestion: suggestion, sentByPerson: true, parentTaskID: parentTask?.id,
             registersProject: workspaceURL != nil && (parentTask == nil || projectID != nil)
         )
+        blockedLimit = nil
         pendingSubmission = submission
         creationFailed = false
         creationError = nil

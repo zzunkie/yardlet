@@ -407,6 +407,25 @@ object holding `creditUsagePercent` gives a "Monthly limit" row, refilled one mo
 since the CLI does not name their unit. The shell-route answer is the only one seen so far; the field names come
 from the CLI's billing settings. Whether a Windows install offers that socket is not confirmed; without it, no rows.
 
+## Before sending at a plan limit
+
+Yardlet checks the latest account reading for the selected model before starting a turn or steering one.
+An exact quota with no room left stops delivery (`AccountRouting.Headroom.isUsedUp`). A window stops counting
+at its reset, including the instant of the reset. With several exhausted windows the last reset controls.
+If a reset is missing the composer says so and a new reading can clear the limit. Estimates and missing
+readings do not establish exhaustion. A provider can still reach a limit during a turn or between readings.
+
+The Codex App Server can include `credits` in `account/rateLimits/read`. A positive balance, `hasCredits` or
+`unlimited` changes the wording of the warning only. No balance is stored. The same check applies without
+credit information, including to accounts with extra usage enabled. Banked resets have a separate confirmation.
+
+Automatic assignment prefers eligible accounts with room. A schedule continuing a task can also move it
+off an exhausted account while its cache lives, subject to the same history and move constraints.
+When no eligible route remains, schedules, child tasks, subagents and automatic continuations report the
+limit and its reset. A blocked follow-up stays in the queue with a failure reason for retry. A remote
+send returns a refusal from the host. No automatic start, queue drain or remote command can authorize spending.
+See [Account selection UX](ACCOUNT_SELECTION_UX.md) for the local composer's single-send confirmation.
+
 ## Continuing after a usage limit
 
 A Claude Code task a plan limit stopped ends its turn on a limit card. Settings › Harness Accounts' **Continue automatically at
@@ -510,7 +529,7 @@ turn ends, at the tasks on nearly spent accounts when the set of Claude Code acc
 and once at the moment the next of those tasks' caches expires or a nearly spent limit resets; there is no periodic
 scan.
 
-While the setting is on, a schedule's run that continues a task whose cache lives leaves it on its account (see
+While the setting is on, a schedule's run that continues a task whose cache lives stays on its account unless exhausted (see
 [NATIVE_SESSION_STORAGE.md](NATIVE_SESSION_STORAGE.md), "Schedules and nearly spent accounts"). On or off, a run moves
 its task first only when a move here would go at once (`AppModel.canMoveAutomatically` and `settlesForAccountMove`):
 a task with background work, hosted runs or a message on its way stays, and the run goes on its account; a task already

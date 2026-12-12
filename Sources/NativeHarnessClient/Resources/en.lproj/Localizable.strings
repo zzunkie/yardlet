@@ -4842,3 +4842,9 @@
 "Confirm %@ on the other computer or on a phone already connected to it." = "Confirm %@ on the other computer or on a phone already connected to it.";
 "Check that both computers are signed in to the same Yardlet account." = "Check that both computers are signed in to the same Yardlet account.";
 "Connect to %@" = "Connect to %@";
+"%@ has used 100%% of its plan limit. Resets %@." = "%@ has used 100%% of its plan limit. Resets %@.";
+"%@ has used 100%% of its plan limit. Reset time unavailable." = "%@ has used 100%% of its plan limit. Reset time unavailable.";
+"Sending now may use your remaining credits." = "Sending now may use your remaining credits.";
+"Sending now may incur extra charges." = "Sending now may incur extra charges.";
+"Send anyway" = "Send anyway";
+"Switch account" = "Switch account";

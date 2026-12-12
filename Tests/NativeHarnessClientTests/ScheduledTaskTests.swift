@@ -676,11 +676,99 @@ final class ScheduledTaskTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testCodexNewTaskWithCreditsNeedsOneConfirmationBeforeStartingItsThread() async throws {
+        let adapter = SuggestionRecordingAdapter()
+        let store = ProviderConnectionStore()
+        store.usesFixtureSnapshots = true
+        let model = makeModel(adapter: adapter, connections: store, clock: Clock(date(16, 20)))
+        let usage = HarnessAccountBroker.codexRateLimitUsage(from: .object(["rateLimits": .object([
+            "credits": .object(["hasCredits": .bool(true)]),
+            "primary": .object(["usedPercent": .integer(100), "resetsAt": .number(Date().timeIntervalSince1970 + 3600)])
+        ])]))
+        store.publishDefaults([HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: nil,
+            state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: usage, canLogin: false, canLogout: false)])
+        let home = model.composerDrafts.home
+        home.chooseChat()
+        home.harness = .codex
+        home.text = "Review this"
+        let runtime = URL(filePath: "/usr/bin/true")
+        let first = try XCTUnwrap(home.beginSubmission(runtimeURL: runtime))
+        do {
+            _ = try await model.createTask(first)
+            XCTFail("Expected a held draft")
+        } catch let limit as PlanLimit {
+            home.hold(first, at: limit)
+        }
+        XCTAssertTrue(model.store.sessions.isEmpty)
+        XCTAssertEqual(home.text, "Review this")
+        let limit = try XCTUnwrap(home.planLimit(in: store))
+        XCTAssertTrue(limit.hasCredits)
+        home.text = " \n "
+        XCTAssertNil(home.planLimit(in: store))
+        home.text = "Review this"
+        var confirmed = try XCTUnwrap(home.beginSubmission(runtimeURL: runtime))
+        confirmed.approvedLimit = limit
+        let created = try await model.createTask(confirmed)
+        let task = try XCTUnwrap(created)
+        home.complete(confirmed, succeeded: true)
+        XCTAssertTrue(home.text.isEmpty)
+        let prompts = await adapter.prompts
+        XCTAssertEqual(prompts, ["Review this"])
+        model.composerDrafts.tasks.draft(for: task.id).text = "Next"
+        XCTAssertNil(model.sendDraft(of: task))
+        await model.shutdown()
+    }
+
+    func testExhaustedPlanHoldsTheDraftAndNeverGrantsTheQueueOrScheduleAnOverride() async throws {
+        let adapter = SuggestionRecordingAdapter()
+        let accounts = try claudeAccounts(shared: ["work"], separate: [])
+        let model = makeModel(adapter: adapter, connections: accounts.store, clock: Clock(date(16, 20)))
+        model.runtimeSelections.select(accounts.cli, for: .claudeCode)
+        accounts.read("work", used: 1, resetsIn: 4)
+        let schedule = ScheduledTask(name: "Nightly", prompt: "Run checks",
+            trigger: .daily(ScheduleTime(hour: 22, minute: 0)),
+            destination: ScheduleDestination(harness: .claudeCode, accountID: "work"))
+        let result = await model.startScheduledRun(schedule, trigger: .scheduled, slot: nil)
+        guard case let .failed(reason, _) = result else { return XCTFail("The run should have stopped") }
+        let reset = try XCTUnwrap(accounts.store.snapshots["work"]?.usage.first?.resetsAt)
+        XCTAssertTrue(reason.contains("100%") && reason.contains(ProviderNoticeText.resetTime(reset)), reason)
+        XCTAssertTrue(model.store.sessions.isEmpty)
+        let task = try await model.store.createSession(harness: .claudeCode, workspaceURL: try folder("held"),
+            runtimeExecutableURL: accounts.cli, title: "Check", providerSessionID: UUID().uuidString, connection: accounts["work"])
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        draft.text = "Send this once"
+        XCTAssertNil(model.sendDraft(of: task))
+        XCTAssertEqual(draft.text, "Send this once")
+        let limit = try XCTUnwrap(model.planLimit(for: task))
+        let first = await model.deliverAutoFix("Check failures", to: task.id)
+        XCTAssertFalse(first)
+        XCTAssertEqual(model.errorBySessionID[task.id], limit.message)
+        let count = model.transcriptBySessionID[task.id]?.count
+        let repeated = await model.deliverAutoFix("Check failures", to: task.id)
+        XCTAssertFalse(repeated)
+        XCTAssertEqual(model.transcriptBySessionID[task.id]?.count, count)
+        let queued = QueuedFollowUp(draft: CodexComposerDraft("Scheduled"))
+        model.followUps.append(queued, to: task.id)
+        model.scheduleFollowUpDrain(for: task.id)
+        try await waitUntil { model.followUps.item(queued.id, in: task.id)?.state == .failed }
+        XCTAssertEqual(model.followUps.item(queued.id, in: task.id)?.failureMessage, limit.message)
+        let before = await adapter.prompts
+        XCTAssertTrue(before.isEmpty)
+        let sending = try XCTUnwrap(model.sendDraft(of: task, allowing: limit))
+        await sending.value
+        draft.text = "Another message"
+        XCTAssertNil(model.sendDraft(of: task))
+        let after = await adapter.prompts
+        XCTAssertEqual(after, ["Send this once"])
+        await model.shutdown()
+    }
+
     func testARunWhoseAccountIsNearlySpentStartsOnTheAccountAutomaticAssignmentPicks() async throws {
         let clock = Clock(date(16, 20))
         let accounts = try claudeAccounts(shared: ["work", "roomy"], separate: ["own"])
         let model = makeModel(connections: accounts.store, clock: clock)
-        accounts.read("work", used: 0.95)
+        accounts.read("work", used: 1)
         accounts.read("roomy", used: 0.1)
         accounts.read("own", used: 0)
         let modelChoice = NewTaskModelChoice(model: "claude-opus-5-5")

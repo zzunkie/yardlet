@@ -776,6 +776,14 @@ private struct NewTaskComposer: View {
             isFocused: isPromptFocused, onSubmit: create, onTab: onTab,
             onCommandQueryChange: { _, query in showsTypedCommands = query != nil }
         ) {
+            if let connections, let harness = draft.harness, let limit = draft.planLimit(in: connections) {
+                PlanLimitBanner(limit: limit, switchAccount: connections.alternative(to: limit, for: harness).map { other in
+                    { connections.choose(other) }
+                }) { create(allowing: limit) }
+            }
+        } chips: {
+            EmptyView()
+        } footer: {
             if draft.creationFailed {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Label {
@@ -973,7 +981,9 @@ private struct NewTaskComposer: View {
             commandMenuOpen: showsTypedCommands || addMenuPage != nil, onStart: create)
     }
 
-    private func create() {
+    private func create() { create(allowing: nil) }
+
+    private func create(allowing approval: PlanLimit?) {
         guard canCreate else { return }
         guard !draft.refusesAttachments(options: sessionOptions) else { return }
         guard let begun = draft.beginSubmission(runtimeURL: draft.harness.flatMap { runtimeSelections.selectedURL(for: $0) },
@@ -983,6 +993,7 @@ private struct NewTaskComposer: View {
         let model = chosenModel
         Task {
             var submission = begun
+            submission.approvedLimit = approval
             if let picksAccount, let account = await picksAccount(submission.harness, model) {
                 submission.connection = account.connection
                 submission.accountAssignment = account.assignment
@@ -992,6 +1003,8 @@ private struct NewTaskComposer: View {
             do {
                 let created = try await onCreate(submission)
                 draft.complete(submission, succeeded: created != nil)
+            } catch let limit as PlanLimit {
+                draft.hold(submission, at: limit)
             } catch {
                 draft.complete(submission, succeeded: false, error: error.localizedDescription)
             }

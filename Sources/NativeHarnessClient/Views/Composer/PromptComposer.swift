@@ -308,6 +308,12 @@ struct PromptComposer: View {
                 }
             }
         ) {
+            if let action = composerDraft.blockedAction, !currentDraft.isEmpty, !isBashMode,
+               let limit = actions.planLimit?(), let sendOnce = actions.sendOnce {
+                PlanLimitBanner(limit: limit, switchAccount: actions.switchAccount?()) {
+                    sendOnce(action, limit)
+                }
+            }
             if showsPausedCodexQueue {
                 ComposerQueuePausedRow(resume: actions.resumeQueue)
             }
@@ -598,6 +604,10 @@ struct PromptComposer: View {
             actions.showHarnessSettings?(section)
             return
         }
+        if action != .queue, actions.planLimit?() != nil {
+            composerDraft.blockedAction = action
+            return
+        }
         switch composerDraft.takeMessage(options: options, action: action, submitsCodexDraft: actions.submitCodex != nil,
                                          submitsFollowUp: actions.submitFollowUp != nil) {
         case let .codexDraft(draft, action)?: actions.submitCodex?(draft, action)
@@ -790,5 +800,45 @@ extension ComposerContextUsageDetails.Compact {
                 : L10n.string("Available when reconnected"),
             run: run
         )
+    }
+}
+
+struct PlanLimitBanner: View {
+    @Environment(\.yardletInterfaceScale) private var scale
+    let limit: PlanLimit
+    let switchAccount: (() -> Void)?
+    let send: () -> Void
+    @State private var expired: Date?
+
+    var body: some View {
+        if expired == nil || expired != limit.resetsAt {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(limit.message + " " + limit.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { actions }.fixedSize()
+                    VStack(alignment: .leading, spacing: 6) { actions }
+                }
+            }
+            .font(.yardlet(.caption, scale: scale))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.top, 12)
+            .task(id: limit.resetsAt) {
+                guard let reset = limit.resetsAt else { return }
+                do {
+                    try await Task.sleep(for: .seconds(max(0, reset.timeIntervalSinceNow)))
+                    expired = reset
+                } catch {}
+            }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let switchAccount {
+            Button(L10n.string("Switch account"), action: switchAccount)
+                .buttonStyle(.bordered).controlSize(.small).parityPointer()
+        }
+        Button(L10n.string("Send anyway"), action: send)
+            .buttonStyle(.bordered).controlSize(.small).parityPointer()
     }
 }

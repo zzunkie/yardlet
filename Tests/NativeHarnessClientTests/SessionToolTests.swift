@@ -2991,6 +2991,21 @@ final class SessionToolTests: XCTestCase {
         let chosen = await model.newTaskAccount(harness: .claudeCode, model: nil)
         XCTAssertNil(chosen, "The next task starts on the account the person chose")
         XCTAssertNil(model.newTaskAccountPreview(harness: .claudeCode, model: nil))
+        store.publish(snapshot("busy", sessionUsed: 1), for: busy)
+        store.publish(snapshot("roomy", sessionUsed: 1), for: roomy)
+        let count = model.store.sessions.count
+        for tool in ["create_task", "run_agent"] {
+            var args: [String: Any] = ["prompt": "Check the guide", "harness": "claude-code"]
+            if tool == "run_agent" { args["background"] = true }
+            for account in [nil, "roomy"] {
+                args["account"] = account
+                let result = await call(model, tool, args, from: fixture.caller)
+                XCTAssertTrue(result.isError, result.text)
+                let time = ProviderNoticeText.resetTime(now.addingTimeInterval(4 * 3600))
+                XCTAssertTrue(result.text.contains("100%") && result.text.contains(time), result.text)
+            }
+        }
+        XCTAssertEqual(model.store.sessions.count, count)
         await model.shutdown()
     }
 

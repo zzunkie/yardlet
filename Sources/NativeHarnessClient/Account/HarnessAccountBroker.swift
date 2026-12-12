@@ -1036,7 +1036,11 @@ actor HarnessAccountBroker {
         }
 
         let buckets = entries.map { key, limit in
-            (key: key, name: limit["limitName"]?.stringValue ?? key, windows: ["primary", "secondary"].compactMap {
+            let credits = limit["credits"]?.objectValue != nil ? limit["credits"] : value["credits"]
+            let balance = credits?["balance"]?.doubleValue ?? credits?["balance"]?.stringValue.flatMap(Double.init)
+            let hasCredits = credits?["unlimited"]?.boolValue == true || credits?["hasCredits"]?.boolValue == true
+                || (balance ?? 0) > 0
+            return (key: key, hasCredits: hasCredits, name: limit["limitName"]?.stringValue ?? key, windows: ["primary", "secondary"].compactMap {
                 windowID -> (id: String, window: JSONValue, used: Double)? in
                 guard let window = limit[windowID], let used = window["usedPercent"]?.doubleValue,
                       used.isFinite, used >= 0 else { return nil }
@@ -1055,7 +1059,7 @@ actor HarnessAccountBroker {
                     resetsAt: window["resetsAt"]?.doubleValue.map(Date.init(timeIntervalSince1970:)),
                     evidence: .exactQuota,
                     windowMinutes: window["windowDurationMins"]?.doubleValue,
-                    modelGroup: buckets.count > 1 ? bucket.name : nil
+                    modelGroup: buckets.count > 1 ? bucket.name : nil, hasCredits: bucket.hasCredits ? true : nil
                 )
             }
         }

@@ -40,12 +40,16 @@ protocol HarnessFollowUpQueueing: Actor {
     func sendFollowUpNow(messageID: String, in session: HarnessSessionHandle) async throws -> HarnessFollowUpSendNow?
 }
 
+extension HarnessUserInput.ImageAttachment {
+    func composerInput(detail: CodexImageDetail? = nil) -> CodexUserInput {
+        url.scheme == "data" ? .image(url, detail: detail) : .localImage(url, detail: detail)
+    }
+}
+
 extension CodexComposerDraft {
     init(_ input: HarnessUserInput) {
         let text: [CodexUserInput] = input.text.isEmpty ? [] : [.text(input.text)]
-        let images = input.images.map { image -> CodexUserInput in
-            image.url.scheme == "data" ? .image(image.url) : .localImage(image.url)
-        }
+        let images = input.images.map { $0.composerInput() }
         self.init(inputs: text + images + input.mentions.compactMap(CodexUserInput.localMention(for:))
             + input.media.compactMap(\.composerInput))
     }

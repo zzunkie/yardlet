@@ -183,6 +183,11 @@ extension AppModel {
             throw SessionToolError(message: "\(run.harness.displayName) is not set up in Yardlet.")
         }
         let connection = run.accountStart.map(\.connection) ?? connections.selected(for: run.harness)
+        func checkLimit() throws {
+            if let limit = PlanLimit(accountChoice(harness: run.harness, connection: connection),
+                                     model: Self.modelOption(options, harness: run.harness)) { throw limit }
+        }
+        try checkLimit()
         try connection?.validate(for: run.harness)
         let adapter = await registry.adapter(for: run.harness, executableURL: runtime,
                                              environmentScope: .native, connection: connection)
@@ -263,6 +268,7 @@ extension AppModel {
                 }
             })
         }
+        try checkLimit()
         run.state = .running
         run.hasStartedTurn = true
         if run.harness != .codex {

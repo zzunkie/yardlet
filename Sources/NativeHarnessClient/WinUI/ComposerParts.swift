@@ -244,6 +244,7 @@ final class ComposerCard {
     let trailing = StackPanel()
     let extras = StackPanel()
     private let notice = TextBlock()
+    private let limitPanel = StackPanel()
     private let grid = Grid()
     private let bottom = Grid()
     private var modelLabel: ComposerParts.ControlLabel?
@@ -297,6 +298,9 @@ final class ComposerCard {
         grid.children.append(notice)
 
         extras.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 0)
+        limitPanel.spacing = 6
+        limitPanel.visibility = .collapsed
+        extras.children.append(limitPanel)
         try? Grid.setRow(extras, 4)
         grid.children.append(extras)
 
@@ -387,6 +391,25 @@ final class ComposerCard {
         field.foreground = WindowsTheme.text.brush
         field.placeholderForeground = WindowsTheme.secondaryText.brush
         field.isSpellCheckEnabled = false
+    }
+
+    func showLimit(_ limit: PlanLimit?, switchAccount: (@MainActor () -> Void)? = nil,
+                   send: (@MainActor () -> Void)? = nil) {
+        limitPanel.children.clear()
+        limitPanel.visibility = limit == nil ? .collapsed : .visible
+        guard let limit, let send else { return }
+        let line = TextBlock()
+        line.text = limit.message + " " + limit.warning
+        line.textWrapping = .wrap
+        line.fontSize = 12
+        limitPanel.children.append(line)
+        func action(_ title: String, _ perform: @escaping @MainActor () -> Void) {
+            let button = ComposerKeys.sendButton(title, action: perform)
+            button.isEnabled = true
+            limitPanel.children.append(button)
+        }
+        if let switchAccount { action(L10n.string("Switch account"), switchAccount) }
+        action(L10n.string("Send anyway"), send)
     }
 
     func showNotice(_ text: String?) {

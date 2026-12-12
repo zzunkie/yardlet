@@ -62,8 +62,29 @@ import XCTest
         XCTAssertEqual(AccountRouting.pick([candidate(usedUp), candidate(usedUpLater), candidate(spentLong)],
                                            model: nil, now: now)?.choice.id, "spent-long",
                        "A task on a used up window stops at once: an account with some left goes first, though it frees up later")
-        XCTAssertEqual(AccountRouting.pick([candidate(usedUpLater), candidate(usedUp)], model: nil, now: now)?.choice.id,
-                       "used-up", "When every account has a window used up, the one that frees up first")
+        XCTAssertNil(AccountRouting.pick([candidate(usedUpLater), candidate(usedUp)], model: nil, now: now))
+        XCTAssertEqual(PlanLimit(usedUp, model: nil, now: now)?.resetsAt, now.addingTimeInterval(86400))
+        XCTAssertNil(PlanLimit(usedUp, model: nil, now: now.addingTimeInterval(86400)))
+    }
+
+    func testCreditsChangeOnlyTheWarningAndOnlyExhaustedWindowsDelaySending() throws {
+        let usage = HarnessAccountBroker.codexRateLimitUsage(from: .object([
+            "credits": .object(["hasCredits": .bool(true), "balance": .string("12.50"), "unlimited": .bool(false)]),
+            "rateLimits": .object(["credits": .null,
+                "primary": .object(["usedPercent": .integer(100), "resetsAt": .number(now.timeIntervalSince1970 + 600)]),
+                "secondary": .object(["usedPercent": .integer(96), "resetsAt": .number(now.timeIntervalSince1970 + 86400)])
+            ])
+        ]))
+        let account = choice("work", windows: usage)
+        let limit = try XCTUnwrap(PlanLimit(account, model: nil, now: now))
+        XCTAssertTrue(limit.hasCredits)
+        XCTAssertEqual(limit.resetsAt, now.addingTimeInterval(600))
+        XCTAssertNil(PlanLimit(account, model: nil, now: now.addingTimeInterval(600)))
+        let unknown = try XCTUnwrap(PlanLimit(choice("other", windows: [
+            AccountUsageMetric(id: "cap", label: "Plan", usedFraction: 1, detail: "", resetsAt: nil, evidence: .exactQuota)
+        ]), model: nil, now: now))
+        XCTAssertNil(unknown.resetsAt)
+        XCTAssertFalse(unknown.hasCredits)
     }
 
     func testAModelsOwnLimitCountsOnlyForThatModel() {
@@ -302,5 +323,15 @@ import XCTest
 
     private func candidate(_ choice: AccountChoice, running: Int = 0) -> AccountRouting.Candidate {
         AccountRouting.Candidate(choice: choice, runningTasks: running, isNewTaskAccount: false)
+    }
+}
+
+extension HarnessAccountSnapshot {
+    static func exhaustedPlan(for task: SessionRecord, model: String? = nil) -> Self {
+        let window = AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: 1, detail: "",
+            resetsAt: Date().addingTimeInterval(3600), evidence: .exactQuota, model: model)
+        return Self(id: task.connection?.id ?? task.harness.rawValue, harness: task.harness, providerID: nil,
+            state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [window], canLogin: false, canLogout: false)
     }
 }

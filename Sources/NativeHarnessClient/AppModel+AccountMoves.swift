@@ -221,6 +221,15 @@ extension AppModel {
         await send(HarnessUserInput(.usageLimitSwitchedAccount), to: task)
     }
 
+    func moveExhaustedTaskIfPossible(_ task: SessionRecord, continuing card: UUID? = nil) -> Bool {
+        guard movesTasksToAccountsWithRoom, canMoveAutomatically(task),
+              settlesForAccountMove(task, heldMessagesGoAfter: true),
+              let start = accountWithRoom(for: task, now: Date()), let target = start.connection else { return false }
+        continuations.moveAutomatically(task.id, to: target,
+            as: AutomaticAccountMove(continuesFrom: card, assignment: start.assignment))
+        return continuations.accountSwitchesAfterTurn[task.id] != nil
+    }
+
     func accountWithRoom(for task: SessionRecord, now: Date) -> AccountStart? {
         let model = Self.modelOption(task.providerOptions, harness: task.harness)
         let candidates = automaticMoveTargets(for: task).map { routingCandidate($0, harness: task.harness, model: model) }

@@ -1909,6 +1909,14 @@ struct MainWindow: View {
             prepareCodexCommands: { await model.prepareCodexComposerCommands(for: session) },
             answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) }
         )
+        actions.planLimit = { model.planLimit(for: session) }
+        actions.switchAccount = {
+            guard model.alternativeAccount(for: session) != nil else { return nil }
+            return { presentAccountSelection(session) }
+        }
+        actions.sendOnce = { action, limit in
+            model.sendDraft(of: session, action: action, allowing: limit)
+        }
         if wiring.submission == .codexDraft {
             actions.submitCodex = { draft, action in
                 Task { await model.sendPersonsCodexDraft(draft, action: action, to: session) }
