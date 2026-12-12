@@ -140,6 +140,7 @@ final class TaskComposer {
         generation += 1
         let current = generation
         guard let id = sessionID else {
+            card.showLimit(nil)
             card.field.placeholderText = L10n.string("Choose a task")
             card.showNotice(nil)
             showEdit(nil)
@@ -149,8 +150,9 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, edit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.editState)
+        let (state, text, notice, carried, edit, limit) = withObservationTracking {
+            (read(id), draft.text, draft.notice, draft.attachments, draft.editState,
+             draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0) })
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -160,6 +162,16 @@ final class TaskComposer {
         if text != textInDraft {
             textInDraft = text
             if card.field.text != text { card.field.text = text }
+        }
+        if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty {
+            let other = model.alternativeAccount(for: session)
+            card.showLimit(limit, switchAccount: other.map { connection in
+                { [weak self] in
+                    Task { await self?.model.chooseAccount(connection, for: session) }
+                }
+            }) { [weak self] in self?.submit(action, allowing: limit) }
+        } else {
+            card.showLimit(nil)
         }
         if notice != shownDraftNotice {
             shownDraftNotice = notice
@@ -389,7 +401,7 @@ final class TaskComposer {
         return model.answerOldestApproval(in: sessionID, allowing: allowing)
     }
 
-    private func submit(_ action: CodexComposerAction) {
+    private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {
         let text = card.field.text
         guard let session else {
             if ComposerKeys.canSend(text) { log.write("sent: \(text)") }
@@ -399,7 +411,7 @@ final class TaskComposer {
         guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         let draft = model.composerDrafts.tasks.draft(for: session.id)
         draft.text = text
-        guard let sending = model.sendDraft(of: session, action: action) else { return }
+        guard let sending = model.sendDraft(of: session, action: action, allowing: approval) else { return }
         onSent?()
         let noticeAsSent = draft.notice
         textInDraft = draft.text

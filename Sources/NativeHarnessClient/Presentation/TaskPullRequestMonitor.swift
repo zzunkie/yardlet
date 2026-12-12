@@ -292,6 +292,10 @@ extension AppModel {
         }
         if continuations.holdUntilUsageLimitResets(HarnessUserInput(text: message), for: taskID) != nil
             || continuations.holdUntilAccountMoves(HarnessUserInput(text: message), for: taskID) { return true }
+        if let limit = planLimit(for: session) {
+            reportTaskError(limit.message, in: taskID)
+            return false
+        }
         let previousError = errorBySessionID[taskID]
         if session.harness == .codex {
             await submitCodex(CodexComposerDraft(inputs: [.text(message)]), action: .automatic, to: session)

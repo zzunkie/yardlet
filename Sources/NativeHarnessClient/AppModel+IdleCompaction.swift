@@ -73,6 +73,7 @@ extension AppModel {
     private func idleCompactionHold(_ id: UUID) -> String? {
         guard let task = store.sessions.first(where: { $0.id == id }), task.harness == .claudeCode,
               handlesBySessionID[id] != nil, adaptersBySessionID[id] is any HarnessIdleCompacting else { return "no_runtime" }
+        if planLimit(for: task) != nil { return "plan_limit" }
         if continuations.accountSwitchesAfterTurn[id] != nil || isHeld(task, by: TaskBlocker.holdingOffRuntimeUse) { return "account_move" }
         if idleCompactionRuns[id]?.ended == false || accountMoveBlocker(of: task) != nil { return "busy" }
         return nil
@@ -84,6 +85,7 @@ extension AppModel {
         submissionStartedAt[id] = Date()
         try? await store.updateSession(id: id, status: .running, updatesRecency: false)
         do {
+            if let task = store.sessions.first(where: { $0.id == id }) { try checkPlanLimit(task) }
             try await adapter.send(HarnessUserInput(text: "/compact"), to: handle)
             recordIdleCompaction(id, "started")
         } catch {

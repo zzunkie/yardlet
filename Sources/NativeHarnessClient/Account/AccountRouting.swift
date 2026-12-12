@@ -94,6 +94,11 @@ enum AccountRouting {
     }
 
     static func pick(_ candidates: [Candidate], model: String?, now: Date) -> Pick? {
+        guard let pick = ranked(candidates, model: model, now: now), pick.headroom?.isUsedUp != true else { return nil }
+        return pick
+    }
+
+    static func ranked(_ candidates: [Candidate], model: String?, now: Date) -> Pick? {
         struct Read {
             let offset: Int
             let candidate: Candidate
@@ -178,6 +183,40 @@ enum AccountRouting {
             return hasRoomElsewhere ? .move : .stay
         }
     }
+}
+
+struct PlanLimit: LocalizedError, Equatable, Sendable {
+    let accountID: String
+    let accountName: String
+    let model: String?
+    let resetsAt: Date?
+    let hasCredits: Bool
+
+    init?(_ choice: AccountChoice, model: String?, now: Date = Date()) {
+        guard let usage = choice.snapshot?.usage,
+              let room = AccountRouting.headroom(of: usage, model: model, now: now), room.isUsedUp else { return nil }
+        accountID = choice.id
+        accountName = choice.fullTitle
+        self.model = model
+        let exhausted = room.windows.filter(\.isUsedUp)
+        resetsAt = exhausted.contains { $0.resetsAt == nil } ? nil : exhausted.compactMap(\.resetsAt).max()
+        hasCredits = usage.contains { $0.hasCredits == true }
+    }
+
+    var message: String {
+        guard let resetsAt else {
+            return L10n.format("%@ has used 100%% of its plan limit. Reset time unavailable.", accountName)
+        }
+        return L10n.format("%@ has used 100%% of its plan limit. Resets %@.", accountName,
+                           ProviderNoticeText.resetTime(resetsAt))
+    }
+
+    var warning: String {
+        hasCredits ? L10n.string("Sending now may use your remaining credits.")
+            : L10n.string("Sending now may incur extra charges.")
+    }
+
+    var errorDescription: String? { message }
 }
 
 struct AccountAssignment: Codable, Equatable, Sendable {

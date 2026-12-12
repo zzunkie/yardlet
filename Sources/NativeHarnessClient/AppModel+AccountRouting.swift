@@ -2,6 +2,26 @@ import Foundation
 import YardletAgentTools
 
 extension AppModel {
+    func planLimit(for task: SessionRecord) -> PlanLimit? {
+        let current = store.sessions.first { $0.id == task.id } ?? task
+        return PlanLimit(accountChoice(harness: current.harness, connection: current.connection),
+                         model: Self.modelOption(current.providerOptions, harness: current.harness))
+    }
+
+    func checkPlanLimit(_ task: SessionRecord, allowing approval: PlanLimit? = nil) throws {
+        if let limit = planLimit(for: task), limit != approval { throw limit }
+    }
+
+    func alternativeAccount(for task: SessionRecord) -> ProviderConnection? {
+        let model = Self.modelOption(task.providerOptions, harness: task.harness)
+        let choices = usageLimitAccounts(for: task).map { accountChoice(harness: task.harness, connection: $0) }
+        return choices.first {
+            $0.canSelect && $0.snapshot?.state == .signedIn
+                && modelCatalogs.offers(model, harness: task.harness, connection: $0.connection) != false
+                && AccountRouting.headroom(of: $0.quotas, model: model, now: Date())?.isUsedUp == false
+        }?.connection
+    }
+
     static let accountAssignmentReadLimit: Duration = .seconds(8)
 
     struct AccountStart {
@@ -12,7 +32,7 @@ extension AppModel {
         var toolLines: String { assignment.toolLine + (roomElsewhere.map { "\n" + $0 } ?? "") }
     }
 
-    func assignAccount(harness: HarnessKind, model: String?, requested: String?) async -> Result<AccountStart, SessionToolError> {
+    func assignAccount(harness: HarnessKind, model: String?, requested: String?, previewLimit: Bool = false) async -> Result<AccountStart, SessionToolError> {
         await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, useRecent: true)
         let requested = Self.nonEmpty(requested)
         if requested != nil || connections.choices(for: [harness]).filter(\.canSelect).count > 1 {
@@ -40,12 +60,15 @@ extension AppModel {
                     + "and in automatic assignment; list_accounts shows which accounts offer it (offersModel)."))
             }
         }
+        if !previewLimit, let limit = PlanLimit(accountChoice(harness: harness, connection: start.connection), model: model, now: now) {
+            return .failure(SessionToolError(message: limit.message))
+        }
         start.roomElsewhere = roomElsewhere(than: harness, model: model, now: now)
         return .success(start)
     }
 
     func roomElsewhere(than harness: HarnessKind, model: String?, now: Date) -> String? {
-        guard AccountRouting.pick(startCandidates(harness: harness, model: model), model: model, now: now)?
+        guard AccountRouting.ranked(startCandidates(harness: harness, model: model), model: model, now: now)?
             .basis == .nearlySpent else { return nil }
         let room = sessionToolHarnesses.filter { $0 != harness }.compactMap { other in
             AccountRouting.mostRoom(startCandidates(harness: other, model: nil), now: now)
@@ -65,7 +88,7 @@ extension AppModel {
     }
 
     func automaticStart(harness: HarnessKind, model: String?, now: Date) -> AccountStart? {
-        if let pick = AccountRouting.pick(automaticAssignmentCandidates(harness: harness, model: model), model: model, now: now) {
+        if let pick = AccountRouting.ranked(automaticAssignmentCandidates(harness: harness, model: model), model: model, now: now) {
             return AccountStart(connection: pick.choice.connection,
                 assignment: AccountAssignment(choice: pick.choice, origin: .automatic, pick: pick, at: now))
         }
@@ -80,7 +103,7 @@ extension AppModel {
 
     func newTaskAccount(harness: HarnessKind, model: String?) async -> AccountStart? {
         guard connections.startsNewTasksAutomatically(for: harness),
-              case let .success(start) = await assignAccount(harness: harness, model: model, requested: nil) else { return nil }
+              case let .success(start) = await assignAccount(harness: harness, model: model, requested: nil, previewLimit: true) else { return nil }
         return start
     }
 

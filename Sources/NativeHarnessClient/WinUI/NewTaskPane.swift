@@ -59,6 +59,7 @@ final class NewTaskPane {
         var isCreating: Bool
         var failure: String?
         var notice: String?
+        var limit: PlanLimit?
         var hasRuntime: Bool
     }
 
@@ -301,7 +302,7 @@ final class NewTaskPane {
                         account: harness.flatMap { connections.selection[$0] },
                         needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
-                        notice: draft.notice, hasRuntime: runtimeURL != nil)
+                        notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil)
     }
 
     private func showRecent(withRows: Bool) {
@@ -504,6 +505,14 @@ final class NewTaskPane {
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
 
+        if let harness, let limit = draft.planLimit(in: model.connections) {
+            let other = model.connections.alternative(to: limit, for: harness)
+            card.showLimit(limit, switchAccount: other.map { choice in
+                { [weak self] in self?.model.connections.choose(choice) }
+            }) { [weak self] in self?.startTask(allowing: limit) }
+        } else {
+            card.showLimit(nil)
+        }
         card.showNotice(draft.notice ?? (draft.creationFailed
             ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil))
         if harness != nil, runtimeURL == nil {
@@ -614,20 +623,27 @@ final class NewTaskPane {
                                       workspaceURL: draft.workspaceURL)
     }
 
-    private func startTask() {
+    private func startTask(allowing approval: PlanLimit? = nil) {
         draft.text = card.field.text
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))
             return
         }
-        guard let submission = draft.beginSubmission(runtimeURL: runtime,
+        guard let begun = draft.beginSubmission(runtimeURL: runtime,
                                                      connection: model.connections.selected(for: harness)) else { return }
         log.write("new task: \(harness.displayName)\(submission.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")")
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
         showControls()
         Task {
+            var submission = begun
+            submission.approvedLimit = approval
+            if let account = await model.newTaskAccount(harness: harness,
+                model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
+                submission.connection = account.connection
+                submission.accountAssignment = account.assignment
+            }
             do {
                 let created = try await model.createTask(submission)
                 let unstartedError = created == nil ? model.store.selectedSessionID.flatMap { id in
@@ -645,6 +661,8 @@ final class NewTaskPane {
                     log.write("new task failed: \(failure ?? "")")
                     if unstartedError != nil { onStarted?() }
                 }
+            } catch let limit as PlanLimit {
+                draft.hold(submission, at: limit)
             } catch {
                 draft.complete(submission, succeeded: false, error: error.localizedDescription)
             }

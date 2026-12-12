@@ -532,6 +532,9 @@ final class AppModel {
             throw ProviderConnectionError.paymentRequired
         }
         if await isSignedOut(submission.harness, connection: connection) { throw HarnessSignInRequired() }
+        let model = Self.modelOption(submission.providerOptions, harness: submission.harness)
+        if let limit = PlanLimit(accountChoice(harness: submission.harness, connection: connection), model: model),
+           !submission.sentByPerson || submission.approvedLimit != limit { throw limit }
         let created = try await createSession(for: submission)
         if let created, let assignment = submission.accountAssignment {
             accountAssignments.record(assignment, for: created.id)
@@ -553,7 +556,7 @@ final class AppModel {
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, providerOptions: submission.providerOptions,
                 selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
-                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson
+                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit
             )
             if created == nil, !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, chatFolder) }),
                (try? FileManager.default.contentsOfDirectory(atPath: chatFolder.path(percentEncoded: false)))?
@@ -571,7 +574,7 @@ final class AppModel {
                 connection: submission.connection, projectID: submission.projectID,
                 providerOptions: submission.providerOptions,
                 selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
-                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson,
+                takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
                 registersProject: submission.registersProject
             )
         }
@@ -585,7 +588,7 @@ final class AppModel {
             connection: submission.connection, projectID: submission.projectID,
             sourceFolder: folder, providerOptions: submission.providerOptions,
             selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
-            takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson,
+            takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
             registersProject: submission.registersProject
         )
         if created == nil,
@@ -619,6 +622,7 @@ final class AppModel {
         holdsInitialPrompt: Bool = false,
         isMovedToChats: Bool = false,
         sentByPerson: Bool = false,
+        approvedLimit: PlanLimit? = nil,
         registersProject: Bool = false
     ) async -> SessionRecord? {
         let primaryFolder = sourceFolder ?? workspaceURL
@@ -672,7 +676,7 @@ final class AppModel {
             if takesDraftWorkspace { handOffDraftWorkspace(to: session.id) }
             if holdsInitialPrompt { return store.sessions.first(where: { $0.id == session.id }) ?? session }
             try await startCreatedSession(session, initialPrompt: initialPrompt, text: firstMessage,
-                                          initialAttachments: initialAttachments)
+                                          initialAttachments: initialAttachments, allowing: sentByPerson ? approvedLimit : nil)
             return store.sessions.first(where: { $0.id == session.id }) ?? session
         } catch {
             if let id = createdSessionID {
@@ -718,19 +722,23 @@ final class AppModel {
     }
 
     private func startCreatedSession(_ session: SessionRecord, initialPrompt: String?, text: String?,
-                                     initialAttachments: [CodexUserInput]) async throws {
+                                     initialAttachments: [CodexUserInput], allowing approval: PlanLimit? = nil) async throws {
         let sends = initialPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        if sends { await markSubmissionStarted(for: session.id) }
+        if sends {
+            try checkPlanLimit(session, allowing: approval)
+            await markSubmissionStarted(for: session.id)
+        }
         try await attach(session, resumesExistingSession: false)
         guard sends, let initialPrompt else { return }
+        try checkPlanLimit(session, allowing: approval)
         if initialAttachments.isEmpty {
-            await send(text ?? initialPrompt, to: session)
+            await send(HarnessUserInput(text: text ?? initialPrompt), to: session, allowing: approval)
         } else {
             let draft = CodexComposerDraft(inputs: [.text(initialPrompt)] + initialAttachments)
             if session.harness == .codex {
-                await submitCodex(draft, action: .automatic, to: session)
+                await submitCodex(draft, action: .automatic, to: session, allowing: approval)
             } else {
-                await send(HarnessUserInput.projecting(draft).input, to: session)
+                await send(HarnessUserInput.projecting(draft).input, to: session, allowing: approval)
             }
         }
     }
@@ -950,7 +958,12 @@ final class AppModel {
     }
 
     @discardableResult
-    func sendDraft(of session: SessionRecord, action: CodexComposerAction = .automatic) -> Task<Void, Never>? {
+    func sendDraft(of session: SessionRecord, action: CodexComposerAction = .automatic,
+                   allowing approval: PlanLimit? = nil) -> Task<Void, Never>? {
+        if action != .queue, let limit = planLimit(for: session), limit != approval {
+            composerDrafts.tasks.draft(for: session.id).blockedAction = action
+            return nil
+        }
         let wiring = ComposerSessionOptionsProjection.wiring(for: session.harness)
         let options = AppModelRemoteBridge.composerOptions(of: session, in: self)
         guard let message = composerDrafts.tasks.draft(for: session.id).takeMessage(
@@ -958,37 +971,56 @@ final class AppModel {
             submitsFollowUp: wiring.followUpQueue != nil) else { return nil }
         return Task {
             switch message {
-            case let .codexDraft(draft, action): await sendPersonsCodexDraft(draft, action: action, to: session)
-            case let .input(input, action): await sendPersonsMessage(input, action: action, to: session)
+            case let .codexDraft(draft, action): await sendPersonsCodexDraft(draft, action: action, to: session, allowing: approval)
+            case let .input(input, action): await sendPersonsMessage(input, action: action, to: session, allowing: approval)
             }
         }
     }
 
     func sendPersonsMessage(_ input: HarnessUserInput, action: CodexComposerAction = .automatic,
-                            to session: SessionRecord) async {
+                            to session: SessionRecord, allowing approval: PlanLimit? = nil) async {
+        if action != .queue, let limit = planLimit(for: session), limit != approval {
+            restoreBlocked(Self.codexDraft(from: input), action: action, for: session)
+            return
+        }
         let marked = startsAskingForSuggestions.insert(session.id).inserted
         defer { if marked { startsAskingForSuggestions.remove(session.id) } }
         let waits = waitsForPersonsMessage(input.text, in: session.id)
         if action == .automatic {
-            await send(input, to: session)
+            await send(input, to: session, allowing: approval)
         } else {
-            await submitFollowUp(input, action: action, to: session)
+            await submitFollowUp(input, action: action, to: session, allowing: approval)
         }
         if let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
 
-    func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord) async {
+    func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
+                               allowing approval: PlanLimit? = nil) async {
+        if action != .queue, let limit = planLimit(for: session), limit != approval {
+            restoreBlocked(draft, action: action, for: session)
+            return
+        }
         let waits = draft.isEmpty ? nil : waitsForPersonsMessage(draft.text, in: session.id)
-        await submitCodex(draft, action: action, to: session)
+        await submitCodex(draft, action: action, to: session, allowing: approval)
         if let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
 
-    func send(_ input: HarnessUserInput, to session: SessionRecord) async {
+    private func restoreBlocked(_ message: CodexComposerDraft, action: CodexComposerAction, for session: SessionRecord) {
+        let draft = composerDrafts.tasks.draft(for: session.id)
+        if draft.submission.isEmpty { draft.restoreUnsent(message) }
+        draft.blockedAction = action
+    }
+
+    func send(_ input: HarnessUserInput, to session: SessionRecord, allowing approval: PlanLimit? = nil) async {
+        if let limit = planLimit(for: session), limit != approval {
+            reportTaskError(limit.message, in: session.id)
+            return
+        }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
             await submitConversationEdit(CodexComposerDraft(inputs: [.text(input.text)]
                 + input.images.map { .localImage($0.url, detail: .auto) }
                 + input.mentions.compactMap(CodexUserInput.localMention(for:))
-                + input.media.compactMap(\.composerInput)), to: session)
+                + input.media.compactMap(\.composerInput)), to: session, allowing: approval)
             return
         }
         guard !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else {
@@ -1043,7 +1075,7 @@ final class AppModel {
             }
         }
         if session.harness == .codex {
-            await submitCodex(Self.codexDraft(from: input), action: .automatic, to: session)
+            await submitCodex(Self.codexDraft(from: input), action: .automatic, to: session, allowing: approval)
             return
         }
         if let refusal = sendRefusal(for: session) {
@@ -1051,7 +1083,7 @@ final class AppModel {
             return
         }
         if await runningFollowUpTarget(for: session) != nil {
-            await submitFollowUp(input, action: .automatic, to: session)
+            await submitFollowUp(input, action: .automatic, to: session, allowing: approval)
             return
         }
         if continuations.accountSwitchesAfterTurn[session.id] != nil,
@@ -1085,6 +1117,7 @@ final class AppModel {
             errorBySessionID.removeValue(forKey: session.id)
             var outgoing = input
             outgoing.text = try contextualDraft(CodexComposerDraft(input.text), for: session.id).text
+            try checkPlanLimit(session, allowing: approval)
             try await adapter.send(outgoing, to: handle)
             try await contextWasDelivered(to: session.id)
         } catch {
@@ -1098,15 +1131,16 @@ final class AppModel {
 
     var followUpMode: FollowUpMode { FollowUpMode.current(in: preferences) }
 
-    func submitFollowUp(_ input: HarnessUserInput, action: CodexComposerAction, to source: SessionRecord) async {
+    func submitFollowUp(_ input: HarnessUserInput, action: CodexComposerAction, to source: SessionRecord,
+                        allowing approval: PlanLimit? = nil) async {
         continuations.personActed(on: source.id)
         switch FollowUpPolicy(harness: source.harness) {
         case .codex?:
             var input = input
             input.text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            await submitCodex(Self.codexDraft(from: input), action: action, to: source)
+            await submitCodex(Self.codexDraft(from: input), action: action, to: source, allowing: approval)
         case let policy?:
-            await submitHeldFollowUp(input, action: policy.steers ? action : .queue, to: source)
+            await submitHeldFollowUp(input, action: policy.steers ? action : .queue, to: source, allowing: approval)
         case nil:
             return
         }
@@ -1123,11 +1157,16 @@ final class AppModel {
     func submitCodex(
         _ draft: CodexComposerDraft,
         action: CodexComposerAction,
-        to session: SessionRecord
+        to session: SessionRecord,
+        allowing approval: PlanLimit? = nil
     ) async {
+        if action != .queue, let limit = planLimit(for: session), limit != approval {
+            reportTaskError(limit.message, in: session.id)
+            return
+        }
         continuations.personActed(on: session.id)
         if session.harness == .codex, CodexComposerCommands.isBuiltin(draft.text) {
-            await submitCodexCommand(draft, action: action, to: session)
+            await submitCodexCommand(draft, action: action, to: session, allowing: approval)
             return
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
@@ -1135,7 +1174,7 @@ final class AppModel {
                 composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
                 return
             }
-            await submitConversationEdit(draft, to: session)
+            await submitConversationEdit(draft, to: session, allowing: approval)
             return
         }
         guard !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else {
@@ -1192,6 +1231,7 @@ final class AppModel {
                 throw HarnessAdapterError.capabilityUnavailable(message)
             }
             let runningTurn = await delivery.runningTurn(reportedRunning: followsRunningTurn)
+            try checkPlanLimit(session, allowing: approval)
             switch action {
             case .automatic:
                 if let runningTurn {
@@ -1204,6 +1244,7 @@ final class AppModel {
                 } else {
                     startedTurn = true
                     await markSubmissionStarted(for: session.id)
+                    try checkPlanLimit(session, allowing: approval)
                     try await delivery.start(draft) { try contextualDraft($0, for: session.id) }
                 }
             case .steer:
@@ -1239,7 +1280,8 @@ final class AppModel {
     private func submitHeldFollowUp(
         _ input: HarnessUserInput,
         action: CodexComposerAction,
-        to source: SessionRecord
+        to source: SessionRecord,
+        allowing approval: PlanLimit?
     ) async {
         guard let session = store.sessions.first(where: { $0.id == source.id }),
               !isHeld(session, by: TaskBlocker.holdingOffActions) else {
@@ -1268,18 +1310,21 @@ final class AppModel {
             return
         }
         guard let target else {
-            await send(input, to: session)
+            await send(input, to: session, allowing: approval)
             return
         }
-        followUps.append(QueuedFollowUp(draft: CodexComposerDraft(input), steered: true), to: session.id)
-        await steerInOrder(into: target, in: session.id)
+        let item = QueuedFollowUp(draft: CodexComposerDraft(input), steered: true)
+        followUps.append(item, to: session.id)
+        await steerInOrder(into: target, in: session.id, approvedItem: item.id, allowing: approval)
     }
 
-    private func steerInOrder(into target: FollowUpTarget, in sessionID: UUID) async {
+    private func steerInOrder(into target: FollowUpTarget, in sessionID: UUID,
+                              approvedItem: UUID? = nil, allowing approval: PlanLimit? = nil) async {
         guard target.delivery.policy.steers else { return }
         while let next = followUps.queue(for: sessionID).first(where: \.waitsToBeSteered) {
             guard followUps.claim(next.id) else { return }
-            await steerFollowUp(next.id, priority: .next, into: target, in: sessionID)
+            await steerFollowUp(next.id, priority: .next, into: target, in: sessionID,
+                                allowing: next.id == approvedItem ? approval : nil)
             followUps.finish(next.id)
             guard followUps.item(next.id, in: sessionID)?.waitsToBeSteered != true,
                   followUps.item(next.id, in: sessionID)?.state != .failed else { return }
@@ -1332,6 +1377,7 @@ final class AppModel {
             }
             guard let sent = followUps.item(itemID, in: session.id), sent.state == .sent else { return }
             do {
+                try checkPlanLimit(session)
                 try await target.delivery.sendHeldNow(sent)
             } catch {
                 if store.sessions.contains(where: { $0.id == session.id }) {
@@ -1482,8 +1528,14 @@ final class AppModel {
         _ itemID: UUID,
         priority: HarnessFollowUpPriority,
         into target: FollowUpTarget,
-        in sessionID: UUID
+        in sessionID: UUID,
+        allowing approval: PlanLimit? = nil
     ) async {
+        guard let task = store.sessions.first(where: { $0.id == sessionID }) else { return }
+        if let limit = planLimit(for: task), limit != approval {
+            markFollowUpFailed(itemID, message: limit.message, in: sessionID)
+            return
+        }
         let holds = target.delivery.policy.holdsSentMessages
         let place = followUps.queue(for: sessionID).firstIndex { $0.id == itemID }
         if holds {
@@ -1509,6 +1561,13 @@ final class AppModel {
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
         defer { followUps.finish(itemID) }
+        if let limit = planLimit(for: session) {
+            if pendingStopAndSendItemBySessionID[session.id] == itemID {
+                pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
+            }
+            markFollowUpFailed(itemID, message: limit.message, in: session.id)
+            return
+        }
         do {
             if handlesBySessionID[session.id] == nil {
                 try await attach(session, resumesExistingSession: session.providerSessionID != nil)
@@ -1520,6 +1579,7 @@ final class AppModel {
                 throw HarnessAdapterError.capabilityUnavailable(message)
             }
             await markSubmissionStarted(for: session.id)
+            try checkPlanLimit(session)
             try await delivery.start(item.draft) { try contextualDraft($0, for: session.id) }
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
             if pendingStopAndSendItemBySessionID[session.id] == itemID {
@@ -1558,6 +1618,7 @@ final class AppModel {
         guard let session = store.sessions.first(where: { $0.id == sessionID }), sendsQueueNext(sessionID),
               firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
               let next = nextFollowUpToDrain(in: sessionID) else { return }
+        if planLimit(for: session) != nil, moveExhaustedTaskIfPossible(session) { return }
         guard handlesBySessionID[sessionID] != nil else {
             guard !isRunning(sessionID), !store.isTemporary(sessionID), sendRefusal(for: session) == nil else { return }
             await startQueuedTurn(with: next.id, in: session, attaching: true)
@@ -1851,6 +1912,7 @@ final class AppModel {
             }
             await markSubmissionStarted(for: sessionID)
             let submission = try contextualDraft(CodexComposerDraft(inputs: [.text(delivery.text)]), for: sessionID)
+            try checkPlanLimit(session)
             try await adapter.send(HarnessUserInput(text: submission.text), to: handle)
             try await contextWasDelivered(to: sessionID)
         } catch {
@@ -1965,6 +2027,7 @@ final class AppModel {
             }
             await markSubmissionStarted(for: session.id)
             guard matchingSession(session) != nil else { return }
+            try checkPlanLimit(session)
             try await recovery.retryFailedTurn(turnID, in: handle)
         } catch {
             guard matchingSession(session) != nil else { return }
@@ -2001,7 +2064,8 @@ final class AppModel {
             && CodexTurnRecoveryProjection.canRetry(turnID, in: state)
     }
 
-    private func submitCodexCommand(_ input: CodexComposerDraft, action: CodexComposerAction, to source: SessionRecord) async {
+    private func submitCodexCommand(_ input: CodexComposerDraft, action: CodexComposerAction, to source: SessionRecord,
+                                    allowing approval: PlanLimit?) async {
         let draft = composerDrafts.tasks.draft(for: source.id)
         guard let session = matchingSession(source) else { return }
         let command = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2021,6 +2085,7 @@ final class AppModel {
         do {
             let (_, provider, handle) = try await codexProvider(for: session)
             guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
+            try checkPlanLimit(session, allowing: approval)
             try await provider.compactConversation(in: handle)
             if matchingSession(session, allowingInitialAttachment: true) != nil, draft.snapshot == snapshot { draft.clear() }
         } catch {
@@ -2047,6 +2112,7 @@ final class AppModel {
             do {
                 let (_, provider, handle) = try await codexProvider(for: session)
                 guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
+                try checkPlanLimit(session)
                 try await provider.compactConversation(in: handle)
             } catch {
                 if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription }
@@ -4784,6 +4850,7 @@ final class AppModel {
         do {
             let (_, provider, handle) = try await codexProvider(for: session)
             guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
+            try checkPlanLimit(session)
             try await provider.startReview(target, in: handle)
             guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
             if let submittedDraft, composerDrafts.tasks.draft(for: session.id).snapshot == submittedDraft {
@@ -7343,7 +7410,12 @@ extension AppModel {
         scheduleShellDelivery(for: session.id)
     }
 
-    private func submitConversationEdit(_ input: CodexComposerDraft, to source: SessionRecord) async {
+    private func submitConversationEdit(_ input: CodexComposerDraft, to source: SessionRecord,
+                                        allowing approval: PlanLimit? = nil) async {
+        if let limit = planLimit(for: source), limit != approval {
+            composerDrafts.tasks.draft(for: source.id).blockedAction = .automatic
+            return
+        }
         let draft = composerDrafts.tasks.draft(for: source.id)
         guard !input.isEmpty, var edit = draft.editState, var session = matchingSession(source), edit.matches(session),
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), session.status != .running, session.status != .waitingForApproval,
@@ -7452,11 +7524,13 @@ extension AppModel {
                 guard await composer.activeTurnID(for: handle) == nil else {
                     throw HarnessAdapterError.capabilityUnavailable(L10n.string("Stop the current turn before editing a message."))
                 }
+                try checkPlanLimit(session, allowing: approval)
                 try await composer.submit(sent, submission: .start, to: handle)
             } else {
                 guard case let .send(outgoing) = HarnessComposerInputPolicy(harness: session.harness).submission(for: sent) else {
                     throw HarnessAdapterError.capabilityUnavailable("This edited attachment cannot be sent")
                 }
+                try checkPlanLimit(session, allowing: approval)
                 try await adapter.send(outgoing, to: handle)
             }
             guard store.sessions.contains(where: { $0.id == session.id }), draft.editState?.id == edit.id else { return }

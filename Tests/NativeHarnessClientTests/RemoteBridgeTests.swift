@@ -2917,6 +2917,15 @@ final class RemoteBridgeTests: XCTestCase {
         let awaited30 = await bridge.perform(.markRead(taskID: UUID().uuidString))?.code
         XCTAssertEqual(awaited30, .notFound)
 
+        let reset = Date().addingTimeInterval(3600)
+        let reading = HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [AccountUsageMetric(id: "session", label: "Session", usedFraction: 1, detail: "",
+                                       resetsAt: reset, evidence: .exactQuota)], canLogin: false, canLogout: false)
+        model.connections.publishDefaults([reading])
+        let refused = await bridge.perform(.sendMessage(taskID: taskID, text: "Do not send"))
+        XCTAssertEqual(refused?.code, .notAllowed)
+        model.connections.publishDefaults([reading.replacingUsage([])])
         let awaited31 = await bridge.perform(.sendMessage(taskID: taskID, text: "Run the tests"))
         XCTAssertNil(awaited31)
         try await waitUntilAsync { await adapter.sentPrompts == ["Run the tests"] }

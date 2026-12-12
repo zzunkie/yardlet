@@ -919,6 +919,13 @@ final class ProviderConnectionStore {
         return accounts.first { $0.connection?.id == selection[harness] } ?? accounts.first
     }
 
+    func alternative(to limit: PlanLimit, for harness: HarnessKind) -> AccountChoice? {
+        choices(for: [harness]).first {
+            $0.id != limit.accountID && $0.canSelect && $0.snapshot?.state == .signedIn
+                && AccountRouting.headroom(of: $0.quotas, model: limit.model, now: Date())?.isUsedUp == false
+        }
+    }
+
     func choose(_ choice: AccountChoice) {
         guard duplicateOwners[choice.id] == nil, choice.canSelect, !(choice.connection.map(isMovingAway) ?? false) else { return }
         if let onRemoteChoose {

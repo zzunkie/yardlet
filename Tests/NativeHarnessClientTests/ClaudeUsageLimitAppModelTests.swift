@@ -149,6 +149,25 @@ import XCTest
         XCTAssertNil(model.idleCompactionTimers[task.id])
     }
 
+    func testAutomaticContinueChecksTheOtherWindowsAtReset() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        model.usageLimitResumeGrace = .zero
+        let task = try await limitedTask(in: fixture, resetsAt: Date().addingTimeInterval(2))
+        let transport = try XCTUnwrap(fixture.transports.all.first)
+        let reset = try await limitCardReset(in: model, task: task)
+        let weekly = AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: 1, detail: "",
+                                       resetsAt: Date().addingTimeInterval(86400), evidence: .exactQuota)
+        model.connections.publish(HarnessAccountSnapshot(id: fixture.first.id, harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [weekly], canLogin: false, canLogout: false), for: fixture.first)
+        model.setUsageLimitAutoContinue(true, resetsAt: reset, for: task)
+        try await waitUntil { model.errorBySessionID[task.id]?.contains("100%") == true }
+        let sent = await transport.sentValues
+        XCTAssertTrue(sent.isEmpty)
+        await model.shutdown()
+    }
+
     func testTheAutomaticContinueWaitsForTheResetAndThenAsksClaudeToPickUp() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -420,6 +439,23 @@ import XCTest
             XCTAssertNil(model.accountMoveLook)
             XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.id, card)
         }
+    }
+
+    func testAnExhaustedQueueUsesAnEligibleSharedAccount() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        let task = try await model.store.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
+            runtimeExecutableURL: fixture.cli, title: "Check", providerSessionID: "recent", connection: fixture.first)
+        read(fixture.first, used: 1, in: model)
+        read(fixture.next, used: 0.1, in: model)
+        model.startAccountMoves()
+        model.followUps.append(QueuedFollowUp(draft: CodexComposerDraft("Queued check")), to: task.id)
+        model.scheduleFollowUpDrain(for: task.id)
+        try await waitUntil(message: model.errorBySessionID[task.id] ?? "Waiting for the queue") {
+            guard let transport = fixture.transports.all.last else { return false }
+            return await transport.sentValues.contains { $0["message"]?["content"]?.stringValue == "Queued check" }
+        }
+        XCTAssertEqual(model.store.sessions.first { $0.id == task.id }?.connection, fixture.next)
     }
 
     func testAnIdleTaskLeavesANearlySpentAccountOnceItsCacheHasExpired() async throws {

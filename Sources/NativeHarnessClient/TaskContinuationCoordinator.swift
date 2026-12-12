@@ -194,6 +194,9 @@ final class TaskContinuationCoordinator {
             await model.finishAutomaticAccountMove(automatic, of: task.id)
         } else if !moved, automatic == nil {
             model.followUps.pause(task.id)
+        } else if !moved, let limit = model.planLimit(for: task) {
+            declinedAccountMoves.insert(task.id)
+            model.reportTaskError(limit.message, in: task.id)
         }
         model.scheduleFollowUpDrain(for: task.id)
         model.scheduleShellDelivery(for: task.id)
@@ -382,6 +385,7 @@ final class TaskContinuationCoordinator {
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil,
               let card = UsageLimitContinuation.card(in: model.heldTranscript(of: sessionID) ?? []),
               case let .usageLimit(limit) = card.content, left.waits(for: limit.resetsAt) else { return }
+        if model.planLimit(for: session) != nil, model.moveExhaustedTaskIfPossible(session, continuing: card.id) { return }
         await model.send(HarnessUserInput(.usageLimitReset), to: session)
     }
 
@@ -686,6 +690,7 @@ final class TaskContinuationCoordinator {
         await model.markSubmissionStarted(for: id)
         if inLine { restartResumesAwaitingWork.insert(id) }
         do {
+            try model.checkPlanLimit(current)
             let started = try await adapter.continueInterruptedTurn(in: handle, after: record.cut)
             guard model.store.sessions.contains(where: { $0.id == id }) else { return false }
             if !started {
@@ -785,6 +790,7 @@ final class TaskContinuationCoordinator {
         await model.markSubmissionStarted(for: id)
         if inLine { restartResumesAwaitingWork.insert(id) }
         do {
+            try model.checkPlanLimit(current)
             let started = try await adapter.continueInterruptedTurn(in: handle, after: .quit)
             guard model.store.sessions.contains(where: { $0.id == id }) else { return false }
             if started {

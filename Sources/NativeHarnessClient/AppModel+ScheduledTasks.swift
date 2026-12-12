@@ -39,6 +39,7 @@ extension AppModel {
             }
             let previousError = errorBySessionID[id]
             let account = await moveToAccountWithRoom(target)
+            if let limit = planLimit(for: target) { return .failed(limit.message) }
             let text = schedule.runText(sender: scheduleSenderName(schedule),
                                         relation: TaskMessage.relation(of: schedule.agentTaskID?.uuidString ?? "", to: target))
             guard await deliverAutoFix(text, to: id) else {
@@ -130,7 +131,7 @@ extension AppModel {
     }
 
     private func moveToAccountWithRoom(_ task: SessionRecord) async -> AccountAssignment? {
-        if movesTasksToAccountsWithRoom,
+        if movesTasksToAccountsWithRoom, planLimit(for: task) == nil,
            Date() < task.updatedAt.addingTimeInterval(AccountRouting.promptCacheLifetime) { return nil }
         let account = await accountReplacing(
             task.connection, harness: task.harness, model: Self.modelOption(task.providerOptions, harness: task.harness)) {

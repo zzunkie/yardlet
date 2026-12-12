@@ -106,8 +106,9 @@ storage and account when one is available.
 No authentication or history files are copied and no account folder changes. The reason for each
 assignment is kept in the Yardlet file `~/.yardlet/account-assignments.json` (task ID → account ID, window and time).
 An account with a limit window at or under 10% left is nearly spent, and is picked only when every account is. Of
-those, an account with something left in every limit comes first, the one that frees up first; an account with a limit
-used up, where a task would stop at once, is picked only when every account has one, again the one that frees up first.
+those, the one that frees up first wins among accounts with something left in every limit. If all are exhausted,
+the composer can preview the first to free up, but automatic delivery stops
+(see [Provider connections](PROVIDER_CONNECTIONS.md), "Before sending at a plan limit").
 Assignment stays within the harness: when every account is nearly out, an agent's tool result names the other harnesses
 with room and the agent chooses (see [AGENT_BROWSER_TOOLS.md](AGENT_BROWSER_TOOLS.md), "Room on other harnesses").
 
@@ -118,10 +119,10 @@ and the accounts in automatic assignment. A run that continues a Claude task fir
 another account does, to the account picked among its own and the accounts that share its history, are in automatic
 assignment and are signed in; only the binding changes, and the provider ID, scope and history stay. When every account
 is nearly spent the run goes to the account automatic assignment then picks, as above. A run with no other account, or
-whose move is refused, keeps its account and goes as before. So does a run to a task that a move would have to wait for (background work,
+whose move is refused, keeps its account and can proceed while it has quota. So does a run to a task that a move would have to wait for (background work,
 hosted runs, a message on its way), since moving closes its CLI; a run to a task that already waits to move sends its
 message after that move. While Settings › Harness Accounts moves tasks to an account with room, a continued task
-whose prompt cache still lives (its last activity less than an hour ago) stays on its account, since moving it would
+whose prompt cache still lives (its last activity less than an hour ago) stays until exhausted, since moving it would
 make the other account process its whole conversation again; a limit that stops it moves it then (see
 [PROVIDER_CONNECTIONS.md](PROVIDER_CONNECTIONS.md), "Moving tasks to an account with room"). The schedule's own account
 does not change. The run's line in the schedule's history and the task's hover card name the account it went to and

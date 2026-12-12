@@ -525,6 +525,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .sendMessage(taskID, text, images, followUp, files):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
+            if let limit = model.planLimit(for: session) { return RemoteError(.notAllowed, limit.message, reason: .failed) }
             var input = HarnessUserInput(text: text)
             guard let fileInputs = Self.inputs(for: files, policy: Self.inputPolicy(session, in: model)) else {
                 return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
@@ -1160,6 +1161,9 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return .failure(RemoteError(.internal, reason ?? "The task did not start", reason: reason == nil ? nil : .failed))
             }
             return .success(created.id.uuidString)
+        } catch let limit as PlanLimit {
+            Self.discard(stored)
+            return .failure(RemoteError(.notAllowed, limit.message, reason: .failed))
         } catch let signIn as HarnessSignInRequired {
             Self.discard(stored)
             return .failure(RemoteError(.notAllowed, signIn.localizedDescription, reason: .signIn))

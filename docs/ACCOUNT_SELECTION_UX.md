@@ -80,6 +80,17 @@ share an email or a provider.
 - Harnesses that do not support a new account environment get no add button that would not work. The account, session ID
   and draft of existing tasks do not change with this selection UI change.
 
+## Sending at 100% usage
+
+When a local send would use an exhausted plan, the new-task or task composer keeps the draft and attachments.
+A notice above the input names the account, says the plan is 100% used, gives the reset time when available
+and warns that sending now could cost extra. **Switch account** is available when another usable account
+has room. An existing task can switch only where its history is shared. Switching leaves the draft for review.
+
+**Send anyway** submits the current draft once. The host checks the account, model and exhausted window again
+at delivery. The confirmation belongs to this call alone. It is never saved, attached to a queued message,
+or used by an automatic continuation. Sending normally after the reset needs no confirmation.
+
 ## Flows to check
 
 1. A native account already signed in shows in the list without registration and can be chosen as it is.

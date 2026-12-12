@@ -15,6 +15,7 @@ final class TaskComposerDraft {
     var hostMentions: [WorkspaceFileMatch] = []
     var attachments: [CodexUserInput] = [] { didSet { if attachments != oldValue { onChange?() } } }
     var notice: String?
+    var blockedAction: CodexComposerAction?
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
@@ -109,6 +110,7 @@ final class TaskComposerDraft {
     }
 
     func clear() {
+        blockedAction = nil
         if sendsComments {
             diffComments = []
             browserComments = []

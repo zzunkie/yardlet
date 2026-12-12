@@ -46,6 +46,7 @@ struct AccountUsageMetric: Identifiable, Codable, Equatable, Sendable {
     var windowMinutes: Double? = nil
     var model: String? = nil
     var modelGroup: String? = nil
+    var hasCredits: Bool? = nil
 }
 
 struct AccountUsageResets: Codable, Equatable, Sendable {
