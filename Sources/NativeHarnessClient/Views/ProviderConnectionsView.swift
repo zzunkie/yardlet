@@ -27,7 +27,7 @@ struct TaskAccountSelectionView: View {
 
     var body: some View {
         AccountList(mode: .switchTask(session), store: store, runtimeSelections: runtimeSelections,
-            onChoose: { choice in if let connection = choice.connection { onSelect(connection) } },
+            onChoose: { choice in if let connection = choice.switchTarget { onSelect(connection) } },
             onDone: { dismiss() }, maxListHeight: 360)
             .padding(20).frame(width: 660)
     }

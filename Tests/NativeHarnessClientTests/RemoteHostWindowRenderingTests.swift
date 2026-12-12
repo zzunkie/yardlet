@@ -85,9 +85,11 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             for task in tasks.reversed() {
                 let menu = try host.contextMenu(forAccessibilityLabel: "\(task.title), \(task.harnessName)")
                 let item = menu.item(withTitle: L10n.string("Choose account…"))
-                if offersActions && task.harness == HarnessKind.claudeCode.rawValue {
+                if offersActions && [HarnessKind.claudeCode.rawValue, HarnessKind.codex.rawValue].contains(task.harness) {
                     menu.performActionForItem(at: menu.index(of: try XCTUnwrap(item)))
                     try await waitUntil { model.accountTask?.id.uuidString == task.id }
+                    model.accountTask = nil
+                    host.settle()
                 } else {
                     XCTAssertNil(item, task.title)
                 }

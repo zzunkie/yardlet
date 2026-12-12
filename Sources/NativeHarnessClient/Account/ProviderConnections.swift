@@ -147,11 +147,36 @@ enum ClaudeConversationStorage {
 }
 
 enum TaskAccountSwitch {
-    static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode }
+    static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode || harness == .codex }
 
-    static func allows(_ connection: ProviderConnection, for session: SessionRecord) -> Bool {
+    static let defaultCodex = ProviderConnection(id: AccountChoice.nativeID(for: .codex), name: HarnessKind.codex.displayName,
+        harness: .codex, providerID: nil, homePath: nil, credentialSelector: nil)
+
+    static func binding(for target: ProviderConnection) -> ProviderConnection? {
+        target == defaultCodex ? nil : target
+    }
+
+    static func homes(for session: SessionRecord, target: ProviderConnection, defaultHome: URL) -> (URL, URL)? {
+        guard session.harness == .codex, session.environmentScope == .native,
+              let id = session.providerSessionID, UUID(uuidString: id) != nil,
+              session.connection?.id != target.id, target != defaultCodex || session.connection != nil else { return nil }
+        func home(_ connection: ProviderConnection?) -> URL? {
+            guard let connection else { return defaultHome }
+            guard connection.id != defaultCodex.id, (try? connection.validate(for: .codex)) != nil,
+                  let path = connection.homePath else { return nil }
+            return URL(filePath: path)
+        }
+        guard let source = home(session.connection)?.resolvingSymlinksInPath(),
+              let destination = home(binding(for: target))?.resolvingSymlinksInPath(),
+              !Project.isSamePath(source, destination) else { return nil }
+        return (source, destination)
+    }
+
+    static func allows(_ connection: ProviderConnection, for session: SessionRecord, defaultHome: URL? = nil) -> Bool {
         guard connection.harness == session.harness else { return false }
         switch session.harness {
+        case .codex:
+            return homes(for: session, target: connection, defaultHome: defaultHome ?? CodexEnvironmentPaths.live().nativeHomeURL) != nil
         case .claudeCode:
             return connection.homePath != nil && connection.credentialSelector == nil
                 && ClaudeConversationStorage.isShared(session.connection, connection)
@@ -165,7 +190,7 @@ extension TaskAccountSwitch {
     static func sharesConversations(_ first: ProviderConnection?, _ second: ProviderConnection?, harness: HarnessKind,
                                     environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         if first?.id == second?.id { return true }
-        return supports(harness) && ClaudeConversationStorage.isShared(first, second, environment: environment)
+        return harness == .claudeCode && ClaudeConversationStorage.isShared(first, second, environment: environment)
     }
 }
 
@@ -621,7 +646,7 @@ final class ProviderConnectionStore {
     }
 
     func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
-        TaskAccountSwitch.supports(source.harness) && source.id != target.id && source.harness == target.harness
+        source.harness == .claudeCode && source.id != target.id && source.harness == target.harness
             && duplicateOwners[target.id] == nil && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
             && ClaudeConversationStorage.isShared(source, target)
     }

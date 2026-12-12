@@ -340,7 +340,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         var options: [String] = []
         if !model.usageLimitAccounts(for: session).isEmpty { options.append("continueWithAccount") }
         if card.resetsAt != nil { options.append("autoContinue") }
-        options.append("resumeAfterReset")
+        if !HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline { options.append("resumeAfterReset") }
         guard !options.isEmpty else { return conversation }
         var conversation = conversation
         conversation.turns[turn].items[index].options = options
@@ -352,9 +352,13 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     private static func latestLimit(_ presentation: ConversationPresentation, of session: SessionRecord,
                                     in model: AppModel) -> (turnID: String, entryID: UUID, resetsAt: Date?)? {
-        guard session.harness == .claudeCode, session.status != .running, session.status != .waitingForApproval,
-              !model.isHeld(session, by: TaskBlocker.holdingOffActions),
-              let card = UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []),
+        guard session.status != .running, session.status != .waitingForApproval,
+              !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return nil }
+        if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
+           let turn = presentation.turns.last, case let .usageLimit(_, entryID)? = turn.outcome {
+            return (turn.id, entryID, nil)
+        }
+        guard session.harness == .claudeCode, let card = UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []),
               case let .usageLimit(limit) = card.content,
               let turn = presentation.turns.last(where: { turn in
                   if case let .usageLimit(_, entryID)? = turn.outcome { return entryID == card.id }
@@ -673,8 +677,8 @@ final class AppModelRemoteBridge: RemoteBridge {
             }
             let mode = AccountListMode.continueAfterLimit(session)
             guard let choice = AccountListProjection.choices(mode, store: model.connections)
-                    .first(where: { $0.connection?.id == accountID }),
-                  AccountListProjection.canChoose(choice, mode: mode), let connection = choice.connection else {
+                    .first(where: { $0.id == accountID }),
+                  AccountListProjection.canChoose(choice, mode: mode), let connection = choice.switchTarget else {
                 return RemoteError(.notAllowed, "That account cannot take the task")
             }
             Task { await model.continueAfterUsageLimit(using: connection, for: session) }

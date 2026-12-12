@@ -275,13 +275,13 @@ final class SidebarShellTests: XCTestCase {
             func menu(_ session: SessionRecord) throws -> NSMenu {
                 try host.contextMenu(forAccessibilityLabel: "\(session.title), \(session.harness.displayName)")
             }
-            for session in [codex, antigravity] {
-                XCTAssertNil(try menu(session).item(withTitle: title))
+            XCTAssertNil(try menu(antigravity).item(withTitle: title))
+            for session in [claude, codex] {
+                let options = try menu(session)
+                let item = try XCTUnwrap(options.item(withTitle: title))
+                options.performActionForItem(at: options.index(of: item))
             }
-            let options = try menu(claude)
-            let item = try XCTUnwrap(options.item(withTitle: title))
-            options.performActionForItem(at: options.index(of: item))
-            XCTAssertEqual(chosen, [claude.id])
+            XCTAssertEqual(chosen, [claude.id, codex.id])
             chosen.removeAll()
             host.hosting.rootView = view(choose: nil)
             host.settle()

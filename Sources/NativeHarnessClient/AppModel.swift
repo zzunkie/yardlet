@@ -1192,6 +1192,10 @@ final class AppModel {
             keepUnsent(draft, for: session.id, reason: refusal.message)
             return
         }
+        if action == .automatic, continuations.accountSwitchesAfterTurn[session.id] != nil {
+            queueCodexDraft(draft, for: session)
+            return
+        }
         appendCodexDraftToTranscript(draft, for: session.id)
 
         if action == .queue {
@@ -5410,7 +5414,7 @@ final class AppModel {
               !isHeld(current, by: TaskBlocker.holdingOffRuntimeUse),
               current.connection == session.connection, current.providerSessionID == session.providerSessionID,
               current.status != .running, current.status != .waitingForApproval,
-              connection != current.connection, TaskAccountSwitch.allows(connection, for: current) else { return }
+              connection != current.connection, TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else { return }
         do { try await changeAccount(of: current, to: connection, .chosen) }
         catch { errorBySessionID[current.id] = error.localizedDescription }
     }
@@ -5421,6 +5425,12 @@ final class AppModel {
         func hold() throws {
             guard beginAccountSwitch(of: task.id) else { throw ProviderConnectionError.invalidBinding }
             held = true
+        }
+        if task.harness == .codex {
+            guard change == .chosen, !store.isTemporary(task.id), !isHeld(task, by: [.edit, .conversationChange, .runtimeStarting]),
+                  connection == TaskAccountSwitch.defaultCodex || connections.connections.contains(connection),
+                  TaskAccountSwitch.allows(connection, for: task, defaultHome: connections.codexDefaultHome)
+            else { throw ProviderConnectionError.invalidBinding }
         }
         guard connections.duplicateOwners[connection.id] == nil else { throw ProviderConnectionError.invalidBinding }
         if change == .chosen { try hold() }
@@ -5445,7 +5455,14 @@ final class AppModel {
         }
         guard change == .chosen || hadRuntime else { return }
         do { try await attach(updated, resumesExistingSession: updated.providerSessionID != nil) }
-        catch { errorBySessionID[current.id] = error.localizedDescription }
+        catch {
+            if current.harness == .codex, matchingSession(updated) != nil {
+                await detachRuntime(of: current.id, reason: .accountChange)?.value
+                try await store.updateConnection(id: current.id, connection: current.connection)
+                throw error
+            }
+            errorBySessionID[current.id] = error.localizedDescription
+        }
     }
 
     func taskReadyToResume(_ task: SessionRecord, under connection: ProviderConnection) async throws -> SessionRecord {
@@ -5454,6 +5471,21 @@ final class AppModel {
         let runtime = runtime(of: task)
         guard ExecutableLookup.current.isProgram(runtime) else {
             throw HarnessAdapterError.runtimeNotFound(runtime)
+        }
+        if task.harness == .codex {
+            let target = TaskAccountSwitch.binding(for: connection)
+            let choice = connections.choice(for: .codex, connection: target)
+            if connections.needsSubscriptionRecheck(for: .codex, connection: target) {
+                throw ProviderConnectionError.paymentRequired
+            }
+            await connections.check(choice, policy: .refresh, runtimeSelections: runtimeSelections)
+            let checked = connections.choice(for: .codex, connection: target)
+            if checked.snapshot?.state == .paymentRequired { throw ProviderConnectionError.paymentRequired }
+            guard checked.snapshot?.state == .signedIn else { throw ProviderConnectionError.signedOut }
+            guard checked.canSelect, connections.readingStatus(for: checked) == .current else {
+                throw ProviderConnectionError.invalidBinding
+            }
+            return task
         }
         let status = try await AccountCommandRunner.run(executableURL: runtime,
             arguments: ["auth", "status"], environment: RuntimeProcessEnvironment.accountCommand(for: .claudeCode, connection: connection))
@@ -5466,18 +5498,44 @@ final class AppModel {
     private func rebind(_ current: SessionRecord, to connection: ProviderConnection) async throws {
         func stillIdle() -> Bool {
             guard let value = store.sessions.first(where: { $0.id == current.id }) else { return false }
+            if current.harness == .codex {
+                let binding = TaskAccountSwitch.binding(for: connection)
+                guard binding.map({ connections.connections.contains($0) && !connections.isMovingAway($0) }) ?? true,
+                      connections.choice(for: .codex, connection: binding).snapshot?.state == .signedIn,
+                      !store.sessions.contains(where: { $0.id != current.id && $0.harness == .codex
+                          && $0.providerSessionID == current.providerSessionID && $0.connection?.id == binding?.id
+                          && $0.environmentScope == current.environmentScope }) else { return false }
+            }
             return value.connection == current.connection && value.providerSessionID == current.providerSessionID
                 && value.environmentScope == current.environmentScope && value.runtimeExecutableURL == current.runtimeExecutableURL
                 && value.workspaceURL == current.workspaceURL && value.status != .running && value.status != .waitingForApproval
         }
-        guard stillIdle(), TaskAccountSwitch.allows(connection, for: current) else {
+        guard stillIdle(), TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else {
             throw ProviderConnectionError.invalidBinding
+        }
+        let homes = TaskAccountSwitch.homes(for: current, target: connection, defaultHome: connections.codexDefaultHome)
+        if let (source, _) = homes, let runtime = attachedRuntime(for: current.id) {
+            let codex = runtime.adapter as? CodexAdapter ?? (runtime.adapter as? YHPCodexCompatibilityAdapter)?.codexAdapter
+            try await codex?.releaseWriter(runtime.handle)
+            do {
+                try await CodexAccountRollout.waitForWriter(threadID: runtime.handle.providerSessionID, in: source)
+            } catch {
+                await detachRuntime(of: current.id, reason: .accountChange)?.value
+                throw error
+            }
         }
         await detachRuntime(of: current.id, reason: .accountChange)?.value
-        guard stillIdle() else {
-            throw ProviderConnectionError.invalidBinding
+        guard stillIdle() else { throw ProviderConnectionError.invalidBinding }
+        if current.harness == .codex {
+            guard let threadID = current.providerSessionID, let (source, destination) = homes else {
+                throw ProviderConnectionError.invalidBinding
+            }
+            try await Task.detached(priority: .userInitiated) {
+                try CodexAccountRollout.copy(threadID: threadID, from: source, to: destination)
+            }.value
+            guard stillIdle() else { throw ProviderConnectionError.invalidBinding }
         }
-        try await store.updateConnection(id: current.id, connection: connection)
+        try await store.updateConnection(id: current.id, connection: TaskAccountSwitch.binding(for: connection))
     }
 
     @discardableResult
@@ -5699,7 +5757,7 @@ final class AppModel {
     func usageLimitAccounts(for session: SessionRecord) -> [ProviderConnection] {
         guard let current = store.sessions.first(where: { $0.id == session.id }) else { return [] }
         return AccountListProjection.choices(.continueAfterLimit(current), store: connections)
-            .compactMap { $0.connection == current.connection ? nil : $0.connection }
+            .compactMap { $0.connection == current.connection ? nil : $0.switchTarget }
     }
 
     func usageLimitAccountOptions(for session: SessionRecord) -> UsageLimitAccounts {
@@ -5711,7 +5769,8 @@ final class AppModel {
     func refreshUsageLimitAccounts(for session: SessionRecord) async {
         let offered = usageLimitAccounts(for: session)
         guard !offered.isEmpty else { return }
-        await connections.check(defaultsOf: [], savedOf: [session.harness], connectionIDs: Set(offered.map(\.id)),
+        await connections.check(defaultsOf: offered.contains(TaskAccountSwitch.defaultCodex) ? [session.harness] : [],
+            savedOf: [session.harness], connectionIDs: Set(offered.map(\.id)),
             runtimeSelections: runtimeSelections)
     }
 
@@ -6032,6 +6091,9 @@ final class AppModel {
                 if workspaceRecovery != nil {
                     let codex = adapter as? CodexAdapter ?? (adapter as? YHPCodexCompatibilityAdapter)?.codexAdapter
                     await codex?.requireWorkspaceConfirmation(onNextResumeOf: session.id)
+                } else if switchingAccounts.contains(session.id), session.harness == .codex {
+                    let codex = adapter as? CodexAdapter ?? (adapter as? YHPCodexCompatibilityAdapter)?.codexAdapter
+                    await codex?.resumeTransferredThread(for: session.id)
                 }
                 handle = try await adapter.resumeSession(
                     providerSessionID: providerSessionID,

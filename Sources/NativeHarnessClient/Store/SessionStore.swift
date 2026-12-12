@@ -332,9 +332,9 @@ final class SessionStore {
         return sessions[currentIndex]
     }
 
-    func updateConnection(id: UUID, connection: ProviderConnection) async throws {
+    func updateConnection(id: UUID, connection: ProviderConnection?) async throws {
         guard let index = sessions.firstIndex(where: { $0.id == id }) else { throw ProviderConnectionError.invalidBinding }
-        try connection.validate(for: sessions[index].harness)
+        try connection?.validate(for: sessions[index].harness)
         var updated = sessions[index]
         updated.connection = connection
         try await save(updated)
