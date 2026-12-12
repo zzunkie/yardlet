@@ -12,6 +12,7 @@ final class YardletSparkle: NSObject, SPUUpdaterDelegate {
     }
 
     private(set) var canCheckForUpdates = false
+    private(set) var readyVersion: String?
     var checksAutomatically = false {
         didSet {
             guard let updater = controller?.updater, updater.automaticallyChecksForUpdates != checksAutomatically
@@ -49,6 +50,38 @@ final class YardletSparkle: NSObject, SPUUpdaterDelegate {
 
     func checkForUpdates() {
         controller?.checkForUpdates(nil)
+    }
+
+    nonisolated static func quitComesFromUpdater(bundleURL: URL = Bundle.main.bundleURL) -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEQuitApplication),
+              let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        else { return false }
+        var path = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let length = Int(proc_pidpath(pid, &path, UInt32(path.count)))
+        guard length > 0 else { return false }
+        return isInside(bundleURL, path: String(decoding: path.prefix(length), as: UTF8.self))
+    }
+
+    nonisolated static func isInside(_ bundleURL: URL, path: String) -> Bool {
+        let bundle = bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let sender = URL(filePath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        return sender.hasPrefix(bundle.hasSuffix("/") ? bundle : bundle + "/")
+    }
+
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                 immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
+        readyVersion = item.displayVersionString
+        return false
+    }
+
+    func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        readyVersion = item.displayVersionString
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem,
+                 state: SPUUserUpdateState) {
+        if choice == .skip, readyVersion == updateItem.displayVersionString { readyVersion = nil }
     }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {

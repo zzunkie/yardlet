@@ -51,8 +51,15 @@ final class YardletStagedUpdate {
 }
 
 extension MenuBarMenu.UpdateLine {
-    init?(ready: YardletUpdater.Candidate?, isWaiting: Bool) {
-        guard let ready else { return nil }
-        self = isWaiting ? .waiting : .ready(build: ready.build)
+    init?(ready: YardletUpdater.Candidate?, sparkleVersion: String? = nil, isWaiting: Bool) {
+        if isWaiting {
+            self = .waiting
+        } else if let ready {
+            self = .ready(build: ready.build)
+        } else if let sparkleVersion {
+            self = .ready(build: sparkleVersion)
+        } else {
+            return nil
+        }
     }
 }

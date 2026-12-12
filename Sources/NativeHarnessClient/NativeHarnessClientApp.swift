@@ -169,7 +169,7 @@ private struct YardletUpdateCommands: Commands {
                     case .waiting: break
                     }
                 }
-                .disabled(!item.isEnabled || item == .checkForUpdates && appDelegate.sparkle?.canCheckForUpdates != true)
+                .disabled(!item.isEnabled(canCheckForUpdates: appDelegate.sparkle?.canCheckForUpdates == true))
                 .help(item.help ?? "")
             }
         }
@@ -197,7 +197,6 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     let stagedUpdate = YardletStagedUpdate()
     private var quitIsForWaitedUpdate = false
     let sparkle = YardletSparkle()
-    private var quitIsForSparkleRelaunch = false
     private var sparkleRelaunchIsPending = false
     private var reopensAfterQuit = false
     var terminationPrompt: (([SessionRecord]) -> Bool)?
@@ -290,9 +289,8 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         if isShuttingDown { return .terminateLater }
         let activeSessions = model.usesVisualFixture ? [] : model.activeLocalSessions
         let isForWaitedUpdate = quitIsForWaitedUpdate
-        let isForSparkleRelaunch = quitIsForSparkleRelaunch
+        let isForSparkleRelaunch = sparkleRelaunchIsPending && quitComesFromUpdater()
         quitIsForWaitedUpdate = false
-        quitIsForSparkleRelaunch = false
         if !activeSessions.isEmpty {
             if isForWaitedUpdate {
                 updateToInstall = nil
@@ -375,8 +373,12 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    var stagedUpdateLine: MenuBarMenu.UpdateLine? {
-        MenuBarMenu.UpdateLine(ready: stagedUpdate.ready, isWaiting: updateWait.isWaiting)
+    var updateLine: MenuBarMenu.UpdateLine? {
+        MenuBarMenu.UpdateLine(ready: stagedUpdate.ready, sparkleVersion: sparkle?.readyVersion, isWaiting: updateWait.isWaiting)
+    }
+
+    func offerUpdate() {
+        if let sparkle { sparkle.checkForUpdates() } else { offerStagedUpdate() }
     }
 
     private func waitForTasks(then update: YardletUpdateWait.Update) {
@@ -385,12 +387,10 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func sparkleWillRelaunch() {
-        quitIsForSparkleRelaunch = true
         sparkleRelaunchIsPending = true
     }
 
-    private func sparkleUpdateEnded() {
-        quitIsForSparkleRelaunch = false
+    func sparkleUpdateEnded() {
         sparkleRelaunchIsPending = false
         if updateWait.update == .sparkle { updateWait.cancel() }
     }
@@ -422,6 +422,8 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     var requestTermination: @MainActor () -> Void = {
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
+
+    var quitComesFromUpdater: @MainActor () -> Bool = { YardletSparkle.quitComesFromUpdater() }
 
     private func quitToInstall() {
         requestTermination()
@@ -486,7 +488,7 @@ struct NativeHarnessClientApp: App {
                     .modifier(RemoteWindowOpening(directory: model.usesVisualFixture ? nil : remoteHosts))
             }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
-                .environment(\.yardletInstallUpdate, YardletInstallUpdateAction { [appDelegate] in appDelegate.offerStagedUpdate() })
+                .environment(\.yardletInstallUpdate, YardletInstallUpdateAction { [appDelegate] in appDelegate.offerUpdate() })
                 .environment(\.yardletRelaunch, YardletRelaunchAction { [appDelegate] in appDelegate.relaunch() })
                 .environment(\.yardletUpdateWait, appDelegate.updateWait)
                 .environment(\.yardletSparkle, appDelegate.sparkle)
@@ -529,8 +531,8 @@ struct NativeHarnessClientApp: App {
                     appDelegate.workActivity.follow(model)
                     if !model.usesVisualFixture, appDelegate.menuBar == nil {
                         appDelegate.menuBar = MenuBarStatusItem.live(
-                            model: model, update: { [appDelegate] in appDelegate.stagedUpdateLine },
-                            installUpdate: { [appDelegate] in appDelegate.offerStagedUpdate() })
+                            model: model, update: { [appDelegate] in appDelegate.updateLine },
+                            installUpdate: { [appDelegate] in appDelegate.offerUpdate() })
                     }
                     if !model.usesVisualFixture, !QABackground.isOn, appDelegate.sparkle == nil {
                         appDelegate.stagedUpdate.start()

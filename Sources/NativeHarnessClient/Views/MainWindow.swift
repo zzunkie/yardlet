@@ -1441,9 +1441,11 @@ struct MainWindow: View {
             checkUsage: { [model] in await model.checkUsageAccounts() },
             updateIsWaiting: { [updateWait] in updateWait?.isWaiting ?? false },
             checksForUpdates: sparkle != nil,
+            canCheckForUpdates: { [sparkle] in sparkle?.canCheckForUpdates ?? false },
             refreshing: { [model] in model.isFollowingSessionLists },
-            update: { [stagedUpdate, updateWait] in
-                MenuBarMenu.UpdateLine(ready: stagedUpdate?.ready, isWaiting: updateWait?.isWaiting ?? false)
+            update: { [stagedUpdate, sparkle, updateWait] in
+                MenuBarMenu.UpdateLine(ready: stagedUpdate?.ready, sparkleVersion: sparkle?.readyVersion,
+                                       isWaiting: updateWait?.isWaiting ?? false)
             },
             onSelect: openAccountMenuDestination
         )
