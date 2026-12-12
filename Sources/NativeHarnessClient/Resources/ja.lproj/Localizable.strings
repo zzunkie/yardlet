@@ -1999,7 +1999,7 @@
 "Show in menu bar" = "メニューバーに表示";
 "Show Yardlet in the menu bar" = "メニューバーに Yardlet を表示";
 "Show in notification area" = "通知領域に表示";
-"Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "実行中、未読、最近のタスクと使用状況を表示します。ウインドウを閉じても、Yardlet とタスクは通知領域で実行を続けます。";
+"Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "実行中、未読、最近のタスクと使用状況を表示します。ウィンドウを閉じても、Yardlet とタスクは通知領域で実行を続けます。";
 "Launch at login" = "ログイン時に開く";
 "Allow Yardlet in Login Items in System Settings" = "システム設定の「ログイン項目」で Yardlet を許可してください";
 "Turn the sidebar activity view on or off" = "サイドバーのアクティビティ表示を切り替えます";
@@ -4598,7 +4598,7 @@
 "Host settings…" = "ホスト設定…";
 "New task on %@" = "%@ で新しいタスク";
 "Offline · Auto-connect off" = "オフライン · 自動接続オフ";
-"On %@, %@" = "%@ 上の %@";
+"On %@, %@" = "%@ 上、%@";
 "Open in New Window" = "新規ウインドウで開く";
 "Remove computer…" = "コンピュータを削除…";
 "This Mac" = "この Mac";

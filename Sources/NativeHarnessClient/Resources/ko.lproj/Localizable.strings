@@ -4598,7 +4598,7 @@
 "Host settings…" = "호스트 설정…";
 "New task on %@" = "%@에서 새 작업";
 "Offline · Auto-connect off" = "오프라인 · 자동 연결 꺼짐";
-"On %@, %@" = "%@의 %@";
+"On %@, %@" = "%@에서 실행 중, %@";
 "Open in New Window" = "새로운 윈도우에서 열기";
 "Remove computer…" = "컴퓨터 제거…";
 "This Mac" = "이 Mac";
