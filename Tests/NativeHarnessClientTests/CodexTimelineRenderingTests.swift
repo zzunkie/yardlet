@@ -159,7 +159,7 @@ final class CodexTimelineRenderingTests: XCTestCase {
         var input = ConversationRequestFormInput()
         input.preselect(latest.actions.questionsToAnswer.map(ConversationQuestionStep.init))
         input.toggle("Download later", for: ConversationQuestionStep(latest.actions.questionsToAnswer[0]))
-        let reply = CodexQuestionOptions.reply(latest.actions.questionsToAnswer, input: input)
+        let reply = try XCTUnwrap(CodexQuestionOptions.reply(latest.actions.questionsToAnswer, input: input))
         XCTAssertEqual(reply, "<send_user_message_question_reply>\n"
             + #"[{"questionItemId":"[\"request_user_input_async\",\"a1\",0]","question":""# + title
             + #"","answer":"Download later"}]"# + "\n</send_user_message_question_reply>")
@@ -233,7 +233,8 @@ final class CodexTimelineRenderingTests: XCTestCase {
             "questions": .array([.object(["title": .string("Download now?"), "options": .array([.string("Now"), .string("Later")])])])
         ])
         let questionID = CodexAsyncQuestionReply.itemID(messageID: "a1", index: 0)
-        let reply = CodexAsyncQuestionReply.message([.init(questionItemID: questionID, question: "Download now?", answer: "Later")])
+        let reply = try XCTUnwrap(CodexAsyncQuestionReply.message([.init(questionItemID: questionID, question: "Download now?",
+                                                                         answer: "Later")]))
         let call: JSONValue = .object(["id": .string("t2"), "type": .string("mcpToolCall"), "server": .string("files"),
                                        "tool": .string("download"), "status": .string("completed"),
                                        "arguments": .object([:]), "result": .null, "error": .null])
@@ -265,14 +266,114 @@ final class CodexTimelineRenderingTests: XCTestCase {
             .object(["type": .string("text"), "text": .string(reply)]),
             .object(["type": .string("localImage"), "path": .string("/tmp/archive.png")])
         ])])
-        let partial = CodexAsyncQuestionReply.message([
+        let partial = try XCTUnwrap(CodexAsyncQuestionReply.message([
             .init(questionItemID: questionID, question: "Download now?", answer: "Later"),
             .init(questionItemID: CodexAsyncQuestionReply.itemID(messageID: "other", index: 0), question: "Keep it?", answer: "Yes")
-        ])
+        ]))
         for (name, message) in [("image", withImage), ("partial", user("u2", partial))] {
             let kept = presentation([asking, turn("turn-2", status: "completed", items: [message, answer("m2", "Done.")])])
             XCTAssertEqual(kept.turns.last?.prompt.map(\.isReadByQuestionCard), [false], name)
         }
+    }
+
+    func testASkippedOrBypassedAsyncQuestionStopsWaitingAndSendsNoEmptyReply() throws {
+        let run = UUID().uuidString
+        func asks(_ id: String, _ titles: [String]) -> JSONValue {
+            .object([
+                "id": .string(id), "type": .string("agentMessage"), "phase": .string("final_answer"),
+                "delivery": .string("async"), "text": .string(titles.joined(separator: "\n")),
+                "questions": .array(titles.map { .object(["title": .string($0), "options": .array([.string("Yes"), .string("No")])]) })
+            ])
+        }
+        let first = asks("first-\(run)", ["Download now?", "Keep the old copy?"])
+        func presentation(_ turns: [CodexTurnState]) -> ConversationPresentation {
+            CodexConversationProjection.presentation(thread(turns), workspaceURL: URL(filePath: "/Users/me/yardlet"),
+                                                     historySelection: nil)
+        }
+        func drawn(_ state: CodexTaskState) -> [String] {
+            let appearance = WindowlessRender.Appearance.allCases[0]
+            let host = WindowlessRender.Host(
+                TaskConversationView(harness: .codex, workspaceURL: URL(filePath: "/Users/me/yardlet"), entries: [],
+                                     codexTaskState: state, actions: ConversationActions(answerQuestionWhileWorking: { _ in }))
+                    .environment(\.colorScheme, appearance.colorScheme)
+                    .frame(width: 760, height: 900, alignment: .top).background(ParityTheme.canvas),
+                size: NSSize(width: 760, height: 900), appearance: appearance)
+            defer { host.close() }
+            host.settle(passes: 10)
+            return host.accessibilityElements().map(\.description)
+        }
+        let waiting = turn("turn-1", status: "inProgress", items: [user("u1", "Get the archive"), first])
+        let questions = try XCTUnwrap(presentation([waiting]).turns.last?.actions.questionsToAnswer)
+        XCTAssertEqual(questions.map(\.title), ["Download now?", "Keep the old copy?"], "a fresh question waits")
+        let steps = questions.map(ConversationQuestionStep.init)
+
+        var skipped = ConversationRequestFormInput()
+        skipped.preselect(steps)
+        steps.forEach { skipped.skip($0) }
+        XCTAssertTrue(steps.allSatisfy(skipped.isSettled))
+        XCTAssertNil(CodexQuestionOptions.reply(questions, input: skipped), "skipping every question sends nothing")
+        XCTAssertNil(CodexAsyncQuestionReply.message([]))
+        XCTAssertTrue(drawn(thread([waiting])).contains { $0.contains(L10n.string("Skip")) }, "the card waits")
+        CodexQuestionSkips.shared.skip(questions)
+        XCTAssertEqual(CodexQuestionSkips.shared.unskipped(questions), [], "the skipped card closes")
+        XCTAssertFalse(drawn(thread([waiting])).contains { $0.contains(L10n.string("Skip")) }, "and is not drawn again")
+
+        let later = turn("turn-1", status: "inProgress", items: [user("u1", "Get the archive"), first,
+                                                                  asks("second-\(run)", ["Rename the folder?"])])
+        let both = try XCTUnwrap(presentation([later]).turns.last?.actions.questionsToAnswer)
+        XCTAssertEqual(CodexQuestionSkips.shared.unskipped(both).map(\.title), ["Rename the folder?"])
+        let texts = drawn(thread([later]))
+        XCTAssertGreaterThan(texts.filter { $0.contains("Rename the folder?") }.count, 1,
+                             "a question asked after the skip gets its own card:\n\(texts.joined(separator: "\n"))")
+        XCTAssertEqual(texts.filter { $0.contains("Keep the old copy?") }.count, 1, "the skipped ones stay closed")
+        XCTAssertFalse(texts.contains { $0.contains(L10n.string("Not answered")) }, "the new card is not locked as answered")
+
+        var partial = ConversationRequestFormInput()
+        partial.preselect(steps)
+        partial.toggle("No", for: steps[0])
+        partial.skip(steps[1])
+        let partialReply = try XCTUnwrap(CodexQuestionOptions.reply(questions, input: partial))
+        XCTAssertEqual(CodexAsyncQuestionReply.answers(in: partialReply)?.map(\.questionItemID), [questions[0].itemID])
+        let partlyAnswered = turn("turn-1", status: "inProgress", items: [user("u1", "Get the archive"), first,
+                                                                           user("u2", partialReply)])
+        XCTAssertEqual(presentation([partlyAnswered]).turns.last?.actions.questionsToAnswer, [],
+                       "a reply that skips one question still closes the card")
+
+        let chatted = turn("turn-1", status: "inProgress", items: [user("u1", "Get the archive"), first,
+                                                                    user("u2", "Hold on, check the disk first")])
+        XCTAssertEqual(CodexConversationProjection.pendingQuestions(in: chatted), [], "a chat message moves past the card")
+        XCTAssertEqual(presentation([chatted]).turns.last?.actions.questionsToAnswer, [])
+
+        let emptyReply = CodexAsyncQuestionReply.opening + "\n[]\n" + CodexAsyncQuestionReply.closing
+        XCTAssertTrue(CodexAsyncQuestionReply.isSkip(emptyReply))
+        XCTAssertNil(CodexAsyncQuestionReply.answers(in: emptyReply))
+        let recordedWhileWorking = presentation([turn("turn-1", status: "inProgress", items: [
+            user("u1", "Get the archive"), first, user("u2", emptyReply)
+        ])])
+        let running = try XCTUnwrap(recordedWhileWorking.turns.last)
+        XCTAssertEqual(running.actions.questionsToAnswer, [])
+        XCTAssertFalse((running.prompt + running.work).contains { $0.id == "u2" }, "a recorded empty reply draws no bubble")
+        let recordedState = thread([
+            turn("turn-1", status: "completed", items: [user("u1", "Get the archive"), first]),
+            turn("turn-2", status: "completed", items: [user("u2", emptyReply), answer("m2", "Skipping those.")])
+        ])
+        let recordedAsTurn = CodexConversationProjection.presentation(
+            recordedState, workspaceURL: URL(filePath: "/Users/me/yardlet"), historySelection: nil)
+        XCTAssertTrue(recordedAsTurn.turns.allSatisfy { $0.actions.questionsToAnswer.isEmpty })
+        XCTAssertNil(recordedAsTurn.turns.first?.actions.answeredQuestions)
+        XCTAssertEqual(recordedAsTurn.turns.last?.prompt, [])
+        XCTAssertNil(recordedAsTurn.turns.last?.actions.editDraft)
+
+        let snapshot = CodexTranscriptSnapshotProjection.entries(from: recordedState)
+        XCTAssertFalse(snapshot.contains { if case let .user(text, _) = $0.content { text.contains(CodexAsyncQuestionReply.opening) }
+                                           else { false } }, "a snapshot keeps no empty reply")
+        var builder = TranscriptBuilder()
+        builder.appendUser("Get the archive")
+        builder.appendUser(emptyReply)
+        let kept = TranscriptConversationProjection.presentation(from: builder.entries, harness: .codex, status: .ready,
+                                                                 latestTurnIsComplete: true)
+        let sent = kept.turns.flatMap { ($0.prompt + $0.work).compactMap(\.sentText) }
+        XCTAssertEqual(sent, ["Get the archive"], "an archived or detached Codex transcript draws no empty reply")
     }
 
     private func thread(_ turns: [CodexTurnState]) -> CodexTaskState {

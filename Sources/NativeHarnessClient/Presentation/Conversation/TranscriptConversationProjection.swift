@@ -192,6 +192,8 @@ enum TranscriptConversationProjection {
                     currentTimeISO: entry.recordedAt?.ISO8601Format() ?? "", claudeSchedule: schedule.kind
                 )), .completed)
                 if entry.id == input.entries[0].id, !input.isHead { prompt.append(sent) } else { work.append(sent) }
+            case let .user(text, _) where input.harness == .codex && CodexAsyncQuestionReply.isSkip(text):
+                continue
             case let .user(text, images):
                 let fromTask = TaskMessage.parse(text)
                 let notice = fromTask == nil && input.harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil

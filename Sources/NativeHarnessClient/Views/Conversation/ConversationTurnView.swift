@@ -224,8 +224,8 @@ struct ConversationTurnView: View, Equatable {
 
             if let answered = turn.actions.answeredQuestions {
                 CodexQuestionOptions(questions: answered.questions, answers: answered.answers)
-            } else if turn.status.isTerminal, !turn.actions.questionsToAnswer.isEmpty {
-                CodexQuestionOptions(questions: turn.actions.questionsToAnswer, onAnswer: handlers.answerQuestion)
+            } else if turn.status.isTerminal {
+                waitingQuestions(handlers)
             }
 
             if let live {
@@ -259,8 +259,8 @@ struct ConversationTurnView: View, Equatable {
                 }
             }
 
-            if !turn.status.isTerminal, !turn.actions.questionsToAnswer.isEmpty {
-                CodexQuestionOptions(questions: turn.actions.questionsToAnswer, onAnswer: handlers.answerQuestion)
+            if !turn.status.isTerminal {
+                waitingQuestions(handlers)
             }
         }
         .environment(\.conversationDisclosureChoices, choices)
@@ -315,6 +315,15 @@ struct ConversationTurnView: View, Equatable {
             .equatable()
         case let .suggestions(items):
             TaskSuggestionCard(items: items)
+        }
+    }
+
+    @ViewBuilder
+    private func waitingQuestions(_ handlers: ConversationTurnHandlers) -> some View {
+        let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer)
+        if !waiting.isEmpty {
+            CodexQuestionOptions(questions: waiting, onAnswer: handlers.answerQuestion)
+                .id(waiting.map(\.itemID))
         }
     }
 

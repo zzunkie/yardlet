@@ -55,7 +55,7 @@ enum CodexTranscriptSnapshotProjection {
                 case let .userMessage(message):
                     let sent = message.sentContent
                     let text = sent.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty || !sent.images.isEmpty else { continue }
+                    guard !text.isEmpty || !sent.images.isEmpty, !CodexAsyncQuestionReply.isSkip(text) else { continue }
                     newestFirst.append(TranscriptEntry(id: names.id(at: index), createdAt: createdAt, content: .user(
                         text: text, images: sent.images.isEmpty ? nil : sent.images
                     )))
@@ -99,7 +99,8 @@ enum CodexTranscriptSnapshotProjection {
             opening = turn.items.firstIndex { item in
                 guard case let .userMessage(message) = item.content else { return false }
                 let sent = message.sentContent
-                return !sent.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !sent.images.isEmpty
+                return (!sent.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !sent.images.isEmpty)
+                    && !CodexAsyncQuestionReply.isSkip(sent.text)
             }
         }
 

@@ -72,11 +72,12 @@ final class ConversationTurnElement {
         for item in turn.answers { add(item) }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             make(turn, answered.questions, answered.answers, nil).place(in: view)
-        } else if turn.status.isTerminal, !turn.actions.questionsToAnswer.isEmpty, let make = context.questionCard {
+        } else if turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
+                  !waiting.isEmpty, let make = context.questionCard {
             let turnID = turn.id
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestion { send = { text in answer(turnID, text) } }
-            make(turn, turn.actions.questionsToAnswer, nil, send).place(in: view)
+            make(turn, waiting, nil, send).place(in: view)
         }
         if let live {
             view.children.append(liveLine(live))
@@ -84,11 +85,12 @@ final class ConversationTurnElement {
             view.children.append(line)
         }
         if let outcome = turn.outcome { view.children.append(outcomeCard(outcome, isTurnOutcome: true)) }
-        if !turn.status.isTerminal, !turn.actions.questionsToAnswer.isEmpty, let make = context.questionCard {
+        if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
+           !waiting.isEmpty, let make = context.questionCard {
             let turnID = turn.id
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestionWhileWorking { send = { text in answer(turnID, text) } }
-            make(turn, turn.actions.questionsToAnswer, nil, send).place(in: view)
+            make(turn, waiting, nil, send).place(in: view)
         }
         followTime()
     }

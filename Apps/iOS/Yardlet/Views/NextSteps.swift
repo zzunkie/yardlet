@@ -155,7 +155,7 @@ private struct CodexQuestionsDock: View {
         }
         isSending = true
         Task {
-            _ = await send(answers.isEmpty ? nil : CodexQuestionReply.message(answers))
+            _ = await send(CodexQuestionReply.message(answers))
             isSending = false
         }
     }
@@ -198,7 +198,8 @@ enum CodexQuestionReply {
         let answer: String
     }
 
-    static func message(_ answers: [Answer]) -> String {
+    static func message(_ answers: [Answer]) -> String? {
+        guard !answers.isEmpty else { return nil }
         let entries = answers.map { answer in
             "{\"questionItemId\":\(json(answer.questionItemID)),\"question\":\(json(answer.question)),"
                 + "\"answer\":\(json(answer.answer))}"

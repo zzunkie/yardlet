@@ -142,9 +142,9 @@ final class ConversationTimeline {
             if let answered = turn.actions.answeredQuestions {
                 activeQuestionKeys.insert(Self.questionCardKey(for: turn, questions: answered.questions, isAnswered: true))
             }
-            if !turn.actions.questionsToAnswer.isEmpty && (!turn.status.isTerminal || turn.actions.answeredQuestions == nil) {
-                activeQuestionKeys.insert(Self.questionCardKey(for: turn, questions: turn.actions.questionsToAnswer,
-                                                               isAnswered: false))
+            let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer)
+            if !waiting.isEmpty && (!turn.status.isTerminal || turn.actions.answeredQuestions == nil) {
+                activeQuestionKeys.insert(Self.questionCardKey(for: turn, questions: waiting, isAnswered: false))
             }
             if front == nil, let first = turn.requests.first {
                 front = card(for: first, in: turn, answeredByComposerKeys: answersFromComposer)

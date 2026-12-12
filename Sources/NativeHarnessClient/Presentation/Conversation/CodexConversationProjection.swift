@@ -341,7 +341,9 @@ enum CodexConversationProjection {
             turn, showsTurnLabel: input.showsTurnLabel, hasUserMessage: layout.hasUserMessage,
             hasWorkDetails: result.hasWorkDetails
         )
-        let isReplyTurn = firstMessage(in: turn).map { CodexAsyncQuestionReply.answers(in: $0) != nil } ?? false
+        let isReplyTurn = firstMessage(in: turn).map {
+            CodexAsyncQuestionReply.answers(in: $0) != nil || CodexAsyncQuestionReply.isSkip($0)
+        } ?? false
         let isNoticeTurn = firstMessage(in: turn).map { YardletSystemNotice.parse($0) != nil } ?? false
         let editDraft = inHeartbeatTurn || isReplyTurn || isNoticeTurn ? nil : turn.userInputDraft
         let reply = asked.reply ?? input.nextMessage
@@ -370,6 +372,9 @@ enum CodexConversationProjection {
         inHeartbeatTurn: Bool,
         copiesDetails: Bool = true
     ) -> ConversationItem? {
+        if case let .userMessage(message) = item.content, CodexAsyncQuestionReply.isSkip(message.sentContent.text) {
+            return nil
+        }
         var projected = self.item(
             item, turnID: turnID, isTurnFinished: isTurnFinished, workspaceURL: workspaceURL, changes: changes,
             isHistoryMatch: isHistoryMatch, copiesDetails: copiesDetails
@@ -390,16 +395,15 @@ enum CodexConversationProjection {
 
     static func pendingQuestions(in turn: CodexTurnState) -> [CodexAsyncQuestion] {
         guard turn.status == .inProgress else { return [] }
-        var answered: Set<String> = []
-        for item in turn.items {
-            guard case let .userMessage(message) = item.content,
-                  let replied = CodexAsyncQuestionReply.answers(in: message.sentContent.text) else { continue }
-            answered.formUnion(replied.map(\.questionItemID))
+        var pending: [CodexAsyncQuestion] = []
+        for item in turn.items.reversed() {
+            switch item.content {
+            case let .agentMessage(message): pending.insert(contentsOf: message.questions, at: 0)
+            case .userMessage: return pending
+            default: continue
+            }
         }
-        return turn.items.flatMap { item -> [CodexAsyncQuestion] in
-            guard case let .agentMessage(message) = item.content else { return [] }
-            return message.questions.filter { !answered.contains($0.itemID) }
-        }
+        return pending
     }
 
     static func questionsToAnswer(in turn: CodexTurnState) -> [CodexAsyncQuestion] {
