@@ -74,7 +74,12 @@ final class RemoteTaskControlsTests: XCTestCase {
         try await waitUntil { client.conversations[taskID]?.isLoaded == true }
         host.modelCatalogs.recordCodex([ModelVisibilityFixtures.codexModel("rail-model", efforts: ["low"])], for: nil)
         let rail = client.railActions(taskID, harness: session.harness, openChanges: {}, draftFix: { _ in })
-        XCTAssertNil(rail.accountMenu)
+        guard case let .remote(accountTaskID, harness, owner)? = rail.accountMenu else {
+            return XCTFail("A connected Codex task must offer the host's account menu")
+        }
+        XCTAssertEqual(accountTaskID, taskID)
+        XCTAssertEqual(harness, session.harness)
+        XCTAssertTrue(owner === client)
         let prepareModels = try XCTUnwrap(rail.prepareModels)
         await prepareModels(false)
         await prepareModels(true)
