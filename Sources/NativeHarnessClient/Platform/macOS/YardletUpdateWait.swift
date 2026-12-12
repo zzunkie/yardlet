@@ -84,7 +84,13 @@ enum YardletUpdateMenu: Hashable {
         }
     }
 
-    var isEnabled: Bool { self != .waiting }
+    func isEnabled(canCheckForUpdates: Bool = true) -> Bool {
+        switch self {
+        case .waiting: false
+        case .checkForUpdates: canCheckForUpdates
+        case .install, .cancelWaiting: true
+        }
+    }
 
     var help: String? {
         self == .waiting ? L10n.string("Yardlet installs the update and restarts once no task is running.") : nil

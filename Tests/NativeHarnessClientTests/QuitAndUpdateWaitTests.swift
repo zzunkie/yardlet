@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
@@ -186,16 +187,111 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
         XCTAssertEqual(box.prompts, 1)
 
+        delegate.quitComesFromUpdater = { box.quitFromUpdater }
+        box.quitFromUpdater = true
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(box.prompts, 2, "Before Sparkle relaunches, a quit is the person's own")
+
         delegate.sparkleWillRelaunch()
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
-        XCTAssertEqual(box.prompts, 1, "Sparkle's quit never offers to stop a task")
+        XCTAssertEqual(box.prompts, 2, "Sparkle's quit never offers to stop a task")
+        XCTAssertEqual(delegate.updateWait.update, .sparkle)
+
+        delegate.updateWait.cancel()
+        box.quitFromUpdater = false
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(box.prompts, 3, "A plain quit still asks while Sparkle's update waits")
+        XCTAssertFalse(delegate.updateWait.isWaiting)
+        box.quitFromUpdater = true
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(box.prompts, 3, "Install and Relaunch again, after Cancel Update, waits again")
         XCTAssertEqual(delegate.updateWait.update, .sparkle)
         XCTAssertEqual(delegate.quitForWaitedUpdate(.sparkle), .keepWaiting)
         try await model.store.updateSession(id: task.id, status: .ready)
         XCTAssertEqual(delegate.quitForWaitedUpdate(.sparkle), .quitting)
         XCTAssertEqual(box.terminationRequests, 2)
-        delegate.updateWait.cancel()
+
+        delegate.sparkleUpdateEnded()
+        XCTAssertFalse(delegate.updateWait.isWaiting, "The update cycle ended, so nothing is left to wait for")
         await model.shutdown()
+    }
+
+    func testSparkleQuitsComeOnlyFromInsideTheAppBundle() {
+        let app = URL(filePath: "/Applications/Yardlet.app")
+        XCTAssertTrue(YardletSparkle.isInside(app, path:
+            "/Applications/Yardlet.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app/Contents/MacOS/Updater"))
+        XCTAssertFalse(YardletSparkle.isInside(app, path: "/Applications/Yardlet.app"))
+        XCTAssertFalse(YardletSparkle.isInside(app, path: "/Applications/Yardlet.app.old/Contents/MacOS/Yardlet"))
+        XCTAssertFalse(YardletSparkle.isInside(app, path: "/usr/bin/osascript"))
+        XCTAssertFalse(YardletSparkle.quitComesFromUpdater(bundleURL: app), "No quit event is being handled")
+    }
+
+    func testAReadySparkleUpdateShowsTheStripAndTheWaitShowsWithoutAStagedBuild() {
+        XCTAssertNil(MenuBarMenu.UpdateLine(ready: nil, sparkleVersion: nil, isWaiting: false))
+        XCTAssertEqual(MenuBarMenu.UpdateLine(ready: nil, sparkleVersion: "0.12.3", isWaiting: false),
+                       .ready(build: "0.12.3"))
+        XCTAssertEqual(MenuBarMenu.UpdateLine(ready: nil, sparkleVersion: "0.12.3", isWaiting: true), .waiting)
+        XCTAssertEqual(MenuBarMenu.UpdateLine(ready: nil, isWaiting: true), .waiting,
+                       "Waiting on Sparkle's update shows even though no build is staged")
+        XCTAssertEqual(MenuBarMenu.UpdateLine(ready: candidate(digest: "a"), sparkleVersion: "0.12.3", isWaiting: false),
+                       .ready(build: "68650b4"))
+
+        var menu = MenuBarMenu()
+        menu.update = MenuBarMenu.UpdateLine(ready: nil, sparkleVersion: "0.12.3", isWaiting: false)
+        let box = Box()
+        var actions = MenuBarMenuController.Actions()
+        actions.installUpdate = { box.installs.append(.sparkle) }
+        let controller = MenuBarMenuController(content: { menu }, actions: actions)
+        controller.menuNeedsUpdate(controller.menu)
+        let item = controller.menu.items.first { $0.title == L10n.string("Restart to update") }
+        XCTAssertEqual(item?.toolTip, L10n.string("Restart to update") + " · 0.12.3")
+        XCTAssertEqual(item?.isEnabled, true)
+        controller.chooseInstallUpdate(item ?? NSMenuItem())
+        XCTAssertEqual(box.installs, [.sparkle], "The menu bar line opens Sparkle's own install")
+
+        let context = SidebarAccountMenuContext(update: { menu.update }, onSelect: { box.chosen.append($0) })
+        let strip = SidebarUpdateStrip(line: context.update() ?? .waiting) { context.onSelect(.installUpdate) }
+        strip.onRestart()
+        XCTAssertEqual(box.chosen, [.installUpdate], "The strip asks for the update the build installs with")
+    }
+
+    func testAReadySparkleUpdateLastsUntilItsCycleFails() throws {
+        let sparkle = try XCTUnwrap(YardletSparkle(info: ["SUFeedURL": "https://example.com/appcast.xml",
+                                                          "SUPublicEDKey": "key"]))
+        let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main,
+                                 userDriver: SPUStandardUserDriver(hostBundle: .main, delegate: nil), delegate: nil)
+        let item = try XCTUnwrap(SUAppcastItem(dictionary: [
+            "title": "Yardlet 0.12.3", "sparkle:version": "123", "sparkle:shortVersionString": "0.12.3",
+            "enclosure": ["url": "https://example.com/Yardlet.zip", "length": "1"],
+        ]))
+        var ended = 0
+        sparkle.updateCycleEnded = { ended += 1 }
+
+        XCTAssertFalse(sparkle.updater(updater, willInstallUpdateOnQuit: item, immediateInstallationBlock: {}))
+        XCTAssertEqual(sparkle.readyVersion, "0.12.3")
+        sparkle.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(sparkle.readyVersion, "0.12.3", "The update waits for the next quit")
+
+        sparkle.updater(updater, willInstallUpdate: item)
+        sparkle.updater(updater, didFinishUpdateCycleFor: .updates,
+                        error: NSError(domain: SUSparkleErrorDomain, code: Int(SUError.installationError.rawValue)))
+        XCTAssertNil(sparkle.readyVersion, "A failed install leaves nothing to restart for")
+        XCTAssertEqual(ended, 2)
+    }
+
+    func testCheckForUpdatesIsEnabledTheSameWayInBothMenus() throws {
+        let sections = SettingsSection.available(hasAccounts: true, hasConnectors: false)
+        for canCheck in [true, false] {
+            let app = YardletUpdateMenu.items(isWaiting: false, checksForUpdates: true)
+            XCTAssertEqual(app.map { $0.isEnabled(canCheckForUpdates: canCheck) }, [canCheck])
+            let context = SidebarAccountMenuContext(settingsSections: sections, checksForUpdates: true,
+                                                    canCheckForUpdates: { canCheck })
+            let line = try XCTUnwrap(context.menu().sections.last?.items.first)
+            XCTAssertEqual(line.destination, .checkForUpdates)
+            XCTAssertEqual(line.isEnabled, canCheck, "The account menu never offers a check Sparkle would ignore")
+        }
+        XCTAssertEqual(YardletUpdateMenu.items(isWaiting: true).map { $0.isEnabled(canCheckForUpdates: false) },
+                       [false, true], "Cancel Update stays available while Sparkle cannot check")
     }
 
     func testTheAccountMenuShowsTheWaitAndCancelsIt() throws {
@@ -259,6 +355,22 @@ final class QuitAndUpdateWaitTests: XCTestCase {
             WaitingMenus(appMenu: appMenu, account: account)
                 .environment(\.colorScheme, appearance.colorScheme)
         }
+
+        let downloading = SidebarAccountMenu.make(settingsSections:
+            SettingsSection.available(hasAccounts: true, hasConnectors: true), checksForUpdates: true,
+            canCheckForUpdates: false)
+        try WindowlessRender.hostedInBothAppearances("sparkle-update", in: directory, size: NSSize(width: 640, height: 290)) { appearance in
+            VStack(alignment: .leading, spacing: 0) {
+                WaitingMenus(appMenu: YardletUpdateMenu.items(isWaiting: false, checksForUpdates: true),
+                             account: downloading, canCheckForUpdates: false)
+                SidebarUpdateStripLabel(line: .ready(build: "0.12.3"))
+                    .frame(width: 260)
+                    .padding(.horizontal, 28)
+            }
+            .frame(width: 640, height: 290, alignment: .topLeading)
+            .background(appearance.colorScheme == .dark ? Color(white: 0.11) : Color(white: 0.86))
+            .environment(\.colorScheme, appearance.colorScheme)
+        }
     }
 
     private func session(_ harness: HarnessKind, title: String, providerSessionID: String? = nil) -> SessionRecord {
@@ -279,17 +391,19 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         var terminationRequests = 0
         var prompts = 0
         var chosen: [SidebarAccountMenu.Destination] = []
+        var quitFromUpdater = false
     }
 }
 
 private struct WaitingMenus: View {
     let appMenu: [YardletUpdateMenu]
     let account: SidebarAccountMenu
+    var canCheckForUpdates = true
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(alignment: .top, spacing: 28) {
-            panel(header: "Yardlet", lines: appMenu.map { Line(title: $0.title, symbol: nil, enabled: $0.isEnabled) }
+            panel(header: "Yardlet", lines: appMenu.map { Line(title: $0.title, symbol: nil, enabled: $0.isEnabled(canCheckForUpdates: canCheckForUpdates)) }
                   + [Line(title: L10n.string("Settings…"), symbol: nil, enabled: true)])
             panel(header: L10n.string("Settings"), lines: account.sections.suffix(3).flatMap { section in
                 section.items.map { Line(title: $0.title, symbol: $0.systemName, enabled: $0.isEnabled) }

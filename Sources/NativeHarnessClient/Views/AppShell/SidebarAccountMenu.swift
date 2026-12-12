@@ -56,6 +56,7 @@ struct SidebarAccountMenu: Equatable {
         usageToday: String? = nil,
         updateIsWaiting: Bool = false,
         checksForUpdates: Bool = false,
+        canCheckForUpdates: Bool = true,
         refreshing: Bool = false
     ) -> SidebarAccountMenu {
         var settings = [Item(destination: .settings, title: L10n.string("Settings…"), systemName: "gearshape",
@@ -105,7 +106,8 @@ struct SidebarAccountMenu: Equatable {
             case .install:
                 Item(destination: .installUpdate, title: line.title, systemName: "arrow.down.circle")
             case .checkForUpdates:
-                Item(destination: .checkForUpdates, title: line.title, systemName: "arrow.down.circle")
+                Item(destination: .checkForUpdates, title: line.title, systemName: "arrow.down.circle",
+                     isEnabled: line.isEnabled(canCheckForUpdates: canCheckForUpdates))
             case .waiting:
                 Item(destination: .updateWaiting, title: line.title, systemName: "clock", help: line.help,
                      isEnabled: false)
@@ -125,6 +127,7 @@ struct SidebarAccountMenuContext {
     var checkUsage: @MainActor () async -> Void = {}
     var updateIsWaiting: () -> Bool = { false }
     var checksForUpdates = false
+    var canCheckForUpdates: () -> Bool = { true }
     var refreshing: () -> Bool = { false }
     var update: () -> MenuBarMenu.UpdateLine? = { nil }
     var onSelect: (SidebarAccountMenu.Destination) -> Void = { _ in }
@@ -132,7 +135,7 @@ struct SidebarAccountMenuContext {
     func menu() -> SidebarAccountMenu {
         SidebarAccountMenu.make(settingsSections: settingsSections, usage: usage(),
                                 usageToday: usageToday(), updateIsWaiting: updateIsWaiting(), checksForUpdates: checksForUpdates,
-                                refreshing: refreshing())
+                                canCheckForUpdates: canCheckForUpdates(), refreshing: refreshing())
     }
 }
 
