@@ -298,8 +298,8 @@ final class ConversationTurnOrderTests: XCTestCase {
                     let note = try XCTUnwrap(texts.firstIndex { $0.contains("Making") }, joined)
                     XCTAssertLessThan(answer, message, joined)
                     XCTAssertLessThan(message, note, joined)
-                    let question = try XCTUnwrap(texts.firstIndex { $0.contains("Sign in again in the Apple Developer tab") }, joined)
-                    XCTAssertGreaterThan(question, note, "it waits under the turn, not in the folded work:\n\(joined)")
+                    XCTAssertFalse(joined.contains("Sign in again in the Apple Developer tab"),
+                                   "the person's messages after it moved past the question:\n\(joined)")
                 } else {
                     XCTAssertFalse(joined.contains("Sign in again in the Apple Developer tab"), "the question folds:\n\(joined)")
                     let closing = try XCTUnwrap(texts.firstIndex { $0.contains("Both are in Downloads.") }, joined)

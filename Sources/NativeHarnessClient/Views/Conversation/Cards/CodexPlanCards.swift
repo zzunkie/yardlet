@@ -175,8 +175,8 @@ struct CodexQuestionOptions: View {
 
     private func send() {
         guard canSend, let onAnswer else { return }
-        sent = input
         if let reply = Self.reply(questions, input: input) {
+            sent = input
             onAnswer(reply)
         } else {
             CodexQuestionSkips.shared.skip(questions)

@@ -1059,13 +1059,9 @@ final class CodexQuestionCard {
         refreshers = []
         fields = []
         let steps = self.steps
-        if answers == nil, CodexQuestionSkips.shared.unskipped(questions).isEmpty {
-            view.background = nil
-            view.borderBrush = nil
-            view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            return
-        }
+        let isSkipped = answers == nil && CodexQuestionSkips.shared.unskipped(questions).isEmpty
+        view.visibility = isSkipped ? .collapsed : .visible
+        if isSkipped { return }
         if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
             content.spacing = 0
             view.background = nil
@@ -1257,12 +1253,11 @@ final class CodexQuestionCard {
     private func submit() {
         let steps = self.steps
         guard let onAnswer, steps.allSatisfy(input.isSettled) else { return }
-        sent = input
         let reply = CodexAsyncQuestionReply.message(questions.compactMap { question in
             guard let value = input.answer(for: ConversationQuestionStep(question))?.values.first else { return nil }
             return CodexAsyncQuestionReply.Answer(questionItemID: question.itemID, question: question.title, answer: value)
         })
-        if reply == nil { CodexQuestionSkips.shared.skip(questions) }
+        if reply == nil { CodexQuestionSkips.shared.skip(questions) } else { sent = input }
         draw()
         if let reply { onAnswer(reply) }
     }
