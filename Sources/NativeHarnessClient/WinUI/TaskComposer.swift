@@ -164,12 +164,13 @@ final class TaskComposer {
             if card.field.text != text { card.field.text = text }
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty {
-            let other = model.alternativeAccount(for: session)
-            card.showLimit(limit, switchAccount: other.map { connection in
-                { [weak self] in
+            var switchAccount: (@MainActor () -> Void)?
+            if let connection = model.alternativeAccount(for: session) {
+                switchAccount = { [weak self] in
                     Task { await self?.model.chooseAccount(connection, for: session) }
                 }
-            }) { [weak self] in self?.submit(action, allowing: limit) }
+            }
+            card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }
         } else {
             card.showLimit(nil)
         }

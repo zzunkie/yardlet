@@ -506,10 +506,11 @@ final class NewTaskPane {
         card.fitTaskControls(modelLabel: chips.modelLabel)
 
         if let harness, let limit = draft.planLimit(in: model.connections) {
-            let other = model.connections.alternative(to: limit, for: harness)
-            card.showLimit(limit, switchAccount: other.map { choice in
-                { [weak self] in self?.model.connections.choose(choice) }
-            }) { [weak self] in self?.startTask(allowing: limit) }
+            var switchAccount: (@MainActor () -> Void)?
+            if let choice = model.connections.alternative(to: limit, for: harness) {
+                switchAccount = { [weak self] in self?.model.connections.choose(choice) }
+            }
+            card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.startTask(allowing: limit) }
         } else {
             card.showLimit(nil)
         }
@@ -631,8 +632,8 @@ final class NewTaskPane {
             return
         }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
-                                                     connection: model.connections.selected(for: harness)) else { return }
-        log.write("new task: \(harness.displayName)\(submission.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")")
+                                                connection: model.connections.selected(for: harness)) else { return }
+        log.write("new task: \(harness.displayName)\(begun.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")")
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
         showControls()
