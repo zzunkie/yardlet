@@ -484,7 +484,9 @@ non-interactive way to run their small model without the person's tools, and the
 - **Input:** the person's messages and the start of the closing answers of the latest four turns with words, about
   3,000 characters at most, read the way opening the task reads its saved conversation. The prompt keeps the
   first-request rules: plain text in the conversation's language, at most 36 characters and about five words.
-- **Side call:** on the task's own account, in an empty temporary folder that is removed afterwards. Claude Code runs
+- **Side call:** on the task's own account, in an empty temporary folder that is removed afterwards. Before asking
+  for a title, Yardlet checks the plan limits for the task and the title model. An exhausted window stops the
+  request and leaves the name intact. Claude Code runs
   `claude -p` once with the newest Haiku in the account's model list (the `haiku` alias, which the CLI resolves, unless
   a newer Haiku is listed by its full ID), `--safe-mode` (no CLAUDE.md, skills, plugins, hooks or MCP servers),
   `--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`, a one-line

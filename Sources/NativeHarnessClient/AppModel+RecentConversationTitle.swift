@@ -13,15 +13,23 @@ extension AppModel {
 
     func recentConversationTitle(for session: SessionRecord, excerpt: String) async throws -> String {
         let session = await sessionWithCurrentRuntime(session)
+        func checkTitleLimit(model: String?) throws {
+            try checkPlanLimit(session)
+            if let limit = PlanLimit(accountChoice(harness: session.harness, connection: session.connection), model: model) {
+                throw limit
+            }
+        }
         switch session.harness {
         case .claudeCode:
             let executable = await startedExecutable(of: session)
             guard ExecutableLookup.current.isProgram(executable) else {
                 throw HarnessAdapterError.runtimeNotFound(executable)
             }
+            let model = RecentConversationTitle.claudeModel(from: modelCatalogs.claudeModels(for: session.connection))
+            try checkTitleLimit(model: model)
             return try await ClaudeTitleRequest.run(
                 executableURL: executable, environment: session.connection?.environment ?? [:],
-                model: RecentConversationTitle.claudeModel(from: modelCatalogs.claudeModels(for: session.connection)),
+                model: model,
                 prompt: RecentConversationTitle.prompt(for: excerpt, structured: false))
         default:
             try session.connection?.validate(for: session.harness)
@@ -30,6 +38,7 @@ extension AppModel {
                 throw HarnessAdapterError.capabilityUnavailable(
                     L10n.format("%@ did not suggest a name.", session.harness.displayName))
             }
+            try checkTitleLimit(model: RecentConversationTitle.codexModel(from: modelCatalogs.codexModels(for: session.connection)))
             return try await suggesting.suggestTaskTitle(fromRecentConversation: excerpt)
         }
     }

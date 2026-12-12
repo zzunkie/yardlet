@@ -200,6 +200,28 @@ final class CodexComposerCommandTests: XCTestCase {
         }
     }
 
+    func testConfirmedRetainedCommandsClearTheBlockedAction() async throws {
+        let fixture = try CommandFixture(routed: true)
+        defer { fixture.cleanup() }
+        let model = fixture.model, session = fixture.session
+        model.connections.publishDefaults([.exhaustedPlan(for: session)])
+        let draft = model.composerDrafts.tasks.draft(for: session.id)
+        let limit = try XCTUnwrap(model.planLimit(for: session))
+        for command in ["/review", "/compact"] {
+            draft.text = command
+            XCTAssertNil(model.sendDraft(of: session))
+            XCTAssertEqual(draft.blockedAction, .automatic)
+            let send = try XCTUnwrap(model.sendDraft(of: session, allowing: limit))
+            XCTAssertNil(draft.blockedAction)
+            XCTAssertEqual(draft.text, command)
+            await send.value
+            XCTAssertNil(draft.blockedAction)
+        }
+        let methods = await fixture.transport.requestMethods
+        XCTAssertEqual(methods.filter { $0 == "thread/compact/start" }.count, 1)
+        await model.shutdown()
+    }
+
     func testCompactFastAndPlanModeSendTheirNativeShapesThroughBothRoutes() async throws {
         for routed in [false, true] {
             let fixture = try CommandFixture(routed: routed)

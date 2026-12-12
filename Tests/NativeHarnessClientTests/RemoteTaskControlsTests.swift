@@ -156,6 +156,20 @@ final class RemoteTaskControlsTests: XCTestCase {
 
         let hostDraft = host.composerDrafts.tasks.draft(for: session.id)
         hostDraft.text = "Words typed on the host"
+        hostDraft.notice = "Local notice"
+        let exhausted = HarnessAccountSnapshot.exhaustedPlan(for: session)
+        host.connections.publishDefaults([exhausted])
+        let limit = try XCTUnwrap(host.planLimit(for: session))
+        let refused = await client.response(to: .editMessage(taskID: taskID, turnID: "turn-2", text: "Remote edit"))
+        XCTAssertEqual(refused.error?.code, .notAllowed)
+        XCTAssertEqual(refused.error?.message, limit.message)
+        XCTAssertEqual(hostDraft.text, "Words typed on the host")
+        XCTAssertEqual(hostDraft.notice, "Local notice")
+        XCTAssertNil(hostDraft.editState)
+        XCTAssertNil(hostDraft.blockedAction)
+        let prepared = await adapter.preparedEditTargets
+        XCTAssertTrue(prepared.isEmpty)
+        host.connections.publishDefaults([exhausted.replacingUsage([])])
         let edited = await client.editMessage(taskID, turnID: "turn-2", text: "Request 2, the parser only")
         XCTAssertTrue(edited, client.commandError ?? "")
         let edits = await adapter.preparedEditTargets

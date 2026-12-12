@@ -149,6 +149,23 @@ import XCTest
         XCTAssertNil(model.idleCompactionTimers[task.id])
     }
 
+    func testTitleRequestChecksHaikuWhenTheConversationUsesOpus() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        model.runtimeSelections.select(fixture.cli, for: .claudeCode)
+        let task = try await model.store.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
+            runtimeExecutableURL: fixture.cli, title: "Original", providerOptions: [ClaudeLaunchOption.model: "opus"],
+            connection: fixture.first)
+        model.connections.publish(.exhaustedPlan(for: task, model: "haiku"), for: fixture.first)
+        XCTAssertNil(model.planLimit(for: task))
+        do {
+            _ = try await model.recentConversationTitle(for: task, excerpt: "Review the changes")
+            XCTFail("An exhausted title model must not run")
+        } catch let limit as PlanLimit {
+            XCTAssertTrue(limit.model?.lowercased().contains("haiku") == true)
+        }
+    }
+
     func testAutomaticContinueChecksTheOtherWindowsAtReset() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -447,6 +464,12 @@ import XCTest
         let task = try await model.store.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
             runtimeExecutableURL: fixture.cli, title: "Check", providerSessionID: "recent", connection: fixture.first)
         read(fixture.first, used: 1, in: model)
+        let limit = try XCTUnwrap(model.planLimit(for: task))
+        model.connections.publish(HarnessAccountSnapshot(id: fixture.next.id, harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: fixture.next.name, detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [], canLogin: false, canLogout: false), for: fixture.next)
+        XCTAssertEqual(model.connections.alternative(to: limit, for: .claudeCode)?.connection, fixture.next)
+        XCTAssertEqual(model.alternativeAccount(for: task), fixture.next)
         read(fixture.next, used: 0.1, in: model)
         model.startAccountMoves()
         model.followUps.append(QueuedFollowUp(draft: CodexComposerDraft("Queued check")), to: task.id)

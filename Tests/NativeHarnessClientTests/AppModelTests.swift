@@ -739,6 +739,14 @@ final class AppModelTests: XCTestCase {
         await adapter.setSuggestedTitle("Add the rename menu item")
         let sentBefore = await adapter.sentPrompts
         let submittedBefore = await adapter.codexSubmissions.count
+        let exhausted = HarnessAccountSnapshot.exhaustedPlan(for: resolved)
+        model.connections.publishDefaults([exhausted])
+        await model.renameFromRecentConversation(resolved)
+        XCTAssertTrue(model.bootstrapError?.contains("100%") == true)
+        XCTAssertEqual(model.store.sessions.first { $0.id == resolved.id }?.title, resolved.title)
+        let blocked = await adapter.titleExcerpts
+        XCTAssertTrue(blocked.isEmpty)
+        model.connections.publishDefaults([exhausted.replacingUsage([])])
         await model.renameFromRecentConversation(resolved)
 
         let renamed = try XCTUnwrap(model.store.sessions.first(where: { $0.id == created.id }))

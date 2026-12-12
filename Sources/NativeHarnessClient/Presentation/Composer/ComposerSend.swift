@@ -11,6 +11,7 @@ extension TaskComposerDraft {
         let draft = submission
         guard !draft.isEmpty else { return nil }
         if options.submission == .codexDraft, submitsCodexDraft {
+            blockedAction = nil
             if editState == nil && !options.draftRetention.keepsDraft(afterSending: draft.text) { clear() }
             return .codexDraft(draft, action)
         }
@@ -23,6 +24,7 @@ extension TaskComposerDraft {
             return nil
         case let .send(input):
             let keeps = action == .automatic && options.draftRetention.keepsDraft(afterSending: input.text)
+            blockedAction = nil
             if editState == nil && !keeps { clear() }
             return .input(input, action)
         }

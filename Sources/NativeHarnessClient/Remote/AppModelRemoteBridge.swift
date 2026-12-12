@@ -551,7 +551,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             } else {
                 .automatic
             }
-            Task { await model.sendPersonsMessage(input, action: action, to: session) }
+            Task { await model.sendPersonsMessage(input, action: action, to: session, fromRemote: true) }
             return nil
         case let .answerApproval(taskID, requestID, answer, note):
             guard let session = session(taskID) else { return RemoteError(.notFound) }

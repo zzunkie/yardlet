@@ -978,9 +978,13 @@ final class AppModel {
     }
 
     func sendPersonsMessage(_ input: HarnessUserInput, action: CodexComposerAction = .automatic,
-                            to session: SessionRecord, allowing approval: PlanLimit? = nil) async {
-        if action != .queue, let limit = planLimit(for: session), limit != approval {
-            restoreBlocked(Self.codexDraft(from: input), action: action, for: session)
+                            to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
+        if action != .queue || fromRemote, let limit = planLimit(for: session), limit != approval {
+            if fromRemote {
+                reportTaskError(limit.message, in: session.id)
+            } else {
+                restoreBlocked(Self.codexDraft(from: input), action: action, for: session)
+            }
             return
         }
         let marked = startsAskingForSuggestions.insert(session.id).inserted
@@ -1018,7 +1022,7 @@ final class AppModel {
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
             await submitConversationEdit(CodexComposerDraft(inputs: [.text(input.text)]
-                + input.images.map { .localImage($0.url, detail: .auto) }
+                + input.images.map { $0.composerInput(detail: .auto) }
                 + input.mentions.compactMap(CodexUserInput.localMention(for:))
                 + input.media.compactMap(\.composerInput)), to: session, allowing: approval)
             return
@@ -1150,7 +1154,7 @@ final class AppModel {
         var inputs: [CodexUserInput] = input.text.isEmpty ? [] : [.text(input.text)]
         inputs += input.mentions.compactMap(CodexUserInput.localMention(for:))
         inputs += input.media.compactMap(\.composerInput)
-        inputs += input.images.map { .localImage($0.url, detail: .auto) }
+        inputs += input.images.map { $0.composerInput(detail: .auto) }
         return CodexComposerDraft(inputs: inputs)
     }
 
@@ -7364,6 +7368,7 @@ extension AppModel {
     func editMessage(_ start: ConversationEditStart, to text: String, in source: SessionRecord) async -> String? {
         let refused = L10n.string("This message can no longer be edited.")
         guard let session = matchingSession(source) else { return refused }
+        if let limit = planLimit(for: session) { return limit.message }
         let draft = composerDrafts.tasks.draft(for: session.id)
         guard draft.editState == nil else { return L10n.string("A message is being edited in this task.") }
         let kept = draft.snapshot
@@ -7412,11 +7417,12 @@ extension AppModel {
 
     private func submitConversationEdit(_ input: CodexComposerDraft, to source: SessionRecord,
                                         allowing approval: PlanLimit? = nil) async {
+        let draft = composerDrafts.tasks.draft(for: source.id)
+        draft.blockedAction = nil
         if let limit = planLimit(for: source), limit != approval {
-            composerDrafts.tasks.draft(for: source.id).blockedAction = .automatic
+            draft.notice = limit.message
             return
         }
-        let draft = composerDrafts.tasks.draft(for: source.id)
         guard !input.isEmpty, var edit = draft.editState, var session = matchingSession(source), edit.matches(session),
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), session.status != .running, session.status != .waitingForApproval,
               beginConversationChange(of: session.id) else { return }

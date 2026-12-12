@@ -704,6 +704,9 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertEqual(home.text, "Review this")
         let limit = try XCTUnwrap(home.planLimit(in: store))
         XCTAssertTrue(limit.hasCredits)
+        home.text = " \n "
+        XCTAssertNil(home.planLimit(in: store))
+        home.text = "Review this"
         var confirmed = try XCTUnwrap(home.beginSubmission(runtimeURL: runtime))
         confirmed.approvedLimit = limit
         let created = try await model.createTask(confirmed)
@@ -738,6 +741,13 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertNil(model.sendDraft(of: task))
         XCTAssertEqual(draft.text, "Send this once")
         let limit = try XCTUnwrap(model.planLimit(for: task))
+        let first = await model.deliverAutoFix("Check failures", to: task.id)
+        XCTAssertFalse(first)
+        XCTAssertEqual(model.errorBySessionID[task.id], limit.message)
+        let count = model.transcriptBySessionID[task.id]?.count
+        let repeated = await model.deliverAutoFix("Check failures", to: task.id)
+        XCTAssertFalse(repeated)
+        XCTAssertEqual(model.transcriptBySessionID[task.id]?.count, count)
         let queued = QueuedFollowUp(draft: CodexComposerDraft("Scheduled"))
         model.followUps.append(queued, to: task.id)
         model.scheduleFollowUpDrain(for: task.id)

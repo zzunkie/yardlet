@@ -1036,7 +1036,7 @@ actor HarnessAccountBroker {
         }
 
         let buckets = entries.map { key, limit in
-            let credits = limit["credits"] ?? value["credits"]
+            let credits = limit["credits"]?.objectValue != nil ? limit["credits"] : value["credits"]
             let balance = credits?["balance"]?.doubleValue ?? credits?["balance"]?.stringValue.flatMap(Double.init)
             let hasCredits = credits?["unlimited"]?.boolValue == true || credits?["hasCredits"]?.boolValue == true
                 || (balance ?? 0) > 0

@@ -922,7 +922,7 @@ final class ProviderConnectionStore {
     func alternative(to limit: PlanLimit, for harness: HarnessKind) -> AccountChoice? {
         choices(for: [harness]).first {
             $0.id != limit.accountID && $0.canSelect && $0.snapshot?.state == .signedIn
-                && AccountRouting.headroom(of: $0.quotas, model: limit.model, now: Date())?.isUsedUp == false
+                && AccountRouting.headroom(of: $0.quotas, model: limit.model, now: Date())?.isUsedUp != true
         }
     }
 

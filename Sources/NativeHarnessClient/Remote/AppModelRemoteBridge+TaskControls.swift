@@ -333,6 +333,7 @@ extension AppModelRemoteBridge {
             guard let target = turn.actions.editLatest else { return RemoteError(.notAllowed) }
             start = .claudeMessage(target.text)
         }
+        if let limit = model.planLimit(for: session) { return RemoteError(.notAllowed, limit.message, reason: .failed) }
         Self.messageAccepted(by: session, in: model)
         if let reason = await model.editMessage(start, to: text, in: session) { return RemoteError(.notAllowed, reason, reason: .failed) }
         return nil

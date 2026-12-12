@@ -68,11 +68,13 @@ import XCTest
     }
 
     func testCreditsChangeOnlyTheWarningAndOnlyExhaustedWindowsDelaySending() throws {
-        let usage = HarnessAccountBroker.codexRateLimitUsage(from: .object(["rateLimits": .object([
+        let usage = HarnessAccountBroker.codexRateLimitUsage(from: .object([
             "credits": .object(["hasCredits": .bool(true), "balance": .string("12.50"), "unlimited": .bool(false)]),
-            "primary": .object(["usedPercent": .integer(100), "resetsAt": .number(now.timeIntervalSince1970 + 600)]),
-            "secondary": .object(["usedPercent": .integer(96), "resetsAt": .number(now.timeIntervalSince1970 + 86400)])
-        ])]))
+            "rateLimits": .object(["credits": .null,
+                "primary": .object(["usedPercent": .integer(100), "resetsAt": .number(now.timeIntervalSince1970 + 600)]),
+                "secondary": .object(["usedPercent": .integer(96), "resetsAt": .number(now.timeIntervalSince1970 + 86400)])
+            ])
+        ]))
         let account = choice("work", windows: usage)
         let limit = try XCTUnwrap(PlanLimit(account, model: nil, now: now))
         XCTAssertTrue(limit.hasCredits)
@@ -321,5 +323,15 @@ import XCTest
 
     private func candidate(_ choice: AccountChoice, running: Int = 0) -> AccountRouting.Candidate {
         AccountRouting.Candidate(choice: choice, runningTasks: running, isNewTaskAccount: false)
+    }
+}
+
+extension HarnessAccountSnapshot {
+    static func exhaustedPlan(for task: SessionRecord, model: String? = nil) -> Self {
+        let window = AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: 1, detail: "",
+            resetsAt: Date().addingTimeInterval(3600), evidence: .exactQuota, model: model)
+        return Self(id: task.connection?.id ?? task.harness.rawValue, harness: task.harness, providerID: nil,
+            state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [window], canLogin: false, canLogout: false)
     }
 }

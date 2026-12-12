@@ -108,7 +108,7 @@ final class NewTaskDraft {
     }
 
     func planLimit(in connections: ProviderConnectionStore) -> PlanLimit? {
-        guard let blockedLimit, let harness, !text.isEmpty,
+        guard let blockedLimit, let harness, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let choice = connections.choices(for: [harness]).first(where: { $0.id == blockedLimit.accountID }),
               connections.startsNewTasksAutomatically(for: harness) || choice.connection?.id == connections.selection[harness],
               let current = PlanLimit(choice, model: modelChoices[harness].flatMap {

@@ -40,6 +40,7 @@ final class TaskComposerDraft {
     }
 
     func apply(_ snapshot: TaskDraftSnapshot) {
+        blockedAction = nil
         savedSelection = nil
         text = snapshot.text
         attachments = snapshot.attachments

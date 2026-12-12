@@ -18,7 +18,7 @@ extension AppModel {
         return choices.first {
             $0.canSelect && $0.snapshot?.state == .signedIn
                 && modelCatalogs.offers(model, harness: task.harness, connection: $0.connection) != false
-                && AccountRouting.headroom(of: $0.quotas, model: model, now: Date())?.isUsedUp == false
+                && AccountRouting.headroom(of: $0.quotas, model: model, now: Date())?.isUsedUp != true
         }?.connection
     }
 
