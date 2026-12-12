@@ -54,6 +54,7 @@ final class BrowserHostMemorySaverQA {
         let mutedAudible = await waitUntil(.seconds(10)) { media.audio == .muted }
         check("a muted tab reports the sound it plays", mutedAudible, "audio \(String(describing: media.audio))")
         media.setMuted(false)
+        check("an unmuted tab shows its sound playing", media.audio == .playing, "audio \(String(describing: media.audio))")
         _ = await value(form, "document.getElementById('name').focus(); 1")
         _ = try? await form.devTools.send("Input.insertText", ["text": .string("typed by the person")], timeout: .seconds(10))
         let typed = await value(form, "document.getElementById('name').value")

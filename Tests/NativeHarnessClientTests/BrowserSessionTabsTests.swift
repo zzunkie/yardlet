@@ -366,11 +366,13 @@ final class BrowserSessionTabsTests: XCTestCase {
 
         connection.eventHandler?(.audible(tab: agents.id))
         XCTAssertEqual(agents.audio, .muted)
+        XCTAssertNil(persons.audio, "a silent tab shows no speaker")
         connection.eventHandler?(.audible(tab: persons.id))
         XCTAssertEqual(persons.audio, .playing)
         persons.setMuted(true)
         XCTAssertEqual(persons.audio, .muted, "the crossed speaker stays so the tab can be unmuted again")
         persons.setMuted(false)
+        XCTAssertEqual(persons.audio, .playing)
         connection.eventHandler?(.newDocument(tab: agents.id, url: "https://ads.test/next"))
         XCTAssertNil(agents.audio, "a new document has not played sound yet")
         connection.eventHandler?(.audible(tab: agents.id))

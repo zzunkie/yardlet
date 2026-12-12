@@ -251,7 +251,8 @@ change and when Yardlet quits (`StateFileWriter`). Chromium's own `History` in e
   tab and in the panel's header (`BrowserTab.audio`): a speaker while it plays aloud, a crossed speaker once muted.
   Clicking it, or Mute Tab and Unmute Tab in the tab's menu, mutes or unmutes the tab
   (`BrowserTab.setMuted` → `audioMuted` → CEF `set_audio_muted`). A tab that has played no sound shows nothing, muted
-  or not, so the pages the agent's muted tabs open show no speaker. The host learns
+  or not, so the pages the agent's muted tabs open show no speaker. The menu follows the tab's mute itself
+  (`isMuted`), so a silent muted tab offers Unmute Tab. The host learns
   of sound when Chromium asks the audio handler for stream parameters (`get_audio_parameters`, which returns 0 so no
   audio is captured) and reports it once per document (`audible`). Chromium asks whenever its audio monitor finds the
   page audible, which it measures before the mute, so a muted tab that plays sound reports it too (Chrome's crossed
@@ -847,7 +848,7 @@ agent's unseen time 4 seconds and keeps eight tabs of
 one task with no panel: two pages that hold memory and have an iframe from another site (one moved on to a next page, so
 its history has two entries), a page whose CSP allows no script of its own, a page playing sound, a form the person typed
 into, a page that opened a pop-up and that pop-up (sharing one renderer), and a PDF. It checks that the ordinary pages and shared-renderer tabs are
-released and media, edited forms and PDF content stay, that the media tab, muted when it starts, reported its sound, and that once unmuted it stays and is released when muted again; the host's process count and footprint before and after
+released and media, edited forms and PDF content stay, that the media tab, muted when it starts, reported its sound, and that once unmuted it shows its sound playing, stays, and is released when muted again; the host's process count and footprint before and after
 (`before`, `afterDiscard` and `afterRestore` in `result.json`; run-check.sh samples too at the phase markers `saver-1-live`,
 `saver-2-discarded` and `saver-3-restored`); that the saved address loads again when the
 agent's tools use a discarded tab; that a panel showing a discarded tab loads it again; and that turning the setting off
