@@ -804,7 +804,9 @@ keychain item presence, the row says "Unknown account". Yardlet never reads the 
 Yardlet checks the destination through its Codex App Server (`account/read`). A signed-out, unverified,
 duplicate or payment-blocked login cannot take the task. Once idle, the task releases its writer and
 detaches. Yardlet transfers only the saved rollout, changes the binding and asks the destination App Server
-to `thread/resume` by ID. The original thread ID and Yardlet task stay the same. The default login is a
+to `thread/resume` by ID with the usual working directory, additional roots, permissions and paged history.
+If the server rejects the paging fields, the retry keeps the same workspace and permissions.
+The original thread ID and Yardlet task stay the same. The default login is a
 destination too. [Native session storage](NATIVE_SESSION_STORAGE.md) describes the files and return trip.
 
 A shared task App Server runs with `thread_unload_delay_secs=0`. The default grace period can leave a

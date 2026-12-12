@@ -86,16 +86,17 @@ final class CodexAccountSwitchTests: XCTestCase {
         let transport: FakeCodexTransport
     }
 
-    private func fixture(resumeID: String? = nil) throws -> Fixture {
+    private func fixture(resumeID: String? = nil, exhaustedSavedLogin: Bool = false) throws -> Fixture {
         let a = try folder(), b = try folder(), root = try folder()
         let executable = root.appending(path: "codex")
         try Data("#!/bin/sh\necho 'codex-cli 0.177.1'\n".utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        let session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
-            title: "Review the migration", status: .completed, providerSessionID: thread)
         let accounts = ProviderConnectionStore()
         accounts.usesFixtureSnapshots = true
         let target = try accounts.add(name: "Work", harness: .codex, home: b)
+        let session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
+            title: "Review the migration", status: .completed, providerSessionID: thread,
+            connection: exhaustedSavedLogin ? target : nil, additionalRoots: [try folder().nativePath])
         func snapshot(_ label: String, used: Double) -> HarnessAccountSnapshot {
             HarnessAccountSnapshot(id: "codex", harness: .codex, providerID: "openai-codex", state: .signedIn,
                 accountLabel: label, accountPlan: "Pro", detail: "", credentialOwner: "Codex", checkedAt: Date(),
@@ -103,8 +104,8 @@ final class CodexAccountSwitchTests: XCTestCase {
                               resetsAt: Date().addingTimeInterval(3600), evidence: .exactQuota)],
                 canLogin: false, canLogout: true)
         }
-        accounts.publishDefaults([snapshot("personal@example.test", used: 1)])
-        accounts.publish(snapshot("work@example.test", used: 0.15), for: target)
+        accounts.publishDefaults([snapshot("personal@example.test", used: exhaustedSavedLogin ? 0.15 : 1)])
+        accounts.publish(snapshot("work@example.test", used: exhaustedSavedLogin ? 1 : 0.15), for: target)
         let manager = CodexEnvironmentManager(paths: .init(nativeHomeURL: a, yardletRootURL: root))
         let initReply = JSONValue.object(["platformOs": .string("macos")])
         let resume = JSONValue.object(["thread": .object(["id": .string(resumeID ?? thread), "turns": .array([])])])
@@ -161,10 +162,90 @@ final class CodexAccountSwitchTests: XCTestCase {
             XCTAssertEqual(request.params["threadId"]?.stringValue, thread)
             XCTAssertNil(request.params["path"])
             XCTAssertNil(request.params["history"])
-            XCTAssertNil(request.params["initialTurnsPage"])
+            XCTAssertEqual(request.params["initialTurnsPage"]?["limit"], .integer(3))
+            XCTAssertEqual(request.params["excludeTurns"], .bool(true))
+            XCTAssertEqual(request.params["permissions"], .string(":workspace"))
+            XCTAssertEqual(request.params["approvalPolicy"], .string("on-request"))
+            let cwd = try XCTUnwrap(request.params["cwd"]?.stringValue)
+            XCTAssertTrue(Project.isSamePath(URL(filePath: cwd), f.session.workspaceURL))
+            let roots = try XCTUnwrap(request.params["runtimeWorkspaceRoots"]?.arrayValue)
+            XCTAssertEqual(roots.compactMap { $0.stringValue.map { URL(filePath: $0).nativePath } },
+                           [f.session.workspaceURL.nativePath] + f.session.additionalRoots)
         }
         XCTAssertFalse(requests.contains { ["thread/start", "turn/start"].contains($0.method) })
         XCTAssertTrue(requests.contains { $0.method == "thread/unsubscribe" })
+    }
+
+    func testExhaustedSavedLoginOffersTheDefaultAndKeepsTheDraftUntilReviewed() async throws {
+        let f = try fixture(exhaustedSavedLogin: true)
+        try Data("first".utf8).write(to: file(in: f.b))
+        let draft = f.model.composerDrafts.tasks.draft(for: f.session.id)
+        draft.text = "Review before sending"
+        XCTAssertNil(f.model.sendDraft(of: f.session))
+        XCTAssertEqual(draft.blockedAction, .automatic)
+        let limit = try XCTUnwrap(f.model.planLimit(for: f.session, action: draft.blockedAction))
+        XCTAssertEqual(limit.accountID, f.target.id)
+        let alternative = try XCTUnwrap(f.model.alternativeAccount(for: f.session))
+        XCTAssertEqual(alternative, TaskAccountSwitch.defaultCodex)
+        var actions = ComposerActions()
+        actions.planLimit = { f.model.planLimit(for: f.session, action: $0) }
+        actions.switchAccount = {
+            guard let choice = f.model.alternativeAccount(for: f.session) else { return nil }
+            return { Task { await f.model.chooseAccount(choice, for: f.session) } }
+        }
+        actions.sendOnce = { _, _ in XCTFail("Switching must keep the draft") }
+        let directory = try WindowlessRender.directory("codex-account-qa")
+        for appearance in WindowlessRender.Appearance.allCases {
+            let view = PromptComposer(harness: .codex, composerDraft: draft, isRunning: false, actions: actions)
+                .padding(12).frame(width: 660).background(ParityTheme.canvas)
+                .environment(\.colorScheme, appearance.colorScheme)
+            let host = WindowlessRender.Host(view, size: NSSize(width: 660, height: 270), appearance: appearance)
+            defer { host.close() }
+            host.settle()
+            let label = L10n.string("Switch account")
+            XCTAssertTrue(host.accessibilityElements().contains { $0.label == label })
+            try WindowlessRender.writePNG(host.capture().bitmap,
+                to: directory.appending(path: "limit-\(appearance.suffix).png"))
+            if appearance == WindowlessRender.Appearance.allCases.last {
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: label))
+                try await waitUntil { f.model.isAttached(f.session.id) }
+            }
+        }
+        let current = try XCTUnwrap(f.model.store.sessions.first)
+        XCTAssertNil(current.connection)
+        XCTAssertNil(f.model.planLimit(for: current))
+        XCTAssertEqual(draft.text, "Review before sending")
+        let methods = await f.transport.requestMethods
+        XCTAssertFalse(methods.contains("turn/start"))
+    }
+
+    func testPaymentRecoveryCanSwitchToTheSignedInDefault() async throws {
+        let f = try fixture(exhaustedSavedLogin: true)
+        try Data("first".utf8).write(to: file(in: f.b))
+        await f.model.continuations.continueWithAccount(TaskAccountSwitch.defaultCodex, for: f.session,
+                                                       afterPaymentRefusal: true)
+        XCTAssertNil(f.model.store.sessions.first?.connection)
+        let turns = await f.transport.requests.filter { $0.method == "turn/start" }
+        XCTAssertEqual(turns.map { $0.params["threadId"]?.stringValue }, [thread])
+    }
+
+    func testFailedTransferKeepsTheOtherTasksSharedServer() async throws {
+        let otherID = UUID().uuidString.lowercased()
+        let f = try fixture(resumeID: otherID)
+        let other = try await f.model.store.createSession(harness: .codex, workspaceURL: f.session.workspaceURL,
+            runtimeExecutableURL: f.session.runtimeExecutableURL, title: "Other task",
+            providerSessionID: otherID, connection: f.target)
+        try await f.model.attach(other, resumesExistingSession: true)
+        let before = try XCTUnwrap(f.model.attachedRuntime(for: other.id))
+        try Data("original".utf8).write(to: file(in: f.a))
+        await f.model.switchAccount(to: f.target, for: f.session)
+        XCTAssertNotNil(f.model.matchingSession(f.session))
+        XCTAssertNotNil(f.model.errorBySessionID[f.session.id])
+        let after = await f.model.registryAdapter(for: other)
+        XCTAssertTrue(before.adapter as AnyObject === after as AnyObject)
+        XCTAssertEqual(f.model.attachedRuntime(for: other.id)?.handle.providerSessionID, otherID)
+        let methods = await f.transport.requestMethods
+        XCTAssertFalse(methods.contains("thread/unsubscribe"))
     }
 
     func testMissingSourceAndInvalidResumeKeepTheOriginalBinding() async throws {
@@ -203,7 +284,13 @@ final class CodexAccountSwitchTests: XCTestCase {
         try Data("first".utf8).write(to: file(in: f.a))
         try await f.model.store.updateSession(id: f.session.id, status: .running)
         await f.model.chooseAccount(f.target, for: f.session)
-        await f.model.send("After the switch", to: f.session)
+        XCTAssertNotNil(f.model.planLimit(for: f.session, action: .steer))
+        XCTAssertNil(f.model.planLimit(for: f.session, action: .automatic))
+        let draft = f.model.composerDrafts.tasks.draft(for: f.session.id)
+        draft.text = "After the switch"
+        let send = try XCTUnwrap(f.model.sendDraft(of: f.session))
+        await send.value
+        XCTAssertNil(draft.blockedAction)
         XCTAssertEqual(f.model.followUps.queue(for: f.session.id).map(\.draft.text), ["After the switch"])
         try await f.model.store.updateSession(id: f.session.id, status: .ready)
         f.model.continuations.switchAccountAfterTurn(f.session.id)
@@ -219,7 +306,7 @@ final class CodexAccountSwitchTests: XCTestCase {
         try await f.model.store.updateSession(id: f.session.id, status: .running)
         await f.model.chooseAccount(f.target, for: f.session)
         XCTAssertEqual(f.model.accountSwitchesAfterTurn[f.session.id], f.target)
-        f.model.cancelAccountSwitchAfterTurn(for: f.session.id)
+        await f.model.chooseAccount(TaskAccountSwitch.defaultCodex, for: f.session)
         XCTAssertNil(f.model.accountSwitchesAfterTurn[f.session.id])
         try await f.model.store.updateSession(id: f.session.id, status: .failed)
         let notices = try XCTUnwrap(f.model.providerNotices(for: try XCTUnwrap(f.model.store.sessions.first)))

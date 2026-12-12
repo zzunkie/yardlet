@@ -89,7 +89,10 @@ share an email or a provider.
 When a local send would use an exhausted plan, the new-task or task composer keeps the draft and attachments.
 A notice above the input names the account, says the plan is 100% used, gives the reset time when available
 and warns that sending now could cost extra. **Switch account** is available when another usable account
-has room. An existing task can switch only where its history is shared. Switching leaves the draft for review.
+has room. Claude Code requires shared history. A saved native Codex task can switch to a different signed-in
+home, including the default login. Switching leaves the draft for review. With a Codex switch pending, a
+normal send waits in the queue and the account that delivers it is checked then. Sending directly into
+the running turn still checks the current account.
 
 **Send anyway** submits the current draft once. The host checks the account, model and exhausted window again
 at delivery. The confirmation belongs to this call alone. It is never saved, attached to a queued message,

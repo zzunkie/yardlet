@@ -960,7 +960,7 @@ final class AppModel {
     @discardableResult
     func sendDraft(of session: SessionRecord, action: CodexComposerAction = .automatic,
                    allowing approval: PlanLimit? = nil) -> Task<Void, Never>? {
-        if action != .queue, let limit = planLimit(for: session), limit != approval {
+        if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             composerDrafts.tasks.draft(for: session.id).blockedAction = action
             return nil
         }
@@ -979,7 +979,7 @@ final class AppModel {
 
     func sendPersonsMessage(_ input: HarnessUserInput, action: CodexComposerAction = .automatic,
                             to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
-        if action != .queue || fromRemote, let limit = planLimit(for: session), limit != approval {
+        if action != .queue || fromRemote, let limit = planLimit(for: session, action: action), limit != approval {
             if fromRemote {
                 reportTaskError(limit.message, in: session.id)
             } else {
@@ -1000,7 +1000,7 @@ final class AppModel {
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
                                allowing approval: PlanLimit? = nil) async {
-        if action != .queue, let limit = planLimit(for: session), limit != approval {
+        if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             restoreBlocked(draft, action: action, for: session)
             return
         }
@@ -1016,7 +1016,7 @@ final class AppModel {
     }
 
     func send(_ input: HarnessUserInput, to session: SessionRecord, allowing approval: PlanLimit? = nil) async {
-        if let limit = planLimit(for: session), limit != approval {
+        if let limit = planLimit(for: session, action: .automatic), limit != approval {
             reportTaskError(limit.message, in: session.id)
             return
         }
@@ -1164,7 +1164,7 @@ final class AppModel {
         to session: SessionRecord,
         allowing approval: PlanLimit? = nil
     ) async {
-        if action != .queue, let limit = planLimit(for: session), limit != approval {
+        if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             reportTaskError(limit.message, in: session.id)
             return
         }
@@ -5414,7 +5414,8 @@ final class AppModel {
               !isHeld(current, by: TaskBlocker.holdingOffRuntimeUse),
               current.connection == session.connection, current.providerSessionID == session.providerSessionID,
               current.status != .running, current.status != .waitingForApproval,
-              connection != current.connection, TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else { return }
+              TaskAccountSwitch.binding(for: connection) != current.connection,
+              TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else { return }
         do { try await changeAccount(of: current, to: connection, .chosen) }
         catch { errorBySessionID[current.id] = error.localizedDescription }
     }
@@ -6237,7 +6238,7 @@ final class AppModel {
             if let recovery = workspaceRecovery, let source = matchingSession(recovery.source) {
                 await configureAgentTools(on: adapter, for: source)
             }
-            if workspaceRecovery == nil || !adaptersBySessionID.values.contains(where: {
+            if !adaptersBySessionID.values.contains(where: {
                 ObjectIdentifier($0 as AnyObject) == ObjectIdentifier(adapter as AnyObject)
             }) {
                 await registry.invalidate(adapter)

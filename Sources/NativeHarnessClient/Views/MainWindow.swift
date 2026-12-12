@@ -1909,7 +1909,7 @@ struct MainWindow: View {
             prepareCodexCommands: { await model.prepareCodexComposerCommands(for: session) },
             answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) }
         )
-        actions.planLimit = { model.planLimit(for: session) }
+        actions.planLimit = { model.planLimit(for: session, action: $0) }
         actions.switchAccount = {
             guard model.alternativeAccount(for: session) != nil else { return nil }
             return { presentAccountSelection(session) }

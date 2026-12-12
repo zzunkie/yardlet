@@ -1,6 +1,8 @@
 import Foundation
 #if os(Windows)
 import WinSDK
+#elseif os(Linux)
+import Glibc
 #endif
 
 enum CodexAccountRollout {
@@ -114,7 +116,8 @@ enum CodexAccountRollout {
         let descriptor = open(file.nativePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { throw Failure.busy }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw Failure.busy }
+        let lockFile: @convention(c) (Int32, Int32) -> Int32 = flock
+        guard lockFile(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw Failure.busy }
         #endif
         try perform()
     }

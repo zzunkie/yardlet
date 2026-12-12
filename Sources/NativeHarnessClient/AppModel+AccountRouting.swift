@@ -2,7 +2,9 @@ import Foundation
 import YardletAgentTools
 
 extension AppModel {
-    func planLimit(for task: SessionRecord) -> PlanLimit? {
+    func planLimit(for task: SessionRecord, action: CodexComposerAction? = nil) -> PlanLimit? {
+        if task.harness == .codex, action == .automatic || action == .queue,
+           continuations.accountSwitchesAfterTurn[task.id] != nil { return nil }
         let current = store.sessions.first { $0.id == task.id } ?? task
         return PlanLimit(accountChoice(harness: current.harness, connection: current.connection),
                          model: Self.modelOption(current.providerOptions, harness: current.harness))
@@ -14,12 +16,14 @@ extension AppModel {
 
     func alternativeAccount(for task: SessionRecord) -> ProviderConnection? {
         let model = Self.modelOption(task.providerOptions, harness: task.harness)
-        let choices = usageLimitAccounts(for: task).map { accountChoice(harness: task.harness, connection: $0) }
+        let choices = usageLimitAccounts(for: task).map {
+            accountChoice(harness: task.harness, connection: TaskAccountSwitch.binding(for: $0))
+        }
         return choices.first {
             $0.canSelect && $0.snapshot?.state == .signedIn
                 && modelCatalogs.offers(model, harness: task.harness, connection: $0.connection) != false
                 && AccountRouting.headroom(of: $0.quotas, model: model, now: Date())?.isUsedUp != true
-        }?.connection
+        }?.switchTarget
     }
 
     static let accountAssignmentReadLimit: Duration = .seconds(8)

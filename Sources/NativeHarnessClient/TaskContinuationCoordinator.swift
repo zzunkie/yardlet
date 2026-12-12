@@ -89,7 +89,7 @@ final class TaskContinuationCoordinator {
             await model.switchAccount(to: connection, for: current)
             return
         }
-        guard connection != current.connection else {
+        guard TaskAccountSwitch.binding(for: connection) != current.connection else {
             cancelAccountSwitchAfterTurn(for: current.id)
             return
         }
@@ -246,7 +246,8 @@ final class TaskContinuationCoordinator {
     func continueWithAccount(_ connection: ProviderConnection, for session: SessionRecord, afterPaymentRefusal: Bool = false) async {
         guard let model else { return }
         if afterPaymentRefusal {
-            guard model.connections.snapshots[connection.id]?.state == .signedIn,
+            guard model.connections.snapshot(for: session.harness,
+                  connection: TaskAccountSwitch.binding(for: connection))?.state == .signedIn,
                   !model.connections.isMovingAway(connection) else { return }
         }
         usageLimitSwitchErrorBySessionID.removeValue(forKey: session.id)

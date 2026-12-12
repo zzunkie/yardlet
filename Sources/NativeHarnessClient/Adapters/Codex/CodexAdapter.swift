@@ -333,33 +333,24 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         let runLocation = runLocationByLocalSessionID[localSessionID] ?? .askForApproval
         let response: CodexRPCIncomingMessage
         do {
-            if transferred {
-                var params: [String: JSONValue] = ["threadId": .string(providerSessionID)]
-                params["config"] = overrides.config
-                params["developerInstructions"] = overrides.developerInstructions.map(JSONValue.string)
-                response = try await transport.request(CodexRPCRequest(
-                    id: takeRequestID(), method: "thread/resume", params: .object(params)))
-            } else {
-                response = try await resumeWithPaging(
-                    providerSessionID, workspaceURL: workspaceURL, additionalRoots: additionalRoots,
-                    config: overrides.config, developerInstructions: overrides.developerInstructions, runLocation: runLocation)
-            }
+            response = try await resumeWithPaging(
+                providerSessionID, workspaceURL: workspaceURL, additionalRoots: additionalRoots,
+                config: overrides.config, developerInstructions: overrides.developerInstructions, runLocation: runLocation)
         } catch let failure as CodexRPCRequestFailure where failure.isThreadWriterConflict {
             throw CodexThreadHeldElsewhere(providerMessage: failure.localizedDescription)
         }
         let resumedThreadID = try threadID(from: response)
-        if transferred, resumedThreadID != providerSessionID {
-            _ = try? await transport.request(CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: resumedThreadID))
-            throw CodexAccountRollout.Failure.unsafe
-        }
-        if checksWorkspace {
+        if transferred || checksWorkspace {
             let reported = response.result?["cwd"]?.stringValue
-            guard resumedThreadID == providerSessionID, let reported, PathRules.current.isAbsolute(reported),
-                  Project.isSamePath(URL(filePath: reported).resolvingSymlinksInPath(), workspaceURL.resolvingSymlinksInPath())
-            else {
+            let matchesWorkspace = !checksWorkspace || reported.map {
+                PathRules.current.isAbsolute($0)
+                    && Project.isSamePath(URL(filePath: $0).resolvingSymlinksInPath(), workspaceURL.resolvingSymlinksInPath())
+            } == true
+            guard resumedThreadID == providerSessionID, matchesWorkspace else {
                 if !handles.values.contains(where: { $0.providerSessionID == resumedThreadID }) {
                     _ = try? await transport.request(CodexThreadTitle.unsubscribe(id: takeRequestID(), threadID: resumedThreadID))
                 }
+                if transferred { throw CodexAccountRollout.Failure.unsafe }
                 throw CancellationError()
             }
         }

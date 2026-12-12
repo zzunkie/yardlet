@@ -529,7 +529,14 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .sendMessage(taskID, text, images, followUp, files):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
-            if let limit = model.planLimit(for: session) { return RemoteError(.notAllowed, limit.message, reason: .failed) }
+            let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
+                followUp == .steer ? .steer : .queue
+            } else {
+                .automatic
+            }
+            if let limit = model.planLimit(for: session, action: action) {
+                return RemoteError(.notAllowed, limit.message, reason: .failed)
+            }
             var input = HarnessUserInput(text: text)
             guard let fileInputs = Self.inputs(for: files, policy: Self.inputPolicy(session, in: model)) else {
                 return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
@@ -550,11 +557,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                 }
             }
             Self.messageAccepted(by: session, in: model)
-            let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
-                followUp == .steer ? .steer : .queue
-            } else {
-                .automatic
-            }
             Task { await model.sendPersonsMessage(input, action: action, to: session, fromRemote: true) }
             return nil
         case let .answerApproval(taskID, requestID, answer, note):
