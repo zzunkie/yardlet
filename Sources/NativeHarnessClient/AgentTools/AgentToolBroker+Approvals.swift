@@ -416,10 +416,14 @@ enum AgentToolHarnessApproval {
         title == "call_mcp_tool" || title == "Run call_mcp_tool"
     }
 
+    static func mayBeAntigravityLazyCall(kind: String?) -> Bool {
+        kind == "call_mcp_tool" || kind == nil || kind == "" || kind?.lowercased() == "other"
+    }
+
     static func antigravityLazyCall(kind: String?, title: String?, input: JSONValue?)
         -> (tool: String, arguments: JSONValue?)? {
         let lazyKind = kind == "call_mcp_tool"
-        guard lazyKind || kind == nil || kind == "" || kind?.lowercased() == "other",
+        guard mayBeAntigravityLazyCall(kind: kind),
               case let .object(fields)? = input,
               Set(fields.keys).isSubset(of: ["ServerName", "ToolName", "Arguments", "toolSummary"]),
               let server = fields["ServerName"]?.stringValue, isYardletServer(server),
