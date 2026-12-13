@@ -746,7 +746,8 @@ What the person does (per service):
   update. QA bundles have a different bundle ID, so their items do not mix.
 - Keychain calls run off the main thread, so the UI does not freeze while the keychain waits for a system prompt.
 - `connectors.json` holds every tool list and can run to a megabyte, so it is read and written off the main thread: read
-  once at launch, then written after each change, in order, with changes made close together written once. Quitting
+  once at launch (anything that needs the connectors before that read ends waits for it rather than reading the file
+  again on the main thread), then written after each change, in order, with changes made close together written once. Quitting
   waits for the last write. A file that is there but cannot be read is left as it is, and Settings says that changes
   made there are lost when Yardlet quits. A write that fails is named at the bottom of the main window until a later
   one succeeds, and what it held is written with the next change.

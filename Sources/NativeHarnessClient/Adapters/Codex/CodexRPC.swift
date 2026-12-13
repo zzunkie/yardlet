@@ -1,6 +1,7 @@
 import Foundation
+import YardletAgentTools
 
-enum JSONValue: Codable, Equatable, Sendable {
+enum JSONValue: Codable, Equatable, Sendable, JSONTree {
     case object([String: JSONValue])
     case array([JSONValue])
     case string(String)
@@ -10,28 +11,7 @@ enum JSONValue: Codable, Equatable, Sendable {
     case null
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([String: JSONValue].self) {
-            self = .object(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Int64.self) {
-            self = .integer(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Unsupported JSON value"
-            )
-        }
+        try self.init(jsonFrom: decoder)
     }
 
     func encode(to encoder: Encoder) throws {
