@@ -89,6 +89,7 @@ final class AppModel {
     @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     @ObservationIgnored private var memorySaverOnScreen = Set<UUID>()
     @ObservationIgnored private var lastMemoryPressureSweep: (at: Date, pressure: MacLoad.MemoryPressure)?
+    @ObservationIgnored private var runtimesOfReplacedCLIs = Set<UUID>()
     @ObservationIgnored private var startsAskingForSuggestions = Set<UUID>()
     @ObservationIgnored private var runtimesWithoutSuggestions = Set<UUID>()
     @ObservationIgnored private var suggestionRestarts = Set<UUID>()
@@ -3170,6 +3171,7 @@ final class AppModel {
             branchMethodsByRuntime = branchMethodsByRuntime.filter { $0.key.harness != harness }
         }
         for session in store.sessions where session.harness == harness && handlesBySessionID[session.id] != nil {
+            runtimesOfReplacedCLIs.insert(session.id)
             await endRuntimeToSaveMemory(session.id, evenOnScreen: true, reason: .cliChanged)
         }
     }
@@ -5562,6 +5564,7 @@ final class AppModel {
         }
         runtimesWithoutSuggestions.remove(id)
         suggestionRestarts.remove(id)
+        runtimesOfReplacedCLIs.remove(id)
         guard let adapter = adaptersBySessionID.removeValue(forKey: id),
               let handle = handlesBySessionID.removeValue(forKey: id) else { return nil }
         coordinationLog.record(.init(event: "runtime-detached", task: id.uuidString,
@@ -5835,6 +5838,7 @@ final class AppModel {
                             physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) async {
         noteMemorySaverScreen(now: now)
         for id in suggestionRestarts { await restartToSuggest(id, now: now) }
+        for id in runtimesOfReplacedCLIs { await endRuntimeToSaveMemory(id, evenOnScreen: true, reason: .cliChanged) }
         guard MemorySaverPreference.isOn(in: preferences) else { return }
         let runtimes = store.sessions.compactMap { session -> HarnessMemorySaver.Runtime? in
             guard handlesBySessionID[session.id] != nil else { return nil }
