@@ -6,20 +6,27 @@ struct ConversationWidget: Equatable, Sendable {
     var code: String
 
     static func of(_ activity: HarnessActivity) -> ConversationWidget? {
+        if let result = activity.output {
+            guard result.utf8.prefix(longestAnswer + 1).count <= longestAnswer,
+                  holds(result, WidgetToolCatalog.resultSignature) else { return nil }
+        } else if activity.outcome == .failed {
+            return nil
+        }
+        let mayBeLazy = AgentToolHarnessApproval.mayBeAntigravityLazyCall(kind: activity.kind)
+            && activity.input.map { holds($0, #""ServerName""#) } == true
+        let isNamed = activity.output == nil && isYardletShowWidget(activity)
+        guard mayBeLazy || activity.output != nil || isNamed else { return nil }
         var input = ConversationAgentRunProjection.arguments(in: activity.input)
         var lazilyCalled = false
-        if activity.input?.contains("\"ServerName\"") == true,
+        if mayBeLazy,
            let call = AgentToolHarnessApproval.antigravityLazyCall(kind: activity.kind, title: activity.title,
                                                                    input: input) {
             guard call.tool == WidgetToolCatalog.showWidget else { return nil }
             input = call.arguments
             lazilyCalled = true
         }
-        if let result = activity.output {
-            guard result.utf8.prefix(longestAnswer + 1).count <= longestAnswer,
-                  result.contains(WidgetToolCatalog.resultSignature) else { return nil }
-        } else {
-            guard activity.outcome != .failed, lazilyCalled || isYardletShowWidget(activity) else { return nil }
+        if activity.output == nil {
+            guard lazilyCalled || isNamed else { return nil }
         }
         guard case let .object(arguments)? = input,
               case let .string(code)? = arguments[WidgetToolCatalog.widgetCode],
@@ -30,6 +37,25 @@ struct ConversationWidget: Equatable, Sendable {
         return ConversationWidget(
             title: String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(WidgetToolCatalog.maximumTitleLength)),
             code: code)
+    }
+
+    private static func holds(_ text: String, _ part: String) -> Bool {
+        var text = text, part = part
+        return part.withUTF8 { part in
+            text.withUTF8 { text in
+                guard let first = part.first, part.count <= text.count else { return part.isEmpty }
+                var start = 0
+                while start <= text.count - part.count {
+                    if text[start] == first {
+                        var offset = 1
+                        while offset < part.count, text[start + offset] == part[offset] { offset += 1 }
+                        if offset == part.count { return true }
+                    }
+                    start += 1
+                }
+                return false
+            }
+        }
     }
 
     private static func isYardletShowWidget(_ activity: HarnessActivity) -> Bool {

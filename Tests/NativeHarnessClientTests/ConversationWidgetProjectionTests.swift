@@ -90,6 +90,15 @@ final class ConversationWidgetProjectionTests: XCTestCase {
             output: WidgetToolCatalog.result
         )
         XCTAssertEqual(ConversationWidget.of(yardletOutput), expected)
+
+        let wrappedOutput = HarnessActivity(
+            id: "call-wrapped-out",
+            kind: "show_widget",
+            title: "show_widget",
+            input: input,
+            output: "[{\"type\":\"text\",\"text\":\"결과: \(WidgetToolCatalog.result)\"}]"
+        )
+        XCTAssertEqual(ConversationWidget.of(wrappedOutput), expected, "The answer found inside a harness's wrapping")
     }
 
     func testAntigravitysLazyCallOfYardletsShowWidgetStillDrawsTheView() throws {
