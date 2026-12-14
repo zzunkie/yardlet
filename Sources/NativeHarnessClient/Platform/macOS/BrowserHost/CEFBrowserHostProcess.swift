@@ -288,7 +288,7 @@ final class MacBrowserHost: NativeSurfaceResource {
         client.externalApps = LaunchServicesApps()
         client.addressHistory = addressHistory
         client.onChromiumWindowsChange = { [unowned self] in self.chromiumWindows.present() }
-        client.carriesFilledValue = { MacAgentToolService.shared.broker.carriesVaultValue($0) }
+        client.carriesFilledValue = { MacAgentToolService.ifPrepared?.broker.carriesVaultValue($0) ?? false }
         followMemorySaver(client)
         return client
     }()

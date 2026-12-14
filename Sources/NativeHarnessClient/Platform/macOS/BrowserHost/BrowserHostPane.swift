@@ -11,6 +11,10 @@ final class BrowserHostPaneController {
     private(set) var key: UUID
     var addressInput = ""
     var isEditingAddress = false
+    var preparedVault: VaultCenter?
+    @ObservationIgnored var vaultIfPrepared: @MainActor () -> VaultCenter? = { MacAgentToolService.ifPrepared?.vault }
+    @ObservationIgnored var vaultOncePrepared: @MainActor () async -> VaultCenter = { await MacAgentToolService.prepared().vault }
+    @ObservationIgnored var vaultAdoptionWhenPrepared: Task<Void, Never>?
     @ObservationIgnored private var placedAddress = ""
     @ObservationIgnored private(set) lazy var autocomplete = BrowserAddressAutocomplete(
         history: { MacBrowserHost.shared.addressHistory }, service: MacBrowserHost.shared.searchSuggest)
@@ -1161,7 +1165,6 @@ struct BrowserHostPane: View {
     @State private var controller: BrowserHostPaneController
     @FocusState private var isAddressFocused: Bool
     @FocusState private var isFindFocused: Bool
-    @ObservedObject private var vault = MacAgentToolService.shared.vault
     @AppStorage(BrowserPageSuggestionPreference.key) private var suggestsPages = true
     @Environment(\.openSettings) private var openSettings
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1262,9 +1265,11 @@ struct BrowserHostPane: View {
                                 controller.walletSaveOffer = nil
                             }
                         }
-                        if let offer = controller.walletFillOffer {
-                            BrowserWalletFillBar(offer: offer, wallet: vault.wallet, fillAddress: controller.fillWallet(address:),
-                                                 fillCard: controller.fillWallet(card:), dismiss: controller.dismissWalletFillOffer)
+                        if let offer = controller.walletFillOffer, let vault = controller.preparedVault {
+                            BrowserObservedVault(vault: vault) { vault in
+                                BrowserWalletFillBar(offer: offer, wallet: vault.wallet, fillAddress: controller.fillWallet(address:),
+                                                     fillCard: controller.fillWallet(card:), dismiss: controller.dismissWalletFillOffer)
+                            }
                         }
                         if let notice = controller.notice { noticeBar(notice) }
                     }
@@ -1325,8 +1330,10 @@ struct BrowserHostPane: View {
         }
         .onChange(of: controller.isFindVisible) { _, visible in if visible { isFindFocused = true } }
         .sheet(item: $controller.vaultDraft) { draft in
-            VaultItemSheet(vault: vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
-                controller.vaultDraft = nil
+            if let vault = controller.preparedVault {
+                VaultItemSheet(vault: vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
+                    controller.vaultDraft = nil
+                }
             }
         }
         .sheet(isPresented: $isCreatingProfile) {
@@ -1519,16 +1526,21 @@ struct BrowserHostPane: View {
             if !controller.blockedPopups.isEmpty || controller.popupsAllowed { blockedPopupsMenu }
             ParityIconButton(systemName: "arrow.right", help: L10n.string("Open")) { controller.submitAddress() }
             .disabled(controller.addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if controller.showsVaultKey(for: controller.tab?.currentURL) { vaultKeyButton }
+            if let vault = controller.preparedVault {
+                BrowserObservedVault(vault: vault) { vault in
+                    if controller.showsVaultKey(for: controller.tab?.currentURL, in: vault) { vaultKeyButton(vault) }
+                }
+            }
             if onPickElement != nil { pickElementButton }
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
         .background(ParityTheme.canvas)
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
+        .task { await controller.prepareVault() }
     }
 
-    private var vaultKeyButton: some View {
+    private func vaultKeyButton(_ vault: VaultCenter) -> some View {
         ParityIconButton(systemName: "key", help: L10n.string("Fill a saved sign-in")) {
             if controller.isVaultPickerShown { controller.isVaultPickerShown = false } else { controller.openVaultPicker() }
         }
@@ -2057,6 +2069,13 @@ struct BrowserWalletSaveBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
+}
+
+private struct BrowserObservedVault<Content: View>: View {
+    @ObservedObject var vault: VaultCenter
+    @ViewBuilder let content: (VaultCenter) -> Content
+
+    var body: some View { content(vault) }
 }
 
 struct BrowserWalletFillBar: View {

@@ -141,11 +141,34 @@ enum BrowserVaultTarget {
 }
 
 extension BrowserHostPaneController {
-    var vault: VaultCenter { MacAgentToolService.shared.vault }
+    var vault: VaultCenter { preparedVault ?? MacAgentToolService.shared.vault }
+
+    func prepareVault() async {
+        guard preparedVault == nil else { return }
+        if let vault = vaultIfPrepared() {
+            preparedVault = vault
+        } else {
+            let vault = await vaultOncePrepared()
+            if preparedVault == nil { preparedVault = vault }
+        }
+    }
 
     static let neverSaveKey = "Yardlet.vault.neverSave"
 
     func adoptVault(_ tab: BrowserTab, in view: BrowserHostView) {
+        if preparedVault == nil, let vault = vaultIfPrepared() { preparedVault = vault }
+        guard preparedVault != nil else {
+            vaultAdoptionWhenPrepared?.cancel()
+            vaultAdoptionWhenPrepared = Task { [weak self, weak tab, weak view] in
+                await self?.prepareVault()
+                guard !Task.isCancelled, let self, let tab, let view, self.tab === tab else { return }
+                self.vaultAdoptionWhenPrepared = nil
+                self.adoptVault(tab, in: view)
+            }
+            return
+        }
+        vaultAdoptionWhenPrepared?.cancel()
+        vaultAdoptionWhenPrepared = nil
         view.contextMenuItems = { [weak self] menu in self?.contextMenuItems(for: menu) ?? BrowserPanelMenuItems() }
         if vaultFillObserver == nil {
             vaultFillObserver = NotificationCenter.default.addObserver(forName: .vaultFilled, object: nil, queue: .main) { [weak self] note in
@@ -643,7 +666,7 @@ extension BrowserHostPaneController {
         return vault.items(for: origin)
     }
 
-    func showsVaultKey(for address: String?) -> Bool {
+    func showsVaultKey(for address: String?, in vault: VaultCenter) -> Bool {
         vault.isAllowedBuild && vault.isEnabled && !vault.items.isEmpty && !showsStartPage
             && address.flatMap(VaultSite.origin(of:)) != nil
     }
