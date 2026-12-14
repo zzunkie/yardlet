@@ -45,13 +45,15 @@ final class RequestCard {
     }
 
     func place(in panel: StackPanel) {
-        if let host {
-            var index: UInt32 = 0
-            if host.children.indexOf(view, &index) { host.children.removeAt(index) }
-        }
-        panel.children.append(view)
-        host = panel
+        host = ConversationCardPlacement.place(view, in: panel, from: host)
     }
+
+    func claimed(by panel: StackPanel) -> UIElement {
+        host = ConversationCardPlacement.claim(view, for: panel, from: host)
+        return view
+    }
+
+    var heldFocus: HeldFocus? { HeldFocus(fields) }
 
     private var responses: [ConversationRequestResponse] {
         respond != nil && request.state == .pending ? request.responses : []
@@ -718,7 +720,7 @@ final class RequestCard {
         if case .boolean = field.kind {
             let box = CheckBox()
             Self.suppressFocusVisual(box)
-            box.content = field.label
+            Self.wrapLabel(box, field.label)
             box.isEnabled = isAnswerable
             try? AutomationProperties.setName(box, field.label)
             box.click.addHandler { [weak self] sender, _ in
@@ -794,7 +796,7 @@ final class RequestCard {
             if isMultiple {
                 let box = CheckBox()
                 Self.suppressFocusVisual(box)
-                box.content = option.title
+                Self.wrapLabel(box, option.title)
                 box.isEnabled = isAnswerable
                 box.click.addHandler { _, _ in pick() }
                 refreshers.append { box.isChecked = isPicked() }
@@ -802,7 +804,7 @@ final class RequestCard {
             } else {
                 let radio = RadioButton()
                 Self.suppressFocusVisual(radio)
-                radio.content = option.title
+                Self.wrapLabel(radio, option.title)
                 radio.groupName = groupName(field.id)
                 radio.isEnabled = isAnswerable
                 radio.click.addHandler { _, _ in pick() }
@@ -919,6 +921,13 @@ final class RequestCard {
     static func text(_ string: String, size: Double = ConversationStyle.bodySize, semibold: Bool = false,
                      muted: Bool = false) -> TextBlock {
         ConversationStyle.text(string, size: size, tone: muted ? .secondary : .primary, semibold: semibold)
+    }
+
+    private static func wrapLabel(_ control: ContentControl, _ title: String) {
+        control.content = ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false)
+        control.minWidth = 0
+        control.horizontalAlignment = .stretch
+        try? AutomationProperties.setName(control, title)
     }
 
     private static func code(_ string: String) -> TextBlock {
@@ -1044,13 +1053,15 @@ final class CodexQuestionCard {
     }
 
     func place(in panel: StackPanel) {
-        if let host {
-            var index: UInt32 = 0
-            if host.children.indexOf(view, &index) { host.children.removeAt(index) }
-        }
-        panel.children.append(view)
-        host = panel
+        host = ConversationCardPlacement.place(view, in: panel, from: host)
     }
+
+    func claimed(by panel: StackPanel) -> UIElement {
+        host = ConversationCardPlacement.claim(view, for: panel, from: host)
+        return view
+    }
+
+    var heldFocus: HeldFocus? { HeldFocus(fields) }
 
     private var steps: [ConversationQuestionStep] { questions.map(ConversationQuestionStep.init) }
 

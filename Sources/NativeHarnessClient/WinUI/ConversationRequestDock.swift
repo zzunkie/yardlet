@@ -15,8 +15,7 @@ final class ConversationRequestDock {
 
     init() {
         view.visibility = .collapsed
-        view.maxWidth = WindowsTheme.contentWidth
-        view.margin = Thickness(left: 24, top: 0, right: 24, bottom: 8)
+        WindowsTheme.conversationColumn(view, bottom: 8)
         for (index, edge) in edges.enumerated().reversed() {
             edge.height = 40
             edge.verticalAlignment = .top

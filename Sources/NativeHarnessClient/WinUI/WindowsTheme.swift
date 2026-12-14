@@ -7,6 +7,7 @@ enum WindowsTheme {
 
     static let contentWidth: Double = 768
     static let conversationInset: Double = 32
+    static let conversationColumnWidth = contentWidth - 2 * conversationInset
     static let composerCornerRadius: Double = 14
     static let panelCornerRadius: Double = 12
     static let bodyFontSize: Double = 14
@@ -29,6 +30,13 @@ enum WindowsTheme {
     static let accent = ThemeColor(light: .rgb(0.16, 0.36, 0.62), dark: .rgb(0.47, 0.65, 0.89))
     static let composerFocusBorder = ThemeColor(light: .rgba(0.16, 0.36, 0.62, 0.32),
                                                 dark: .rgba(0.47, 0.65, 0.89, 0.38))
+
+    static func conversationColumn(_ element: FrameworkElement, inset: Double = 0, top: Double = 0, bottom: Double = 0) {
+        element.maxWidth = conversationColumnWidth - 2 * inset
+        element.horizontalAlignment = .stretch
+        element.margin = Thickness(left: conversationInset + inset, top: top, right: conversationInset + inset,
+                                   bottom: bottom)
+    }
 
     fileprivate static var colors: [ThemeColor] = []
     private(set) static var isDark = false

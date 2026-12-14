@@ -32,6 +32,9 @@ final class ConversationTurnElement {
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
     private var signInRow: SignInRow?
+    private var shownChildren: [UIElement] = []
+    private var nextChildren: [UIElement] = []
+    private var heldFocus: [HeldFocus] = []
 
     init(turn: ConversationTurn, context: ConversationTurnContext) {
         self.turn = turn
@@ -51,7 +54,8 @@ final class ConversationTurnElement {
     }
 
     private func draw() {
-        view.children.clear()
+        nextChildren = []
+        heldFocus = []
         liveDetail = nil
         limitReset?.cancel()
         limitReset = nil
@@ -61,64 +65,83 @@ final class ConversationTurnElement {
 
         for item in turn.prompt { add(item, offersEdit: true) }
         for item in turn.notices { add(item) }
-        if turn.drawsHeader(foldsWork: foldsWork) { view.children.append(header(foldsWork: foldsWork)) }
+        if turn.drawsHeader(foldsWork: foldsWork) { put(header(foldsWork: foldsWork)) }
         if workShows {
-            if let plan = turn.plan { view.children.append(planCard(plan)) }
+            if let plan = turn.plan { put(planCard(plan)) }
             for run in ConversationLiveWork.listedRuns(turn) { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
         } else {
-            if turn.status == .running, let plan = turn.plan { view.children.append(planCard(plan)) }
+            if turn.status == .running, let plan = turn.plan { put(planCard(plan)) }
             for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
         }
         for item in turn.answers { add(item) }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
-            make(turn, answered.questions, answered.answers, nil).place(in: view)
+            place(make(turn, answered.questions, answered.answers, nil))
         } else if turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
                   !waiting.isEmpty, let make = context.questionCard {
             let turnID = turn.id
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestion { send = { text in answer(turnID, text) } }
-            make(turn, waiting, nil, send).place(in: view)
+            place(make(turn, waiting, nil, send))
         }
         if let live {
-            view.children.append(liveLine(live))
+            put(liveLine(live))
         } else if workShows, let line = statusLine(turn.progress) {
-            view.children.append(line)
+            put(line)
         }
-        if let outcome = turn.outcome { view.children.append(outcomeCard(outcome, isTurnOutcome: true)) }
+        if let outcome = turn.outcome { put(outcomeCard(outcome, isTurnOutcome: true)) }
         if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
            !waiting.isEmpty, let make = context.questionCard {
             let turnID = turn.id
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestionWhileWorking { send = { text in answer(turnID, text) } }
-            make(turn, waiting, nil, send).place(in: view)
+            place(make(turn, waiting, nil, send))
         }
+        view.keepChildren(nextChildren, shown: shownChildren)
+        shownChildren = nextChildren
+        nextChildren = []
+        for held in heldFocus { held.restore() }
+        heldFocus = []
         followTime()
+    }
+
+    private func put(_ element: UIElement) {
+        nextChildren.append(element)
+    }
+
+    private func place(_ card: CodexQuestionCard) {
+        if let held = card.heldFocus { heldFocus.append(held) }
+        put(card.claimed(by: view))
+    }
+
+    private func place(_ card: RequestCard) {
+        if let held = card.heldFocus { heldFocus.append(held) }
+        put(card.claimed(by: view))
     }
 
     private func add(_ item: ConversationItem, offersEdit: Bool = false) {
         guard !item.isReadByQuestionCard else { return }
         switch item.kind {
         case let .request(request):
-            context.card(request, turn).place(in: view)
+            place(context.card(request, turn))
         case let .outcome(outcome):
-            view.children.append(outcomeCard(outcome, isTurnOutcome: false))
+            put(outcomeCard(outcome, isTurnOutcome: false))
         case let .userMessage(text, images):
-            view.children.append(ConversationMessages.sent(item, text: text, images: images,
+            put(ConversationMessages.sent(item, text: text, images: images,
                                                            edit: offersEdit ? editMessage : nil))
         case let .compaction(compaction):
-            view.children.append(ConversationNotices.compaction(compaction))
+            put(ConversationNotices.compaction(compaction))
         case let .scheduledTaskMessage(message):
-            view.children.append(ConversationMessages.scheduled(message))
+            put(ConversationMessages.scheduled(message))
         case let .answer(text, isStreaming):
-            view.children.append(ConversationMessages.agent(item, text: text, isCommentary: false,
+            put(ConversationMessages.agent(item, text: text, isCommentary: false,
                                                             isStreaming: isStreaming, harness: context.harness))
         case let .commentary(text, isStreaming):
-            view.children.append(ConversationMessages.agent(item, text: text, isCommentary: true,
+            put(ConversationMessages.agent(item, text: text, isCommentary: true,
                                                             isStreaming: isStreaming, harness: context.harness))
         case let .proposedPlan(text, _):
-            view.children.append(MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness)))
+            put(MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness)))
         default:
-            if let line = ConversationWorkLines.line(for: item, context: lineContext) { view.children.append(line) }
+            if let line = ConversationWorkLines.line(for: item, context: lineContext) { put(line) }
         }
     }
 
@@ -133,7 +156,7 @@ final class ConversationTurnElement {
                 items, turnIsRunning: !turn.status.isTerminal,
                 workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choices.choice(key)
             )
-            view.children.append(ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen) { open in
+            put(ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen) { open in
                 choices.record(key, isOpen: open)
             })
         case .suggestions:
@@ -156,7 +179,7 @@ final class ConversationTurnElement {
                 let inset = -ConversationStyle.itemSpacing / 2
                 fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
             }
-            view.children.append(fold)
+            put(fold)
         }
         for run in ConversationWorkGrouping.runs(isOpen ? Array(stretch.work) : stretch.kept) {
             add(run, foldsWork: foldsWork, stretchWasOpened: isOpen)
