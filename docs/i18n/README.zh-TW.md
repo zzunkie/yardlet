@@ -76,7 +76,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### 更新
 
-Yardlet 透過 [Sparkle](https://sparkle-project.org) 自動更新。它每天讀取一次 `https://yardlet.app/appcast.xml`（Intel 版本為 `appcast-x86_64.xml`，會更新至 Intel 版本）；若有新版本，會在背景下載並於結束 Yardlet 時安裝。選擇 **Yardlet › 檢查更新…**（Yardlet › Check for Updates…）可立即檢查並提供**安裝並重新啟動**（Install and Relaunch）。若當下有任務執行中，Yardlet 會等任務完成再結束並更新；等候期間 Yardlet 選單會顯示**等待更新**（Waiting to Update），點選**取消更新**（Cancel Update）則留待下次結束時安裝。關閉**設定 › 一般 › 自動檢查更新**（Settings › General › Automatically check for updates）後，除非你手動觸發，否則 Yardlet 不會發送任何更新檢查請求。
+Yardlet 透過 [Sparkle](https://sparkle-project.org) 自動更新。它每天讀取一次 `https://yardlet.app/appcast.xml`（Intel 版本為 `appcast-x86_64.xml`，會更新至 Intel 版本）；若有新版本，會在背景下載並於結束 Yardlet 時安裝。選擇 **Yardlet › 檢查更新…**（Yardlet › Check for Updates…）可立即檢查並提供**安裝並重新啟動**（Install and Relaunch）。若當下有任務執行中，Yardlet 會詢問要等任務完成後再重新啟動（Restart When Tasks Finish）、立即安裝並重新啟動（Install and Restart，可接續的任務會在重新啟動後接續），或取消；等候期間 Yardlet 選單會顯示**等待更新**（Waiting to Update），點選**取消更新**（Cancel Update）則留待下次結束時安裝。關閉**設定 › 一般 › 自動檢查更新**（Settings › General › Automatically check for updates）後，除非你手動觸發，否則 Yardlet 不會發送任何更新檢查請求。
 
 更新檔唯有同時以內建於 Yardlet 的發行金鑰與相同 Developer ID 簽署時才會安裝，且在開啟下載檔前便會先以發行金鑰驗證。Sparkle 將設定儲存在 Yardlet 自身的偏好設定中（鍵名以 `SU` 開頭），下載檔存放於 `~/Library/Caches/com.zzunkie.yardlet/org.sparkle-project.Sparkle/`。它不會安裝任何登入項目、啟動代理程式或系統輔助程式，安裝程式僅於實際套用更新時執行。
 

@@ -78,7 +78,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### アップデート
 
-Yardlet は [Sparkle](https://sparkle-project.org) で自動アップデートします。1 日に 1 回 `https://yardlet.app/appcast.xml`（Intel 版では Intel 版へ更新する `appcast-x86_64.xml`）を読み込み、新しいバージョンがあればバックグラウンドでダウンロードして、Yardlet の終了時に適用します。**Yardlet > アップデートを確認…** を選ぶと今すぐ確認でき、**インストールして再起動** を実行できます。実行中のタスクがある場合は、その完了を待ってから終了して更新します。待機中は Yardlet メニューに **アップデート待機中** と表示され、**アップデートをキャンセル** を選ぶと次回の終了時まで持ち越されます。**設定 > 一般 > アップデートを自動的に確認** をオフにすると、手動で確認するまで通信しません。
+Yardlet は [Sparkle](https://sparkle-project.org) で自動アップデートします。1 日に 1 回 `https://yardlet.app/appcast.xml`（Intel 版では Intel 版へ更新する `appcast-x86_64.xml`）を読み込み、新しいバージョンがあればバックグラウンドでダウンロードして、Yardlet の終了時に適用します。**Yardlet > アップデートを確認…** を選ぶと今すぐ確認でき、**インストールして再起動** を実行できます。実行中のタスクがある場合は、完了を待ってから再起動するか（Restart When Tasks Finish）、今すぐインストールして再起動するか（Install and Restart、続行できるタスクは再起動後に続きから再開します）、キャンセルするかを確認します。待機中は Yardlet メニューに **アップデート待機中** と表示され、**アップデートをキャンセル** を選ぶと次回の終了時まで持ち越されます。**設定 > 一般 > アップデートを自動的に確認** をオフにすると、手動で確認するまで通信しません。
 
 インストールされるのは、Yardlet に組み込まれたリリース鍵と同一の Developer ID の両方で署名されたアップデートのみで、ダウンロードしたファイルは展開前にリリース鍵で検証されます。Sparkle は設定を Yardlet の環境設定内（`SU` で始まるキー）に、ダウンロードファイルを `~/Library/Caches/com.zzunkie.yardlet/org.sparkle-project.Sparkle/` に保存します。ログイン項目、Launch Agent、システムヘルパーはインストールせず、インストーラーは更新の適用中だけ動作します。
 

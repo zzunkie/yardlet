@@ -200,7 +200,9 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     private var sparkleRelaunchIsPending = false
     private var reopensAfterQuit = false
     var terminationPrompt: (([SessionRecord]) -> Bool)?
+    var sparkleUpdatePrompt: (([SessionRecord]) -> YardletUpdateOffer)?
     private var isShuttingDown = false
+    private var isPromptingForTermination = false
     var hasStartedLaunch = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -287,6 +289,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if isShuttingDown { return .terminateLater }
+        if isPromptingForTermination { return .terminateCancel }
         let activeSessions = model.usesVisualFixture ? [] : model.activeLocalSessions
         let isForWaitedUpdate = quitIsForWaitedUpdate
         let isForSparkleRelaunch = sparkleRelaunchIsPending && quitComesFromUpdater()
@@ -299,19 +302,37 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
                 return .terminateCancel
             }
             if isForSparkleRelaunch {
+                let choice = promptingForTermination {
+                    sparkleUpdatePrompt?(activeSessions) ?? {
+                        if !QABackground.isOn { NSApp.activate(ignoringOtherApps: true) }
+                        let alert = YardletUpdateOffer.sparkleAlert(version: sparkle?.readyVersion, active: activeSessions,
+                                                                    continuing: model.tasksContinuingAfterRestart())
+                        return YardletUpdateOffer.choice(for: alert.runModal(), hasRunningTasks: true)
+                    }()
+                }
                 reopensAfterQuit = false
-                waitForTasks(then: .sparkle)
-                return .terminateCancel
-            }
-            let shouldTerminate = terminationPrompt?(activeSessions) ?? {
-                QuitConfirmation(active: activeSessions, continuing: model.tasksContinuingAfterRestart(),
-                                 enabledSchedules: model.scheduledTasks.enabledCount)
-                    .alert().runModal() == .alertFirstButtonReturn
-            }()
-            guard shouldTerminate else {
-                updateToInstall = nil
-                reopensAfterQuit = false
-                return .terminateCancel
+                switch choice {
+                case .installNow:
+                    updateWait.cancel()
+                case .waitForTasks:
+                    waitForTasks(then: .sparkle)
+                    return .terminateCancel
+                case .cancel:
+                    return .terminateCancel
+                }
+            } else {
+                let shouldTerminate = promptingForTermination {
+                    terminationPrompt?(activeSessions) ?? {
+                        QuitConfirmation(active: activeSessions, continuing: model.tasksContinuingAfterRestart(),
+                                         enabledSchedules: model.scheduledTasks.enabledCount)
+                            .alert().runModal() == .alertFirstButtonReturn
+                    }()
+                }
+                guard shouldTerminate else {
+                    updateToInstall = nil
+                    reopensAfterQuit = false
+                    return .terminateCancel
+                }
             }
         }
 
@@ -325,6 +346,12 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    private func promptingForTermination<Answer>(_ ask: () -> Answer) -> Answer {
+        isPromptingForTermination = true
+        defer { isPromptingForTermination = false }
+        return ask()
     }
 
     func offerStagedUpdate() {

@@ -58,6 +58,17 @@ enum YardletUpdateOffer: Equatable {
         return alert
     }
 
+    @MainActor
+    static func sparkleAlert(version: String?, active: [SessionRecord], continuing: Set<UUID>) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = version.map { L10n.format("Install Yardlet %@?", $0) }
+            ?? L10n.string("Install the Yardlet update?")
+        alert.informativeText = L10n.string("Tasks are still running. Yardlet can wait until they finish, then install and restart on its own.")
+            + "\n\n" + QuitConfirmation(active: active, continuing: continuing).message
+        for choice in choices(hasRunningTasks: true) { alert.addButton(withTitle: choice.title) }
+        return alert
+    }
+
     static func choice(for response: NSApplication.ModalResponse, hasRunningTasks: Bool) -> Self {
         let choices = choices(hasRunningTasks: hasRunningTasks)
         let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
