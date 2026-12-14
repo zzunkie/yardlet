@@ -146,6 +146,14 @@ extension BrowserHostPaneController {
     static let neverSaveKey = "Yardlet.vault.neverSave"
 
     func adoptVault(_ tab: BrowserTab, in view: BrowserHostView) {
+        guard MacAgentToolService.ifPrepared != nil else {
+            Task { [weak self, weak tab, weak view] in
+                await MacAgentToolService.prepare()
+                guard let self, let tab, let view, self.tab === tab else { return }
+                self.adoptVault(tab, in: view)
+            }
+            return
+        }
         view.contextMenuItems = { [weak self] menu in self?.contextMenuItems(for: menu) ?? BrowserPanelMenuItems() }
         if vaultFillObserver == nil {
             vaultFillObserver = NotificationCenter.default.addObserver(forName: .vaultFilled, object: nil, queue: .main) { [weak self] note in

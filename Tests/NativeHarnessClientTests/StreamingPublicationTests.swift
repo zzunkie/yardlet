@@ -169,7 +169,7 @@ final class StreamingPublicationTests: XCTestCase {
     private func assertDecodesEveryKind<Value: JSONTree & Codable & Equatable & Sendable>(_: Value.Type) throws {
         let data = Data(#"""
         {"s":"1","t":true,"f":false,"i":42,"neg":-7,"big":9007199254740993,"d":1.5,"whole":1.0,"exp":1e2,"small":1E-2,
-         "max":9223372036854775807,"min":-9223372036854775808,"over":9223372036854775808,"one":1,"zero":0,
+         "max":9223372036854775807,"min":-9223372036854775808,"over":9223372036854775808,"one":1,"zero":0,"negZero":-0.0,
          "n":null,"o":{"nested":["x",1,false,null,{"k":"v"}]},"a":[],"empty":{},"num":"true",
          "deep":[[{"a":[{"b":{"c":[true,0,"0",null]}}]}]]}
         """#.utf8)
@@ -178,7 +178,7 @@ final class StreamingPublicationTests: XCTestCase {
             "s": .string("1"), "t": .bool(true), "f": .bool(false), "i": .integer(42), "neg": .integer(-7),
             "big": .integer(9_007_199_254_740_993), "d": .number(1.5), "whole": .integer(1), "exp": .integer(100),
             "small": .number(0.01), "max": .integer(.max), "min": .integer(.min), "over": .number(9_223_372_036_854_775_808),
-            "one": .integer(1), "zero": .integer(0), "n": .null,
+            "one": .integer(1), "zero": .integer(0), "negZero": .integer(0), "n": .null,
             "o": .object(["nested": .array([.string("x"), .integer(1), .bool(false), .null, .object(["k": .string("v")])])]),
             "a": .array([]), "empty": .object([:]), "num": .string("true"),
             "deep": .array([.array([.object(["a": .array([.object(["b": .object(["c": .array([
@@ -188,6 +188,7 @@ final class StreamingPublicationTests: XCTestCase {
         XCTAssertEqual(value, expected, "\(Value.self)")
         XCTAssertEqual(try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(value)), value, "\(Value.self)")
         XCTAssertThrowsError(try JSONDecoder().decode(Value.self, from: Data("1e400".utf8)), "\(Value.self)")
+        XCTAssertThrowsError(try JSONDecoder().decode(Value.self, from: Data(#"{"ok":1,"bad":1e400}"#.utf8)), "\(Value.self)")
     }
 }
 

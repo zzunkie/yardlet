@@ -1161,7 +1161,6 @@ struct BrowserHostPane: View {
     @State private var controller: BrowserHostPaneController
     @FocusState private var isAddressFocused: Bool
     @FocusState private var isFindFocused: Bool
-    @ObservedObject private var vault = MacAgentToolService.shared.vault
     @AppStorage(BrowserPageSuggestionPreference.key) private var suggestsPages = true
     @Environment(\.openSettings) private var openSettings
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -1263,8 +1262,10 @@ struct BrowserHostPane: View {
                             }
                         }
                         if let offer = controller.walletFillOffer {
-                            BrowserWalletFillBar(offer: offer, wallet: vault.wallet, fillAddress: controller.fillWallet(address:),
-                                                 fillCard: controller.fillWallet(card:), dismiss: controller.dismissWalletFillOffer)
+                            BrowserObservedVault(vault: controller.vault) { vault in
+                                BrowserWalletFillBar(offer: offer, wallet: vault.wallet, fillAddress: controller.fillWallet(address:),
+                                                     fillCard: controller.fillWallet(card:), dismiss: controller.dismissWalletFillOffer)
+                            }
                         }
                         if let notice = controller.notice { noticeBar(notice) }
                     }
@@ -1325,7 +1326,7 @@ struct BrowserHostPane: View {
         }
         .onChange(of: controller.isFindVisible) { _, visible in if visible { isFindFocused = true } }
         .sheet(item: $controller.vaultDraft) { draft in
-            VaultItemSheet(vault: vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
+            VaultItemSheet(vault: controller.vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
                 controller.vaultDraft = nil
             }
         }
@@ -1533,7 +1534,7 @@ struct BrowserHostPane: View {
             if controller.isVaultPickerShown { controller.isVaultPickerShown = false } else { controller.openVaultPicker() }
         }
         .popover(isPresented: $controller.isVaultPickerShown, arrowEdge: .bottom) {
-            VaultPickerView(vault: vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
+            VaultPickerView(vault: controller.vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
                             kind: controller.vaultPickerKind,
                             first: controller.vaultItemFromEarlierStep(on: controller.tab?.currentURL),
                             query: $controller.vaultPickerQuery, onPick: controller.fillForPerson,
@@ -2057,6 +2058,13 @@ struct BrowserWalletSaveBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
+}
+
+private struct BrowserObservedVault<Content: View>: View {
+    @ObservedObject var vault: VaultCenter
+    @ViewBuilder let content: (VaultCenter) -> Content
+
+    var body: some View { content(vault) }
 }
 
 struct BrowserWalletFillBar: View {

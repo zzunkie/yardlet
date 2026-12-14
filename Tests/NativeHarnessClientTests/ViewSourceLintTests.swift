@@ -26,4 +26,22 @@ final class ViewSourceLintTests: XCTestCase {
             }
         }
     }
+
+    func testViewsDoNotMakeTheAgentToolServiceBeforeItsLaunchReadEnds() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        let storedProperty = try NSRegularExpression(pattern: #"^\s*(@\w+\s+)*(private\s+)?var\s+\w+\s*=\s*MacAgentToolService\.shared"#)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.split(separator: "\n").map(String.init) {
+                let range = NSRange(line.startIndex..., in: line)
+                XCTAssertNil(storedProperty.firstMatch(in: line, range: range),
+                             "\(file.lastPathComponent) makes the agent tool service when a view is made: \(line)")
+                XCTAssertFalse(line.contains(".modifier(") && line.contains("MacAgentToolService.shared"),
+                               "\(file.lastPathComponent) makes the agent tool service in a view body: \(line)")
+            }
+        }
+    }
 }

@@ -26,36 +26,9 @@ final class MacAgentToolService: NativeSurfaceResource {
 
     private enum Preparation {
         case none
-        case reading(Reading)
+        case reading(Task<SavedSettings, Never>)
         case read(SavedSettings)
         case made
-    }
-
-    private final class Reading: @unchecked Sendable {
-        private let lock = NSLock()
-        private let done = DispatchGroup()
-        private var settings: SavedSettings?
-
-        init(_ read: @escaping @Sendable () -> SavedSettings) {
-            done.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                let settings = read()
-                self.lock.withLock { self.settings = settings }
-                self.done.leave()
-            }
-        }
-
-        var value: SavedSettings {
-            done.wait()
-            return lock.withLock { settings! }
-        }
-
-        func finished() async -> SavedSettings {
-            await withCheckedContinuation { continuation in
-                done.notify(queue: .global(qos: .userInitiated)) { continuation.resume() }
-            }
-            return value
-        }
     }
 
     private static var preparation = Preparation.none
@@ -67,17 +40,22 @@ final class MacAgentToolService: NativeSurfaceResource {
         let secrets = GoogleAccountCredentials(store: connectorCredentials().bound(to: ConnectorAccountProvider.google.credentialDestination),
                                               tokenEndpoint: GoogleOAuth.Endpoints.live.token, builtInClientID: builtIn?.clientID)
         let useFileVault = !MacVault.usesFixture
-        preparation = .reading(Reading {
+        preparation = .reading(Task.detached(priority: .userInitiated) {
             var saved = repository.loadSettings()
             saved.googleMigrations = secrets.migrations(in: saved, builtIn: builtIn)
             return SavedSettings(connectors: saved, vault: useFileVault ? FileVaultRepository.live().loadSnapshot() : nil)
         })
     }
 
+    static var ifPrepared: MacAgentToolService? {
+        if case .reading = preparation { return nil }
+        return shared
+    }
+
     static func prepare() async {
         startPreparing()
-        guard case let .reading(reading) = preparation else { return }
-        let settings = await reading.finished()
+        guard case let .reading(task) = preparation else { return }
+        let settings = await task.value
         if case .reading = preparation { preparation = .read(settings) }
     }
 
@@ -149,11 +127,7 @@ final class MacAgentToolService: NativeSurfaceResource {
                 .appending(path: Bundle.main.bundleIdentifier ?? "com.zzunkie.yardlet", directoryHint: .isDirectory)
                 .appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
-        let saved: SavedSettings? = switch Self.preparation {
-        case let .read(settings): settings
-        case let .reading(reading): reading.value
-        case .none, .made: nil
-        }
+        let saved: SavedSettings? = if case let .read(settings) = Self.preparation { settings } else { nil }
         Self.preparation = .made
         connectors = ConnectorCenter(environment: connectorEnvironment, saved: saved?.connectors)
         broker.connectors = connectors
