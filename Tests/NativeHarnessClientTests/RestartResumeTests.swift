@@ -1473,7 +1473,7 @@ final class RestartResumeTests: XCTestCase {
         }
         let transports = ACPTransportLog()
         let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
-        store.selectedSessionID = nil
+        store.selectedSessionID = tasks[1].id
         let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
                                      transcripts: UserDefaultsTranscriptRepository(defaults: defaults))
         for task in tasks { await model.resume(task) }
@@ -1509,8 +1509,12 @@ final class RestartResumeTests: XCTestCase {
             .compactMap { $0["params"]?["sessionId"]?.stringValue }, ["acp-busy"], "The same conversation loads again")
         XCTAssertEqual(requests.last { $0["method"]?.stringValue == "session/prompt" }?["params"]?["sessionId"]?.stringValue,
                        "acp-busy")
+        await fresh.completePrompt()
+        try await waitUntil { model.store.sessions.first { $0.id == tasks[1].id }?.status == .ready }
         await model.checkHarnessMemory(now: now.addingTimeInterval(180), pressure: .normal, physicalMemory: 16 << 30)
-        XCTAssertTrue(model.isAttached(tasks[1].id), "On the new CLI it is no longer released")
+        XCTAssertTrue(model.isAttached(tasks[1].id), "Idle on the new CLI, it is no longer released")
+        let freshStops = await fresh.stopCount
+        XCTAssertEqual(freshStops, 0)
         await model.shutdown()
     }
 
