@@ -5688,7 +5688,7 @@ final class AppModel {
                     try await moveArchivedTask(record, to: target)
                 } catch { failures[record.id] = error.localizedDescription }
             }
-            for task in store.sessions where task.connection?.id == source.id && failures[task.id] == nil {
+            for task in store.listedSessions where task.connection?.id == source.id && failures[task.id] == nil {
                 guard settlesForAccountMove(task) else { waiting.append(task.id); continue }
                 do {
                     try validateTarget()
@@ -5731,7 +5731,14 @@ final class AppModel {
     private func moveArchivedTask(_ record: ArchivedSessionRecord, to target: ProviderConnection) async throws {
         let session = record.session
         if session.harness == .codex, let thread = session.providerSessionID {
-            guard let (source, destination) = TaskAccountSwitch.homes(for: session, target: target,
+            let binding = TaskAccountSwitch.binding(for: target)
+            func sharesThread(_ other: SessionRecord) -> Bool {
+                other.id != record.id && other.harness == .codex && other.providerSessionID == thread
+                    && other.connection?.id == binding?.id && other.environmentScope == session.environmentScope
+            }
+            guard !store.sessions.contains(where: sharesThread),
+                  !(store.archivedSessions ?? []).contains(where: { sharesThread($0.session) }),
+                  let (source, destination) = TaskAccountSwitch.homes(for: session, target: target,
                                                                       defaultHome: connections.codexDefaultHome)
             else { throw ProviderConnectionError.invalidBinding }
             let archived = record.isProviderArchived
@@ -5746,7 +5753,7 @@ final class AppModel {
     }
 
     func accountTasks(on connection: ProviderConnection) -> AccountTaskCount {
-        let listed = store.sessions.filter { $0.connection?.id == connection.id }
+        let listed = store.listedSessions.filter { $0.connection?.id == connection.id }
         return AccountTaskCount(listed: listed.count,
             archived: (store.archivedSessions ?? []).count(where: { $0.session.connection?.id == connection.id }),
             working: listed.count(where: Self.isWorking))

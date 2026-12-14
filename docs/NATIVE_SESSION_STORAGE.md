@@ -88,8 +88,10 @@ Removing a saved Codex account can first move all its tasks to the default login
 account with a different home (see [PROVIDER_CONNECTIONS.md](PROVIDER_CONNECTIONS.md), "Removing an account").
 Listed tasks switch as above. An archived task's rollout is copied the same way before its binding changes, into
 `archived_sessions` in the destination when Codex itself archived the thread and into `sessions/YYYY/MM/DD`
-otherwise, so unarchiving it later finds the conversation under the new login after the source is gone. A task
-that never started a thread changes only its binding.
+otherwise, so unarchiving it later finds the conversation under the new login after the source is gone. An archived
+task whose thread another task already holds under the destination login does not move, so that task's rollout is
+never replaced. A task that never started a thread changes only its binding. An open side chat is not moved or
+counted; it keeps running in the source home, which removal from the list leaves in place.
 
 **Claude account switch.** A task's binding changes only
 when the `projects` folders of the two account folders resolve to the same real folder (`TaskAccountSwitch`,

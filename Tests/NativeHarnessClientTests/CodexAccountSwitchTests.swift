@@ -446,6 +446,11 @@ extension CodexAccountSwitchTests {
         for (title, record) in ids where title != "Empty" {
             try write(title, to: rollout(try XCTUnwrap(record.providerSessionID), in: spare, archived: title == "Archived"))
         }
+        let side = try await f.model.store.createSession(harness: .codex, workspaceURL: f.root,
+            runtimeExecutableURL: f.executable, title: "Side chat",
+            providerSessionID: UUID().uuidString.lowercased(), selectsSession: false, connection: f.source, isTemporary: true)
+        XCTAssertEqual(f.model.accountTasks(on: f.source), AccountTaskCount(listed: 3, archived: 1, working: 0),
+                       "An open side chat is not one of the account's tasks")
         let connections = f.model.connections
         XCTAssertEqual(connections.taskMoveTargets(for: f.source), [TaskAccountSwitch.defaultCodex, f.team])
         XCTAssertEqual(connections.displayName(of: TaskAccountSwitch.defaultCodex), "personal@example.test")
@@ -474,6 +479,8 @@ extension CodexAccountSwitchTests {
         try await waitUntil { !connections.connections.contains(f.source) }
         await move.value
         XCTAssertNil(connections.taskMoves[f.source.id])
+        XCTAssertEqual(f.model.store.sessions.first { $0.id == side.id }?.connection, f.source,
+                       "The side chat keeps the folder it runs in, which the removal leaves in place")
         let moved = f.model.store.sessions + (f.model.store.archivedSessions ?? []).map(\.session)
         for record in ids.values {
             let now = try XCTUnwrap(moved.first { $0.id == record.id })
@@ -518,6 +525,16 @@ extension CodexAccountSwitchTests {
 
         let thread = try XCTUnwrap(archivedTask.providerSessionID)
         try write("archived", to: rollout(thread, in: spare))
+        let open = try await f.model.store.createSession(harness: .codex, workspaceURL: f.root,
+            runtimeExecutableURL: f.executable, title: "Open on Team",
+            providerSessionID: thread, selectsSession: false, connection: f.team)
+        try write("open", to: rollout(thread, in: team))
+        await f.model.moveTasks(from: f.source, to: f.team)
+        XCTAssertNotNil(connections.taskMoves[f.source.id]?.failure)
+        XCTAssertEqual(try String(contentsOf: rollout(thread, in: team), encoding: .utf8), "open",
+                       "A task already open on the thread there keeps its conversation")
+        XCTAssertEqual(f.model.store.archivedSessions?.first { $0.id == archivedTask.id }?.session.connection, f.source)
+        try await f.model.store.updateConnection(id: open.id, connection: nil)
         await f.model.moveTasks(from: f.source, to: f.team)
         XCTAssertFalse(connections.connections.contains(f.source))
         XCTAssertEqual(f.model.store.archivedSessions?.first { $0.id == archivedTask.id }?.session.connection, f.team)
