@@ -104,6 +104,7 @@ final class RemoteComposer {
         stopButton.visibility = .collapsed
         sending.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         chips.redraw = { [weak self] in self?.redrawControls() }
+        chips.host = { [weak self] in self?.card.view }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] hasChoices in
             guard let self, let taskID = self.taskID else { return }

@@ -421,8 +421,8 @@ final class RemoteSettingsPane {
         let toggle = SettingsGroup.toggle(named: L10n.format("%@ for %@", title, device.name))
         toggle.isOn = isOn
         toggle.isEnabled = enabled
-        toggle.toggled.addHandler { [weak self, weak toggle] _, _ in
-            guard let self, let toggle else { return }
+        toggle.toggled.addHandler { [weak self] sender, _ in
+            guard let self, let toggle = sender as? ToggleSwitch else { return }
             let current = self.service.devices.first { $0.id == device.id }
                 .map { self.service.shownPermissions(for: $0)[permission] } ?? false
             guard toggle.isOn != current else { return }

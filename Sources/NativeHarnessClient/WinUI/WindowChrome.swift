@@ -53,8 +53,8 @@ final class WindowChrome {
         try? window.setTitleBar(bar)
         pointerSource = try? InputNonClientPointerSource.getForWindowId(window.appWindow.id)
         root.layoutUpdated.addHandler { [weak self] _, _ in self?.placeRegions() }
-        root.loaded.addHandler { [weak self, weak root] _, _ in
-            root?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
+        root.loaded.addHandler { [weak self] sender, _ in
+            (sender as? UIElement)?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
         }
         WindowsTheme.follow(root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")

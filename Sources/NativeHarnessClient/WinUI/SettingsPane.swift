@@ -346,8 +346,8 @@ final class SettingsGroup {
             item.text = option.title
             item.groupName = name
             item.isChecked = option.value == selected
-            item.click.addHandler { [weak item] _, _ in
-                item?.isChecked = true
+            item.click.addHandler { sender, _ in
+                (sender as? RadioMenuFlyoutItem)?.isChecked = true
                 label?.title.text = option.title
                 pick(option.value)
             }

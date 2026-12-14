@@ -178,9 +178,10 @@ final class TaskActions {
         field.text = session.title
         field.placeholderText = L10n.string("Task title")
         try? AutomationProperties.setName(field, L10n.string("Task title"))
-        field.loaded.addHandler { [weak field] _, _ in
-            try? field?.selectAll()
-            _ = try? field?.focus(.programmatic)
+        field.loaded.addHandler { sender, _ in
+            guard let field = sender as? TextBox else { return }
+            try? field.selectAll()
+            _ = try? field.focus(.programmatic)
         }
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
             isDefault: true) { [weak self] in

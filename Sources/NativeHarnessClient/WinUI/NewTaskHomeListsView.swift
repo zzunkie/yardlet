@@ -674,15 +674,15 @@ final class NewTaskHomeListsView {
         try? ToolTipService.setToolTip(dismiss, label)
         dismiss.click.addHandler { _, _ in action() }
         container.children.append(dismiss)
-        container.pointerEntered.addHandler { [weak dismiss, weak chevron] _, _ in
-            dismiss?.opacity = 1
-            dismiss?.isHitTestVisible = true
-            chevron?.opacity = 0
+        container.pointerEntered.addHandler { _, _ in
+            dismiss.opacity = 1
+            dismiss.isHitTestVisible = true
+            chevron.opacity = 0
         }
-        container.pointerExited.addHandler { [weak dismiss, weak chevron] _, _ in
-            dismiss?.opacity = 0
-            dismiss?.isHitTestVisible = false
-            chevron?.opacity = 1
+        container.pointerExited.addHandler { _, _ in
+            dismiss.opacity = 0
+            dismiss.isHitTestVisible = false
+            chevron.opacity = 1
         }
         return container
     }

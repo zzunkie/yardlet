@@ -102,7 +102,7 @@ final class WindowPlacement {
         if let root = content.xamlRoot {
             follow(root)
         } else {
-            content.loaded.addHandler { [weak content] _, _ in follow(content?.xamlRoot) }
+            content.loaded.addHandler { sender, _ in follow((sender as? UIElement)?.xamlRoot) }
         }
     }
 

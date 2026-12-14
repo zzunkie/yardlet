@@ -100,6 +100,7 @@ final class TaskComposer {
         stopButton.visibility = .collapsed
 
         chips.redraw = { [weak self] in self?.redrawControls() }
+        chips.host = { [weak self] in self?.card.view }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] hasChoices in
             guard let self, let session = self.session else { return }

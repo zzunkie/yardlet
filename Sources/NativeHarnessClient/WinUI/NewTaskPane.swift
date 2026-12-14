@@ -159,6 +159,7 @@ final class NewTaskPane {
         sendButton.click.addHandler { [weak self] _, _ in self?.startTask() }
 
         chips.redraw = { [weak self] in self?.showControls() }
+        chips.host = { [weak self] in self?.card.view }
         chips.choose = { [weak self] id, value, _ in self?.apply(value, to: id) }
         chips.prepare = { [weak self] in await self?.readModels() }
     }
