@@ -88,7 +88,7 @@ final class AppModel {
     @ObservationIgnored private var runtimeStartedAt: [UUID: Date] = [:]
     @ObservationIgnored private var lastOnScreen: [UUID: Date] = [:]
     @ObservationIgnored private var memorySaverOnScreen = Set<UUID>()
-    @ObservationIgnored private var lastMemoryPressureSweep: (at: Date, pressure: MacLoad.MemoryPressure)?
+    @ObservationIgnored private var memorySaverState = HarnessMemorySaver.State()
     @ObservationIgnored private var startsAskingForSuggestions = Set<UUID>()
     @ObservationIgnored private var runtimesWithoutSuggestions = Set<UUID>()
     @ObservationIgnored private var suggestionRestarts = Set<UUID>()
@@ -3165,13 +3165,34 @@ final class AppModel {
     }
 
     func harnessRuntimeChanged(_ harness: HarnessKind) async {
+        var replaced: [(UUID, ObjectIdentifier)] = []
+        for session in store.sessions where session.harness == harness && handlesBySessionID[session.id] != nil {
+            guard let adapter = adaptersBySessionID[session.id] else { continue }
+            replaced.append((session.id, ObjectIdentifier(adapter as AnyObject)))
+        }
+        for (id, adapter) in replaced { memorySaverState.runtimesOfReplacedCLIs[id] = adapter }
         await registry.invalidate(harness: harness)
         if branchMethodsByRuntime.keys.contains(where: { $0.harness == harness }) {
             branchMethodsByRuntime = branchMethodsByRuntime.filter { $0.key.harness != harness }
         }
-        for session in store.sessions where session.harness == harness && handlesBySessionID[session.id] != nil {
-            await endRuntimeToSaveMemory(session.id, evenOnScreen: true, reason: .cliChanged)
+        for (id, adapter) in replaced { await endReplacedRuntime(id, of: adapter) }
+    }
+
+    private func endReplacedRuntime(_ id: UUID, of replaced: ObjectIdentifier) async {
+        guard memorySaverState.runtimesOfReplacedCLIs[id] == replaced, let adapter = adaptersBySessionID[id],
+              ObjectIdentifier(adapter as AnyObject) == replaced,
+              let session = store.sessions.first(where: { $0.id == id }) else {
+            if memorySaverState.runtimesOfReplacedCLIs[id] == replaced {
+                memorySaverState.runtimesOfReplacedCLIs.removeValue(forKey: id)
+            }
+            return
         }
+        if HarnessCatalog.descriptor(for: session.harness)?.transport == .acp,
+           (adapter as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions != true {
+            memorySaverState.runtimesOfReplacedCLIs.removeValue(forKey: id)
+            return
+        }
+        await endRuntimeToSaveMemory(id, evenOnScreen: true, reason: .cliChanged)
     }
 
     func followRuntimeChoices() {
@@ -5336,6 +5357,7 @@ final class AppModel {
     }
 
     func shutdown() async {
+        memorySaverState.runtimesOfReplacedCLIs.removeAll()
         continuations.shutdown()
         scheduledTasks.stop()
         stopFollowingAccountMoves()
@@ -5562,6 +5584,7 @@ final class AppModel {
         }
         runtimesWithoutSuggestions.remove(id)
         suggestionRestarts.remove(id)
+        memorySaverState.runtimesOfReplacedCLIs.removeValue(forKey: id)
         guard let adapter = adaptersBySessionID.removeValue(forKey: id),
               let handle = handlesBySessionID.removeValue(forKey: id) else { return nil }
         coordinationLog.record(.init(event: "runtime-detached", task: id.uuidString,
@@ -5835,6 +5858,7 @@ final class AppModel {
                             physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) async {
         noteMemorySaverScreen(now: now)
         for id in suggestionRestarts { await restartToSuggest(id, now: now) }
+        for (id, adapter) in memorySaverState.runtimesOfReplacedCLIs { await endReplacedRuntime(id, of: adapter) }
         guard MemorySaverPreference.isOn(in: preferences) else { return }
         let runtimes = store.sessions.compactMap { session -> HarnessMemorySaver.Runtime? in
             guard handlesBySessionID[session.id] != nil else { return nil }
@@ -5852,9 +5876,9 @@ final class AppModel {
             return HarnessMemorySaver.Runtime(task: session.id, kind: kind, idleSince: idleSince,
                                               keptBy: memorySaverKeeps(session))
         }
-        let pressureSweep = HarnessMemorySaver.pressureSweep(pressure, now: now, last: lastMemoryPressureSweep,
+        let pressureSweep = HarnessMemorySaver.pressureSweep(pressure, now: now, last: memorySaverState.lastPressureSweep,
                                                              timing: harnessMemorySaverTiming)
-        if let pressureSweep { lastMemoryPressureSweep = (now, pressureSweep) }
+        if let pressureSweep { memorySaverState.lastPressureSweep = (now, pressureSweep) }
         for id in HarnessMemorySaver.releases(runtimes, now: now, pressureSweep: pressureSweep,
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)
@@ -5909,7 +5933,9 @@ final class AppModel {
         } else {
             finalState = nil
         }
-        guard handlesBySessionID[id] == handle, let current = store.sessions.first(where: { $0.id == id }),
+        guard handlesBySessionID[id] == handle,
+              adaptersBySessionID[id].map({ ObjectIdentifier($0 as AnyObject) }) == ObjectIdentifier(adapter as AnyObject),
+              let current = store.sessions.first(where: { $0.id == id }),
               (evenOnScreen ? workKeepingRuntime(of: current) : memorySaverKeeps(current)) == nil else { return }
         await detachRuntime(of: id, reason: reason, finalCodexState: finalState)?.value
     }

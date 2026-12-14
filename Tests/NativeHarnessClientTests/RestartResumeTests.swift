@@ -1397,11 +1397,13 @@ final class RestartResumeTests: XCTestCase {
     private func antigravityModel(_ store: SessionStore, root: URL, executable: URL, defaults: UserDefaults,
                                   transports: ACPTransportLog, transcripts: UserDefaultsTranscriptRepository,
                                   restoresIndexOnLaunch: Bool = false) -> AppModel {
-        let adapter = YHPProviderCompatibilityAdapter(
-            adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable, transportFactory: { transports.make() }),
-            manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
         return AppModel(store: store, runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
-            registry: HarnessRegistry { _, _ in adapter },
+            registry: HarnessRegistry { _, _ in
+                YHPProviderCompatibilityAdapter(
+                    adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable,
+                                        transportFactory: { transports.make() }),
+                    manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+            },
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
                 claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
                 codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),
@@ -1454,6 +1456,65 @@ final class RestartResumeTests: XCTestCase {
         let stops = await transport.stopCount
         XCTAssertEqual(stops, 1, "The last session released ends the process, which is what frees its MCP servers")
         XCTAssertEqual(model.store.sessions.map(\.status), [.ready, .ready], "Ended to save memory, not failed")
+        await model.shutdown()
+    }
+
+    func testATaskBusyWhenItsCLIChangesLeavesTheOldProcessOnceItSettlesAndLoadsItsConversationOnTheNewOne() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(false, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let tasks = ["acp-idle", "acp-busy"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now, providerSessionID: id, environmentScope: .native)
+        }
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = tasks[1].id
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults))
+        for task in tasks { await model.resume(task) }
+        let old = try XCTUnwrap(transports.all.first)
+        let busy = try XCTUnwrap(model.store.sessions.first { $0.id == tasks[1].id })
+        await model.send(HarnessUserInput(text: "Work"), to: busy)
+        try await waitUntil { await old.pendingPromptCount == 1 && model.store.sessions.first { $0.id == tasks[1].id }?.status == .running }
+
+        await model.harnessRuntimeChanged(.antigravityCLI)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [false, true], "A turn is never cut by a CLI change")
+        await model.checkHarnessMemory(now: now.addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertTrue(model.isAttached(tasks[1].id), "Still in its turn")
+        var stops = await old.stopCount
+        XCTAssertEqual(stops, 0)
+
+        await old.completePrompt()
+        try await waitUntil { model.store.sessions.first { $0.id == tasks[1].id }?.status == .ready }
+        await model.checkHarnessMemory(now: now.addingTimeInterval(120), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertFalse(model.isAttached(tasks[1].id), "Settled, it leaves the old CLI though the memory saver is off")
+        stops = await old.stopCount
+        XCTAssertEqual(stops, 1, "The old CLI's process ends with its last task")
+
+        let settled = try XCTUnwrap(model.store.sessions.first { $0.id == tasks[1].id })
+        XCTAssertEqual(settled.status, .ready)
+        await model.send(HarnessUserInput(text: "Next step"), to: settled)
+        let fresh = try XCTUnwrap(transports.all.last)
+        XCTAssertFalse(fresh === old)
+        try await waitUntil {
+            await fresh.requestValues.contains { $0["method"]?.stringValue == "session/prompt" }
+        }
+        let requests = await fresh.requestValues
+        XCTAssertEqual(requests.filter { $0["method"]?.stringValue == "session/load" }
+            .compactMap { $0["params"]?["sessionId"]?.stringValue }, ["acp-busy"], "The same conversation loads again")
+        XCTAssertEqual(requests.last { $0["method"]?.stringValue == "session/prompt" }?["params"]?["sessionId"]?.stringValue,
+                       "acp-busy")
+        await fresh.completePrompt()
+        try await waitUntil { model.store.sessions.first { $0.id == tasks[1].id }?.status == .ready }
+        await model.checkHarnessMemory(now: now.addingTimeInterval(180), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertTrue(model.isAttached(tasks[1].id), "Idle on the new CLI, it is no longer released")
+        let freshStops = await fresh.stopCount
+        XCTAssertEqual(freshStops, 0)
         await model.shutdown()
     }
 

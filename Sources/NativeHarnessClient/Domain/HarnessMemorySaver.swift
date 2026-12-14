@@ -9,6 +9,11 @@ enum HarnessMemorySaver {
         var checkInterval: TimeInterval = 60
     }
 
+    struct State {
+        var lastPressureSweep: (at: Date, pressure: MacLoad.MemoryPressure)?
+        var runtimesOfReplacedCLIs: [UUID: ObjectIdentifier] = [:]
+    }
+
     static let idleLoadedLimit = 10
 
     static func claudeCap(physicalMemory: UInt64) -> Int {
