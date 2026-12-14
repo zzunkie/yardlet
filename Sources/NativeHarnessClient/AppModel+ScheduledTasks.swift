@@ -3,7 +3,7 @@ import Foundation
 extension AppModel {
     func wireScheduledTasks() {
         scheduledTasks.start = { [weak self] schedule, trigger, slot in
-            guard let self else { return .failed(L10n.string("Yardlet is closing.")) }
+            guard let self else { return .cancelled }
             return await self.startScheduledRun(schedule, trigger: trigger, slot: slot)
         }
         scheduledTasks.busyReason = { [weak self] schedule in self?.scheduledRunBusyReason(schedule) }
@@ -31,6 +31,7 @@ extension AppModel {
 
     func startScheduledRun(_ schedule: ScheduledTask, trigger: ScheduledTaskRun.Trigger,
                            slot: Date?) async -> ScheduleStartResult {
+        guard !Task.isCancelled else { return .cancelled }
         let result: ScheduleStartResult
         switch schedule.destination.mode {
         case .continueTask:
@@ -39,9 +40,11 @@ extension AppModel {
             }
             let previousError = errorBySessionID[id]
             let account = await moveToAccountWithRoom(target)
+            guard !Task.isCancelled else { return .cancelled }
             if let limit = planLimit(for: target) { return .failed(limit.message) }
             let text = schedule.runText(sender: scheduleSenderName(schedule),
                                         relation: TaskMessage.relation(of: schedule.agentTaskID?.uuidString ?? "", to: target))
+            scheduledTasks.claimStartingSlot(of: schedule.id)
             guard await deliverAutoFix(text, to: id) else {
                 let error = errorBySessionID[id]
                 return .failed(error != previousError ? error ?? "" : L10n.string("The message could not be sent."))
@@ -61,6 +64,8 @@ extension AppModel {
             }
             if let account { submission.connection = account.connection }
             let previousError = bootstrapError
+            guard !Task.isCancelled else { return .cancelled }
+            scheduledTasks.claimStartingSlot(of: schedule.id)
             do {
                 guard let created = try await createTask(submission) else {
                     let taskID = submission.taskID
@@ -137,7 +142,7 @@ extension AppModel {
             task.connection, harness: task.harness, model: Self.modelOption(task.providerOptions, harness: task.harness)) {
             automaticMoveTargets(for: task)
         }
-        guard let account, let connection = account.connection,
+        guard !Task.isCancelled, let account, let connection = account.connection,
               let current = store.sessions.first(where: { $0.id == task.id }),
               canMoveAutomatically(current), settlesForAccountMove(current) else { return nil }
         do { try await changeAccount(of: current, to: connection, .automatic) } catch { return nil }

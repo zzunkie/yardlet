@@ -242,8 +242,9 @@ Five helpers in the app bundle do work outside the main process:
   (OpenCode, Antigravity CLI, Kimi Code, Grok Build, Hermes, Kiro CLI). Cursor Agent, Pi and Muse Code have
   no way to add an MCP server to one session, so their tasks run without them.
 - Scheduled tasks run only while Yardlet is open. A run missed while it was closed runs once when it
-  opens again, within 7 days. A one-time continuation waits for a busy task to become available,
-  for up to 24 hours after its scheduled time. Repeating and manual runs skip busy tasks.
+  opens again, within 7 days. A run that continues a busy task waits for it to become available:
+  a one-time run for up to 24 hours after its scheduled time, a repeating run until its next run is
+  due or 24 hours pass, whichever comes first. Manual runs skip busy tasks.
 - The built-in browser cannot use passkeys saved in iCloud Keychain
   ([docs/BROWSER_HOST.md](docs/BROWSER_HOST.md)).
 - Personal agents have limits of their own ([docs/PERSONAL_AGENTS.md](docs/PERSONAL_AGENTS.md)).

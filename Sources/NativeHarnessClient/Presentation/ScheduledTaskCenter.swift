@@ -4,6 +4,7 @@ import Observation
 enum ScheduleStartResult: Equatable, Sendable {
     case started(taskID: UUID, account: AccountAssignment? = nil)
     case failed(String, taskID: UUID? = nil)
+    case cancelled
 }
 
 @MainActor
@@ -11,6 +12,7 @@ enum ScheduleStartResult: Equatable, Sendable {
 final class ScheduledTaskCenter {
     private(set) var schedules: [ScheduledTask]
     private(set) var startingIDs: Set<UUID> = []
+    @ObservationIgnored private var startingSlots: [UUID: Date] = [:]
     private(set) var lastCheck = Date()
     private(set) var continuingByTaskID: [UUID: [ScheduledTask]] = [:]
 
@@ -199,6 +201,7 @@ final class ScheduledTaskCenter {
         let calendar = calendar()
         lastCheck = now
         for schedule in schedules where !startingIDs.contains(schedule.id) {
+            guard !Task.isCancelled else { return }
             switch ScheduleRunPolicy.decide(schedule, now: now, calendar: calendar) {
             case .wait:
                 continue
@@ -212,18 +215,19 @@ final class ScheduledTaskCenter {
 
     private func execute(_ schedule: ScheduledTask, slot: Date?, trigger: ScheduledTaskRun.Trigger) async {
         if let reason = busyReason?(schedule) {
-            if slot != nil, case .once = schedule.trigger, schedule.destination.mode == .continueTask,
-               reason == .targetBusy {
+            if let slot, schedule.destination.mode == .continueTask, reason == .targetBusy {
                 guard !schedule.state.runs.contains(where: { $0.outcome == .deferred }) else { return }
-                guard let slot, now().timeIntervalSince(slot) < ScheduleRunPolicy.busyDeferralWindow else {
+                if now() < ScheduleRunPolicy.deferralDeadline(of: schedule, slot: slot, calendar: calendar()) {
+                    record(ScheduledTaskRun(slot: slot, at: now(), trigger: trigger, outcome: .deferred), for: schedule.id)
+                    return
+                }
+                if case .once = schedule.trigger {
                     record(ScheduledTaskRun(slot: slot, at: now(), trigger: trigger, outcome: .expired), for: schedule.id)
-                    if let current = self.schedule(id: schedule.id), let slot {
+                    if let current = self.schedule(id: schedule.id) {
                         replace(ScheduleRunPolicy.expire(current, slot: slot))
                     }
                     return
                 }
-                record(ScheduledTaskRun(slot: slot, at: now(), trigger: trigger, outcome: .deferred), for: schedule.id)
-                return
             }
             record(ScheduledTaskRun(slot: slot, at: now(), trigger: trigger, outcome: .skipped, skipReason: reason),
                    for: schedule.id)
@@ -231,13 +235,10 @@ final class ScheduledTaskCenter {
         }
         guard let start else { return }
         startingIDs.insert(schedule.id)
-        if let slot, var current = self.schedule(id: schedule.id) {
-            current.state.lastSlot = max(current.state.lastSlot ?? slot, slot)
-            current.state.runs.removeAll { $0.outcome == .deferred && $0.slot == slot }
-            replace(current)
-        }
+        startingSlots[schedule.id] = slot
         let at = now()
         let result = await start(schedule, trigger, slot)
+        startingSlots[schedule.id] = nil
         startingIDs.remove(schedule.id)
         switch result {
         case let .started(taskID, account):
@@ -255,7 +256,16 @@ final class ScheduledTaskCenter {
         case let .failed(message, taskID):
             record(ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .failed, failure: message,
                                     taskID: taskID), for: schedule.id)
+        case .cancelled:
+            break
         }
+    }
+
+    func claimStartingSlot(of id: UUID) {
+        guard let slot = startingSlots.removeValue(forKey: id), var current = schedule(id: id) else { return }
+        current.state.lastSlot = max(current.state.lastSlot ?? slot, slot)
+        current.state.runs.removeAll { $0.outcome == .deferred && $0.slot == slot }
+        replace(current)
     }
 
     private func record(_ run: ScheduledTaskRun, for id: UUID) {
