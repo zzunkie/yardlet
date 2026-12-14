@@ -2412,6 +2412,8 @@
 "Cancel Update" = "Cancel Update";
 "Yardlet installs the update and restarts once no task is running." = "Yardlet installs the update and restarts once no task is running.";
 "Restart to update" = "Restart to update";
+"Install Yardlet %@?" = "Install Yardlet %@?";
+"Install the Yardlet update?" = "Install the Yardlet update?";
 "Yardlet Instructions" = "Yardlet Instructions";
 "Use Yardlet instructions" = "Use Yardlet instructions";
 "Added to tasks Yardlet starts or resumes. A running task gets changes when it next resumes." = "Added to tasks Yardlet starts or resumes. A running task gets changes when it next resumes.";

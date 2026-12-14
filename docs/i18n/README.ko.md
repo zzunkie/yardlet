@@ -76,7 +76,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### 업데이트
 
-Yardlet은 [Sparkle](https://sparkle-project.org)로 자동 업데이트합니다. 하루 한 번 `https://yardlet.app/appcast.xml`(Intel 버전은 `appcast-x86_64.xml`이며 Intel 빌드로 업데이트)을 확인해 새 버전이 있으면 백그라운드에서 내려받고, Yardlet을 종료할 때 설치합니다. **Yardlet > 업데이트 확인…**(`Yardlet > Check for Updates…`)을 누르면 바로 확인하고 **설치 후 재실행**(`Install and Relaunch`)을 띄웁니다. 작업이 돌아가고 있으면 끝날 때까지 기다렸다가 종료하고 업데이트합니다. 기다리는 동안 Yardlet 메뉴에 **업데이트 대기 중**(`Waiting to Update`)이 뜨며, **업데이트 취소**(`Cancel Update`)를 누르면 다음 종료 시점으로 미룹니다. **설정 > 일반 > 자동으로 업데이트 확인**(`Settings > General > Automatically check for updates`)을 끄면 직접 확인할 때까지 아무 요청도 보내지 않습니다.
+Yardlet은 [Sparkle](https://sparkle-project.org)로 자동 업데이트합니다. 하루 한 번 `https://yardlet.app/appcast.xml`(Intel 버전은 `appcast-x86_64.xml`이며 Intel 빌드로 업데이트)을 확인해 새 버전이 있으면 백그라운드에서 내려받고, Yardlet을 종료할 때 설치합니다. **Yardlet > 업데이트 확인…**(`Yardlet > Check for Updates…`)을 누르면 바로 확인하고 **설치 후 재실행**(`Install and Relaunch`)을 띄웁니다. 작업이 돌아가고 있으면 끝난 뒤 다시 시작할지(`Restart When Tasks Finish`), 지금 설치하고 다시 시작할지(`Install and Restart`, 이어갈 수 있는 작업은 다시 시작한 뒤 이어집니다), 취소할지 묻습니다. 기다리는 동안 Yardlet 메뉴에 **업데이트 대기 중**(`Waiting to Update`)이 뜨며, **업데이트 취소**(`Cancel Update`)를 누르면 다음 종료 시점으로 미룹니다. **설정 > 일반 > 자동으로 업데이트 확인**(`Settings > General > Automatically check for updates`)을 끄면 직접 확인할 때까지 아무 요청도 보내지 않습니다.
 
 업데이트는 Yardlet에 내장된 릴리스 키와 같은 Developer ID로 서명된 것만 설치하고, 내려받은 파일은 열기 전에 릴리스 키로 검증합니다. Sparkle은 설정을 Yardlet 환경설정(`SU`로 시작하는 키)에 저장하고, 내려받은 파일은 `~/Library/Caches/com.zzunkie.yardlet/org.sparkle-project.Sparkle/`에 둡니다. 로그인 항목, launch agent, 시스템 헬퍼는 설치하지 않으며, 설치 프로그램은 업데이트를 적용할 때만 실행됩니다.
 

@@ -200,6 +200,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     private var sparkleRelaunchIsPending = false
     private var reopensAfterQuit = false
     var terminationPrompt: (([SessionRecord]) -> Bool)?
+    var sparkleUpdatePrompt: (([SessionRecord]) -> YardletUpdateOffer)?
     private var isShuttingDown = false
     var hasStartedLaunch = false
 
@@ -299,19 +300,34 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
                 return .terminateCancel
             }
             if isForSparkleRelaunch {
-                reopensAfterQuit = false
-                waitForTasks(then: .sparkle)
-                return .terminateCancel
-            }
-            let shouldTerminate = terminationPrompt?(activeSessions) ?? {
-                QuitConfirmation(active: activeSessions, continuing: model.tasksContinuingAfterRestart(),
-                                 enabledSchedules: model.scheduledTasks.enabledCount)
-                    .alert().runModal() == .alertFirstButtonReturn
-            }()
-            guard shouldTerminate else {
-                updateToInstall = nil
-                reopensAfterQuit = false
-                return .terminateCancel
+                let choice = sparkleUpdatePrompt?(activeSessions) ?? {
+                    if !QABackground.isOn { NSApp.activate(ignoringOtherApps: true) }
+                    let alert = YardletUpdateOffer.sparkleAlert(version: sparkle?.readyVersion, active: activeSessions,
+                                                                continuing: model.tasksContinuingAfterRestart())
+                    return YardletUpdateOffer.choice(for: alert.runModal(), hasRunningTasks: true)
+                }()
+                switch choice {
+                case .installNow:
+                    break
+                case .waitForTasks:
+                    reopensAfterQuit = false
+                    waitForTasks(then: .sparkle)
+                    return .terminateCancel
+                case .cancel:
+                    reopensAfterQuit = false
+                    return .terminateCancel
+                }
+            } else {
+                let shouldTerminate = terminationPrompt?(activeSessions) ?? {
+                    QuitConfirmation(active: activeSessions, continuing: model.tasksContinuingAfterRestart(),
+                                     enabledSchedules: model.scheduledTasks.enabledCount)
+                        .alert().runModal() == .alertFirstButtonReturn
+                }()
+                guard shouldTerminate else {
+                    updateToInstall = nil
+                    reopensAfterQuit = false
+                    return .terminateCancel
+                }
             }
         }
 

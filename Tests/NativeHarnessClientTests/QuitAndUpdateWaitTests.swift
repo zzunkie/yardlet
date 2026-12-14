@@ -193,26 +193,64 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         XCTAssertEqual(box.prompts, 2, "Before Sparkle relaunches, a quit is the person's own")
 
         delegate.sparkleWillRelaunch()
+        delegate.sparkleUpdatePrompt = { active in box.updatePrompts.append(active.map(\.id)); return box.updateChoice }
+        box.updateChoice = .cancel
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
-        XCTAssertEqual(box.prompts, 2, "Sparkle's quit never offers to stop a task")
+        XCTAssertEqual(box.updatePrompts, [[task.id]], "Sparkle's quit asks what to do with the running task")
+        XCTAssertEqual(box.prompts, 2)
+        XCTAssertFalse(delegate.updateWait.isWaiting, "Cancel leaves no wait behind")
+
+        box.updateChoice = .waitForTasks
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(box.updatePrompts.count, 2)
         XCTAssertEqual(delegate.updateWait.update, .sparkle)
+
+        box.updateChoice = .cancel
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(delegate.updateWait.update, .sparkle, "Cancel keeps a wait chosen before")
 
         delegate.updateWait.cancel()
         box.quitFromUpdater = false
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
-        XCTAssertEqual(box.prompts, 3, "A plain quit still asks while Sparkle's update waits")
+        XCTAssertEqual(box.prompts, 3, "A plain quit still asks after Cancel Update")
         XCTAssertFalse(delegate.updateWait.isWaiting)
         box.quitFromUpdater = true
+        box.updateChoice = .waitForTasks
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
-        XCTAssertEqual(box.prompts, 3, "Install and Relaunch again, after Cancel Update, waits again")
+        XCTAssertEqual(box.updatePrompts.count, 4, "Install and Relaunch again, after Cancel Update, asks again")
         XCTAssertEqual(delegate.updateWait.update, .sparkle)
         XCTAssertEqual(delegate.quitForWaitedUpdate(.sparkle), .keepWaiting)
         try await model.store.updateSession(id: task.id, status: .ready)
         XCTAssertEqual(delegate.quitForWaitedUpdate(.sparkle), .quitting)
         XCTAssertEqual(box.terminationRequests, 2)
 
+        try await model.store.updateSession(id: task.id, status: .running)
+        box.quitFromUpdater = false
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(box.updatePrompts.count, 4, "A task that started just before the waited quit keeps the wait quiet")
+        XCTAssertEqual(box.prompts, 3)
+        XCTAssertEqual(delegate.updateWait.update, .sparkle)
+
         delegate.sparkleUpdateEnded()
         XCTAssertFalse(delegate.updateWait.isWaiting, "The update cycle ended, so nothing is left to wait for")
+        await model.shutdown()
+    }
+
+    func testInstallNowFromSparkleStopsTheRunningTaskForTheUpdate() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("QuitAndUpdateWait.InstallNow")))
+        let task = session(.claudeCode, title: "Release notes", providerSessionID: "claude-1")
+        let model = AppModel(store: SessionStore(sessions: [task], repository: InMemorySessionRepository(sessions: [task])),
+                             runtimeSelections: RuntimeSelectionStore(), preferences: defaults, restoresIndexOnLaunch: false)
+        let delegate = NativeHarnessClientAppDelegate()
+        delegate.model = model
+        delegate.quitComesFromUpdater = { true }
+        delegate.sparkleWillRelaunch()
+        delegate.sparkleUpdatePrompt = { _ in .installNow }
+
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        XCTAssertEqual(RestartResumeRecord.load(from: defaults)?.trigger, .update)
+        XCTAssertFalse(delegate.updateWait.isWaiting)
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater, "The shutdown is already under way")
         await model.shutdown()
     }
 
@@ -335,6 +373,8 @@ final class QuitAndUpdateWaitTests: XCTestCase {
             ("quit-continue", { all.alert() }),
             ("update-offer", { YardletUpdateOffer.alert(build: "68650b4", date: "Oct 16, 2026 at 9:40 PM",
                                                        hasRunningTasks: true) }),
+            ("sparkle-update-offer", { YardletUpdateOffer.sparkleAlert(version: "0.12.3", active: [claude, cursor, codex],
+                                                                      continuing: [claude.id, codex.id]) }),
         ]
         for (name, make) in alerts {
             for appearance in WindowlessRender.Appearance.allCases {
@@ -392,6 +432,8 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         var prompts = 0
         var chosen: [SidebarAccountMenu.Destination] = []
         var quitFromUpdater = false
+        var updatePrompts: [[UUID]] = []
+        var updateChoice: YardletUpdateOffer = .cancel
     }
 }
 

@@ -120,9 +120,10 @@ version); a newer version downloads in the background and is installed when
 Yardlet quits. Once it is ready, **Restart to update** shows above the account button and in the menu
 bar menu. **Yardlet > Check for Updates…**, the same item in the account menu, or **Restart to update**
 checks now, or brings back an update already found, and offers **Install and Relaunch**. With
-tasks running, Yardlet waits for them to finish before it quits to update; meanwhile the Yardlet menu
-shows **Waiting to Update**, and **Cancel Update** leaves the update for the next quit or for the next
-**Install and Relaunch**, which waits for tasks again.
+tasks running, Yardlet then asks whether to **Restart When Tasks Finish**, **Install and Restart** now
+(tasks stop, and those that can continue pick up after the restart) or **Cancel**. While it waits, the
+Yardlet menu shows **Waiting to Update**, and **Cancel Update** leaves the update for the next quit or
+for the next **Install and Relaunch**, which asks again.
 Turn off **Settings > General > Automatically check for updates** and Yardlet asks for nothing until
 you check yourself.
 
