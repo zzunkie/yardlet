@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XCTest
 @testable import NativeHarnessClient
 
@@ -252,9 +253,9 @@ final class SessionStoreTests: XCTestCase {
             updatedAt: updatedAt
         )
         let repository = InMemorySessionRepository(sessions: [existing, plain])
-        var lookups: [String] = []
+        let lookups = Mutex<[String]>([])
         let store = SessionStore(sessions: [existing, plain], repository: repository) { url in
-            lookups.append(url.path(percentEncoded: false))
+            lookups.withLock { $0.append(url.path(percentEncoded: false)) }
             return url.standardizedFileURL == worktree.standardizedFileURL
                 ? WorkspaceGitOrigin(
                     originWorkspacePath: plainFolder.path(percentEncoded: false),
@@ -272,10 +273,10 @@ final class SessionStoreTests: XCTestCase {
         let persisted = try await repository.loadSessions()
         XCTAssertEqual(persisted.first { $0.id == existing.id }?.worktreeName, "green")
 
-        let lookupsAfterFirstOpen = lookups.count
+        let lookupsAfterFirstOpen = lookups.withLock(\.count)
         let secondOpen = try await store.recordWorkspaceOriginIfMissing(id: existing.id)
         XCTAssertNil(secondOpen)
-        XCTAssertEqual(lookups.count, lookupsAfterFirstOpen)
+        XCTAssertEqual(lookups.withLock(\.count), lookupsAfterFirstOpen)
 
         let plainOpen = try await store.recordWorkspaceOriginIfMissing(id: plain.id)
         XCTAssertNil(plainOpen)

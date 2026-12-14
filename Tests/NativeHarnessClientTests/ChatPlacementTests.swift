@@ -124,7 +124,8 @@ final class ChatPlacementTests: XCTestCase {
         for folder in [codexChat, explicit, plain] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        XCTAssertNil(model.projectForNewTask(workspaceURL: codexChat, projectID: nil))
+        let forNewTask = await model.projectForNewTask(workspaceURL: codexChat, projectID: nil)
+        XCTAssertNil(forNewTask)
         let added = model.projects.ensureProject(forRoot: explicit, name: "Notes")
 
         let chatResult = await model.createSession(
@@ -154,7 +155,8 @@ final class ChatPlacementTests: XCTestCase {
                        [chat.id, ordinary.id, besideHidden.id])
         XCTAssertFalse(model.projects.visibleGroups(sessions: model.store.sessions).flatMap(\.sessions)
             .contains { $0.id == inProject.id }, "Its earlier task stays hidden with it")
-        XCTAssertNil(model.projectForNewTask(workspaceURL: explicit, projectID: added.id))
+        let forChosenProject = await model.projectForNewTask(workspaceURL: explicit, projectID: added.id)
+        XCTAssertNil(forChosenProject)
         let namedResult = await model.createSession(
             harness: .claudeCode, workspaceURL: explicit, runtimeExecutableURL: fixture.cli, title: "Named",
             projectID: added.id)
@@ -341,6 +343,36 @@ final class ChatPlacementTests: XCTestCase {
         XCTAssertFalse(lightElements.contains { $0.label == L10n.string("Where to run") }, "No worktree for a chat")
     }
 
+    func testCreatingATaskResolvesItsGitOriginOffTheMainThread() async throws {
+        let gate = OriginGate()
+        let repository = root.appending(path: "repository", directoryHint: .isDirectory)
+        let worktree = root.appending(path: "worktrees/fix", directoryHint: .isDirectory)
+        for folder in [repository, worktree] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let repositoryPath = (repository.path(percentEncoded: false) as NSString).standardizingPath
+        let worktreePath = worktree.path(percentEncoded: false)
+        let fixture = try makeModel { url in
+            gate.pass()
+            guard url.path(percentEncoded: false) == worktreePath else { return .none }
+            return WorkspaceGitOrigin(originWorkspacePath: repositoryPath, worktreeName: "fix", branch: "fix")
+        }
+        let project = fixture.model.projects.ensureProject(forRoot: repository, name: "Repository")
+        let creation = Task {
+            await fixture.model.createSession(harness: .claudeCode, workspaceURL: worktree,
+                                              runtimeExecutableURL: fixture.cli, title: "Fix")
+        }
+        try await waitUntil(message: "The main actor keeps running while the Git origin is read") { gate.calls > 0 }
+        gate.open()
+        let result = await creation.value
+        let created = try XCTUnwrap(result)
+        XCTAssertFalse(gate.calledOnMainThread)
+        XCTAssertEqual(created.projectID, project.id)
+        XCTAssertEqual(created.originWorkspacePath, repositoryPath)
+        XCTAssertEqual(created.worktreeName, "fix")
+        XCTAssertEqual(created.branch, "fix")
+    }
+
     private struct Fixture {
         let model: AppModel
         let adapter: ChatRecorder
@@ -348,7 +380,7 @@ final class ChatPlacementTests: XCTestCase {
     }
 
     private func makeModel(
-        workspaceOrigin: @escaping (URL) -> WorkspaceGitOrigin = { GitWorktreeOriginResolver.resolve(workspaceURL: $0) }
+        workspaceOrigin: @escaping @Sendable (URL) -> WorkspaceGitOrigin = { GitWorktreeOriginResolver.resolve(workspaceURL: $0) }
     ) throws -> Fixture {
         let cli = root.appending(path: "claude")
         try Data("#!/bin/sh\n".utf8).write(to: cli)
@@ -391,4 +423,27 @@ final class ChatPlacementTests: XCTestCase {
         }
         func close(_ session: HarnessSessionHandle) async {}
     }
+}
+
+private final class OriginGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let opened = DispatchSemaphore(value: 0)
+    private var callCount = 0
+    private var sawMainThread = false
+
+    var calls: Int { lock.withLock { callCount } }
+    var calledOnMainThread: Bool { lock.withLock { sawMainThread } }
+
+    func pass() {
+        let onMain = Thread.isMainThread
+        lock.withLock {
+            callCount += 1
+            sawMainThread = sawMainThread || onMain
+        }
+        guard !onMain else { return }
+        opened.wait()
+        opened.signal()
+    }
+
+    func open() { opened.signal() }
 }
