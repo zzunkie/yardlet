@@ -1846,10 +1846,10 @@ final class BrowserHostVaultQA {
 
         guard let otherCodes = await open(other + "vault/otp") else { return }
         check("panel: the key button shows on a site with nothing saved, and the list finds the other site's items by search",
-              controller.showsVaultKey(for: otherCodes.currentURL) && controller.vaultItemsForPage(otherCodes.currentURL).isEmpty
+              controller.showsVaultKey(for: otherCodes.currentURL, in: vault) && controller.vaultItemsForPage(otherCodes.currentURL).isEmpty
                 && vault.pickerItems(for: "https://accounts.qa-other.test", matching: "elsewhere").elsewhere.map(\.id)
                     == [elsewhereCode.id, elsewhere.id],
-              "shown \(controller.showsVaultKey(for: otherCodes.currentURL))")
+              "shown \(controller.showsVaultKey(for: otherCodes.currentURL, in: vault))")
         controller.vaultCodeOffer = nil
         _ = await page(otherCodes, "document.getElementById('code').focus()")
         controller.fillForPerson(elsewhereCode)

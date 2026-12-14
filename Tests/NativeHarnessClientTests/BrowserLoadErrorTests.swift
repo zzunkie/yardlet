@@ -14,7 +14,9 @@ final class BrowserLoadErrorTests: XCTestCase {
     private let connection = FakeConnection()
     private var window: NSWindow?
 
-    private func makePane() throws -> (BrowserHostPaneController, BrowserTab, BrowserHostClient) {
+    private func makePane(
+        before: (BrowserHostPaneController) -> Void = { _ in }
+    ) throws -> (BrowserHostPaneController, BrowserTab, BrowserHostClient) {
         let client = BrowserHostClient(idleGrace: .seconds(60)) { [unowned self] in self.connection }
         let task = UUID()
         let workspace = TaskWorkspaceStore(browserClient: { client }).state(for: task)
@@ -24,6 +26,7 @@ final class BrowserLoadErrorTests: XCTestCase {
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         self.window = window
+        before(controller)
         controller.attach(view)
         let tab = try XCTUnwrap(client.tab(key: key, forSession: task))
         XCTAssertTrue(controller.tab === tab)
@@ -38,6 +41,34 @@ final class BrowserLoadErrorTests: XCTestCase {
         send(.address(tab: tab.id, url: url))
         send(.loadEnd(tab: tab.id, url: url, status: 200))
         send(.loading(tab: tab.id, isLoading: false, canGoBack: true, canGoForward: false))
+    }
+
+    func testThePasswordKeyWaitsForTheLaunchReadAndFollowsTheVault() async throws {
+        let vault = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore([:]), repository: InMemoryVaultRepository(items: []), hmac: MacVault.hmac,
+            isAllowedBuild: true, defaults: .vaultTests()))
+        vault.isEnabled = true
+        let (read, finishRead) = AsyncStream.makeStream(of: VaultCenter.self)
+        var askedEarly = 0
+        let (controller, tab, _) = try makePane { controller in
+            controller.vaultIfPrepared = { askedEarly += 1; return nil }
+            controller.vaultOncePrepared = {
+                var waiting = read.makeAsyncIterator()
+                return await waiting.next()!
+            }
+        }
+        XCTAssertGreaterThan(askedEarly, 0)
+        XCTAssertNil(controller.preparedVault, "nothing reaches the vault before the launch read ends")
+
+        finishRead.yield(vault)
+        try await waitUntil { controller.preparedVault === vault }
+        XCTAssertFalse(controller.showsVaultKey(for: tab.currentURL, in: vault), "no saved sign-in yet")
+
+        let item = VaultItem(name: "App", sites: ["app.test"], username: "ada", hasPassword: true, policy: .always)
+        try await vault.save(item, secret: VaultSecret(password: "not-a-real-password"))
+        XCTAssertTrue(controller.showsVaultKey(for: tab.currentURL, in: vault))
+        vault.isEnabled = false
+        XCTAssertFalse(controller.showsVaultKey(for: tab.currentURL, in: vault))
     }
 
     func testAnErrorShowsFromItsCommitUntilAPageCommitsElsewhere() throws {

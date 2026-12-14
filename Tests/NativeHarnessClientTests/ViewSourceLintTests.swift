@@ -41,6 +41,8 @@ final class ViewSourceLintTests: XCTestCase {
                              "\(file.lastPathComponent) makes the agent tool service when a view is made: \(line)")
                 XCTAssertFalse(line.contains(".modifier(") && line.contains("MacAgentToolService.shared"),
                                "\(file.lastPathComponent) makes the agent tool service in a view body: \(line)")
+                XCTAssertNil(line.range(of: #"controller\.vault\b"#, options: .regularExpression),
+                               "\(file.lastPathComponent) reaches the vault before the launch read ends: \(line)")
             }
         }
     }

@@ -52,6 +52,11 @@ final class MacAgentToolService: NativeSurfaceResource {
         return shared
     }
 
+    static func prepared() async -> MacAgentToolService {
+        if case .reading = preparation { await prepare() }
+        return shared
+    }
+
     static func prepare() async {
         startPreparing()
         guard case let .reading(task) = preparation else { return }

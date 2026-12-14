@@ -11,6 +11,10 @@ final class BrowserHostPaneController {
     private(set) var key: UUID
     var addressInput = ""
     var isEditingAddress = false
+    var preparedVault: VaultCenter?
+    @ObservationIgnored var vaultIfPrepared: @MainActor () -> VaultCenter? = { MacAgentToolService.ifPrepared?.vault }
+    @ObservationIgnored var vaultOncePrepared: @MainActor () async -> VaultCenter = { await MacAgentToolService.prepared().vault }
+    @ObservationIgnored var vaultAdoptionWhenPrepared: Task<Void, Never>?
     @ObservationIgnored private var placedAddress = ""
     @ObservationIgnored private(set) lazy var autocomplete = BrowserAddressAutocomplete(
         history: { MacBrowserHost.shared.addressHistory }, service: MacBrowserHost.shared.searchSuggest)
@@ -1261,8 +1265,8 @@ struct BrowserHostPane: View {
                                 controller.walletSaveOffer = nil
                             }
                         }
-                        if let offer = controller.walletFillOffer {
-                            BrowserObservedVault(vault: controller.vault) { vault in
+                        if let offer = controller.walletFillOffer, let vault = controller.preparedVault {
+                            BrowserObservedVault(vault: vault) { vault in
                                 BrowserWalletFillBar(offer: offer, wallet: vault.wallet, fillAddress: controller.fillWallet(address:),
                                                      fillCard: controller.fillWallet(card:), dismiss: controller.dismissWalletFillOffer)
                             }
@@ -1326,8 +1330,10 @@ struct BrowserHostPane: View {
         }
         .onChange(of: controller.isFindVisible) { _, visible in if visible { isFindFocused = true } }
         .sheet(item: $controller.vaultDraft) { draft in
-            VaultItemSheet(vault: controller.vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
-                controller.vaultDraft = nil
+            if let vault = controller.preparedVault {
+                VaultItemSheet(vault: vault, item: nil, draftSites: draft.sites, draftUsername: draft.username) {
+                    controller.vaultDraft = nil
+                }
             }
         }
         .sheet(isPresented: $isCreatingProfile) {
@@ -1520,21 +1526,26 @@ struct BrowserHostPane: View {
             if !controller.blockedPopups.isEmpty || controller.popupsAllowed { blockedPopupsMenu }
             ParityIconButton(systemName: "arrow.right", help: L10n.string("Open")) { controller.submitAddress() }
             .disabled(controller.addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if controller.showsVaultKey(for: controller.tab?.currentURL) { vaultKeyButton }
+            if let vault = controller.preparedVault {
+                BrowserObservedVault(vault: vault) { vault in
+                    if controller.showsVaultKey(for: controller.tab?.currentURL, in: vault) { vaultKeyButton(vault) }
+                }
+            }
             if onPickElement != nil { pickElementButton }
         }
         .padding(.horizontal, 10)
         .frame(height: 40)
         .background(ParityTheme.canvas)
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
+        .task { await controller.prepareVault() }
     }
 
-    private var vaultKeyButton: some View {
+    private func vaultKeyButton(_ vault: VaultCenter) -> some View {
         ParityIconButton(systemName: "key", help: L10n.string("Fill a saved sign-in")) {
             if controller.isVaultPickerShown { controller.isVaultPickerShown = false } else { controller.openVaultPicker() }
         }
         .popover(isPresented: $controller.isVaultPickerShown, arrowEdge: .bottom) {
-            VaultPickerView(vault: controller.vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
+            VaultPickerView(vault: vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
                             kind: controller.vaultPickerKind,
                             first: controller.vaultItemFromEarlierStep(on: controller.tab?.currentURL),
                             query: $controller.vaultPickerQuery, onPick: controller.fillForPerson,
