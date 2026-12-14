@@ -149,6 +149,8 @@ enum ClaudeConversationStorage {
 enum TaskAccountSwitch {
     static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode || harness == .codex }
 
+    static func copiesConversations(_ harness: HarnessKind) -> Bool { harness == .codex }
+
     static let defaultCodex = ProviderConnection(id: AccountChoice.nativeID(for: .codex), name: HarnessKind.codex.displayName,
         harness: .codex, providerID: nil, homePath: nil, credentialSelector: nil)
 
@@ -477,6 +479,7 @@ final class ProviderConnectionStore {
     }
 
     func displayName(of connection: ProviderConnection) -> String {
+        if connection == TaskAccountSwitch.defaultCodex { return choice(for: .codex, connection: nil).fullTitle }
         func name(_ choice: AccountChoice) -> String {
             guard let connection = choice.connection, !connection.hasAutomaticName,
                   connection.name.caseInsensitiveCompare(choice.title) != .orderedSame else { return choice.fullTitle }
@@ -638,7 +641,8 @@ final class ProviderConnectionStore {
         let source = accountKey(for: connection)
         var duplicates: [ProviderConnection] = []
         var others: [ProviderConnection] = []
-        for target in connections where canMoveTasks(from: connection, to: target) {
+        let candidates = (connection.harness == .codex ? [TaskAccountSwitch.defaultCodex] : []) + connections
+        for target in candidates where canMoveTasks(from: connection, to: target) {
             guard let key = accountKey(for: target) else { continue }
             if key == source { duplicates.append(target) } else { others.append(target) }
         }
@@ -646,13 +650,31 @@ final class ProviderConnectionStore {
     }
 
     func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
-        source.harness == .claudeCode && source.id != target.id && source.harness == target.harness
-            && duplicateOwners[target.id] == nil && taskMoves[target.id] == nil && snapshots[target.id]?.state == .signedIn
-            && ClaudeConversationStorage.isShared(source, target)
+        guard source.id != target.id, source.harness == target.harness, duplicateOwners[target.id] == nil,
+              taskMoves[target.id] == nil,
+              snapshot(for: target.harness, connection: TaskAccountSwitch.binding(for: target))?.state == .signedIn
+        else { return false }
+        switch source.harness {
+        case .claudeCode:
+            return ClaudeConversationStorage.isShared(source, target)
+        case .codex:
+            guard source != TaskAccountSwitch.defaultCodex, let from = codexHome(of: source),
+                  let to = codexHome(of: target) else { return false }
+            return !Project.isSamePath(from, to)
+        default:
+            return false
+        }
+    }
+
+    private func codexHome(of connection: ProviderConnection) -> URL? {
+        guard let binding = TaskAccountSwitch.binding(for: connection) else { return codexDefaultHome.resolvingSymlinksInPath() }
+        guard (try? binding.validate(for: .codex)) != nil, let path = binding.homePath else { return nil }
+        return URL(filePath: path).resolvingSymlinksInPath()
     }
 
     func accountKey(for connection: ProviderConnection) -> String? {
-        if let key = AccountIdentityProjection.accountKey(snapshot: snapshots[connection.id]) { return key }
+        let reading = snapshot(for: connection.harness, connection: TaskAccountSwitch.binding(for: connection))
+        if let key = AccountIdentityProjection.accountKey(snapshot: reading) { return key }
         let last = cache.entries[connection.id]?.knownAccount
         return AccountIdentityProjection.accountKey(label: last?.label, organization: last?.organization)
     }
@@ -667,7 +689,7 @@ final class ProviderConnectionStore {
 
     func beginTaskMove(from source: ProviderConnection, to target: ProviderConnection, expectedAccount: String) {
         noteTaskMove(AccountTaskMove(target: target, isConfirmed: true, expectedAccount: expectedAccount), for: source.id)
-        if selection[source.harness] == source.id { selection[source.harness] = target.id }
+        if selection[source.harness] == source.id { selection[source.harness] = TaskAccountSwitch.binding(for: target)?.id }
     }
 
     func noteTaskMove(_ move: AccountTaskMove, for connectionID: String) {
@@ -686,6 +708,7 @@ final class ProviderConnectionStore {
         guard let connection else { return nil }
         let move = taskMoves[connection.id]
         let target = move.flatMap { $0.isUnderway ? $0.target : nil } ?? connection
+        guard target != TaskAccountSwitch.defaultCodex else { return nil }
         guard let owner = duplicateOwners[target.id] else { return target }
         return connections.first { $0.id == owner && $0.harness == target.harness }
     }
@@ -707,7 +730,9 @@ final class ProviderConnectionStore {
             let move = value as? [String: String]
             guard let source = connections.first(where: { $0.id == id }),
                   let targetID = move?["target"] ?? value as? String,
-                  let target = connections.first(where: { $0.id == targetID }) else { continue }
+                  let target = connections.first(where: { $0.id == targetID })
+                      ?? (source.harness == .codex && targetID == TaskAccountSwitch.defaultCodex.id ? TaskAccountSwitch.defaultCodex : nil)
+            else { continue }
             let expected = move?["account"] ?? accountKey(for: source)
             taskMoves[id] = AccountTaskMove(target: target, isConfirmed: true, expectedAccount: expected)
         }

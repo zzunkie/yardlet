@@ -177,8 +177,13 @@ extension AppModel {
             }
             return .failure(SessionToolError(message: "no account \(reference). list_accounts lists them."))
         }
-        if let connection = choice.connection, let target = connections.startConnection(connection), target != connection {
-            choice = accountChoice(harness: harness, connection: target)
+        if let connection = choice.connection {
+            let target = connections.startConnection(connection)
+            if let target, target != connection {
+                choice = accountChoice(harness: harness, connection: target)
+            } else if target == nil, connections.isMovingAway(connection) {
+                choice = accountChoice(harness: harness, connection: nil)
+            }
         }
         if !ProviderConnectionStore.allowsAutomaticAssignment(harness) {
             guard choice.connection?.id == connections.selected(for: harness)?.id else {

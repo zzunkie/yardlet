@@ -3436,6 +3436,8 @@
 "Move tasks to an account that shares their history" = "Move tasks to an account that shares their history";
 "Subscription payment required" = "Subscription payment required";
 "Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "Tasks keep their conversations and continue under the selected account. Archived tasks move too.";
+"Move tasks to another account" = "Move tasks to another account";
+"Each conversation is copied to the selected account, and the task continues there. Archived tasks move too." = "Each conversation is copied to the selected account, and the task continues there. Archived tasks move too.";
 "After paying or renewing your subscription, you can retry this request." = "After paying or renewing your subscription, you can retry this request.";
 "Leave the tasks in this folder" = "Leave the tasks in this folder";
 "They go on in that folder as before." = "They go on in that folder as before.";
