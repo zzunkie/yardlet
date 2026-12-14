@@ -733,11 +733,16 @@ account's folder.
   before." N counts archived tasks too, since they keep the binding as well. This is the only removal for a Session
   Switch folder.
 - **Moving the tasks first:** When another saved, signed-in Claude account shares the source's `projects` directory,
-  **Remove from List** offers to move all tasks there or leave them in the current folder. Folders signed in to the
+  **Remove from List** offers to move all tasks there or leave them in the current folder. For a saved Codex account
+  the destinations are the signed-in default login (`TaskAccountSwitch.defaultCodex`, shown by its address) and other
+  saved, signed-in Codex accounts with a different home; each task's conversation is copied there
+  ([NATIVE_SESSION_STORAGE.md](NATIVE_SESSION_STORAGE.md), "Codex account switch"). Folders signed in to the
   same address and organization appear first, followed by other eligible accounts in list order. A signed-out
-  account, one awaiting subscription payment, and a folder with separate history are ineligible.
-  **Move and Remove** checks the destination's own CLI with `auth status`. Its address and organization must match
-  the selected destination. A changed login stops the move. A continue armed for the source's quota reset follows
+  account, one awaiting subscription payment, an account whose own tasks are moving, and a folder with separate
+  history are ineligible.
+  **Move and Remove** checks the destination's own CLI: Claude Code with `auth status`, whose address and organization
+  must match the selected destination, and Codex with a fresh account reading (`account/read`), which must be signed
+  in and current. A changed login stops the move. A continue armed for the source's quota reset follows
   the task only between folders of the same account.
   Then each task changes as **Choose account** changes one: the binding alone changes, and the provider session ID,
   scope and history stay. Archived tasks move too and stay archived. A listed task that had a runtime gets it back under
@@ -754,9 +759,11 @@ account's folder.
   (`ProviderConnectionStore.startConnection`). Only when every task has moved does the account leave the list. A task
   that cannot move stays on the account, and the account then stays on the list with the reason on its row and takes
   new tasks again; choosing Remove from List again moves the rest. A confirmed move is kept in Yardlet's preferences
-  (`Yardlet.accountTaskMoves`, account → target) until it ends, so after a quit the next launch goes on with it
-  (`AppModel.continueAccountTaskMoves`) and asks the target's CLI again. Nothing in either folder is copied, moved or
-  deleted.
+  (`Yardlet.accountTaskMoves`, account → target, `native:codex` for the Codex default login) until it ends, so after
+  a quit the next launch goes on with it (`AppModel.continueAccountTaskMoves`) and asks the target's CLI again. A move
+  to the Codex default login stores a null binding on each task, points the schedules at `native:codex` and sets the
+  new-task account back to the default. For Claude Code nothing in either folder is copied, moved or deleted; for Codex
+  only each task's rollout is copied, and the source home keeps its copy.
 - **Sign Out and Delete…:** offered only for a Claude, Codex or Grok Build folder Yardlet made
   (`<connections>/<UUID>/<harness>`, `signOutAndDelete`), the CLIs that sign out from the command line without asking.
   Yardlet runs that CLI's `auth logout` (Codex and Grok Build: `logout`) in the folder's environment; only when it
@@ -857,7 +864,12 @@ on it go to the target), `ClaudeAccountFolderTests.testAMoveAQuitCutOffGoesOnAtT
 mid-wait is kept, the relaunched store keeps the account out of new tasks, the move finishes and leaves no preference
 behind) and
 `AccountListRenderingTests.testRemovingAnAccountOffersToMoveItsTasks` (the sheet and the waiting row, light and dark,
-`.build/account-list-qa/move-sheet-*` and `move-waiting-*`). With the Claude Code 2.1.308 CLI and two empty account
+`.build/account-list-qa/move-sheet-*` and `move-waiting-*`). For Codex, `CodexAccountSwitchTests.testRemovingASavedLoginMovesEveryTaskToTheDefaultLoginWithItsConversation`
+(idle, working, provider-archived and threadless tasks move to the default login with their rollouts, the schedule
+names `native:codex`), `testAFailedCopyKeepsTheAccountAndAnotherSavedLoginTakesTheTasksOnceItCan` (a signed-out
+destination is not offered, a missing rollout keeps that task and the account, the retry finishes on another saved
+login), `testAMoveToTheDefaultLoginCutOffByAQuitGoesOnAtTheNextLaunch` and
+`testCodexRemovalSheetNamesTheDefaultLoginAndCopiesConversations` (`.build/codex-account-qa/removal-*`). With the Claude Code 2.1.308 CLI and two empty account
 folders linking `projects` to one folder, starting the CLI as Yardlet resumes a task (`--resume=<id>`, stream JSON, only
 the `initialize` request) found the saved conversation through either folder and answered; an unknown ID ended with "No
 conversation found". No sign-in or model turn was involved.

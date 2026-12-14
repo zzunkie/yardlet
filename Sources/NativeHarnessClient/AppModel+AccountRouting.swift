@@ -177,7 +177,7 @@ extension AppModel {
             }
             return .failure(SessionToolError(message: "no account \(reference). list_accounts lists them."))
         }
-        if let connection = choice.connection, let target = connections.startConnection(connection), target != connection {
+        if let connection = choice.connection, case let target = connections.startConnection(connection), target != connection {
             choice = accountChoice(harness: harness, connection: target)
         }
         if !ProviderConnectionStore.allowsAutomaticAssignment(harness) {

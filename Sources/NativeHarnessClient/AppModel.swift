@@ -5469,7 +5469,7 @@ final class AppModel {
             held = true
         }
         if task.harness == .codex {
-            guard change == .chosen, !store.isTemporary(task.id), !isHeld(task, by: [.edit, .conversationChange, .runtimeStarting]),
+            guard change != .automatic, !store.isTemporary(task.id), !isHeld(task, by: [.edit, .conversationChange, .runtimeStarting]),
                   connection == TaskAccountSwitch.defaultCodex || connections.connections.contains(connection),
                   TaskAccountSwitch.allows(connection, for: task, defaultHome: connections.codexDefaultHome)
             else { throw ProviderConnectionError.invalidBinding }
@@ -5515,18 +5515,7 @@ final class AppModel {
             throw HarnessAdapterError.runtimeNotFound(runtime)
         }
         if task.harness == .codex {
-            let target = TaskAccountSwitch.binding(for: connection)
-            let choice = connections.choice(for: .codex, connection: target)
-            if connections.needsSubscriptionRecheck(for: .codex, connection: target) {
-                throw ProviderConnectionError.paymentRequired
-            }
-            await connections.check(choice, policy: .refresh, runtimeSelections: runtimeSelections)
-            let checked = connections.choice(for: .codex, connection: target)
-            if checked.snapshot?.state == .paymentRequired { throw ProviderConnectionError.paymentRequired }
-            guard checked.snapshot?.state == .signedIn else { throw ProviderConnectionError.signedOut }
-            guard checked.canSelect, connections.readingStatus(for: checked) == .current else {
-                throw ProviderConnectionError.invalidBinding
-            }
+            try await confirmCodexLogin(connection)
             return task
         }
         let status = try await AccountCommandRunner.run(executableURL: runtime,
@@ -5535,6 +5524,21 @@ final class AppModel {
         else { throw ProviderConnectionError.signedOut }
         guard connections.snapshots[connection.id]?.state != .paymentRequired else { throw ProviderConnectionError.paymentRequired }
         return task
+    }
+
+    private func confirmCodexLogin(_ connection: ProviderConnection) async throws {
+        let target = TaskAccountSwitch.binding(for: connection)
+        let choice = connections.choice(for: .codex, connection: target)
+        if connections.needsSubscriptionRecheck(for: .codex, connection: target) {
+            throw ProviderConnectionError.paymentRequired
+        }
+        await connections.check(choice, policy: .refresh, runtimeSelections: runtimeSelections)
+        let checked = connections.choice(for: .codex, connection: target)
+        if checked.snapshot?.state == .paymentRequired { throw ProviderConnectionError.paymentRequired }
+        guard checked.snapshot?.state == .signedIn else { throw ProviderConnectionError.signedOut }
+        guard checked.canSelect, connections.readingStatus(for: checked) == .current else {
+            throw ProviderConnectionError.invalidBinding
+        }
     }
 
     private func rebind(_ current: SessionRecord, to connection: ProviderConnection) async throws {
@@ -5646,16 +5650,20 @@ final class AppModel {
             else { throw ProviderConnectionError.invalidBinding }
         }
         do {
-            try target.validate(for: target.harness)
+            try TaskAccountSwitch.binding(for: target)?.validate(for: target.harness)
             guard let runtime = runtimeSelections.selectedURL(for: target.harness) else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("Runtime unavailable"))
             }
-            let status = try await AccountCommandRunner.run(executableURL: runtime, arguments: ["auth", "status"],
-                environment: RuntimeProcessEnvironment.accountCommand(for: target.harness, connection: target))
-            guard HarnessAccountBroker.commandAccountState(for: target.harness, result: status) == .signedIn
-            else { throw ProviderConnectionError.signedOut }
-            guard connections.isSameAccount(HarnessAccountBroker.claudeAccountIdentity(from: status.output), as: target)
-            else { throw ProviderConnectionError.invalidBinding }
+            if target.harness == .codex {
+                try await confirmCodexLogin(target)
+            } else {
+                let status = try await AccountCommandRunner.run(executableURL: runtime, arguments: ["auth", "status"],
+                    environment: RuntimeProcessEnvironment.accountCommand(for: target.harness, connection: target))
+                guard HarnessAccountBroker.commandAccountState(for: target.harness, result: status) == .signedIn
+                else { throw ProviderConnectionError.signedOut }
+                guard connections.isSameAccount(HarnessAccountBroker.claudeAccountIdentity(from: status.output), as: target)
+                else { throw ProviderConnectionError.invalidBinding }
+            }
             if store.archivedSessions == nil { try await store.loadArchivedSessions() }
             guard !Task.isCancelled else { return }
             try validateTarget()
@@ -5677,14 +5685,14 @@ final class AppModel {
                 guard !unarchivingSessionIDs.contains(record.id) else { waiting.append(record.id); continue }
                 do {
                     try validateTarget()
-                    try await store.updateArchivedConnection(id: record.id, connection: target)
+                    try await moveArchivedTask(record, to: target)
                 } catch { failures[record.id] = error.localizedDescription }
             }
             for task in store.sessions where task.connection?.id == source.id && failures[task.id] == nil {
                 guard settlesForAccountMove(task) else { waiting.append(task.id); continue }
                 do {
                     try validateTarget()
-                    try await changeAccount(of: task, to: target, change)
+                    try await moveListedTask(task, to: target, change)
                 } catch { failures[task.id] = error.localizedDescription }
             }
             guard !waiting.isEmpty else { break }
@@ -5706,6 +5714,35 @@ final class AppModel {
         } catch {
             connections.noteTaskMove(AccountTaskMove(target: target, failure: error.localizedDescription), for: source.id)
         }
+    }
+
+    private func moveListedTask(_ task: SessionRecord, to target: ProviderConnection, _ change: AccountChange) async throws {
+        guard task.harness == .codex, task.providerSessionID == nil, handlesBySessionID[task.id] == nil else {
+            return try await changeAccount(of: task, to: target, change)
+        }
+        guard settlesForAccountMove(task), beginAccountSwitch(of: task.id) else { throw ProviderConnectionError.invalidBinding }
+        defer { endAccountSwitch(of: task.id) }
+        guard let current = store.sessions.first(where: { $0.id == task.id }), current.connection == task.connection,
+              current.providerSessionID == nil, handlesBySessionID[task.id] == nil
+        else { throw ProviderConnectionError.invalidBinding }
+        try await store.updateConnection(id: task.id, connection: TaskAccountSwitch.binding(for: target))
+    }
+
+    private func moveArchivedTask(_ record: ArchivedSessionRecord, to target: ProviderConnection) async throws {
+        let session = record.session
+        if session.harness == .codex, let thread = session.providerSessionID {
+            guard let (source, destination) = TaskAccountSwitch.homes(for: session, target: target,
+                                                                      defaultHome: connections.codexDefaultHome)
+            else { throw ProviderConnectionError.invalidBinding }
+            let archived = record.isProviderArchived
+            try await Task.detached(priority: .userInitiated) {
+                try CodexAccountRollout.copy(threadID: thread, from: source, to: destination, archived: archived)
+            }.value
+            guard !unarchivingSessionIDs.contains(record.id),
+                  store.archivedSessions?.first(where: { $0.id == record.id })?.session.connection == session.connection
+            else { throw ProviderConnectionError.invalidBinding }
+        }
+        try await store.updateArchivedConnection(id: record.id, connection: TaskAccountSwitch.binding(for: target))
     }
 
     func accountTasks(on connection: ProviderConnection) -> AccountTaskCount {

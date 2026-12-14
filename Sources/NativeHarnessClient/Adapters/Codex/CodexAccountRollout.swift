@@ -32,7 +32,7 @@ enum CodexAccountRollout {
         }
     }
 
-    static func copy(threadID: String, from source: URL, to destination: URL) throws {
+    static func copy(threadID: String, from source: URL, to destination: URL, archived: Bool = false) throws {
         guard let uuid = UUID(uuidString: threadID) else { throw Failure.unsafe }
         let id = uuid.uuidString.lowercased()
         let source = source.standardizedFileURL.resolvingSymlinksInPath()
@@ -51,7 +51,7 @@ enum CodexAccountRollout {
                     throw Failure.unsafe
                 }
                 var folder = destination
-                for component in ["sessions"] + date.map(String.init) {
+                for component in archived ? ["archived_sessions"] : ["sessions"] + date.map(String.init) {
                     folder = folder.appending(path: component, directoryHint: .isDirectory)
                     if try kind(folder) == nil {
                         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

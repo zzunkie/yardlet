@@ -355,11 +355,11 @@ final class SessionStore {
         sessions[currentIndex].connection = connection
     }
 
-    func updateArchivedConnection(id: UUID, connection: ProviderConnection) async throws {
+    func updateArchivedConnection(id: UUID, connection: ProviderConnection?) async throws {
         guard let archived = archivedSessions?.first(where: { $0.id == id }) else {
             throw ProviderConnectionError.invalidBinding
         }
-        try connection.validate(for: archived.session.harness)
+        try connection?.validate(for: archived.session.harness)
         var updated = archived.session
         updated.connection = connection
         try await repository.upsert(updated)

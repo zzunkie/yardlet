@@ -84,6 +84,13 @@ A return to the default login stores a null binding. Task ID, workspace, drafts 
 belong to the same Yardlet task throughout. See [Provider connections](PROVIDER_CONNECTIONS.md) for
 the limits of cross-account replay.
 
+Removing a saved Codex account can first move all its tasks to the default login or to another saved Codex
+account with a different home (see [PROVIDER_CONNECTIONS.md](PROVIDER_CONNECTIONS.md), "Removing an account").
+Listed tasks switch as above. An archived task's rollout is copied the same way before its binding changes, into
+`archived_sessions` in the destination when Codex itself archived the thread and into `sessions/YYYY/MM/DD`
+otherwise, so unarchiving it later finds the conversation under the new login after the source is gone. A task
+that never started a thread changes only its binding.
+
 **Claude account switch.** A task's binding changes only
 when the `projects` folders of the two account folders resolve to the same real folder (`TaskAccountSwitch`,
 `ClaudeConversationStorage`). The history is then already in the same place, so nothing is moved or copied, and the
