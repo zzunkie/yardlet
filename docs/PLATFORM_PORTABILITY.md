@@ -283,7 +283,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   whatever `HOME` says. Codex's history search is the Mac's alone.
 - **Conversations.** `WinUI/ConversationTimeline.swift` draws the engine's `ConversationPresentation` for a task's
   own conversation and a host's, in the Mac's column: at most 768 wide and centered, a 32 gutter, text at 14 with the
-  Mac's spacing between lines, blocks and turns. Each turn is laid out as the Mac's (`WinUI/ConversationTurnElement.swift`):
+  Mac's spacing between lines, blocks and turns. The request dock, the composer, its edit banner and the notices above
+  it keep the same edges (`WindowsTheme.conversationColumn`), as the Mac's `conversationColumn()` does. Each turn is laid out as the Mac's (`WinUI/ConversationTurnElement.swift`):
   what was sent as the Mac's gray bubble on the right with no name over it, clipped past 20 lines; the header that
   folds a finished turn's work under how long it worked; runs of calls folded on their summary lines, which open into a
   ringed box with a line for each call (`WinUI/ConversationWorkLines.swift`); while the turn runs, one live line with
@@ -292,7 +293,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   engine's (`ConversationWorkGrouping`, `ConversationWorkSummary`, `ConversationLiveWork`, `ConversationWorkDisclosure`,
   `ConversationTurn.drawsHeader`), and what the person opened stays open as a turn redraws. A line that opens is a
   toggle, which tells assistive apps whether it is open. A conversation opens at its latest turn and follows its end
-  while the view is there. A turn that did not change keeps what it drew. As on the Mac,
+  while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
+  request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. As on the Mac,
   only the latest turns are drawn (`ConversationTurnWindow`, 10 at first) and Load more history draws 10 more, so what
   an update compares and draws in the window is bounded by those turns however long the history. Answers draw their
   Markdown from the engine's reading of it (`WinUI/MarkdownView.swift`, `TranscriptMarkdownDocument`): bold,

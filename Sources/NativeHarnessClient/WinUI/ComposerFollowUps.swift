@@ -194,8 +194,7 @@ final class ComposerEditBanner {
             column.width = width
             view.columnDefinitions.append(column)
         }
-        view.maxWidth = WindowsTheme.contentWidth
-        view.margin = Thickness(left: 39, top: 6, right: 39, bottom: 0)
+        WindowsTheme.conversationColumn(view, inset: 15, top: 6)
         view.visibility = .collapsed
         let label = ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.edit, size: 12),

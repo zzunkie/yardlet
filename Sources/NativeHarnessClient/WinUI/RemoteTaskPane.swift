@@ -57,8 +57,7 @@ final class RemoteTaskPane {
         view.children.append(timeline.view)
         let above = StackPanel()
         notices.spacing = 8
-        notices.maxWidth = WindowsTheme.contentWidth
-        notices.margin = Thickness(left: 24, top: 0, right: 24, bottom: 0)
+        WindowsTheme.conversationColumn(notices)
         notices.visibility = .collapsed
         above.children.append(notices)
         above.children.append(composer.editBanner)
@@ -66,8 +65,7 @@ final class RemoteTaskPane {
         refusal.isTextSelectionEnabled = true
         refusal.fontSize = 12
         refusal.foreground = ComposerParts.orange.brush
-        refusal.maxWidth = WindowsTheme.contentWidth
-        refusal.margin = Thickness(left: 24, top: 8, right: 24, bottom: 0)
+        WindowsTheme.conversationColumn(refusal, top: 8)
         refusal.visibility = .collapsed
         above.children.append(refusal)
         try? Grid.setRow(above, 1)
@@ -186,7 +184,7 @@ final class RemoteTaskPane {
             notices.children.append(words)
         }
         notices.visibility = notices.children.size == 0 ? .collapsed : .visible
-        notices.margin = Thickness(left: 24, top: notices.children.size == 0 ? 0 : 8, right: 24, bottom: 0)
+        WindowsTheme.conversationColumn(notices, top: notices.children.size == 0 ? 0 : 8)
     }
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {

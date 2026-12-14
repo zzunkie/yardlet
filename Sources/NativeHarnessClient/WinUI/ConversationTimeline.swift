@@ -167,10 +167,7 @@ final class ConversationTimeline {
                 if let element = next[id] { turnsPanel.children.append(element.view) }
             }
         } else {
-            turnsPanel.children.clear()
-            for id in ids {
-                if let element = next[id] { turnsPanel.children.append(element.view) }
-            }
+            turnsPanel.keepChildren(ids.compactMap { next[$0]?.view }, shown: order.compactMap { drawn[$0]?.view })
         }
         drawn = next
         order = ids

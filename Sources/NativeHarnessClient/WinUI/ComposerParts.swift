@@ -419,10 +419,11 @@ final class ComposerCard {
     }
 
     func placed(top: Double = 6, bottom: Double = 16) -> FrameworkElement {
-        view.maxWidth = WindowsTheme.contentWidth
+        view.maxWidth = WindowsTheme.conversationColumnWidth
         view.horizontalAlignment = .stretch
         let frame = Grid()
-        frame.padding = Thickness(left: 24, top: top, right: 24, bottom: bottom)
+        frame.padding = Thickness(left: WindowsTheme.conversationInset, top: top, right: WindowsTheme.conversationInset,
+                                  bottom: bottom)
         frame.children.append(view)
         return frame
     }

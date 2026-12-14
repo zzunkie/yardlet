@@ -64,9 +64,7 @@ final class TaskComposer {
         noticeView.isTextSelectionEnabled = true
         noticeView.foreground = WindowsTheme.secondaryText.brush
         noticeView.fontSize = 12
-        noticeView.maxWidth = WindowsTheme.contentWidth
-        noticeView.horizontalAlignment = .stretch
-        noticeView.margin = Thickness(left: 39, top: 8, right: 39, bottom: 0)
+        WindowsTheme.conversationColumn(noticeView, inset: 15, top: 8)
         noticeView.visibility = .collapsed
 
         let field = card.field
