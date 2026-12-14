@@ -149,6 +149,8 @@ enum ClaudeConversationStorage {
 enum TaskAccountSwitch {
     static func supports(_ harness: HarnessKind) -> Bool { harness == .claudeCode || harness == .codex }
 
+    static func copiesConversations(_ harness: HarnessKind) -> Bool { harness == .codex }
+
     static let defaultCodex = ProviderConnection(id: AccountChoice.nativeID(for: .codex), name: HarnessKind.codex.displayName,
         harness: .codex, providerID: nil, homePath: nil, credentialSelector: nil)
 

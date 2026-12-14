@@ -31,7 +31,7 @@ struct AccountRemovalSheet: View {
         _targetID = State(initialValue: request.targets.first?.id ?? "")
     }
 
-    private var copiesConversations: Bool { request.connection.harness == .codex }
+    private var copiesConversations: Bool { TaskAccountSwitch.copiesConversations(request.connection.harness) }
 
     private var target: ProviderConnection? {
         request.targets.first { $0.id == targetID }?.connection

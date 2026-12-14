@@ -463,6 +463,10 @@ extension CodexAccountSwitchTests {
         XCTAssertEqual(f.model.store.sessions.first { $0.id == working.id }?.connection, f.source, "A turn is not cut off")
         XCTAssertNil(connections.selection[.codex], "New tasks start on the default login")
         XCTAssertNil(connections.startConnection(f.source))
+        guard case let .success(named) = f.model.requestedAccount(f.source.id, harness: .codex) else {
+            return XCTFail("An agent that names the account gets the default login its tasks move to")
+        }
+        XCTAssertNil(named.connection)
         XCTAssertEqual(f.model.scheduledTasks.schedules.first?.destination.accountID, AccountChoice.nativeID(for: .codex))
 
         try await f.model.store.updateSession(id: working.id, status: .ready)
