@@ -2522,7 +2522,6 @@
 "Its prompt could not be read." = "プロンプトを読み込めませんでした。";
 "Yardlet cannot repeat it on this rule." = "このルールでは繰り返し実行できません。";
 "The Codex task it continues is not in Yardlet, so each run starts a new chat." = "続行対象の Codex タスクが Yardlet にないため、各実行は新しいチャットを開始します。";
-"Yardlet is closing." = "Yardlet を終了しています。";
 "The task this schedule continues is no longer in Yardlet." = "このスケジュールが続行するタスクは Yardlet に存在しません。";
 "The message could not be sent." = "メッセージを送信できませんでした。";
 "The task could not start." = "タスクを開始できませんでした。";
@@ -3299,6 +3298,8 @@
 "Move tasks to an account that shares their history" = "会話履歴を共有するアカウントにタスクを移動";
 "Subscription payment required" = "サブスクリプションの支払いが必要です";
 "Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "各タスクは移動先のアカウントで元の会話を続けます。アーカイブ済みのタスクも移動します。";
+"Move tasks to another account" = "別のアカウントにタスクを移動";
+"Each conversation is copied to the selected account, and the task continues there. Archived tasks move too." = "各会話は選択したアカウントにコピーされ、そこでタスクを続けます。アーカイブ済みのタスクも移動します。";
 "After paying or renewing your subscription, you can retry this request." = "支払いまたはサブスクリプションの更新後に、もう一度お試しください。";
 "Leave the tasks in this folder" = "タスクをこのフォルダに残す";
 "They go on in that folder as before." = "これまでどおりそのフォルダで続行されます。";
