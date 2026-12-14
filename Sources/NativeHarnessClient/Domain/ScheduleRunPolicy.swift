@@ -17,7 +17,7 @@ enum ScheduleRunPolicy {
         guard schedule.isEnabled else { return .wait(next: nil) }
         let state = schedule.state
         if let pending = state.runs.first(where: { $0.outcome == .deferred }), let slot = pending.slot {
-            return now.timeIntervalSince(slot) >= busyDeferralWindow
+            return now >= deferralDeadline(of: schedule, slot: slot, calendar: calendar)
                 ? .expire(slot: slot) : .run(slot: slot, trigger: .missed)
         }
         let floor = max(state.lastSlot ?? .distantPast, state.scanFloor, now.addingTimeInterval(-catchUpWindow))
@@ -34,8 +34,17 @@ enum ScheduleRunPolicy {
         switch decide(schedule, now: now, calendar: calendar) {
         case let .wait(next): next
         case .run: now
-        case .expire: nil
+        case let .expire(slot):
+            schedule.trigger.isRecurring ? nextRun(of: expire(schedule, slot: slot), now: now, calendar: calendar) : nil
         }
+    }
+
+    static func deferralDeadline(of schedule: ScheduledTask, slot: Date, calendar: Calendar) -> Date {
+        let window = slot.addingTimeInterval(busyDeferralWindow)
+        guard schedule.trigger.isRecurring, let next = schedule.trigger.nextSlot(after: slot, calendar: calendar) else {
+            return window
+        }
+        return min(window, next)
     }
 
     static func record(_ run: ScheduledTaskRun, in schedule: ScheduledTask) -> ScheduledTask {
@@ -73,6 +82,14 @@ enum ScheduleRunPolicy {
 
     static func expire(_ schedule: ScheduledTask, slot: Date) -> ScheduledTask {
         var schedule = schedule
+        guard case .once = schedule.trigger else {
+            schedule.state.lastSlot = max(schedule.state.lastSlot ?? slot, slot)
+            for index in schedule.state.runs.indices where schedule.state.runs[index].outcome == .deferred {
+                schedule.state.runs[index].outcome = .skipped
+                schedule.state.runs[index].skipReason = .targetBusy
+            }
+            return schedule
+        }
         schedule.isEnabled = false
         schedule.state.lastSlot = slot
         for index in schedule.state.runs.indices where schedule.state.runs[index].outcome == .deferred {

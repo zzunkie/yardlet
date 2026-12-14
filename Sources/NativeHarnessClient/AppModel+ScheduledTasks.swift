@@ -42,6 +42,7 @@ extension AppModel {
             if let limit = planLimit(for: target) { return .failed(limit.message) }
             let text = schedule.runText(sender: scheduleSenderName(schedule),
                                         relation: TaskMessage.relation(of: schedule.agentTaskID?.uuidString ?? "", to: target))
+            scheduledTasks.claimStartingSlot(of: schedule.id)
             guard await deliverAutoFix(text, to: id) else {
                 let error = errorBySessionID[id]
                 return .failed(error != previousError ? error ?? "" : L10n.string("The message could not be sent."))
@@ -61,6 +62,7 @@ extension AppModel {
             }
             if let account { submission.connection = account.connection }
             let previousError = bootstrapError
+            scheduledTasks.claimStartingSlot(of: schedule.id)
             do {
                 guard let created = try await createTask(submission) else {
                     let taskID = submission.taskID

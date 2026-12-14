@@ -210,11 +210,23 @@ final class ScheduledTaskTests: XCTestCase {
         try await model.store.updateSession(id: target.id, status: .running)
         clock.now = date(17, 2, 0, 10)
         await model.scheduledTasks.checkDue()
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.state.runs.first?.outcome, .deferred)
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.state.lastSlot, date(17, 0))
+        clock.now = date(17, 4, 0, 10)
+        await model.scheduledTasks.checkDue()
         let skipped = try XCTUnwrap(model.scheduledTasks.schedules.first?.state.runs.first)
-        XCTAssertEqual(skipped.outcome, .skipped)
+        XCTAssertEqual(skipped.outcome, .skipped, "The next slot closes the one still waiting")
         XCTAssertEqual(skipped.skipReason, .targetBusy)
+        XCTAssertEqual(skipped.slot, date(17, 2))
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.isEnabled, true)
+        XCTAssertNil(model.scheduledTasks.schedules.first?.state.stopReason)
         XCTAssertEqual(model.scheduledTasks.schedules(continuing: target.id).first?.state.runs.first, skipped,
                        "and reads it as it now stands")
+        await model.scheduledTasks.checkDue()
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.state.runs.first?.slot, date(17, 4))
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.state.runs.first?.outcome, .deferred)
+        let prompts2 = await adapter.prompts
+        XCTAssertEqual(prompts2.count, 1, "Nothing was sent while the task was busy")
         var startsTasks = try XCTUnwrap(model.scheduledTasks.schedules.first)
         startsTasks.destination.mode = .newTask
         model.scheduledTasks.update(startsTasks)
@@ -473,8 +485,9 @@ final class ScheduledTaskTests: XCTestCase {
         var busy = true
         var starts = 0
         restored.busyReason = { _ in busy ? .targetBusy : nil }
-        restored.start = { _, _, _ in
+        restored.start = { [unowned restored] schedule, _, _ in
             starts += 1
+            restored.claimStartingSlot(of: schedule.id)
             let duringStart = ScheduledTaskCenter(repository: repository)
             duringStart.now = { clock.now }
             duringStart.start = { _, _, _ in XCTFail("A claimed slot must not replay after restart"); return .started(taskID: UUID()) }
@@ -491,6 +504,89 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertEqual(restored.schedules[0].state.runs.count, 1)
         XCTAssertEqual(restored.schedules[0].state.runs.first?.outcome, .started)
         XCTAssertEqual(restored.schedules[0].state.stopReason, .finished)
+    }
+
+    func testRepeatingContinuationsOfOneTaskWaitForEachOtherAndStayOn() async throws {
+        let clock = Clock(date(19, 8))
+        let center = ScheduledTaskCenter()
+        center.now = { clock.now }
+        center.calendar = { [seoul] in seoul }
+        let destination = ScheduleDestination(mode: .continueTask, harness: .openCode, targetTaskID: UUID())
+        var busy = false
+        var started: [String] = []
+        center.busyReason = { _ in busy ? .targetBusy : nil }
+        center.start = { schedule, _, _ in
+            started.append(schedule.name)
+            busy = true
+            return .started(taskID: UUID())
+        }
+        center.create(ScheduledTask(name: "Daily", prompt: "Daily check", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                    destination: destination))
+        center.create(ScheduledTask(name: "Weekly", prompt: "Weekly check",
+                                    trigger: .weekly(days: [.monday], time: ScheduleTime(hour: 10, minute: 0)),
+                                    destination: destination))
+        let weekly = try XCTUnwrap(center.schedules.first { $0.name == "Weekly" }?.id)
+        clock.now = date(19, 12, 41)
+
+        await center.checkDue()
+        XCTAssertEqual(started, ["Daily"])
+        XCTAssertEqual(center.schedule(id: weekly)?.state.runs.first?.outcome, .deferred)
+        XCTAssertEqual(center.schedule(id: weekly)?.state.runs.first?.slot, date(19, 10))
+        XCTAssertNil(center.schedule(id: weekly)?.state.lastSlot)
+        XCTAssertEqual(center.nextRun(of: try XCTUnwrap(center.schedule(id: weekly))), clock.now)
+
+        clock.now = date(19, 13)
+        await center.checkDue()
+        XCTAssertEqual(started, ["Daily"], "It waits while the first run's turn goes on")
+        busy = false
+        await center.checkDue()
+        XCTAssertEqual(started, ["Daily", "Weekly"])
+        XCTAssertEqual(center.schedule(id: weekly)?.state.runs.map(\.outcome), [.started])
+        XCTAssertEqual(center.schedule(id: weekly)?.state.lastSlot, date(19, 10))
+        busy = false
+        await center.checkDue()
+        XCTAssertEqual(started, ["Daily", "Weekly"], "Each slot runs once")
+
+        busy = true
+        clock.now = date(20, 9)
+        await center.checkDue()
+        let daily = try XCTUnwrap(center.schedules.first { $0.name == "Daily" }?.id)
+        XCTAssertEqual(center.schedule(id: daily)?.state.runs.first?.outcome, .deferred)
+        clock.now = date(21, 9, 0, 30)
+        await center.checkDue()
+        busy = false
+        await center.checkDue()
+        let runs = try XCTUnwrap(center.schedule(id: daily)?.state.runs)
+        XCTAssertEqual(runs.prefix(2).map(\.outcome), [.started, .skipped])
+        XCTAssertEqual(runs.prefix(2).map(\.slot), [date(21, 9), date(20, 9)])
+        XCTAssertEqual(runs[1].skipReason, .targetBusy)
+        XCTAssertEqual(started, ["Daily", "Weekly", "Daily"], "The stale slot does not run next to the new one")
+        XCTAssertEqual(center.schedule(id: daily)?.isEnabled, true)
+        XCTAssertNil(center.schedule(id: daily)?.state.stopReason)
+    }
+
+    func testARunThatStopsBeforeItSendsLeavesItsSlotForTheNextLaunch() async throws {
+        let clock = Clock(date(16, 20))
+        let seoul = seoul
+        let repository = InMemoryScheduledTaskRepository()
+        let center = ScheduledTaskCenter(repository: repository)
+        center.now = { clock.now }
+        center.calendar = { seoul }
+        center.create(ScheduledTask(name: "Daily", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                    destination: ScheduleDestination(harness: .openCode)))
+        clock.now = date(17, 9)
+        var replayed: [Date?] = []
+        center.start = { _, _, _ in
+            let relaunched = ScheduledTaskCenter(repository: repository)
+            relaunched.now = { clock.now }
+            relaunched.calendar = { seoul }
+            relaunched.start = { _, _, slot in replayed.append(slot); return .started(taskID: UUID()) }
+            await relaunched.checkDue()
+            return .started(taskID: UUID())
+        }
+        await center.checkDue()
+        XCTAssertEqual(replayed, [date(17, 9)], "A quit before the send leaves the slot to run after relaunch")
+        XCTAssertEqual(center.schedules[0].state.lastSlot, date(17, 9), "and the run that returned claims it")
     }
 
     func testDeferredOneOffExpiresOrCanBePausedWithoutSending() async throws {

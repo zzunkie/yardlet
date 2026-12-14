@@ -784,13 +784,24 @@ Times in results are ISO 8601 in the Mac's time zone (with the offset).
   in Yardlet that would be a new turn of that task, so it is left out), manual-only schedules (no trigger), SKILL.md
   files, random delay, and cron schedules such as monthly ones. Result rows for changes and deletions.
 
-A one-time `fireAt` continuation that finds its task busy is recorded as `deferred`, not consumed.
+A scheduled run that continues a task and finds it busy is recorded as `deferred`, not consumed, for a
+one-time `fireAt` schedule and a repeating one alike. Two schedules that continue the same task therefore
+both run when their times come together: the second waits for the first one's turn to end.
 The scheduler retries while Yardlet is open (about once a second while pending), including after a restart.
 It uses the normal idle-task send path: running turns, approval waits, edits, queued follow-ups,
-account changes and another app holding the task still prevent delivery. At 24 hours after the scheduled
-moment, a pending run becomes `expired` even if the task has just become available. Repeating and
-manual runs still skip busy targets. Pausing cancels pending delivery; changing the trigger or destination
-removes the pending record. A successful retry replaces that record with `started` and trigger `missed`.
+account changes and another app holding the task still prevent delivery. A pending one-time run becomes
+`expired` 24 hours after the scheduled moment, even if the task has just become available, and the schedule
+stops. A pending repeating run ends when the schedule's next run is due or 24 hours pass, whichever comes
+first (`ScheduleRunPolicy.deferralDeadline`): it is recorded as `skipped` with the busy target as its reason,
+the schedule stays on, and the next run goes ahead on its own, so a late slot never runs next to the one
+after it. Manual runs, and runs whose previous new task is still working, still skip.
+Pausing cancels pending delivery; changing the trigger or destination removes the pending record. A
+successful retry replaces that record with `started` and trigger `missed`.
+
+A slot is used up when the run is about to send its message or create its task
+(`ScheduledTaskCenter.claimStartingSlot`), not when the run begins: if Yardlet quits while a run is still
+preparing (moving the task to an account with room, for example), the slot runs at the next launch, and a
+run interrupted after that point does not send again.
 
 ## 3. Injection per harness
 
