@@ -345,6 +345,7 @@ final class ChatPlacementTests: XCTestCase {
 
     func testCreatingATaskResolvesItsGitOriginOffTheMainThread() async throws {
         let gate = OriginGate()
+        defer { gate.open() }
         let repository = root.appending(path: "repository", directoryHint: .isDirectory)
         let worktree = root.appending(path: "worktrees/fix", directoryHint: .isDirectory)
         for folder in [repository, worktree] {

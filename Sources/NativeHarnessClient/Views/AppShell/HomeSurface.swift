@@ -82,11 +82,15 @@ struct NewTaskHome: View {
         }
         .onChange(of: showsDesk) { relist() }
         .task(id: draft.workspaceURL) {
-            let workspace = draft.workspaceURL
-            let inRepository = await Task.detached(priority: .userInitiated) {
-                workspace.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false
-            }.value
-            if !Task.isCancelled { isInRepository = inRepository }
+            guard let workspace = draft.workspaceURL else { isInRepository = false; return }
+            if isInRepository { isInRepository = false }
+            let inRepository = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: GitWorktreeOriginResolver.isInRepository(workspace))
+                }
+            }
+            guard !Task.isCancelled, draft.workspaceURL == workspace else { return }
+            isInRepository = inRepository
         }
         .onChange(of: listFocus) { _, focus in
             if focus == nil {

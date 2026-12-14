@@ -508,7 +508,11 @@ final class AppModel {
             return owner.isHidden ? nil : owner
         }
         let originRoot = await store.resolvedWorkspaceOrigin(for: workspaceURL).originWorkspaceURL
-        if let owner = originRoot.flatMap({ projects.project(containingRoot: $0) }) {
+        if let chosen = projects.project(id: projectID) {
+            return chosen.isHidden ? nil : chosen
+        }
+        if let owner = projects.project(containingRoot: workspaceURL)
+            ?? originRoot.flatMap({ projects.project(containingRoot: $0) }) {
             return owner.isHidden ? nil : owner
         }
         guard registersProject, !projects.isChatFolder(workspaceURL) else { return nil }
