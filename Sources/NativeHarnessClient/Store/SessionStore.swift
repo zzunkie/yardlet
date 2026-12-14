@@ -25,12 +25,12 @@ final class SessionStore {
     @ObservationIgnored var onStatusChange: ((SessionRecord.ID) -> Void)?
     @ObservationIgnored private var temporaryIDs: Set<UUID> = []
     private let repository: any SessionRepository
-    @ObservationIgnored private let resolveWorkspaceOrigin: (URL) -> WorkspaceGitOrigin
+    @ObservationIgnored private let resolveWorkspaceOrigin: @Sendable (URL) -> WorkspaceGitOrigin
 
     init(
         sessions: [SessionRecord] = [],
         repository: (any SessionRepository)? = nil,
-        workspaceOrigin: @escaping (URL) -> WorkspaceGitOrigin = {
+        workspaceOrigin: @escaping @Sendable (URL) -> WorkspaceGitOrigin = {
             GitWorktreeOriginResolver.resolve(workspaceURL: $0)
         }
     ) {
@@ -42,6 +42,15 @@ final class SessionStore {
 
     func workspaceOrigin(for workspaceURL: URL) -> WorkspaceGitOrigin {
         resolveWorkspaceOrigin(workspaceURL)
+    }
+
+    func resolvedWorkspaceOrigin(for workspaceURL: URL) async -> WorkspaceGitOrigin {
+        let resolve = resolveWorkspaceOrigin
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: resolve(workspaceURL))
+            }
+        }
     }
 
     func restore() async throws {
@@ -102,7 +111,7 @@ final class SessionStore {
         isTemporary: Bool = false
     ) async throws -> SessionRecord {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolved = resolveWorkspaceOrigin(workspaceURL)
+        let resolved = await resolvedWorkspaceOrigin(for: workspaceURL)
         let origin = resolved.isWorktree ? resolved : (knownOrigin ?? resolved)
         let now = Date()
         let session = SessionRecord(
@@ -158,8 +167,12 @@ final class SessionStore {
     func recordWorkspaceOriginIfMissing(id: UUID) async throws -> SessionRecord? {
         guard let index = sessions.firstIndex(where: { $0.id == id }),
               sessions[index].originWorkspacePath == nil else { return nil }
-        let origin = resolveWorkspaceOrigin(sessions[index].workspaceURL)
-        guard origin.isWorktree else { return nil }
+        let workspaceURL = sessions[index].workspaceURL
+        let origin = await resolvedWorkspaceOrigin(for: workspaceURL)
+        guard origin.isWorktree,
+              let current = sessions.first(where: { $0.id == id }),
+              current.originWorkspacePath == nil,
+              current.workspaceURL == workspaceURL else { return nil }
         return try await modify(id) {
             $0.originWorkspacePath = origin.originWorkspacePath
             $0.worktreeName = origin.worktreeName

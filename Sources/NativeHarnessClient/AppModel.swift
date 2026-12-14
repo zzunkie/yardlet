@@ -500,26 +500,35 @@ final class AppModel {
         if hasRestoredIndex { await reconcilePersistedProviderTitles() }
     }
 
-    func projectForNewTask(workspaceURL: URL, projectID: UUID?, registersProject: Bool = false) -> Project? {
+    func projectForNewTask(workspaceURL: URL, projectID: UUID?, registersProject: Bool = false) async -> Project? {
         if let chosen = projects.project(id: projectID) {
             return chosen.isHidden ? nil : chosen
         }
-        if let owner = folderProject(of: workspaceURL) {
+        if let owner = projects.project(containingRoot: workspaceURL) {
+            return owner.isHidden ? nil : owner
+        }
+        let originRoot = await store.resolvedWorkspaceOrigin(for: workspaceURL).originWorkspaceURL
+        if let chosen = projects.project(id: projectID) {
+            return chosen.isHidden ? nil : chosen
+        }
+        if let owner = projects.project(containingRoot: workspaceURL)
+            ?? originRoot.flatMap({ projects.project(containingRoot: $0) }) {
             return owner.isHidden ? nil : owner
         }
         guard registersProject, !projects.isChatFolder(workspaceURL) else { return nil }
-        let root = store.workspaceOrigin(for: workspaceURL).originWorkspaceURL ?? workspaceURL
+        let root = originRoot ?? workspaceURL
         guard !projects.isChatFolder(root) else { return nil }
         return projects.ensureProject(forRoot: root)
     }
 
-    private func folderProject(of folder: URL) -> Project? {
-        projects.project(containingRoot: folder)
-            ?? store.workspaceOrigin(for: folder).originWorkspaceURL.flatMap { projects.project(containingRoot: $0) }
+    private func folderProject(of folder: URL) async -> Project? {
+        if let owner = projects.project(containingRoot: folder) { return owner }
+        return await store.resolvedWorkspaceOrigin(for: folder).originWorkspaceURL
+            .flatMap { projects.project(containingRoot: $0) }
     }
 
-    func startsInChats(in folder: URL) -> Bool {
-        folderProject(of: folder)?.isHidden == true
+    func startsInChats(in folder: URL) async -> Bool {
+        await folderProject(of: folder)?.isHidden == true
     }
 
     func createTask(_ submission: NewTaskDraft.Submission) async throws -> SessionRecord? {
@@ -639,12 +648,12 @@ final class AppModel {
             try connection?.validate(for: harness)
             let project = isMovedToChats
                 ? nil
-                : projectForNewTask(workspaceURL: primaryFolder, projectID: projectID, registersProject: registersProject)
-            let staysInChats = isMovedToChats || (project == nil && startsInChats(in: primaryFolder))
+                : await projectForNewTask(workspaceURL: primaryFolder, projectID: projectID, registersProject: registersProject)
+            let staysInChats = if isMovedToChats { true } else if project == nil { await startsInChats(in: primaryFolder) } else { false }
             let matchedRoot: URL = if let project, project.contains(root: primaryFolder) {
                 primaryFolder
             } else {
-                store.workspaceOrigin(for: primaryFolder).originWorkspaceURL ?? primaryFolder
+                await store.resolvedWorkspaceOrigin(for: primaryFolder).originWorkspaceURL ?? primaryFolder
             }
             let additionalRoots = project.map { project in
                 project.contains(root: matchedRoot)
@@ -2664,8 +2673,9 @@ final class AppModel {
                 entries = CodexTranscriptSnapshotProjection.entries(from: state)
             }
             let context = SideChatContext(source: current, entries: entries)
-            let project = current.isMovedToChats ? nil : projectForNewTask(workspaceURL: folder, projectID: nil)
-            let origin = store.workspaceOrigin(for: folder)
+            let project = current.isMovedToChats ? nil : await projectForNewTask(workspaceURL: folder, projectID: nil)
+            let origin = await store.resolvedWorkspaceOrigin(for: folder)
+            let staysInChats = if current.isMovedToChats { true } else { await startsInChats(in: folder) }
             let child = try await store.createSession(
                 harness: current.harness, workspaceURL: folder, runtimeExecutableURL: runtime(of: current),
                 title: L10n.format("Continuation of %@", current.title), titleOrigin: .automatic,
@@ -2674,7 +2684,7 @@ final class AppModel {
                 providerOptions: Self.inheritedOptions(current.providerOptions, harness: current.harness, chosen: [:]),
                 connection: current.connection, projectID: project?.id,
                 additionalRoots: TaskProjectMove.additionalRoots(for: folder, origin: origin.originWorkspaceURL, in: project),
-                isMovedToChats: current.isMovedToChats || startsInChats(in: folder), parentTaskID: id)
+                isMovedToChats: staysInChats, parentTaskID: id)
             guard matchingSession(current) != nil else {
                 try await discardSession(id: child.id)
                 return nil
@@ -4181,7 +4191,7 @@ final class AppModel {
         onEach: (ImportableConversation) -> Void = { _ in }
     ) async -> [String: String] {
         var failures: [String: String] = [:]
-        let enclosing = importEnclosingRoots(among: conversations)
+        let enclosing = await importEnclosingRoots(among: conversations)
         for conversation in conversations {
             let connection: ProviderConnection? = switch conversation.harness {
             case .claudeCode: claudeConnection
@@ -4221,8 +4231,8 @@ final class AppModel {
         }
         try connection?.validate(for: conversation.harness)
         try connections.saveIfFound(connection)
-        let resolved = resolvingOrigin(for: conversation)
-        let project = importProject(for: resolved, enclosingRoots: enclosingRoots)
+        let resolved = await resolvingOrigin(for: conversation)
+        let project = await importProject(for: resolved, enclosingRoots: enclosingRoots)
         let primaryFolder = ConversationImportPlacement.folder(of: resolved)
         let projectRoots = project.map { project in
             project.contains(root: primaryFolder) ? project.roots : []
@@ -4231,13 +4241,19 @@ final class AppModel {
         let additionalRoots = (projectRoots + resolved.additionalDirectories)
             .filter { seenRoots.insert(ProjectSidebarPresentation.folderKey(for: $0)).inserted }
             .map { ProjectSidebarPresentation.normalizedPath(for: $0) }
+        let staysInChats = if project != nil {
+            false
+        } else if await startsInChats(in: primaryFolder) {
+            true
+        } else {
+            await startsInChats(in: resolved.workspaceURL)
+        }
         return try await store.createSession(
             harness: resolved.harness, workspaceURL: resolved.workspaceURL, runtimeExecutableURL: runtime,
             title: resolved.title, titleOrigin: .provider, providerSessionID: resolved.providerSessionID,
             environmentScope: .native, selectsSession: selects, providerOptions: resolved.providerOptions,
             connection: connection, projectID: project?.id, additionalRoots: additionalRoots,
-            isMovedToChats: project == nil
-                && (startsInChats(in: primaryFolder) || startsInChats(in: resolved.workspaceURL)),
+            isMovedToChats: staysInChats,
             workspaceOrigin: resolved.workspaceOrigin, lastActivityAt: lastActivityAt,
             parentTaskID: TaskLineage.task(continuing: resolved.parentProviderSessionID,
                                            harness: resolved.harness, among: store.sessions,
@@ -4295,8 +4311,10 @@ final class AppModel {
         return copy
     }
 
-    private func resolvingOrigin(for conversation: ImportableConversation) -> ImportableConversation {
-        resolvingOrigin(for: conversation, origin: store.workspaceOrigin(for:))
+    private func resolvingOrigin(for conversation: ImportableConversation) async -> ImportableConversation {
+        guard conversation.workspaceOrigin == nil else { return conversation }
+        let resolved = await store.resolvedWorkspaceOrigin(for: conversation.workspaceURL)
+        return resolvingOrigin(for: conversation, origin: { _ in resolved })
     }
 
     private func shownProjectRoots() -> [URL] {
@@ -4307,7 +4325,7 @@ final class AppModel {
         projects.projects.filter(\.isHidden).flatMap(\.roots)
     }
 
-    private func importProject(for conversation: ImportableConversation, enclosingRoots: [URL]) -> Project? {
+    private func importProject(for conversation: ImportableConversation, enclosingRoots: [URL]) async -> Project? {
         switch ConversationImportPlacement.of(
             conversation,
             home: projects.chatWorkspaceHome,
@@ -4316,13 +4334,14 @@ final class AppModel {
             hiddenProjectRoots: hiddenProjectRoots()
         ) {
         case .chat: nil
-        case let .project(root): projectForNewTask(workspaceURL: root, projectID: nil, registersProject: true)
+        case let .project(root): await projectForNewTask(workspaceURL: root, projectID: nil, registersProject: true)
         }
     }
 
-    private func importEnclosingRoots(among conversations: [ImportableConversation]) -> [URL] {
-        importEnclosingRoots(amongResolved: conversations.map(resolvingOrigin(for:)),
-                             shown: shownProjectRoots(), hidden: hiddenProjectRoots())
+    private func importEnclosingRoots(among conversations: [ImportableConversation]) async -> [URL] {
+        var resolved: [ImportableConversation] = []
+        for conversation in conversations { resolved.append(await resolvingOrigin(for: conversation)) }
+        return importEnclosingRoots(amongResolved: resolved, shown: shownProjectRoots(), hidden: hiddenProjectRoots())
     }
 
     private func importEnclosingRoots(

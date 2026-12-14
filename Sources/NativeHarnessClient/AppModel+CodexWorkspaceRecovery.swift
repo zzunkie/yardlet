@@ -27,10 +27,14 @@ extension AppModel {
             await detachRuntime(of: source.id, reason: .workspaceRecovery)?.value
         }
         guard canRelocateCodex(source, changing: true) else { return nil }
+        let origin = await store.resolvedWorkspaceOrigin(for: folder)
+        let project = source.isMovedToChats ? nil : await projectForNewTask(workspaceURL: folder, projectID: nil)
+        let staysInChats = if source.isMovedToChats { true } else { await startsInChats(in: folder) }
+        guard canRelocateCodex(source, changing: true) else { return nil }
         let recovery = CodexWorkspaceRecovery(source: source, folder: folder,
-            origin: store.workspaceOrigin(for: folder),
-            project: source.isMovedToChats ? nil : projectForNewTask(workspaceURL: folder, projectID: nil),
-            isMovedToChats: source.isMovedToChats || startsInChats(in: folder),
+            origin: origin,
+            project: project,
+            isMovedToChats: staysInChats,
             runtimeURL: runtime(of: source).standardizedFileURL)
         var destination = source
         destination.relocateWorkspace(to: folder, origin: recovery.origin, project: recovery.project,
