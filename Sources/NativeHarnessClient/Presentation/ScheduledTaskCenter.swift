@@ -4,6 +4,7 @@ import Observation
 enum ScheduleStartResult: Equatable, Sendable {
     case started(taskID: UUID, account: AccountAssignment? = nil)
     case failed(String, taskID: UUID? = nil)
+    case cancelled
 }
 
 @MainActor
@@ -200,6 +201,7 @@ final class ScheduledTaskCenter {
         let calendar = calendar()
         lastCheck = now
         for schedule in schedules where !startingIDs.contains(schedule.id) {
+            guard !Task.isCancelled else { return }
             switch ScheduleRunPolicy.decide(schedule, now: now, calendar: calendar) {
             case .wait:
                 continue
@@ -254,6 +256,8 @@ final class ScheduledTaskCenter {
         case let .failed(message, taskID):
             record(ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .failed, failure: message,
                                     taskID: taskID), for: schedule.id)
+        case .cancelled:
+            break
         }
     }
 

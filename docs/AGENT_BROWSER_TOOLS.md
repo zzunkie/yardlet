@@ -801,7 +801,8 @@ successful retry replaces that record with `started` and trigger `missed`.
 A slot is used up when the run is about to send its message or create its task
 (`ScheduledTaskCenter.claimStartingSlot`), not when the run begins: if Yardlet quits while a run is still
 preparing (moving the task to an account with room, for example), the slot runs at the next launch, and a
-run interrupted after that point does not send again.
+run interrupted after that point does not send again. A run that Yardlet's closing cuts short before that point
+records nothing (no failure, no used slot), and no other run starts while Yardlet closes.
 
 ## 3. Injection per harness
 

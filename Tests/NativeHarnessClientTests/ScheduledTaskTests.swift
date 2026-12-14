@@ -589,6 +589,73 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertEqual(center.schedules[0].state.lastSlot, date(17, 9), "and the run that returned claims it")
     }
 
+    func testAQuitWhileARunPreparesLeavesItsSlotAndStartsNothingElse() async throws {
+        let clock = Clock(date(16, 20))
+        let seoul = seoul
+        let center = ScheduledTaskCenter()
+        center.now = { clock.now }
+        center.calendar = { seoul }
+        for name in ["First", "Second"] {
+            center.create(ScheduledTask(name: name, prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                        destination: ScheduleDestination(harness: .openCode)))
+        }
+        clock.now = date(17, 9)
+        var gate: CheckedContinuation<Void, Never>?
+        var started: [String] = []
+        center.start = { [unowned center] schedule, _, _ in
+            started.append(schedule.name)
+            await withCheckedContinuation { gate = $0 }
+            guard !Task.isCancelled else { return .cancelled }
+            center.claimStartingSlot(of: schedule.id)
+            return .started(taskID: UUID())
+        }
+        center.checkInterval = .seconds(60)
+        center.startLoop()
+        try await waitUntil { gate != nil }
+        center.stop()
+        gate?.resume()
+        try await waitUntil { center.startingIDs.isEmpty }
+        await Task.yield()
+        XCTAssertEqual(started, ["First"], "Nothing else starts once Yardlet is closing")
+        for schedule in center.schedules {
+            XCTAssertNil(schedule.state.lastSlot)
+            XCTAssertTrue(schedule.state.runs.isEmpty)
+            XCTAssertEqual(schedule.state.consecutiveFailures, 0)
+        }
+
+        var slots: [Date?] = []
+        center.start = { _, _, slot in slots.append(slot); return .started(taskID: UUID()) }
+        await center.checkDue()
+        XCTAssertEqual(slots, [date(17, 9), date(17, 9)], "Both slots run at the next look")
+    }
+
+    func testAWeeklyContinuationWaitsADayAtMostAndStaysOn() async throws {
+        let clock = Clock(date(18, 20))
+        let center = ScheduledTaskCenter()
+        center.now = { clock.now }
+        center.calendar = { [seoul] in seoul }
+        center.busyReason = { _ in .targetBusy }
+        center.start = { _, _, _ in XCTFail("The task stayed busy"); return .started(taskID: UUID()) }
+        center.create(ScheduledTask(name: "Weekly", prompt: "Weekly check",
+                                    trigger: .weekly(days: [.monday], time: ScheduleTime(hour: 10, minute: 0)),
+                                    destination: ScheduleDestination(mode: .continueTask, harness: .openCode,
+                                                                     targetTaskID: UUID())))
+        clock.now = date(19, 10)
+        await center.checkDue()
+        XCTAssertEqual(center.schedules[0].state.runs.first?.outcome, .deferred)
+        clock.now = date(20, 10, 0, 30)
+        XCTAssertEqual(center.nextRun(of: center.schedules[0]), date(26, 10))
+        await center.checkDue()
+        let run = try XCTUnwrap(center.schedules[0].state.runs.first)
+        XCTAssertEqual(center.schedules[0].state.runs.count, 1)
+        XCTAssertEqual(run.outcome, .skipped)
+        XCTAssertEqual(run.skipReason, .targetBusy)
+        XCTAssertEqual(run.slot, date(19, 10))
+        XCTAssertTrue(center.schedules[0].isEnabled)
+        XCTAssertNil(center.schedules[0].state.stopReason)
+        XCTAssertEqual(center.nextRun(of: center.schedules[0]), date(26, 10))
+    }
+
     func testDeferredOneOffExpiresOrCanBePausedWithoutSending() async throws {
         let clock = Clock(date(16, 20))
         let center = ScheduledTaskCenter()
