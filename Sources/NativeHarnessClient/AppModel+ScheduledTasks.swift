@@ -40,10 +40,10 @@ extension AppModel {
             }
             let previousError = errorBySessionID[id]
             let account = await moveToAccountWithRoom(target)
+            guard !Task.isCancelled else { return .cancelled }
             if let limit = planLimit(for: target) { return .failed(limit.message) }
             let text = schedule.runText(sender: scheduleSenderName(schedule),
                                         relation: TaskMessage.relation(of: schedule.agentTaskID?.uuidString ?? "", to: target))
-            guard !Task.isCancelled else { return .cancelled }
             scheduledTasks.claimStartingSlot(of: schedule.id)
             guard await deliverAutoFix(text, to: id) else {
                 let error = errorBySessionID[id]
@@ -142,7 +142,7 @@ extension AppModel {
             task.connection, harness: task.harness, model: Self.modelOption(task.providerOptions, harness: task.harness)) {
             automaticMoveTargets(for: task)
         }
-        guard let account, let connection = account.connection,
+        guard !Task.isCancelled, let account, let connection = account.connection,
               let current = store.sessions.first(where: { $0.id == task.id }),
               canMoveAutomatically(current), settlesForAccountMove(current) else { return nil }
         do { try await changeAccount(of: current, to: connection, .automatic) } catch { return nil }
