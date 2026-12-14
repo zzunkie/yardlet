@@ -10,6 +10,7 @@ final class ComposerOptionChips {
     var prepare: () async -> Void = {}
     var turnOffPlanMode: (() -> Void)?
     var redraw: () -> Void = {}
+    var host: () -> FrameworkElement? = { nil }
 
     private var isPreparing = false
     private var opensAfterPreparing: String?
@@ -33,7 +34,7 @@ final class ComposerOptionChips {
             let control = ComposerParts.control(title: title, chevron: true, name: selector.name)
             try? ToolTipService.setToolTip(control, selector.name)
             attach(key: "mode", to: control, canChoose: canChoose) { [weak self] in
-                self?.menu(selector, apply: apply, confirmations: [:], anchor: control)
+                self?.menu(selector, apply: apply, confirmations: [:])
             }
             controls.append(control)
         case nil:
@@ -49,8 +50,7 @@ final class ComposerOptionChips {
             attach(key: "permission", to: control, canChoose: canChoose || permission.explanation != nil) { [weak self] in
                 guard let self else { return nil }
                 if let selector = permission.selector, permission.showsChoices, permission.canChoose {
-                    return self.menu(selector, apply: permission.apply, confirmations: permission.confirmations,
-                                     anchor: control)
+                    return self.menu(selector, apply: permission.apply, confirmations: permission.confirmations)
                 }
                 let menu = MenuFlyout()
                 let current = MenuFlyoutItem()
@@ -98,7 +98,7 @@ final class ComposerOptionChips {
         try? ToolTipService.setToolTip(control, L10n.string("Select model"))
         let canChoose = menu.canChoose && !menu.isEmpty
         attach(key: "model", to: control, canChoose: canChoose) { [weak self] in
-            self?.modelMenu(menu, apply: slot.apply, anchor: control)
+            self?.modelMenu(menu, apply: slot.apply)
         }
         openModel = { [weak self] in
             guard control.isEnabled else { return }
@@ -154,14 +154,14 @@ final class ComposerOptionChips {
     }
 
     private func menu(_ selector: ProviderCapabilitySelector, apply: ComposerApplyPath,
-                      confirmations: [String: ComposerPermissionSlot.Confirmation], anchor: Button) -> MenuFlyout {
+                      confirmations: [String: ComposerPermissionSlot.Confirmation]) -> MenuFlyout {
         let menu = MenuFlyout()
-        append(selector, to: menu, apply: apply, confirmations: confirmations, anchor: anchor)
+        append(selector, to: menu, apply: apply, confirmations: confirmations)
         return menu
     }
 
     private func append(_ selector: ProviderCapabilitySelector, to menu: MenuFlyout, apply: ComposerApplyPath,
-                        confirmations: [String: ComposerPermissionSlot.Confirmation], anchor: Button) {
+                        confirmations: [String: ComposerPermissionSlot.Confirmation]) {
         for choice in selector.choices {
             let item = RadioMenuFlyoutItem()
             item.text = choice.name
@@ -171,24 +171,24 @@ final class ComposerOptionChips {
                 try? ToolTipService.setToolTip(item, description)
             }
             let value = choice.value
-            item.click.addHandler { [weak self, weak anchor] _, _ in
+            item.click.addHandler { [weak self] _, _ in
                 guard let self, value != selector.currentValue else { return }
-                self.pick(value, id: selector.id, apply: apply, confirmation: confirmations[value], anchor: anchor)
+                self.pick(value, id: selector.id, apply: apply, confirmation: confirmations[value])
             }
             menu.items.append(item)
         }
     }
 
-    private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath, anchor: Button) -> MenuFlyout {
+    private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath) -> MenuFlyout {
         let flyout = MenuFlyout()
-        if let model = menu.model { append(model, to: flyout, apply: apply, confirmations: [:], anchor: anchor) }
+        if let model = menu.model { append(model, to: flyout, apply: apply, confirmations: [:]) }
         if let effort = menu.effort {
             if menu.model != nil { flyout.items.append(MenuFlyoutSeparator()) }
             let heading = MenuFlyoutItem()
             heading.text = effort.name
             heading.isEnabled = false
             flyout.items.append(heading)
-            append(effort, to: flyout, apply: apply, confirmations: [:], anchor: anchor)
+            append(effort, to: flyout, apply: apply, confirmations: [:])
         }
         if let speed = menu.speed {
             if menu.model != nil || menu.effort != nil { flyout.items.append(MenuFlyoutSeparator()) }
@@ -197,9 +197,8 @@ final class ComposerOptionChips {
                 toggle.text = speed.name
                 toggle.isChecked = speed.currentValue == "on"
                 if let description = speed.description { try? ToolTipService.setToolTip(toggle, description) }
-                toggle.click.addHandler { [weak self, weak anchor] _, _ in
-                    self?.pick(speed.currentValue == "on" ? "off" : "on", id: speed.id, apply: apply, confirmation: nil,
-                               anchor: anchor)
+                toggle.click.addHandler { [weak self] _, _ in
+                    self?.pick(speed.currentValue == "on" ? "off" : "on", id: speed.id, apply: apply, confirmation: nil)
                 }
                 flyout.items.append(toggle)
             } else {
@@ -207,16 +206,20 @@ final class ComposerOptionChips {
                 heading.text = speed.name
                 heading.isEnabled = false
                 flyout.items.append(heading)
-                append(speed, to: flyout, apply: apply, confirmations: [:], anchor: anchor)
+                append(speed, to: flyout, apply: apply, confirmations: [:])
             }
         }
         return flyout
     }
 
     private func pick(_ value: String, id: String, apply: ComposerApplyPath,
-                      confirmation: ComposerPermissionSlot.Confirmation?, anchor: Button?) {
+                      confirmation: ComposerPermissionSlot.Confirmation?) {
         guard let confirmation else {
             choose(id, value, apply)
+            return
+        }
+        guard let host = host(), let root = host.xamlRoot else {
+            redraw()
             return
         }
         let dialog = ContentDialog()
@@ -225,7 +228,8 @@ final class ComposerOptionChips {
         dialog.primaryButtonText = confirmation.confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = anchor?.xamlRoot
+        dialog.xamlRoot = root
+        dialog.requestedTheme = host.actualTheme
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 redraw()

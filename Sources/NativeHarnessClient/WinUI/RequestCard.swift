@@ -563,8 +563,8 @@ final class RequestCard {
             field.placeholderText = placeholder
             field.password = input.text[step.id] ?? ""
             field.isEnabled = isAnswerable
-            field.passwordChanged.addHandler { [weak self, weak field] _, _ in
-                guard let self, let field, field.password != (self.input.text[step.id] ?? "") else { return }
+            field.passwordChanged.addHandler { [weak self] sender, _ in
+                guard let self, let field = sender as? PasswordBox, field.password != (self.input.text[step.id] ?? "") else { return }
                 self.input.setCustomAnswer(field.password, for: step)
                 if !field.password.isEmpty { self.customChosen.remove(step.id) }
                 self.refresh()
@@ -583,8 +583,8 @@ final class RequestCard {
         field.text = input.text[step.id] ?? ""
         field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        field.textChanged.addHandler { [weak self, weak field] _, _ in
-            guard let self, let field, field.text != (self.input.text[step.id] ?? "") else { return }
+        field.textChanged.addHandler { [weak self] sender, _ in
+            guard let self, let field = sender as? TextBox, field.text != (self.input.text[step.id] ?? "") else { return }
             self.input.setCustomAnswer(field.text, for: step)
             if !field.text.isEmpty { self.customChosen.remove(step.id) }
             self.refresh()
@@ -688,8 +688,8 @@ final class RequestCard {
         reason.text = input.reason
         reason.textWrapping = .wrap
         try? AutomationProperties.setName(reason, L10n.string("Tell Claude what to change"))
-        reason.textChanged.addHandler { [weak self, weak reason] _, _ in
-            guard let self, let reason else { return }
+        reason.textChanged.addHandler { [weak self] sender, _ in
+            guard let self, let reason = sender as? TextBox else { return }
             self.input.reason = reason.text
         }
         fields.append(reason)
@@ -721,8 +721,8 @@ final class RequestCard {
             box.content = field.label
             box.isEnabled = isAnswerable
             try? AutomationProperties.setName(box, field.label)
-            box.click.addHandler { [weak self, weak box] _, _ in
-                guard let self, let box else { return }
+            box.click.addHandler { [weak self] sender, _ in
+                guard let self, let box = sender as? CheckBox else { return }
                 self.input.fields[field.id] = .flag(box.isChecked == true)
                 self.refresh()
             }
@@ -753,8 +753,8 @@ final class RequestCard {
             if case let .text(text)? = form.value(of: field, in: input.fields) { box.text = text }
             box.isEnabled = isAnswerable
             try? AutomationProperties.setName(box, field.label)
-            box.textChanged.addHandler { [weak self, weak box] _, _ in
-                guard let self, let box else { return }
+            box.textChanged.addHandler { [weak self] sender, _ in
+                guard let self, let box = sender as? TextBox else { return }
                 self.input.fields[field.id] = .text(box.text)
                 self.refresh()
             }
@@ -942,13 +942,13 @@ final class RequestCard {
             let idle = hovered && isAnswerable ? WindowsTheme.hoverFill : ConversationStyle.clear
             target.background = (picked ? WindowsTheme.selectedFill : idle).brush
         }
-        row.pointerEntered.addHandler { [weak row] _, _ in
-            guard let row else { return }
+        row.pointerEntered.addHandler { sender, _ in
+            guard let row = sender as? Border else { return }
             hovered = true
             paint(row)
         }
-        row.pointerExited.addHandler { [weak row] _, _ in
-            guard let row else { return }
+        row.pointerExited.addHandler { sender, _ in
+            guard let row = sender as? Border else { return }
             hovered = false
             paint(row)
         }
@@ -1188,8 +1188,8 @@ final class CodexQuestionCard {
         field.text = input.text[step.id] ?? ""
         field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        field.textChanged.addHandler { [weak self, weak field] _, _ in
-            guard let self, let field, field.text != (self.input.text[step.id] ?? "") else { return }
+        field.textChanged.addHandler { [weak self] sender, _ in
+            guard let self, let field = sender as? TextBox, field.text != (self.input.text[step.id] ?? "") else { return }
             self.input.setCustomAnswer(field.text, for: step)
             if !field.text.isEmpty { self.customChosen.remove(step.id) }
             self.refresh()

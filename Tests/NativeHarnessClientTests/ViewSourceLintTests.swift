@@ -46,4 +46,22 @@ final class ViewSourceLintTests: XCTestCase {
             }
         }
     }
+
+    func testWindowsHandlersTakeTheirControlFromTheSenderNotAWeakWrapper() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient/WinUI")
+        let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        let handler = try NSRegularExpression(pattern: #"\.addHandler\s*\{\s*\[([^\]]*)\]"#)
+        let weakCapture = try NSRegularExpression(pattern: #"\bweak\s+(?!self\b)\w+"#)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for match in handler.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let range = Range(match.range(at: 1), in: text) else { continue }
+                let captures = String(text[range])
+                XCTAssertNil(weakCapture.firstMatch(in: captures, range: NSRange(captures.startIndex..., in: captures)),
+                             "\(file.lastPathComponent) holds a control weakly in an event handler: [\(captures)]")
+            }
+        }
+    }
 }

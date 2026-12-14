@@ -183,6 +183,7 @@ final class RemoteNewTaskPane {
         sendButton.click.addHandler { [weak self] _, _ in self?.start() }
 
         chips.redraw = { [weak self] in self?.showControls() }
+        chips.host = { [weak self] in self?.card.view }
         chips.choose = { [weak self] id, value, _ in self?.form?.choose(.providerOption(id: id, value: value)) }
         chips.prepare = { [weak self] in await self?.form?.readOptions() }
     }
