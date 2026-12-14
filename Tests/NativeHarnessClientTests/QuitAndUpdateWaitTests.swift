@@ -245,13 +245,40 @@ final class QuitAndUpdateWaitTests: XCTestCase {
         delegate.model = model
         delegate.quitComesFromUpdater = { true }
         delegate.sparkleWillRelaunch()
-        delegate.sparkleUpdatePrompt = { _ in .installNow }
+        let box = Box()
+        box.updateChoice = .waitForTasks
+        delegate.sparkleUpdatePrompt = { active in
+            box.updatePrompts.append(active.map(\.id))
+            if box.updatePrompts.count == 2 {
+                XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel,
+                               "A second Install and Relaunch while the alert is open is turned away")
+            }
+            return box.updateChoice
+        }
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateCancel)
+        XCTAssertEqual(delegate.updateWait.update, .sparkle)
 
+        box.updateChoice = .installNow
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        XCTAssertEqual(box.updatePrompts.count, 2, "The quit that came in while asking opened no second alert")
         XCTAssertEqual(RestartResumeRecord.load(from: defaults)?.trigger, .update)
-        XCTAssertFalse(delegate.updateWait.isWaiting)
+        XCTAssertFalse(delegate.updateWait.isWaiting, "Installing now ends the wait chosen before")
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater, "The shutdown is already under way")
         await model.shutdown()
+    }
+
+    func testTheSparkleOfferNamesTheVersionAndTheTasks() {
+        let claude = session(.claudeCode, title: "Tidy the release notes")
+        let cursor = session(.cursorAgent, title: "Clean up lint")
+        let alert = YardletUpdateOffer.sparkleAlert(version: "0.12.3", active: [claude, cursor], continuing: [claude.id])
+        XCTAssertEqual(alert.messageText, L10n.format("Install Yardlet %@?", "0.12.3"))
+        XCTAssertEqual(alert.informativeText,
+                       L10n.string("Tasks are still running. Yardlet can wait until they finish, then install and restart on its own.")
+                       + "\n\n" + QuitConfirmation(active: [claude, cursor], continuing: [claude.id]).message)
+        XCTAssertEqual(alert.buttons.map(\.title), [L10n.string("Restart When Tasks Finish"), L10n.string("Install and Restart"),
+                                                    L10n.string("Cancel")])
+        XCTAssertEqual(YardletUpdateOffer.sparkleAlert(version: nil, active: [claude], continuing: []).messageText,
+                       L10n.string("Install the Yardlet update?"))
     }
 
     func testSparkleQuitsComeOnlyFromInsideTheAppBundle() {
