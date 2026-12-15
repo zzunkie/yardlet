@@ -2319,6 +2319,8 @@
 "Cancel Update" = "업데이트 대기 취소";
 "Yardlet installs the update and restarts once no task is running." = "실행 중인 작업이 없으면 Yardlet이 업데이트를 설치하고 다시 시작합니다.";
 "Restart to update" = "업데이트하려면 다시 시작";
+"Install Yardlet %@?" = "Yardlet %@ 버전을 설치할까요?";
+"Install the Yardlet update?" = "Yardlet 업데이트를 설치할까요?";
 "Yardlet Instructions" = "Yardlet 지침";
 "Use Yardlet instructions" = "Yardlet 지침 사용";
 "Added to tasks Yardlet starts or resumes. A running task gets changes when it next resumes." = "Yardlet이 시작하거나 다시 여는 작업에 덧붙입니다. 실행 중인 작업은 다음에 다시 열 때 바뀐 지침을 받습니다.";

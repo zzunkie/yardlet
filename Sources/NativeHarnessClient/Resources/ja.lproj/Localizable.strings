@@ -2319,6 +2319,8 @@
 "Cancel Update" = "アップデートをキャンセル";
 "Yardlet installs the update and restarts once no task is running." = "実行中のタスクがなくなると、Yardlet がアップデートをインストールして再起動します。";
 "Restart to update" = "再起動してアップデート";
+"Install Yardlet %@?" = "Yardlet %@ をインストールしますか？";
+"Install the Yardlet update?" = "Yardlet のアップデートをインストールしますか？";
 "Yardlet Instructions" = "Yardlet 指示";
 "Use Yardlet instructions" = "Yardlet 指示を使用";
 "Added to tasks Yardlet starts or resumes. A running task gets changes when it next resumes." = "Yardlet が開始または再開するタスクに追加されます。実行中のタスクには、次回の再開時に変更が反映されます。";
