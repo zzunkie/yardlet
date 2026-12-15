@@ -2319,6 +2319,8 @@
 "Cancel Update" = "取消更新";
 "Yardlet installs the update and restarts once no task is running." = "当没有任务运行时，Yardlet 将安装更新并重启。";
 "Restart to update" = "重启以更新";
+"Install Yardlet %@?" = "安装 Yardlet %@？";
+"Install the Yardlet update?" = "安装 Yardlet 更新？";
 "Yardlet Instructions" = "Yardlet 指令";
 "Use Yardlet instructions" = "使用 Yardlet 指令";
 "Added to tasks Yardlet starts or resumes. A running task gets changes when it next resumes." = "会添加到 Yardlet 启动或恢复的任务中。正在运行的任务将在下次恢复时应用更改。";
