@@ -139,7 +139,7 @@ final class GmailMailTransportTests: XCTestCase {
         reply.draftID = try await transport.saveDraft(reply)
         reply.body = "금요일까지 회신드리겠습니다."
         _ = try await transport.saveDraft(reply)
-        try await transport.sendDraft(try XCTUnwrap(reply.draftID))
+        _ = try await transport.sendDraft(try XCTUnwrap(reply.draftID))
         try await transport.discardDraft("d-other")
 
         let writes = gmail.requests.filter { $0.method != "GET" }

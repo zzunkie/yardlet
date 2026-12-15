@@ -10,6 +10,7 @@ final class FakeMailState: @unchecked Sendable {
     private var _refusesSignIn = false
     private var _filesSentCopies = false
     private var _searchesNothing = false
+    private var _folderValidity: UInt32 = 9
 
     var inbox: (validity: UInt32, next: UInt32, messages: Int, unseen: Int) {
         get { lock.withLock { _inbox } }
@@ -27,6 +28,10 @@ final class FakeMailState: @unchecked Sendable {
     var searchesNothing: Bool {
         get { lock.withLock { _searchesNothing } }
         set { lock.withLock { _searchesNothing = newValue } }
+    }
+    var folderValidity: UInt32 {
+        get { lock.withLock { _folderValidity } }
+        set { lock.withLock { _folderValidity = newValue } }
     }
 
     func folder(_ name: String) -> [Data] {
@@ -67,7 +72,7 @@ final class FakeMailState: @unchecked Sendable {
             let counts = switch name {
             case "INBOX": "MESSAGES \(_inbox.messages) UNSEEN \(_inbox.unseen) UIDNEXT \(_inbox.next) UIDVALIDITY \(_inbox.validity)"
             case "&wqTTONO4ycDVaA-": "MESSAGES 3 UNSEEN 3 UIDNEXT 4 UIDVALIDITY 8"
-            default: "MESSAGES 0 UNSEEN 0 UIDNEXT \(messages.count + 1) UIDVALIDITY 9"
+            default: "MESSAGES 0 UNSEEN 0 UIDNEXT \(messages.count + 1) UIDVALIDITY \(_folderValidity)"
             }
             return ("* STATUS \"\(name)\" (\(counts))\r\n", "OK Status completed")
         case #"SELECT "INBOX""#:
@@ -76,7 +81,7 @@ final class FakeMailState: @unchecked Sendable {
                     + "* OK [UIDNEXT \(_inbox.next)] Next\r\n", "OK [READ-WRITE] Select completed")
         case let select where select.hasPrefix("SELECT"):
             selected = String(select.split(separator: "\"")[1])
-            return ("* \(messages.filter { $0.folder == selected }.count) EXISTS\r\n* OK [UIDVALIDITY 9] UIDs valid\r\n",
+            return ("* \(messages.filter { $0.folder == selected }.count) EXISTS\r\n* OK [UIDVALIDITY \(_folderValidity)] UIDs valid\r\n",
                     "OK [READ-WRITE] Select completed")
         case let fetch where fetch.hasPrefix("FETCH ") && fetch.hasSuffix(" \(Self.listItems)"):
             return (Self.numbers(fetch.split(separator: " ")[1]).compactMap(Self.listed).joined(), "OK Fetch completed")
@@ -111,7 +116,7 @@ final class FakeMailState: @unchecked Sendable {
             return ("* 1 FETCH (UID \(uid) BODY[] \(Self.literal(message)))\r\n", "OK Fetch completed")
         case let append where append.hasPrefix("APPEND"):
             messages.append((String(append.split(separator: "\"")[1]), literal ?? Data(), true))
-            return ("", "OK [APPENDUID 9 \(messages.count)] Append completed")
+            return ("", "OK [APPENDUID \(_folderValidity) \(messages.count)] Append completed")
         case #"CREATE "Archive""#:
             archived = true
             return ("", "OK Create completed")
@@ -175,6 +180,7 @@ final class FakeIMAPServer: MailSocket, @unchecked Sendable {
     private var waiting: (command: String, size: Int)?
     private var afterLiteral: (command: String, data: Data)?
     private var log: [String] = []
+    private var dropped = false
 
     init(answer: @escaping (String, Data?) -> (untagged: String, status: String)) {
         self.answer = answer
@@ -182,6 +188,13 @@ final class FakeIMAPServer: MailSocket, @unchecked Sendable {
     }
 
     var commands: [String] { lock.withLock { log } }
+
+    func drop() {
+        lock.withLock {
+            dropped = true
+            pending = Data()
+        }
+    }
 
     func read() async throws -> Data {
         lock.withLock {
@@ -191,7 +204,8 @@ final class FakeIMAPServer: MailSocket, @unchecked Sendable {
     }
 
     func write(_ data: Data) async throws {
-        lock.withLock {
+        try lock.withLock {
+            guard !dropped else { throw MailSocketFailure.closed }
             received.append(data)
             process()
         }
@@ -303,12 +317,17 @@ final class FakeMailOpener: MailSocketOpening, @unchecked Sendable {
     private var imap: [FakeIMAPServer] = []
     private var smtp: [FakeSMTPServer] = []
     private var log: [String] = []
+    private var _dropsIMAPOnSend = false
 
     init(imap: @escaping () -> FakeIMAPServer, sent: @escaping @Sendable (Data) -> Void = { _ in }) {
         makeIMAP = imap
         self.sent = sent
     }
 
+    var dropsIMAPOnSend: Bool {
+        get { lock.withLock { _dropsIMAPOnSend } }
+        set { lock.withLock { _dropsIMAPOnSend = newValue } }
+    }
     var imapServers: [FakeIMAPServer] { lock.withLock { imap } }
     var smtpServers: [FakeSMTPServer] { lock.withLock { smtp } }
     var opened: [String] { lock.withLock { log.filter { $0.hasPrefix("imap") } } }
@@ -317,7 +336,10 @@ final class FakeMailOpener: MailSocketOpening, @unchecked Sendable {
         lock.withLock {
             log.append("\(host):\(port) \(tls ? "tls" : "plain")")
             if host.hasPrefix("smtp") {
-                let server = FakeSMTPServer(delivered: sent)
+                let server = FakeSMTPServer { [self] message in
+                    sent(message)
+                    for server in lock.withLock({ _dropsIMAPOnSend ? imap : [] }) { server.drop() }
+                }
                 smtp.append(server)
                 return server
             }

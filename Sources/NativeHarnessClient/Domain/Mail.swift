@@ -151,6 +151,10 @@ extension MailFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct MailSentDraft: Hashable, Sendable {
+    var draftKept: Bool
+}
+
 protocol MailAccountTransport: Sendable {
     func folders() async throws -> [MailFolder]
     func inbox(pageToken: String?) async throws -> MailPage
@@ -159,7 +163,7 @@ protocol MailAccountTransport: Sendable {
     func thread(_ threadID: String) async throws -> MailThread
     func change(_ threadID: String, _ change: MailThreadChange) async throws
     func saveDraft(_ composition: MailComposition) async throws -> String
-    func sendDraft(_ draftID: String) async throws
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft
     func discardDraft(_ draftID: String) async throws
     func draftID(forMessage messageID: String) async throws -> String
     func changeCursor() async throws -> String

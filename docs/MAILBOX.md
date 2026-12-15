@@ -140,8 +140,14 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   its own `From`, `Date` and `Message-ID`; saving again saves a new one and deletes the one before.
   Sending reads the draft as saved, sends it over SMTP to its To, Cc and Bcc with the Bcc line left out of
   the message, keeps a copy in Sent unless the server already put one there (its `Message-ID` among the
-  envelopes of Sent's newest 20 messages), and deletes the draft. Once the SMTP server took the message, a
-  failure after it does not fail the send.
+  envelopes of Sent's newest 20 messages, or always on Gmail sending through `smtp.gmail.com`), and
+  deletes the draft. Once the SMTP server took the message, the message is never sent again: the Sent
+  copy and the draft's deletion run on the open connection, or on a new one when the server closed it
+  meanwhile, and a failure there does not fail the send. When the draft could still not be deleted, the
+  agent tool's answer says it was sent and that the draft is still in Drafts, so it is not sent twice.
+  A draft is deleted with `\Deleted` and `UID EXPUNGE`; on Gmail (`X-GM-EXT-1`), where that only takes a
+  label away, it is moved to the Trash and deleted there.
+  A folder's UIDVALIDITY may be 0, as Naver Mail's is; message IDs carry it as given.
 - **New mail.** The inbox's `STATUS` every minute (one command on the open connection): a new UIDVALIDITY
   reads the inbox again, a higher next UID reads the flags of the inbox's newest messages, no more than
   the UIDs given out since and at most 50, and those given a UID since the last check that are unread and
