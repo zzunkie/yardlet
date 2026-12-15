@@ -173,16 +173,25 @@ actor IMAPClient {
         try await store(uids, adding: adding, flags: flags)
     }
 
-    func uidMove(_ uids: [UInt32], to rawName: String) async throws {
+    @discardableResult
+    func uidMove(_ uids: [UInt32], to rawName: String) async throws -> (validity: UInt32, uids: [UInt32])? {
         await acquire()
         defer { release() }
-        guard !uids.isEmpty else { return }
+        guard !uids.isEmpty else { return nil }
+        let completion: Completion
         if capabilities.contains("MOVE") {
-            try await run("UID MOVE \(Self.sequenceSet(uids)) \(Self.quoted(rawName))")
+            completion = try await run("UID MOVE \(Self.sequenceSet(uids)) \(Self.quoted(rawName))")
         } else {
-            try await run("UID COPY \(Self.sequenceSet(uids)) \(Self.quoted(rawName))")
+            completion = try await run("UID COPY \(Self.sequenceSet(uids)) \(Self.quoted(rawName))")
             try await expunge(uids)
         }
+        let conditions = [completion.condition] + completion.untagged.compactMap { response -> IMAPCondition? in
+            if case let .condition(condition) = response { condition } else { nil }
+        }
+        guard let copied = conditions.first(where: { $0.code == "COPYUID" }), copied.codeArguments.count >= 3,
+              let validity = copied.codeArguments[0].number32, let set = copied.codeArguments[2].text else { return nil }
+        let moved = Self.numbers(set)
+        return moved.isEmpty ? nil : (validity, moved)
     }
 
     func uidExpunge(_ uids: [UInt32]) async throws {
@@ -241,6 +250,18 @@ actor IMAPClient {
             index = end + 1
         }
         return ranges.joined(separator: ",")
+    }
+
+    static func numbers(_ set: String) -> [UInt32] {
+        var numbers: [UInt32] = []
+        for range in set.split(separator: ",") {
+            let parts = range.split(separator: ":", omittingEmptySubsequences: false)
+            let ends = parts.compactMap { UInt32($0) }
+            guard (1...2).contains(parts.count), ends.count == parts.count,
+                  let first = ends.min(), let last = ends.max(), last - first < 10_000 else { return [] }
+            numbers += Array(first...last)
+        }
+        return numbers
     }
 
     private enum Part {

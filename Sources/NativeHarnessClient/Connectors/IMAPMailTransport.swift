@@ -14,7 +14,7 @@ struct IMAPMailTransport: MailAccountTransport {
     func thread(_ threadID: String) async throws -> MailThread { try await session.thread(threadID) }
     func change(_ threadID: String, _ change: MailThreadChange) async throws { try await session.change(threadID, change) }
     func saveDraft(_ composition: MailComposition) async throws -> String { try await session.saveDraft(composition) }
-    func sendDraft(_ draftID: String) async throws { try await session.sendDraft(draftID) }
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft { try await session.sendDraft(draftID) }
     func discardDraft(_ draftID: String) async throws { try await session.discardDraft(draftID) }
     func draftID(forMessage messageID: String) async throws -> String {
         _ = try IMAPMessageRef.parse(messageID)
@@ -33,7 +33,7 @@ struct IMAPMessageRef: Hashable, Sendable {
 
     static func parse(_ id: String) throws -> IMAPMessageRef {
         let parts = id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
-        guard parts.count == 3, let validity = UInt32(parts[0]), validity > 0, let uid = UInt32(parts[1]), uid > 0,
+        guard parts.count == 3, let validity = UInt32(parts[0]), let uid = UInt32(parts[1]), uid > 0,
               !parts[2].isEmpty, parts[2].rangeOfCharacter(from: .controlCharacters) == nil else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }
@@ -455,7 +455,7 @@ actor IMAPMailSession {
         let earlier = try composition.draftID.map(IMAPMessageRef.parse)
         let messageID = message.messageID ?? ""
         let date = message.date ?? now()
-        return try await run(retrying: false) { client in
+        let saved = try await run(retrying: false) { client in
             var outgoing = message
             if let forwarded = composition.forwardedMessageID { outgoing.attachments += try await self.files(client, of: forwarded) }
             if composition.keepsDraftFiles, let earlier { outgoing.attachments += try await self.files(client, of: earlier.id) }
@@ -470,41 +470,68 @@ actor IMAPMailSession {
             var uid = appended
             if uid == nil { uid = try await self.recent(client, selection, messageID: messageID) }
             guard let uid else { throw Self.gone }
-            if let earlier {
-                try? await self.open(client, earlier)
-                try? await client.uidExpunge([earlier.uid])
-            }
             return IMAPMessageRef(validity: validity, uid: uid, folder: drafts).id
         }
+        if let earlier, earlier.id != saved { try? await run { client in try await self.remove(client, earlier) } }
+        return saved
     }
 
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         let ref = try IMAPMessageRef.parse(draftID)
-        try await run(retrying: false) { client in
+        let (raw, messageID) = try await run(retrying: false) { client in
             try await self.open(client, ref)
             guard let raw = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]").first?.sections[""] else { throw Self.gone }
             let part = MIMEMessage.parse(raw)
             let recipients = ["To", "Cc", "Bcc"].flatMap { MailAddressList.parse(part.header($0) ?? "").map(\.address) }
             try await self.smtp().send(message: Self.withoutBcc(raw), from: self.address, recipients: recipients)
-            if let sent = try? await self.folder(client, .sent) {
-                let messageID = part.header("Message-ID")?.trimmingCharacters(in: .whitespaces)
-                var copied = false
-                if let messageID, let selection = try? await self.select(client, sent, fresh: true) {
-                    copied = (try? await self.recent(client, selection, messageID: messageID)) != nil
-                }
-                if !copied { _ = try? await client.append(sent, message: raw, flags: ["\\Seen"], date: self.now()) }
-            }
-            if (try? await self.open(client, ref)) != nil { try? await client.uidExpunge([ref.uid]) }
+            return (raw, part.header("Message-ID")?.trimmingCharacters(in: .whitespaces))
         }
+        do {
+            try await run { client in
+                try await self.fileSent(client, raw, messageID: messageID)
+                try await self.remove(client, ref)
+            }
+            return MailSentDraft(draftKept: false)
+        } catch {
+            return MailSentDraft(draftKept: true)
+        }
+    }
+
+    private func fileSent(_ client: IMAPClient, _ raw: Data, messageID: String?) async throws {
+        if await Self.isGmail(client), settings.smtpHost.caseInsensitiveCompare(Self.gmailSMTP) == .orderedSame { return }
+        do {
+            guard let sent = try await folder(client, .sent) else { return }
+            if let messageID {
+                let selection = try await select(client, sent, fresh: true)
+                if try await recent(client, selection, messageID: messageID) != nil { return }
+            }
+            _ = try await client.append(sent, message: raw, flags: ["\\Seen"], date: now())
+        } catch let failure as MailSocketFailure {
+            throw failure
+        } catch {}
     }
 
     func discardDraft(_ draftID: String) async throws {
         let ref = try IMAPMessageRef.parse(draftID)
-        try await run(retrying: false) { client in
-            try await self.open(client, ref)
-            try await client.uidExpunge([ref.uid])
-        }
+        try await run(retrying: false) { client in try await self.remove(client, ref) }
     }
+
+    private func remove(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws {
+        try await open(client, ref)
+        guard await Self.isGmail(client), let trash = try await folder(client, .trash), trash != ref.folder else {
+            try await client.uidExpunge([ref.uid])
+            return
+        }
+        guard let moved = try await client.uidMove([ref.uid], to: trash) else { return }
+        guard try await select(client, trash, fresh: true).uidValidity == moved.validity else { return }
+        try await client.uidExpunge(moved.uids)
+    }
+
+    private static func isGmail(_ client: IMAPClient) async -> Bool {
+        await client.capabilities.contains("X-GM-EXT-1")
+    }
+
+    private static let gmailSMTP = MailServerPreset.all.first { $0.id == "gmail" }?.smtp.host ?? "smtp.gmail.com"
 
     private func recent(_ client: IMAPClient, _ selection: IMAPSelection, messageID: String) async throws -> UInt32? {
         guard selection.exists > 0 else { return nil }

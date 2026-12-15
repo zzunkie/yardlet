@@ -521,9 +521,10 @@ actor FixtureMailTransport: MailAccountTransport {
         return id
     }
 
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         drafts[draftID] = nil
         sent.append(draftID)
+        return MailSentDraft(draftKept: false)
     }
 
     func discardDraft(_ draftID: String) async throws { drafts[draftID] = nil }

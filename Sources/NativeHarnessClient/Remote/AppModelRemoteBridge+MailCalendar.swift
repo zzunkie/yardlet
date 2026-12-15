@@ -129,7 +129,7 @@ extension AppModelRemoteBridge {
                 let draft = composition.composition(accountID: call.accountID, files: files.map(\.url))
                 return .success(value(try await transport.saveDraft(draft)))
             case "sendDraft":
-                try await transport.sendDraft(try required(call.draftID))
+                _ = try await transport.sendDraft(try required(call.draftID))
                 return .success(Data("{}".utf8))
             case "discardDraft":
                 try await transport.discardDraft(try required(call.draftID))

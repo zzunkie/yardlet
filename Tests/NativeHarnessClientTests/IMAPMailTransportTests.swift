@@ -186,7 +186,8 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertNotNil(draft.range(of: #"Message-ID: <[0-9a-f-]+@example\.com>\r\n"#, options: .regularExpression))
         XCTAssertTrue(draft.hasPrefix("From: "), "The account sends it, so the draft says so")
 
-        try await transport.sendDraft(second)
+        let kept = try await transport.sendDraft(second).draftKept
+        XCTAssertFalse(kept, "Removed from Drafts")
 
         let smtp = try XCTUnwrap(opener.smtpServers.first)
         XCTAssertEqual(smtp.commands, ["EHLO [127.0.0.1]", "AUTH PLAIN AGRhbmFAZXhhbXBsZS5jb20AY29ycmVjdCBob3JzZQ==",
@@ -221,7 +222,8 @@ final class IMAPMailTransportTests: XCTestCase {
         composition.draftID = nil
         let third = try await transport.saveDraft(composition)
         let before = server.commands.count
-        try await transport.sendDraft(third)
+        let keptAgain = try await transport.sendDraft(third).draftKept
+        XCTAssertFalse(keptAgain)
         XCTAssertEqual(state.folder(Self.sent).count, 2, "The client's copy of the first, the server's of this one")
         XCTAssertEqual(Array(server.commands[before...]), [
             "UID FETCH 4 (BODY.PEEK[])",
@@ -231,6 +233,99 @@ final class IMAPMailTransportTests: XCTestCase {
             #"UID STORE 4 +FLAGS.SILENT (\Deleted)"#,
             "UID EXPUNGE 4",
         ])
+    }
+
+    func testAGmailDraftLeavesThroughTrashAndASendFinishesOnAFreshConnectionWithoutSendingTwice() async throws {
+        let trash = "&1zTJwNG1-"
+        let state = FakeMailState()
+        let opener = FakeMailOpener(imap: {
+            FakeIMAPServer { command, literal in
+                if command.hasPrefix("UID MOVE ") {
+                    let uid = command.split(separator: " ")[2]
+                    return ("* OK [COPYUID 9 \(uid) 4\(uid)]\r\n* 1 EXPUNGE\r\n", "OK Move completed")
+                }
+                let (data, status) = state.answer(command, literal)
+                return (data, status.replacingOccurrences(of: "IMAP4rev1", with: "IMAP4rev1 X-GM-EXT-1"))
+            }
+        }, sent: { state.sent($0) })
+        var settings = Self.settings
+        settings.smtpHost = "smtp.gmail.com"
+        let session = makeSession(opener, settings: settings)
+        let transport = IMAPMailTransport(session: session, account: MailAccount(id: session.id, address: "dana@example.com",
+                                                                                 provider: .imap))
+        var composition = MailComposition(accountID: session.id, to: "haneul@example.com", subject: "견적", body: "첨부")
+        composition.draftID = try await transport.saveDraft(composition)
+        let draft = try await transport.saveDraft(composition)
+        XCTAssertEqual(draft, "9:2:\(Self.drafts)")
+        let first = try XCTUnwrap(opener.imapServers.first)
+        XCTAssertEqual(Array(first.commands.suffix(4)), [
+            #"UID MOVE 1 "\#(trash)""#, #"SELECT "\#(trash)""#, #"UID STORE 41 +FLAGS.SILENT (\Deleted)"#, "UID EXPUNGE 41",
+        ], "Gmail drops a draft by moving it to Trash and deleting it there")
+
+        opener.dropsIMAPOnSend = true
+        let kept = try await transport.sendDraft(draft).draftKept
+        XCTAssertFalse(kept)
+        XCTAssertEqual(opener.smtpServers.count, 1)
+        XCTAssertEqual(opener.smtpServers.first?.commands.filter { $0 == "DATA" }.count, 1, "Sent once")
+        XCTAssertTrue(state.folder(Self.sent).isEmpty, "Gmail's SMTP files the Sent copy itself")
+        XCTAssertEqual(opener.imapServers.count, 2)
+        XCTAssertEqual(opener.imapServers.last?.commands.dropFirst(), [
+            #"SELECT "\#(Self.drafts)""#, #"LIST "" "*""#, #"UID MOVE 2 "\#(trash)""#, #"SELECT "\#(trash)""#,
+            #"UID STORE 42 +FLAGS.SILENT (\Deleted)"#, "UID EXPUNGE 42",
+        ], "The connection closed while the message went out, so a new one removes the draft")
+
+        opener.dropsIMAPOnSend = false
+        let discarded = try await transport.saveDraft(MailComposition(accountID: session.id, to: "min@example.com", body: "Price"))
+        try await transport.discardDraft(discarded)
+        XCTAssertEqual(opener.imapServers.last?.commands.suffix(2).first, #"UID STORE 43 +FLAGS.SILENT (\Deleted)"#)
+
+        opener.dropsIMAPOnSend = true
+        let unsent = try await transport.saveDraft(MailComposition(accountID: session.id, to: "min@example.com", body: "Price"))
+        state.refusesSignIn = true
+        let runner = MailAccountToolRunner(transport: transport, account: transport.account)
+        let answer = try await runner.call(MailAccountToolCatalog.sendDraft, .object(["draftId": .string(unsent)]))
+        XCTAssertFalse(answer.isError, "The message went out, so the send did not fail")
+        let reply = try JSONDecoder().decode(ToolJSON.self, from: Data(answer.text.utf8))
+        XCTAssertEqual(reply["sent"], .bool(true))
+        XCTAssertEqual(reply["draftKept"], .bool(true), answer.text)
+        XCTAssertTrue(reply["warning"]?.stringValue?.contains("Do not send it again") == true, answer.text)
+        XCTAssertEqual(opener.smtpServers.count, 2, "Each send went out once")
+    }
+
+    func testAFolderWhoseUIDValidityIsZeroListsReadsWritesAndWatches() async throws {
+        let state = FakeMailState()
+        state.inbox = (validity: 0, next: 12, messages: 2, unseen: 1)
+        state.folderValidity = 0
+        let opener = FakeMailOpener(imap: { FakeIMAPServer(answer: state.answer) }, sent: { state.sent($0) })
+        let session = makeSession(opener)
+        let transport = IMAPMailTransport(session: session, account: MailAccount(id: session.id, address: "dana@example.com",
+                                                                                 provider: .imap))
+        let page = try await transport.inbox(pageToken: nil)
+        XCTAssertEqual(page.threads.map(\.id.threadID), ["0:11:INBOX", "0:10:INBOX"])
+        let found = try await transport.search("Price", pageToken: nil)
+        XCTAssertEqual(found.threads.map(\.id.threadID), ["0:11:INBOX"])
+        let thread = try await transport.thread("0:10:INBOX")
+        XCTAssertEqual(thread.messages.first?.subject, "회의 자료")
+        try await transport.change("0:11:INBOX", .read(true))
+        XCTAssertThrowsError(try IMAPMessageRef.parse("0:0:INBOX"))
+
+        var composition = MailComposition(accountID: session.id, to: "haneul@example.com", body: "첨부")
+        composition.draftID = try await transport.saveDraft(composition)
+        XCTAssertEqual(composition.draftID, "0:1:\(Self.drafts)")
+        let draft = try await transport.saveDraft(composition)
+        XCTAssertEqual(draft, "0:2:\(Self.drafts)")
+        let kept = try await transport.sendDraft(draft).draftKept
+        XCTAssertFalse(kept)
+        let discarded = try await transport.saveDraft(MailComposition(accountID: session.id, to: "min@example.com", body: "Price"))
+        try await transport.discardDraft(discarded)
+        let server = try XCTUnwrap(opener.imapServers.first)
+        for uid in [1, 2, 4] { XCTAssertTrue(server.commands.contains("UID EXPUNGE \(uid)"), "\(uid): \(server.commands)") }
+
+        let cursor = try await transport.changeCursor()
+        XCTAssertEqual(cursor, "0:12:2:1")
+        state.inbox = (validity: 0, next: 14, messages: 4, unseen: 2)
+        let arrived = try await transport.changes(since: cursor)
+        XCTAssertEqual(arrived.arrivedThreadIDs, ["0:13:INBOX"])
     }
 
     func testNewMailIsTheInboxStatusAndTheUnreadMessagesAfterTheLastUID() async throws {
@@ -441,9 +536,9 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertTrue(center.mailAccounts().isEmpty)
     }
 
-    private func makeSession(_ opener: FakeMailOpener) -> IMAPMailSession {
+    private func makeSession(_ opener: FakeMailOpener, settings: MailServerSettings = settings) -> IMAPMailSession {
         let id = UUID()
-        return IMAPMailSession(id: id, address: "dana@example.com", settings: Self.settings,
+        return IMAPMailSession(id: id, address: "dana@example.com", settings: settings,
                                credentials: InMemoryConnectorCredentialStore([id: .password("correct horse")]),
                                sockets: opener, now: { Self.now })
     }

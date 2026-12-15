@@ -301,8 +301,9 @@ struct OutlookMailTransport: MailAccountTransport {
         }
     }
 
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         _ = try await api.post(["me", "messages", try GraphAPI.segment(draftID), "send"], .object([:]))
+        return MailSentDraft(draftKept: false)
     }
 
     func discardDraft(_ draftID: String) async throws {

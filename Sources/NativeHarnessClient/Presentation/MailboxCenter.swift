@@ -302,7 +302,7 @@ final class MailboxCenter {
         guard let transport = transports[composition.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
         }
-        try await transport.sendDraft(draftID)
+        _ = try await transport.sendDraft(draftID)
         await afterWriting(composition)
     }
 

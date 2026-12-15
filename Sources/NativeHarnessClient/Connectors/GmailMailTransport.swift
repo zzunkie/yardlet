@@ -131,8 +131,9 @@ struct GmailMailTransport: MailAccountTransport {
         return id
     }
 
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         _ = try await api.post("users/me/drafts/send", .object(["id": .string(try GmailAPI.segment(draftID))]))
+        return MailSentDraft(draftKept: false)
     }
 
     func discardDraft(_ draftID: String) async throws {

@@ -188,8 +188,13 @@ struct MailAccountToolRunner {
 
     private func send(_ arguments: [String: ToolJSON]) async throws -> ToolJSON {
         let id = try Arguments.required(arguments, "draftId")
-        try await transport.sendDraft(id)
-        return .object(["sent": .bool(true), "draftId": .string(id)])
+        var answer: [String: ToolJSON] = ["sent": .bool(true), "draftId": .string(id)]
+        if try await transport.sendDraft(id).draftKept {
+            answer["draftKept"] = .bool(true)
+            answer["warning"] = .string("The message was sent, but its draft could not be removed from Drafts. "
+                + "Do not send it again; tell the user to delete the draft so it is not sent twice.")
+        }
+        return .object(answer)
     }
 
     static func line(_ thread: MailThreadSummary) -> ToolJSON {

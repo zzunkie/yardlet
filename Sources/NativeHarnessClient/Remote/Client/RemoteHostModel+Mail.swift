@@ -86,8 +86,9 @@ struct RemoteMailTransport: MailAccountTransport {
         return try decode(RemoteMailWire.Value.self, answer).value
     }
 
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         _ = try await call("sendDraft", RemoteMailWire.encode(Call(accountID: accountID, draftID: draftID)), [])
+        return MailSentDraft(draftKept: false)
     }
 
     func discardDraft(_ draftID: String) async throws {

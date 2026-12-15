@@ -854,11 +854,12 @@ private actor RecordingMailTransport: MailAccountTransport {
         draftsByID[id] = composition
         return id
     }
-    func sendDraft(_ draftID: String) async throws {
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft {
         guard let composition = draftsByID.removeValue(forKey: draftID) else {
             throw MailFailure(kind: .unavailable, message: "Missing draft")
         }
         sentCompositions.append(composition)
+        return MailSentDraft(draftKept: false)
     }
     func discardDraft(_ draftID: String) async throws { draftsByID[draftID] = nil }
     func draftID(forMessage messageID: String) async throws -> String { "draft-\(messageID)" }

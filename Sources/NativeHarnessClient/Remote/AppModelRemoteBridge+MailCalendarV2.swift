@@ -383,7 +383,7 @@ extension AppModelRemoteBridge {
             composition.replyToMessageID = replyToMessageID
 
             let draftID = try await transport.saveDraft(composition)
-            try await transport.sendDraft(draftID)
+            _ = try await transport.sendDraft(draftID)
             await center.afterWriting(composition)
             return .success(RemoteMailCalendarV2Response(sent: true, threadId: replyThreadID))
         } catch let error as RemoteError {
@@ -448,7 +448,7 @@ extension AppModelRemoteBridge {
             }
 
             let draftID = try await transport.saveDraft(composition)
-            try await transport.sendDraft(draftID)
+            _ = try await transport.sendDraft(draftID)
             await center.afterWriting(composition)
             return .success(RemoteMailCalendarV2Response(sent: true, threadId: threadID))
         } catch let error as RemoteError {
