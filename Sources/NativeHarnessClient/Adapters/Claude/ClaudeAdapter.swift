@@ -230,7 +230,7 @@ actor ClaudeAdapter:
 
     private func agentToolConfigPath(for localSessionID: UUID) -> String? {
         guard let server = agentToolServerByLocalSessionID[localSessionID] else { return nil }
-        return (try? server.writeClaudeConfig(for: localSessionID))?.path(percentEncoded: false)
+        return (try? server.writeClaudeConfig(for: localSessionID))?.nativePath
     }
 
     private func launchSettings(for localSessionID: UUID) -> String? {

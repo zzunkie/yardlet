@@ -39,6 +39,7 @@ final class YardletApp: XamlApplication {
         let activeCounter = activeCounter
         MainActor.assumeIsolated { activeCounter?.stop() }
         self.activeCounter = nil
+        MainActor.assumeIsolated { WindowsAgentToolService.shared.shutDown() }
         self.updater = nil
         self.tray = nil
         closeToTray = nil
@@ -50,6 +51,7 @@ final class YardletApp: XamlApplication {
         let (window, updater, tray, closeToTray, links, activeCounter) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention)
+            WindowsAgentToolService.shared.attach(to: model)
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
             Task { await remote.start() }
