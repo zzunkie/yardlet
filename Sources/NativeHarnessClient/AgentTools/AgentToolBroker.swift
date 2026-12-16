@@ -226,7 +226,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             allowed += ComputerUseToolCatalog.tools.filter(\.readOnly).map(\.name)
         }
         return AgentToolServerLaunch(
-            command: executable.path(percentEncoded: false),
+            command: executable.nativePath,
             environment: launchEnvironment,
             privateDirectory: environment.privateDirectory,
             leftOutServerURLs: connectorScope?.leftOutNativeServers.map(\.url) ?? [],

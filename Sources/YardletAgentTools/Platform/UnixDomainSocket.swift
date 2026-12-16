@@ -10,6 +10,7 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
     case unsafeDirectory(String)
     case system(String, Int32)
     case unsupportedPlatform
+    case unexpectedPeer(String)
     case closed
 
     package var description: String {
@@ -18,6 +19,7 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
         case .unsafeDirectory(let path): "The socket directory is not private to this user: \(path)"
         case .system(let call, let code): "\(call) failed: \(String(cString: strerror(code))) (\(code))"
         case .unsupportedPlatform: "Local tool connections are not supported on this platform yet"
+        case .unexpectedPeer(let path): "Another program holds Yardlet's tool endpoint: \(path)"
         case .closed: "The connection closed early"
         }
     }
@@ -339,6 +341,8 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         guard let appProcess else { return false }
         #if canImport(Darwin) || canImport(Glibc)
         return kill(appProcess, 0) != 0 && errno == ESRCH
+        #elseif os(Windows)
+        return WindowsProcessStatus.hasExited(appProcess)
         #else
         return false
         #endif
@@ -372,7 +376,7 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         let request = AgentToolCall(token: token, session: session, tool: "", arguments: .object([:]),
                                     method: AgentToolCall.listMethod)
         guard let body = try? JSONEncoder().encode(request) else { return nil }
-        if let reply = await Self.exchange(endpoint: endpoint, body: body, timeout: 30) {
+        if let reply = await exchange(endpoint: endpoint, body: body, timeout: 30) {
             return try? JSONDecoder().decode(AgentToolList.self, from: reply)
         }
         if appProcessHasExited {
@@ -389,20 +393,28 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
                                     method: AgentToolCall.watchMethod)
         guard let body = try? JSONEncoder().encode(request) else { return .unavailable }
         let timeout = TimeInterval(AgentToolListWatching.hold.components.seconds) + 30
-        guard let reply = await Self.exchange(endpoint: endpoint, body: body, timeout: timeout),
+        guard let reply = await exchange(endpoint: endpoint, body: body, timeout: timeout),
               let answer = try? JSONDecoder().decode(AgentToolListWatchReply.self, from: reply)
         else { return appProcessHasExited ? .released : .unavailable }
         if answer.released { return .released }
         return answer.changed ? .changed : .unchanged
     }
 
-    private static func exchange(endpoint: String, body: Data, timeout: TimeInterval) async -> Data? {
-        await withCheckedContinuation { continuation in
+    private func exchange(endpoint: String, body: Data, timeout: TimeInterval) async -> Data? {
+        #if os(Windows)
+        let server = appProcess
+        #endif
+        return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 #if canImport(Darwin) || canImport(Glibc)
                 continuation.resume(returning: try? UnixDomainSocket.exchange(
                     path: endpoint, request: body, timeout: timeout,
                     maximumReplyLength: AgentToolFraming.maximumResultLength
+                ))
+                #elseif os(Windows)
+                continuation.resume(returning: try? WindowsNamedPipe.exchange(
+                    path: endpoint, request: body, timeout: timeout,
+                    maximumReplyLength: AgentToolFraming.maximumResultLength, server: server
                 ))
                 #else
                 continuation.resume(returning: nil)
@@ -413,12 +425,19 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
 
     private static func exchange(endpoint: String, request: Data, timeout: TimeInterval,
                                  appProcess: Int32?) -> AgentToolResult {
-        #if canImport(Darwin) || canImport(Glibc)
+        #if canImport(Darwin) || canImport(Glibc) || os(Windows)
         do {
+            #if os(Windows)
+            let reply = try WindowsNamedPipe.exchange(
+                path: endpoint, request: request, timeout: timeout,
+                maximumReplyLength: AgentToolFraming.maximumResultLength, server: appProcess
+            )
+            #else
             let reply = try UnixDomainSocket.exchange(
                 path: endpoint, request: request, timeout: timeout,
                 maximumReplyLength: AgentToolFraming.maximumResultLength
             )
+            #endif
             guard let result = try? JSONDecoder().decode(AgentToolResult.self, from: reply) else {
                 return .failure("Yardlet sent a reply this MCP server could not read, so whether the call took effect "
                     + "is unknown. Yardlet and yardlet-mcp may be from different builds.", .outcomeUnknown,
@@ -448,6 +467,8 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         }
         #if canImport(Darwin) || canImport(Glibc)
         let running = kill(appProcess, 0) == 0 || errno == EPERM
+        #elseif os(Windows)
+        let running = !WindowsProcessStatus.hasExited(appProcess)
         #else
         let running = false
         #endif

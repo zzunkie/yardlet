@@ -41,7 +41,8 @@ $stage = Join-Path $work 'pack'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null
 $main = 'NativeHarnessClient.exe'
-Copy-Item (Join-Path $Binaries $main) $stage
+$helper = 'yardlet-mcp.exe'
+Copy-Item (Join-Path $Binaries $main), (Join-Path $Binaries $helper) $stage
 Get-ChildItem $Binaries -File | Where-Object { $_.Extension -in '.dll', '.pri', '.winmd' } | Copy-Item -Destination $stage
 Get-ChildItem $Binaries -Directory | Where-Object Name -match 'resources|bundle|^WindowsAppRuntime$' |
     Copy-Item -Destination $stage -Recurse
@@ -73,7 +74,9 @@ if ($UpdateFeed) {
 $icon = Join-Path $stage 'Yardlet.ico'
 & (Join-Path $PSScriptRoot 'set-app-icon.ps1') -Executable (Join-Path $stage $main) -Icon $icon -Version $Version
 $executables = @(Get-ChildItem $stage -Recurse -File -Filter '*.exe' | ForEach-Object Name)
-if ($executables.Count -ne 1 -or $executables[0] -ne $main) { throw "The app's folder has other executables: $executables" }
+if (Compare-Object ($executables | Sort-Object) (@($main, $helper) | Sort-Object)) {
+    throw "The app's folder has other executables than $main and ${helper}: $executables"
+}
 Get-ChildItem $stage -Recurse -File | Measure-Object -Property Length -Sum |
     ForEach-Object { "Packed: $($_.Count) files, $([math]::Round($_.Sum / 1MB, 1)) MB, version $Version" }
 
