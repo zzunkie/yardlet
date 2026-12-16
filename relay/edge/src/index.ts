@@ -14,6 +14,11 @@ const FEEDS: Record<string, Arch> = { "/appcast.xml": "arm64", "/appcast-x86_64.
 const ACTION_PATH = "/_e";
 const SITE_ACTIONS = new Set(["dl_arm64", "dl_x86_64", "dl_apk", "copy_brew", "click_github", "click_appstore"]);
 const MAX_ACTION_BODY = 512;
+const ACTIVE_PATH = "/_p";
+const MAX_ACTIVE_BODY = 256;
+const ACTIVE_PLATFORMS = new Set(["macos", "windows"]);
+const ACTIVE_ARCHS = new Set(["arm64", "x86_64"]);
+const VERSION = /^\d{1,4}(?:\.\d{1,4}){1,3}$/;
 const DOWNLOAD = /^\/([a-z0-9-]{1,32})\/(arm64|x86_64)(?:\/(\d{1,4}\.\d{1,4}\.\d{1,4}))?\/?$/;
 const CHANNELS = new Set(["site", "readme", "homebrew", "github", "docs"]);
 const EDGE_AGENT = "yardlet-edge";
@@ -43,6 +48,7 @@ export default {
     const siteHost = new URL(env.FEED_ORIGIN ?? DEFAULT_FEED_ORIGIN).hostname;
     if (url.hostname === siteHost) {
       if (url.pathname === ACTION_PATH) return handleSiteAction(request, env, siteHost);
+      if (url.pathname === ACTIVE_PATH) return handleActive(request, env);
       const feed = FEEDS[url.pathname];
       if (feed) return passFeed(request, env, feed);
       return passSitePage(request, env, url, siteHost);
@@ -100,6 +106,39 @@ async function handleSiteAction(request: Request, env: EdgeEnv, siteHost: string
   return noContent();
 }
 
+async function handleActive(request: Request, env: EdgeEnv): Promise<Response> {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const noContent = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+  const agent = request.headers.get("user-agent");
+  if (isSiteBot(agent) || yardletVersion(agent) === null) return noContent;
+
+  let raw = "";
+  try {
+    raw = await request.text();
+  } catch {
+    return noContent;
+  }
+  if (!raw || new TextEncoder().encode(raw).length > MAX_ACTIVE_BODY) return noContent;
+
+  let payload: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return noContent;
+    payload = parsed as Record<string, unknown>;
+  } catch {
+    return noContent;
+  }
+
+  const { platform, arch, version, d, w, m } = payload;
+  if (typeof platform !== "string" || !ACTIVE_PLATFORMS.has(platform)) return noContent;
+  if (typeof arch !== "string" || !ACTIVE_ARCHS.has(arch)) return noContent;
+  if (typeof version !== "string" || !VERSION.test(version)) return noContent;
+  if (typeof d !== "boolean" || typeof w !== "boolean" || typeof m !== "boolean" || !(d || w || m)) return noContent;
+
+  count(env.METRICS, "app.active", [platform, arch, version], [d ? 1 : 0, w ? 1 : 0, m ? 1 : 0]);
+  return noContent;
+}
+
 async function passFeed(request: Request, env: EdgeEnv, arch: Arch): Promise<Response> {
   const response = await fetch(request);
   const version = request.method === "GET" && response.status < 400 ? yardletVersion(request.headers.get("user-agent")) : null;
@@ -125,7 +164,7 @@ async function passSitePage(request: Request, env: EdgeEnv, url: URL, siteHost: 
 export function yardletVersion(agent: string | null): string | null {
   const match = /(?:^|\s)Yardlet\/(\S+)/.exec(agent ?? "");
   if (!match) return null;
-  return /^\d{1,4}(?:\.\d{1,4}){1,3}$/.test(match[1]) ? match[1] : "other";
+  return VERSION.test(match[1]) ? match[1] : "other";
 }
 
 export function isBot(agent: string | null): boolean {

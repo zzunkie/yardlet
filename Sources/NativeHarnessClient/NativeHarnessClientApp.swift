@@ -197,6 +197,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     let stagedUpdate = YardletStagedUpdate()
     private var quitIsForWaitedUpdate = false
     let sparkle = YardletSparkle()
+    var activeCounter: ActiveCounter?
     private var sparkleRelaunchIsPending = false
     private var reopensAfterQuit = false
     var terminationPrompt: (([SessionRecord]) -> Bool)?
@@ -563,6 +564,12 @@ struct NativeHarnessClientApp: App {
                     }
                     if !model.usesVisualFixture, !QABackground.isOn, appDelegate.sparkle == nil {
                         appDelegate.stagedUpdate.start()
+                    }
+                    if !model.usesVisualFixture, !QABackground.isOn, appDelegate.activeCounter == nil {
+                        appDelegate.activeCounter = ActiveCounter.release(
+                            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                            isRelease: YardletSparkle.isConfigured(Bundle.main.infoDictionary))
+                        appDelegate.activeCounter?.start()
                     }
                     model.agentTools = MacAgentToolService.shared.broker
                     MacAgentToolService.shared.tabs.prepareSession = { [weak model] id in

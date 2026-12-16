@@ -81,6 +81,7 @@ binding nothing is counted, and a failed write never fails a request (`src/metri
 | `account.signInFailed` | provider (or `unknown`), error | a provider callback or a code exchange fails |
 | `account.mac` | `added` or `removed` (amount in `double1`) | a Mac is registered to an account or leaves it |
 | `account.deleted` | | an account is deleted |
+| `app.active` | `macos` or `windows`, `arm64` or `x86_64`, Yardlet version; `double1`, `double2`, `double3` are 1 when the ping is the app's first of the UTC day, ISO week or month | a signed release has run for 5 minutes and has a day, week or month it has not reported (`POST /_p`, edge Worker) |
 | `update.check` | Yardlet version, `arm64` or `x86_64` | Sparkle reads an appcast (edge Worker) |
 | `download` | channel, `arm64` or `x86_64`, `latest` or `pinned`, source, landing/referring path | someone follows a download link (edge Worker) |
 | `site.visit` | normalized page path, referring host (`utm:<tag>`, `internal`, or `direct`) | someone opens a `yardlet.app` HTML page (edge Worker) |
@@ -114,6 +115,13 @@ toolchain, lock file, tests and CI, and the relay's counts dataset.
   full URL or identifier stored. `POST https://yardlet.app/_e` accepts same-origin anonymous conversion beacons
   (`site.action`) for download clicks, Homebrew copy, GitHub, and App Store links with the tab's first-touch source
   and landing/current paths.
+- Active counts: `POST https://yardlet.app/_p` takes `{"platform":"macos"|"windows","arch":"arm64"|"x86_64","version":"<n.n[.n[.n]]>","d":bool,"w":bool,"m":bool}`
+  (at most 256 bytes) from a `Yardlet/<version>` user agent and writes one `app.active` point: blobs
+  `["app.active", platform, arch, version]`, doubles `[d, w, m]` as 1 or 0. The app sends it at most once per
+  UTC day and only when one of the three is new, so summing `double1`, `double2` or `double3` over a day, week or
+  month gives daily, weekly and monthly active apps. Nothing identifies the app or the Mac or PC: no IP address,
+  header, device, account or install ID is stored. Any other user agent, a body that does not match exactly, or
+  one with all three `false` is answered `204` and not counted; other methods get `405`.
 - Update feeds: routes on `yardlet.app/appcast.xml` (Apple silicon) and `yardlet.app/appcast-x86_64.xml` (Intel)
   pass each request on to the site unchanged, so Sparkle gets the same feed, headers and caching as before. A
   `GET` from Sparkle counts one `update.check` under the Yardlet version in its user agent

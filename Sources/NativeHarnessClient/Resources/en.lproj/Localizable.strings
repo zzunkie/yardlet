@@ -3079,6 +3079,8 @@
 /* Updates through Sparkle in a public build: the Yardlet menu's and the account menu's check, and Settings › General's switch (2026-10-26). */
 "Check for Updates…" = "Check for Updates…";
 "Automatically check for updates" = "Automatically check for updates";
+"Send anonymous usage counts" = "Send anonymous usage counts";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded.";
 
 /* Two-factor codes for the person (vault §14) */
 "This page has no code field to fill." = "This page has no code field to fill.";

@@ -159,6 +159,7 @@ final class GeneralSettings {
     let view = StackPanel()
     var onTrayPreferenceChange: () -> Void = {}
     private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
+    private let activeCountToggle = SettingsGroup.toggle(named: L10n.string("Send anonymous usage counts"))
     private let updater: WindowsUpdater?
     private let log: QAEventLog
     private let checkButton = Button()
@@ -180,6 +181,15 @@ final class GeneralSettings {
         let language = SettingsGroup.row(title: L10n.string("Language"),
                                          description: L10n.string("Applies the next time you open Yardlet"),
                                          control: Self.languageChoice()).row
+        activeCountToggle.isOn = ActiveCountPreference.isOn()
+        activeCountToggle.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.activeCountToggle.isOn != ActiveCountPreference.isOn() else { return }
+            ActiveCountPreference.setOn(self.activeCountToggle.isOn)
+            self.log.write("settings: anonymous usage counts \(self.activeCountToggle.isOn ? "on" : "off")")
+        }
+        let activeCounts = SettingsGroup.row(title: L10n.string("Send anonymous usage counts"), description: L10n.string(
+            "At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded."),
+                                             control: activeCountToggle).row
         checkButton.content = L10n.string("Check for Updates")
         try? AutomationProperties.setName(checkButton, L10n.string("Check for Updates"))
         checkButton.click.addHandler { [weak self] _, _ in self?.check() }
@@ -187,12 +197,14 @@ final class GeneralSettings {
         let (row, line) = SettingsGroup.row(title: version, description: Self.updateText(updater),
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
-        view.children.append(SettingsGroup([tray, language, row]).view)
+        view.children.append(SettingsGroup([tray, language, row, activeCounts]).view)
     }
 
     func show() {
         let isShown = MenuBarPreference.isShown()
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
+        let countsActive = ActiveCountPreference.isOn()
+        if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         if !isChecking, updater?.downloaded != nil { updateLine.text = Self.updateText(updater) }
     }
 
