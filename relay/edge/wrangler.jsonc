@@ -29,6 +29,7 @@
     { "pattern": "yardlet.app/pt-BR", "zone_name": "yardlet.app" },
     { "pattern": "yardlet.app/pt-BR/*", "zone_name": "yardlet.app" },
     { "pattern": "yardlet.app/_e", "zone_name": "yardlet.app" },
+    { "pattern": "yardlet.app/_p", "zone_name": "yardlet.app" },
     { "pattern": "yardlet.app/appcast.xml", "zone_name": "yardlet.app" },
     { "pattern": "yardlet.app/appcast-x86_64.xml", "zone_name": "yardlet.app" },
     { "pattern": "dl.yardlet.app", "custom_domain": true }

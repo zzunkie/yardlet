@@ -156,7 +156,13 @@ remove Yardlet's own data as well:
 
 ## Privacy
 
-Yardlet has no analytics: the app collects and sends no usage data, and no server receives your work.
+No server receives your work. The only usage data the app sends is an anonymous active count: a signed release
+that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
+yes-or-no flags to `yardlet.app/_p`, at most once per UTC day and only when it is the app's first report of that
+day, ISO week or month. It carries no device or install ID, account or conversation, and the server stores no IP
+address ([relay/README.md](relay/README.md#edge-worker)). The app keeps only the last reported day, week and
+month. Turn it off in **Settings > General > Send anonymous usage counts**, which also forgets those three;
+development builds, QA runs and CI never send it.
 Task metadata, drafts and reading caches live under `~/.yardlet`; agent sessions stay in each agent's own store.
 
 If you pair a phone or another Mac with the remote and it is away from your network, its end-to-end encrypted messages pass

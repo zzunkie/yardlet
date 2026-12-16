@@ -10,6 +10,7 @@ final class YardletApp: XamlApplication {
     private var tray: WindowsTrayIcon?
     private var closeToTray: WindowsCloseToTray?
     private var links: WindowsLinkReceiver?
+    private var activeCounter: ActiveCounter?
 
     required init() {
         super.init()
@@ -35,6 +36,9 @@ final class YardletApp: XamlApplication {
         let links = links
         MainActor.assumeIsolated { links?.remove() }
         self.links = nil
+        let activeCounter = activeCounter
+        MainActor.assumeIsolated { activeCounter?.stop() }
+        self.activeCounter = nil
         self.updater = nil
         self.tray = nil
         closeToTray = nil
@@ -43,7 +47,7 @@ final class YardletApp: XamlApplication {
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater, tray, closeToTray, links) = MainActor.assumeIsolated {
+        let (window, updater, tray, closeToTray, links, activeCounter) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention)
             let remote = RemoteControlService.live(model: model)
@@ -72,6 +76,8 @@ final class YardletApp: XamlApplication {
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
             updater?.start()
+            let activeCounter = ActiveCounter.release(version: updater?.currentVersion, isRelease: updater != nil)
+            activeCounter?.start()
             let closeToTray = handle.map { handle in
                 WindowsCloseToTray(
                     window: handle,
@@ -86,12 +92,13 @@ final class YardletApp: XamlApplication {
                         if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
                     })
             }
-            return (window, updater, tray, closeToTray, links)
+            return (window, updater, tray, closeToTray, links, activeCounter)
         }
         mainWindow = window
         self.updater = updater
         self.tray = tray
         self.closeToTray = closeToTray
         self.links = links
+        self.activeCounter = activeCounter
     }
 }

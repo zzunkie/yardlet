@@ -515,6 +515,17 @@ extension YardletSetting {
             return nil
         }),
         keywords: "update Yardlet, new version")
+
+    static let anonymousActiveCounts = YardletSetting(
+        id: "anonymous_active_counts", section: .general, generalGroup: .app, symbol: "chart.bar",
+        title: L10n.string("Send anonymous usage counts"),
+        detail: L10n.string("At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded."),
+        values: .onOff,
+        storage: appSwitch({ ActiveCountPreference.isOn(in: $0.defaults) }, { context, isOn in
+            ActiveCountPreference.setOn(isOn, in: context.defaults)
+            return nil
+        }),
+        keywords: "analytics, telemetry, statistics, privacy, DAU")
 }
 
 extension YardletSetting {
@@ -744,7 +755,7 @@ extension YardletSetting {
 @MainActor
 enum YardletSettingCatalog {
     static let all: [YardletSetting] = [
-        .language, .showInMenuBar, .launchAtLogin, .mailbox, .calendar, .simulator, .computerUse, .checkForUpdates,
+        .language, .showInMenuBar, .launchAtLogin, .mailbox, .calendar, .simulator, .computerUse, .checkForUpdates, .anonymousActiveCounts,
         .sendShortcut, .followUpBehavior, .antigravityLiveSteer, .nextMessageSuggestions, .claudeContextLimit, .idleCompaction, .agentCodeMode, .autoFixFailingCI, .showTaskServers, .continueAfterRestart,
         .keepScreenUnlocked, .keepWorkingWithLidClosed,
         .shareTerminal, .terminalLocation,

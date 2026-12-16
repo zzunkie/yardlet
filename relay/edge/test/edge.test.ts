@@ -271,3 +271,78 @@ describe("site actions", () => {
     expect(points).toEqual([]);
   });
 });
+
+describe("active counts", () => {
+  const APP = "Yardlet/0.11.32";
+
+  function ping(env: EdgeEnv, body: unknown, init: RequestInit = {}): Promise<Response> {
+    return call(env, "https://yardlet.app/_p", {
+      method: "POST",
+      headers: { "user-agent": APP, "content-type": "application/json", "cf-connecting-ip": "203.0.113.9", ...(init.headers ?? {}) },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+      ...(init.method ? { method: init.method } : {}),
+    });
+  }
+
+  it("counts one point per ping with platform, architecture, version and day, week and month flags", async () => {
+    const { points, dataset } = metrics();
+    const pings = [
+      { platform: "macos", arch: "arm64", version: "0.11.32", d: true, w: true, m: true },
+      { platform: "macos", arch: "x86_64", version: "0.11.32", d: true, w: false, m: false },
+      { platform: "windows", arch: "x86_64", version: "1.0", d: false, w: true, m: false },
+      { platform: "windows", arch: "arm64", version: "1.2.3.4", d: false, w: false, m: true },
+    ];
+    for (const body of pings) {
+      const response = await ping({ METRICS: dataset }, body);
+      expect(response.status).toBe(204);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(points).toEqual([
+      { indexes: ["app.active"], blobs: ["app.active", "macos", "arm64", "0.11.32"], doubles: [1, 1, 1] },
+      { indexes: ["app.active"], blobs: ["app.active", "macos", "x86_64", "0.11.32"], doubles: [1, 0, 0] },
+      { indexes: ["app.active"], blobs: ["app.active", "windows", "x86_64", "1.0"], doubles: [0, 1, 0] },
+      { indexes: ["app.active"], blobs: ["app.active", "windows", "arm64", "1.2.3.4"], doubles: [0, 0, 1] },
+    ]);
+    expect(JSON.stringify(points)).not.toContain("203.0.113.9");
+  });
+
+  it("ignores bots, other clients, malformed or oversized bodies, and pings with nothing new", async () => {
+    const { points, dataset } = metrics();
+    const good = { platform: "macos", arch: "arm64", version: "0.11.32", d: true, w: false, m: false };
+    for (const agent of [SAFARI, "Googlebot/2.1", "curl/8.7.1", "Yardlet/0.11.32 curl/8.7.1", ""]) {
+      expect((await ping({ METRICS: dataset }, good, { headers: { "user-agent": agent } })).status).toBe(204);
+    }
+    for (const body of [
+      { ...good, platform: "linux" },
+      { ...good, arch: "aarch64" },
+      { ...good, version: "0.11.32-beta" },
+      { ...good, version: "1" },
+      { ...good, version: 11 },
+      { ...good, d: "true" },
+      { ...good, w: 1 },
+      { platform: "macos", arch: "arm64", version: "0.11.32", d: true },
+      { ...good, d: false, w: false, m: false },
+      [good],
+      "{bad json",
+      "",
+      JSON.stringify({ ...good, pad: "x".repeat(200) }),
+    ]) {
+      const response = await ping({ METRICS: dataset }, body);
+      expect(response.status).toBe(204);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(points).toEqual([]);
+  });
+
+  it("answers other methods with 405 and counts nothing without a dataset", async () => {
+    const { points, dataset } = metrics();
+    for (const method of ["GET", "PUT"]) {
+      const response = await call({ METRICS: dataset }, "https://yardlet.app/_p", { method, headers: { "user-agent": "Yardlet/0.11.32" } });
+      expect(response.status).toBe(405);
+      expect(response.headers.get("allow")).toBe("POST");
+    }
+    expect(points).toEqual([]);
+    const response = await ping({}, { platform: "macos", arch: "arm64", version: "0.11.32", d: true, w: true, m: true });
+    expect(response.status).toBe(204);
+  });
+});

@@ -10,10 +10,11 @@ export function isExcluded(list: string | undefined, id: string | undefined): bo
   return false;
 }
 
-export function count(dataset: AnalyticsEngineDataset | undefined, event: string, labels: string[] = [], n = 1): void {
+export function count(dataset: AnalyticsEngineDataset | undefined, event: string, labels: string[] = [], n: number | number[] = 1): void {
   if (!dataset) return;
   try {
-    dataset.writeDataPoint({ indexes: [event], blobs: [event, ...labels.map((label) => label.slice(0, MAX_LABEL))], doubles: [n] });
+    const doubles = Array.isArray(n) ? n : [n];
+    dataset.writeDataPoint({ indexes: [event], blobs: [event, ...labels.map((label) => label.slice(0, MAX_LABEL))], doubles });
   } catch {
   }
 }
