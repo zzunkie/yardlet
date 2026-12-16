@@ -684,8 +684,8 @@ reads (`releases.win.json`). The pack id is `YardletApp`, not `Yardlet`: Velopac
 id>`, moves aside a folder it finds there that is not empty and deletes it once the install succeeds, and empties that
 folder when the app is removed (its `install.rs` and `uninstall.rs`), and `%LOCALAPPDATA%\Yardlet` is the app's data.
 
-What goes in is the app's executable and only that executable, so a program the build made for a check, such as
-`yardlet-remote-fixture.exe`, stays out; the libraries and resource folder the build put beside it; the Windows App
+What goes in is the app's executable and Yardlet's MCP server beside it (`yardlet-mcp.exe`), and no other executable,
+so a program the build made for a check, such as `yardlet-remote-fixture.exe`, stays out; the libraries and resource folder the build put beside it; the Windows App
 SDK's bootstrapper and the Windows App Runtime's x64 packages (about 50 MB, nearly all of it the framework); the Swift
 runtime; the relay the build carries (`place-relay.ps1`); Velopack's C library,
 `velopack_libc_win_x64_msvc.dll`, at the version and SHA-256 the script pins; and, when `-UpdateFeed` names one, the
