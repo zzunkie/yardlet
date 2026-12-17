@@ -103,6 +103,12 @@ final class SettingsPane {
         set { connect.onRemove = newValue }
     }
 
+    func revealConnectors(adding: Bool) {
+        show(.connectors)
+        try? view.updateLayout()
+        if adding { connectors?.add() }
+    }
+
     func revealConnect() {
         show(.remote)
         try? view.updateLayout()

@@ -705,9 +705,10 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
 - **Windows:** Settings › Connectors (`WinUI/ConnectorSettings.swift`) draws the same list, rows, state words, switch,
   action and `…` menu from `ConnectorSettingsProjection`, and the claude.ai account connectors switch. Its Add connector
   dialog (`WinUI/ConnectorAddDialog.swift`) has the search, "Connect in one click" (without the Mac's three data
-  services and Xcode), "Paste a key or token" (without App Store Connect and mail) and "Another MCP server". Not there
-  yet: "You use these elsewhere", the Google, Microsoft 365, Slack and Zoom pages, registries, program pages, icons, and
-  connectors in the composer's "+".
+  services and Xcode), "Paste a key or token" (without App Store Connect and mail) and "Another MCP server". The composer's
+  "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
+  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
+  yet: "You use these elsewhere", the Google, Microsoft 365, Slack and Zoom pages, registries, program pages and icons.
 
 What the person does (per service):
 

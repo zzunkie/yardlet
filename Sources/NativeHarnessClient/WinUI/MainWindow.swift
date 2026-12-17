@@ -161,6 +161,10 @@ final class MainWindow {
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
+        composer.onManageConnectors = { [weak self] adding in
+            self?.showSettings()
+            self?.settings?.revealConnectors(adding: adding)
+        }
         keys.install(on: root)
         self.keys = keys
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }

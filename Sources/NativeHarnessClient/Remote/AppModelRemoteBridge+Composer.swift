@@ -39,12 +39,7 @@ extension AppModelRemoteBridge {
     }
 
     private static func readComposerState(session: SessionRecord, model: AppModel) -> RemoteComposerState {
-        let center = model.connectorCenter
-        let scope = model.connectorScopeBySessionID[session.id] ?? ConnectorTaskScope(harness: session.harness)
-        let list = ComposerConnectorList.make(Self.composerOptions(of: session, in: model).connectors,
-            connectors: center?.agentConnectors ?? [],
-            taskState: { center?.state(of: $0, inTask: session.id, scope: scope) ?? .on },
-            standInServerNames: Set(scope.leftOutNativeServers.map(\.name)))
+        let list = model.composerConnectorList(for: session, slot: Self.composerOptions(of: session, in: model).connectors)
         let rows = list?.rows.map { row in
             RemoteComposerConnector(id: row.id, name: row.name, state: String(describing: row.state),
                 toolCount: row.toolCount, source: row.source == .yardlet ? "yardlet" : "session",

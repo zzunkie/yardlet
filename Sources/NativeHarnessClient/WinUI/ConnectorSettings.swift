@@ -426,7 +426,7 @@ final class ConnectorSettings {
         }
     }
 
-    private func add(query: String = "") {
+    func add(query: String = "") {
         let dialog = ConnectorAddDialog(center: center, query: query)
         adding = dialog
         dialog.show(in: view) { [weak self] in self?.adding = nil }
