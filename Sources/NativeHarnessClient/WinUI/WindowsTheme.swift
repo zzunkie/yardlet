@@ -43,7 +43,35 @@ enum WindowsTheme {
     fileprivate static var colors: [ThemeColor] = []
     private(set) static var isDark = false
 
+    private static var systemColors: UWP.UISettings?
+
+    /// The accent follows Windows' accent color, as the Mac's "System" accent follows the Mac's: a shade darker on a
+    /// light background and lighter on a dark one, as Windows' own accent text does, and again when the person
+    /// picks another in Settings › Personalization › Colors.
+    static func followSystemAccent() {
+        guard systemColors == nil else { return }
+        let settings = UWP.UISettings()
+        systemColors = settings
+        applySystemAccent(settings)
+        settings.colorValuesChanged.addHandler { _, _ in
+            Task { @MainActor in
+                guard let settings = WindowsTheme.systemColors else { return }
+                WindowsTheme.applySystemAccent(settings)
+            }
+        }
+    }
+
+    private static func applySystemAccent(_ settings: UWP.UISettings) {
+        guard let light = try? settings.getColorValue(.accentDark1),
+              let dark = try? settings.getColorValue(.accentLight2) else { return }
+        accent.change(light: light, dark: dark)
+        composerFocusBorder.change(light: UWP.Color(a: 82, r: light.r, g: light.g, b: light.b),
+                                   dark: UWP.Color(a: 97, r: dark.r, g: dark.g, b: dark.b))
+        QAEventLog.shared.write("accent: #\(String(format: "%02X%02X%02X", light.r, light.g, light.b))")
+    }
+
     static func follow(_ root: FrameworkElement) {
+        followSystemAccent()
         requestedRoots.removeAll { $0.root == nil }
         let requested = RequestedRoot()
         requested.root = root
@@ -102,8 +130,8 @@ private final class RequestedRoot {
 @MainActor
 final class ThemeColor {
     let brush: SolidColorBrush
-    private let light: UWP.Color
-    private let dark: UWP.Color
+    private var light: UWP.Color
+    private var dark: UWP.Color
 
     init(light: UWP.Color, dark: UWP.Color) {
         self.light = light
@@ -113,6 +141,12 @@ final class ThemeColor {
     }
 
     var color: UWP.Color { WindowsTheme.isDark ? dark : light }
+
+    fileprivate func change(light: UWP.Color, dark: UWP.Color) {
+        self.light = light
+        self.dark = dark
+        apply(dark: WindowsTheme.isDark)
+    }
 
     fileprivate func apply(dark isDark: Bool) {
         brush.color = isDark ? dark : light
