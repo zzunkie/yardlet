@@ -1352,6 +1352,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "서버가 Yardlet이 읽을 수 없는 응답을 보냈습니다(%@).";
 "The server ended the session." = "서버가 세션을 끝냈습니다.";
 "The keychain refused the connector's credential: %@" = "키체인이 커넥터 자격 증명을 거부했습니다: %@";
+"Windows refused the connector's credential: %@" = "Windows가 커넥터 자격 증명을 거부했습니다: %@";
 "Sign-in was not completed" = "로그인이 완료되지 않았습니다";
 "Connected to Yardlet" = "Yardlet에 연결되었습니다";
 "You can close this tab and return to Yardlet." = "이 탭을 닫고 Yardlet으로 돌아가도 됩니다.";
@@ -1396,6 +1397,7 @@
 "No connectors yet" = "아직 연결한 커넥터가 없습니다";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude 작업이 각 Claude 계정이 claude.ai에 연결해 둔 커넥터도 불러옵니다. 여기에도 연결한 서비스는 두 번 보입니다.";
 "Pick a service. Sign-ins and keys stay in your keychain." = "서비스를 고르세요. 로그인 정보와 키는 키체인에 보관됩니다.";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "서비스를 고르세요. 로그인 정보와 키는 이 컴퓨터에 Windows 계정으로 봉인해 보관합니다.";
 "Connect in one click" = "한 번에 연결";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "누르면 바로 추가합니다. 로그인이 있는 서비스는 브라우저가 열리고, 로그인해 허용하면 끝납니다.";
 "Paste a key or token" = "키나 토큰 붙여 넣기";

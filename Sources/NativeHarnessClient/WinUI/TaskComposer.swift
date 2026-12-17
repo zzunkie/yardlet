@@ -27,6 +27,7 @@ final class TaskComposer {
 
     var onSent: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onManageConnectors: ((_ adding: Bool) -> Void)?
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -89,6 +90,17 @@ final class TaskComposer {
             guard let self, let id = self.sessionID, let shown = self.shown, shown.id == id else { return nil }
             return (self.model.composerDrafts.tasks.draft(for: id), shown.options.input)
         }
+        attachments.connectors = { [weak self] in
+            guard let self, let session = self.session, let shown = self.shown, shown.id == session.id else { return nil }
+            return self.model.composerConnectorList(for: session, slot: shown.options.connectors)
+        }
+        attachments.onConnectorSwitch = { [weak self] id, on in
+            guard let self, let session = self.session else { return }
+            self.log.write("composer connector: \(on ? "on" : "off")")
+            self.model.connectorCenter?.setConnector(id, on: on, inTask: session.id)
+        }
+        attachments.onConnectorSignIn = { [weak self] id in self?.signInConnector(id) }
+        attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
         ComposerKeys.prepare(field, send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -219,6 +231,16 @@ final class TaskComposer {
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
                      missingFolder: model.missingTaskFolders[id]?.localizedDescription)
+    }
+
+    private func signInConnector(_ id: UUID) {
+        guard let center = model.connectorCenter, let record = center.record(id) else { return }
+        if center.needsAccountApp(for: record) || record.needsSetupBeforeConnecting
+            || (record.authorization == .token && record.status == .signInRequired) {
+            onManageConnectors?(false)
+        } else {
+            center.reconnect(id)
+        }
     }
 
     private func showEdit(_ editing: ConversationEditState?) {

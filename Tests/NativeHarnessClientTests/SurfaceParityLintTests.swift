@@ -47,6 +47,7 @@ final class SurfaceParityLintTests: XCTestCase {
     private static let desktopProjections = Set([
         "AccountListProjection",
         "BackgroundTasksProjection",
+        "ConnectorSettingsProjection",
         "ComposerSessionOptionsProjection",
         "ConversationFileChangeProjection",
         "NewTaskHomeListsProjection",

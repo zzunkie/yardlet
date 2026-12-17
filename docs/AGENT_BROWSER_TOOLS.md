@@ -833,6 +833,17 @@ cannot report the configuration, Yardlet leaves the plan setting alone. This als
   exists, its owner and permissions are checked and narrowed), the socket is 0600, and each connection is checked with
   `getpeereid` for the same user. When the app ends it removes them, and at start it removes the folders of processes
   that ended. The path must be short (`sun_path` is 104 bytes), so it uses the PID instead of the bundle ID.
+- On Windows the endpoint is a named pipe, `\\.\pipe\Yardlet-tools-<pid>-<random>`, with the same framing
+  (`Sources/YardletAgentTools/Platform/WindowsNamedPipe.swift`). The app creates its first instance with
+  `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a name another program already holds fails instead of being shared, and every
+  instance with a security descriptor that grants access to the app's user alone and `PIPE_REJECT_REMOTE_CLIENTS`. The
+  caller's process comes from `GetNamedPipeClientProcessId`, and `yardlet-mcp.exe` checks with
+  `GetNamedPipeServerProcessId` that the pipe it opened is held by the process `YARDLET_TOOLS_APP_PID` names before it
+  sends the token; it opens the pipe at the identification level, so the app cannot act as its caller. The app's
+  private folder is `%TEMP%\Yardlet-tools-<pid>`; folders of runs that ended are removed at start, as on the Mac. A
+  process runs under a task's harness when its parents, read from a process snapshot, reach that harness's process,
+  each parent started before its child (`WindowsProcessAncestry`), so a parent ID Windows has given to a newer process
+  does not count.
 - Server: the environment variables `YARDLET_TOOLS_SOCKET`, `YARDLET_TOOLS_TOKEN` (a 256-bit random value per task, kept
   while the app runs), `YARDLET_TOOLS_SESSION` (the task ID) and `YARDLET_TOOLS_APP_PID` (the app run's process ID). Each call is one request and one answer on one
   connection, framed as a 4-byte length + JSON. When the request's `method` is `tools/list`, the app returns that task's
@@ -867,12 +878,14 @@ cannot report the configuration, Yardlet leaves the plan setting alone. This als
 | Location | Contents | Layer |
 |---|---|---|
 | `Sources/YardletAgentTools/` | MCP server (initialize, list, call, errors, protocol version negotiation), tool list and schemas, IPC messages and framing | Engine (Foundation only) |
-| `Sources/YardletAgentTools/Platform/UnixDomainSocket.swift` | Socket listener and client | POSIX. Windows needs a named pipe with the same framing |
+| `Sources/YardletAgentTools/Platform/UnixDomainSocket.swift` | Socket listener and client | POSIX |
+| `Sources/YardletAgentTools/Platform/WindowsNamedPipe.swift` | Named pipe listener and client with the same framing | Windows |
 | `Sources/YardletMCP/main.swift` | The `yardlet-mcp` executable | |
 | `Sources/NativeHarnessClient/AgentTools/` | Injection forms, the token broker (split into browser tools and connector tools), tools → CDP, snapshot, keys, tabs and dialogs | Engine |
 | `Sources/NativeHarnessClient/AgentTools/BrowserAgentNetwork.swift` | `BrowserNetworkLog`: a tab's network record, in-flight XHR and fetch for `networkIdle`, address scrubbing | Engine |
 | `Sources/NativeHarnessClient/AgentTools/BrowserAgentLayout.swift` | Element boxes from `DOMSnapshot.captureSnapshot` for `viewportOnly` and `annotate`, frames placed in page coordinates, the cue the panel's cursor draws | Engine |
 | `Sources/NativeHarnessClient/Platform/macOS/AgentTools/MacAgentToolService.swift` | Bundle path, socket, host connection, App Nap | macOS |
+| `Sources/NativeHarnessClient/Platform/Windows/WindowsAgentToolService.swift` | `yardlet-mcp.exe` beside the app, the pipe, the caller's process check | Windows |
 | `Sources/NativeHarnessClient/Platform/macOS/AgentTools/BrowserScreenshotMarks.swift` | The boxes and reference badges `annotate` draws on a screenshot | macOS |
 | `Sources/YardletAgentTools/TaskSuggestionToolCatalog.swift` | Definitions of `spawn_task` and `dismiss_task`, ID format, result sentences | Engine (Foundation only) |
 | `Sources/YardletAgentTools/WidgetToolCatalog.swift` | Definition of `show_widget`, its limits and result sentence | Engine (Foundation only) |

@@ -1,0 +1,175 @@
+import Foundation
+import WinSDK
+import YardletAgentTools
+
+@MainActor
+final class WindowsAgentToolService {
+    static let shared = WindowsAgentToolService()
+
+    let broker: AgentToolBroker
+    let connectors: ConnectorCenter
+    var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
+    var bringsForward: @MainActor () -> Void = {}
+    private let directory: URL
+    private let endpoint: String
+    private var listener: WindowsNamedPipeListener?
+
+    nonisolated static var executableURL: URL? {
+        guard let app = Bundle.main.executableURL else { return nil }
+        let helper = app.deletingLastPathComponent().appending(path: "\(AgentToolEnvironment.executableName).exe")
+        return FileManager.default.isExecutableFile(atPath: helper.path(percentEncoded: false)) ? helper : nil
+    }
+
+    private init() {
+        let temporary = FileManager.default.temporaryDirectory
+        Task.detached(priority: .utility) { Self.removeDirectoriesOfEndedRuns(in: temporary) }
+        directory = temporary.appending(path: "\(Self.directoryPrefix)\(GetCurrentProcessId())", directoryHint: .isDirectory)
+        endpoint = WindowsNamedPipe.endpoint(prefix: Self.directoryPrefix)
+        let tabs = BrowserAgentTabs { nil }
+        var environment = AgentToolBroker.Environment(executableURL: Self.executableURL, endpoint: endpoint,
+                                                      privateDirectory: directory)
+        environment.isEnabled = { false }
+        broker = AgentToolBroker(environment: environment,
+                                 tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
+        broker.sharesTerminal = { false }
+        broker.codeModeSetting = { .off }
+        connectors = ConnectorCenter(environment: Self.connectorEnvironment())
+        broker.connectors = connectors
+        connectors.onToolsChanged = { [weak broker, weak connectors] in
+            if let connectors {
+                let services = connectors.agentConnectors.filter { $0.status == .connected }.map { record in
+                    if let service = record.localService, service.sharesToolsAcrossAccounts { return service.name }
+                    return record.name
+                }
+                broker?.keepConnectorReadApprovals(for: Set(services))
+            }
+            broker?.toolsMayHaveChanged()
+        }
+        broker.startEndpoint = { [unowned self] in try startListener() }
+    }
+
+    func attach(to model: AppModel) {
+        model.agentTools = broker
+        broker.suggestions = model
+        broker.sessions = model
+        broker.schedules = model
+        broker.approvals = model
+        broker.isTaskInTurn = { [weak model] in model?.isInTurn($0) ?? false }
+        broker.callerProcessCheck = { [weak model] session, process in
+            guard let roots = model?.agentToolHarnessProcesses(for: session) else { return true }
+            guard let process else { return false }
+            return WindowsProcessAncestry.process(process, descendsFromAnyOf: roots)
+        }
+        model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
+            .appending(path: "agent-runs", directoryHint: .isDirectory)
+        model.connectorCenter = connectors
+        connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
+        connectors.setNativeHomes { [weak model] in
+            NativeMCPHome.all(connections: model?.connections.connections ?? [])
+        }
+        bringsForward = { [weak model] in model?.bringForwardFromMenuBar() }
+#if DEBUG
+        connectors.followQARequest()
+#endif
+    }
+
+    private static func connectorEnvironment() -> ConnectorCenter.Environment {
+        let info = Bundle.main.infoDictionary
+        var environment = ConnectorCenter.Environment(
+            repository: FileConnectorRepository.live(),
+            credentials: connectorCredentials(),
+            http: URLSessionConnectorTransport(),
+            userAgent: WindowsOAuthUserAgent(
+                confirmation: { await WindowsAgentToolService.shared.confirmsSignIn?($0) ?? false },
+                bringForward: { WindowsAgentToolService.shared.bringsForward() }),
+            sha256: WindowsOAuthUserAgent.sha256,
+            clientVersion: info?["CFBundleShortVersionString"] as? String ?? "0"
+        )
+        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: info)
+        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: info)
+        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: info)
+        environment.copyToClipboard = { ConversationStyle.copy($0) }
+        environment.registries = .live
+        if let root = try? AppModel.windowsStorageRootURL() {
+            environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
+        }
+        return environment
+    }
+
+    private static func connectorCredentials() -> any ConnectorCredentialStoring {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS"] == "1" {
+            return InMemoryConnectorCredentialStore()
+        }
+#endif
+        return WindowsConnectorCredentialStore.live()
+    }
+
+    func shutDown() {
+        connectors.finishSaving()
+        listener?.stop()
+        listener = nil
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func startListener() throws {
+        if listener != nil { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let broker = broker
+        listener = try WindowsNamedPipeListener(path: endpoint) { body, peer in
+            await broker.respond(to: body, peer: peer)
+        }
+    }
+
+    private nonisolated static let directoryPrefix = "Yardlet-tools-"
+
+    private nonisolated static func removeDirectoriesOfEndedRuns(in temporary: URL) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: temporary.path(percentEncoded: false))) ?? []
+        for name in names where name.hasPrefix(directoryPrefix) {
+            guard let process = Int32(name.dropFirst(directoryPrefix.count)), DWORD(bitPattern: process) != GetCurrentProcessId(),
+                  WindowsProcessStatus.hasExited(process) else { continue }
+            try? FileManager.default.removeItem(at: temporary.appending(path: name, directoryHint: .isDirectory))
+        }
+    }
+}
+
+enum WindowsProcessAncestry {
+    static func process(_ process: Int32, descendsFromAnyOf ancestors: Set<Int32>) -> Bool {
+        let table = snapshot()
+        var current = DWORD(bitPattern: process)
+        var childCreated = creationTime(of: current)
+        for _ in 0..<64 {
+            if ancestors.contains(Int32(bitPattern: current)) { return true }
+            guard let parent = table[current], parent != 0, parent != current else { return false }
+            let parentCreated = creationTime(of: parent)
+            if let parentCreated, let childCreated, parentCreated > childCreated { return false }
+            current = parent
+            childCreated = parentCreated
+        }
+        return false
+    }
+
+    private static func snapshot() -> [DWORD: DWORD] {
+        guard let handle = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0), handle != INVALID_HANDLE_VALUE else {
+            return [:]
+        }
+        defer { CloseHandle(handle) }
+        var table: [DWORD: DWORD] = [:]
+        var entry = PROCESSENTRY32W()
+        entry.dwSize = DWORD(MemoryLayout<PROCESSENTRY32W>.size)
+        guard Process32FirstW(handle, &entry) else { return [:] }
+        repeat {
+            table[entry.th32ProcessID] = entry.th32ParentProcessID
+        } while Process32NextW(handle, &entry)
+        return table
+    }
+
+    private static func creationTime(of process: DWORD) -> UInt64? {
+        guard let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, process) else { return nil }
+        defer { CloseHandle(handle) }
+        var created = FILETIME(), exited = FILETIME(), kernel = FILETIME(), user = FILETIME()
+        guard GetProcessTimes(handle, &created, &exited, &kernel, &user) else { return nil }
+        return UInt64(created.dwHighDateTime) << 32 | UInt64(created.dwLowDateTime)
+    }
+}

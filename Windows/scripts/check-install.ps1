@@ -253,7 +253,7 @@ if ($absent.Count) { Finish "not in place after Setup: $($absent -join ', ')" }
 if (-not (Test-Path $executable)) { Finish 'not installed' }
 Check-VersionInfo 'installed' $FirstVersion
 $summary.executables = @(Get-ChildItem (Join-Path $installRoot 'current') -Recurse -File -Filter '*.exe' | ForEach-Object Name) -join ', '
-if ($summary.executables -ne 'NativeHarnessClient.exe') { Finish "other executables installed: $($summary.executables)" }
+if ($summary.executables -ne 'NativeHarnessClient.exe, yardlet-mcp.exe') { Finish "other executables installed: $($summary.executables)" }
 $summary.relay = Test-Path (Join-Path $installRoot 'current\YardletRelayURL')
 if (-not $summary.relay) { Finish 'the relay the app was built with is not installed' }
 $summary.icons = [InstalledFile]::Icons($executable)

@@ -74,7 +74,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         guard let server = agentToolServerByLocalSessionID[localSessionID],
               let file = try? server.writePiExtension(for: localSessionID) else { return [] }
         agentToolExtensionByLocalSessionID[localSessionID] = file
-        return ["-e", file.path(percentEncoded: false)]
+        return ["-e", file.nativePath]
     }
 
     private func forgetAgentToolServer(for localSessionID: UUID) {

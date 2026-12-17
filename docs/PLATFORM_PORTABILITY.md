@@ -656,10 +656,12 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 
 **What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned. Settings has no
 switch for checking for updates, and Appearance has no interface size, color preset or code font size, as the Mac's
-has: the Windows screens draw at fixed sizes. The
-Yardlet MCP server: its endpoint is a Unix domain socket (`Sources/YardletAgentTools/Platform/UnixDomainSocket.swift`)
-with no named pipe in its place, and the app carries no `yardlet-mcp.exe`, so a Windows task has no connectors and none
-of Yardlet's session, schedule, task or browser tools. A Windows layer for the rest of what `Platform/Portable/` stands in for:
+has: the Windows screens draw at fixed sizes. Connectors: a Windows task gets Yardlet's MCP server
+(`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
+with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault or code mode tools,
+since the Windows app has no terminal, browser host or vault yet. Its connectors keep their credentials sealed with
+DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
+adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
@@ -668,8 +670,8 @@ commands; and a browser host. Until the app is installed with a Start menu short
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
-host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+", as the
-task composer has none. The remote has nothing that keeps the computer awake on power. Until Foundation
+host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+". The
+task composer has its connectors in "+" but no @ mentions or slash command list. The remote has nothing that keeps the computer awake on power. Until Foundation
 there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that
 does not decrypt from a piece of one: a paired device that sends such a frame holds the frames after it, other phones'
 too, until the bytes reach the limit (4 + 65,535 bytes) and are dropped, and a phone whose frame was dropped is out of
@@ -684,8 +686,8 @@ reads (`releases.win.json`). The pack id is `YardletApp`, not `Yardlet`: Velopac
 id>`, moves aside a folder it finds there that is not empty and deletes it once the install succeeds, and empties that
 folder when the app is removed (its `install.rs` and `uninstall.rs`), and `%LOCALAPPDATA%\Yardlet` is the app's data.
 
-What goes in is the app's executable and only that executable, so a program the build made for a check, such as
-`yardlet-remote-fixture.exe`, stays out; the libraries and resource folder the build put beside it; the Windows App
+What goes in is the app's executable and Yardlet's MCP server beside it (`yardlet-mcp.exe`), and no other executable,
+so a program the build made for a check, such as `yardlet-remote-fixture.exe`, stays out; the libraries and resource folder the build put beside it; the Windows App
 SDK's bootstrapper and the Windows App Runtime's x64 packages (about 50 MB, nearly all of it the framework); the Swift
 runtime; the relay the build carries (`place-relay.ps1`); Velopack's C library,
 `velopack_libc_win_x64_msvc.dll`, at the version and SHA-256 the script pins; and, when `-UpdateFeed` names one, the
