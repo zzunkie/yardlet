@@ -4,9 +4,6 @@ import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
 
-/// Scheduled tasks, as the Mac's (`Views/Schedules/`): the schedules by the day they run next, the Claude sessions'
-/// own schedules, and those turned off or done, beside the chosen one's page with its details, instructions and runs.
-/// The engine's `ScheduledTaskCenter` runs them; this screen lists, makes, changes and removes them.
 @MainActor
 final class SchedulesPane {
     let view = Grid()
@@ -102,8 +99,6 @@ final class SchedulesPane {
         return line
     }
 
-    // MARK: Following the center
-
     private func follow() {
         generation += 1
         let current = generation
@@ -127,8 +122,6 @@ final class SchedulesPane {
         drawList(schedules, starting: starting, now: now, jobs: jobs)
         drawPage(schedules.first { $0.id == selection }, starting: starting, now: now)
     }
-
-    // MARK: The list
 
     private func drawList(_ schedules: [ScheduledTask], starting: Set<UUID>, now: Date, jobs: [ScheduledSessionJob]) {
         let center = model.scheduledTasks
@@ -346,8 +339,6 @@ final class SchedulesPane {
         return menu
     }
 
-    // MARK: The page
-
     private func drawPage(_ schedule: ScheduledTask?, starting: Set<UUID>, now: Date) {
         page.children.clear()
         guard let schedule else {
@@ -383,8 +374,6 @@ final class SchedulesPane {
     }
 
     private func header(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date) -> FrameworkElement {
-        // The name and its line take the page's width and the buttons go under them: the page beside the list is
-        // often narrower than the Mac's, and a long name squeezed beside four buttons was cut to a few letters.
         let bar = StackPanel()
         bar.spacing = 12
         let words = StackPanel()
@@ -575,8 +564,6 @@ final class SchedulesPane {
         button.click.addHandler { [weak self] _, _ in self?.onOpenTask(taskID) }
         return button
     }
-
-    // MARK: Actions
 
     private func runNow(_ id: UUID) {
         log.write("scheduled task: run now")

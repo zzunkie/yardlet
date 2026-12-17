@@ -11,7 +11,6 @@ struct ScheduledTaskDetail: View {
     let actions: ScheduledTaskActions
     var calendar: Calendar = .autoupdatingCurrent
 
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {

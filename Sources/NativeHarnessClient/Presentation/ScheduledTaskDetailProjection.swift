@@ -1,13 +1,9 @@
 import Foundation
 
-/// What a scheduled task's page and row say about it, read the same on the Mac and on Windows: the line under its
-/// name, the notice above its details, the rows of its details and what each run does.
 enum ScheduledTaskDetailProjection {
     struct Notice: Equatable {
         enum Kind: Equatable {
-            /// It turned itself off after failed starts.
             case stopped
-            /// It came from another app, which may still run the original.
             case imported
         }
 
@@ -77,7 +73,6 @@ enum ScheduledTaskDetailProjection {
         return rows
     }
 
-    /// What each run does, for a row's tooltip and its spoken value.
     static func eachRun(_ schedule: ScheduledTask, continuedTask: String?) -> String {
         if let continuedTask { return L10n.format("Continues “%@”", continuedTask) }
         return L10n.string(schedule.destination.mode == .continueTask

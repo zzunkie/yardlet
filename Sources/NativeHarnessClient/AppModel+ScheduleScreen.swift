@@ -1,7 +1,5 @@
 import Foundation
 
-/// What a scheduled task's page reads from the rest of Yardlet, for a screen without the Mac's window state: the
-/// Windows app's Scheduled tasks.
 extension AppModel {
     func scheduledTaskContext() -> ScheduledTaskContext {
         ScheduledTaskContext(
@@ -25,7 +23,6 @@ extension AppModel {
             usage: { [weak self] schedule in self?.tokenUsage(ofSchedule: schedule.id) })
     }
 
-    /// The titles of the tasks that schedules continue, by task.
     func continuedTaskTitles(_ schedules: [ScheduledTask]) -> [UUID: String] {
         let targets = Set(schedules.compactMap { $0.destination.mode == .continueTask ? $0.destination.targetTaskID : nil })
         guard !targets.isEmpty else { return [:] }
@@ -34,8 +31,6 @@ extension AppModel {
         return titles
     }
 
-    /// A new schedule's draft where New task has none to start from: the first project shown, else a chat, and the
-    /// first coding harness with its chosen account, as the Mac's draft falls back to.
     func newScheduleDraft(projectID: UUID? = nil) -> ScheduleDraft {
         let place: ScheduleDraft.Place
         if let projectID, projects.project(id: projectID) != nil {

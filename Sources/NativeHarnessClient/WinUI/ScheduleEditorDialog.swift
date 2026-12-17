@@ -3,9 +3,6 @@ import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
 
-/// New scheduled task and Edit scheduled task, as the Mac's editor sheet (`Views/Schedules/ScheduledTaskEditor.swift`)
-/// over the engine's `ScheduleDraft`: name and instructions, when it runs, and what each run does. Times are picked
-/// from menus of hours and minutes, the app's own picker elsewhere in Settings.
 @MainActor
 final class ScheduleEditorDialog {
     var onSave: (ScheduledTask) -> Void = { _ in }
@@ -161,8 +158,6 @@ final class ScheduleEditorDialog {
         return row
     }
 
-    // MARK: When it runs
-
     private func redrawWhen() {
         whenPanel.children.clear()
         switch draft.kind {
@@ -290,8 +285,6 @@ final class ScheduleEditorDialog {
         return line
     }
 
-    // MARK: What each run does
-
     private func redrawEach() {
         eachPanel.children.clear()
         switch draft.mode {
@@ -366,8 +359,6 @@ final class ScheduleEditorDialog {
         if key.hasPrefix("folder:") { return .folder(String(key.dropFirst(7))) }
         return .chat
     }
-
-    // MARK: Checking
 
     private func problemText() -> String? {
         draft.problem(now: model.scheduledTasks.now(), calendar: calendar)
