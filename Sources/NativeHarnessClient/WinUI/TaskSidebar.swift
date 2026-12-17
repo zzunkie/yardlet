@@ -9,6 +9,7 @@ enum SidebarPlace: Equatable {
     case remoteTask(String, UUID)
     case settings
     case archived
+    case schedules
 }
 
 @MainActor
@@ -83,7 +84,7 @@ final class TaskSidebar {
     }
 
     private func markChosen() {
-        places.choose(chosen == .home ? Self.homeKey : nil)
+        places.choose(chosen == .home ? Self.homeKey : chosen == .schedules ? Self.schedulesKey : nil)
         let rowKey: String? = switch chosen {
         case let .task(id): Self.key(id)
         case let .remoteTask(hostID, id): Self.remoteKey(hostID, id)
@@ -109,6 +110,7 @@ final class TaskSidebar {
     }
 
     private static let homeKey = "home"
+    private static let schedulesKey = "schedules"
     private static func key(_ id: UUID) -> String { "task:" + id.uuidString }
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
@@ -122,8 +124,10 @@ final class TaskSidebar {
 
         let home = SidebarList.actionRow(glyph: "\u{E80F}", title: L10n.string("Home"),
                                          height: SidebarStyle.homeRowHeight, weight: 500)
-        places.fill([(key: Self.homeKey, item: home)])
-        places.onPick = { [weak self] _ in self?.pick(.home) }
+        let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
+                                              height: SidebarStyle.homeRowHeight)
+        places.fill([(key: Self.homeKey, item: home), (key: Self.schedulesKey, item: schedules)])
+        places.onPick = { [weak self] key in self?.pick(key == Self.schedulesKey ? .schedules : .home) }
         places.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         view.children.append(places.view)
 

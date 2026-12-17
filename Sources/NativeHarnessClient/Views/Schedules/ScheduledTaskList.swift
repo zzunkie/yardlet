@@ -241,8 +241,7 @@ struct ScheduledTaskRow: View {
     private var isQuiet: Bool { !schedule.isEnabled }
     private var continuesTask: Bool { schedule.destination.mode == .continueTask }
     private var eachRun: String {
-        if let continuedTask { return L10n.format("Continues “%@”", continuedTask) }
-        return L10n.string(continuesTask ? "Each run continues a task." : "Each run starts a new task.")
+        ScheduledTaskDetailProjection.eachRun(schedule, continuedTask: continuedTask)
     }
 
     var body: some View {

@@ -48,6 +48,7 @@ final class MainWindow {
     private var pickerChosen: DesktopHostID?
     private var settings: SettingsPane?
     private var archived: ArchivedTasksPane?
+    private var schedules: SchedulesPane?
     private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
@@ -91,6 +92,7 @@ final class MainWindow {
         let newTask = NewTaskPane(model: model, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
         newTask.onStarted = { [weak self] in self?.showSelectedTask() }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
+        newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
         newTask.onImportConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -224,6 +226,16 @@ final class MainWindow {
             shown = .other
             pane.show()
             log.write("showing archived tasks")
+        case .schedules:
+            leaveRemote()
+            stopPicker()
+            newTask?.hide()
+            let pane = schedules ?? makeSchedules()
+            header?.show(nil)
+            setBody(pane.view)
+            shown = .other
+            pane.show()
+            log.write("showing scheduled tasks")
         }
     }
 
@@ -242,6 +254,12 @@ final class MainWindow {
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
+    }
+
+    private func showSchedule(_ id: UUID) {
+        sidebar?.choose(.schedules)
+        show(.schedules)
+        schedules?.select(id)
     }
 
     private func showSettings(connecting: Bool = false) {
@@ -645,6 +663,13 @@ final class MainWindow {
         let pane = ArchivedTasksPane(model: model, log: log)
         pane.onUnarchived = { [weak self] id in self?.show(.task(id)) }
         archived = pane
+        return pane
+    }
+
+    private func makeSchedules() -> SchedulesPane {
+        let pane = SchedulesPane(model: model, log: log)
+        pane.onOpenTask = { [weak self] id in self?.show(.task(id)) }
+        schedules = pane
         return pane
     }
 

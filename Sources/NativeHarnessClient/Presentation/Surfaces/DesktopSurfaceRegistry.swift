@@ -102,7 +102,7 @@ enum DesktopSurfaceRegistry {
             Row(macOSRemote: .capabilityGated, windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
         case .schedules:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteSchedules.swift"]),
-                windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
+                windowsLocal: .unified, windowsRemote: .pendingWinUI)
         case .settings:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteConnectorAddSheet.swift"]),
                 windowsLocal: .unified, windowsRemote: .pendingWinUI)

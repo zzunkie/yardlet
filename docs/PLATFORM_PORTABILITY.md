@@ -245,7 +245,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its place; Escape or Close preview gives the new task its composer back, and a double-click, like any other task's
   line, opens the task. Each panel is drawn again only when what
   it shows changes. While no project has anything to show, the recent tasks are there instead; Import conversation…
-  stands over either, since Windows has no File menu. The Mac's worktree rows, token usage band, schedules and the
+  stands over either, since Windows has no File menu. Scheduled tasks are listed as on the Mac, and one opens in
+  Scheduled tasks. The Mac's worktree rows, token usage band and the
   chosen folder's rows over the title are the Mac's alone. At its foot are
   the Mac's large title (`NewTaskHeroTitleKind`), whose project name opens the project menu, the chip that chooses
   where a task without a project starts, and the composer card, whose bottom row holds the harness with its mark (a
@@ -263,6 +264,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `AppModel.readArchivedConversation`) and draws it read-only in the main window's conversation view, with Load more
   history where the history has more, and the Mac's note that the task is archived with Unarchive under it.
   Unarchive (`AppModel.unarchive`) puts the task back in the sidebar and shows it.
+- **Scheduled tasks.** Scheduled tasks, under Home at the top of the sidebar as on the Mac, opens the Mac's schedules
+  screen in the main window (`WinUI/SchedulesPane.swift`, over the engine's `ScheduledTaskCenter`): New scheduled
+  task, then the schedules by the day they run next (`ScheduleListSections`, `ScheduleText`), the Claude sessions' own
+  schedules, and Off and Completed folded, with Delete All… on Completed; each row has the harness's mark, the next
+  run, its state and a menu with Run now, Pause or Resume, Edit… and Delete…. The chosen one's page has the same
+  buttons, the notice of a schedule that turned itself off or came from another app, its details, instructions and
+  runs by day, a run opening the task it started (`ScheduledTaskDetailProjection`, `ScheduledRunRow`, which the Mac's
+  page reads too). New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
+  (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, with times picked
+  from menus of hours and five-minute steps, and each run as a new task in a project or chat with its harness, or
+  continuing a task. Importing schedules
+  from other apps, and a new task's model and account in the editor, are the Mac's alone so far.
 - **Import conversation.** Import conversation…, New task's link as on the Mac's home, opens a dialog over the window
   with the Mac's sheet's look (`WinUI/ImportConversationPane.swift`) and continues a conversation a harness's own CLI
   or app started, as the Mac's File › Import conversation… does (docs/NATIVE_SESSION_STORAGE.md, "Importing
