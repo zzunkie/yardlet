@@ -315,8 +315,14 @@ final class WindowsTrayIcon {
         }
     }
 
+    private static var taskbarDPI: UINT {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
+        defer { if let previous { _ = SetThreadDpiAwarenessContext(previous) } }
+        return GetDpiForSystem()
+    }
+
     private static func loadIcon() -> (HICON?, Bool) {
-        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
+        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, taskbarDPI))
         let executable = Bundle.main.executableURL
         let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
         let light = WindowsTrayMark.taskbarIsLight
