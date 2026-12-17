@@ -1,11 +1,7 @@
 import Foundation
 import WinSDK
 
-/// Whether Windows runs on mains power, and a hold that keeps it from sleeping, as the Mac's power source watch and
-/// `ProcessInfo.beginActivity(options: .idleSystemSleepDisabled)`: a power request for the system, not the display
-/// (`PowerCreateRequest`, listed with its reason in `powercfg /requests`), cleared when the hold ends.
 enum WindowsPower {
-    /// On mains power: AC online, or a computer without a battery, whose line status Windows may not know.
     static var isOnPower: Bool {
         var status = SYSTEM_POWER_STATUS()
         guard GetSystemPowerStatus(&status) else { return true }

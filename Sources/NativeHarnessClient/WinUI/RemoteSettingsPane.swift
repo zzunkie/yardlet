@@ -69,7 +69,6 @@ final class RemoteSettingsPane {
         followKeepAwake()
     }
 
-    /// The Mac's Keep this Mac awake on power, shown while the remote is on.
     private func followKeepAwake() {
         let (isEnabled, keepsAwake) = withObservationTracking {
             (service.isEnabled, service.keepsAwakeOnPower)
