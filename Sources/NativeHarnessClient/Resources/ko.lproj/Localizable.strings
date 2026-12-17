@@ -2958,6 +2958,8 @@
 "The browser did not hand over the new passkey." = "브라우저가 새 패스키를 넘겨주지 않았습니다.";
 "Check for Updates…" = "업데이트 확인…";
 "Automatically check for updates" = "업데이트 자동 확인";
+"Send anonymous usage counts" = "익명 사용 횟수 보내기";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "하루에 최대 한 번 플랫폼, 아키텍처, Yardlet 버전과 오늘·이번 주·이번 달 첫 사용 여부만 보냅니다. 기기 ID, IP 주소, 계정, 대화 내용은 기록하지 않습니다.";
 "This page has no code field to fill." = "이 페이지에는 채울 인증 코드 칸이 없습니다.";
 "No two-factor QR code is on the screen." = "화면에 2단계 인증 QR 코드가 없습니다.";
 "The two-factor code on the screen is already saved." = "화면의 2단계 인증 코드는 이미 저장되어 있습니다.";

@@ -2958,6 +2958,8 @@
 "The browser did not hand over the new passkey." = "ブラウザが新しいパスキーを引き渡せませんでした。";
 "Check for Updates…" = "アップデートを確認…";
 "Automatically check for updates" = "アップデートを自動的に確認";
+"Send anonymous usage counts" = "匿名の利用カウントを送信";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "1日に最大1回、プラットフォーム、アーキテクチャ、Yardlet のバージョン、および日・週・月の初回利用かどうかだけを送信します。デバイス ID、IP アドレス、アカウント、会話内容は記録されません。";
 "This page has no code field to fill." = "このページには入力できるコード欄がありません。";
 "No two-factor QR code is on the screen." = "画面上に2要素認証の QR コードがありません。";
 "The two-factor code on the screen is already saved." = "画面上の2要素認証コードはすでに保存されています。";
