@@ -10,6 +10,7 @@ final class NewTaskPane {
     let view = Grid()
     var onStarted: (() -> Void)?
     var onOpenTask: ((SessionRecord.ID) -> Void)?
+    var onOpenSchedule: ((UUID) -> Void)?
     var onImportConversation: (() -> Void)?
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
@@ -274,9 +275,7 @@ final class NewTaskPane {
     }
 
     private func listsShown() -> (NewTaskHomeListsView.Reading, [SessionRecord]) {
-        var activity = model.newTaskHomeActivity()
-        activity.schedules = []
-        activity.stoppedSchedules = []
+        let activity = model.newTaskHomeActivity()
         let reading = lists.read(activity: activity, selectedProjectID: draft.startsChat ? nil : selectedProjectID,
                                  startsChat: draft.startsChat, replyTaskID: replyTaskID, columns: listsSize.columns,
                                  rowLimit: listsSize.rowLimit)
@@ -357,7 +356,9 @@ final class NewTaskPane {
         case let .draft(prompt):
             draft.insertPrompt(prompt)
             _ = try? card.field.focus(.programmatic)
-        case .useNewWorktree, .openSchedule, .openEvent:
+        case let .openSchedule(id):
+            onOpenSchedule?(id)
+        case .useNewWorktree, .openEvent:
             break
         }
     }

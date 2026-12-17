@@ -92,6 +92,7 @@ final class MainWindow {
         let newTask = NewTaskPane(model: model, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
         newTask.onStarted = { [weak self] in self?.showSelectedTask() }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
+        newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
         newTask.onImportConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -253,6 +254,12 @@ final class MainWindow {
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
+    }
+
+    private func showSchedule(_ id: UUID) {
+        sidebar?.choose(.schedules)
+        show(.schedules)
+        schedules?.select(id)
     }
 
     private func showSettings(connecting: Bool = false) {

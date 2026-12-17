@@ -245,7 +245,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its place; Escape or Close preview gives the new task its composer back, and a double-click, like any other task's
   line, opens the task. Each panel is drawn again only when what
   it shows changes. While no project has anything to show, the recent tasks are there instead; Import conversation…
-  stands over either, since Windows has no File menu. The Mac's worktree rows, token usage band, schedules and the
+  stands over either, since Windows has no File menu. Scheduled tasks are listed as on the Mac, and one opens in
+  Scheduled tasks. The Mac's worktree rows, token usage band and the
   chosen folder's rows over the title are the Mac's alone. At its foot are
   the Mac's large title (`NewTaskHeroTitleKind`), whose project name opens the project menu, the chip that chooses
   where a task without a project starts, and the composer card, whose bottom row holds the harness with its mark (a
