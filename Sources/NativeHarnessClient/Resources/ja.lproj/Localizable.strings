@@ -2056,6 +2056,8 @@
 "Pairing QR code" = "ペアリング用 QR コード";
 "Keep this Mac awake on power" = "電源接続中は Mac をスリープさせない";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "電源に接続している間、この Mac は自動でスリープしません。ディスプレイはオフになります。";
+"Keep this computer awake on power" = "電源接続中はこのコンピュータをスリープさせない";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "電源に接続している間、このコンピュータは自動でスリープしません。ディスプレイはオフになります。";
 "On another computer, copy the link and open it in Yardlet there." = "別のコンピュータでリンクをコピーし、そのコンピュータの Yardlet で開いてください。";
 "%@ couldn't do that." = "%@ で実行できませんでした。";
 "This task's folder on %@ no longer exists." = "%@ 上のこのタスクのフォルダはもう存在しません。";

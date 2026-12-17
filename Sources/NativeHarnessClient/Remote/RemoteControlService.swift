@@ -432,7 +432,7 @@ final class RemoteControlService {
         let wanted = started && isEnabled && keepsAwakeOnPower
         let holds = wanted && isOnPower()
         if holds, releaseAwake == nil {
-            releaseAwake = platform.holdAwake("Remote connections are allowed and this Mac stays awake on power")
+            releaseAwake = platform.holdAwake("Remote connections are allowed and this computer stays awake on power")
         } else if !holds, let releaseAwake {
             releaseAwake()
             self.releaseAwake = nil
