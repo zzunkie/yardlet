@@ -466,7 +466,7 @@ final class SchedulesPane {
     }
 
     private static func detailCard(_ rows: [ScheduledTaskDetailProjection.Row]) -> FrameworkElement {
-        let card = card()
+        let card = Self.card()
         let stack = StackPanel()
         for (index, row) in rows.enumerated() {
             let line = Grid()
@@ -496,7 +496,7 @@ final class SchedulesPane {
         let title = ConversationStyle.text(L10n.string("Instructions"), size: 12, tone: .secondary, selectable: false)
         title.fontWeight = UWP.FontWeight(weight: 600)
         stack.children.append(title)
-        let card = card()
+        let card = Self.card()
         card.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
         let words = ConversationStyle.text(prompt, size: 13)
         words.maxLines = 12
