@@ -33,10 +33,10 @@ final class DesktopWindowPlacementTests: XCTestCase {
         XCTAssertNil(Placement.saved(Placement.remoteWindowKey, in: defaults))
 
         XCTAssertEqual(DesktopSidebarWidth.saved(in: defaults), 240)
-        DesktopSidebarWidth.save(500, in: defaults)
-        XCTAssertEqual(DesktopSidebarWidth.saved(in: defaults), 360)
+        DesktopSidebarWidth.save(600, in: defaults)
+        XCTAssertEqual(DesktopSidebarWidth.saved(in: defaults), 520)
         DesktopSidebarWidth.save(120, in: defaults)
-        XCTAssertEqual(DesktopSidebarWidth.saved(in: defaults), 200)
+        XCTAssertEqual(DesktopSidebarWidth.saved(in: defaults), 240)
     }
 
     func testOnlyWebAndMailLinksOpenOutsideTheApp() throws {

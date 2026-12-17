@@ -22,6 +22,8 @@ enum WindowsTheme {
     static let selectedFill = ThemeColor(light: .ink(0.095), dark: .paper(0.095))
     static let hoverFill = ThemeColor(light: .ink(0.062), dark: .paper(0.062))
     static let elevated = ThemeColor(light: .gray(1), dark: .rgb(0.153, 0.157, 0.173))
+    /// The sidebar's search field, the elevated surface at 65% as the Mac's.
+    static let searchFill = ThemeColor(light: .rgba(1, 1, 1, 0.65), dark: .rgba(0.153, 0.157, 0.173, 0.65))
     static let input = ThemeColor(light: .gray(1), dark: .rgb(0.173, 0.176, 0.192))
     static let requestPanelFill = ThemeColor(light: .rgb(0.955, 0.955, 0.957), dark: .rgb(0.191, 0.195, 0.210))
     static let userBubbleFill = ThemeColor(light: .rgb(0.949, 0.953, 0.961), dark: .rgb(0.137, 0.145, 0.165))

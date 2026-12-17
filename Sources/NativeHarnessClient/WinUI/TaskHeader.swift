@@ -7,10 +7,10 @@ final class TaskHeader {
     let view = Grid()
     private let line = Grid()
     private let panelButtons = StackPanel()
-    private let reviewButton = ComposerParts.iconButton(ComposerParts.Glyph.file, name: L10n.string("Review"), size: 14,
-                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-    private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 14,
-                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    private let reviewButton = ComposerParts.iconButton(ComposerParts.Glyph.file, name: L10n.string("Review"), size: 12,
+                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 12,
+                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private weak var panel: TaskSidePanel?
     private var shownPanel: TaskSidePanel.State?
     private var actions: TaskActions
@@ -40,18 +40,18 @@ final class TaskHeader {
     init(actions: TaskActions) {
         self.actions = actions
         view.height = WindowChrome.titleBarHeight
-        view.padding = Thickness(left: 12, top: 0, right: 16, bottom: 0)
+        view.padding = Thickness(left: 4, top: 0, right: 12, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.columnSpacing = 8
         line.horizontalAlignment = .left
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         line.columnSpacing = 8
         view.children.append(line)
-        let plusMinus = ComposerParts.label("\u{00B1}", size: 16, color: WindowsTheme.secondaryText, weight: 400)
+        let plusMinus = ComposerParts.label("\u{00B1}", size: 14, color: WindowsTheme.secondaryText, weight: 400)
         plusMinus.horizontalAlignment = .center
         reviewButton.content = plusMinus
         panelButtons.orientation = .horizontal
-        panelButtons.spacing = 2
+        panelButtons.spacing = 4
         panelButtons.verticalAlignment = .center
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
             button.visibility = .collapsed
@@ -196,8 +196,8 @@ final class TaskHeader {
         case .running:
             let ring = ProgressRing()
             ring.isActive = true
-            ring.width = 14
-            ring.height = 14
+            ring.width = 12
+            ring.height = 12
             mark = ring
         case .waitingForApproval:
             mark = SidebarStyle.glyph(ConversationStyle.Glyph.shield, size: 12, color: WindowsTheme.secondaryText)

@@ -34,8 +34,8 @@ struct DesktopWindowPlacement: Codable, Equatable {
 }
 
 enum DesktopSidebarWidth {
-    static let minimum: Double = 200
-    static let maximum: Double = 360
+    static let minimum: Double = 240
+    static let maximum: Double = 520
     static let standard: Double = 240
     static let key = "WindowsSidebarWidth"
 
