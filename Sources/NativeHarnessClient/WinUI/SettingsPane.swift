@@ -20,6 +20,7 @@ final class SettingsPane {
     private let general: GeneralSettings
     private let accounts: HarnessAccountSettings
     private let connectors: ConnectorSettings?
+    private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
     private let connect: ConnectToMacSection
@@ -36,12 +37,13 @@ final class SettingsPane {
         general = GeneralSettings(updater: updater, log: log)
         accounts = HarnessAccountSettings(model: model, signIn: signIn)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
+        instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
         connect = ConnectToMacSection(directory: directory, log: log)
         yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
-        sections = [.general, .appearance, .accounts] + (connectors == nil ? [] : [.connectors])
-            + (service == nil ? [] : [.remote])
+        sections = [.general, .appearance] + (instructions == nil ? [] : [.instructions])
+            + (connectors == nil ? [] : [.connectors]) + (service == nil ? [] : [.remote]) + [.accounts]
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
 
         SidebarStyle.columns(view, [SidebarStyle.pixels(Self.navWidth), SidebarStyle.star])
@@ -85,6 +87,7 @@ final class SettingsPane {
         case .appearance: "\u{E790}"
         case .accounts: "\u{E77B}"
         case .connectors: "\u{E71B}"
+        case .instructions: "\u{E8A5}"
         case .remote: "\u{E703}"
         default: "\u{E713}"
         }
@@ -150,6 +153,8 @@ final class SettingsPane {
             panel.children.append(accounts.view)
         case .connectors:
             if let connectors { panel.children.append(connectors.view) }
+        case .instructions:
+            if let instructions { panel.children.append(instructions.view) }
         case .remote:
             if let remote { panel.children.append(remote.view) }
             if let yardletAccount {
