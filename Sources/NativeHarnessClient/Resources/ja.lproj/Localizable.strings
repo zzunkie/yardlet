@@ -2033,6 +2033,7 @@
 "Works once for 5 minutes · %@ left" = "5分間・1回限り有効 · 残り %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "スマートフォンでスキャンするコード、または別のコンピュータの Yardlet 用リンクです。";
 "%@ wants to connect to this Mac" = "%@ がこの Mac への接続を求めています";
+"%@ wants to connect to this computer" = "%@ がこのコンピュータへの接続を求めています";
 "Link code" = "リンクコード";
 "Allow it if the phone shows the same number." = "スマートフォンに同じ番号が表示されている場合は許可してください。";
 "Sign in with %@" = "%@ でサインイン";
