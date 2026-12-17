@@ -54,6 +54,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "PermissionRequestPreviewProjection",
         "RemoteTaskProjection",
         "RemoteTurnProjection",
+        "ScheduledTaskDetailProjection",
         "SidebarProjection",
         "SidebarTaskIndicatorProjection",
         "TaskAttentionProjection",
