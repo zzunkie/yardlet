@@ -63,6 +63,7 @@ final class WindowsAgentToolService {
         model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
             .appending(path: "agent-runs", directoryHint: .isDirectory)
+        if model.yardletInstructions == nil { model.yardletInstructions = YardletInstructionsStore.live() }
         model.connectorCenter = connectors
         connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
         connectors.setNativeHomes { [weak model] in
