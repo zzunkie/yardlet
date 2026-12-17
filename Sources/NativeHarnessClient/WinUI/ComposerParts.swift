@@ -140,7 +140,7 @@ enum ComposerParts {
     }
 
     static func stopButton(name: String) -> Button {
-        iconButton(Glyph.stop, name: name, size: 10, foreground: white, fill: red, radius: buttonSize / 2)
+        iconButton(Glyph.stop, name: name, size: 11, foreground: white, fill: red, radius: buttonSize / 2)
     }
 
     static func setEnabled(_ button: Button, _ enabled: Bool) {
@@ -260,7 +260,7 @@ final class ComposerCard {
                                   maxTextHeight: ComposerKeys.maximumHeight, fontSize: WindowsTheme.bodyFontSize,
                                   wrapsControls: true)
         static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 44,
-                                     maxTextHeight: 250, fontSize: WindowsTheme.bodyFontSize + 1,
+                                     maxTextHeight: 250, fontSize: WindowsTheme.bodyFontSize,
                                      wrapsControls: true)
     }
 
@@ -379,7 +379,7 @@ final class ComposerCard {
             set("TextControlBackground\(state)", ComposerParts.clear)
             set("TextControlBorderBrush\(state)", ComposerParts.clear)
             set("TextControlForeground\(state)", WindowsTheme.text.brush)
-            set("TextControlPlaceholderForeground\(state)", WindowsTheme.secondaryText.brush)
+            set("TextControlPlaceholderForeground\(state)", WindowsTheme.tertiaryText.brush)
         }
         field.background = ComposerParts.clear
         field.borderBrush = ComposerParts.clear
@@ -389,7 +389,7 @@ final class ComposerCard {
         field.minHeight = metrics.minTextHeight
         field.fontSize = metrics.fontSize
         field.foreground = WindowsTheme.text.brush
-        field.placeholderForeground = WindowsTheme.secondaryText.brush
+        field.placeholderForeground = WindowsTheme.tertiaryText.brush
         field.isSpellCheckEnabled = false
     }
 
