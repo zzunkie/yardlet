@@ -174,9 +174,11 @@ final class MainWindow {
         placement.finishOpening()
 
         Task {
+            let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
             await model.restoreIndex()
             log.write("tasks: \(model.store.sessions.count)")
             model.startPullRequestLookups()
+            model.startBackgroundWork(afterFinding: newestRuntimes)
             followRevealRequests()
             followPairedHosts()
             if shown == .other {
@@ -580,6 +582,7 @@ final class MainWindow {
     func saveWindowState() {
         placement.save()
         for drafts in hostDrafts.values { drafts.save() }
+        model.persistBeforeQuit()
     }
 
     func cameForward() {
