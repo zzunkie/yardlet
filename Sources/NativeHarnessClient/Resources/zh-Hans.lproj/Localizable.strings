@@ -2958,6 +2958,8 @@
 "The browser did not hand over the new passkey." = "浏览器未移交新的通行密钥。";
 "Check for Updates…" = "检查更新…";
 "Automatically check for updates" = "自动检查更新";
+"Send anonymous usage counts" = "发送匿名使用计数";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "每天最多发送一次平台、架构、Yardlet 版本，以及是否为当日、本周或本月的首次使用。不会记录设备 ID、IP 地址、账号或对话内容。";
 "This page has no code field to fill." = "此页面没有可填充的验证码字段。";
 "No two-factor QR code is on the screen." = "屏幕上没有双重认证二维码。";
 "The two-factor code on the screen is already saved." = "屏幕上的双重认证验证码已保存。";
