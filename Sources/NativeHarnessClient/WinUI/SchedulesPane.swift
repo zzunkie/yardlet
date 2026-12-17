@@ -383,9 +383,10 @@ final class SchedulesPane {
     }
 
     private func header(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date) -> FrameworkElement {
-        let bar = Grid()
-        bar.columnSpacing = 12
-        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
+        // The name and its line take the page's width and the buttons go under them: the page beside the list is
+        // often narrower than the Mac's, and a long name squeezed beside four buttons was cut to a few letters.
+        let bar = StackPanel()
+        bar.spacing = 12
         let words = StackPanel()
         words.spacing = 5
         let name = ConversationStyle.text(schedule.name, size: 20)
@@ -399,7 +400,6 @@ final class SchedulesPane {
         let buttons = StackPanel()
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        buttons.verticalAlignment = .top
         let run = Button()
         let runLine = StackPanel()
         runLine.orientation = .horizontal
@@ -424,7 +424,6 @@ final class SchedulesPane {
         flyout.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule) })
         more.flyout = flyout
         buttons.children.append(more)
-        try? Grid.setColumn(buttons, 1)
         bar.children.append(buttons)
         return bar
     }
