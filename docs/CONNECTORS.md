@@ -702,6 +702,13 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   - Reconnect signs in from the start, but uses the previous sign-in until the new one is stored (the "Connection types"
     section). For entries that need a client or a token, clicking in the composer opens the settings.
 
+- **Windows:** Settings › Connectors (`WinUI/ConnectorSettings.swift`) draws the same list, rows, state words, switch,
+  action and `…` menu from `ConnectorSettingsProjection`, and the claude.ai account connectors switch. Its Add connector
+  dialog (`WinUI/ConnectorAddDialog.swift`) has the search, "Connect in one click" (without the Mac's three data
+  services and Xcode), "Paste a key or token" (without App Store Connect and mail) and "Another MCP server". Not there
+  yet: "You use these elsewhere", the Google, Microsoft 365, Slack and Zoom pages, registries, program pages, icons, and
+  connectors in the composer's "+".
+
 What the person does (per service):
 
 - Dynamic registration OAuth: Add connector → that service's "Connect" under "Connect in one click" (or "Connect in
@@ -1218,6 +1225,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/YardletAgentTools/MCPServer.swift` | `listChanged: true`, the list the client got (`MCPToolListing`), watching the list and `notifications/tools/list_changed` (`watchToolList`) | engine |
 | `Sources/NativeHarnessClient/Adapters/Claude/ClaudeProcessTransport.swift` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | engine |
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
+| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), and the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
 | `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings), CryptoKit ES256 (`MacES256Signer`) | macOS |
 | `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |

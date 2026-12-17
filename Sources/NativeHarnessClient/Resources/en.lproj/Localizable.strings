@@ -1453,6 +1453,7 @@
 "No connectors yet" = "No connectors yet";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice.";
 "Pick a service. Sign-ins and keys stay in your keychain." = "Pick a service. Sign-ins and keys stay in your keychain.";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.";
 "Connect in one click" = "Connect in one click";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all.";
 "Paste a key or token" = "Paste a key or token";

@@ -1397,6 +1397,7 @@
 "No connectors yet" = "아직 연결한 커넥터가 없습니다";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude 작업이 각 Claude 계정이 claude.ai에 연결해 둔 커넥터도 불러옵니다. 여기에도 연결한 서비스는 두 번 보입니다.";
 "Pick a service. Sign-ins and keys stay in your keychain." = "서비스를 고르세요. 로그인 정보와 키는 키체인에 보관됩니다.";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "서비스를 고르세요. 로그인 정보와 키는 이 컴퓨터에 Windows 계정으로 봉인해 보관합니다.";
 "Connect in one click" = "한 번에 연결";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "누르면 바로 추가합니다. 로그인이 있는 서비스는 브라우저가 열리고, 로그인해 허용하면 끝납니다.";
 "Paste a key or token" = "키나 토큰 붙여 넣기";

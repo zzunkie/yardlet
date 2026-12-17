@@ -242,75 +242,7 @@ struct ConnectorSetupTiles: View {
     }
 }
 
-enum ConnectorSettingsState: Equatable {
-    case connected(tools: Int)
-    case connecting
-    case waitingForBrowser
-    case needsSignIn
-    case error(String)
-    case notConnected
-
-    static func make(_ record: ConnectorRecord, activity: ConnectorCenter.Activity?, failure: String?) -> Self {
-        switch activity {
-        case .connecting?: return .connecting
-        case .waitingForBrowser?: return .waitingForBrowser
-        case nil: break
-        }
-        if let failure, !failure.isEmpty, record.status != .connected { return .error(failure) }
-        switch record.status {
-        case .connected: return .connected(tools: record.offeredTools.count)
-        case .signInRequired: return .needsSignIn
-        case .notConnected: return record.authorization == .none ? .notConnected : .needsSignIn
-        }
-    }
-
-    @MainActor
-    static func make(_ record: ConnectorRecord, in center: ConnectorCenter) -> Self {
-        make(record, activity: center.activity[record.id], failure: center.failures[record.id])
-    }
-
-    @MainActor
-    static func note(_ record: ConnectorRecord, in center: ConnectorCenter) -> String? {
-        guard case .connected = make(record, in: center), let failure = center.failures[record.id],
-              !failure.isEmpty else { return nil }
-        return failure
-    }
-
-    var rank: Int {
-        switch self {
-        case .connected: 0
-        case .connecting, .waitingForBrowser: 1
-        case .needsSignIn: 2
-        case .error: 3
-        case .notConnected: 4
-        }
-    }
-
-    @MainActor
-    static func ordered(_ center: ConnectorCenter) -> [ConnectorRecord] {
-        func rank(_ record: ConnectorRecord) -> Int {
-            let activity = record.status == .connected ? nil : center.activity[record.id]
-            return make(record, activity: activity, failure: center.failures[record.id]).rank
-        }
-        return center.agentConnectors.enumerated()
-            .sorted { lhs, rhs in
-                let left = rank(lhs.element), right = rank(rhs.element)
-                return left == right ? lhs.offset < rhs.offset : left < right
-            }
-            .map(\.element)
-    }
-
-    var word: String {
-        switch self {
-        case .connected: L10n.string("Connected")
-        case .connecting: L10n.string("Connecting…")
-        case .waitingForBrowser: L10n.string("Sign in in your browser")
-        case .needsSignIn: L10n.string("Needs sign-in")
-        case .error: L10n.string("Error")
-        case .notConnected: L10n.string("Not connected")
-        }
-    }
-
+extension ConnectorSettingsState {
     var color: Color {
         switch self {
         case .connected: .green
@@ -356,7 +288,7 @@ private struct ConnectorRow: View {
     @State private var clientSecret = ""
     @State private var confirmsRemoval = false
 
-    private enum Entry { case token, client }
+    private typealias Entry = ConnectorSettingsProjection.Entry
 
     private var state: ConnectorSettingsState { .make(record, in: center) }
 
@@ -397,7 +329,7 @@ private struct ConnectorRow: View {
             }
             Spacer(minLength: 8)
             statusLabel
-            if record.status == .connected || !center.isOn(record.id) {
+            if ConnectorSettingsProjection.showsSwitch(record, in: center) {
                 Toggle(record.name, isOn: Binding(
                     get: { center.isOn(record.id) },
                     set: { center.setConnector(record.id, on: $0) }
@@ -442,36 +374,7 @@ private struct ConnectorRow: View {
         .padding(.top, 2)
     }
 
-    private var detail: String? {
-        var parts: [String] = []
-        switch record.localService {
-        case let service? where service.accountProvider != nil:
-            parts.append(record.account ?? L10n.string("Not signed in yet"))
-        case .appStoreConnect?:
-            parts.append(L10n.format("Key %@", record.account ?? ""))
-        case .imapMail?:
-            parts.append([record.account, record.mailServer?.imapHost].compactMap { $0 }.joined(separator: " · "))
-        case .xcode?:
-            parts.append(L10n.format("%@ · while it's open with a project", center.xcodeDescription ?? "Xcode"))
-        case .some:
-            parts.append(L10n.string("On this Mac"))
-        case nil:
-            if let program = record.program {
-                parts.append(L10n.format("On this Mac · %@", program.summary))
-            } else if record.preset == nil {
-                parts.append(record.serverURL.host() ?? record.serverURL.absoluteString)
-            }
-        }
-        if case let .connected(tools) = state { parts.append(L10n.format("%lld tools", Int64(tools))) }
-        if record.usesRegisteredClient { parts.append(L10n.string("Your OAuth client")) }
-        switch needsEntryFirst {
-        case .client?: parts.append(L10n.string("Needs an OAuth app of your own"))
-        case .token?: parts.append(record.preset?.tokenQueryParameter == nil ? L10n.string("Personal access token")
-                                   : L10n.string("API key"))
-        case nil: break
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
+    private var detail: String? { ConnectorSettingsProjection.detail(record, in: center) }
 
     private var statusLabel: some View {
         HStack(spacing: 5) {
@@ -557,11 +460,6 @@ private struct ConnectorRow: View {
         Task { try? await center.useRegisteredClient(id: id, secret: secret, for: record.id) }
     }
 
-    private var needsEntryFirst: Entry? {
-        guard record.status != .connected, record.needsSetupBeforeConnecting, !center.signsInOnGitHub(record) else { return nil }
-        return record.preset?.needsRegisteredClient == true ? .client : .token
-    }
-
     @ViewBuilder
     private var primaryAction: some View {
         switch state {
@@ -572,100 +470,26 @@ private struct ConnectorRow: View {
             EmptyView()
         case .needsSignIn, .error, .notConnected:
             if entering == nil {
-                Button(actionTitle, action: signIn)
+                Button(ConnectorSettingsProjection.actionTitle(record, in: center), action: signIn)
                     .controlSize(.small)
             }
         }
     }
 
-    private var needsAccountApp: Bool {
-        center.needsAccountApp(for: record)
-    }
-
-    private var needsNewKey: Bool {
-        record.localService.map { [.appStoreConnect, .imapMail].contains($0) } == true && record.status == .signInRequired
-    }
-
-    private var actionTitle: String {
-        if needsEntryFirst != nil || needsAccountApp || needsNewKey { return L10n.string("Set up…") }
-        if case .error = state { return L10n.string("Try again") }
-        return record.status == .signInRequired ? L10n.string("Reconnect") : L10n.string("Connect")
-    }
-
     private func signIn() {
-        if needsAccountApp || needsNewKey, let preset = record.preset {
-            onSetUp(preset)
-        } else if let first = needsEntryFirst {
-            entering = first
-        } else if record.status == .signInRequired {
-            if record.authorization == .token { entering = .token } else { center.reconnect(record.id) }
-        } else {
-            center.connect(record.id)
+        switch ConnectorSettingsProjection.signIn(record, in: center) {
+        case .setUp: if let preset = record.preset { onSetUp(preset) }
+        case let .enter(entry): entering = entry
+        case .reconnect: center.reconnect(record.id)
+        case .connect: center.connect(record.id)
         }
-    }
-
-    private var acceptsToken: Bool {
-        guard let preset = record.preset else { return record.authorization != .none }
-        return preset.usesToken
-    }
-
-    private var acceptsClient: Bool {
-        guard let preset = record.preset else { return record.authorization != .none && record.authorization != .token }
-        return preset.needsRegisteredClient || preset.acceptsRegisteredClient
     }
 
     private var moreMenu: some View {
         Menu {
-            if record.status == .connected {
-                if record.localService == nil || record.localService == .xcode {
-                    Button(L10n.string("Reload tools")) { center.connect(record.id) }
-                }
-                if record.authorization == .oauth {
-                    Button(L10n.string("Reconnect")) { center.reconnect(record.id) }
-                    if record.localService == nil {
-                        Button(L10n.string("Disconnect")) { center.disconnect(record.id) }
-                    }
-                }
-                if record.program != nil {
-                    Button(L10n.string("Disconnect")) { center.disconnect(record.id) }
-                }
+            ForEach(Array(ConnectorSettingsProjection.menu(record, in: center).enumerated()), id: \.offset) { _, item in
+                menuButton(item)
             }
-            if record.isGoogle, let preset = record.preset {
-                Button(L10n.string("Google accounts and services…")) { onSetUp(preset) }
-            }
-            if record.localService?.isMicrosoft == true, let preset = record.preset {
-                Button(L10n.string("Microsoft accounts and services…")) { onSetUp(preset) }
-            }
-            if record.localService == .appStoreConnect, let preset = record.preset {
-                Button(L10n.string("App Store Connect keys…")) { onSetUp(preset) }
-            }
-            if record.localService == .imapMail, let preset = record.preset {
-                Button(L10n.string("Mail accounts…")) { onSetUp(preset) }
-            }
-            if let kind = record.localService.flatMap(MacDataToolRunner.kind(of:)) {
-                Button(L10n.string("Open Privacy & Security…")) { NSWorkspace.shared.open(kind.privacySettingsURL) }
-            }
-            if acceptsToken {
-                Button(L10n.string("Connect with an access token…")) { entering = .token }
-            }
-            if acceptsClient {
-                Button(L10n.string("Use an OAuth client of your own…")) {
-                    clientID = record.oauthClientID ?? ""
-                    entering = .client
-                }
-            }
-
-            if record.localService?.isMicrosoft == true {
-                Button(L10n.string("Add another Microsoft account")) {
-                    center.addAccount(services: [.outlookMail, .outlookCalendar, .oneDrive])
-                }
-                .disabled(!center.canSignInWithMicrosoft)
-            }
-            if let setup = record.preset?.setupURL {
-                Button(L10n.string("Open the service's setup page")) { NSWorkspace.shared.open(setup) }
-            }
-            Divider()
-            Button(L10n.string("Remove…"), role: .destructive) { confirmsRemoval = true }
         } label: {
             Image(systemName: "ellipsis")
         }
@@ -677,9 +501,31 @@ private struct ConnectorRow: View {
             Button(L10n.string("Remove"), role: .destructive) { center.remove(record.id) }
             Button(L10n.string("Cancel"), role: .cancel) {}
         } message: {
-            Text(center.removalKeepsSignIn(record.id)
-                ? L10n.string("Tasks stop using it. The account stays signed in for its other services.")
-                : L10n.string("Tasks stop using it, and the sign-in and settings Yardlet saved for it are deleted."))
+            Text(ConnectorSettingsProjection.removalMessage(record, in: center))
+        }
+    }
+
+    @ViewBuilder
+    private func menuButton(_ item: ConnectorSettingsProjection.MenuItem) -> some View {
+        switch item {
+        case .reloadTools: Button(item.title) { center.connect(record.id) }
+        case .reconnect: Button(item.title) { center.reconnect(record.id) }
+        case .disconnect: Button(item.title) { center.disconnect(record.id) }
+        case .accounts: Button(item.title) { if let preset = record.preset { onSetUp(preset) } }
+        case let .privacySettings(kind): Button(item.title) { NSWorkspace.shared.open(kind.privacySettingsURL) }
+        case .useToken: Button(item.title) { entering = .token }
+        case .useClient:
+            Button(item.title) {
+                clientID = record.oauthClientID ?? ""
+                entering = .client
+            }
+        case let .addMicrosoftAccount(enabled):
+            Button(item.title) { center.addAccount(services: [.outlookMail, .outlookCalendar, .oneDrive]) }
+                .disabled(!enabled)
+        case let .setupPage(url): Button(item.title) { NSWorkspace.shared.open(url) }
+        case .remove:
+            Divider()
+            Button(item.title, role: .destructive) { confirmsRemoval = true }
         }
     }
 }
