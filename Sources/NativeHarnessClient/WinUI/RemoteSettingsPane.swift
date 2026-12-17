@@ -14,6 +14,9 @@ final class RemoteSettingsPane {
     private let enabledSwitch = SettingsGroup.toggle(named: L10n.string("Allow remote connections"))
     private var reachRow = Border()
     private var reachLine = TextBlock()
+    private let linkPanel = StackPanel()
+    private var linkCard = Border()
+    private var shownLinkRequest: RemoteLinkRequest?
     private let pairingPanel = StackPanel()
     private var pairingCard = Border()
     private let devicesPanel = StackPanel()
@@ -48,6 +51,9 @@ final class RemoteSettingsPane {
         self.reachLine = reachLine
         reachRow = connections.append(reach)
         view.children.append(connections.view)
+        linkCard = SettingsGroup([linkPanel]).view
+        linkCard.visibility = .collapsed
+        view.children.append(linkCard)
         pairingPanel.spacing = 8
         pairingCard = SettingsGroup([pairingPanel]).view
         view.children.append(pairingCard)
@@ -61,11 +67,13 @@ final class RemoteSettingsPane {
 
     private func follow() {
         let state = withObservationTracking {
-            (service.isEnabled, service.reach, service.pairing, service.pairedDeviceName, deviceRows(), confirmation())
+            (service.isEnabled, service.reach, service.pairing, service.pairedDeviceName, deviceRows(), confirmation(),
+             service.linkRequest)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        let (isEnabled, reach, pairing, pairedName, devices, confirming) = state
+        let (isEnabled, reach, pairing, pairedName, devices, confirming, linkRequest) = state
+        showLinkRequest(isEnabled ? linkRequest : nil)
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
         reachLine.text = reachText
@@ -78,6 +86,55 @@ final class RemoteSettingsPane {
         showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: reach.direct || reach.relay == .connected,
                     pairedName: pairedName, confirming: confirming)
         showDevices(devices)
+    }
+
+    private func showLinkRequest(_ request: RemoteLinkRequest?) {
+        guard request != shownLinkRequest else { return }
+        shownLinkRequest = request
+        linkPanel.children.clear()
+        guard let request else {
+            linkCard.visibility = .collapsed
+            return
+        }
+        let row = Grid()
+        row.columnSpacing = 12
+        let wordsColumn = ColumnDefinition()
+        wordsColumn.width = GridLength(value: 1, gridUnitType: .star)
+        let buttonsColumn = ColumnDefinition()
+        buttonsColumn.width = GridLength(value: 0, gridUnitType: .auto)
+        row.columnDefinitions.append(wordsColumn)
+        row.columnDefinitions.append(buttonsColumn)
+        let words = StackPanel()
+        words.spacing = 4
+        words.children.append(SettingsGroup.text(L10n.format("%@ wants to connect to this computer", request.name),
+                                                 isTitle: true))
+        let code = TextBlock()
+        code.text = request.spacedCode
+        code.fontSize = 22
+        code.fontWeight = UWP.FontWeight(weight: 600)
+        code.fontFamily = ConversationStyle.codeFont()
+        code.isTextSelectionEnabled = true
+        try? AutomationProperties.setName(code, "\(L10n.string("Link code")) \(request.code)")
+        words.children.append(code)
+        words.children.append(SettingsGroup.text(L10n.string("Allow it if the phone shows the same number.")))
+        row.children.append(words)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        buttons.verticalAlignment = .center
+        buttons.children.append(SettingsGroup.button(L10n.string("Decline")) { [weak self] in
+            self?.log.write("remote host link declined")
+            Task { await self?.service.answerLink(approve: false) }
+        })
+        buttons.children.append(SettingsGroup.button(L10n.string("Allow")) { [weak self] in
+            self?.log.write("remote host link allowed")
+            Task { await self?.service.answerLink(approve: true) }
+        })
+        try? Grid.setColumn(buttons, 1)
+        row.children.append(buttons)
+        linkPanel.children.append(row)
+        linkCard.visibility = .visible
+        log.write("remote host link request shown")
     }
 
     private func confirmation() -> RemoteDevice? {
@@ -173,24 +230,44 @@ final class RemoteSettingsPane {
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
+    /// Each module is a whole number of the screen's pixels, at least four, so a phone's camera finds even edges at
+    /// any display scale (a 156-wide code at 150% gave three or four pixels a module, unevenly), with the four
+    /// modules of white around it that the QR standard asks for.
+    static func qrLayout(modules: Int, scale: Double, minimumSide: Double = 156) -> (module: Double, quietZone: Double) {
+        let scale = max(scale, 1)
+        let pixels = max(4, Int((minimumSide * scale / Double(max(modules, 1))).rounded(.up)))
+        let module = Double(pixels) / scale
+        return (module, module * 4)
+    }
+
     private static func qrCode(_ text: String) -> UIElement {
         let box = Border()
         box.background = SolidColorBrush(UWP.Color(a: 0xFF, r: 0xFF, g: 0xFF, b: 0xFF))
-        box.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         box.cornerRadius = CornerRadius(topLeft: 10, topRight: 10, bottomRight: 10, bottomLeft: 10)
         box.verticalAlignment = .top
         try? AutomationProperties.setName(box, L10n.string("Pairing QR code"))
         guard let code = try? QRCode.encode(text: text, ecl: .medium) else { return box }
+        drawQRCode(code, in: box, scale: 1)
+        box.loaded.addHandler { sender, _ in
+            guard let box = sender as? Border, let scale = box.xamlRoot?.rasterizationScale else { return }
+            drawQRCode(code, in: box, scale: Double(scale))
+        }
+        return box
+    }
+
+    private static func drawQRCode(_ code: QRCode, in box: Border, scale: Double) {
+        let layout = qrLayout(modules: code.size, scale: scale)
+        box.padding = Thickness(left: layout.quietZone, top: layout.quietZone, right: layout.quietZone,
+                                bottom: layout.quietZone)
         let grid = Grid()
-        let side = 156.0
-        grid.width = side
-        grid.height = side
+        grid.width = layout.module * Double(code.size)
+        grid.height = grid.width
         for _ in 0..<code.size {
             let column = ColumnDefinition()
-            column.width = GridLength(value: 1, gridUnitType: .star)
+            column.width = GridLength(value: layout.module, gridUnitType: .pixel)
             grid.columnDefinitions.append(column)
             let row = RowDefinition()
-            row.height = GridLength(value: 1, gridUnitType: .star)
+            row.height = GridLength(value: layout.module, gridUnitType: .pixel)
             grid.rowDefinitions.append(row)
         }
         let black = SolidColorBrush(UWP.Color(a: 0xFF, r: 0, g: 0, b: 0))
@@ -209,7 +286,7 @@ final class RemoteSettingsPane {
             }
         }
         box.child = grid
-        return box
+        QAEventLog.shared.write("remote host QR: \(code.size) modules, \(Int((layout.module * scale).rounded())) px each")
     }
 
     private func showConfirmation(_ device: RemoteDevice) {

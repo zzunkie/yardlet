@@ -469,7 +469,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **This computer's tasks elsewhere.** Settings holds Settings › Remote as the Mac's
   (`WinUI/RemoteSettingsPane.swift`): Allow remote connections, off until turned on and then served on the same
   network and over Tailscale by a listener on every interface at port 47616, advertised with DNS-SD, and through the
-  relay; the paths a device can take now; pairing with a QR code (Swift QR Code Generator) and Copy link, which keeps the link
+  relay; the paths a device can take now; a phone's request to link through the account (docs/REMOTE_PROTOCOL.md,
+  "12.1 Linking through an account"), its name and six-digit code with Decline and Allow, above the pairing, as the
+  Mac's card; pairing with a QR code (Swift QR Code Generator), each module a whole number of the screen's pixels and
+  at least four, with four modules of white around it, so a camera finds even edges at any display scale, and Copy
+  link, which keeps the link
   out of the clipboard's history and off other devices; and the paired devices with their permissions and Remove. The
   remote is the engine's `RemoteControlService`, as on the Mac. `Platform/Windows/WindowsRemoteHost.swift` keeps its
   keys in Credential Manager and its devices and audit log under `%LOCALAPPDATA%\Yardlet\remote`, in the Mac's

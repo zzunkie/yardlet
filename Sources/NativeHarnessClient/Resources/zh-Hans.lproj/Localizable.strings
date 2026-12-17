@@ -2033,6 +2033,7 @@
 "Works once for 5 minutes · %@ left" = "单次有效，有效期 5 分钟 · 剩余 %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "供手机扫描的二维码，或供另一台电脑上的 Yardlet 使用的链接。";
 "%@ wants to connect to this Mac" = "%@ 请求连接到此 Mac";
+"%@ wants to connect to this computer" = "%@ 请求连接到这台电脑";
 "Link code" = "连接码";
 "Allow it if the phone shows the same number." = "如果手机上显示相同的数字，请允许连接。";
 "Sign in with %@" = "使用 %@ 登录";

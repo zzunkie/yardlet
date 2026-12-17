@@ -2116,6 +2116,7 @@
 "Works once for 5 minutes · %@ left" = "Works once for 5 minutes · %@ left";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "A code to scan with your phone, or a link for Yardlet on another computer.";
 "%@ wants to connect to this Mac" = "%@ wants to connect to this Mac";
+"%@ wants to connect to this computer" = "%@ wants to connect to this computer";
 "Link code" = "Link code";
 "Allow it if the phone shows the same number." = "Allow it if the phone shows the same number.";
 "Sign in with %@" = "Sign in with %@";

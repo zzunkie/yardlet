@@ -259,7 +259,7 @@ struct RemoteSettingsView: View {
             RemoteSettingsIcon(systemName: "smartphone")
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.format("%@ wants to connect to this Mac", request.name)).font(SettingsMetrics.titleFont)
-                Text(verbatim: Self.spaced(request.code))
+                Text(verbatim: request.spacedCode)
                     .font(.system(size: 22, weight: .semibold, design: .monospaced)).fontDesign(nil)
                     .accessibilityLabel(L10n.string("Link code"))
                     .accessibilityValue(request.code)
@@ -276,11 +276,6 @@ struct RemoteSettingsView: View {
         .padding(.vertical, SettingsMetrics.rowVerticalPadding)
         .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
         .parityCard()
-    }
-
-    static func spaced(_ code: String) -> String {
-        guard code.count == 6 else { return code }
-        return String(code.prefix(3)) + " " + String(code.suffix(3))
     }
 
     private var devicesCard: some View {
