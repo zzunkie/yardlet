@@ -28,7 +28,7 @@ final class TaskSidebar {
     private var chosen: SidebarPlace?
     private var generation = 0
 
-    private let places = SidebarList(rest: WindowsTheme.hoverFill)
+    private let places = SidebarList()
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
@@ -121,23 +121,24 @@ final class TaskSidebar {
         }
 
         let home = SidebarList.actionRow(glyph: "\u{E80F}", title: L10n.string("Home"),
-                                         height: SidebarStyle.homeRowHeight, weight: 500)
+                                         height: SidebarStyle.homeRowHeight, weight: 500, glyphSize: 12,
+                                         glyphColor: WindowsTheme.secondaryText)
         places.fill([(key: Self.homeKey, item: home)])
         places.onPick = { [weak self] _ in self?.pick(.home) }
-        places.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.children.append(places.view)
 
         let searchRow = makeSearch()
         try? Grid.setRow(searchRow, 1)
         view.children.append(searchRow)
 
-        lists.padding = Thickness(left: 0, top: 4, right: 0, bottom: 8)
+        lists.padding = Thickness(left: 0, top: 0, right: 0, bottom: 12)
         status.fontSize = SidebarStyle.titleFontSize
         status.foreground = WindowsTheme.secondaryText.brush
         status.margin = Thickness(left: SidebarStyle.rowInset + SidebarStyle.gutterWidth, top: 8, right: 8, bottom: 8)
         status.visibility = .collapsed
         lists.children.append(status)
-        pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: 12, right: 8, bottom: 2)
+        pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         lists.children.append(pinnedTitle)
         lists.children.append(pinned.view)
         searchList.view.visibility = .collapsed
@@ -206,7 +207,7 @@ final class TaskSidebar {
 
     private func makeSearch() -> Grid {
         let row = Grid()
-        row.margin = Thickness(left: SidebarStyle.rowInset, top: 8, right: SidebarStyle.rowInset, bottom: 4)
+        row.margin = Thickness(left: SidebarStyle.rowInset, top: 8, right: SidebarStyle.rowInset, bottom: 0)
         search.placeholderText = L10n.string("Search tasks")
         try? AutomationProperties.setName(search, L10n.string("Search tasks"))
         search.fontSize = SidebarStyle.titleFontSize
@@ -217,7 +218,7 @@ final class TaskSidebar {
                                            bottomLeft: SidebarStyle.rowCornerRadius)
         let resources = search.resources
         for key in ["TextControlBackground", "TextControlBackgroundPointerOver"] {
-            _ = resources?.insert(key, WindowsTheme.subtleFill.brush)
+            _ = resources?.insert(key, WindowsTheme.searchFill.brush)
         }
         _ = resources?.insert("TextControlBorderBrush", WindowsTheme.separator.brush)
         _ = resources?.insert("TextControlBorderBrushPointerOver", WindowsTheme.strongSeparator.brush)
@@ -233,7 +234,7 @@ final class TaskSidebar {
             self.follow()
         }
         row.children.append(search)
-        let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.tertiaryText)
+        let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.secondaryText)
         magnifier.width = SidebarStyle.gutterWidth
         magnifier.horizontalAlignment = .left
         magnifier.verticalAlignment = .center
@@ -612,7 +613,7 @@ final class SidebarTaskBody {
         self.actions = actions
         self.disclosure = disclosure
         self.managesProjects = managesProjects
-        chatsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: 12, right: 8, bottom: 2)
+        chatsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         view.children.append(chatsTitle)
         view.children.append(chats.view)
         TaskSidebar.showMore(in: chatsMore)
@@ -649,7 +650,7 @@ final class SidebarTaskBody {
     }
 
     private func makeProjectsTitle() {
-        projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: 12, right: SidebarStyle.rowInset, bottom: 0)
+        projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: SidebarStyle.rowInset, bottom: 0)
         SidebarStyle.columns(projectsTitle, [SidebarStyle.star, SidebarStyle.auto])
         projectsTitle.children.append(SidebarStyle.label(L10n.string("Projects"), semibold: true))
         let add = Button()

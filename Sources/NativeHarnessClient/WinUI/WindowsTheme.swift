@@ -22,6 +22,7 @@ enum WindowsTheme {
     static let selectedFill = ThemeColor(light: .ink(0.095), dark: .paper(0.095))
     static let hoverFill = ThemeColor(light: .ink(0.062), dark: .paper(0.062))
     static let elevated = ThemeColor(light: .gray(1), dark: .rgb(0.153, 0.157, 0.173))
+    static let searchFill = ThemeColor(light: .rgba(1, 1, 1, 0.65), dark: .rgba(0.153, 0.157, 0.173, 0.65))
     static let input = ThemeColor(light: .gray(1), dark: .rgb(0.173, 0.176, 0.192))
     static let requestPanelFill = ThemeColor(light: .rgb(0.955, 0.955, 0.957), dark: .rgb(0.191, 0.195, 0.210))
     static let userBubbleFill = ThemeColor(light: .rgb(0.949, 0.953, 0.961), dark: .rgb(0.137, 0.145, 0.165))
@@ -41,7 +42,32 @@ enum WindowsTheme {
     fileprivate static var colors: [ThemeColor] = []
     private(set) static var isDark = false
 
+    private static var systemColors: UWP.UISettings?
+
+    static func followSystemAccent() {
+        guard systemColors == nil else { return }
+        let settings = UWP.UISettings()
+        systemColors = settings
+        applySystemAccent(settings)
+        settings.colorValuesChanged.addHandler { _, _ in
+            Task { @MainActor in
+                guard let settings = WindowsTheme.systemColors else { return }
+                WindowsTheme.applySystemAccent(settings)
+            }
+        }
+    }
+
+    private static func applySystemAccent(_ settings: UWP.UISettings) {
+        guard let light = try? settings.getColorValue(.accentDark1),
+              let dark = try? settings.getColorValue(.accentLight2) else { return }
+        accent.change(light: light, dark: dark)
+        composerFocusBorder.change(light: UWP.Color(a: 82, r: light.r, g: light.g, b: light.b),
+                                   dark: UWP.Color(a: 97, r: dark.r, g: dark.g, b: dark.b))
+        QAEventLog.shared.write("accent: #\(String(format: "%02X%02X%02X", light.r, light.g, light.b))")
+    }
+
     static func follow(_ root: FrameworkElement) {
+        followSystemAccent()
         requestedRoots.removeAll { $0.root == nil }
         let requested = RequestedRoot()
         requested.root = root
@@ -100,8 +126,8 @@ private final class RequestedRoot {
 @MainActor
 final class ThemeColor {
     let brush: SolidColorBrush
-    private let light: UWP.Color
-    private let dark: UWP.Color
+    private var light: UWP.Color
+    private var dark: UWP.Color
 
     init(light: UWP.Color, dark: UWP.Color) {
         self.light = light
@@ -111,6 +137,12 @@ final class ThemeColor {
     }
 
     var color: UWP.Color { WindowsTheme.isDark ? dark : light }
+
+    fileprivate func change(light: UWP.Color, dark: UWP.Color) {
+        self.light = light
+        self.dark = dark
+        apply(dark: WindowsTheme.isDark)
+    }
 
     fileprivate func apply(dark isDark: Bool) {
         brush.color = isDark ? dark : light
