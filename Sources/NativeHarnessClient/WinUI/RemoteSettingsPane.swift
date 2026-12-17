@@ -233,7 +233,7 @@ final class RemoteSettingsPane {
     /// Each module is a whole number of the screen's pixels, at least four, so a phone's camera finds even edges at
     /// any display scale (a 156-wide code at 150% gave three or four pixels a module, unevenly), with the four
     /// modules of white around it that the QR standard asks for.
-    static func qrLayout(modules: Int, scale: Double, minimumSide: Double = 156) -> (module: Double, quietZone: Double) {
+    nonisolated static func qrLayout(modules: Int, scale: Double, minimumSide: Double = 156) -> (module: Double, quietZone: Double) {
         let scale = max(scale, 1)
         let pixels = max(4, Int((minimumSide * scale / Double(max(modules, 1))).rounded(.up)))
         let module = Double(pixels) / scale
