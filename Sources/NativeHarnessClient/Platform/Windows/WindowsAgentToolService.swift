@@ -7,6 +7,9 @@ final class WindowsAgentToolService {
     static let shared = WindowsAgentToolService()
 
     let broker: AgentToolBroker
+    let connectors: ConnectorCenter
+    var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
+    var bringsForward: @MainActor () -> Void = {}
     private let directory: URL
     private let endpoint: String
     private var listener: WindowsNamedPipeListener?
@@ -30,6 +33,18 @@ final class WindowsAgentToolService {
                                  tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
         broker.sharesTerminal = { false }
         broker.codeModeSetting = { .off }
+        connectors = ConnectorCenter(environment: Self.connectorEnvironment())
+        broker.connectors = connectors
+        connectors.onToolsChanged = { [weak broker, weak connectors] in
+            if let connectors {
+                let services = connectors.agentConnectors.filter { $0.status == .connected }.map { record in
+                    if let service = record.localService, service.sharesToolsAcrossAccounts { return service.name }
+                    return record.name
+                }
+                broker?.keepConnectorReadApprovals(for: Set(services))
+            }
+            broker?.toolsMayHaveChanged()
+        }
         broker.startEndpoint = { [unowned self] in try startListener() }
     }
 
@@ -48,9 +63,51 @@ final class WindowsAgentToolService {
         model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
             .appending(path: "agent-runs", directoryHint: .isDirectory)
+        model.connectorCenter = connectors
+        connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
+        connectors.setNativeHomes { [weak model] in
+            NativeMCPHome.all(connections: model?.connections.connections ?? [])
+        }
+        bringsForward = { [weak model] in model?.bringForwardFromMenuBar() }
+#if DEBUG
+        connectors.followQARequest()
+#endif
+    }
+
+    private static func connectorEnvironment() -> ConnectorCenter.Environment {
+        let info = Bundle.main.infoDictionary
+        var environment = ConnectorCenter.Environment(
+            repository: FileConnectorRepository.live(),
+            credentials: connectorCredentials(),
+            http: URLSessionConnectorTransport(),
+            userAgent: WindowsOAuthUserAgent(
+                confirmation: { await WindowsAgentToolService.shared.confirmsSignIn?($0) ?? false },
+                bringForward: { WindowsAgentToolService.shared.bringsForward() }),
+            sha256: WindowsOAuthUserAgent.sha256,
+            clientVersion: info?["CFBundleShortVersionString"] as? String ?? "0"
+        )
+        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: info)
+        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: info)
+        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: info)
+        environment.copyToClipboard = { ConversationStyle.copy($0) }
+        environment.registries = .live
+        if let root = try? AppModel.windowsStorageRootURL() {
+            environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
+        }
+        return environment
+    }
+
+    private static func connectorCredentials() -> any ConnectorCredentialStoring {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS"] == "1" {
+            return InMemoryConnectorCredentialStore()
+        }
+#endif
+        return WindowsConnectorCredentialStore.live()
     }
 
     func shutDown() {
+        connectors.finishSaving()
         listener?.stop()
         listener = nil
         try? FileManager.default.removeItem(at: directory)

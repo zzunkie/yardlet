@@ -1352,6 +1352,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "服务器返回了 Yardlet 无法读取的响应（%@）。";
 "The server ended the session." = "服务器已结束会话。";
 "The keychain refused the connector's credential: %@" = "Keychain 拒绝了连接器的凭据：%@";
+"Windows refused the connector's credential: %@" = "Windows 拒绝了连接器的凭据：%@";
 "Sign-in was not completed" = "登录未完成";
 "Connected to Yardlet" = "已连接到 Yardlet";
 "You can close this tab and return to Yardlet." = "你可以关闭此标签页并返回 Yardlet。";

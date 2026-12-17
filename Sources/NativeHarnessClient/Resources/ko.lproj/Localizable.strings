@@ -1352,6 +1352,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "서버가 Yardlet이 읽을 수 없는 응답을 보냈습니다(%@).";
 "The server ended the session." = "서버가 세션을 끝냈습니다.";
 "The keychain refused the connector's credential: %@" = "키체인이 커넥터 자격 증명을 거부했습니다: %@";
+"Windows refused the connector's credential: %@" = "Windows가 커넥터 자격 증명을 거부했습니다: %@";
 "Sign-in was not completed" = "로그인이 완료되지 않았습니다";
 "Connected to Yardlet" = "Yardlet에 연결되었습니다";
 "You can close this tab and return to Yardlet." = "이 탭을 닫고 Yardlet으로 돌아가도 됩니다.";

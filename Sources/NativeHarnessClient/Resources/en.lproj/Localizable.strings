@@ -1407,6 +1407,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "The server sent a reply Yardlet could not read (%@).";
 "The server ended the session." = "The server ended the session.";
 "The keychain refused the connector's credential: %@" = "The keychain refused the connector's credential: %@";
+"Windows refused the connector's credential: %@" = "Windows refused the connector's credential: %@";
 "Sign-in was not completed" = "Sign-in was not completed";
 "Connected to Yardlet" = "Connected to Yardlet";
 "You can close this tab and return to Yardlet." = "You can close this tab and return to Yardlet.";

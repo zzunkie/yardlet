@@ -95,6 +95,8 @@ OAuth steps (the MCP authorization spec):
    it waits. It ends if nothing arrives within 5 minutes or the user cancels. Cancel on the authorization page
    (`error=access_denied`) is the same as "Cancel" in Yardlet and is not kept as an error
    (`ConnectorOAuthError.declined`).
+   On Windows the listener is a Winsock socket on `127.0.0.1` (`WindowsOAuthLoopback`), the authorization page opens
+   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window.
 7. A token request gets the access and refresh tokens, which are stored in Keychain, and then `initialize` and
    `tools/list` are sent again.
 
@@ -745,6 +747,12 @@ What the person does (per service):
 - Ad-hoc builds also have an identifier-based designated requirement, so no keychain permission prompt appears after an
   update. QA bundles have a different bundle ID, so their items do not mix.
 - Keychain calls run off the main thread, so the UI does not freeze while the keychain waits for a system prompt.
+- On Windows the same JSON value is a file named by the connector UUID in `%LOCALAPPDATA%Yardletnnector-credentials`,
+  sealed with DPAPI for the Windows user (`CryptProtectData` with `<bundle ID>.connectors` as its entropy,
+  `WindowsConnectorCredentialStore`), because a Credential Manager item holds at most 2,560 bytes and a credential can be
+  longer. A file that does not unseal is an error, not a missing credential. Unlike a Keychain item, which only Yardlet
+  reads without asking, any program running as the same Windows user can unseal these files. Program connectors work in
+  `%LOCALAPPDATA%YardletConnectorPrograms<connector ID>`.
 - `connectors.json` holds every tool list and can run to a megabyte, so it is read and written off the main thread: read
   once at launch, then written after each change, in order, with changes made close together written once. The main
   window and the browser panel reach the connectors only after the launch read ends; a browser tab shown before then
@@ -1210,7 +1218,9 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/YardletAgentTools/MCPServer.swift` | `listChanged: true`, the list the client got (`MCPToolListing`), watching the list and `notifications/tools/list_changed` (`watchToolList`) | engine |
 | `Sources/NativeHarnessClient/Adapters/Claude/ClaudeProcessTransport.swift` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | engine |
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
+| `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
 | `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings), CryptoKit ES256 (`MacES256Signer`) | macOS |
+| `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorSettingsView.swift` | Settings → Connectors, the one-word state (`ConnectorSettingsState`), the "Set up in one go" cards | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorAddSheet.swift` | The "Add connector" sheet, steps and links per service (`ConnectorSetupGuide`) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorRegistryViews.swift` | "From MCP registries" (`ConnectorRegistrySection`) and a program's page (`ConnectorProgramPage`) | views |
@@ -1263,6 +1273,9 @@ Tests:
   QA bundle is clear and off every screen, so a capture of the display shows nothing of it:
   `--ui-fixture-connector-views-report=<folder>` writes each view's state and height (`views.log`), the window as the
   app draws it (`window.png`) and each view whole (`view-N.png`).
+- A debug build of the Windows app reads the same `YARDLET_CONNECTOR_QA_ADD`, `YARDLET_CONNECTOR_QA_FOLLOW_SIGN_IN`,
+  `YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS` and `YARDLET_CONNECTOR_QA_REMOVE_ALL` (`ConnectorCenter+QA.swift`), so the
+  mock server, run where Windows can reach it on `127.0.0.1`, checks its sign-in and calls the same way.
 - `drive-codex.py`: puts the server into the Codex app-server of an empty temporary `CODEX_HOME` through the `config` of
   an ephemeral `thread/start`, and sends `mcpServerStatus/list` and `mcpServer/tool/call`.
 
