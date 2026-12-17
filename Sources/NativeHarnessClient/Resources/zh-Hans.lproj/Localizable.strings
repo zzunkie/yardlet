@@ -2056,6 +2056,8 @@
 "Pairing QR code" = "配对二维码";
 "Keep this Mac awake on power" = "接通电源时保持此 Mac 唤醒";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "接通电源时，此 Mac 不会自动进入睡眠，但显示器仍可关闭。";
+"Keep this computer awake on power" = "接通电源时保持这台电脑唤醒";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "接通电源时，这台电脑不会自动进入睡眠，但显示器仍可关闭。";
 "On another computer, copy the link and open it in Yardlet there." = "在另一台电脑上拷贝该链接，并在该电脑的 Yardlet 中打开。";
 "%@ couldn't do that." = "%@ 无法执行此操作。";
 "This task's folder on %@ no longer exists." = "%@ 上此任务的文件夹已不存在。";

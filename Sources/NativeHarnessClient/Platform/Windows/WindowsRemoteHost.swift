@@ -46,8 +46,8 @@ extension RemoteHostPlatform {
             watchNetwork: { changed in RemoteAddressSelection.watchSystemInterfaces(changed) },
             interfaces: RemoteAddressSelection.systemInterfaces,
             resolveName: RemoteAddressSelection.magicDNSName(for:),
-            isOnPower: { false },
-            holdAwake: { _ in nil },
+            isOnPower: { WindowsPower.isOnPower },
+            holdAwake: { WindowsPower.holdAwake($0) },
             computerName: { ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows" },
             builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) })
     }

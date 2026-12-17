@@ -12,6 +12,8 @@ final class RemoteSettingsPane {
     private let service: RemoteControlService
     private let log = QAEventLog.shared
     private let enabledSwitch = SettingsGroup.toggle(named: L10n.string("Allow remote connections"))
+    private let keepAwakeSwitch = SettingsGroup.toggle(named: L10n.string("Keep this computer awake on power"))
+    private var keepAwakeRow = Border()
     private var reachRow = Border()
     private var reachLine = TextBlock()
     private let pairingPanel = StackPanel()
@@ -44,6 +46,17 @@ final class RemoteSettingsPane {
             description: L10n.string("Follow and drive this computer's tasks from Yardlet on your phone or another computer."),
             control: enabledSwitch)
         let connections = SettingsGroup([enabled])
+        keepAwakeSwitch.isOn = service.keepsAwakeOnPower
+        keepAwakeSwitch.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.keepAwakeSwitch.isOn != self.service.keepsAwakeOnPower else { return }
+            self.service.setKeepsAwakeOnPower(self.keepAwakeSwitch.isOn)
+            self.log.write("remote host keep awake: \(self.keepAwakeSwitch.isOn ? "on" : "off")")
+        }
+        let (keepAwake, _) = SettingsGroup.row(
+            title: L10n.string("Keep this computer awake on power"),
+            description: L10n.string("While plugged in, this computer doesn't sleep on its own. The display can still turn off."),
+            control: keepAwakeSwitch)
+        keepAwakeRow = connections.append(keepAwake)
         let (reach, reachLine) = SettingsGroup.row(title: L10n.string("Connections"))
         self.reachLine = reachLine
         reachRow = connections.append(reach)
@@ -53,6 +66,17 @@ final class RemoteSettingsPane {
         view.children.append(pairingCard)
         view.children.append(devicesPanel)
         follow()
+        followKeepAwake()
+    }
+
+    private func followKeepAwake() {
+        let (isEnabled, keepsAwake) = withObservationTracking {
+            (service.isEnabled, service.keepsAwakeOnPower)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followKeepAwake() }
+        }
+        keepAwakeRow.visibility = isEnabled ? .visible : .collapsed
+        if keepAwakeSwitch.isOn != keepsAwake { keepAwakeSwitch.isOn = keepsAwake }
     }
 
     func show() {
