@@ -80,8 +80,6 @@ public struct RemoteLinkRequest: Equatable, Sendable {
     public var code: String
     public var expiresAt: Date
 
-    /// The six digits as both computers show them, `482 913` (docs/REMOTE_PROTOCOL.md, "12.1 Linking through an
-    /// account").
     public var spacedCode: String {
         guard code.count == 6 else { return code }
         return String(code.prefix(3)) + " " + String(code.suffix(3))
