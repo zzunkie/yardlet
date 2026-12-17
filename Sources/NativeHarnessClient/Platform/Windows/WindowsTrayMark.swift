@@ -1,14 +1,7 @@
 import Foundation
 import WinSDK
 
-/// The notification area's icon as the Mac's menu bar draws its own (`MenuBarIcon.template(from:)`): the light parts
-/// of Yardlet's icon, the wheel and its dot, cut from the dark tile and scaled to fill the slot less a margin of an
-/// eighteenth, in one color. Windows has no template images, so the color follows the taskbar: white on a dark
-/// taskbar, black on a light one, redrawn when the person switches.
 enum WindowsTrayMark {
-    /// The mark's coverage, `target`×`target` values from 0 to 255, from an icon's pixels: `side`×`side`, top-down,
-    /// four bytes each in Windows' order (blue, green, red, alpha), alpha not premultiplied. Nil when the icon has no
-    /// light part to cut out.
     static func coverage(bgra: [UInt8], side: Int, target: Int) -> [UInt8]? {
         guard side > 0, target > 0, bgra.count >= side * side * 4 else { return nil }
         func lightness(_ pixel: Int) -> Double {
@@ -61,7 +54,6 @@ enum WindowsTrayMark {
         return result
     }
 
-    /// Whether the taskbar is light: Settings › Personalization › Colors › "Choose your default Windows mode".
     static var taskbarIsLight: Bool {
         var value: DWORD = 0
         var size = DWORD(MemoryLayout<DWORD>.size)
@@ -73,7 +65,6 @@ enum WindowsTrayMark {
         return read == ERROR_SUCCESS && value != 0
     }
 
-    /// The mark of the icon in `file` (an executable or an .ico), `size` pixels square, for a light or dark taskbar.
     static func icon(from file: URL, size: Int, light: Bool) -> HICON? {
         let sampleSide = 256
         var source: HICON?
@@ -106,7 +97,6 @@ enum WindowsTrayMark {
         return info
     }
 
-    /// The icon's own color bitmap, not drawn onto anything, so its alpha stays as the icon holds it.
     private static func pixels(of icon: HICON, side: Int) -> [UInt8]? {
         var iconInfo = ICONINFO()
         guard GetIconInfo(icon, &iconInfo) else { return nil }

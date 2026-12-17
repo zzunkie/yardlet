@@ -3,7 +3,6 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsTrayMarkTests: XCTestCase {
-    /// A dark tile with a light square in the middle and a transparent margin, as Yardlet's icon is laid out.
     private func icon(side: Int, tile: ClosedRange<Int>, mark: ClosedRange<Int>) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
         for y in 0..<side {

@@ -210,8 +210,6 @@ final class WindowsTrayIcon {
         return nil
     }
 
-    /// The taskbar turned light or dark, or Explorer started again, perhaps at another scale: the mark is drawn
-    /// again for it.
     private func redrawIcon() {
         let (previous, ownedPrevious) = (icon, ownsIcon)
         (icon, ownsIcon) = Self.loadIcon()
