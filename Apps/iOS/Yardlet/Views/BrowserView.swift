@@ -666,6 +666,7 @@ private struct AgentHoldOverlay: View {
             Button("Take Control", action: takeControl)
                 .controlSize(.small)
                 .prominentButton()
+                .buttonBorderShape(.capsule)
                 .fixedSize()
                 .accessibilityHint(Text("Use this page yourself. The agent is told you are using it."))
         }

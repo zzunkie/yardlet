@@ -36,9 +36,9 @@ struct BrowserAgentHoldOverlay: View {
             pillContent(showsText: true)
             pillContent(showsText: false)
         }
-        .padding(.leading, ParitySpace.s8)
-        .padding(.trailing, 5)
         .padding(.vertical, 5)
+        .padding(.leading, 5)
+        .padding(.trailing, 7)
         .background {
             shape.fill(ParityTheme.elevated)
                 .shadow(color: .black.opacity(dark ? 0.30 : 0.06), radius: 2, y: 1)
@@ -76,6 +76,7 @@ struct BrowserAgentHoldOverlay: View {
             Button(L10n.string("Take control")) { takeControl() }
                 .controlSize(.small)
                 .parityProminentButton()
+                .buttonBorderShape(.capsule)
                 .parityPointer()
                 .help(L10n.string("Use this page yourself. The agent is told you are using it."))
         }
