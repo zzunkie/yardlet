@@ -556,12 +556,12 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .text("Delivered to \(agent) while it works: it reads the message at its next step, in the same "
                 + "turn. wait_tasks with this id returns its answer." + quoted.lines)
         case .afterStart:
-            return .text("Queued for \(agent): it has not started yet, and this follows its prompt once it starts. "
-                + "wait_tasks with this id waits for it." + quoted.lines)
+            return .text("Queued for \(agent): its turn has not started yet, and this follows the message that "
+                + "starts it. wait_tasks with this id waits for it." + quoted.lines)
         case .afterTurn:
-            return .text("Queued for \(agent): its harness takes no message while it works, so this starts its next "
-                + "turn in the same session once the current one ends. wait_tasks with this id returns its answer."
-                + quoted.lines)
+            return .text("Queued for \(agent): it cannot take the message in its current turn, so this starts its "
+                + "next turn in the same session once the current one ends. wait_tasks with this id returns the answer "
+                + "of that turn." + quoted.lines)
         case .resumed:
             return .text("Delivered to \(agent): it started a new turn on the message in the same session. wait_tasks "
                 + "with this id returns that turn's answer." + quoted.lines)

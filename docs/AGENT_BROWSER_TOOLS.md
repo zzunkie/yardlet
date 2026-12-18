@@ -378,15 +378,26 @@ neighbor), or one that runs without asking when the sender does not, needs the s
 From the subagent's own caller the message goes as it was written, as its prompt did; from anyone else, or with
 `person_quotes`, it goes in the envelope of a message between tasks. What happens depends on the subagent's state:
 
-- Queued or starting: the message waits and follows its prompt once it starts.
+- Queued, starting, or sending the message that starts a turn (until Codex answers `turn/start`): the message waits
+  and follows that message once the turn has started.
 - Running or waiting for the person: Steer into its turn, as for a running task (Codex `turn/steer` into the active
-  turn; Claude Code, and Antigravity CLI with live steering, a follow-up read at the next step). A harness that takes
-  no message during a turn (ACP and Pi RPC otherwise) holds it, and it starts the next turn in the same session once the
-  current turn ends. A message Claude Code takes only at the end of the turn keeps the subagent running into the turn
-  it starts. The conversation shows the message where it was sent.
+  turn; Claude Code, and Antigravity CLI with live steering, a follow-up read at the next step). The conversation
+  shows the message where it was sent. A message its turn cannot take is held, and the held messages, joined, start
+  the next turn in the same session as soon as the current turn ends: on a harness that takes no message during a
+  turn (ACP and Pi RPC otherwise), when Codex has no active turn to steer, when a message held at the start fails to
+  steer, and when the harness hands a follow-up back unread (`returned`). Going on to that turn, the subagent does not
+  end in between: it keeps its place, closes no other waiting subagent, and `wait_tasks` and the `Ended (…)` message
+  wait for the last turn.
+- A follow-up Claude Code has not read when the turn ends starts a turn of its own in the CLI, so the subagent stays
+  running into that turn. It ends instead when the follow-up is dropped (cancelled, discarded or refused), or when
+  no turn has started 30 seconds later (`SessionToolPolicy.steeredTurnWait`).
 - Completed with its session still open: a new turn in the same session (no new `createSession`), under the same
-  room rules as a new subagent (it queues when there is none). `wait_tasks`, the `Ended (…)` message and the kept
-  conversation then carry that turn's answer, and the Agents pane shows every turn.
+  room rules as a new subagent (it queues when there is none). Before the turn starts, as before a new subagent's,
+  the harness must still be set up and the account valid, or the session closes and the message is refused; an
+  account at its plan limit refuses the message and keeps the session for after the reset. `wait_tasks`, the
+  `Ended (…)` message and the kept conversation then carry that turn's answer, and the Agents pane shows every turn.
+  Until a Codex subagent's new turn appears in its thread, it has no answer, so a turn that fails to start never
+  reports the earlier turn's answer as its own.
 - Failed, stopped, interrupted, or completed with its session closed: refused with "ended (…) and its session is
   closed, so it cannot continue", naming a new `run_agent` or `create_task` instead. An ID whose subagent this launch
   no longer holds but whose kept conversation the calling task has gets the same answer.
@@ -394,10 +405,10 @@ From the subagent's own caller the message goes as it was written, as its prompt
 A completed subagent keeps its harness session, its event stream and its agent tool server open, still without a
 history in the harness and without a sidebar row, and it does not come back after Yardlet quits. While it only waits
 it is not running: it does not keep its task running, hold the quit confirmation or Restart When Tasks Finish, refuse
-`archive_task`, count against an account's running tasks or hold an account switch. Its session closes (`close`, its events and its agent tools released) 15 minutes after its last
-turn ended (`SessionToolPolicy.idleAgentRunLife`); when more than four wait at once (`idleAgentRunLimit`), the one
-that has waited longest closes first. It also closes at once when its task is archived or deleted, when it is stopped,
-when Yardlet quits, when the harness memory saver sweeps under memory pressure, when its harness runtime changes, and
+`archive_task`, count against an account's running tasks or hold an account switch. Its session closes (`close`,
+its events and its agent tools released) 15 minutes after its last turn ended (`SessionToolPolicy.idleAgentRunLife`); when more than four wait at once (`idleAgentRunLimit`), the one
+that has waited longest closes first. It also closes at once when its task is archived or deleted, when its account is
+removed, when it is stopped, when Yardlet quits, when the harness memory saver sweeps under memory pressure, when its harness runtime changes, and
 when its harness ends its events. The task's resource attribution counts its process while it waits.
 
 **Clean subagents.** Set `clean: true` on `run_agent` to exclude personal instructions, memory and skills from the

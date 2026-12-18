@@ -404,7 +404,9 @@ final class AppModel {
             composerDrafts?.home.connectionSelection = selection
         }
         self.connections.onRemove = { [weak self] connection in
-            guard let self, connection.harness == .codex else { return }
+            guard let self else { return }
+            self.closeIdleAgentRuns { $0.connection?.id == connection.id }
+            guard connection.harness == .codex else { return }
             let home = connection.homePath ?? self.codexEnvironmentManager?.paths.nativeHomeURL.path()
                 ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
             self.personalAgentReadings.forget(source: connection.id + "|" + home)

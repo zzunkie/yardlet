@@ -1982,6 +1982,182 @@ final class SessionToolTests: XCTestCase {
         await model.shutdown()
     }
 
+    private func finishedAgent(_ prompt: String, in fixture: Fixture) async throws -> AgentRun {
+        let model = fixture.model
+        _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": prompt, "background": true, "notify": false],
+                       from: fixture.caller)
+        let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first { $0.prompt == prompt })
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("Done: \(prompt)"), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { run.isIdle }
+        return run
+    }
+
+    func testMessagesHeldForTheNextTurnContinueTheSubagentWithoutEndingItOrClosingOthers() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        var idle: [AgentRun] = []
+        for index in 0..<SessionToolPolicy.idleAgentRunLimit { idle.append(try await finishedAgent("Idle \(index)", in: fixture)) }
+        _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": "Count the TODOs", "background": true,
+                                            "notify": false], from: fixture.caller)
+        let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first { $0.prompt == "Count the TODOs" })
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        try await waitUntil { run.sawWork }
+        let held = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "Count FIXMEs too"],
+                              from: fixture.caller)
+        XCTAssertTrue(held.text.hasPrefix("Queued for agent \(run.id.uuidString): it cannot take the message"), held.text)
+        let waiting = Task { await self.call(model, "wait_tasks", ["ids": [run.id.uuidString]], from: fixture.caller) }
+        try await waitUntil { run.waitingCalls == 1 }
+
+        await fixture.adapter.emit(.assistantMessageCompleted("12 TODOs."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 2 }
+        XCTAssertFalse(run.state.isFinished, "It goes on into the held message's turn")
+        XCTAssertFalse(run.isIdle)
+        let closedMeanwhile = await fixture.adapter.closed
+        XCTAssertTrue(idle.allSatisfy { $0.isIdle && !closedMeanwhile.contains($0.id) }, "No other waiting subagent closes")
+
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        try await waitUntil { run.sawWork }
+        let first = Task { await self.call(model, "send_message_to_task",
+                                           ["task_id": run.id.uuidString, "message": "List them by file"], from: fixture.caller) }
+        let second = Task { await self.call(model, "send_message_to_task",
+                                            ["task_id": run.id.uuidString, "message": "Skip vendor/"], from: fixture.caller) }
+        let both = [await first.value, await second.value]
+        XCTAssertTrue(both.allSatisfy { $0.text.contains("next turn in the same session") }, "\(both.map(\.text))")
+        await fixture.adapter.emit(.assistantMessageCompleted("12 TODOs, 3 FIXMEs."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 3 }
+        let prompts = await fixture.adapter.prompts(for: run.id)
+        XCTAssertEqual(prompts.dropLast(), ["Count the TODOs", "Count FIXMEs too"])
+        XCTAssertTrue(prompts.last?.contains("List them by file") == true && prompts.last?.contains("Skip vendor/") == true,
+                      prompts.last ?? "")
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("app/a.swift: 7"), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        let ended = try decode([Outcome].self, await waiting.value.text)
+        XCTAssertEqual(ended.first?.state, "completed")
+        XCTAssertEqual(ended.first?.answer, "app/a.swift: 7", "The wait returns once the held messages' turns ended")
+        let created = await fixture.adapter.created
+        XCTAssertEqual(created.filter { $0 == run.id }.count, 1)
+        await model.shutdown()
+    }
+
+    func testAReturnedDroppedOrUnstartedSteerNeverLeavesASubagentRunning() async throws {
+        let fixture = try Fixture(claudeSteers: true)
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.sessionTools.steeredTurnWaitOverride = .milliseconds(300)
+        _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": "Audit", "background": true, "notify": false],
+                       from: fixture.caller)
+        let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first)
+        func steer(_ text: String) async throws -> String {
+            await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+            try await waitUntil { run.sawWork }
+            let sent = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": text],
+                                  from: fixture.caller)
+            XCTAssertTrue(sent.text.contains("while it works"), sent.text)
+            let followUps = await fixture.adapter.followUps(for: run.id)
+            return try XCTUnwrap(followUps.last { $0.text == text }?.id)
+        }
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+
+        let returned = try await steer("Check the tests too")
+        await fixture.adapter.emit(.followUpDelivery(.init(messageID: returned, state: .returned)), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("Audit done."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { await fixture.adapter.prompts(for: run.id) == ["Audit", "Check the tests too"] }
+        XCTAssertEqual(run.state, .running, "A returned message starts the next turn")
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("Tests are fine."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { run.state == .completed }
+        XCTAssertEqual(run.answer, "Tests are fine.")
+
+        _ = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "Look at the docs"],
+                       from: fixture.caller)
+        let dropped = try await steer("And the README")
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: run.id)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(run.state, .running, "It waits for the turn the unread message starts")
+        await fixture.adapter.emit(.followUpDelivery(.init(messageID: dropped, state: .dropped)), for: run.id)
+        try await waitUntil { run.state == .completed }
+
+        _ = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "One more"],
+                       from: fixture.caller)
+        _ = try await steer("And another")
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { run.state == .completed }
+        XCTAssertTrue(run.isIdle, "No turn followed the unread message, so it ends after the wait")
+        await model.shutdown()
+    }
+
+    func testACodexSubagentHoldsMessagesWhileItsTurnStartsAndNeverReturnsTheEarlierAnswer() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        let codex = fixture.codexAdapter
+        func state(_ turns: [(status: String, answer: String)]) throws -> CodexTaskState {
+            let items = turns.enumerated().map { index, turn in
+                #"{"id":"turn-\#(index + 1)","status":"\#(turn.status)","items":["#
+                    + (turn.answer.isEmpty ? "" : #"{"id":"a\#(index + 1)","type":"agentMessage","text":"\#(turn.answer)"}"#)
+                    + "]}"
+            }
+            let json = #"{"id":"run","turns":["# + items.joined(separator: ",") + "]}"
+            let value = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+            return CodexTaskState(thread: try XCTUnwrap(CodexTaskDecoder().thread(from: value)))
+        }
+        _ = await call(model, "run_agent", ["harness": "codex", "prompt": "Map the modules", "background": true,
+                                            "notify": false], from: fixture.caller)
+        let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first)
+        try await waitUntil { await codex.codexSubmissions.count == 1 }
+        await codex.emitPresentation(try state([("inProgress", "")]), for: run.id)
+        await codex.emitPresentation(try state([("completed", "Three modules.")]), for: run.id)
+        try await waitUntil { run.isIdle }
+        XCTAssertEqual(run.answer, "Three modules.")
+
+        await codex.suspendNextCodexSubmissionUntilReleased()
+        let resumed = Task { await self.call(model, "send_message_to_task", ["task_id": run.id.uuidString,
+                                                                            "message": "Name the largest"], from: fixture.caller) }
+        try await waitUntil { await codex.isCodexSubmissionBlocked }
+        XCTAssertNil(run.latestAnswer, "The earlier turn's answer is not this turn's")
+        let held = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "With line counts"],
+                              from: fixture.caller)
+        XCTAssertTrue(held.text.hasPrefix("Queued for agent \(run.id.uuidString): its turn has not started yet"), held.text)
+        let whileStarting = await codex.codexSubmissions.count
+        XCTAssertEqual(whileStarting, 2, "No second turn/start before the first one answers")
+        await codex.releaseSuspendedCodexSubmission()
+        let result = await resumed.value
+        XCTAssertTrue(result.text.contains("it started a new turn"), result.text)
+        try await waitUntil { await codex.codexSubmissions.count == 3 }
+        let submissions = await codex.codexSubmissions
+        XCTAssertEqual(submissions.map(\.0.text), ["Map the modules", "Name the largest", "With line counts"])
+        guard case .steer = submissions[2].1 else { return XCTFail("\(submissions[2].1)") }
+        await codex.emitPresentation(try state([("completed", "Three modules."), ("inProgress", "")]), for: run.id)
+        await codex.emitPresentation(try state([("completed", "Three modules."), ("completed", "core, 4,200 lines.")]),
+                                     for: run.id)
+        try await waitUntil { run.state == .completed }
+        XCTAssertEqual(run.answer, "core, 4,200 lines.")
+
+        await codex.suspendAndFailNextCodexSubmission()
+        let failing = Task { await self.call(model, "send_message_to_task", ["task_id": run.id.uuidString,
+                                                                            "message": "Now the smallest"], from: fixture.caller) }
+        try await waitUntil { await codex.isCodexSubmissionBlocked }
+        await codex.releaseSuspendedCodexSubmission()
+        let failed = await failing.value
+        XCTAssertTrue(failed.isError, failed.text)
+        XCTAssertNil(run.answer, "A turn that never started has no answer, not the last turn's")
+        let outcome = try decode([Outcome].self, await call(model, "wait_tasks", ["ids": [run.id.uuidString],
+                                                                                 "timeout_seconds": 0], from: fixture.caller).text)
+        XCTAssertNil(outcome.first?.answer)
+        await model.shutdown()
+    }
+
     func testStoppingTheCallerStopsItsSubagentsAndRefusesItsWaitingApprovals() async throws {
         let fixture = try Fixture()
         defer { fixture.tearDown() }
@@ -3089,6 +3265,11 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(named.text.contains("Account: busy@example.test (as asked; 5 hour limit 70% used"), named.text)
         let run = try await waitForRun(hostedBy: fixture.caller.id, model: model)
         XCTAssertEqual(run.connection?.id, "busy")
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("Checked."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { run.isIdle }
 
         for (account, refusal) in [("separate", "is not one of the accounts tasks are started on automatically"),
                                    ("old", "is not signed in"),
@@ -3140,6 +3321,10 @@ final class SessionToolTests: XCTestCase {
         XCTAssertNil(model.newTaskAccountPreview(harness: .claudeCode, model: nil))
         store.publish(snapshot("busy", sessionUsed: 1), for: busy)
         store.publish(snapshot("roomy", sessionUsed: 1), for: roomy)
+        let limited = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "Check again"],
+                                 from: fixture.caller)
+        XCTAssertTrue(limited.isError && limited.text.contains("100%") && limited.text.contains("stays open"), limited.text)
+        XCTAssertTrue(run.isIdle, "A plan limit keeps the session for after the reset")
         let count = model.store.sessions.count
         for tool in ["create_task", "run_agent"] {
             var args: [String: Any] = ["prompt": "Check the guide", "harness": "claude-code"]
@@ -3153,6 +3338,13 @@ final class SessionToolTests: XCTestCase {
             }
         }
         XCTAssertEqual(model.store.sessions.count, count)
+        let sentToRun = await fixture.adapter.prompts(for: run.id)
+        XCTAssertEqual(sentToRun, ["Check it"])
+        _ = try store.remove(busy)
+        try await waitUntil { await fixture.adapter.closed.contains(run.id) }
+        let removed = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "Check again"],
+                                 from: fixture.caller)
+        XCTAssertTrue(removed.isError && removed.text.contains("its session is closed"), removed.text)
         await model.shutdown()
     }
 
