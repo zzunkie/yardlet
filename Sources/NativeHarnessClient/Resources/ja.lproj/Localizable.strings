@@ -4624,7 +4624,7 @@
 "Signs %@ out on this computer." = "このコンピュータで %@ からサインアウトします。";
 "This copy of Yardlet was not installed, so it does not update itself." = "この Yardlet はインストールされていないため、自動ではアップデートされません。";
 "Version %@ is ready and installs when Yardlet quits." = "バージョン %@ の準備ができました。Yardlet を終了するとインストールされます。";
-"Yardlet checks for updates once a day." = "Yardlet は 1 日に 1 回アップデートを確認します。";
+"Yardlet checks for updates every four hours." = "Yardlet は 4 時間ごとにアップデートを確認します。";
 "Couldn't check for updates: %@" = "アップデートを確認できませんでした: %@";
 "Find your computers and connect to them from here." = "自分のコンピュータを検索し、ここから接続します。";
 "Computers signed in to this account can connect to this one." = "このアカウントにサインインしているコンピュータから、このコンピュータに接続できます。";
