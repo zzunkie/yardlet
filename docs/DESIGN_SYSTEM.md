@@ -221,7 +221,10 @@ column (`ParityTheme.conversationColumnWidth(in:)`, `View.conversationColumn`): 
 centered, with the 32 pt gutter inside each side, so content is at most 704 pt and keeps 32 pt from a
 narrower area's edges. The turns and everything over and under them (the composer and its trays, the
 request dock, the error card, banners and notice lines) use that column, so their edges line up at every
-width. The turn rail floats in the leading gutter and takes no width from the column; a conversation of
+width. A scrolling conversation centers its column on the whole area, not on the room left beside a
+legacy scroller (a connected mouse or "Show scroll bars: Always"): the scroller, at most 17 pt, sits in
+the 32 pt trailing gutter (`ParityTheme.conversationSpan(outer:inner:)`, `ConversationScrollView`, and
+the AppKit row list), so the turns keep the composer's edges. The turn rail floats in the leading gutter and takes no width from the column; a conversation of
 one turn draws none. Text scrolled up under the task area's header fades out over the top 16 pt of the
 conversation rather than being cut at the header's edge. Under a floating
 side panel the conversation keeps its minimum width beneath the panel while the composer stops at the

@@ -466,7 +466,7 @@ struct PersonalAgentConversationView: View {
                 }
                 .conversationColumn().padding(.bottom, 8)
             }
-            ScrollView {
+            ConversationScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if conversation.before != nil || conversation.olderFailure != nil {
                         olderMessages

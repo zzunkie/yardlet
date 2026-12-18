@@ -510,7 +510,7 @@ struct ConversationTimeline: View {
     }
 
     private func scrollView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ScrollView {
+        ConversationScrollView {
             VStack(alignment: .leading, spacing: ConversationLayout.turnSpacing, content: content)
                 .scrollTargetLayout()
                 .conversationColumn(alignment: .leading)
