@@ -205,9 +205,9 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
                         size: size, appearance: appearance
                     )
                     defer { host.close() }
-                    Self.settle(host, scrollers: style)
+                    host.settle(scrollers: style)
                     let name = "\(style == .legacy ? "legacy" : "overlay")-\(Int(width))-\(appearance.suffix)"
-                    let scroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).max {
+                    let scroll = try XCTUnwrap(WindowlessRender.scrollViews(in: host.hosting).max {
                         ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
                     }, name)
                     XCTAssertGreaterThan(scroll.documentView?.frame.height ?? 0, conversationHeight, name)
@@ -263,8 +263,8 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
                 size: size
             )
             defer { host.close() }
-            Self.settle(host, scrollers: .legacy)
-            let scroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).first, "\(width)")
+            host.settle(scrollers: .legacy)
+            let scroll = try XCTUnwrap(WindowlessRender.scrollViews(in: host.hosting).first, "\(width)")
             XCTAssertGreaterThan(scroll.bounds.width - scroll.contentView.bounds.width, 10, "\(width)")
             let capture = try host.capture()
             func span(_ y: CGFloat, _ matches: (NSColor) -> Bool) -> (CGFloat, CGFloat)? {
@@ -280,18 +280,6 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
             XCTAssertEqual(rows.0, column.0, accuracy: 0.5, "leading edge at \(width)")
             XCTAssertEqual(rows.1, column.1, accuracy: 0.5, "trailing edge at \(width)")
         }
-    }
-
-    @MainActor
-    private static func settle<Content: View>(_ host: WindowlessRender.Host<Content>, scrollers style: NSScroller.Style) {
-        host.settle(passes: 2)
-        for scroll in scrollViews(in: host.hosting) { scroll.scrollerStyle = style }
-        host.settle(passes: 10)
-    }
-
-    @MainActor
-    private static func scrollViews(in view: NSView) -> [NSScrollView] {
-        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
     }
 
     private static func columnEdges(_ capture: WindowlessRender.Capture, below start: CGFloat, before end: CGFloat)

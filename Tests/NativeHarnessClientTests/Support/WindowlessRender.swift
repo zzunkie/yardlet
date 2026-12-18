@@ -145,6 +145,12 @@ enum WindowlessRender {
             }
         }
 
+        func settle(scrollers style: NSScroller.Style) {
+            settle(passes: 2)
+            for scroll in WindowlessRender.scrollViews(in: hosting) { scroll.scrollerStyle = style }
+            settle(passes: 10)
+        }
+
         func capture(file: StaticString = #filePath, line: UInt = #line) throws -> Capture {
             Capture(bitmap: try WindowlessRender.capture(hosting, file: file, line: line),
                     backingScaleFactor: backingScaleFactor)
@@ -271,6 +277,10 @@ enum WindowlessRender {
             _ = segment.accessibilityPerformPress?()
             return true
         }
+    }
+
+    static func scrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
     }
 
     static func overlayScrollers() -> () -> Void {
