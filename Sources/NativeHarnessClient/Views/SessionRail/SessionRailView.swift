@@ -36,6 +36,39 @@ struct SessionRailPullRequestActions {
     var draftFix: (String) -> Void = { _ in }
 }
 
+struct SessionRailScrollView<Content: View>: View {
+    var isRaised = false
+    var alignment: HorizontalAlignment = .center
+    @ViewBuilder let content: Content
+    @State private var outerWidth: CGFloat = 0
+    @State private var innerWidth: CGFloat = 0
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .top))
+                .padding(.top, ParitySpace.s12)
+                .padding(.bottom, ParitySpace.s16)
+                .padding(.leading, isRaised ? ParitySpace.s12 : ParitySpace.s4)
+                .padding(.trailing, Self.trailingInset(scroller: outerWidth - innerWidth))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&innerWidth, $0) }
+        }
+        .scrollIndicators(.automatic)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&outerWidth, $0) }
+        .frame(width: SessionRailPlacement.width)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(isRaised ? ParityTheme.elevated : ParityTheme.canvas)
+    }
+
+    static func trailingInset(scroller: CGFloat) -> CGFloat {
+        scroller > 0.5 ? max(ParitySpace.s4, ParitySpace.s12 - scroller) : ParitySpace.s12
+    }
+
+    private static func settle(_ width: inout CGFloat, _ next: CGFloat) {
+        if abs(next - width) > 0.5 { width = next }
+    }
+}
+
 struct SessionRailView: View {
     let content: SessionRailContent
     @Binding var folds: SessionRailFolds
@@ -52,7 +85,7 @@ struct SessionRailView: View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.sessionRail)
 #endif
-        ScrollView(.vertical) {
+        SessionRailScrollView(isRaised: isRaised) {
             VStack(spacing: SessionRailPlacement.cardSpacing) {
                 ForEach(cards) { kind in
                     SessionRailCard(
@@ -77,16 +110,7 @@ struct SessionRailView: View {
                         onDrop: { dragged in preferences.update { $0.move(dragged, before: kind) } }))
                 }
             }
-            .frame(width: SessionRailPlacement.width - (isRaised ? ParitySpace.s12 : ParitySpace.s4) - ParitySpace.s12)
-            .padding(.top, ParitySpace.s12)
-            .padding(.bottom, ParitySpace.s16)
-            .padding(.leading, isRaised ? ParitySpace.s12 : ParitySpace.s4)
-            .padding(.trailing, ParitySpace.s12)
         }
-        .scrollIndicators(.automatic)
-        .frame(width: SessionRailPlacement.width)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(isRaised ? ParityTheme.elevated : ParityTheme.canvas)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Session details"))
     }

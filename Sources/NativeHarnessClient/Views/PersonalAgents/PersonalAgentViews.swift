@@ -833,7 +833,7 @@ struct PersonalAgentDetailsPanel: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        ScrollView(.vertical) {
+        SessionRailScrollView(isRaised: isRaised, alignment: .leading) {
             VStack(alignment: .leading, spacing: SessionRailPlacement.cardSpacing) {
                 profile
                 if agent.capabilities.contains(.cloudActivity) {
@@ -866,17 +866,8 @@ struct PersonalAgentDetailsPanel: View {
                 }
             }
             .font(.parity(.caption, scale: scale))
-            .frame(width: Self.width - (isRaised ? ParitySpace.s12 : ParitySpace.s4) - ParitySpace.s12, alignment: .leading)
-            .padding(.top, ParitySpace.s12)
-            .padding(.bottom, ParitySpace.s16)
-            .padding(.leading, isRaised ? ParitySpace.s12 : ParitySpace.s4)
-            .padding(.trailing, ParitySpace.s12)
             .task(id: details?.threads.map(ObjectIdentifier.init)) { startThreads() }
         }
-        .scrollIndicators(.automatic)
-        .frame(width: Self.width)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(isRaised ? ParityTheme.elevated : ParityTheme.canvas)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Details"))
     }
