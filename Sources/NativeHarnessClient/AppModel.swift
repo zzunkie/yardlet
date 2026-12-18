@@ -404,7 +404,9 @@ final class AppModel {
             composerDrafts?.home.connectionSelection = selection
         }
         self.connections.onRemove = { [weak self] connection in
-            guard let self, connection.harness == .codex else { return }
+            guard let self else { return }
+            self.closeIdleAgentRuns { $0.connection?.id == connection.id }
+            guard connection.harness == .codex else { return }
             let home = connection.homePath ?? self.codexEnvironmentManager?.paths.nativeHomeURL.path()
                 ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
             self.personalAgentReadings.forget(source: connection.id + "|" + home)
@@ -3080,6 +3082,7 @@ final class AppModel {
             }
             if case .discard = removal, let fileTaskIndex { await fileTaskIndex.remove(session.id) }
             await stopSessionToolWork(for: session.id)
+            closeIdleAgentRuns { $0.hostTaskID == session.id }
             if case .discard = removal { sessionTools.forget(session.id) }
             transcriptSnapshots.remove(for: session.id)
             providerCapabilitiesBySessionID.removeValue(forKey: session.id)
@@ -3181,6 +3184,7 @@ final class AppModel {
             replaced.append((session.id, ObjectIdentifier(adapter as AnyObject)))
         }
         for (id, adapter) in replaced { memorySaverState.runtimesOfReplacedCLIs[id] = adapter }
+        closeIdleAgentRuns { $0.harness == harness }
         await registry.invalidate(harness: harness)
         if branchMethodsByRuntime.keys.contains(where: { $0.harness == harness }) {
             branchMethodsByRuntime = branchMethodsByRuntime.filter { $0.key.harness != harness }
@@ -5941,7 +5945,10 @@ final class AppModel {
         }
         let pressureSweep = HarnessMemorySaver.pressureSweep(pressure, now: now, last: memorySaverState.lastPressureSweep,
                                                              timing: harnessMemorySaverTiming)
-        if let pressureSweep { memorySaverState.lastPressureSweep = (now, pressureSweep) }
+        if let pressureSweep {
+            memorySaverState.lastPressureSweep = (now, pressureSweep)
+            closeIdleAgentRuns()
+        }
         for id in HarnessMemorySaver.releases(runtimes, now: now, pressureSweep: pressureSweep,
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)

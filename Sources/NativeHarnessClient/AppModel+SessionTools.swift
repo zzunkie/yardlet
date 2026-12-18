@@ -465,6 +465,13 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard !message.hasPrefix("/") else {
             return .error("Not sent: slash commands are not sent to other tasks. Send the request in words instead.")
         }
+        if let id = UUID(uuidString: reference), let run = sessionTools.run(id) {
+            return await sendMessageToAgentRun(run, message: message, arguments: arguments, caller: caller)
+        }
+        if let id = UUID(uuidString: reference), !store.sessions.contains(where: { $0.id == id }),
+           let kept = sessionTools.keptRun(id, hostTaskID: caller.hostTaskID) {
+            return .failure("Not sent: \(Self.closedAgentRunRefusal(id, state: kept.state))", .refused, retry: .no)
+        }
         let target: SessionRecord
         switch await sessionToolTask(reference, caller: caller) {
         case let .success(found): target = found
@@ -511,6 +518,58 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 + "read_task show what it did." + quoted.lines)
         case let .undelivered(reason):
             return .error("Not delivered to task \(target.id.uuidString)\(title): \(reason)")
+        }
+    }
+
+    private func sendMessageToAgentRun(_ run: AgentRun, message: String, arguments: JSONValue,
+                                       caller: SessionToolCaller) async -> AgentToolResult {
+        let agent = "agent \(run.id.uuidString)"
+        guard run.id != caller.id else {
+            return .failure("Not sent: that is this agent.", .invalidArguments, retry: .withChanges)
+        }
+        guard caller.externalClient == nil, !run.isEvaluationJudge,
+              let host = store.sessions.first(where: { $0.id == run.hostTaskID }) else {
+            return .failure("Not sent: \(agent) takes no messages.", .refused, retry: .no)
+        }
+        let quoted: PersonQuotes
+        switch personQuotes(arguments, caller: caller) {
+        case let .success(found): quoted = found
+        case let .failure(error): return error.result("Not sent")
+        }
+        let pastProject = run.hostTaskID != caller.hostTaskID && sessionToolIsPastProject(host, caller: caller)
+        let raisesPermission = run.permission == .elevated && caller.permission < .elevated
+        if pastProject || raisesPermission, sessionToolAsksPerson(caller) {
+            let title = raisesPermission
+                ? L10n.string("Send a message to a task that runs without asking")
+                : L10n.string("Send a message to another project's task")
+            let detail = L10n.format("%@ → %@", caller.title, run.name) + (project(for: host).map { " · \($0.name)" } ?? "")
+                + "\n\n" + Self.cardPreview(message)
+            guard await askPerson(title: title, detail: detail, caller: caller) else {
+                return .failure("Not sent: the person did not approve sending it.", .refused, retry: .no)
+            }
+        }
+        let text = caller.id == run.callerID && quoted.quotes.isEmpty ? message
+            : TaskMessage(senderID: caller.senderID, senderName: caller.title, body: message, quotes: quoted.quotes)
+                .text(in: .yardlet)
+        switch await deliverAgentRunMessage(text, to: run) {
+        case .steered:
+            return .text("Delivered to \(agent) while it works: it reads the message at its next step, in the same "
+                + "turn. wait_tasks with this id returns its answer." + quoted.lines)
+        case .afterStart:
+            return .text("Queued for \(agent): its turn has not started yet, and this follows the message that "
+                + "starts it. wait_tasks with this id waits for it." + quoted.lines)
+        case .afterTurn:
+            return .text("Queued for \(agent): it cannot take the message in its current turn, so this starts its "
+                + "next turn in the same session once the current one ends. wait_tasks with this id returns the answer "
+                + "of that turn." + quoted.lines)
+        case .resumed:
+            return .text("Delivered to \(agent): it started a new turn on the message in the same session. wait_tasks "
+                + "with this id returns that turn's answer." + quoted.lines)
+        case .waitsForRoom:
+            return .text("Queued for \(agent): it continues in the same session when there is room. wait_tasks with "
+                + "this id waits for it." + quoted.lines)
+        case let .undelivered(reason):
+            return .failure("Not delivered: \(reason)", .refused, retry: .no)
         }
     }
 

@@ -275,11 +275,225 @@ extension AppModel {
             run.builder.appendUser(run.prompt)
         }
         let draft = CodexComposerDraft(inputs: [.text(run.prompt)])
-        if run.harness == .codex {
-            try await CodexFollowUpDelivery(adapter: adapter, handle: handle).start(draft, contextualize: { $0 })
-        } else {
-            try await adapter.send(HarnessUserInput(text: run.prompt), to: handle)
+        run.isStartingTurn = true
+        do {
+            if run.harness == .codex {
+                try await CodexFollowUpDelivery(adapter: adapter, handle: handle).start(draft, contextualize: { $0 })
+            } else {
+                try await adapter.send(HarnessUserInput(text: run.prompt), to: handle)
+            }
+        } catch {
+            run.isStartingTurn = false
+            throw error
         }
+        run.isStartingTurn = false
+        await steerHeldMessages(of: run)
+    }
+
+    enum AgentRunDelivery: Equatable {
+        case steered
+        case afterStart
+        case afterTurn
+        case resumed
+        case waitsForRoom
+        case undelivered(String)
+    }
+
+    func deliverAgentRunMessage(_ text: String, to run: AgentRun) async -> AgentRunDelivery {
+        switch run.state {
+        case .queued, .starting:
+            run.heldMessages.append(text)
+            return .afterStart
+        case .running, .waitingForApproval:
+            guard run.handle != nil, !run.isStartingTurn else {
+                run.heldMessages.append(text)
+                return .afterStart
+            }
+            guard agentRunSteers(run) else {
+                run.heldMessages.append(text)
+                return .afterTurn
+            }
+            do {
+                if try await steerAgentRun(run, with: text) { return .steered }
+            } catch {
+                return .undelivered(error.localizedDescription)
+            }
+            return await holdForNextTurn(text, of: run)
+        case .completed, .failed, .stopped, .interrupted:
+            guard run.isIdle else {
+                return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+            }
+            return await resumeAgentRun(run, with: text)
+        }
+    }
+
+    private func holdForNextTurn(_ text: String, of run: AgentRun) async -> AgentRunDelivery {
+        switch run.state {
+        case .queued, .starting, .running, .waitingForApproval:
+            run.heldMessages.append(text)
+            return .afterTurn
+        case .completed, .failed, .stopped, .interrupted:
+            guard run.isIdle else {
+                return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+            }
+            return await resumeAgentRun(run, with: text)
+        }
+    }
+
+    static func closedAgentRunRefusal(_ id: UUID, state: String) -> String {
+        "agent \(id.uuidString) ended (\(state)) and its session is closed, so it cannot continue. Start a new "
+            + "run_agent with what it needs to know, or create_task for work that goes on."
+    }
+
+    private func agentRunSteers(_ run: AgentRun) -> Bool {
+        guard let adapter = run.adapter else { return false }
+        if run.harness == .codex { return adapter is any CodexComposerProviding }
+        return FollowUpPolicy(harness: run.harness)?.steers == true && adapter is any HarnessFollowUpQueueing
+    }
+
+    private func steerAgentRun(_ run: AgentRun, with text: String) async throws -> Bool {
+        guard let adapter = run.adapter, let handle = run.handle else {
+            throw SessionToolError(message: Self.closedAgentRunRefusal(run.id, state: run.state.word))
+        }
+        if run.harness == .codex, let composer = adapter as? any CodexComposerProviding {
+            guard let turnID = await composer.activeTurnID(for: handle) else { return false }
+            try await composer.submit(CodexComposerDraft(inputs: [.text(text)]),
+                                      submission: .steer(expectedTurnID: turnID), to: handle)
+            return true
+        }
+        guard let queueing = adapter as? any HarnessFollowUpQueueing else {
+            throw SessionToolError(message: "\(run.harness.displayName) takes no message while it works.")
+        }
+        let messageID = UUID().uuidString
+        run.unreadSteers[messageID] = text
+        do {
+            try await queueing.sendFollowUp(HarnessUserInput(text: text), messageID: messageID, priority: .next,
+                                            to: handle)
+        } catch {
+            run.unreadSteers[messageID] = nil
+            throw error
+        }
+        run.builder.appendUser(text, joinsRunningTurn: true)
+        return true
+    }
+
+    private func steerHeldMessages(of run: AgentRun) async {
+        guard agentRunSteers(run) else { return }
+        while !run.heldMessages.isEmpty, run.state == .running || run.state == .waitingForApproval,
+              !run.isStartingTurn {
+            let text = run.heldMessages.removeFirst()
+            let steered: Bool
+            do { steered = try await steerAgentRun(run, with: text) } catch {
+                run.lastError = error.localizedDescription
+                steered = false
+            }
+            if !steered {
+                run.heldMessages.insert(text, at: 0)
+                break
+            }
+        }
+        continueWithHeldMessages(run)
+    }
+
+    private func continueWithHeldMessages(_ run: AgentRun) {
+        guard run.isIdle, !run.heldMessages.isEmpty else { return }
+        let text = run.heldMessages.joined(separator: "\n\n")
+        run.heldMessages = []
+        if let refusal = agentRunTurnRefusal(run) {
+            run.state = .failed(Self.heldMessagesRefusal(refusal.reason))
+            if refusal.closes { closeIdleAgentRun(run) }
+            sessionTools.keep(run)
+            sessionToolApprovalsChanged(in: run.hostTaskID)
+            return notifyAgentRunCaller(run)
+        }
+        if beginAgentRunTurn(run, with: text) { Task { await startAgentRunTurn(run, with: text) } }
+    }
+
+    static func heldMessagesRefusal(_ reason: String) -> String {
+        "the messages sent while it worked were not delivered: \(reason)"
+    }
+
+    private func agentRunTurnRefusal(_ run: AgentRun) -> (reason: String, closes: Bool)? {
+        guard runtimeSelections.selectedURL(for: run.harness) != nil else {
+            return ("\(run.harness.displayName) is not set up in Yardlet.", true)
+        }
+        let connection = run.accountStart.map(\.connection) ?? connections.selected(for: run.harness)
+        do { try connection?.validate(for: run.harness) } catch { return (error.localizedDescription, true) }
+        if let limit = PlanLimit(accountChoice(harness: run.harness, connection: connection),
+                                 model: Self.modelOption(run.options, harness: run.harness)) {
+            return (limit.message, false)
+        }
+        return nil
+    }
+
+    private func resumeAgentRun(_ run: AgentRun, with text: String) async -> AgentRunDelivery {
+        guard run.isIdle, run.adapter != nil, run.handle != nil else {
+            return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+        }
+        if let refusal = agentRunTurnRefusal(run) {
+            guard refusal.closes else {
+                return .undelivered("\(refusal.reason) Its session stays open; send the message again once it can run.")
+            }
+            closeIdleAgentRun(run)
+            return .undelivered(Self.closedAgentRunRefusal(run.id, state: refusal.reason))
+        }
+        guard beginAgentRunTurn(run, with: text) else { return .waitsForRoom }
+        await startAgentRunTurn(run, with: text)
+        if case let .failed(reason) = run.state { return .undelivered(reason) }
+        return .resumed
+    }
+
+    private func beginAgentRunTurn(_ run: AgentRun, with text: String) -> Bool {
+        run.idleSince = nil
+        run.idleExpiry?.cancel()
+        run.idleExpiry = nil
+        run.answer = nil
+        run.sawWork = false
+        run.lastError = nil
+        run.usageLimit = nil
+        run.unreadSteers = [:]
+        run.steerTakenAtTurnEnd = false
+        run.codexTurnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : nil
+        run.awaitsNextTranscriptTurn = run.harness != .codex
+        run.state = .queued
+        guard admitSessionToolStart(run.id, callerID: run.callerID) else {
+            sessionTools.enqueue(SessionToolCenter.QueuedStart(id: run.id, callerID: run.callerID, firstMessage: nil) {
+                [weak self, weak run] _ in
+                guard let self, let run, run.state == .queued else { return }
+                if let refusal = self.agentRunTurnRefusal(run) {
+                    return self.finishAgentRun(run, state: .failed(refusal.reason), keepsSession: !refusal.closes)
+                }
+                run.state = .starting
+                await self.startAgentRunTurn(run, with: text)
+            })
+            return false
+        }
+        run.state = .starting
+        return true
+    }
+
+    private func startAgentRunTurn(_ run: AgentRun, with text: String) async {
+        guard run.state == .starting else { return }
+        guard let adapter = run.adapter, let handle = run.handle else {
+            return finishAgentRun(run, state: .failed("its session closed before the message was sent"))
+        }
+        run.state = .running
+        run.isStartingTurn = true
+        do {
+            if run.harness == .codex {
+                try await CodexFollowUpDelivery(adapter: adapter, handle: handle)
+                    .start(CodexComposerDraft(inputs: [.text(text)]), contextualize: { $0 })
+            } else {
+                run.builder.appendUser(text)
+                run.awaitsNextTranscriptTurn = false
+                try await adapter.send(HarnessUserInput(text: text), to: handle)
+            }
+        } catch {
+            run.isStartingTurn = false
+            return finishAgentRun(run, state: .failed(error.localizedDescription))
+        }
+        run.isStartingTurn = false
+        await steerHeldMessages(of: run)
     }
 
     func acceptAgentRun(_ payload: HarnessEventPayload, in run: AgentRun) {
@@ -288,6 +502,12 @@ extension AppModel {
         defer { EventCostLog.record(.agentRunEvent, since: eventStart) }
 #endif
         guard !run.state.isFinished else { return }
+        defer {
+            if run.sawWork, run.awaitsSteeredTurn {
+                run.stopAwaitingSteeredTurn()
+                run.steerTakenAtTurnEnd = false
+            }
+        }
         let appliesConversation = run.codexState == nil || run.harness != .codex
         if appliesConversation {
             run.builder.apply(payload)
@@ -319,6 +539,8 @@ extension AppModel {
             if run.isEvaluationJudge { Task { await stopAgentRun(run) } }
         case .turnCompleted:
             if run.harness != .codex { endAgentRunTurn(run) }
+        case let .followUpDelivery(delivery):
+            noteAgentRunFollowUp(delivery, in: run)
         case let .error(message, recoverable, _):
             run.lastError = message
             if !recoverable, run.harness != .codex { finishAgentRun(run, state: .failed(message)) }
@@ -328,7 +550,36 @@ extension AppModel {
         if appliesConversation { sessionToolApprovalsChanged(in: run.hostTaskID) }
     }
 
+    private func noteAgentRunFollowUp(_ delivery: HarnessFollowUpDelivery, in run: AgentRun) {
+        guard let text = run.unreadSteers.removeValue(forKey: delivery.messageID) else { return }
+        switch delivery.state {
+        case .read:
+            if delivery.joinsRunningTurn != true { run.steerTakenAtTurnEnd = true }
+        case .dropped:
+            run.lastError = "a message sent while it worked was dropped"
+        case .returned:
+            run.heldMessages.append(text)
+        }
+        if run.awaitsSteeredTurn, run.unreadSteers.isEmpty, !run.steerTakenAtTurnEnd { finishAgentRunTurn(run) }
+    }
+
     private func endAgentRunTurn(_ run: AgentRun) {
+        if run.awaitsSteeredTurn { return }
+        guard run.usageLimit == nil, !run.unreadSteers.isEmpty || run.steerTakenAtTurnEnd else {
+            return finishAgentRunTurn(run)
+        }
+        run.sawWork = false
+        let wait = sessionTools.steeredTurnWaitOverride ?? SessionToolPolicy.steeredTurnWait
+        run.steeredTurnWait = Task { [weak self, weak run] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self, let run, run.awaitsSteeredTurn, !run.sawWork else { return }
+            self.finishAgentRunTurn(run)
+        }
+    }
+
+    private func finishAgentRunTurn(_ run: AgentRun) {
+        run.stopAwaitingSteeredTurn()
+        run.unreadSteers = [:]
         guard let limit = run.usageLimit else { return finishAgentRun(run, state: .completed) }
         finishAgentRun(run, state: .failed(Self.planLimitFailure(limit)))
     }
@@ -355,7 +606,8 @@ extension AppModel {
             run.state = waits ? .waitingForApproval : .running
         }
         if waits, run.isEvaluationJudge { Task { await stopAgentRun(run) } }
-        if run.sawWork, state.activeTurnID == nil, let last = state.thread?.turns.last {
+        if run.sawWork, state.activeTurnID == nil, (state.thread?.turns.count ?? 0) > (run.codexTurnBaseline ?? 0),
+           let last = state.thread?.turns.last {
             switch last.status {
             case .completed: finishAgentRun(run, state: .completed)
             case .failed: finishAgentRun(run, state: .failed(last.error?["message"]?.stringValue ?? "the turn failed"))
@@ -368,7 +620,7 @@ extension AppModel {
 
     private func agentRunEventsEnded(_ run: AgentRun, adapter: any HarnessAdapter,
                                      handle: HarnessSessionHandle) async {
-        guard !run.state.isFinished else { return }
+        guard !run.state.isFinished else { return closeIdleAgentRun(run) }
         if let codex = adapter as? any CodexPresentationProviding,
            let state = try? await codex.presentationState(for: handle) {
             acceptAgentRun(state, in: run)
@@ -415,37 +667,93 @@ extension AppModel {
     }
 
     func stopAgentRun(_ run: AgentRun) async {
+        closeIdleAgentRun(run)
         guard !run.state.isFinished else { return }
         if let adapter = run.adapter, let handle = run.handle { try? await adapter.interrupt(handle) }
         finishAgentRun(run, state: .stopped)
     }
 
-    func finishAgentRun(_ run: AgentRun, state: AgentRun.State) {
+    func finishAgentRun(_ run: AgentRun, state proposed: AgentRun.State, keepsSession: Bool = false) {
         guard !run.state.isFinished else { return }
         sessionTools.dequeue(run.id)
         sessionTools.refuseApprovals(of: run.id)
         let started = run.state != .queued
+        let canStayOpen = (proposed == .completed || keepsSession) && !run.isEvaluationJudge && run.adapter != nil
+            && run.handle != nil && store.sessions.contains { $0.id == run.hostTaskID }
+        let held = run.heldMessages
+        run.heldMessages = []
+        let refusal = canStayOpen && !held.isEmpty ? agentRunTurnRefusal(run) : nil
+        let state = refusal.map { AgentRun.State.failed(Self.heldMessagesRefusal($0.reason)) } ?? proposed
+        let staysOpen = canStayOpen && refusal?.closes != true
+        let continues = staysOpen && !held.isEmpty && refusal == nil
         run.state = state
         run.answer = run.latestAnswer ?? run.lastWords ?? run.answer
         run.finishTranscript(run.entries)
+        run.unreadSteers = [:]
+        run.stopAwaitingSteeredTurn()
+        run.steerTakenAtTurnEnd = false
+        run.isStartingTurn = false
+        if !staysOpen { closeAgentRunSession(run) }
+        if !run.isEvaluationJudge {
+            sessionTools.keep(run)
+            if started, !run.recordedForEvaluation {
+                run.recordedForEvaluation = true
+                recordAgentRunForRoutingEvaluation(run, state: state)
+            }
+        }
+        sessionToolApprovalsChanged(in: run.hostTaskID)
+        BrowserAgentUse.shared.endTurn(session: run.id)
+        if continues {
+            let text = held.joined(separator: "\n\n")
+            if beginAgentRunTurn(run, with: text) { Task { await startAgentRunTurn(run, with: text) } }
+            return
+        }
+        if staysOpen { keepAgentRunIdle(run) }
+        notifyAgentRunCaller(run)
+    }
+
+    private func notifyAgentRunCaller(_ run: AgentRun) {
+        guard run.notifiesCaller, run.waitingCalls == 0, run.state != .interrupted else { return }
+        Task { await notifyCaller(of: run.id, hostTaskID: run.hostTaskID) }
+    }
+
+    private func closeAgentRunSession(_ run: AgentRun) {
+        run.idleSince = nil
+        run.idleExpiry?.cancel()
+        run.idleExpiry = nil
         for consumer in run.consumers { consumer.cancel() }
         run.consumers = []
         agentTools?.releaseAgentTools(for: run.id)
         if let adapter = run.adapter, let handle = run.handle {
             Task { await adapter.close(handle) }
         }
-        if !run.isEvaluationJudge {
-            sessionTools.keep(run)
-            if started { recordAgentRunForRoutingEvaluation(run, state: state) }
+        run.adapter = nil
+        run.handle = nil
+    }
+
+    private func keepAgentRunIdle(_ run: AgentRun) {
+        run.idleSince = .now
+        run.idleExpiry?.cancel()
+        let life = sessionTools.idleAgentRunLifeOverride ?? SessionToolPolicy.idleAgentRunLife
+        run.idleExpiry = Task { [weak self, weak run] in
+            try? await Task.sleep(for: life)
+            guard !Task.isCancelled, let self, let run else { return }
+            self.closeIdleAgentRun(run)
         }
-        sessionToolApprovalsChanged(in: run.hostTaskID)
-        BrowserAgentUse.shared.endTurn(session: run.id)
-        if run.notifiesCaller, run.waitingCalls == 0, state != .interrupted {
-            Task { await notifyCaller(of: run.id, hostTaskID: run.hostTaskID) }
-        }
+        for oldest in sessionTools.idleRuns.dropLast(SessionToolPolicy.idleAgentRunLimit) { closeIdleAgentRun(oldest) }
+    }
+
+    func closeIdleAgentRun(_ run: AgentRun) {
+        guard run.isIdle else { return }
+        closeAgentRunSession(run)
+    }
+
+    func closeIdleAgentRuns(where shouldClose: (AgentRun) -> Bool = { _ in true }) {
+        for run in sessionTools.idleRuns where shouldClose(run) { closeIdleAgentRun(run) }
     }
 
     func interruptAgentRunsForQuit(now: Date = Date()) {
+        closeIdleAgentRuns()
         let cut = sessionTools.runs.values.filter { !$0.state.isFinished && !$0.isEvaluationJudge }
             .sorted { $0.startedAt < $1.startedAt }
         for run in cut { finishAgentRun(run, state: .interrupted) }
