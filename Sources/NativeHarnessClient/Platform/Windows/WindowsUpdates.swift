@@ -3,7 +3,7 @@ import WinSDK
 
 @MainActor
 final class WindowsUpdater {
-    static let checkInterval: Duration = .seconds(24 * 60 * 60)
+    static let checkInterval: Duration = .seconds(4 * 60 * 60)
     nonisolated static let feedFileName = "YardletUpdateFeed"
 
     private let manager: VelopackManager

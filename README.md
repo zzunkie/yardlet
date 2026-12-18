@@ -172,7 +172,7 @@ is often closer, and keeps whichever answers first. Connector sign-ins are kept 
 macOS Keychain, and connector calls go straight from your Mac to the service. What an agent reads
 through a connector is sent to that agent's provider under your account with it.
 
-The daily update check asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
+The update check, every four hours, asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
 sends no system profile; updates download from GitHub Releases. On their side, Yardlet's servers count
 what reaches them anyway, anonymously: relay connections and pushes, remote sign-ins and registered Macs,
 update checks by Yardlet version and architecture, and downloads through `dl.yardlet.app` by link and
