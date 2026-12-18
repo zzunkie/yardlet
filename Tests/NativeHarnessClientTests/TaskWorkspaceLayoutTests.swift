@@ -173,65 +173,147 @@ final class TaskWorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 600), 536)
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 50), 0)
 
-        let entries = [
+        let exchange = [
             TranscriptEntry(content: .user(text: "Make the parser accept trailing commas.")),
             TranscriptEntry(content: .assistant(text: "Done.\n\n```swift\nlet values = [1, 2, 3,]\n```", isStreaming: false)),
             TranscriptEntry(content: .user(text: "Thanks.")),
             TranscriptEntry(content: .assistant(text: "You're welcome.", isStreaming: false))
         ]
+        let entries = Array(repeating: exchange, count: 8).flatMap { $0 }
         let conversationHeight: CGFloat = 520
-        for (width, cover) in [(1_100.0, 0.0), (790.0, 0.0), (600.0, 0.0), (620.0, 180.0)] {
-            let draft = TaskComposerDraft()
-            draft.text = "Also cover nested arrays"
-            let size = NSSize(width: width, height: conversationHeight + 160)
-            let capture = try WindowlessRender.hosted(
-                VStack(spacing: 0) {
-                    ConversationTimeline(source: .transcript(entries: entries, harness: .claudeCode, status: .ready,
-                                                             latestTurnIsComplete: true))
-                        .frame(height: conversationHeight)
-                    PromptComposer(harness: .claudeCode, composerDraft: draft, isRunning: false).clearOfFloatingPanel()
-                    Spacer(minLength: 0)
-                }
-                .environment(\.conversationTrailingCover, cover)
-                .environment(\.colorScheme, .dark)
-                .background(ParityTheme.canvas)
-                .frame(width: size.width, height: size.height),
-                size: size, appearance: .dark, passes: 10
-            )
-            let bitmap = capture.bitmap
-            let scale = capture.backingScaleFactor
-            let canvas = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide - 2, y: 2))
-            func drawn(_ x: Int, _ y: Int) -> Bool {
-                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let base = canvas.usingColorSpace(.deviceRGB) else { return false }
-                return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
-                    + abs(color.blueComponent - base.blueComponent) > 0.12
-            }
-            func edges(_ rows: StrideThrough<CGFloat>) -> (CGFloat, CGFloat)? {
-                var left = Int.max, right = Int.min
-                for row in rows {
-                    let y = Int(row * scale)
-                    for x in Int(26 * scale)..<bitmap.pixelsWide where drawn(x, y) {
-                        left = min(left, x)
-                        right = max(right, x)
+        let directory = try WindowlessRender.directory("conversation-column")
+        for style in [NSScroller.Style.legacy, .overlay] {
+            let restoreScrollers = WindowlessRender.scrollers(style)
+            defer { restoreScrollers() }
+            for appearance in WindowlessRender.Appearance.allCases {
+                for (width, cover) in [(1_100.0, 0.0), (790.0, 0.0), (600.0, 0.0), (620.0, 180.0)] {
+                    let draft = TaskComposerDraft()
+                    draft.text = "Also cover nested arrays"
+                    let size = NSSize(width: width, height: conversationHeight + 160)
+                    let host = WindowlessRender.Host(
+                        VStack(spacing: 0) {
+                            ConversationTimeline(source: .transcript(entries: entries, harness: .claudeCode, status: .ready,
+                                                                     latestTurnIsComplete: true))
+                                .frame(height: conversationHeight)
+                            PromptComposer(harness: .claudeCode, composerDraft: draft, isRunning: false).clearOfFloatingPanel()
+                            Spacer(minLength: 0)
+                        }
+                        .environment(\.conversationTrailingCover, cover)
+                        .environment(\.colorScheme, appearance.colorScheme)
+                        .background(ParityTheme.canvas)
+                        .frame(width: size.width, height: size.height),
+                        size: size, appearance: appearance
+                    )
+                    defer { host.close() }
+                    Self.settle(host, scrollers: style)
+                    let name = "\(style == .legacy ? "legacy" : "overlay")-\(Int(width))-\(appearance.suffix)"
+                    let scroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).max {
+                        ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+                    }, name)
+                    XCTAssertGreaterThan(scroll.documentView?.frame.height ?? 0, conversationHeight, name)
+                    XCTAssertEqual(scroll.scrollerStyle, style, name)
+                    if style == .legacy {
+                        XCTAssertGreaterThan(scroll.bounds.width - scroll.contentView.bounds.width, 10, name)
+                    }
+                    let capture = try host.capture()
+                    try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "\(name).png"))
+                    let edges = Self.columnEdges(capture, below: 26, before: width - 20)
+                    let turns = try XCTUnwrap(edges(stride(from: 12, through: conversationHeight - 12, by: 1)), name)
+                    let composer = try XCTUnwrap(edges(stride(from: conversationHeight + 40, through: conversationHeight + 40, by: 1)),
+                                                 name)
+                    let column = ParityTheme.conversationColumnWidth(in: width)
+                    let leading = ((width - column) / 2).rounded(.down)
+                    let clear = ParityTheme.conversationColumnWidth(in: width - cover)
+                    XCTAssertEqual(turns.0, leading, accuracy: 0.5, "turns' leading edge, \(name)")
+                    if cover == 0 {
+                        XCTAssertEqual(turns.1, leading + column, accuracy: 0.5, "turns' trailing edge, \(name)")
+                    }
+                    guard appearance == .dark else { continue }
+                    XCTAssertEqual(composer.0, leading, accuracy: 0.5, "composer's leading edge, \(name)")
+                    if cover == 0 {
+                        XCTAssertEqual(composer.1, leading + column, accuracy: 0.5, "composer's trailing edge, \(name)")
+                    } else {
+                        XCTAssertEqual(composer.1, leading + clear, accuracy: 0.5, "the composer stops at the panel, \(name)")
                     }
                 }
-                return left <= right ? (CGFloat(left) / scale, CGFloat(right + 1) / scale) : nil
             }
-            let turns = try XCTUnwrap(edges(stride(from: 12, through: conversationHeight - 12, by: 1)), "\(width)")
-            let composer = try XCTUnwrap(edges(stride(from: conversationHeight + 40, through: conversationHeight + 40, by: 1)),
-                                         "\(width)")
-            let column = ParityTheme.conversationColumnWidth(in: width)
-            let leading = ((width - column) / 2).rounded(.down)
-            let clear = ParityTheme.conversationColumnWidth(in: width - cover)
-            XCTAssertEqual(turns.0, leading, accuracy: 0.5, "turns' leading edge at \(width)")
-            XCTAssertEqual(composer.0, leading, accuracy: 0.5, "composer's leading edge at \(width)")
-            if cover == 0 {
-                XCTAssertEqual(turns.1, leading + column, accuracy: 0.5, "turns' trailing edge at \(width)")
-                XCTAssertEqual(composer.1, leading + column, accuracy: 0.5, "composer's trailing edge at \(width)")
-            } else {
-                XCTAssertEqual(composer.1, leading + clear, accuracy: 0.5, "the composer stops at the panel")
+        }
+    }
+
+    @MainActor
+    func testAConversationScrollViewCentersItsColumnPastALegacyScroller() throws {
+        let restoreScrollers = WindowlessRender.scrollers(.legacy)
+        defer { restoreScrollers() }
+        for width in [1_100.0, 790.0, 600.0] {
+            let size = NSSize(width: width, height: 400)
+            let host = WindowlessRender.Host(
+                VStack(spacing: 0) {
+                    ConversationScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(0..<40, id: \.self) { _ in Color.red.frame(height: 20) }
+                        }
+                        .conversationColumn()
+                    }
+                    .frame(height: 300)
+                    Color.blue.frame(height: 40).conversationColumn()
+                    Spacer(minLength: 0)
+                }
+                .background(Color.black)
+                .frame(width: size.width, height: size.height),
+                size: size
+            )
+            defer { host.close() }
+            Self.settle(host, scrollers: .legacy)
+            let scroll = try XCTUnwrap(Self.scrollViews(in: host.hosting).first, "\(width)")
+            XCTAssertGreaterThan(scroll.bounds.width - scroll.contentView.bounds.width, 10, "\(width)")
+            let capture = try host.capture()
+            func span(_ y: CGFloat, _ matches: (NSColor) -> Bool) -> (CGFloat, CGFloat)? {
+                let bitmap = capture.bitmap, scale = capture.backingScaleFactor
+                let xs = (0..<bitmap.pixelsWide).filter { x in
+                    bitmap.colorAt(x: x, y: Int(y * scale))?.usingColorSpace(.deviceRGB).map(matches) ?? false
+                }
+                guard let first = xs.first, let last = xs.last else { return nil }
+                return (CGFloat(first) / scale, CGFloat(last + 1) / scale)
             }
+            let rows = try XCTUnwrap(span(10) { $0.redComponent > 0.6 && $0.blueComponent < 0.5 }, "\(width)")
+            let column = try XCTUnwrap(span(320) { $0.blueComponent > 0.6 && $0.redComponent < 0.5 }, "\(width)")
+            XCTAssertEqual(rows.0, column.0, accuracy: 0.5, "leading edge at \(width)")
+            XCTAssertEqual(rows.1, column.1, accuracy: 0.5, "trailing edge at \(width)")
+        }
+    }
+
+    @MainActor
+    private static func settle<Content: View>(_ host: WindowlessRender.Host<Content>, scrollers style: NSScroller.Style) {
+        host.settle(passes: 2)
+        for scroll in scrollViews(in: host.hosting) { scroll.scrollerStyle = style }
+        host.settle(passes: 10)
+    }
+
+    @MainActor
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
+    private static func columnEdges(_ capture: WindowlessRender.Capture, below start: CGFloat, before end: CGFloat)
+        -> (StrideThrough<CGFloat>) -> (CGFloat, CGFloat)? {
+        let bitmap = capture.bitmap
+        let scale = capture.backingScaleFactor
+        let canvas = bitmap.colorAt(x: bitmap.pixelsWide - 2, y: 2)?.usingColorSpace(.deviceRGB)
+        func drawn(_ x: Int, _ y: Int) -> Bool {
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), let base = canvas else { return false }
+            return abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
+                + abs(color.blueComponent - base.blueComponent) > 0.12
+        }
+        return { rows in
+            var left = Int.max, right = Int.min
+            for row in rows {
+                let y = Int(row * scale)
+                for x in Int(start * scale)..<Int(end * scale) where drawn(x, y) {
+                    left = min(left, x)
+                    right = max(right, x)
+                }
+            }
+            return left <= right ? (CGFloat(left) / scale, CGFloat(right + 1) / scale) : nil
         }
     }
 }

@@ -274,8 +274,13 @@ enum WindowlessRender {
     }
 
     static func overlayScrollers() -> () -> Void {
+        scrollers(.overlay)
+    }
+
+    static func scrollers(_ style: NSScroller.Style) -> () -> Void {
         let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        UserDefaults.standard.setVolatileDomain(arguments.merging(["AppleShowScrollBars": "WhenScrolling"]) { $1 },
+        let shown = style == .legacy ? "Always" : "WhenScrolling"
+        UserDefaults.standard.setVolatileDomain(arguments.merging(["AppleShowScrollBars": shown]) { $1 },
                                                 forName: UserDefaults.argumentDomain)
         NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
         return {

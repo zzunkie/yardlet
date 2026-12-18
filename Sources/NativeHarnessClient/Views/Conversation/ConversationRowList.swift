@@ -303,6 +303,10 @@ final class ConversationRowListController: NSObject {
         ParityTheme.conversationColumnWidth(in: width)
     }
 
+    private var columnSpan: CGFloat {
+        ParityTheme.conversationSpan(outer: scrollView.bounds.width, inner: rowsView.bounds.width)
+    }
+
     init(scrollView: ConversationRowListScrollView = ConversationRowListScrollView(),
          animateScroll: @escaping ScrollAnimation = ConversationRowListController.animateIfVisible) {
         self.scrollView = scrollView
@@ -509,7 +513,7 @@ final class ConversationRowListController: NSObject {
         let id = geometry.ids[index]
         let hosting = hosting(for: id)
         hosting.show(parent.row(index), environment: environment)
-        let height = hosting.size(forWidth: Self.columnWidth(in: rowsView.bounds.width)).height
+        let height = hosting.size(forWidth: Self.columnWidth(in: columnSpan)).height
         measuredContent[id] = height
         let total = gap(index) + height + bottom(index)
         guard total != geometry.heights[index] else { return false }
@@ -523,9 +527,10 @@ final class ConversationRowListController: NSObject {
     }
 
     private func contentFrame(ofRow index: Int) -> CGRect {
-        let width = Self.columnWidth(in: rowsView.bounds.width)
+        let span = columnSpan
+        let width = Self.columnWidth(in: span)
         let top = geometry.top(ofRow: index) + gap(index)
-        return CGRect(x: ((rowsView.bounds.width - width) / 2).rounded(.down), y: top, width: width,
+        return CGRect(x: ((span - width) / 2).rounded(.down), y: top, width: width,
                       height: max(0, geometry.bottom(ofRow: index) - bottom(index) - top))
     }
 
@@ -543,7 +548,7 @@ final class ConversationRowListController: NSObject {
         let viewport = clip.bounds.height
         var visited = IndexSet()
         func prepare(at offset: CGFloat) -> Bool {
-            guard viewport > 0, Self.columnWidth(in: rowsView.bounds.width) >= 80 else { return false }
+            guard viewport > 0, Self.columnWidth(in: columnSpan) >= 80 else { return false }
             let near = nearRows(offset: offset, viewport: viewport)
             var needed = IndexSet(integersIn: near)
             for row in heldRows(besides: near) where cells[geometry.ids[row]] != nil { needed.insert(row) }
@@ -585,7 +590,7 @@ final class ConversationRowListController: NSObject {
     }
 
     private func nearRows(offset: CGFloat, viewport: CGFloat) -> Range<Int> {
-        guard viewport > 0, Self.columnWidth(in: rowsView.bounds.width) >= 80 else { return 0..<0 }
+        guard viewport > 0, Self.columnWidth(in: columnSpan) >= 80 else { return 0..<0 }
         let margin = viewport * Self.overscan
         return readsEveryRow ? 0..<geometry.count
             : geometry.rows(from: offset - margin, to: offset + viewport + margin)
