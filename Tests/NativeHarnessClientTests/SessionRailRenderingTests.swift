@@ -236,6 +236,11 @@ final class SessionRailRenderingTests: XCTestCase {
     }
 
     func testRailCardsStayInsideTheViewportBesideALegacyScroller() throws {
+        typealias Rail = SessionRailScrollView<EmptyView>
+        XCTAssertEqual(Rail.trailingInset(scroller: 0), ParitySpace.s12)
+        XCTAssertEqual(Rail.trailingInset(scroller: 6), 6)
+        XCTAssertEqual(Rail.trailingInset(scroller: 15), ParitySpace.s4)
+        XCTAssertEqual(Rail.trailingInset(scroller: 17), ParitySpace.s4)
         let directory = try WindowlessRender.directory(Self.folder)
         let claude = try Self.claudeContent()
         let agent = PersonalAgent(id: .init(accountID: "mac", userID: "local", agentID: "alpha", roomID: "alpha", provider: .hermes),
@@ -278,7 +283,9 @@ final class SessionRailRenderingTests: XCTestCase {
 
                     let capture = try host.capture()
                     try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "legacy-scroller-\(name).png"))
-                    let edge = document.width - SessionRailScrollView<EmptyView>.trailingInset(scroller: size.width - document.width)
+                    let scroller = size.width - document.width
+                    let edge = document.width - (scroller > 10 ? ParitySpace.s4 : ParitySpace.s12)
+                    if style == .legacy { XCTAssertGreaterThan(scroller, 10, "the content takes the room beside the scroller, \(name)") }
                     let trailing = try XCTUnwrap(Self.trailingEdge(capture, before: viewport, rows: 40...(size.height - 40)), name)
                     XCTAssertLessThanOrEqual(trailing, edge + 0.5, "content keeps its trailing inset, \(name)")
                     if surface == "rail" {

@@ -41,7 +41,7 @@ struct SessionRailScrollView<Content: View>: View {
     var alignment: HorizontalAlignment = .center
     @ViewBuilder let content: Content
     @State private var outerWidth: CGFloat = 0
-    @State private var innerWidth: CGFloat = 0
+    @State private var viewportWidth: CGFloat = 0
 
     var body: some View {
         ScrollView(.vertical) {
@@ -50,14 +50,18 @@ struct SessionRailScrollView<Content: View>: View {
                 .padding(.top, ParitySpace.s12)
                 .padding(.bottom, ParitySpace.s16)
                 .padding(.leading, isRaised ? ParitySpace.s12 : ParitySpace.s4)
-                .padding(.trailing, Self.trailingInset(scroller: outerWidth - innerWidth))
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&innerWidth, $0) }
+                .padding(.trailing, Self.trailingInset(scroller: scroller))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&viewportWidth, $0) }
         }
         .scrollIndicators(.automatic)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&outerWidth, $0) }
         .frame(width: SessionRailPlacement.width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(isRaised ? ParityTheme.elevated : ParityTheme.canvas)
+    }
+
+    private var scroller: CGFloat {
+        outerWidth > 0 && viewportWidth > 0 ? max(0, outerWidth - viewportWidth) : 0
     }
 
     static func trailingInset(scroller: CGFloat) -> CGFloat {

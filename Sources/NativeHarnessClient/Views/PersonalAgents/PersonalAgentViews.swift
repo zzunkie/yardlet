@@ -895,7 +895,7 @@ struct PersonalAgentDetailsPanel: View {
         .padding(.vertical, ParitySpace.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ParityTheme.canvas, in: RoundedRectangle(cornerRadius: ParityRadius.row))
-        .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).stroke(ParityTheme.separator) }
+        .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).strokeBorder(ParityTheme.separator) }
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -914,7 +914,7 @@ struct PersonalAgentDetailsPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ParityTheme.canvas, in: RoundedRectangle(cornerRadius: ParityRadius.row))
-        .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).stroke(ParityTheme.separator) }
+        .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).strokeBorder(ParityTheme.separator) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
