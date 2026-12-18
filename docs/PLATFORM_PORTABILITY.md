@@ -713,7 +713,7 @@ install and update hooks have put the Windows App Runtime's packages in place wi
 notifications (45 of its 60 seconds); it
 puts in an update downloaded earlier that is not yet in place and opens the app again; and it gives the process the
 AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed app whose package names a feed then does
-what Sparkle does on the Mac: it looks for an update when it opens and once a day, downloads one in the background,
+what Sparkle does on the Mac: it looks for an update when it opens and every four hours, downloads one in the background,
 and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
 the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub

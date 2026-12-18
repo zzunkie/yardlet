@@ -49,7 +49,7 @@ const sections = [
           WHERE ${since} AND ${events(ACCOUNT_EVENTS)} GROUP BY event, label1, label2 ORDER BY event, n DESC`,
   },
   {
-    title: "Update checks by version (a Mac checks about once a day, so n / days approximates active installs)",
+    title: "Update checks by version (a Mac checks about every four hours, so n / days is about six per active install; count installs with app.active)",
     columns: ["version", "arch", "n", "perDay"],
     sql: `SELECT blob2 AS version, blob3 AS arch, ${n} FROM ${dataset}
           WHERE ${since} AND blob1 = 'update.check' GROUP BY version, arch ORDER BY n DESC`,
