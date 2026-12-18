@@ -72,6 +72,9 @@ enum SessionToolPolicy {
 
     static let waitDefault: Duration = .seconds(120)
 
+    static let idleAgentRunLife: Duration = .seconds(15 * 60)
+    static let idleAgentRunLimit = 4
+
     static let selfArchiveResultWait: Duration = .seconds(10)
     static let selfArchiveUnseenCallWait: Duration = .seconds(3)
     static let selfArchiveStopWait: Duration = .seconds(15)
@@ -206,6 +209,13 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var lastError: String?
     @ObservationIgnored var usageLimit: HarnessRateLimit?
     @ObservationIgnored var consumers: [Task<Void, Never>] = []
+    @ObservationIgnored var heldMessages: [String] = []
+    @ObservationIgnored var unreadSteers: Set<String> = []
+    @ObservationIgnored var idleSince: ContinuousClock.Instant?
+    @ObservationIgnored var idleExpiry: Task<Void, Never>?
+    @ObservationIgnored var recordedForEvaluation = false
+
+    var isIdle: Bool { idleSince != nil }
 
     init(id: UUID = UUID(), callerID: UUID, hostTaskID: UUID, harness: HarnessKind, model: String? = nil,
          prompt: String, workspaceURL: URL, depth: Int, permission: TaskPermissionLevel = .standard,
@@ -314,6 +324,7 @@ final class SessionToolCenter {
     @ObservationIgnored private var pendingRunWrites: [URL: UUID] = [:]
     @ObservationIgnored var waitCeilingOverride: Duration?
     @ObservationIgnored var selfArchiveWaitOverride: Duration?
+    @ObservationIgnored var idleAgentRunLifeOverride: Duration?
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
     @ObservationIgnored var reportedToParent: Set<UUID> = []
 
@@ -541,6 +552,10 @@ final class SessionToolCenter {
 
     func run(_ id: UUID) -> AgentRun? {
         runs[id]
+    }
+
+    var idleRuns: [AgentRun] {
+        runs.values.compactMap { run in run.idleSince.map { (run, $0) } }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     func runs(hostedBy taskID: UUID) -> [AgentRun] {
