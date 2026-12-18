@@ -215,7 +215,8 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var steerTakenAtTurnEnd = false
     @ObservationIgnored var steeredTurnWait: Task<Void, Never>?
     @ObservationIgnored var isStartingTurn = false
-    @ObservationIgnored var turnBaseline: Int?
+    @ObservationIgnored var codexTurnBaseline: Int?
+    @ObservationIgnored var awaitsNextTranscriptTurn = false
     @ObservationIgnored var idleSince: ContinuousClock.Instant?
     @ObservationIgnored var idleExpiry: Task<Void, Never>?
     @ObservationIgnored var recordedForEvaluation = false
@@ -275,9 +276,9 @@ final class AgentRun: Identifiable {
     }
 
     private var awaitsNewTurn: Bool {
-        guard let turnBaseline else { return false }
-        let count = harness == .codex ? codexState?.thread?.turns.count ?? 0 : entries.count
-        return count <= turnBaseline
+        if harness != .codex { return awaitsNextTranscriptTurn }
+        guard let codexTurnBaseline else { return false }
+        return (codexState?.thread?.turns.count ?? 0) <= codexTurnBaseline
     }
 
     var latestAnswer: String? {

@@ -2109,6 +2109,16 @@ final class SessionToolTests: XCTestCase {
         await fixture.adapter.emit(.turnCompleted, for: run.id)
         try await waitUntil { run.state == .completed }
         XCTAssertTrue(run.isIdle, "No turn followed the unread message, so it ends after the wait")
+
+        for index in 0..<600 { run.builder.appendUser("Earlier note \(index)") }
+        XCTAssertEqual(run.entries.count, 500)
+        _ = await call(model, "send_message_to_task", ["task_id": run.id.uuidString, "message": "Sum it up"],
+                       from: fixture.caller)
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: run.id)
+        await fixture.adapter.emit(.assistantMessageCompleted("All clear."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        try await waitUntil { run.state == .completed }
+        XCTAssertEqual(run.answer, "All clear.", "A full transcript still gives the new turn's answer")
         await model.shutdown()
     }
 

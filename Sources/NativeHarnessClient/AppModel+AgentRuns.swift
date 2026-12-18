@@ -402,6 +402,7 @@ extension AppModel {
         if let refusal = agentRunTurnRefusal(run) {
             run.state = .failed(Self.heldMessagesRefusal(refusal.reason))
             if refusal.closes { closeIdleAgentRun(run) }
+            sessionTools.keep(run)
             sessionToolApprovalsChanged(in: run.hostTaskID)
             return notifyAgentRunCaller(run)
         }
@@ -452,7 +453,8 @@ extension AppModel {
         run.usageLimit = nil
         run.unreadSteers = [:]
         run.steerTakenAtTurnEnd = false
-        run.turnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : run.entries.count
+        run.codexTurnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : nil
+        run.awaitsNextTranscriptTurn = run.harness != .codex
         run.state = .queued
         guard admitSessionToolStart(run.id, callerID: run.callerID) else {
             sessionTools.enqueue(SessionToolCenter.QueuedStart(id: run.id, callerID: run.callerID, firstMessage: nil) {
@@ -483,6 +485,7 @@ extension AppModel {
                     .start(CodexComposerDraft(inputs: [.text(text)]), contextualize: { $0 })
             } else {
                 run.builder.appendUser(text)
+                run.awaitsNextTranscriptTurn = false
                 try await adapter.send(HarnessUserInput(text: text), to: handle)
             }
         } catch {
@@ -603,7 +606,7 @@ extension AppModel {
             run.state = waits ? .waitingForApproval : .running
         }
         if waits, run.isEvaluationJudge { Task { await stopAgentRun(run) } }
-        if run.sawWork, state.activeTurnID == nil, (state.thread?.turns.count ?? 0) > (run.turnBaseline ?? 0),
+        if run.sawWork, state.activeTurnID == nil, (state.thread?.turns.count ?? 0) > (run.codexTurnBaseline ?? 0),
            let last = state.thread?.turns.last {
             switch last.status {
             case .completed: finishAgentRun(run, state: .completed)
