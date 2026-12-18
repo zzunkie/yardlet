@@ -114,7 +114,7 @@ To build from source, see [Development](#development).
 
 ### Updates
 
-Yardlet updates itself with [Sparkle](https://sparkle-project.org). Once a day it reads
+Yardlet updates itself with [Sparkle](https://sparkle-project.org). Every four hours it reads
 `https://yardlet.app/appcast.xml` (`appcast-x86_64.xml` in the Intel version, which updates to the Intel
 version); a newer version downloads in the background and is installed when
 Yardlet quits. Once it is ready, **Restart to update** shows above the account button and in the menu
