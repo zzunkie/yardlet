@@ -387,17 +387,21 @@ From the subagent's own caller the message goes as it was written, as its prompt
   turn (ACP and Pi RPC otherwise), when Codex has no active turn to steer, when a message held at the start fails to
   steer, and when the harness hands a follow-up back unread (`returned`). Going on to that turn, the subagent does not
   end in between: it keeps its place, closes no other waiting subagent, and `wait_tasks` and the `Ended (…)` message
-  wait for the last turn.
-- A follow-up Claude Code has not read when the turn ends starts a turn of its own in the CLI, so the subagent stays
-  running into that turn. It ends instead when the follow-up is dropped (cancelled, discarded or refused), or when
+  wait for the last turn. When that turn cannot start, the subagent ends as failed with "the messages sent while it
+  worked were not delivered: …" and the reason, after the checks below: its session closes, or stays open when only a
+  plan limit stops it.
+- A follow-up Claude Code has not read when the turn ends, or reads at the turn's end without joining it, starts a turn
+  of its own in the CLI, so the subagent stays running into that turn. It ends instead when the follow-up is dropped (cancelled, discarded or refused), or when
   no turn has started 30 seconds later (`SessionToolPolicy.steeredTurnWait`).
 - Completed with its session still open: a new turn in the same session (no new `createSession`), under the same
   room rules as a new subagent (it queues when there is none). Before the turn starts, as before a new subagent's,
   the harness must still be set up and the account valid, or the session closes and the message is refused; an
-  account at its plan limit refuses the message and keeps the session for after the reset. `wait_tasks`, the
-  `Ended (…)` message and the kept conversation then carry that turn's answer, and the Agents pane shows every turn.
-  Until a Codex subagent's new turn appears in its thread, it has no answer, so a turn that fails to start never
-  reports the earlier turn's answer as its own.
+  account at its plan limit refuses the message and keeps the session for after the reset. The same checks run again
+  when a queued turn gets room: it then ends as failed with the reason, its session closed, or kept open for a plan
+  limit. `wait_tasks`, the `Ended (…)` message and the kept conversation then carry that turn's answer, and the Agents
+  pane shows every turn. Until the new turn's message is in its conversation (for Codex, the new turn in its thread),
+  it has no answer, so a turn that fails to start never reports the earlier turn's answer as its own.
+- Failed with its session still open (a plan limit stopped its next turn): as completed with its session open.
 - Failed, stopped, interrupted, or completed with its session closed: refused with "ended (…) and its session is
   closed, so it cannot continue", naming a new `run_agent` or `create_task` instead. An ID whose subagent this launch
   no longer holds but whose kept conversation the calling task has gets the same answer.

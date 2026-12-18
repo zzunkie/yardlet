@@ -319,10 +319,11 @@ extension AppModel {
                 return .undelivered(error.localizedDescription)
             }
             return await holdForNextTurn(text, of: run)
-        case .completed where run.isIdle:
-            return await resumeAgentRun(run, with: text)
         case .completed, .failed, .stopped, .interrupted:
-            return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+            guard run.isIdle else {
+                return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+            }
+            return await resumeAgentRun(run, with: text)
         }
     }
 
@@ -331,10 +332,11 @@ extension AppModel {
         case .queued, .starting, .running, .waitingForApproval:
             run.heldMessages.append(text)
             return .afterTurn
-        case .completed where run.isIdle:
+        case .completed, .failed, .stopped, .interrupted:
+            guard run.isIdle else {
+                return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
+            }
             return await resumeAgentRun(run, with: text)
-        default:
-            return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
         }
     }
 
@@ -394,12 +396,20 @@ extension AppModel {
     }
 
     private func continueWithHeldMessages(_ run: AgentRun) {
-        guard run.state == .completed, run.isIdle, !run.heldMessages.isEmpty else { return }
+        guard run.isIdle, !run.heldMessages.isEmpty else { return }
         let text = run.heldMessages.joined(separator: "\n\n")
         run.heldMessages = []
-        if agentRunTurnRefusal(run) == nil, beginAgentRunTurn(run, with: text) {
-            Task { await startAgentRunTurn(run, with: text) }
+        if let refusal = agentRunTurnRefusal(run) {
+            run.state = .failed(Self.heldMessagesRefusal(refusal.reason))
+            if refusal.closes { closeIdleAgentRun(run) }
+            sessionToolApprovalsChanged(in: run.hostTaskID)
+            return notifyAgentRunCaller(run)
         }
+        if beginAgentRunTurn(run, with: text) { Task { await startAgentRunTurn(run, with: text) } }
+    }
+
+    static func heldMessagesRefusal(_ reason: String) -> String {
+        "the messages sent while it worked were not delivered: \(reason)"
     }
 
     private func agentRunTurnRefusal(_ run: AgentRun) -> (reason: String, closes: Bool)? {
@@ -416,7 +426,7 @@ extension AppModel {
     }
 
     private func resumeAgentRun(_ run: AgentRun, with text: String) async -> AgentRunDelivery {
-        guard run.state == .completed, run.isIdle, run.adapter != nil, run.handle != nil else {
+        guard run.isIdle, run.adapter != nil, run.handle != nil else {
             return .undelivered(Self.closedAgentRunRefusal(run.id, state: run.state.word))
         }
         if let refusal = agentRunTurnRefusal(run) {
@@ -441,14 +451,15 @@ extension AppModel {
         run.lastError = nil
         run.usageLimit = nil
         run.unreadSteers = [:]
-        run.codexTurnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : nil
+        run.steerTakenAtTurnEnd = false
+        run.turnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : run.entries.count
         run.state = .queued
         guard admitSessionToolStart(run.id, callerID: run.callerID) else {
             sessionTools.enqueue(SessionToolCenter.QueuedStart(id: run.id, callerID: run.callerID, firstMessage: nil) {
                 [weak self, weak run] _ in
                 guard let self, let run, run.state == .queued else { return }
                 if let refusal = self.agentRunTurnRefusal(run) {
-                    return self.finishAgentRun(run, state: .failed(refusal.reason))
+                    return self.finishAgentRun(run, state: .failed(refusal.reason), keepsSession: !refusal.closes)
                 }
                 run.state = .starting
                 await self.startAgentRunTurn(run, with: text)
@@ -488,7 +499,12 @@ extension AppModel {
         defer { EventCostLog.record(.agentRunEvent, since: eventStart) }
 #endif
         guard !run.state.isFinished else { return }
-        defer { if run.sawWork, run.awaitsSteeredTurn { run.stopAwaitingSteeredTurn() } }
+        defer {
+            if run.sawWork, run.awaitsSteeredTurn {
+                run.stopAwaitingSteeredTurn()
+                run.steerTakenAtTurnEnd = false
+            }
+        }
         let appliesConversation = run.codexState == nil || run.harness != .codex
         if appliesConversation {
             run.builder.apply(payload)
@@ -546,9 +562,10 @@ extension AppModel {
 
     private func endAgentRunTurn(_ run: AgentRun) {
         if run.awaitsSteeredTurn { return }
-        guard run.usageLimit == nil, !run.unreadSteers.isEmpty else { return finishAgentRunTurn(run) }
+        guard run.usageLimit == nil, !run.unreadSteers.isEmpty || run.steerTakenAtTurnEnd else {
+            return finishAgentRunTurn(run)
+        }
         run.sawWork = false
-        run.steerTakenAtTurnEnd = false
         let wait = sessionTools.steeredTurnWaitOverride ?? SessionToolPolicy.steeredTurnWait
         run.steeredTurnWait = Task { [weak self, weak run] in
             try? await Task.sleep(for: wait)
@@ -586,7 +603,7 @@ extension AppModel {
             run.state = waits ? .waitingForApproval : .running
         }
         if waits, run.isEvaluationJudge { Task { await stopAgentRun(run) } }
-        if run.sawWork, state.activeTurnID == nil, (state.thread?.turns.count ?? 0) > (run.codexTurnBaseline ?? 0),
+        if run.sawWork, state.activeTurnID == nil, (state.thread?.turns.count ?? 0) > (run.turnBaseline ?? 0),
            let last = state.thread?.turns.last {
             switch last.status {
             case .completed: finishAgentRun(run, state: .completed)
@@ -653,22 +670,26 @@ extension AppModel {
         finishAgentRun(run, state: .stopped)
     }
 
-    func finishAgentRun(_ run: AgentRun, state: AgentRun.State) {
+    func finishAgentRun(_ run: AgentRun, state proposed: AgentRun.State, keepsSession: Bool = false) {
         guard !run.state.isFinished else { return }
         sessionTools.dequeue(run.id)
         sessionTools.refuseApprovals(of: run.id)
         let started = run.state != .queued
+        let canStayOpen = (proposed == .completed || keepsSession) && !run.isEvaluationJudge && run.adapter != nil
+            && run.handle != nil && store.sessions.contains { $0.id == run.hostTaskID }
+        let held = run.heldMessages
+        run.heldMessages = []
+        let refusal = canStayOpen && !held.isEmpty ? agentRunTurnRefusal(run) : nil
+        let state = refusal.map { AgentRun.State.failed(Self.heldMessagesRefusal($0.reason)) } ?? proposed
+        let staysOpen = canStayOpen && refusal?.closes != true
+        let continues = staysOpen && !held.isEmpty && refusal == nil
         run.state = state
         run.answer = run.latestAnswer ?? run.lastWords ?? run.answer
         run.finishTranscript(run.entries)
         run.unreadSteers = [:]
         run.stopAwaitingSteeredTurn()
+        run.steerTakenAtTurnEnd = false
         run.isStartingTurn = false
-        let staysOpen = state == .completed && !run.isEvaluationJudge && run.adapter != nil && run.handle != nil
-            && store.sessions.contains { $0.id == run.hostTaskID }
-        let held = run.heldMessages
-        run.heldMessages = []
-        let continues = staysOpen && !held.isEmpty && agentRunTurnRefusal(run) == nil
         if !staysOpen { closeAgentRunSession(run) }
         if !run.isEvaluationJudge {
             sessionTools.keep(run)
@@ -685,9 +706,12 @@ extension AppModel {
             return
         }
         if staysOpen { keepAgentRunIdle(run) }
-        if run.notifiesCaller, run.waitingCalls == 0, state != .interrupted {
-            Task { await notifyCaller(of: run.id, hostTaskID: run.hostTaskID) }
-        }
+        notifyAgentRunCaller(run)
+    }
+
+    private func notifyAgentRunCaller(_ run: AgentRun) {
+        guard run.notifiesCaller, run.waitingCalls == 0, run.state != .interrupted else { return }
+        Task { await notifyCaller(of: run.id, hostTaskID: run.hostTaskID) }
     }
 
     private func closeAgentRunSession(_ run: AgentRun) {
@@ -706,6 +730,7 @@ extension AppModel {
 
     private func keepAgentRunIdle(_ run: AgentRun) {
         run.idleSince = .now
+        run.idleExpiry?.cancel()
         let life = sessionTools.idleAgentRunLifeOverride ?? SessionToolPolicy.idleAgentRunLife
         run.idleExpiry = Task { [weak self, weak run] in
             try? await Task.sleep(for: life)

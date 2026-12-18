@@ -215,7 +215,7 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var steerTakenAtTurnEnd = false
     @ObservationIgnored var steeredTurnWait: Task<Void, Never>?
     @ObservationIgnored var isStartingTurn = false
-    @ObservationIgnored var codexTurnBaseline: Int?
+    @ObservationIgnored var turnBaseline: Int?
     @ObservationIgnored var idleSince: ContinuousClock.Instant?
     @ObservationIgnored var idleExpiry: Task<Void, Never>?
     @ObservationIgnored var recordedForEvaluation = false
@@ -274,19 +274,20 @@ final class AgentRun: Identifiable {
         codexState?.thread?.turns.isEmpty == false ? codexState : nil
     }
 
-    private var awaitsNewCodexTurn: Bool {
-        guard let codexTurnBaseline else { return false }
-        return (codexState?.thread?.turns.count ?? 0) <= codexTurnBaseline
+    private var awaitsNewTurn: Bool {
+        guard let turnBaseline else { return false }
+        let count = harness == .codex ? codexState?.thread?.turns.count ?? 0 : entries.count
+        return count <= turnBaseline
     }
 
     var latestAnswer: String? {
-        guard !awaitsNewCodexTurn else { return nil }
+        guard !awaitsNewTurn else { return nil }
         if let codexThread { return CodexConversationProjection.latestAnswer(in: codexThread, workspaceURL: workspaceURL) }
         return AppModel.latestAnswer(in: presentation())
     }
 
     var lastWords: String? {
-        guard !awaitsNewCodexTurn, let turn = presentation().turns.last else { return nil }
+        guard !awaitsNewTurn, let turn = presentation().turns.last else { return nil }
         for item in (turn.work + turn.answers).reversed() {
             switch item.kind {
             case let .answer(text, _), let .commentary(text, _):
