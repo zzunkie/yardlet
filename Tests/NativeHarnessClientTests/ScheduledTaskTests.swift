@@ -1367,8 +1367,6 @@ final class ScheduledTaskTests: XCTestCase {
                        "the editor preserves the browser profile through a round trip")
     }
 
-    // MARK: - Browser profile in schedule execution
-
     func testANewTaskRunAppliesTheSchedulesBrowserProfile() async throws {
         let adapter = SuggestionRecordingAdapter()
         let clock = Clock(date(16, 20))
