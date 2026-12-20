@@ -1636,6 +1636,151 @@ final class RestartResumeTests: XCTestCase {
                        "Empty sessions list must not recycle")
     }
 
+    func testSharedACPProcessRecyclesOnScreenSessionsToo() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let tasks = ["onscreen-a", "onscreen-b"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now.addingTimeInterval(-10), providerSessionID: id,
+                          environmentScope: .native)
+        }
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = tasks[0].id
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults),
+                                     processMemoryReader: { _ in 2 << 30 })
+        model.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        for task in tasks { await model.resume(task) }
+        let transport = try XCTUnwrap(transports.all.first)
+        try await waitUntil { await transport.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true])
+
+        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [false, false],
+                       "On-screen sessions are recycled too when the shared process is over the memory threshold")
+        await model.shutdown()
+    }
+
+    func testSharedACPProcessUsesLatestIdleTimeNotOldest() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let old = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
+                                title: "old", status: .ready, updatedAt: now.addingTimeInterval(-600),
+                                providerSessionID: "old", environmentScope: .native)
+        let recent = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
+                                   title: "recent", status: .ready, updatedAt: now.addingTimeInterval(-3),
+                                   providerSessionID: "recent", environmentScope: .native)
+        let tasks = [old, recent]
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = nil
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults),
+                                     processMemoryReader: { _ in 2 << 30 })
+        model.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 15)
+        for task in tasks { await model.resume(task) }
+        let transport = try XCTUnwrap(transports.all.first)
+        try await waitUntil { await transport.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+
+        await model.checkHarnessMemory(now: now.addingTimeInterval(10), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true],
+                       "The latest idle time (the recent session's 3 s) is under the guard (15 s), so no recycling")
+        await model.shutdown()
+    }
+
+    func testSharedACPProcessGuardCasesPreventRecycling() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let now = Date()
+        let tasks = ["guard-a", "guard-b"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now.addingTimeInterval(-600), providerSessionID: id,
+                          environmentScope: .native)
+        }
+
+        let defaults1 = try suite()
+        defaults1.set(false, forKey: MemorySaverPreference.key)
+        let transports1 = ACPTransportLog()
+        let store1 = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store1.selectedSessionID = nil
+        let model1 = antigravityModel(store1, root: root, executable: executable, defaults: defaults1, transports: transports1,
+                                      transcripts: UserDefaultsTranscriptRepository(defaults: defaults1),
+                                      processMemoryReader: { _ in 2 << 30 })
+        model1.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        for task in tasks { await model1.resume(task) }
+        let t1 = try XCTUnwrap(transports1.all.first)
+        try await waitUntil { await t1.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+        await model1.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model1.isAttached($0.id) }, [true, true],
+                       "Memory saver off prevents recycling")
+        await model1.shutdown()
+
+        let noLoad = FakeACPTransport(canLoadSession: false, exposesAntigravity: true)
+        let wrapped = YHPProviderCompatibilityAdapter(
+            adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable,
+                                transportFactory: { noLoad },
+                                processMemoryReader: { _ in 2 << 30 }),
+            manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+        _ = try await wrapped.createSession(
+            CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: root, initialPrompt: nil))
+        let statuses = await (wrapped as! HarnessSharedProcessRecycling).sharedLaneStatuses(
+            idleSince: [:], busySessions: [], sessionsWithActiveAgentRuns: [])
+        XCTAssertTrue(statuses.isEmpty,
+                      "An agent that does not advertise loadSession returns no lane statuses")
+    }
+
+    func testSharedACPProcessRecyclingAccountsForAgentRunState() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let host = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
+                                 title: "host", status: .ready, updatedAt: now.addingTimeInterval(-10),
+                                 providerSessionID: "host", environmentScope: .native)
+        let tasks = [host]
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = nil
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults),
+                                     processMemoryReader: { _ in 2 << 30 })
+        model.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        await model.resume(host)
+        let transport = try XCTUnwrap(transports.all.first)
+        try await waitUntil { await transport.requestMethods.contains { $0 == "session/load" } }
+
+        let activeRun = AgentRun(callerID: host.id, hostTaskID: host.id, harness: .antigravityCLI,
+                                 prompt: "Survey", workspaceURL: root, depth: 1)
+        activeRun.state = .running
+        model.sessionTools.add(activeRun)
+        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertTrue(model.isAttached(host.id),
+                      "An active agent run keeps its host session busy and prevents recycling")
+
+        activeRun.state = .completed
+        activeRun.idleSince = .now
+        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertFalse(model.isAttached(host.id),
+                       "Once the agent run finishes and becomes idle, the host session can be recycled")
+        await model.shutdown()
+    }
+
     func testATaskBusyWhenItsCLIChangesLeavesTheOldProcessOnceItSettlesAndLoadsItsConversationOnTheNewOne() async throws {
         let root = try directory()
         let executable = root.appending(path: "agy")

@@ -1392,6 +1392,9 @@ actor ACPAdapter:
             let sessions = laneByLocalSessionID.filter { $0.value == lane }.map(\.key)
             guard !sessions.isEmpty else { continue }
             guard sessions.allSatisfy({ !busySessions.contains($0) }) else { continue }
+            let hasPendingACPWork = sessions.contains(where: { promptTasks[$0] != nil || laneMoves[$0] != nil })
+                || permissions.values.contains(where: { sessions.contains($0.localSessionID) })
+            guard !hasPendingACPWork else { continue }
             let hasOpening = openingLaneByLocalSessionID.values.contains(lane)
             let hasAgentRun = sessions.contains(where: { sessionsWithActiveAgentRuns.contains($0) })
             var latest: Date?
@@ -1421,10 +1424,6 @@ actor ACPAdapter:
         (transport as? ACPProcessTransport)?.runningProcessID
     }
 
-    private func defaultProcessMemory(of transport: any ACPTransport) -> UInt64? {
-        guard let pid = processID(of: transport) else { return nil }
-        return LiveProcessTable().usage(of: pid)?.memoryBytes
-    }
 
     private func readVersion() throws -> String {
         try HarnessRuntimeVersionProbe.output(executableURL: executableURL, inheritsAppEnvironment: true)
