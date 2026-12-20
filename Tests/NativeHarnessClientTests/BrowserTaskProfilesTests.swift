@@ -441,16 +441,39 @@ final class BrowserTaskProfilesTests: XCTestCase {
 
     func testLegacyOwnEntriesAreClearedOnLoad() throws {
         let a = UUID(), b = UUID()
-        let saved: [String: Any] = ["own": [a.uuidString: "", b.uuidString: "seed"], "sorted": true]
+        let namedID = UUID()
+        let saved: [String: Any] = [
+            "own": [a.uuidString: "", b.uuidString: "seed"],
+            "sorted": true,
+            "aliases": [String: String](),
+            "named": [["id": namedID.uuidString, "name": "Work", "passkeys": true]],
+            "chosen": [a.uuidString: namedID.uuidString]
+        ]
         try JSONSerialization.data(withJSONObject: saved).write(to: folder.appending(path: "TaskProfiles.json"))
         for key in [a, b] { try makeFolder(folder.appending(path: BrowserTaskProfiles.folderPrefix + key.uuidString)) }
         let profiles = BrowserTaskProfiles(root: folder)
+        XCTAssertNotNil(profiles.namedProfile(namedID), "named profiles survive the init that clears own")
+        XCTAssertEqual(profiles.choice(for: a), .named(namedID), "chosen entries survive the init that clears own")
         let unused = profiles.unusedFolders(keeping: [])
         XCTAssertEqual(Set(unused), Set([a, b].map { "Task-" + $0.uuidString }),
-                       "legacy Task-* folders are treated as unused")
+                       "init clears saved.own so Task-* folders become unused")
         let keptUnused = profiles.unusedFolders(keeping: [a, b])
-        XCTAssertTrue(keptUnused.isEmpty,
-                      "keeping protects Task-* folders from being listed as unused")
+        XCTAssertEqual(Set(keptUnused), Set([a, b].map { "Task-" + $0.uuidString }),
+                       "keeping protects only active-task folders; cleared legacy own entries stay unused")
+    }
+
+    func testUnsortedStateProtectsLegacyTaskFolders() throws {
+        let a = UUID(), b = UUID()
+        let saved: [String: Any] = [
+            "own": [a.uuidString: "", b.uuidString: "seed"],
+            "aliases": [String: String]()
+        ]
+        try JSONSerialization.data(withJSONObject: saved).write(to: folder.appending(path: "TaskProfiles.json"))
+        for key in [a, b] { try makeFolder(folder.appending(path: BrowserTaskProfiles.folderPrefix + key.uuidString)) }
+        let profiles = BrowserTaskProfiles(root: folder)
+        let unused = profiles.unusedFolders(keeping: [a, b])
+        XCTAssertTrue(unused.isEmpty,
+                      "unsorted state keeps Task-* folders for active tasks via isOwn")
     }
 
     func testEffectiveChoiceDoesNotRecordInheritance() throws {

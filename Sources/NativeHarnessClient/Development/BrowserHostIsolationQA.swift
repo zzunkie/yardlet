@@ -12,7 +12,7 @@ final class BrowserHostIsolationQA {
     private var client: BrowserHostClient { MacBrowserHost.shared.client }
     private var profiles: BrowserTaskProfiles { MacBrowserHost.shared.profiles }
     private static let passkeyKey = "qa-metadata-key-not-real"
-    private static let accountCookies = ["qa_accounts", "qa_seen"] + (1...30).map { String(format: "qa_s%02d", $0) }
+
 
     init(output: URL, base: String) {
         self.output = output
@@ -261,16 +261,6 @@ final class BrowserHostIsolationQA {
         let login = site + "shapes/login"
         let task = UUID()
         guard let tab = await taskTab(task, site + "isolation") else { return }
-        profiles.simulateLegacyOwnProfile(for: task)
-        let taskFolder = profiles.folder(for: profiles.key(for: task))
-        try? FileManager.default.createDirectory(at: taskFolder, withIntermediateDirectories: true)
-        let defaultCookies = MacBrowserHost.shared.paths.profile.appending(path: "Cookies")
-        let taskCookies = taskFolder.appending(path: "Cookies")
-        for suffix in ["", "-journal", "-wal"] {
-            let src = defaultCookies.deletingLastPathComponent().appending(path: "Cookies" + suffix)
-            let dst = taskCookies.deletingLastPathComponent().appending(path: "Cookies" + suffix)
-            try? FileManager.default.copyItem(at: src, to: dst)
-        }
         for name in ["qa_npw", "qa_prb"] {
             for domain in ["qa.localhost", ".qa.localhost"] {
                 _ = try? await tab.devTools.send("Network.deleteCookies", ["name": .string(name), "domain": .string(domain)])
@@ -334,8 +324,6 @@ final class BrowserHostIsolationQA {
 
         let keyX = profiles.key(for: x), keyY = profiles.key(for: y)
         for task in [x, y] { client.closeTabs(forSession: task) }
-        MacBrowserHost.shared.removeNamedProfile(resultX.profile.id)
-        MacBrowserHost.shared.removeNamedProfile(resultY.profile.id)
         home.close()
         client.terminateHost()
         _ = await waitUntil(.seconds(20)) { !self.client.isHostRunning }
@@ -352,6 +340,8 @@ final class BrowserHostIsolationQA {
                 try? FileManager.default.createDirectory(at: task, withIntermediateDirectories: true)
             }
         }
+        profiles.removeNamedProfile(resultX.profile.id)
+        profiles.removeNamedProfile(resultY.profile.id)
         profiles.simulateLegacyOwnProfile(for: x)
         profiles.simulateLegacyOwnProfile(for: y)
 
@@ -366,12 +356,16 @@ final class BrowserHostIsolationQA {
         let fromDefault = await sentCookies(again, only), fromY = await sentCookies(againY, only)
         let mineX = await sentCookies(againX, page)["qa_mine"], mineY = await sentCookies(againY, page)["qa_mine"]
         let xHasFolder = profiles.folderExists(keyX), yHasFolder = profiles.folderExists(keyY)
-        check("earlier profiles: one that signed in itself stays its task's; one of copies moves its task to the default "
-              + "profile, which first takes, as stored, the sites it had none of",
-              xHasFolder && !yHasFolder && mineX == ["X"] && mineY == ["DEFAULT"]
+        let xHasCookies = FileManager.default.fileExists(
+            atPath: profiles.folder(for: keyX).appending(path: "Cookies").path(percentEncoded: false))
+        check("earlier profiles: one that signed in itself keeps its Task folder and cookies on disk; "
+              + "one of copies merges into Default and goes to the Trash; "
+              + "both tasks open in Default in the shared model",
+              xHasFolder && xHasCookies && !yHasFolder
+                && mineX == ["DEFAULT"] && mineY == ["DEFAULT"]
                 && fromDefault["qa_earlier"] == ["Y"] && fromY["qa_earlier"] == ["Y"],
-              "X folder \(xHasFolder) \(mineX ?? []), Y folder \(yHasFolder) \(mineY ?? []), "
-                + "default \(fromDefault), Y \(fromY)")
+              "X folder \(xHasFolder) cookies \(xHasCookies) \(mineX ?? []), "
+                + "Y folder \(yHasFolder) \(mineY ?? []), default \(fromDefault), Y \(fromY)")
         let trash = URL(filePath: NSHomeDirectory()).appending(path: ".Trash")
         let recent = ((try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { ((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) >= started.addingTimeInterval(-1) }
@@ -444,24 +438,6 @@ final class BrowserHostIsolationQA {
             sent[name, default: []].append(cookie["value"]?.stringValue ?? "?")
         }
         return sent
-    }
-
-    private func personClick(_ tab: BrowserTab, _ selector: String) async {
-        let rect = await value(tab, "(() => { const r = document.querySelector('\(selector)').getBoundingClientRect(); "
-                               + "return [r.left + r.width / 2, r.top + r.height / 2]; })()")
-        guard let point = rect?.arrayValue, point.count == 2, let x = point[0].doubleValue, let y = point[1].doubleValue else {
-            return check("the page shows \(selector)", false, "not found")
-        }
-        tab.send(.focus(tab: tab.id, isFocused: true))
-        tab.send(.mouse(tab: tab.id, input: BrowserMouseInput(kind: .down, x: x, y: y, button: .left)))
-        tab.send(.mouse(tab: tab.id, input: BrowserMouseInput(kind: .up, x: x, y: y, button: .left)))
-        try? await Task.sleep(for: .milliseconds(300))
-    }
-
-    private func phase(_ name: String) async {
-        try? JSONEncoder().encode(JSONValue.object(["name": .string(name)]))
-            .write(to: output.appending(path: "markers/\(name).json"))
-        try? await Task.sleep(for: .seconds(6))
     }
 
     private nonisolated static func allocatedBytes(in folder: URL) -> Int64 {

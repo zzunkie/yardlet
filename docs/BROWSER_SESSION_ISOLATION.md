@@ -454,7 +454,7 @@ cookies across host restarts.
   `localhost` and `other.test` (no site with only partitioned or expired cookies); the page menu has the item, and the
   sheet opens with `localhost` checked (image `import-sheet.png`);
   the default profile, the panel's task and a task created afterwards all send one imported value each of `qa_signin`,
-  `__Host-qa_signin` and `qa_session` to `accounts.example.com`, and the earlier `OLD`, `Y` and `T` and `qa_leftover`
+  `__Host-qa_signin` and `qa_session` to `accounts.example.com`, and the earlier `OLD`, `Y` and `qa_leftover`
   are gone; the stored shapes are `__Host-qa_signin accounts.example.com Secure HttpOnly Lax`,
   `qa_plain .example.com non-Secure Lax session`, `qa_session .example.com Secure HttpOnly None`,
   `qa_signin accounts.example.com Secure HttpOnly None`; `keep.test` stays as it was and `other.test` does not come in;
