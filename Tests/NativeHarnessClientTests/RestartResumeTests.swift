@@ -1664,6 +1664,8 @@ final class RestartResumeTests: XCTestCase {
         await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
         XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [false, false],
                        "On-screen sessions are recycled too when the shared process is over the memory threshold")
+        let stops = await transport.stopCount
+        XCTAssertEqual(stops, 1, "The process ends when all sessions on its lane are recycled")
         await model.shutdown()
     }
 
@@ -1675,11 +1677,12 @@ final class RestartResumeTests: XCTestCase {
         let defaults = try suite()
         defaults.set(true, forKey: MemorySaverPreference.key)
         let now = Date()
+        let checkTime = now.addingTimeInterval(200)
         let old = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
                                 title: "old", status: .ready, updatedAt: now.addingTimeInterval(-600),
                                 providerSessionID: "old", environmentScope: .native)
         let recent = SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable,
-                                   title: "recent", status: .ready, updatedAt: now.addingTimeInterval(-3),
+                                   title: "recent", status: .ready, updatedAt: checkTime.addingTimeInterval(-3),
                                    providerSessionID: "recent", environmentScope: .native)
         let tasks = [old, recent]
         let transports = ACPTransportLog()
@@ -1693,9 +1696,11 @@ final class RestartResumeTests: XCTestCase {
         let transport = try XCTUnwrap(transports.all.first)
         try await waitUntil { await transport.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
 
-        await model.checkHarnessMemory(now: now.addingTimeInterval(10), pressure: .normal, physicalMemory: 16 << 30)
+        await model.checkHarnessMemory(now: checkTime, pressure: .normal, physicalMemory: 16 << 30)
         XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true],
                        "The latest idle time (the recent session's 3 s) is under the guard (15 s), so no recycling")
+        let stops = await transport.stopCount
+        XCTAssertEqual(stops, 0)
         await model.shutdown()
     }
 
@@ -1726,7 +1731,33 @@ final class RestartResumeTests: XCTestCase {
         await model1.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
         XCTAssertEqual(tasks.map { model1.isAttached($0.id) }, [true, true],
                        "Memory saver off prevents recycling")
+        var stops1 = await t1.stopCount
+        XCTAssertEqual(stops1, 0)
         await model1.shutdown()
+
+        let defaults2 = try suite()
+        defaults2.set(true, forKey: MemorySaverPreference.key)
+        let transports2 = ACPTransportLog()
+        let store2 = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store2.selectedSessionID = nil
+        let model2 = antigravityModel(store2, root: root, executable: executable, defaults: defaults2, transports: transports2,
+                                      transcripts: UserDefaultsTranscriptRepository(defaults: defaults2),
+                                      processMemoryReader: { _ in 2 << 30 })
+        model2.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        for task in tasks { await model2.resume(task) }
+        let t2 = try XCTUnwrap(transports2.all.first)
+        try await waitUntil { await t2.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+        let busy = try XCTUnwrap(model2.store.sessions.first { $0.id == tasks[0].id })
+        await model2.send(HarnessUserInput(text: "Work"), to: busy)
+        try await waitUntil { await t2.pendingPromptCount == 1 }
+        await model2.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model2.isAttached($0.id) }, [true, true],
+                       "An active turn keeps its session busy and prevents recycling of the shared process")
+        stops1 = await t2.stopCount
+        XCTAssertEqual(stops1, 0)
+        await t2.completePrompt()
+        try await waitUntil { model2.store.sessions.first { $0.id == tasks[0].id }?.status == .ready }
+        await model2.shutdown()
 
         let noLoad = FakeACPTransport(canLoadSession: false, exposesAntigravity: true)
         let wrapped = YHPProviderCompatibilityAdapter(
@@ -1765,20 +1796,66 @@ final class RestartResumeTests: XCTestCase {
         let transport = try XCTUnwrap(transports.all.first)
         try await waitUntil { await transport.requestMethods.contains { $0 == "session/load" } }
 
-        let activeRun = AgentRun(callerID: host.id, hostTaskID: host.id, harness: .antigravityCLI,
-                                 prompt: "Survey", workspaceURL: root, depth: 1)
-        activeRun.state = .running
-        model.sessionTools.add(activeRun)
-        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
-        XCTAssertTrue(model.isAttached(host.id),
-                      "An active agent run keeps its host session busy and prevents recycling")
+        let run = AgentRun(callerID: host.id, hostTaskID: host.id, harness: .antigravityCLI,
+                           prompt: "Survey", workspaceURL: root, depth: 1)
+        let adapter = try XCTUnwrap(model.adaptersBySessionID[host.id])
+        let runHandle = try await adapter.createSession(
+            CreateHarnessSessionRequest(localSessionID: run.id, workspaceURL: root, initialPrompt: nil))
+        run.adapter = adapter
+        run.handle = runHandle
+        run.state = .running
+        model.sessionTools.add(run)
 
-        activeRun.state = .completed
-        activeRun.idleSince = .now
         await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
-        XCTAssertFalse(model.isAttached(host.id),
-                       "Once the agent run finishes and becomes idle, the host session can be recycled")
+        XCTAssertTrue(model.isAttached(host.id), "An active agent run keeps its host session busy")
+        var stops = await transport.stopCount
+        XCTAssertEqual(stops, 0, "Active agent run prevents recycling")
+
+        run.state = .completed
+        run.idleSince = .now
+        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertTrue(model.isAttached(host.id), "A just-idle agent run is within the guard period")
+        XCTAssertNotNil(run.handle, "The agent run's handle is kept during the guard period")
+        stops = await transport.stopCount
+        XCTAssertEqual(stops, 0, "Just-idle agent run within guard prevents recycling")
+
+        run.idleSince = .now.advanced(by: .seconds(-10))
+        await model.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertNil(run.handle, "Past-guard idle agent run's handle is cleared")
+        XCTAssertFalse(run.isIdle, "Recycled agent run is no longer idle")
+        stops = await transport.stopCount
+        XCTAssertEqual(stops, 1, "Process stops when all sessions on the lane are recycled")
         await model.shutdown()
+
+        let defaults4 = try suite()
+        defaults4.set(true, forKey: MemorySaverPreference.key)
+        let transports4 = ACPTransportLog()
+        let store4 = SessionStore(sessions: [], repository: InMemorySessionRepository(sessions: []))
+        let model4 = antigravityModel(store4, root: root, executable: executable, defaults: defaults4, transports: transports4,
+                                      transcripts: UserDefaultsTranscriptRepository(defaults: defaults4),
+                                      processMemoryReader: { _ in 2 << 30 })
+        model4.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        let soloRun = AgentRun(callerID: UUID(), hostTaskID: UUID(), harness: .antigravityCLI,
+                               prompt: "Solo", workspaceURL: root, depth: 1)
+        let soloAdapter = YHPProviderCompatibilityAdapter(
+            adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable,
+                                transportFactory: { transports4.make() },
+                                processMemoryReader: { _ in 2 << 30 }),
+            manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
+        let soloHandle = try await soloAdapter.createSession(
+            CreateHarnessSessionRequest(localSessionID: soloRun.id, workspaceURL: root, initialPrompt: nil))
+        soloRun.adapter = soloAdapter
+        soloRun.handle = soloHandle
+        soloRun.state = .completed
+        soloRun.idleSince = .now.advanced(by: .seconds(-10))
+        model4.sessionTools.add(soloRun)
+        await model4.checkHarnessMemory(now: Date().addingTimeInterval(60), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertNil(soloRun.handle, "AgentRun-only lane is discovered via sessionTools.runs path and recycled")
+        XCTAssertFalse(soloRun.isIdle, "Recycled solo agent run is no longer idle")
+        let soloTransport = try XCTUnwrap(transports4.all.first)
+        let soloStops = await soloTransport.stopCount
+        XCTAssertEqual(soloStops, 1, "Process stops when the solo agent run lane is recycled")
+        await model4.shutdown()
     }
 
     func testATaskBusyWhenItsCLIChangesLeavesTheOldProcessOnceItSettlesAndLoadsItsConversationOnTheNewOne() async throws {

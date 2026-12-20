@@ -1424,7 +1424,6 @@ actor ACPAdapter:
         (transport as? ACPProcessTransport)?.runningProcessID
     }
 
-
     private func readVersion() throws -> String {
         try HarnessRuntimeVersionProbe.output(executableURL: executableURL, inheritsAppEnvironment: true)
     }
