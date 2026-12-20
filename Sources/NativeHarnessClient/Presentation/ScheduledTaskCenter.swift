@@ -26,6 +26,7 @@ final class ScheduledTaskCenter {
     @ObservationIgnored var start: ((ScheduledTask, ScheduledTaskRun.Trigger, Date?) async -> ScheduleStartResult)?
     @ObservationIgnored var busyReason: ((ScheduledTask) -> ScheduledTaskRun.SkipReason?)?
     @ObservationIgnored var turnsChanged: (() -> Void)?
+    @ObservationIgnored var browserProfiles: BrowserTaskProfiles?
     @ObservationIgnored var checkInterval: Duration = .seconds(60)
 
     @ObservationIgnored private let repository: any ScheduledTaskRepository

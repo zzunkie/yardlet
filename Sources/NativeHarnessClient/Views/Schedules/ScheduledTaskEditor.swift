@@ -381,9 +381,9 @@ struct ScheduledTaskEditor: View {
 
     private func normalizedBrowserProfile(profiles: BrowserTaskProfiles) -> Binding<String?> {
         Binding {
-            guard let bp = draft.browserProfile, bp != "temporary",
-                  let id = UUID(uuidString: bp), profiles.namedProfile(id) == nil else { return draft.browserProfile }
-            return nil
+            guard let bp = draft.browserProfile, bp != "temporary" else { return draft.browserProfile }
+            guard let id = UUID(uuidString: bp), profiles.namedProfile(id) != nil else { return nil }
+            return bp
         } set: {
             draft.browserProfile = $0
         }

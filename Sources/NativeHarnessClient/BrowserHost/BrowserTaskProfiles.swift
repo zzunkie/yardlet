@@ -216,7 +216,10 @@ final class BrowserTaskProfiles {
     }
 
     func forgetChoice(of session: UUID) {
-        guard saved.chosen?.removeValue(forKey: session.uuidString) != nil else { return }
+        let sessionKey = key(for: session)
+        let hadChosen = saved.chosen?.removeValue(forKey: session.uuidString) != nil
+        let hadShared = saved.sharedChildren?.remove(sessionKey) != nil
+        guard hadChosen || hadShared else { return }
         save()
     }
 
@@ -264,6 +267,13 @@ final class BrowserTaskProfiles {
     }
 
 #if DEBUG
+    func simulateLegacyOwnProfile(for session: UUID) {
+        let key = key(for: session)
+        if saved.own == nil { saved.own = [:] }
+        saved.own?[key] = ""
+        save()
+    }
+
     func restoreEarlierProfiles(emptying: Set<String>) {
         let own = Set((saved.own ?? [:]).keys).subtracting(emptying)
         saved.following = Earlier(own: Dictionary(uniqueKeysWithValues: own.map { ($0, ["qa.test"]) }))

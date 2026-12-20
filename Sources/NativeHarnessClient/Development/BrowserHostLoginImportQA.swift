@@ -122,11 +122,6 @@ final class BrowserHostLoginImportQA {
             check("the panel's page loads", false, "not loaded")
             return await finish()
         }
-        await clearQACookies(tab)
-        _ = try? await tab.devTools.send("Network.setCookies", ["cookies": .array([
-            cookie("qa_signin", "T"), cookie("qa_leftover", "T", domain: ".example.com")
-        ])])
-
         let menu = controller.pageMenuItemsForQA.map(\.title)
         check("the page's menu offers the import", menu.contains(L10n.string("Import from Another Browser…")), "\(menu)")
         controller.startLoginImport()

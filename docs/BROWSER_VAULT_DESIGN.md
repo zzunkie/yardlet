@@ -145,11 +145,8 @@ do next (section 19.2).
 
 ### 5.2 How filling works
 
-With "Keep cookies" set to "Per task", a fill on a site the vault has an item for (in a frame, an item whose sites hold the
-pages around it too; or a `new_password` fill), in a task that does not yet have a browser profile of its own, first
-gives the task one (a copy of the default profile's cookies) and opens its tabs again there, so the agent's sign-in changes no other task's (`BrowserTaskProfiles.takeOwnProfile`;
-[BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) section 3). That call fills nothing and says to take a
-new snapshot and call again; the steps below run on the next call. With "Shared by all tasks" this step is skipped.
+A fill happens in the task's current browser profile (Shared, Named, or Private). The person chooses the profile before the
+agent runs; the fill does not change it. The steps below run on each fill call.
 
 1. **Origin check:** the vault fills a field of the tab's main frame document, or of a frame's document whose origin
    and those of every frame around it, up to the main frame, are all pages of the item's sites (section 6.2). Each

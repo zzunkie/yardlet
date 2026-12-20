@@ -448,6 +448,9 @@ final class BrowserTaskProfilesTests: XCTestCase {
         let unused = profiles.unusedFolders(keeping: [])
         XCTAssertEqual(Set(unused), Set([a, b].map { "Task-" + $0.uuidString }),
                        "legacy Task-* folders are treated as unused")
+        let keptUnused = profiles.unusedFolders(keeping: [a, b])
+        XCTAssertTrue(keptUnused.isEmpty,
+                      "keeping protects Task-* folders from being listed as unused")
     }
 
     func testEffectiveChoiceDoesNotRecordInheritance() throws {

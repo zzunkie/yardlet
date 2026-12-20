@@ -449,8 +449,8 @@ cookies across host restarts.
   folder in the QA home's Application Support (two profiles, cookies encrypted with a test password: a host-only cookie
   and a `__Host-` cookie on `accounts.example.com`, Secure and non-Secure cookies on `.example.com`, a partitioned
   cookie, an expired cookie, a `localhost` cookie, and a `www.other.test` cookie that will not be chosen) and passes
-  that password in place of the keychain. The panel's task is put in a named profile first. It first plants the old copy's domain cookies and other cookies of the site in
-  the default profile, and that task's sign-in in the panel's task. It checks that the site list is `example.com`,
+  that password in place of the keychain. The target is the default profile. It first plants the old copy's domain cookies and other cookies of the site in
+  the default profile. It checks that the site list is `example.com`,
   `localhost` and `other.test` (no site with only partitioned or expired cookies); the page menu has the item, and the
   sheet opens with `localhost` checked (image `import-sheet.png`);
   the default profile, the panel's task and a task created afterwards all send one imported value each of `qa_signin`,

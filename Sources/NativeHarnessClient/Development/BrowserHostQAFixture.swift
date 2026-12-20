@@ -28,7 +28,7 @@ enum BrowserHostQAFixture {
               let output = argument("ui-fixture-browser-check").map({ URL(filePath: $0) }),
               let base = argument("ui-fixture-browser-url") else { return }
         started = true
-        if argument("ui-fixture-browser-check-only") == "profiles" {
+        if argument("ui-fixture-browser-check-only") == "isolation" {
             Task { @MainActor in await BrowserHostIsolationQA(output: output, base: base).run() }
             return
         }
@@ -1935,6 +1935,7 @@ private final class BrowserHostQARunner {
         try await load(controller, page, title: "Popup QA")
         guard let opener = controller.tab else { throw QAFailure("no popup opener") }
         let otherSession = UUID()
+        MacBrowserHost.shared.profiles.choose(.temporary, for: otherSession)
         let otherFirst = try client.openTab(forSession: otherSession, url: page, viewport: .offscreenDefault)
         _ = await waitUntil(.seconds(10)) { otherFirst.title == "Popup QA" && !otherFirst.isLoading }
         defer { client.closeTabs(forSession: otherSession) }
