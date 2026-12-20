@@ -103,17 +103,18 @@ enum HarnessMemorySaver {
     struct SharedACPLaneStatus: Equatable, Sendable {
         var sessions: [UUID]
         var memoryBytes: UInt64?
-        var oldestIdleSince: Date?
+        var latestIdleSince: Date?
         var hasOpeningSession: Bool
         var hasActiveAgentRun: Bool
     }
 
     static func shouldRecycleLane(_ status: SharedACPLaneStatus, now: Date,
                                   timing: Timing = Timing()) -> Bool {
+        guard !status.sessions.isEmpty else { return false }
         guard let memoryBytes = status.memoryBytes,
               memoryBytes >= timing.acpRecycleMemoryThreshold else { return false }
         guard !status.hasOpeningSession, !status.hasActiveAgentRun else { return false }
-        guard let oldest = status.oldestIdleSince else { return false }
-        return now.timeIntervalSince(oldest) >= timing.acpRecycleIdleGuard
+        guard let latest = status.latestIdleSince else { return false }
+        return now.timeIntervalSince(latest) >= timing.acpRecycleIdleGuard
     }
 }

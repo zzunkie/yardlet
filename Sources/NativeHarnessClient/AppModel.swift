@@ -5966,26 +5966,35 @@ final class AppModel {
                 busySessions.insert(session.id)
             } else {
                 idleSinceMap[session.id] = [session.updatedAt, providerActivityBySessionID[session.id],
-                                            lastOnScreen[session.id], runtimeStartedAt[session.id]]
+                                            runtimeStartedAt[session.id]]
                     .compactMap { $0 }.max() ?? session.updatedAt
             }
         }
-        for run in sessionTools.runs.values where !run.isIdle && !run.state.isFinished {
-            sessionsWithActiveAgentRuns.insert(run.hostTaskID)
+        for run in sessionTools.runs.values where !run.state.isFinished {
+            if run.isIdle {
+                if let idleInstant = run.idleSince {
+                    let elapsed = ContinuousClock.now - idleInstant
+                    idleSinceMap[run.id] = now.addingTimeInterval(-Double(elapsed.components.seconds))
+                }
+            } else {
+                sessionsWithActiveAgentRuns.insert(run.id)
+            }
         }
         var seen = Set<ObjectIdentifier>()
+        var foundRecycler = false
         for adapter in adaptersBySessionID.values {
             guard let recycler = adapter as? any HarnessSharedProcessRecycling else { continue }
             let oid = ObjectIdentifier(recycler as AnyObject)
             guard seen.insert(oid).inserted else { continue }
             guard (recycler as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions == true else { continue }
+            foundRecycler = true
             let statuses = await recycler.sharedLaneStatuses(
                 idleSince: idleSinceMap, busySessions: busySessions,
                 sessionsWithActiveAgentRuns: sessionsWithActiveAgentRuns
             )
             for status in statuses {
                 guard HarnessMemorySaver.shouldRecycleLane(status, now: now, timing: harnessMemorySaverTiming) else { continue }
-                for run in sessionTools.idleRuns where status.sessions.contains(run.hostTaskID) {
+                for run in sessionTools.idleRuns where status.sessions.contains(run.id) {
                     closeIdleAgentRun(run)
                 }
                 for id in status.sessions {
@@ -5993,6 +6002,7 @@ final class AppModel {
                 }
             }
         }
+        if !foundRecycler { return }
     }
 
     private func memorySaverOnScreenIDs() -> Set<UUID> {

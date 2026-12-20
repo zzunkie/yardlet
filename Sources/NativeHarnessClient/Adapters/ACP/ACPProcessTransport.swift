@@ -166,6 +166,7 @@ actor ACPProcessTransport: ACPTransport {
                 )
             }
         case let .exited(code, stderr):
+            _runningPID.withLock { $0 = nil }
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()
         }

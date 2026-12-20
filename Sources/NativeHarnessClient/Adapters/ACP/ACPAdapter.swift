@@ -84,7 +84,7 @@ actor ACPAdapter:
     private var updateStepsInputs: [UUID: [String: JSONValue]] = [:]
     private let liveSteer: AntigravityLiveSteer?
     private var steerLedgers: [UUID: AntigravitySteerLedger] = [:]
-    var processMemoryReader: (@Sendable (Int32) -> UInt64?)? = nil
+    var processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil
 
     private struct HeldNotice {
         let chunk: String
@@ -101,7 +101,8 @@ actor ACPAdapter:
         conversationStore: AntigravityConversationStore? = nil,
         agentTurnReadInterval: Duration = .seconds(2),
         liveSteer: AntigravityLiveSteer? = nil,
-        transportFactory: (@Sendable () -> any ACPTransport)? = nil
+        transportFactory: (@Sendable () -> any ACPTransport)? = nil,
+        processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil
     ) {
         self.liveSteer = kind == .antigravityCLI ? liveSteer : nil
         self.kind = kind
@@ -113,6 +114,7 @@ actor ACPAdapter:
         self.schemaCopies = schemaCopies
         self.conversationStore = conversationStore
         self.agentTurnReadInterval = agentTurnReadInterval
+        self.processMemoryReader = processMemoryReader
         let resourceOwner: TaskResourceOwner? = kind == .antigravityCLI ? .agentProcess(kind) : nil
         self.transportFactory = transportFactory
             ?? { ACPProcessTransport(executableURL: executableURL, resourceOwner: resourceOwner) }
@@ -1392,21 +1394,22 @@ actor ACPAdapter:
             guard sessions.allSatisfy({ !busySessions.contains($0) }) else { continue }
             let hasOpening = openingLaneByLocalSessionID.values.contains(lane)
             let hasAgentRun = sessions.contains(where: { sessionsWithActiveAgentRuns.contains($0) })
-            var oldest: Date?
+            var latest: Date?
             for id in sessions {
-                guard let idle = idleSince[id] else { oldest = nil; break }
-                if oldest == nil || idle < oldest! { oldest = idle }
+                guard let idle = idleSince[id] else { latest = nil; break }
+                if latest == nil || idle > latest! { latest = idle }
             }
             let memoryBytes: UInt64?
-            if let reader = processMemoryReader, let pid = processID(of: process.transport) {
+            let pid = processID(of: process.transport)
+            if let reader = processMemoryReader {
                 memoryBytes = reader(pid)
             } else {
-                memoryBytes = defaultProcessMemory(of: process.transport)
+                memoryBytes = pid.flatMap { LiveProcessTable().usage(of: $0)?.memoryBytes }
             }
             result.append(HarnessMemorySaver.SharedACPLaneStatus(
                 sessions: sessions,
                 memoryBytes: memoryBytes,
-                oldestIdleSince: oldest,
+                latestIdleSince: latest,
                 hasOpeningSession: hasOpening,
                 hasActiveAgentRun: hasAgentRun
             ))

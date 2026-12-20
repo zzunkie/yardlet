@@ -1396,12 +1396,14 @@ final class RestartResumeTests: XCTestCase {
 
     private func antigravityModel(_ store: SessionStore, root: URL, executable: URL, defaults: UserDefaults,
                                   transports: ACPTransportLog, transcripts: UserDefaultsTranscriptRepository,
-                                  restoresIndexOnLaunch: Bool = false) -> AppModel {
+                                  restoresIndexOnLaunch: Bool = false,
+                                  processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil) -> AppModel {
         return AppModel(store: store, runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
             registry: HarnessRegistry { _, _ in
                 YHPProviderCompatibilityAdapter(
                     adapter: ACPAdapter(kind: .antigravityCLI, executableURL: executable,
-                                        transportFactory: { transports.make() }),
+                                        transportFactory: { transports.make() },
+                                        processMemoryReader: processMemoryReader),
                     manifest: HarnessProtocolCompatibilityManifest.acp(.antigravityCLI))
             },
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
@@ -1459,6 +1461,80 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testSharedACPProcessRecyclesWhenAllSessionsIdleAndMemoryAboveThreshold() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let tasks = ["recycle-a", "recycle-b"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now.addingTimeInterval(-10), providerSessionID: id,
+                          environmentScope: .native)
+        }
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = nil
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults),
+                                     processMemoryReader: { _ in 2 << 30 })
+        model.harnessMemorySaverTiming = HarnessMemorySaver.Timing(acpRecycleIdleGuard: 5)
+        for task in tasks { await model.resume(task) }
+        let transport = try XCTUnwrap(transports.all.first)
+        try await waitUntil { await transport.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true])
+
+        let checkTime = Date().addingTimeInterval(60)
+        await model.checkHarnessMemory(now: checkTime, pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [false, false],
+                       "Both sessions detached by shared process recycling")
+        let stops = await transport.stopCount
+        XCTAssertEqual(stops, 1, "The shared process stops after all sessions are detached")
+
+        let reloaded = try XCTUnwrap(model.store.sessions.first { $0.id == tasks[0].id })
+        await model.send(HarnessUserInput(text: "Hello"), to: reloaded)
+        let fresh = try XCTUnwrap(transports.all.last)
+        try await waitUntil { await fresh.requestValues.contains { $0["method"]?.stringValue == "session/prompt" } }
+        let loads = await fresh.requestValues.filter { $0["method"]?.stringValue == "session/load" }
+            .compactMap { $0["params"]?["sessionId"]?.stringValue }
+        XCTAssertTrue(loads.contains("recycle-a"), "The recycled session reloads on a fresh process")
+        await fresh.completePrompt()
+        try await waitUntil { model.store.sessions.first { $0.id == tasks[0].id }?.status == .ready }
+        await model.shutdown()
+    }
+
+    func testSharedACPProcessDoesNotRecycleWhenMemoryBelowThreshold() async throws {
+        let root = try directory()
+        let executable = root.appending(path: "agy")
+        try Data("#!/bin/sh\nprintf '1.5.2\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let defaults = try suite()
+        defaults.set(true, forKey: MemorySaverPreference.key)
+        let now = Date()
+        let tasks = ["no-recycle-a", "no-recycle-b"].map { id in
+            SessionRecord(harness: .antigravityCLI, workspaceURL: root, runtimeExecutableURL: executable, title: id,
+                          status: .ready, updatedAt: now.addingTimeInterval(-600), providerSessionID: id,
+                          environmentScope: .native)
+        }
+        let transports = ACPTransportLog()
+        let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
+        store.selectedSessionID = nil
+        let model = antigravityModel(store, root: root, executable: executable, defaults: defaults, transports: transports,
+                                     transcripts: UserDefaultsTranscriptRepository(defaults: defaults),
+                                     processMemoryReader: { _ in 1 << 29 })
+        for task in tasks { await model.resume(task) }
+        let transport = try XCTUnwrap(transports.all.first)
+        try await waitUntil { await transport.requestMethods.filter({ $0 == "session/load" }).count >= 2 }
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true])
+
+        await model.checkHarnessMemory(now: now.addingTimeInterval(600), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertEqual(tasks.map { model.isAttached($0.id) }, [true, true],
+                       "Under the memory threshold, recycling does not detach sessions")
+        await model.shutdown()
+    }
+
     func testACPSessionsUseAShorterUnseenThresholdThanClaudeCodeAndCodex() {
         let now = Date()
         let memory: UInt64 = 48 << 30
@@ -1505,52 +1581,59 @@ final class RestartResumeTests: XCTestCase {
         let sessions = [UUID(), UUID()]
         let overThreshold = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 2 << 30,
-            oldestIdleSince: now.addingTimeInterval(-180),
+            latestIdleSince: now.addingTimeInterval(-180),
             hasOpeningSession: false, hasActiveAgentRun: false)
         XCTAssertTrue(HarnessMemorySaver.shouldRecycleLane(overThreshold, now: now, timing: timing),
                       "Above threshold and all idle beyond guard")
 
         let underThreshold = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 1 << 30,
-            oldestIdleSince: now.addingTimeInterval(-180),
+            latestIdleSince: now.addingTimeInterval(-180),
             hasOpeningSession: false, hasActiveAgentRun: false)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(underThreshold, now: now, timing: timing),
                        "Under the threshold")
 
         let recentActivity = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 2 << 30,
-            oldestIdleSince: now.addingTimeInterval(-60),
+            latestIdleSince: now.addingTimeInterval(-60),
             hasOpeningSession: false, hasActiveAgentRun: false)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(recentActivity, now: now, timing: timing),
                        "Within the idle guard")
 
         let opening = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 2 << 30,
-            oldestIdleSince: now.addingTimeInterval(-180),
+            latestIdleSince: now.addingTimeInterval(-180),
             hasOpeningSession: true, hasActiveAgentRun: false)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(opening, now: now, timing: timing),
                        "A session is opening")
 
         let agentRun = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 2 << 30,
-            oldestIdleSince: now.addingTimeInterval(-180),
+            latestIdleSince: now.addingTimeInterval(-180),
             hasOpeningSession: false, hasActiveAgentRun: true)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(agentRun, now: now, timing: timing),
                        "An agent run is active")
 
         let noMemoryReading = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: nil,
-            oldestIdleSince: now.addingTimeInterval(-180),
+            latestIdleSince: now.addingTimeInterval(-180),
             hasOpeningSession: false, hasActiveAgentRun: false)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(noMemoryReading, now: now, timing: timing),
                        "No memory reading available")
 
         let busySession = HarnessMemorySaver.SharedACPLaneStatus(
             sessions: sessions, memoryBytes: 2 << 30,
-            oldestIdleSince: nil,
+            latestIdleSince: nil,
             hasOpeningSession: false, hasActiveAgentRun: false)
         XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(busySession, now: now, timing: timing),
                        "A session has no idle time")
+
+        let emptySessions = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: [], memoryBytes: 2 << 30,
+            latestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(emptySessions, now: now, timing: timing),
+                       "Empty sessions list must not recycle")
     }
 
     func testATaskBusyWhenItsCLIChangesLeavesTheOldProcessOnceItSettlesAndLoadsItsConversationOnTheNewOne() async throws {
