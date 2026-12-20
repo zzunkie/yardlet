@@ -334,7 +334,6 @@ final class MacBrowserHost: NativeSurfaceResource {
     private(set) lazy var signInLog = BrowserSignInLog(file: paths.log.deletingLastPathComponent().appending(path: "sign-ins.log"))
 
     func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {
-        let before = profiles.folderName(of: profiles.profile(for: session))
         guard profiles.choose(choice, for: session) else { return }
         client.reopenTabs(forSession: session, cause: .profileChanged)
     }
