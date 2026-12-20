@@ -1416,52 +1416,6 @@ enum VaultPageScripts {
         return found["result"]?["value"]?.boolValue == true
     }
 
-    static func holdsSignInField(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
-        let sessions = cdp.frameSessions
-        let remote = Set(sessions.map(\.frameID))
-        let frameTimeout = min(timeout, .seconds(5))
-        let order: [String?] = [nil] + sessions.map { $0.id }
-        for session in order {
-            guard let top = try? await cdp.send("Page.getFrameTree", [:], session: session,
-                                                timeout: session == nil ? timeout : frameTimeout)["frameTree"],
-                  let topID = top["frame"]?["id"]?.stringValue else {
-                if session == nil { return true }
-                continue
-            }
-            var frames = [topID]
-            var pending = top["childFrames"]?.arrayValue ?? []
-            while let child = pending.popLast() {
-                guard let id = child["frame"]?["id"]?.stringValue, !remote.contains(id) else { continue }
-                frames.append(id)
-                pending += child["childFrames"]?.arrayValue ?? []
-            }
-            for frame in frames {
-                let main = session == nil && frame == topID
-                let wait = main ? timeout : frameTimeout
-                guard let context = try? await vaultWorld(cdp, frame: frame, session: session, timeout: wait),
-                      let found = try? await cdp.send("Runtime.evaluate", [
-                          "expression": .string(signInFieldScript), "contextId": .integer(context), "returnByValue": .bool(true)
-                      ], session: session, timeout: wait),
-                      let holds = found["result"]?["value"]?.boolValue else {
-                    if main { return true }
-                    continue
-                }
-                if holds { return true }
-            }
-        }
-        return false
-    }
-
-    private static let signInFieldScript = """
-        (() => {
-          \(passwordFieldTests)
-          const holds = root => Array.from(root.querySelectorAll('input')).some(e => isPasswordField(e)
-              || (looksLikeCodeField(e) && e.getBoundingClientRect().width > 0))
-            || Array.from(root.querySelectorAll('*')).some(e => e.shadowRoot && holds(e.shadowRoot));
-          return holds(document);
-        })()
-        """
-
     static func focusMayBePassword(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
         guard let frame = try? await mainFrame(cdp, timeout: timeout),
               let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
@@ -1558,12 +1512,6 @@ extension BrowserAgentTools {
         let field = try await vaultField(ref, element, on: page)
         let frame = field.frame
         let objectID = field.objectID
-        if kind == .newPassword || vault.items(for: frame.frame.origin).contains(where: {
-            VaultSite.matches($0.sites, origins: [frame.frame.origin] + frame.framedBy)
-        }) {
-            try await takeOwnProfile(sessionID, on: page, how: "password manager fill", undone: "nothing was filled",
-                                     again: "call browser_fill_credential again")
-        }
         if kind == .newPassword {
             return try await fillNewPassword(vault, itemName: itemName, ref: ref, objectID: objectID, frame: frame,
                                              submit: arguments["submit"]?.boolValue, on: page, sessionID: sessionID)
@@ -1981,17 +1929,6 @@ extension BrowserAgentTools {
           return Array.from(found).slice(0, 64);
         })()
         """
-
-    func takeOwnProfile(_ sessionID: UUID?, on page: BrowserAgentPage, what: String = "the sign-in it makes here",
-                        how: String, undone: String, again: String) async throws {
-        guard let sessionID, let takesOwnProfile else { return }
-        let origin = try await mainFrame(of: page).origin
-        guard takesOwnProfile(sessionID, VaultSite.host(of: origin), how) else { return }
-        throw BrowserAgentToolError("This task now has a browser profile of its own, so \(what) leaves the "
-            + "person's sign-ins in other tasks as they are. Its tabs opened again in that profile, which starts with the "
-            + "person's cookies, and \(undone). Call browser_snapshot for new refs, then \(again).",
-            AgentToolFailure(.refused, retry: .withChanges))
-    }
 
     private func mainFrame(of page: BrowserAgentPage) async throws -> (id: String, loaderID: String, origin: String) {
         let tree = try await send(page, "Page.getFrameTree")

@@ -1934,16 +1934,11 @@ private final class BrowserHostQARunner {
         let page = base + "popups"
         try await load(controller, page, title: "Popup QA")
         guard let opener = controller.tab else { throw QAFailure("no popup opener") }
-        let isolatedSession = UUID()
-        let isolatedFirst = try client.openTab(forSession: isolatedSession, url: page, viewport: .offscreenDefault)
-        _ = await waitUntil(.seconds(10)) { isolatedFirst.title == "Popup QA" && !isolatedFirst.isLoading }
-        let tookProfile = MacBrowserHost.shared.takeOwnProfile(for: isolatedSession, site: "127.0.0.1", how: "QA")
-        _ = await waitUntil(.seconds(10)) {
-            let tab = self.client.tab(key: isolatedFirst.key, forSession: isolatedSession)
-            return tab !== isolatedFirst && tab?.title == "Popup QA" && tab?.isLoading == false
-        }
-        let isolated = client.tab(key: isolatedFirst.key, forSession: isolatedSession)
-        defer { client.closeTabs(forSession: isolatedSession) }
+        let otherSession = UUID()
+        MacBrowserHost.shared.profiles.choose(.temporary, for: otherSession)
+        let otherFirst = try client.openTab(forSession: otherSession, url: page, viewport: .offscreenDefault)
+        _ = await waitUntil(.seconds(10)) { otherFirst.title == "Popup QA" && !otherFirst.isLoading }
+        defer { client.closeTabs(forSession: otherSession) }
         func read(_ expression: String) async -> String {
             let response = try? await opener.devTools.send("Runtime.evaluate", [
                 "expression": .string(expression), "returnByValue": .bool(true), "userGesture": .bool(false)
@@ -2072,12 +2067,10 @@ private final class BrowserHostQARunner {
         let allowedReply = await replied("allowed")
         check("popups: always allow opens without a gesture and preserves opener", allowed && allowedReply && opener.blockedPopups.isEmpty,
               "permission \(allowed), reply \(allowedReply)")
-        if let isolated {
-            _ = try await isolated.devTools.send("Runtime.evaluate", ["expression": .string("openQA('isolated')"), "userGesture": .bool(false)])
-            let isolatedBlocked = await waitUntil(.seconds(5)) { !isolated.blockedPopups.isEmpty }
-            check("popups: always allow stays in its browser profile", tookProfile && isolatedBlocked && !isolated.popupsAllowed,
-                  "own profile \(tookProfile), blocked \(isolatedBlocked)")
-        } else { check("popups: always allow stays in its browser profile", false, "no isolated tab") }
+        _ = try await otherFirst.devTools.send("Runtime.evaluate", ["expression": .string("openQA('other')"), "userGesture": .bool(false)])
+        let otherBlocked = await waitUntil(.seconds(5)) { !otherFirst.blockedPopups.isEmpty }
+        check("popups: always allow stays in its session", otherBlocked && !otherFirst.popupsAllowed,
+              "blocked \(otherBlocked)")
         try await reset()
         check("popups: always allow survives a new document", controller.popupsAllowed, "allowed \(controller.popupsAllowed)")
         controller.setPopupsAllowed(false)

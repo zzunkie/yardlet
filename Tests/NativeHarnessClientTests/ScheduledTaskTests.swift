@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+@testable import YardletAgentTools
 
 @MainActor
 final class ScheduledTaskTests: XCTestCase {
@@ -1327,6 +1328,464 @@ final class ScheduledTaskTests: XCTestCase {
         let ended = center.schedules.first { $0.origin?.sourceID == "yesterday" }
         XCTAssertEqual(ended?.isEnabled, false)
         XCTAssertEqual(ended?.state.stopReason, .expired, "A past one-off comes in ended, never to run")
+    }
+
+    func testBrowserProfileSurvivesEncodingAndOldSchedulesDecodeWithoutIt() throws {
+        var destination = ScheduleDestination(harness: .claudeCode)
+        destination.browserProfile = "temporary"
+        let withProfile = ScheduledTask(name: "P", prompt: "Go.", trigger: .once(date(17, 9)),
+                                        destination: destination)
+        let file = root.appending(path: ".yardlet/schedules-bp.json")
+        let center = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        center.now = { self.date(16, 20) }
+        center.create(withProfile)
+        let reloaded = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        XCTAssertEqual(reloaded.schedules.first?.destination.browserProfile, "temporary",
+                       "browserProfile survives a round trip")
+
+        let old = """
+        {"version":1,"schedules":[{"id":"00000000-0000-0000-0000-000000000001","name":"Old",\
+        "prompt":"Go.","trigger":{"once":"2026-10-17T00:00:00Z"},"destination":{"harness":"claude_code"},\
+        "isEnabled":true,"createdAt":"2026-10-16T11:00:00Z","state":{}}]}
+        """
+        try Data(old.utf8).write(to: file)
+        let loaded = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        XCTAssertNil(loaded.schedules.first?.destination.browserProfile,
+                     "a schedule saved before browserProfile was added decodes without it")
+    }
+
+    func testTheEditorDraftRoundTripsBrowserProfile() throws {
+        let now = date(17, 2, 30)
+        var destination = ScheduleDestination(harness: .claudeCode)
+        destination.browserProfile = UUID().uuidString
+        let schedule = ScheduledTask(name: "With profile", prompt: "Check.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                     destination: destination)
+        let draft = ScheduleDraft(editing: schedule, now: now, calendar: seoul)
+        XCTAssertEqual(draft.browserProfile, destination.browserProfile)
+        let rebuilt = draft.schedule(projects: [], existing: schedule, now: now, calendar: seoul)
+        XCTAssertEqual(rebuilt.destination.browserProfile, destination.browserProfile,
+                       "the editor preserves the browser profile through a round trip")
+    }
+
+    func testANewTaskRunAppliesTheSchedulesBrowserProfile() async throws {
+        let adapter = SuggestionRecordingAdapter()
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: adapter, clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("profiles"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Work"))
+
+        var destination = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        destination.browserProfile = named.id.uuidString
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Named run", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: destination))
+
+        clock.now = date(17, 9, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let run = try XCTUnwrap(model.scheduledTasks.schedules.first?.state.runs.first)
+        XCTAssertEqual(run.outcome, .started)
+        let taskID = try XCTUnwrap(run.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: taskID), .named(named.id),
+                       "the run's task inherits the schedule's named profile")
+
+        var tempDest = destination
+        tempDest.browserProfile = "temporary"
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Temp run", prompt: "Go temp.", trigger: .daily(ScheduleTime(hour: 10, minute: 0)),
+            destination: tempDest))
+        clock.now = date(17, 10, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let tempSchedule = try XCTUnwrap(model.scheduledTasks.schedules.first { $0.name == "Temp run" })
+        let tempRun = try XCTUnwrap(tempSchedule.state.runs.first)
+        XCTAssertEqual(tempRun.outcome, .started)
+        let tempTaskID = try XCTUnwrap(tempRun.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: tempTaskID), .temporary,
+                       "a temporary browser profile is applied to the run's task")
+
+        var sharedDest = destination
+        sharedDest.browserProfile = nil
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Shared run", prompt: "Go shared.", trigger: .daily(ScheduleTime(hour: 11, minute: 0)),
+            destination: sharedDest))
+        clock.now = date(17, 11, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let sharedSchedule = try XCTUnwrap(model.scheduledTasks.schedules.first { $0.name == "Shared run" })
+        let sharedRun = try XCTUnwrap(sharedSchedule.state.runs.first)
+        XCTAssertEqual(sharedRun.outcome, .started)
+        let sharedTaskID = try XCTUnwrap(sharedRun.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: sharedTaskID), .shared,
+                       "a nil browser profile falls back to shared")
+        await model.shutdown()
+    }
+
+    func testADeletedNamedProfileFallsBackToSharedInExecution() async throws {
+        let adapter = SuggestionRecordingAdapter()
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: adapter, clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("profiles2"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser2"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside2")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Gone"))
+        let deletedID = named.id
+        profiles.removeNamedProfile(deletedID)
+
+        var destination = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        destination.browserProfile = deletedID.uuidString
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Deleted profile", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: destination))
+
+        clock.now = date(17, 9, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let run = try XCTUnwrap(model.scheduledTasks.schedules.first?.state.runs.first)
+        XCTAssertEqual(run.outcome, .started)
+        let taskID = try XCTUnwrap(run.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: taskID), .shared,
+                       "a deleted named profile UUID falls back to shared")
+        await model.shutdown()
+    }
+
+    func testCreateTaskFailureRollsBackBrowserProfileChoice() async throws {
+        let reason = "OpenCode could not start: the stand-in refused."
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: SuggestionRecordingAdapter(startFailure: reason), clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("rollback"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser3"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside3")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Grandparent"))
+        let grandparent = UUID()
+        profiles.choose(.named(named.id), for: grandparent)
+
+        var destination = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        destination.browserProfile = "temporary"
+        destination.parentTaskID = grandparent
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Failing", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: destination))
+
+        clock.now = date(17, 9, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let run = try XCTUnwrap(model.scheduledTasks.schedules.first?.state.runs.first)
+        XCTAssertEqual(run.outcome, .failed)
+        let taskID = try XCTUnwrap(run.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: taskID), .shared,
+                       "forgetChoice rolls back the browser profile after createTask failure")
+
+        let hypotheticalChild = UUID()
+        profiles.parentOf = { [taskID, grandparent] id in
+            id == hypotheticalChild ? taskID : (id == taskID ? grandparent : nil)
+        }
+        XCTAssertEqual(profiles.effectiveChoice(for: hypotheticalChild), .named(named.id),
+                       "forgetChoice also clears sharedChildren, so a child of the failed task inherits from the grandparent")
+        await model.shutdown()
+    }
+
+    func testCreateScheduleToolInheritsCallersBrowserProfile() async throws {
+        let clock = Clock(date(16, 20))
+        let model = makeModel(clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("inherit"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser4"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside4")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Research"))
+        let callerTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Caller", projectID: project.id)
+        profiles.choose(.named(named.id), for: callerTask.id)
+
+        let result = await model.callScheduleTool(
+            named: ScheduleToolCatalog.create,
+            arguments: .object([
+                "prompt": .string("Check the queue."),
+                "cronExpression": .string("0 9 * * *"),
+            ]),
+            callerID: callerTask.id)
+        XCTAssertFalse(result.isError, "\(result)")
+        let schedule = try XCTUnwrap(model.scheduledTasks.schedules.last)
+        XCTAssertEqual(schedule.destination.browserProfile, named.id.uuidString,
+                       "create_schedule inherits the caller's named profile via effectiveChoice")
+
+        profiles.choose(.temporary, for: callerTask.id)
+        let result2 = await model.callScheduleTool(
+            named: ScheduleToolCatalog.create,
+            arguments: .object([
+                "prompt": .string("Check the nightly build."),
+                "cronExpression": .string("0 22 * * *"),
+            ]),
+            callerID: callerTask.id)
+        XCTAssertFalse(result2.isError, "\(result2)")
+        let schedule2 = try XCTUnwrap(model.scheduledTasks.schedules.last)
+        XCTAssertEqual(schedule2.destination.browserProfile, "temporary",
+                       "create_schedule inherits the caller's temporary profile")
+
+        profiles.choose(.shared, for: callerTask.id)
+        let result3 = await model.callScheduleTool(
+            named: ScheduleToolCatalog.create,
+            arguments: .object([
+                "prompt": .string("Morning sweep."),
+                "cronExpression": .string("0 8 * * *"),
+            ]),
+            callerID: callerTask.id)
+        XCTAssertFalse(result3.isError, "\(result3)")
+        let schedule3 = try XCTUnwrap(model.scheduledTasks.schedules.last)
+        XCTAssertNil(schedule3.destination.browserProfile,
+                     "shared callers leave browserProfile nil")
+        await model.shutdown()
+    }
+
+    func testUpdateScheduleToolPreservesBrowserProfile() async throws {
+        let clock = Clock(date(16, 20))
+        let model = makeModel(clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("update"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser5"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside5")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Deploy"))
+
+        var destination = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        destination.browserProfile = named.id.uuidString
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Nightly", prompt: "Run checks.", trigger: .daily(ScheduleTime(hour: 22, minute: 0)),
+            destination: destination))
+        let scheduleID = try XCTUnwrap(model.scheduledTasks.schedules.first?.id)
+
+        let callerTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Editor", projectID: project.id)
+        let result = await model.callScheduleTool(
+            named: ScheduleToolCatalog.update,
+            arguments: .object([
+                "scheduleId": .string(scheduleID.uuidString),
+                "prompt": .string("Run the nightly checks thoroughly."),
+            ]),
+            callerID: callerTask.id)
+        XCTAssertFalse(result.isError, "\(result)")
+        let updated = try XCTUnwrap(model.scheduledTasks.schedule(id: scheduleID))
+        XCTAssertEqual(updated.destination.browserProfile, named.id.uuidString,
+                       "updating prompt preserves the existing browserProfile")
+        XCTAssertEqual(updated.prompt, "Run the nightly checks thoroughly.")
+        await model.shutdown()
+    }
+
+    func testRunAgentInheritsBrowserProfileThroughParentOf() throws {
+        let profiles = BrowserTaskProfiles(root: try folder("browser6"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside6")) { _ in [] })
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Agent"))
+
+        let parent = UUID()
+        let runAgent = UUID()
+        profiles.parentOf = { $0 == runAgent ? parent : nil }
+        profiles.choose(.named(named.id), for: parent)
+
+        XCTAssertEqual(profiles.effectiveChoice(for: runAgent), .named(named.id),
+                       "a run_agent child inherits the parent's named profile through parentOf")
+        XCTAssertNil(profiles.profile(for: runAgent),
+                     "effectiveChoice does not record a choice for the run_agent session")
+
+        let grandchild = UUID()
+        profiles.parentOf = {
+            switch $0 {
+            case runAgent: return parent
+            case grandchild: return runAgent
+            default: return nil
+            }
+        }
+        XCTAssertEqual(profiles.effectiveChoice(for: grandchild), .named(named.id),
+                       "a grandchild inherits through the chain")
+    }
+
+    func testExplicitSharedOnParentOverridesGrandparentNamedProfile() throws {
+        let profiles = BrowserTaskProfiles(root: try folder("browser7"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside7")) { _ in [] })
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Override"))
+
+        let grandparent = UUID(), parent = UUID(), child = UUID()
+        profiles.parentOf = { [parent: grandparent, child: parent][$0] }
+        profiles.choose(.named(named.id), for: grandparent)
+        profiles.choose(.shared, for: parent)
+
+        XCTAssertEqual(profiles.effectiveChoice(for: child), .shared,
+                       "explicit shared on a parent stops named profile inheritance from the grandparent")
+    }
+
+    func testRemoteBridgeEditPreservesBrowserProfile() async throws {
+        let clock = Clock(date(16, 20))
+        let model = makeModel(clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("remote"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser8"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside8")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Remote"))
+
+        var destination = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        destination.browserProfile = named.id.uuidString
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Remote editable", prompt: "Check the queue.",
+            trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: destination))
+        let scheduleID = try XCTUnwrap(model.scheduledTasks.schedules.first?.id)
+
+        let bridge = AppModelRemoteBridge(model: model)
+        let list = try await bridge.scheduledTasks().get()
+        let data = try XCTUnwrap(list.first?.definition)
+        var supplied = try JSONDecoder().decode(ScheduledTask.self, from: data)
+        supplied.name = "Remotely edited"
+        let saved = try await bridge.saveScheduledTask(
+            scheduleID: scheduleID.uuidString,
+            definition: JSONEncoder().encode(supplied),
+            settings: [:], confirmed: false).get()
+        XCTAssertEqual(saved, scheduleID.uuidString)
+        let actual = try XCTUnwrap(model.scheduledTasks.schedule(id: scheduleID))
+        XCTAssertEqual(actual.name, "Remotely edited")
+        XCTAssertEqual(actual.destination.browserProfile, named.id.uuidString,
+                       "a remote edit preserves the host's browserProfile")
+        await model.shutdown()
+    }
+
+    func testScheduleExecutionDoesNotInheritParentNamedProfile() async throws {
+        let adapter = SuggestionRecordingAdapter()
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: adapter, clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("override"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser9"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside9")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Parent"))
+        let parentTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Parent", projectID: project.id)
+        profiles.choose(.named(named.id), for: parentTask.id)
+        profiles.parentOf = { [weak model] id in
+            model?.store.sessions.first { $0.id == id }?.startedFromTaskID
+        }
+
+        var nilDest = ScheduleDestination(
+            harness: .openCode,
+            workspacePath: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+            projectID: project.id)
+        nilDest.browserProfile = nil
+        nilDest.parentTaskID = parentTask.id
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Nil profile", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: nilDest))
+
+        let deletedID = UUID()
+        var deletedDest = nilDest
+        deletedDest.browserProfile = deletedID.uuidString
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Deleted profile", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 10, minute: 0)),
+            destination: deletedDest))
+
+        clock.now = date(17, 9, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let nilRun = try XCTUnwrap(model.scheduledTasks.schedules.first { $0.name == "Nil profile" }?.state.runs.first)
+        let nilTaskID = try XCTUnwrap(nilRun.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: nilTaskID), .shared,
+                       "nil browserProfile chooses shared even when parentOf leads to a named profile")
+
+        clock.now = date(17, 10, 0, 30)
+        await model.scheduledTasks.checkDue()
+        let deletedRun = try XCTUnwrap(model.scheduledTasks.schedules.first { $0.name == "Deleted profile" }?.state.runs.first)
+        let deletedTaskID = try XCTUnwrap(deletedRun.taskID)
+        XCTAssertEqual(profiles.effectiveChoice(for: deletedTaskID), .shared,
+                       "a deleted named UUID falls back to shared instead of inheriting from parentOf")
+        await model.shutdown()
+    }
+
+    func testCreateScheduleToolInheritsFromAncestorWithoutDirectChoice() async throws {
+        let clock = Clock(date(16, 20))
+        let model = makeModel(clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("ancestor"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser10"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside10")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Ancestor"))
+
+        let parentTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Parent", projectID: project.id)
+        profiles.choose(.named(named.id), for: parentTask.id)
+
+        let childTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Child", projectID: project.id)
+        profiles.parentOf = { [parent = parentTask.id, child = childTask.id] id in
+            id == child ? parent : nil
+        }
+
+        XCTAssertEqual(profiles.effectiveChoice(for: childTask.id), .named(named.id),
+                       "the child inherits from its parent before create_schedule")
+
+        let result = await model.callScheduleTool(
+            named: ScheduleToolCatalog.create,
+            arguments: .object([
+                "prompt": .string("Inherited check."),
+                "cronExpression": .string("0 9 * * *"),
+            ]),
+            callerID: childTask.id)
+        XCTAssertFalse(result.isError, "\(result)")
+        let schedule = try XCTUnwrap(model.scheduledTasks.schedules.last)
+        XCTAssertEqual(schedule.destination.browserProfile, named.id.uuidString,
+                       "create_schedule inherits the ancestor's named profile through effectiveChoice without a direct choice on the child")
+        await model.shutdown()
+    }
+
+    func testRunAgentInheritsThroughModelSessionToolsRuns() async throws {
+        let clock = Clock(date(16, 20))
+        let model = makeModel(clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("agent"))
+        let profiles = BrowserTaskProfiles(root: try folder("browser11"))
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: try folder("aside11")) { _ in [] })
+        model.scheduledTasks.browserProfiles = profiles
+        let named = try XCTUnwrap(profiles.addNamedProfile(name: "Agent"))
+
+        let parentTask = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Host", projectID: project.id)
+        profiles.choose(.named(named.id), for: parentTask.id)
+
+        let run = AgentRun(callerID: parentTask.id, hostTaskID: parentTask.id, harness: .openCode,
+                           prompt: "Check", workspaceURL: project.primaryRoot, depth: 1)
+        model.sessionTools.add(run)
+
+        profiles.parentOf = { [weak model] id in
+            if let parent = model?.store.sessions.first(where: { $0.id == id })?.startedFromTaskID {
+                return parent
+            }
+            return model?.sessionTools.runs[id]?.hostTaskID
+        }
+
+        XCTAssertEqual(profiles.effectiveChoice(for: run.id), .named(named.id),
+                       "a run_agent child inherits the parent's named profile through sessionTools.runs")
+        XCTAssertNil(profiles.profile(for: run.id),
+                     "effectiveChoice does not record a choice for the run_agent session")
+
+        let grandchild = AgentRun(callerID: run.id, hostTaskID: parentTask.id, harness: .openCode,
+                                  prompt: "Sub", workspaceURL: project.primaryRoot, depth: 2)
+        model.sessionTools.add(grandchild)
+        XCTAssertEqual(profiles.effectiveChoice(for: grandchild.id), .named(named.id),
+                       "a grandchild inherits through the chain via sessionTools.runs")
+        await model.shutdown()
     }
 }
 

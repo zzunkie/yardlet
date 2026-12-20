@@ -35,14 +35,14 @@ final class BrowserSessionTabsTests: XCTestCase {
 
         own = true
         connection.sent.removeAll()
-        client.reopenTabs(forSession: task, cause: .ownProfile)
+        client.reopenTabs(forSession: task, cause: .profileChanged)
         let reopened = connection.sent.compactMap { if case .open(_, let url, _, let profile) = $0 { "\(url) \(profile?.key ?? "default")" } else { nil } }
         XCTAssertEqual(reopened, ["https://a.test/signin \(task.uuidString)", "https://b.test/ \(task.uuidString)"])
         XCTAssertEqual(connection.sent.filter { if case .close = $0 { true } else { false } }.count, 2)
         let tabs = client.tabs(forSession: task)
         XCTAssertEqual(tabs.map(\.key), [first.key, second.key], "each opens again as the same panel tab, in its place")
         XCTAssertTrue(client.tab(forSession: task) === tabs[0], "the fronted tab stays in front")
-        XCTAssertEqual(client.departure(of: first.id)?.departure, .reopened(key: first.key, cause: .ownProfile))
+        XCTAssertEqual(client.departure(of: first.id)?.departure, .reopened(key: first.key, cause: .profileChanged))
     }
 
     func testNewTabsOpenBehindTheFrontedTabUnlessSelected() throws {

@@ -84,9 +84,8 @@ final class VaultSettingsRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("browser-profiles-qa")
         let root = FileManager.default.temporaryDirectory.appending(path: "BrowserProfilesRender-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let profiles = BrowserTaskProfiles(root: root, defaults: UserDefaults(suiteName: testDefaultsSuite("BrowserProfilesRender"))!)
-        profiles.storage = .perTask
-        let shared = UUID(), named = UUID(), isolated = UUID(), temporary = UUID()
+        let profiles = BrowserTaskProfiles(root: root)
+        let shared = UUID(), named = UUID(), temporary = UUID()
 
         func header(_ session: UUID) -> some View {
             HStack(spacing: 8) {
@@ -121,16 +120,15 @@ final class VaultSettingsRenderingTests: XCTestCase {
         let work = try XCTUnwrap(profiles.addNamedProfile(name: "Client Work"))
         profiles.addNamedProfile(name: "Test accounts")
         profiles.choose(.named(work.id), for: named)
-        profiles.choose(.isolated, for: isolated)
         profiles.choose(.temporary, for: temporary)
-        for (name, session) in [("named", named), ("isolated", isolated), ("private", temporary), ("shared", shared)] {
+        for (name, session) in [("named", named), ("private", temporary), ("shared", shared)] {
             let captures = try WindowlessRender.hostedInBothAppearances("panel-header-\(name)", in: directory,
                                                                         size: NSSize(width: 420, height: 40)) { appearance in
                 header(session).environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)
             }
             for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4), name) }
         }
-        XCTAssertFalse(BrowserProfilePill.isShown(BrowserTaskProfiles(root: root.appending(path: "empty"), defaults: .vaultTests()),
+        XCTAssertFalse(BrowserProfilePill.isShown(BrowserTaskProfiles(root: root.appending(path: "empty")),
                                                   session: shared), "no control until the person uses a profile")
         try WindowlessRender.hostedInBothAppearances("settings-browser-profiles", in: directory,
                                                      size: NSSize(width: 600, height: 260)) { appearance in

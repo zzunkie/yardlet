@@ -5,7 +5,6 @@ extension BrowserTaskProfiles.Choice {
     func title(in profiles: BrowserTaskProfiles) -> String {
         switch self {
         case .shared: L10n.string("Shared")
-        case .isolated: L10n.string("Isolated")
         case .temporary: L10n.string("Private")
         case .named(let id): profiles.namedProfile(id)?.name ?? L10n.string("Shared")
         }
@@ -14,7 +13,6 @@ extension BrowserTaskProfiles.Choice {
     var systemName: String {
         switch self {
         case .shared: "person.2"
-        case .isolated: "lock"
         case .temporary: "hand.raised"
         case .named: "person.crop.circle"
         }
@@ -25,8 +23,6 @@ extension BrowserTaskProfiles.Choice {
         switch self {
         case .shared:
             L10n.string("This task uses the shared browser profile, with your sign-ins.")
-        case .isolated:
-            L10n.string("This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out.")
         case .temporary:
             L10n.string("This task starts with no cookies or site data, and they are gone once its tabs close.")
         case .named(let id):
@@ -47,9 +43,6 @@ struct BrowserProfileMenuContent: View {
             Text(L10n.string("Shared")).tag(BrowserTaskProfiles.Choice.shared)
             ForEach(profiles.namedProfiles) { profile in
                 Text(profile.name).tag(BrowserTaskProfiles.Choice.named(profile.id))
-            }
-            if profiles.storage == .perTask || current == .isolated {
-                Text(L10n.string("Isolated from Shared")).tag(BrowserTaskProfiles.Choice.isolated)
             }
             Text(L10n.string("Temporary (Private)")).tag(BrowserTaskProfiles.Choice.temporary)
         }

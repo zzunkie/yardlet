@@ -2400,7 +2400,6 @@ enum BrowserTabDeparture: Equatable, Sendable {
         case notResponding
         case couldNotOpen
         case hostEnded
-        case ownProfile
         case profileChanged
     }
     case reopened(key: UUID, cause: Cause)

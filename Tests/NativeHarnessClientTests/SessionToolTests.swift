@@ -3748,14 +3748,6 @@ final class SessionToolTests: XCTestCase {
         XCTAssertNil(mailbox.choices)
         XCTAssertTrue(mailbox.asksThePerson, "The caller asks, so every change asks")
 
-        let cookies = try XCTUnwrap(settings.first { $0.id == "keep_cookies" })
-        XCTAssertEqual(cookies.section, L10n.string("Browser"))
-        XCTAssertEqual(cookies.kind, "choice")
-        XCTAssertEqual(cookies.value, "perTask")
-        XCTAssertEqual(cookies.choices?.map(\.value), ["perTask", "shared"])
-        XCTAssertEqual(cookies.choices?.map(\.title), [L10n.string("Per task"), L10n.string("Shared by all tasks")])
-        XCTAssertEqual(cookies.help, L10n.string("Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task"),
-                       "The line under a row is its help")
         let level = try XCTUnwrap(settings.first { $0.id == "memory_saver_level" })
         XCTAssertEqual(level.choices?.compactMap(\.detail).count, 3, "Each level's line, as Settings shows it")
         XCTAssertEqual(settings.first { $0.id == "theme" }?.section, L10n.string("Appearance"))
@@ -3778,7 +3770,7 @@ final class SessionToolTests: XCTestCase {
         XCTAssertEqual(unasked.first { $0.id == "mailbox" }?.asksThePerson, false)
         XCTAssertEqual(unasked.filter(\.asksThePerson).map(\.id),
                        ["simulator", "computer_use", "antigravity_live_steer", "agent_code_mode", "keep_screen_unlocked", "share_terminal", "agent_browser_tools",
-                        "keep_cookies", "page_suggestions", "mute_agent_tabs"])
+                        "page_suggestions", "mute_agent_tabs"])
         await fixture.model.shutdown()
         await bypass.model.shutdown()
     }
@@ -3897,22 +3889,18 @@ final class SessionToolTests: XCTestCase {
                                   preferences: suite)
         defer { fixture.tearDown() }
         let model = fixture.model
+        let setting = YardletSetting.agentBrowserTools
         func change() -> Task<AgentToolResult, Never> {
-            Task { await self.call(model, "update_setting", ["id": "keep_cookies", "value": "shared"], from: fixture.caller) }
+            Task { await self.call(model, "update_setting", ["id": "agent_browser_tools", "value": "off"], from: fixture.caller) }
         }
         let declining = change()
         let request = try await waitForApproval(in: fixture.caller.id, model: model)
-        XCTAssertEqual(request.request.title, L10n.format("Change “%@”?", L10n.string("Keep cookies")))
-        XCTAssertEqual(request.request.detail, [
-            L10n.format("%@ › %@", L10n.string("Settings"), L10n.string("Browser")),
-            L10n.format("%@ → %@", L10n.string("Per task"), L10n.string("Shared by all tasks")),
-            L10n.string("Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task")
-        ].joined(separator: "\n"))
+        XCTAssertEqual(request.request.title, L10n.format("Change “%@”?", setting.title))
         await model.respond(to: request.id, decision: .deny, in: fixture.caller)
         let declined = await declining.value
         XCTAssertEqual(declined.failure?.kind, .refused, declined.text)
         XCTAssertEqual(declined.failure?.retry, .no)
-        XCTAssertNil(suite.string(forKey: BrowserTaskProfiles.storageKey), "A declined card changes nothing")
+        XCTAssertNil(suite.object(forKey: AgentToolPreference.browserToolsKey), "A declined card changes nothing")
         XCTAssertNil(ConversationSettingProjection.change(result: declined.text))
 
         let allowing = change()
@@ -3920,8 +3908,8 @@ final class SessionToolTests: XCTestCase {
         await model.respond(to: again.id, decision: .allow, in: fixture.caller)
         let allowed = await allowing.value
         XCTAssertFalse(allowed.isError, allowed.text)
-        XCTAssertEqual(suite.string(forKey: BrowserTaskProfiles.storageKey), "shared", "Where the browser reads it")
-        XCTAssertEqual(ConversationSettingProjection.change(result: allowed.text)?.to, L10n.string("Shared by all tasks"))
+        XCTAssertEqual(suite.object(forKey: AgentToolPreference.browserToolsKey) as? Bool, false)
+        XCTAssertEqual(ConversationSettingProjection.change(result: allowed.text)?.to, L10n.string("Off"))
         await model.shutdown()
     }
 
