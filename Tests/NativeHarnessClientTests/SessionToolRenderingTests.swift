@@ -174,16 +174,16 @@ final class SessionToolRenderingTests: XCTestCase {
 
     func testASettingChangeAsksOnTheCallersCardAndStaysAsARowOnceMade() throws {
         let caller = UUID()
-        let setting = YardletSetting.keepCookies
+        let setting = YardletSetting.agentBrowserTools
         let approval = SessionToolApproval(
             id: SessionToolApproval.idPrefix + "setting", taskID: caller,
             request: PermissionRequest(id: SessionToolApproval.idPrefix + "setting",
                                        title: AppModel.settingCardTitle(setting),
-                                       detail: AppModel.settingCardDetail(setting, from: "perTask", to: "shared"),
+                                       detail: AppModel.settingCardDetail(setting, from: "on", to: "off"),
                                        command: nil))
-        let input = #"{"id":"keep_cookies","value":"shared"}"#
+        let input = #"{"id":"agent_browser_tools","value":"off"}"#
         let asking = transcript([
-            .user(text: "Let every task share one set of cookies"),
+            .user(text: "Turn off the agent browser tools"),
             .activity(HarnessActivity(id: "toolu_setting", kind: "mcp__yardlet__update_setting",
                                       title: "mcp__yardlet__update_setting", input: input), state: .running)
         ])
@@ -195,16 +195,16 @@ final class SessionToolRenderingTests: XCTestCase {
         for drawing in cards {
             let texts = drawing.elements.map(\.description).joined(separator: "\n")
             XCTAssertTrue(texts.contains(AppModel.settingCardTitle(setting)), texts)
-            XCTAssertTrue(texts.contains(L10n.format("%@ → %@", L10n.string("Per task"), L10n.string("Shared by all tasks"))), texts)
+            XCTAssertTrue(texts.contains(L10n.format("%@ → %@", L10n.string("On"), L10n.string("Off"))), texts)
         }
 
-        let result = SettingsToolCatalog.changedLine(title: setting.title, from: setting.title(of: "perTask"),
-                                                     to: setting.title(of: "shared"), id: setting.id) + "\n" + setting.help
+        let result = SettingsToolCatalog.changedLine(title: setting.title, from: setting.title(of: "on"),
+                                                     to: setting.title(of: "off"), id: setting.id) + "\n" + setting.help
         let made = transcript([
-            .user(text: "Let every task share one set of cookies"),
+            .user(text: "Turn off the agent browser tools"),
             .activity(HarnessActivity(id: "toolu_setting", kind: "mcp__yardlet__update_setting",
                                       title: "mcp__yardlet__update_setting", input: input, output: result), state: .completed),
-            .assistant(text: "Every task now shares one set of cookies.", isStreaming: false)
+            .assistant(text: "Agent browser tools are now turned off.", isStreaming: false)
         ])
         var opened: [SettingsDestination] = []
         let rows = try draw("setting-changed", height: 360) {

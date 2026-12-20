@@ -74,7 +74,6 @@ final class BrowserAgentTools {
     var commandTimeout: Duration = .seconds(15)
     var loadTimeout: Duration = .seconds(30)
     var vault: VaultCenter?
-    var takesOwnProfile: (@MainActor (UUID, String, String) -> Bool)?
     var setupsPictured: (@Sendable (Data) async -> [OneTimeCodeSetup])?
     var marksPicture: (@Sendable (Data, String, [BrowserAgentMark], Double) async -> Data?)?
     var clipboardIsConcealed: () -> Bool = { false }
@@ -1166,8 +1165,6 @@ final class BrowserAgentTools {
         switch kind.stringValue {
         case "readonly": throw BrowserAgentToolError("\(ref) is read-only or disabled.")
         case "other": throw BrowserAgentToolError("\(ref) is not an editable text field.")
-        case "signIn": try await takeOwnProfile(sessionID, on: page, how: "typed into a password or code field",
-                                                undone: "nothing was typed", again: "type again")
         default: break
         }
         if text.isEmpty {
@@ -1194,11 +1191,6 @@ final class BrowserAgentTools {
         if press.macEditingCommands.contains(where: { $0.hasPrefix("paste") }), clipboardIsConcealed() {
             throw BrowserAgentToolError("The clipboard holds what a password manager copied for the person, so Yardlet does not "
                 + "paste it for you. Fill a saved sign-in with browser_fill_credential, or type the text.")
-        }
-        if press.insertsText, sessionID != nil, takesOwnProfile != nil,
-           await VaultPageScripts.focusMayBePassword(page.cdp, timeout: commandTimeout) {
-            try await takeOwnProfile(sessionID, on: page, how: "pressed keys in a password field", undone: "no key was pressed",
-                                     again: "focus the field and press the key again")
         }
         try await dispatch(press, on: page)
         return .text("Pressed \(name).")
@@ -1945,11 +1937,6 @@ final class BrowserAgentTools {
         }
         if let refusal = vaultObservationRefusal(page, AgentToolCatalog.evaluate) {
             throw BrowserAgentToolError(refusal, Self.vaultBoundary)
-        }
-        if sessionID != nil, takesOwnProfile != nil,
-           await VaultPageScripts.holdsSignInField(page.cdp, timeout: commandTimeout) {
-            try await takeOwnProfile(sessionID, on: page, what: "what its page scripts do", how: "page script",
-                                     undone: "the function did not run", again: "call browser_evaluate again")
         }
         let document = try? await send(page, "Page.getFrameTree")["frameTree"]?["frame"]?["loaderId"]?.stringValue
         page.vaultFills.noteScript(in: document)

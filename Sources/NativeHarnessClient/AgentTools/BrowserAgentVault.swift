@@ -1558,12 +1558,6 @@ extension BrowserAgentTools {
         let field = try await vaultField(ref, element, on: page)
         let frame = field.frame
         let objectID = field.objectID
-        if kind == .newPassword || vault.items(for: frame.frame.origin).contains(where: {
-            VaultSite.matches($0.sites, origins: [frame.frame.origin] + frame.framedBy)
-        }) {
-            try await takeOwnProfile(sessionID, on: page, how: "password manager fill", undone: "nothing was filled",
-                                     again: "call browser_fill_credential again")
-        }
         if kind == .newPassword {
             return try await fillNewPassword(vault, itemName: itemName, ref: ref, objectID: objectID, frame: frame,
                                              submit: arguments["submit"]?.boolValue, on: page, sessionID: sessionID)
@@ -1981,17 +1975,6 @@ extension BrowserAgentTools {
           return Array.from(found).slice(0, 64);
         })()
         """
-
-    func takeOwnProfile(_ sessionID: UUID?, on page: BrowserAgentPage, what: String = "the sign-in it makes here",
-                        how: String, undone: String, again: String) async throws {
-        guard let sessionID, let takesOwnProfile else { return }
-        let origin = try await mainFrame(of: page).origin
-        guard takesOwnProfile(sessionID, VaultSite.host(of: origin), how) else { return }
-        throw BrowserAgentToolError("This task now has a browser profile of its own, so \(what) leaves the "
-            + "person's sign-ins in other tasks as they are. Its tabs opened again in that profile, which starts with the "
-            + "person's cookies, and \(undone). Call browser_snapshot for new refs, then \(again).",
-            AgentToolFailure(.refused, retry: .withChanges))
-    }
 
     private func mainFrame(of page: BrowserAgentPage) async throws -> (id: String, loaderID: String, origin: String) {
         let tree = try await send(page, "Page.getFrameTree")

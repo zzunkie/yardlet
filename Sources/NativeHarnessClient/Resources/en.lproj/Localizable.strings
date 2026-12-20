@@ -3161,12 +3161,6 @@
 "Save %@ as the site of “%@”?" = "Save %@ as the site of “%@”?";
 "Also save %@ in “%@”?" = "Also save %@ in “%@”?";
 
-/* Browser profile per task */
-"Keep cookies" = "Keep cookies";
-"Per task" = "Per task";
-"Shared by all tasks" = "Shared by all tasks";
-"Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task" = "Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task";
-
 /* Claude Code session jobs (CronCreate, /loop) in a task's rail and the scheduled tasks list */
 "Session schedules" = "Session schedules";
 "Loop wakeup" = "/loop wakeup";
@@ -4728,13 +4722,12 @@
 "Isolated" = "Isolated";
 "Private" = "Private";
 "This task uses the shared browser profile, with your sign-ins." = "This task uses the shared browser profile, with your sign-ins.";
-"This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out." = "This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out.";
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "This task starts with no cookies or site data, and they are gone once its tabs close.";
 "This task uses the browser profile “%@”." = "This task uses the browser profile “%@”.";
 "Profile" = "Profile";
-"Isolated from Shared" = "Isolated from Shared";
 "Temporary (Private)" = "Temporary (Private)";
 "New Profile…" = "New Profile…";
+"Browser profile" = "Browser profile";
 "Browser profile: %@" = "Browser profile: %@";
 "Use your Touch ID passkeys" = "Use your Touch ID passkeys";
 "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs." = "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs.";

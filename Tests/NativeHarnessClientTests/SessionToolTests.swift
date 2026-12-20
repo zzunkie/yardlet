@@ -3897,22 +3897,18 @@ final class SessionToolTests: XCTestCase {
                                   preferences: suite)
         defer { fixture.tearDown() }
         let model = fixture.model
+        let setting = YardletSetting.agentBrowserTools
         func change() -> Task<AgentToolResult, Never> {
-            Task { await self.call(model, "update_setting", ["id": "keep_cookies", "value": "shared"], from: fixture.caller) }
+            Task { await self.call(model, "update_setting", ["id": "agent_browser_tools", "value": "off"], from: fixture.caller) }
         }
         let declining = change()
         let request = try await waitForApproval(in: fixture.caller.id, model: model)
-        XCTAssertEqual(request.request.title, L10n.format("Change “%@”?", L10n.string("Keep cookies")))
-        XCTAssertEqual(request.request.detail, [
-            L10n.format("%@ › %@", L10n.string("Settings"), L10n.string("Browser")),
-            L10n.format("%@ → %@", L10n.string("Per task"), L10n.string("Shared by all tasks")),
-            L10n.string("Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task")
-        ].joined(separator: "\n"))
+        XCTAssertEqual(request.request.title, L10n.format("Change “%@”?", setting.title))
         await model.respond(to: request.id, decision: .deny, in: fixture.caller)
         let declined = await declining.value
         XCTAssertEqual(declined.failure?.kind, .refused, declined.text)
         XCTAssertEqual(declined.failure?.retry, .no)
-        XCTAssertNil(suite.string(forKey: BrowserTaskProfiles.storageKey), "A declined card changes nothing")
+        XCTAssertNil(suite.object(forKey: AgentToolPreference.browserToolsKey), "A declined card changes nothing")
         XCTAssertNil(ConversationSettingProjection.change(result: declined.text))
 
         let allowing = change()
@@ -3920,8 +3916,8 @@ final class SessionToolTests: XCTestCase {
         await model.respond(to: again.id, decision: .allow, in: fixture.caller)
         let allowed = await allowing.value
         XCTAssertFalse(allowed.isError, allowed.text)
-        XCTAssertEqual(suite.string(forKey: BrowserTaskProfiles.storageKey), "shared", "Where the browser reads it")
-        XCTAssertEqual(ConversationSettingProjection.change(result: allowed.text)?.to, L10n.string("Shared by all tasks"))
+        XCTAssertEqual(suite.object(forKey: AgentToolPreference.browserToolsKey) as? Bool, false)
+        XCTAssertEqual(ConversationSettingProjection.change(result: allowed.text)?.to, L10n.string("Off"))
         await model.shutdown()
     }
 

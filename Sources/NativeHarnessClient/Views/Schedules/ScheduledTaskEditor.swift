@@ -361,6 +361,23 @@ struct ScheduledTaskEditor: View {
                     }
                 }
             }
+            if MacBrowserHost.isAvailable {
+                let profiles = MacBrowserHost.shared.profiles
+                if !profiles.namedProfiles.isEmpty {
+                    GridRow {
+                        label(L10n.string("Browser profile"))
+                        Picker(L10n.string("Browser profile"), selection: $draft.browserProfile) {
+                            Text(L10n.string("Shared")).tag(String?.none)
+                            ForEach(profiles.namedProfiles) { profile in
+                                Text(profile.name).tag(String?.some(profile.id.uuidString))
+                            }
+                            Text(L10n.string("Private")).tag(String?.some("temporary"))
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 300, alignment: .leading)
+                    }
+                }
+            }
         }
     }
 

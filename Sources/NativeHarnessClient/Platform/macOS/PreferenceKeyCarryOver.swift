@@ -14,7 +14,6 @@ enum PreferenceKeyCarryOver {
         "Yardlet.terminalSharing": TerminalSharingPreference.key,
         "Yardlet.browser.pageSuggestions": BrowserPageSuggestionPreference.key,
         "Yardlet.browser.searchSuggestions": SearchSuggestionPreference.key,
-        "Yardlet.browser.cookieStorage": BrowserTaskProfiles.storageKey,
         "Yardlet.agentBrowserTools": AgentToolPreference.browserToolsKey,
         "Yardlet.memorySaver": MemorySaverPreference.key,
         "Yardlet.memorySaverLevel": MemorySaverPreference.levelKey,

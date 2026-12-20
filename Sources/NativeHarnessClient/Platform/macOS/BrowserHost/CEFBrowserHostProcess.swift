@@ -282,7 +282,6 @@ final class MacBrowserHost: NativeSurfaceResource {
             self.pruneIdleCaches()
         }
         client.onSessionClosed = { [unowned self] in
-            self.removeProfileOnceLetGo(of: $0)
             self.profiles.forgetChoice(of: $0)
         }
         client.externalApps = LaunchServicesApps()
@@ -334,19 +333,9 @@ final class MacBrowserHost: NativeSurfaceResource {
     private(set) lazy var profiles = BrowserTaskProfiles(root: paths.root)
     private(set) lazy var signInLog = BrowserSignInLog(file: paths.log.deletingLastPathComponent().appending(path: "sign-ins.log"))
 
-    func takeOwnProfile(for session: UUID, site: String, how: String) -> Bool {
-        guard profiles.takeOwnProfile(for: session) else { return false }
-        signInLog.write("\(site): task \(session.uuidString.prefix(8)) took a profile of its own for its agent (\(how))")
-        client.reopenTabs(forSession: session, cause: .ownProfile)
-        return true
-    }
-
     func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {
         let before = profiles.folderName(of: profiles.profile(for: session))
         guard profiles.choose(choice, for: session) else { return }
-        if choice == .isolated {
-            signInLog.write("task \(session.uuidString.prefix(8)) took a profile of its own (chosen by the person)")
-        }
         client.reopenTabs(forSession: session, cause: .profileChanged)
         if let before, before.hasPrefix(BrowserTaskProfiles.folderPrefix) { removeOnceLetGo(of: [before]) }
     }
@@ -395,9 +384,7 @@ final class MacBrowserHost: NativeSurfaceResource {
         openFolders: { [unowned self] in
             var open: Set<String> = [BrowserTaskProfiles.defaultFolderName]
             for session in client.sessionsWithTabs {
-                let profile = profiles.profile(for: session)
-                if let name = profiles.folderName(of: profile) { open.insert(name) }
-                if let seed = profile?.seedFrom { open.insert(BrowserTaskProfiles.folderPrefix + seed) }
+                if let name = profiles.folderName(of: profiles.profile(for: session)) { open.insert(name) }
             }
             return open
         },
@@ -424,11 +411,6 @@ final class MacBrowserHost: NativeSurfaceResource {
                 await self.pruneIdleCaches()?.value
             }
         }
-    }
-
-    private func removeProfileOnceLetGo(of session: UUID) {
-        guard profiles.hasOwnProfile(session) else { return }
-        removeOnceLetGo(of: [BrowserTaskProfiles.folderPrefix + profiles.key(for: session)])
     }
 
     private func removeOnceLetGo(of folders: [String]) {

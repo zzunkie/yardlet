@@ -619,7 +619,10 @@ struct NativeHarnessClientApp: App {
                     model.connectorCenter?.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
                     if !model.usesVisualFixture {
                         MacBrowserHost.shared.profiles.parentOf = { [weak model] id in
-                            model?.store.sessions.first(where: { $0.id == id })?.startedFromTaskID
+                            if let parent = model?.store.sessions.first(where: { $0.id == id })?.startedFromTaskID {
+                                return parent
+                            }
+                            return model?.sessionTools.runs[id]?.hostTaskID
                         }
                         MacBrowserHost.shared.keptTasks = { [weak model] in
                             guard let model, model.hasRestoredIndex else { return nil }

@@ -65,6 +65,16 @@ extension AppModel {
             if let account { submission.connection = account.connection }
             let previousError = bootstrapError
             guard !Task.isCancelled else { return .cancelled }
+            #if os(macOS)
+            if MacBrowserHost.isAvailable, let bp = schedule.destination.browserProfile {
+                let profiles = MacBrowserHost.shared.profiles
+                if bp == "temporary" {
+                    profiles.choose(.temporary, for: submission.taskID)
+                } else if let id = UUID(uuidString: bp), profiles.namedProfile(id) != nil {
+                    profiles.choose(.named(id), for: submission.taskID)
+                }
+            }
+            #endif
             scheduledTasks.claimStartingSlot(of: schedule.id)
             do {
                 guard let created = try await createTask(submission) else {
