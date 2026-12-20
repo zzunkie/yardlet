@@ -875,7 +875,7 @@ final class BrowserPanelTabsTests: XCTestCase {
                        "the shown tab moves to the remaining real tab")
     }
 
-    func testRestoreWithOnlyBlankTabsLeavesEmptyPanels() throws {
+    func testRestoreWithOneBlankTabKeepsIt() throws {
         let repository = InMemoryTaskWorkspaceRepository()
         let task = UUID()
         let blank = UUID()
@@ -886,8 +886,29 @@ final class BrowserPanelTabsTests: XCTestCase {
             browser: BrowserPreviewPreferences(address: "", pages: pages),
             panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision)
         let state = TaskWorkspaceStore(repository: repository).state(for: task)
-        XCTAssertTrue(Navigation.browserKeys(in: state.panels).isEmpty)
-        XCTAssertNil(state.panels.trailingSurfaceID)
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels), [blank],
+                       "a single blank tab (e.g. from ⌘4) survives restore")
+        XCTAssertEqual(state.panels.trailingSurfaceID, id(blank))
+    }
+
+    func testRestoreWithMultipleBlankTabsKeepsOnlyOne() throws {
+        let repository = InMemoryTaskWorkspaceRepository()
+        let task = UUID()
+        let blankA = UUID(), blankB = UUID(), blankC = UUID()
+        let pages = [
+            BrowserTabPage(key: blankA, address: "", title: ""),
+            BrowserTabPage(key: blankB, address: "", title: ""),
+            BrowserTabPage(key: blankC, address: "", title: ""),
+        ]
+        let tabIDs = pages.map { Navigation.browserTabID($0.key) }
+        repository.snapshots[task] = TaskWorkspaceSnapshot(
+            panels: .init(trailingSurfaceID: tabIDs[1], trailingTabs: tabIDs),
+            browser: BrowserPreviewPreferences(address: "", pages: pages),
+            panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision)
+        let state = TaskWorkspaceStore(repository: repository).state(for: task)
+        let keys = Navigation.browserKeys(in: state.panels)
+        XCTAssertEqual(keys.count, 1, "duplicate blank tabs are trimmed to one")
+        XCTAssertEqual(keys.first, blankB, "the shown blank tab is the one kept")
     }
 
     func testInitialBrowserSurfaceKeepsItsBlankTab() throws {

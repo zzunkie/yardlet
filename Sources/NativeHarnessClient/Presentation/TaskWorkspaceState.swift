@@ -243,9 +243,22 @@ final class TaskWorkspaceState {
             let blankBrowserTabs = panels.trailingTabs.filter {
                 TaskSurfaceNavigationProjection.browserKey(inTab: $0).map { browserTabs.tab($0)?.address.isEmpty ?? true } ?? false
             }
-            if !blankBrowserTabs.isEmpty {
-                let keys = blankBrowserTabs.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
-                panels = TaskSurfaceNavigationProjection.closingTrailingTabs(blankBrowserTabs, in: panels)
+            let addressedBrowserTabs = panels.trailingTabs.contains {
+                TaskSurfaceNavigationProjection.browserKey(inTab: $0).map { !(browserTabs.tab($0)?.address.isEmpty ?? true) } ?? false
+            }
+            let removedBlanks: [String]
+            if addressedBrowserTabs {
+                removedBlanks = blankBrowserTabs
+            } else if blankBrowserTabs.count > 1 {
+                let kept = blankBrowserTabs.contains(panels.trailingSurfaceID ?? "")
+                    ? panels.trailingSurfaceID! : blankBrowserTabs[0]
+                removedBlanks = blankBrowserTabs.filter { $0 != kept }
+            } else {
+                removedBlanks = []
+            }
+            if !removedBlanks.isEmpty {
+                let keys = removedBlanks.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
+                panels = TaskSurfaceNavigationProjection.closingTrailingTabs(removedBlanks, in: panels)
                 browserTabs.remove(keys)
             }
             let excessFiles = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
