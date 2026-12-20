@@ -250,8 +250,8 @@ final class TaskWorkspaceState {
             if addressedBrowserTabs {
                 removedBlanks = blankBrowserTabs
             } else if blankBrowserTabs.count > 1 {
-                let kept = blankBrowserTabs.contains(panels.trailingSurfaceID ?? "")
-                    ? panels.trailingSurfaceID! : blankBrowserTabs[0]
+                let kept = panels.trailingSurfaceID.flatMap { blankBrowserTabs.contains($0) ? $0 : nil }
+                    ?? blankBrowserTabs[0]
                 removedBlanks = blankBrowserTabs.filter { $0 != kept }
             } else {
                 removedBlanks = []

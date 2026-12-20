@@ -37,8 +37,7 @@ extension TaskWorkspaceState {
     func rememberSavedBrowserTabs() {
         guard let link = browserLink, link.client.tabs(forSession: link.session).isEmpty,
               link.client.rememberedTabs(forSession: link.session) == nil else { return }
-        let allKeys = Navigation.browserKeys(in: panels)
-        let saved = allKeys.compactMap { key -> (key: UUID, tab: TaskBrowserTabs.Tab)? in
+        let saved = Navigation.browserKeys(in: panels).compactMap { key -> (key: UUID, tab: TaskBrowserTabs.Tab)? in
             guard let tab = browserTabs.tab(key), !tab.address.isEmpty else { return nil }
             return (key, tab)
         }

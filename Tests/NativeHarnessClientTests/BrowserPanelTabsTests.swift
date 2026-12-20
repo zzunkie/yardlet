@@ -789,7 +789,7 @@ final class BrowserPanelTabsTests: XCTestCase {
         var calls: [(UUID, Bool)] = []
     }
 
-    func testSavedGhostBlankTabsAreRemovedOnRestoreAndOnBrowserAttach() throws {
+    func testSavedGhostBlankTabsAreRemovedOnRestore() throws {
         let repository = InMemoryTaskWorkspaceRepository()
         let task = UUID()
         let realA = UUID(), realB = UUID(), blankOne = UUID(), blankTwo = UUID()
