@@ -28,6 +28,10 @@ enum BrowserHostQAFixture {
               let output = argument("ui-fixture-browser-check").map({ URL(filePath: $0) }),
               let base = argument("ui-fixture-browser-url") else { return }
         started = true
+        if argument("ui-fixture-browser-check-only") == "profiles" {
+            Task { @MainActor in await BrowserHostIsolationQA(output: output, base: base).run() }
+            return
+        }
         if argument("ui-fixture-browser-check-only") == "import" {
             Task { @MainActor in await BrowserHostLoginImportQA(output: output, base: base, panelSession: session).run() }
             return

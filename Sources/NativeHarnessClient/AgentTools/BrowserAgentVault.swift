@@ -1416,52 +1416,6 @@ enum VaultPageScripts {
         return found["result"]?["value"]?.boolValue == true
     }
 
-    static func holdsSignInField(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
-        let sessions = cdp.frameSessions
-        let remote = Set(sessions.map(\.frameID))
-        let frameTimeout = min(timeout, .seconds(5))
-        let order: [String?] = [nil] + sessions.map { $0.id }
-        for session in order {
-            guard let top = try? await cdp.send("Page.getFrameTree", [:], session: session,
-                                                timeout: session == nil ? timeout : frameTimeout)["frameTree"],
-                  let topID = top["frame"]?["id"]?.stringValue else {
-                if session == nil { return true }
-                continue
-            }
-            var frames = [topID]
-            var pending = top["childFrames"]?.arrayValue ?? []
-            while let child = pending.popLast() {
-                guard let id = child["frame"]?["id"]?.stringValue, !remote.contains(id) else { continue }
-                frames.append(id)
-                pending += child["childFrames"]?.arrayValue ?? []
-            }
-            for frame in frames {
-                let main = session == nil && frame == topID
-                let wait = main ? timeout : frameTimeout
-                guard let context = try? await vaultWorld(cdp, frame: frame, session: session, timeout: wait),
-                      let found = try? await cdp.send("Runtime.evaluate", [
-                          "expression": .string(signInFieldScript), "contextId": .integer(context), "returnByValue": .bool(true)
-                      ], session: session, timeout: wait),
-                      let holds = found["result"]?["value"]?.boolValue else {
-                    if main { return true }
-                    continue
-                }
-                if holds { return true }
-            }
-        }
-        return false
-    }
-
-    private static let signInFieldScript = """
-        (() => {
-          \(passwordFieldTests)
-          const holds = root => Array.from(root.querySelectorAll('input')).some(e => isPasswordField(e)
-              || (looksLikeCodeField(e) && e.getBoundingClientRect().width > 0))
-            || Array.from(root.querySelectorAll('*')).some(e => e.shadowRoot && holds(e.shadowRoot));
-          return holds(document);
-        })()
-        """
-
     static func focusMayBePassword(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
         guard let frame = try? await mainFrame(cdp, timeout: timeout),
               let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),

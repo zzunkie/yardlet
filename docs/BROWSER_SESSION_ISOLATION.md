@@ -427,9 +427,7 @@ cookies across host restarts.
   SameSite, priority and expiry (Chromium's microseconds since 1601, unchanged) are kept; domain cookies that have a
   host-only cookie with the same host, name and path are left out; and, for each cookie, the other shape on the
   receiving side is deleted. As in round 3 of section 9, the host-only side of a pair remains. Then the host writes the
-  store to disk (`flush_store`) and replies. The targets are the default profile and, if the panel's task has a profile of
-  its own, that profile. A task profile whose folder does not exist yet is not touched (it receives the cookies from the default profile when its
-  first tab opens).
+  store to disk (`flush_store`) and replies. The target is the default profile.
 - **Why delete and then insert:** If the other browser's sign-in mixes with cookies of the same site already in Yardlet,
   the cookies of two sessions go to one site. The Google account site blocked such a state with `/CookieMismatch`
   (sections 8 and 9). The Claude app's import overwrites without deleting.

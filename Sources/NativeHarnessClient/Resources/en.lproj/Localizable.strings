@@ -4719,7 +4719,6 @@
 "Choosing a file…" = "Choosing a file…";
 "Filling in…" = "Filling in…";
 "Shared" = "Shared";
-"Isolated" = "Isolated";
 "Private" = "Private";
 "This task uses the shared browser profile, with your sign-ins." = "This task uses the shared browser profile, with your sign-ins.";
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "This task starts with no cookies or site data, and they are gone once its tabs close.";

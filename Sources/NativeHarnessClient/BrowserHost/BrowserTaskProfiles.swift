@@ -45,6 +45,10 @@ final class BrowserTaskProfiles {
         StateFileWriter.shared.flush()
         saved = (try? Data(contentsOf: root.appending(path: Self.savedFile)))
             .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        if saved.sorted == true, saved.own != nil {
+            saved.own = nil
+            save()
+        }
     }
 
     func key(for session: UUID) -> String {
@@ -100,6 +104,12 @@ final class BrowserTaskProfiles {
             var visited: Set<UUID> = [session]
             var ancestor = parentOf(session)
             while let current = ancestor, !visited.contains(current) {
+                let ancestorKey = self.key(for: current)
+                if saved.sharedChildren?.contains(ancestorKey) == true, saved.chosen?[current.uuidString] == nil {
+                    saved.sharedChildren = (saved.sharedChildren ?? []).union([key])
+                    save()
+                    break
+                }
                 if let inherited = saved.chosen?[current.uuidString] {
                     saved.chosen = (saved.chosen ?? [:]).merging([session.uuidString: inherited]) { $1 }
                     saved.sharedChildren = (saved.sharedChildren ?? []).union([key])
@@ -113,10 +123,45 @@ final class BrowserTaskProfiles {
         return profile(for: session)
     }
 
+    func effectiveChoice(for session: UUID) -> Choice {
+        guard !Self.taskless.contains(session) else { return .shared }
+        if let chosen = saved.chosen?[session.uuidString] {
+            if chosen == Self.temporaryChoice { return .temporary }
+            if let id = UUID(uuidString: chosen), namedProfile(id) != nil { return .named(id) }
+        }
+        if saved.sharedChildren?.contains(key(for: session)) == true { return .shared }
+        var visited: Set<UUID> = [session]
+        var ancestor = parentOf(session)
+        while let current = ancestor, !visited.contains(current) {
+            let ancestorKey = key(for: current)
+            if saved.sharedChildren?.contains(ancestorKey) == true, saved.chosen?[current.uuidString] == nil {
+                return .shared
+            }
+            if let chosen = saved.chosen?[current.uuidString] {
+                if chosen == Self.temporaryChoice { return .temporary }
+                if let id = UUID(uuidString: chosen), namedProfile(id) != nil { return .named(id) }
+            }
+            visited.insert(current)
+            ancestor = parentOf(current)
+        }
+        return .shared
+    }
+
     @discardableResult
     func choose(_ choice: Choice, for session: UUID) -> Bool {
-        guard !Self.taskless.contains(session), choice != self.choice(for: session) else { return false }
+        guard !Self.taskless.contains(session) else { return false }
         let key = key(for: session)
+        let current = self.choice(for: session)
+        if choice == .shared, current == .shared {
+            let alreadyMarked = saved.sharedChildren?.contains(key) == true
+            if !alreadyMarked {
+                saved.sharedChildren = (saved.sharedChildren ?? []).union([key])
+                save()
+                return true
+            }
+            return false
+        }
+        guard choice != current else { return false }
         switch choice {
         case .named(let id):
             guard namedProfile(id) != nil else { return false }

@@ -337,7 +337,6 @@ final class MacBrowserHost: NativeSurfaceResource {
         let before = profiles.folderName(of: profiles.profile(for: session))
         guard profiles.choose(choice, for: session) else { return }
         client.reopenTabs(forSession: session, cause: .profileChanged)
-        if let before, before.hasPrefix(BrowserTaskProfiles.folderPrefix) { removeOnceLetGo(of: [before]) }
     }
 
     func removeNamedProfile(_ id: BrowserTaskProfiles.NamedProfile.ID) {

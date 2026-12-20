@@ -422,4 +422,44 @@ final class BrowserTaskProfilesTests: XCTestCase {
         }
         return rows
     }
+
+    func testExplicitSharedBlocksAncestorInheritance() throws {
+        let profiles = BrowserTaskProfiles(root: folder)
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: folder.appending(path: "Trash/Aside")) { _ in [] })
+        let grandparent = UUID(), parent = UUID(), child = UUID()
+        profiles.parentOf = { [parent: grandparent, child: parent][$0] }
+
+        let work = try XCTUnwrap(profiles.addNamedProfile(name: "Work"))
+        profiles.choose(.named(work.id), for: grandparent)
+        profiles.choose(.shared, for: parent)
+        XCTAssertNil(profiles.opening(for: child),
+                     "a child of an explicitly shared parent stays shared even when the grandparent uses a named profile")
+        XCTAssertEqual(profiles.effectiveChoice(for: child), .shared)
+        XCTAssertEqual(profiles.effectiveChoice(for: parent), .shared)
+        XCTAssertEqual(profiles.effectiveChoice(for: grandparent), .named(work.id))
+    }
+
+    func testLegacyOwnEntriesAreClearedOnLoad() throws {
+        let a = UUID(), b = UUID()
+        let saved: [String: Any] = ["own": [a.uuidString: "", b.uuidString: "seed"], "sorted": true]
+        try JSONSerialization.data(withJSONObject: saved).write(to: folder.appending(path: "TaskProfiles.json"))
+        for key in [a, b] { try makeFolder(folder.appending(path: BrowserTaskProfiles.folderPrefix + key.uuidString)) }
+        let profiles = BrowserTaskProfiles(root: folder)
+        let unused = profiles.unusedFolders(keeping: [])
+        XCTAssertEqual(Set(unused), Set([a, b].map { "Task-" + $0.uuidString }),
+                       "legacy Task-* folders are treated as unused")
+    }
+
+    func testEffectiveChoiceDoesNotRecordInheritance() throws {
+        let profiles = BrowserTaskProfiles(root: folder)
+        XCTAssertNotNil(profiles.shareEarlierProfiles(setAside: folder.appending(path: "Trash/Aside")) { _ in [] })
+        let parent = UUID(), child = UUID()
+        profiles.parentOf = { $0 == child ? parent : nil }
+        let work = try XCTUnwrap(profiles.addNamedProfile(name: "Work"))
+        profiles.choose(.named(work.id), for: parent)
+
+        XCTAssertEqual(profiles.effectiveChoice(for: child), .named(work.id))
+        XCTAssertNil(profiles.profile(for: child),
+                     "effectiveChoice does not record a choice for the child session")
+    }
 }

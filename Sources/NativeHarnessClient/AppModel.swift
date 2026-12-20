@@ -256,6 +256,7 @@ final class AppModel {
     let taskSuggestions: TaskSuggestionStore
     var sessionTools = SessionToolCenter() { didSet { watchSessionTools() } }
     var accountAssignments = AccountAssignmentLog()
+    var browserProfiles: BrowserTaskProfiles?
     var simulators = SimulatorCenter() { didSet { wireSimulators() } }
     @ObservationIgnored var simulatorPreferenceObserver: (any NSObjectProtocol)?
     @ObservationIgnored var followedSimulatorPreference: Bool?

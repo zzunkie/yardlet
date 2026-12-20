@@ -1328,6 +1328,43 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertEqual(ended?.isEnabled, false)
         XCTAssertEqual(ended?.state.stopReason, .expired, "A past one-off comes in ended, never to run")
     }
+
+    func testBrowserProfileSurvivesEncodingAndOldSchedulesDecodeWithoutIt() throws {
+        var destination = ScheduleDestination(harness: .claudeCode)
+        destination.browserProfile = "temporary"
+        let withProfile = ScheduledTask(name: "P", prompt: "Go.", trigger: .once(date(17, 9)),
+                                        destination: destination)
+        let file = root.appending(path: ".yardlet/schedules-bp.json")
+        let center = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        center.now = { self.date(16, 20) }
+        center.create(withProfile)
+        let reloaded = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        XCTAssertEqual(reloaded.schedules.first?.destination.browserProfile, "temporary",
+                       "browserProfile survives a round trip")
+
+        let old = """
+        {"version":1,"schedules":[{"id":"00000000-0000-0000-0000-000000000001","name":"Old",\
+        "prompt":"Go.","trigger":{"once":"2026-10-17T00:00:00Z"},"destination":{"harness":"claude_code"},\
+        "isEnabled":true,"createdAt":"2026-10-16T11:00:00Z","state":{}}]}
+        """
+        try Data(old.utf8).write(to: file)
+        let loaded = ScheduledTaskCenter(repository: FileScheduledTaskRepository(fileURL: file))
+        XCTAssertNil(loaded.schedules.first?.destination.browserProfile,
+                     "a schedule saved before browserProfile was added decodes without it")
+    }
+
+    func testTheEditorDraftRoundTripsBrowserProfile() throws {
+        let now = date(17, 2, 30)
+        var destination = ScheduleDestination(harness: .claudeCode)
+        destination.browserProfile = UUID().uuidString
+        let schedule = ScheduledTask(name: "With profile", prompt: "Check.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                     destination: destination)
+        let draft = ScheduleDraft(editing: schedule, now: now, calendar: seoul)
+        XCTAssertEqual(draft.browserProfile, destination.browserProfile)
+        let rebuilt = draft.schedule(projects: [], existing: schedule, now: now, calendar: seoul)
+        XCTAssertEqual(rebuilt.destination.browserProfile, destination.browserProfile,
+                       "the editor preserves the browser profile through a round trip")
+    }
 }
 
 extension ScheduledTaskTests {
