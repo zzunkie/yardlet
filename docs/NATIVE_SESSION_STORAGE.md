@@ -1044,8 +1044,11 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   last task to leave a process ends it. CLI 1.5.27 answers `session/close` but keeps the session's MCP server processes
   running until `agy acp` exits, so only the end of the process frees them. Another ACP agent that advertises
   `sessionCapabilities.close` is treated alike, and one that does not keeps such sessions until its process ends. The
-  memory saver detaches an idle ACP task as it does a Codex thread (unseen for three hours, beyond ten idle ones, and
-  down to five under a memory warning; `HarnessMemorySaver`), when the agent advertises `loadSession`, so the next
+  memory saver detaches an idle ACP task earlier than a Claude or Codex thread: unseen for thirty minutes (versus three
+  hours), beyond four idle loaded ones (versus ten), and down to two under a memory warning (versus five);
+  `HarnessMemorySaver`. It also recycles a shared ACP process whose physical footprint reaches 1.5 GiB and whose
+  sessions have all been idle for at least two minutes, by detaching every session on that process (including
+  on-screen ones) so the process stops and its memory is freed. Both require the agent to advertise `loadSession`, so the next
   message loads the same conversation again. Tasks in Bypass permissions share a second process,
   `agy acp --dangerously-skip-permissions` (see Saved options). Antigravity turns run only over ACP. An earlier version
   starts no conversation: its tasks say to update the CLI (Settings › CLI Updates or `agy update`), and the next request

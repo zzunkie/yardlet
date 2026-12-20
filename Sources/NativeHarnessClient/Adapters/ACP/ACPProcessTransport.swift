@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 struct ACPLaunchConfiguration: Sendable {
     let arguments: [String]
@@ -48,6 +49,7 @@ actor ACPProcessTransport: ACPTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [Int64: PendingRequest] = [:]
     private var stopped = false
+    private let _runningPID = Mutex<Int32?>(nil)
 
     init(executableURL: URL, requestTimeout: Duration = .seconds(300), resourceOwner: TaskResourceOwner? = nil) {
         self.executableURL = executableURL.standardizedFileURL
@@ -56,6 +58,10 @@ actor ACPProcessTransport: ACPTransport {
         let messages = AsyncStream<ACPRawFrame>.makeStream()
         self.messageStream = messages.stream
         self.messageContinuation = messages.continuation
+    }
+
+    nonisolated var runningProcessID: Int32? {
+        _runningPID.withLock { $0 }
     }
 
     func start(_ configuration: ACPLaunchConfiguration) async throws {
@@ -81,6 +87,7 @@ actor ACPProcessTransport: ACPTransport {
             stderrLimit: 64 * 1024
         )
         self.channel = channel
+        _runningPID.withLock { $0 = channel.processIdentifier }
         let events = channel.events
         readerTask = Task { [weak self] in
             for await event in events {
@@ -132,6 +139,7 @@ actor ACPProcessTransport: ACPTransport {
     func stop() async {
         guard !stopped else { return }
         stopped = true
+        _runningPID.withLock { $0 = nil }
         readerTask?.cancel()
         let exitCode = channel?.stop() ?? 0
         failPending(
@@ -158,6 +166,7 @@ actor ACPProcessTransport: ACPTransport {
                 )
             }
         case let .exited(code, stderr):
+            _runningPID.withLock { $0 = nil }
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()
         }

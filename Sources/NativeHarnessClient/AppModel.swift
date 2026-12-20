@@ -5953,6 +5953,78 @@ final class AppModel {
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)
         }
+        await recycleSharedACPProcesses(now: now)
+    }
+
+    private func recycleSharedACPProcesses(now: Date) async {
+        guard MemorySaverPreference.isOn(in: preferences) else { return }
+        var seen = Set<ObjectIdentifier>()
+        var recyclers: [any HarnessSharedProcessRecycling] = []
+        for adapter in adaptersBySessionID.values {
+            guard let recycler = adapter as? any HarnessSharedProcessRecycling else { continue }
+            let oid = ObjectIdentifier(recycler as AnyObject)
+            guard seen.insert(oid).inserted else { continue }
+            guard (recycler as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions == true else { continue }
+            recyclers.append(recycler)
+        }
+        for adapter in sessionTools.runs.values.compactMap(\.adapter) {
+            guard let recycler = adapter as? any HarnessSharedProcessRecycling else { continue }
+            let oid = ObjectIdentifier(recycler as AnyObject)
+            guard seen.insert(oid).inserted else { continue }
+            guard (recycler as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions == true else { continue }
+            recyclers.append(recycler)
+        }
+        guard !recyclers.isEmpty else { return }
+        var idleSinceMap: [UUID: Date] = [:]
+        var busySessions = Set<UUID>()
+        var sessionsWithActiveAgentRuns = Set<UUID>()
+        for session in store.sessions where handlesBySessionID[session.id] != nil {
+            if workKeepingRuntime(of: session) != nil {
+                busySessions.insert(session.id)
+            } else {
+                idleSinceMap[session.id] = [session.updatedAt, providerActivityBySessionID[session.id],
+                                            runtimeStartedAt[session.id]]
+                    .compactMap { $0 }.max() ?? session.updatedAt
+            }
+        }
+        for run in sessionTools.runs.values {
+            if run.isIdle {
+                if let idleInstant = run.idleSince {
+                    let elapsed = ContinuousClock.now - idleInstant
+                    let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                    idleSinceMap[run.id] = now.addingTimeInterval(-seconds)
+                }
+            } else if !run.state.isFinished {
+                sessionsWithActiveAgentRuns.insert(run.id)
+                sessionsWithActiveAgentRuns.insert(run.hostTaskID)
+            }
+        }
+        for recycler in recyclers {
+            let statuses = await recycler.sharedLaneStatuses(
+                idleSince: idleSinceMap, busySessions: busySessions,
+                sessionsWithActiveAgentRuns: sessionsWithActiveAgentRuns
+            )
+            for status in statuses {
+                guard HarnessMemorySaver.shouldRecycleLane(status, now: now, timing: harnessMemorySaverTiming) else { continue }
+                for run in sessionTools.idleRuns where status.sessions.contains(run.id) {
+                    guard run.isIdle else { continue }
+                    run.idleSince = nil
+                    run.idleExpiry?.cancel()
+                    run.idleExpiry = nil
+                    for consumer in run.consumers { consumer.cancel() }
+                    run.consumers = []
+                    agentTools?.releaseAgentTools(for: run.id)
+                    if let adapter = run.adapter, let handle = run.handle {
+                        await adapter.close(handle)
+                    }
+                    run.adapter = nil
+                    run.handle = nil
+                }
+                for id in status.sessions {
+                    await endRuntimeToSaveMemory(id, evenOnScreen: true, reason: .memorySaver)
+                }
+            }
+        }
     }
 
     private func memorySaverOnScreenIDs() -> Set<UUID> {
