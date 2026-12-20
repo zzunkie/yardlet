@@ -376,10 +376,10 @@ final class BrowserPanelTabsTests: XCTestCase {
         let tabs = BrowserAgentTabs { after }
         tabs.prepareSession = { _ = restarted.state(for: $0) }
         let restored = restarted.state(for: task)
-        XCTAssertEqual(restored.panels, panels)
-        XCTAssertEqual(Navigation.browserKeys(in: restored.panels), [first, blank, second, c])
+        XCTAssertEqual(Navigation.browserKeys(in: restored.panels), [first, second, c],
+                       "a blank tab is not saved and does not come back as a ghost")
         XCTAssertEqual(after.rememberedTabs(forSession: task)?.keys, [first, second, c],
-                       "the pages the panel saved wait for the engine, a blank tab has none")
+                       "the pages the panel saved wait for the engine")
         XCTAssertEqual(after.rememberedTabs(forSession: task)?.addresses,
                        ["https://a.test/next", "https://b.test/", "https://c.test/"], "each at the page it showed")
         XCTAssertTrue(after.tabs(forSession: task).isEmpty)
@@ -398,10 +398,7 @@ final class BrowserPanelTabsTests: XCTestCase {
         XCTAssertEqual(after.tab(forSession: task)?.key, second)
         _ = try tabs.select(list.tabs[2].id, for: task)
         XCTAssertEqual(loaded(), ["https://b.test/", "https://a.test/next", "https://c.test/"])
-        XCTAssertEqual(Navigation.browserKeys(in: restored.panels), [first, blank, second, c], "the same panel tabs")
-
-        _ = try restored.openBrowserEngineTab(blank, viewport: .offscreenDefault)
-        XCTAssertEqual(after.tabs(forSession: task).map(\.key), [first, blank, second, c])
+        XCTAssertEqual(Navigation.browserKeys(in: restored.panels), [first, second, c])
     }
 
     func testTheNewTaskScreensTabsAreTheTasksSamePanelTabs() throws {
@@ -790,6 +787,93 @@ final class BrowserPanelTabsTests: XCTestCase {
 
     @MainActor final class MuteRecorder {
         var calls: [(UUID, Bool)] = []
+    }
+
+    func testSavedGhostBlankTabsAreRemovedOnRestoreAndOnBrowserAttach() throws {
+        let repository = InMemoryTaskWorkspaceRepository()
+        let task = UUID()
+        let realA = UUID(), realB = UUID(), blankOne = UUID(), blankTwo = UUID()
+
+        let pages = [
+            BrowserTabPage(key: realA, address: "https://a.test/", title: "A"),
+            BrowserTabPage(key: blankOne, address: "", title: ""),
+            BrowserTabPage(key: realB, address: "https://b.test/", title: "B"),
+            BrowserTabPage(key: blankTwo, address: "", title: ""),
+        ]
+        let tabIDs = pages.map { Navigation.browserTabID($0.key) }
+        repository.snapshots[task] = TaskWorkspaceSnapshot(
+            panels: .init(trailingSurfaceID: tabIDs[0], trailingTabs: tabIDs),
+            browser: BrowserPreviewPreferences(address: "https://a.test/", pages: pages),
+            panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision)
+
+        let store = TaskWorkspaceStore(repository: repository)
+        let state = store.state(for: task)
+        let keys = Navigation.browserKeys(in: state.panels)
+        XCTAssertEqual(keys, [realA, realB],
+                       "blank-address tabs from the saved snapshot are stripped on restore")
+        XCTAssertNil(state.browserTabs.tab(blankOne))
+        XCTAssertNil(state.browserTabs.tab(blankTwo))
+        XCTAssertEqual(state.browserTabs.tab(realA)?.address, "https://a.test/")
+        XCTAssertEqual(state.browserTabs.tab(realB)?.address, "https://b.test/")
+        XCTAssertEqual(state.panels.trailingSurfaceID, id(realA))
+    }
+
+    func testAttachBrowserCleansUpGhostBlankTabsLeftByHostTermination() throws {
+        let client = makeClient()
+        let task = UUID()
+        let store = TaskWorkspaceStore(browserClient: { client })
+        let state = store.state(for: task)
+        let first = try XCTUnwrap(state.openBrowserTab(address: "https://a.test/"))
+        let firstTab = try XCTUnwrap(try state.openBrowserEngineTab(first, viewport: .offscreenDefault))
+        connection.eventHandler?(.address(tab: firstTab.id, url: "https://a.test/"))
+        let blank = try XCTUnwrap(state.openBrowserTab())
+        _ = try state.openBrowserEngineTab(blank, viewport: .offscreenDefault)
+        let second = try XCTUnwrap(state.openBrowserTab(address: "https://b.test/"))
+        let secondTab = try XCTUnwrap(try state.openBrowserEngineTab(second, viewport: .offscreenDefault))
+        connection.eventHandler?(.address(tab: secondTab.id, url: "https://b.test/"))
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels), [first, blank, second])
+
+        client.terminateHost()
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels), [first, blank, second],
+                       "quitting keeps all panel tabs including blank")
+        state.detachBrowser()
+        state.attachBrowser(client, session: task)
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels), [first, second],
+                       "reattaching the browser cleans up ghost blank tabs")
+        XCTAssertNil(state.browserTabs.tab(blank))
+    }
+
+    func testNewBlankTabIsNotRemovedWhileBrowserIsActive() throws {
+        let client = makeClient()
+        let task = UUID()
+        let store = TaskWorkspaceStore(browserClient: { client })
+        let state = store.state(for: task)
+        let first = try XCTUnwrap(state.openBrowserTab(address: "https://a.test/"))
+        _ = try state.openBrowserEngineTab(first, viewport: .offscreenDefault)
+        let blank = try XCTUnwrap(state.openBrowserTab())
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels), [first, blank],
+                       "a fresh blank tab stays while the browser is active")
+        let blankTab = try XCTUnwrap(try state.openBrowserEngineTab(blank, viewport: .offscreenDefault))
+        XCTAssertEqual(client.tabs(forSession: task).map(\.key), [first, blank])
+        XCTAssertNotNil(blankTab)
+    }
+
+    func testExcessBrowserTabsAreTrimmedOnRestore() throws {
+        let repository = InMemoryTaskWorkspaceRepository()
+        let task = UUID()
+        var pages: [BrowserTabPage] = []
+        for i in 0..<12 {
+            pages.append(BrowserTabPage(key: UUID(), address: "https://\(i).test/", title: "\(i)"))
+        }
+        let tabIDs = pages.map { Navigation.browserTabID($0.key) }
+        repository.snapshots[task] = TaskWorkspaceSnapshot(
+            panels: .init(trailingSurfaceID: tabIDs[0], trailingTabs: tabIDs),
+            browser: BrowserPreviewPreferences(address: "https://0.test/", pages: pages),
+            panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision)
+        let state = TaskWorkspaceStore(repository: repository).state(for: task)
+        XCTAssertEqual(Navigation.browserKeys(in: state.panels).count,
+                       TaskSurfaceNavigationProjection.maxTabsPerKind,
+                       "browser tabs beyond the limit are trimmed like file tabs")
     }
 
     static func icon(_ color: NSColor) -> Data {

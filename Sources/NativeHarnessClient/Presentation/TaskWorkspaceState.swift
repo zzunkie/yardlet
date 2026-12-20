@@ -239,10 +239,25 @@ final class TaskWorkspaceState {
             panels.trailingSurfaceID = nil
         }
         panels = TaskSurfaceNavigationProjection.reconciled(panels)
-        let excess = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
+        let blankBrowserTabs = panels.trailingTabs.filter {
+            TaskSurfaceNavigationProjection.browserKey(inTab: $0).map { browserTabs.tab($0)?.address.isEmpty ?? true } ?? false
+        }
+        if !blankBrowserTabs.isEmpty {
+            let keys = blankBrowserTabs.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
+            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(blankBrowserTabs, in: panels)
+            browserTabs.remove(keys)
+        }
+        let excessFiles = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
             .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
-        if !excess.isEmpty {
-            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excess), in: panels)
+        if !excessFiles.isEmpty {
+            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excessFiles), in: panels)
+        }
+        let excessBrowser = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.browserKey(inTab: $0) != nil }
+            .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
+        if !excessBrowser.isEmpty {
+            let keys = excessBrowser.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
+            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excessBrowser), in: panels)
+            browserTabs.remove(keys)
         }
         transcript.bookmark = snapshot.transcript
         codex.bookmark = snapshot.codex

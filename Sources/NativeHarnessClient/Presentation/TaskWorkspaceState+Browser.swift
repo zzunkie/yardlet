@@ -23,6 +23,12 @@ extension TaskWorkspaceState {
         let link = BrowserPanelLink(client: client, session: session)
         browserLink = link
         link.observer = client.addTabsObserver(forSession: session) { [weak self] in self?.syncBrowserTabs() }
+        let allKeys = Navigation.browserKeys(in: panels)
+        let blanks = allKeys.filter { key in browserTabs.tab(key)?.address.isEmpty ?? true }
+        if !blanks.isEmpty {
+            setPanels(Navigation.closingTrailingTabs(blanks.map(Navigation.browserTabID), in: panels))
+            browserTabs.remove(blanks)
+        }
         rememberSavedBrowserTabs()
         syncBrowserTabs()
     }
@@ -37,7 +43,8 @@ extension TaskWorkspaceState {
     func rememberSavedBrowserTabs() {
         guard let link = browserLink, link.client.tabs(forSession: link.session).isEmpty,
               link.client.rememberedTabs(forSession: link.session) == nil else { return }
-        let saved = Navigation.browserKeys(in: panels).compactMap { key -> (key: UUID, tab: TaskBrowserTabs.Tab)? in
+        let allKeys = Navigation.browserKeys(in: panels)
+        let saved = allKeys.compactMap { key -> (key: UUID, tab: TaskBrowserTabs.Tab)? in
             guard let tab = browserTabs.tab(key), !tab.address.isEmpty else { return nil }
             return (key, tab)
         }
