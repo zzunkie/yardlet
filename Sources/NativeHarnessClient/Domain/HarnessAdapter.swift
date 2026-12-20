@@ -58,6 +58,12 @@ protocol HarnessReleasedSessionReopening: Actor {
     nonisolated var reopensReleasedSessions: Bool { get }
 }
 
+protocol HarnessSharedProcessRecycling: Actor {
+    func sharedLaneStatuses(idleSince: [UUID: Date],
+                            busySessions: Set<UUID>,
+                            sessionsWithActiveAgentRuns: Set<UUID>) async -> [HarnessMemorySaver.SharedACPLaneStatus]
+}
+
 protocol HarnessTaskSightReceiving: Actor {
     func setUnseen(since: Date?, for localSessionID: UUID) async
 }

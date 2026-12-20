@@ -5953,6 +5953,46 @@ final class AppModel {
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)
         }
+        await recycleSharedACPProcesses(now: now)
+    }
+
+    private func recycleSharedACPProcesses(now: Date) async {
+        guard MemorySaverPreference.isOn(in: preferences) else { return }
+        var idleSinceMap: [UUID: Date] = [:]
+        var busySessions = Set<UUID>()
+        var sessionsWithActiveAgentRuns = Set<UUID>()
+        for session in store.sessions where handlesBySessionID[session.id] != nil {
+            if workKeepingRuntime(of: session) != nil {
+                busySessions.insert(session.id)
+            } else {
+                idleSinceMap[session.id] = [session.updatedAt, providerActivityBySessionID[session.id],
+                                            lastOnScreen[session.id], runtimeStartedAt[session.id]]
+                    .compactMap { $0 }.max() ?? session.updatedAt
+            }
+        }
+        for run in sessionTools.runs.values where !run.isIdle && !run.state.isFinished {
+            sessionsWithActiveAgentRuns.insert(run.hostTaskID)
+        }
+        var seen = Set<ObjectIdentifier>()
+        for adapter in adaptersBySessionID.values {
+            guard let recycler = adapter as? any HarnessSharedProcessRecycling else { continue }
+            let oid = ObjectIdentifier(recycler as AnyObject)
+            guard seen.insert(oid).inserted else { continue }
+            guard (recycler as? any HarnessReleasedSessionReopening)?.reopensReleasedSessions == true else { continue }
+            let statuses = await recycler.sharedLaneStatuses(
+                idleSince: idleSinceMap, busySessions: busySessions,
+                sessionsWithActiveAgentRuns: sessionsWithActiveAgentRuns
+            )
+            for status in statuses {
+                guard HarnessMemorySaver.shouldRecycleLane(status, now: now, timing: harnessMemorySaverTiming) else { continue }
+                for run in sessionTools.idleRuns where status.sessions.contains(run.hostTaskID) {
+                    closeIdleAgentRun(run)
+                }
+                for id in status.sessions {
+                    await endRuntimeToSaveMemory(id, evenOnScreen: true, reason: .memorySaver)
+                }
+            }
+        }
     }
 
     private func memorySaverOnScreenIDs() -> Set<UUID> {

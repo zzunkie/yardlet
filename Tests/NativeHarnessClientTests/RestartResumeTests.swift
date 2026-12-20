@@ -643,11 +643,11 @@ final class RestartResumeTests: XCTestCase {
         func releases(_ pressure: MacLoad.MemoryPressure?, _ runtimes: [HarnessMemorySaver.Runtime] = all) -> Set<UUID> {
             Set(HarnessMemorySaver.releases(runtimes, now: now, pressureSweep: pressure, physicalMemory: memory))
         }
-        XCTAssertEqual(releases(nil), Set(claude.prefix(4).map(\.task) + codex.prefix(2).map(\.task) + acp.prefix(3).map(\.task)),
-                       "The longest idle beyond 10 of each kind")
+        XCTAssertEqual(releases(nil), Set(claude.prefix(4).map(\.task) + codex.prefix(2).map(\.task) + acp.prefix(9).map(\.task)),
+                       "Claude and Codex keep 10; ACP keeps 4")
         XCTAssertEqual(releases(.warning), Set(claude.prefix(10).map(\.task) + codex.prefix(7).map(\.task)
-                                               + acp.prefix(8).map(\.task)),
-                       "A warning leaves 8 CLIs running, 4 of them kept, and 5 idle threads and ACP sessions")
+                                               + acp.prefix(11).map(\.task)),
+                       "A warning leaves 8 CLIs running, 4 of them kept, 5 idle Codex threads, and 2 ACP sessions")
         XCTAssertEqual(releases(.critical), Set(claude.map(\.task) + codex.map(\.task) + acp.map(\.task)),
                        "Critical takes every idle one")
         let unseen = runtimes(.acpSession, 1, idle: 4 * 3_600)
@@ -1457,6 +1457,100 @@ final class RestartResumeTests: XCTestCase {
         XCTAssertEqual(stops, 1, "The last session released ends the process, which is what frees its MCP servers")
         XCTAssertEqual(model.store.sessions.map(\.status), [.ready, .ready], "Ended to save memory, not failed")
         await model.shutdown()
+    }
+
+    func testACPSessionsUseAShorterUnseenThresholdThanClaudeCodeAndCodex() {
+        let now = Date()
+        let memory: UInt64 = 48 << 30
+        func runtime(_ kind: HarnessMemorySaver.Kind, idle: TimeInterval) -> HarnessMemorySaver.Runtime {
+            .init(task: UUID(), kind: kind, idleSince: now.addingTimeInterval(-idle), keptBy: nil)
+        }
+        let acpAtTwentyMinutes = [runtime(.acpSession, idle: 20 * 60)]
+        XCTAssertEqual(HarnessMemorySaver.releases(acpAtTwentyMinutes, now: now, pressureSweep: nil, physicalMemory: memory).count,
+                       0, "An ACP session under 30 minutes is not released")
+        let acpAtThirtyOneMinutes = [runtime(.acpSession, idle: 31 * 60)]
+        XCTAssertEqual(HarnessMemorySaver.releases(acpAtThirtyOneMinutes, now: now, pressureSweep: nil, physicalMemory: memory).count,
+                       1, "An ACP session over 30 minutes is released")
+        let claudeAtThirtyOneMinutes = [runtime(.claudeProcess, idle: 31 * 60)]
+        XCTAssertEqual(HarnessMemorySaver.releases(claudeAtThirtyOneMinutes, now: now, pressureSweep: nil, physicalMemory: memory).count,
+                       0, "A Claude process at 31 minutes is not released (3 hour threshold)")
+        let codexAtThirtyOneMinutes = [runtime(.codexThread, idle: 31 * 60)]
+        XCTAssertEqual(HarnessMemorySaver.releases(codexAtThirtyOneMinutes, now: now, pressureSweep: nil, physicalMemory: memory).count,
+                       0, "A Codex thread at 31 minutes is not released (3 hour threshold)")
+    }
+
+    func testACPIdleLoadedLimitIsFourAndWarningIsTwoWhileClaudeAndCodexKeepTen() {
+        let now = Date()
+        let memory: UInt64 = 48 << 30
+        func runtimes(_ kind: HarnessMemorySaver.Kind, _ count: Int) -> [HarnessMemorySaver.Runtime] {
+            (0..<count).map { .init(task: UUID(), kind: kind, idleSince: now.addingTimeInterval(-600 - Double(count - $0) / 10), keptBy: nil) }
+        }
+        let acp6 = runtimes(.acpSession, 6)
+        let claude12 = runtimes(.claudeProcess, 12)
+        let codex12 = runtimes(.codexThread, 12)
+        let combined = acp6 + claude12 + codex12
+        let released = Set(HarnessMemorySaver.releases(combined, now: now, pressureSweep: nil, physicalMemory: memory))
+        XCTAssertEqual(released.intersection(Set(acp6.map(\.task))).count, 2, "ACP keeps 4, releases 2 of 6")
+        XCTAssertEqual(released.intersection(Set(claude12.map(\.task))).count, 2, "Claude keeps 10, releases 2 of 12")
+        XCTAssertEqual(released.intersection(Set(codex12.map(\.task))).count, 2, "Codex keeps 10, releases 2 of 12")
+
+        let warningReleased = Set(HarnessMemorySaver.releases(combined, now: now, pressureSweep: .warning, physicalMemory: memory))
+        XCTAssertEqual(warningReleased.intersection(Set(acp6.map(\.task))).count, 4, "Warning keeps 2 ACP")
+        XCTAssertEqual(warningReleased.intersection(Set(codex12.map(\.task))).count, 7, "Warning keeps 5 Codex")
+    }
+
+    func testSharedACPProcessRecycleDecisionRequiresMemoryThresholdAndIdleGuard() {
+        let now = Date()
+        let timing = HarnessMemorySaver.Timing()
+        let sessions = [UUID(), UUID()]
+        let overThreshold = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 2 << 30,
+            oldestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertTrue(HarnessMemorySaver.shouldRecycleLane(overThreshold, now: now, timing: timing),
+                      "Above threshold and all idle beyond guard")
+
+        let underThreshold = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 1 << 30,
+            oldestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(underThreshold, now: now, timing: timing),
+                       "Under the threshold")
+
+        let recentActivity = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 2 << 30,
+            oldestIdleSince: now.addingTimeInterval(-60),
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(recentActivity, now: now, timing: timing),
+                       "Within the idle guard")
+
+        let opening = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 2 << 30,
+            oldestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: true, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(opening, now: now, timing: timing),
+                       "A session is opening")
+
+        let agentRun = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 2 << 30,
+            oldestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: false, hasActiveAgentRun: true)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(agentRun, now: now, timing: timing),
+                       "An agent run is active")
+
+        let noMemoryReading = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: nil,
+            oldestIdleSince: now.addingTimeInterval(-180),
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(noMemoryReading, now: now, timing: timing),
+                       "No memory reading available")
+
+        let busySession = HarnessMemorySaver.SharedACPLaneStatus(
+            sessions: sessions, memoryBytes: 2 << 30,
+            oldestIdleSince: nil,
+            hasOpeningSession: false, hasActiveAgentRun: false)
+        XCTAssertFalse(HarnessMemorySaver.shouldRecycleLane(busySession, now: now, timing: timing),
+                       "A session has no idle time")
     }
 
     func testATaskBusyWhenItsCLIChangesLeavesTheOldProcessOnceItSettlesAndLoadsItsConversationOnTheNewOne() async throws {

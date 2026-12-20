@@ -15,7 +15,8 @@ actor ACPAdapter:
     HarnessFollowUpQueueing,
     HarnessSessionBranching,
     HarnessSessionForkOnStartConfiguring,
-    HarnessReleasedSessionReopening {
+    HarnessReleasedSessionReopening,
+    HarnessSharedProcessRecycling {
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         let transport: any ACPTransport
@@ -83,6 +84,7 @@ actor ACPAdapter:
     private var updateStepsInputs: [UUID: [String: JSONValue]] = [:]
     private let liveSteer: AntigravityLiveSteer?
     private var steerLedgers: [UUID: AntigravitySteerLedger] = [:]
+    var processMemoryReader: (@Sendable (Int32) -> UInt64?)? = nil
 
     private struct HeldNotice {
         let chunk: String
@@ -1377,6 +1379,48 @@ actor ACPAdapter:
     func advertisedModels(for localSessionID: UUID) -> [HarnessModelOption]? {
         guard kind == .antigravityCLI else { return nil }
         return AntigravityACPOptions.catalog(from: antigravityModelsByLocalSessionID[localSessionID] ?? [])
+    }
+
+    func sharedLaneStatuses(idleSince: [UUID: Date],
+                            busySessions: Set<UUID>,
+                            sessionsWithActiveAgentRuns: Set<UUID>) -> [HarnessMemorySaver.SharedACPLaneStatus] {
+        guard reopensReleasedSessions else { return [] }
+        var result: [HarnessMemorySaver.SharedACPLaneStatus] = []
+        for (lane, process) in processes {
+            let sessions = laneByLocalSessionID.filter { $0.value == lane }.map(\.key)
+            guard !sessions.isEmpty else { continue }
+            guard sessions.allSatisfy({ !busySessions.contains($0) }) else { continue }
+            let hasOpening = openingLaneByLocalSessionID.values.contains(lane)
+            let hasAgentRun = sessions.contains(where: { sessionsWithActiveAgentRuns.contains($0) })
+            var oldest: Date?
+            for id in sessions {
+                guard let idle = idleSince[id] else { oldest = nil; break }
+                if oldest == nil || idle < oldest! { oldest = idle }
+            }
+            let memoryBytes: UInt64?
+            if let reader = processMemoryReader, let pid = processID(of: process.transport) {
+                memoryBytes = reader(pid)
+            } else {
+                memoryBytes = defaultProcessMemory(of: process.transport)
+            }
+            result.append(HarnessMemorySaver.SharedACPLaneStatus(
+                sessions: sessions,
+                memoryBytes: memoryBytes,
+                oldestIdleSince: oldest,
+                hasOpeningSession: hasOpening,
+                hasActiveAgentRun: hasAgentRun
+            ))
+        }
+        return result
+    }
+
+    private func processID(of transport: any ACPTransport) -> Int32? {
+        (transport as? ACPProcessTransport)?.runningProcessID
+    }
+
+    private func defaultProcessMemory(of transport: any ACPTransport) -> UInt64? {
+        guard let pid = processID(of: transport) else { return nil }
+        return LiveProcessTable().usage(of: pid)?.memoryBytes
     }
 
     private func readVersion() throws -> String {
