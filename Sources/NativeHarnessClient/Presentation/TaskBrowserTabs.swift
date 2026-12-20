@@ -152,17 +152,18 @@ final class TaskBrowserTabs {
     }
 
     func preferences(order: [UUID], latest: UUID?) -> BrowserPreviewPreferences? {
-        let pages = order.map { key in
-            BrowserTabPage(key: key, address: tabs[key]?.address ?? "", title: tabs[key]?.title ?? "")
+        let pages = order.compactMap { key -> BrowserTabPage? in
+            let address = tabs[key]?.address ?? ""
+            guard !address.isEmpty else { return nil }
+            return BrowserTabPage(key: key, address: address, title: tabs[key]?.title ?? "")
         }
         let visited = keepsVisited() && !visited.isEmpty ? visited : nil
         guard !pages.isEmpty || visited != nil else { return nil }
-        let shown = pages.filter { !$0.address.isEmpty }
         let latestAddress = latest.flatMap { tabs[$0]?.address } ?? ""
         return BrowserPreviewPreferences(
-            address: latestAddress.isEmpty ? shown.last?.address ?? "" : latestAddress,
-            tabs: shown.count > 1 ? shown.map(\.address) : nil,
-            selectedTab: shown.count > 1 ? shown.firstIndex { $0.key == latest } ?? 0 : nil,
+            address: latestAddress.isEmpty ? pages.last?.address ?? "" : latestAddress,
+            tabs: pages.count > 1 ? pages.map(\.address) : nil,
+            selectedTab: pages.count > 1 ? pages.firstIndex { $0.key == latest } ?? 0 : nil,
             pages: pages.isEmpty ? nil : pages,
             visited: visited)
     }
