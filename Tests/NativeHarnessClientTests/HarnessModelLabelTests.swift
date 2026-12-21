@@ -35,6 +35,30 @@ final class HarnessModelLabelTests: XCTestCase {
                        "A Codex child thread spawned without a model runs on its thread's")
     }
 
+    func testAModelListedByItsFamilyAloneReadsWithItsVersion() async throws {
+        let rows = [("default", "Default (recommended)", "claude-opus-5-5"), ("opus", "Opus", "claude-opus-5-5"),
+                    ("opus[1m]", "Opus (1M context)", "claude-opus-5-5[1m]"), ("haiku", "Haiku", "claude-haiku-4-5-20251001"),
+                    ("sonnet", "Sonnet 5.5", "claude-sonnet-5-5"), ("custom", "Work model", "claude-opus-5-5")]
+        let names = [L10n.format("Default (%@)", "Opus 5.5"), "Opus 5.5", "Opus 5.5 (1M context)", "Haiku 4.5",
+                     "Sonnet 5.5", "Work model"]
+        let catalog = rows.map { HarnessModelOption(value: $0.0, name: $0.1, resolvedModel: $0.2) }
+        XCTAssertEqual(ClaudeComposerModelProjection.selectors(model: nil, effort: nil, defaults: nil, catalog: catalog)
+            .first?.choices.map(\.name), names, "Before the task has a process")
+        XCTAssertEqual(HarnessModelNames(harness: .claudeCode, claude: catalog).modelName("opus"), "Opus 5.5")
+        XCTAssertEqual(HarnessModelOption(value: "opus", name: "Opus").exactName, "Opus", "No exact model is guessed")
+
+        let response: JSONValue = .object(["models": .array(rows.map {
+            .object(["value": .string($0.0), "displayName": .string($0.1), "resolvedModel": .string($0.2)])
+        })])
+        let transport = FakeClaudeTransport(initializeResponse: response)
+        let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
+        let handle = try await adapter.createSession(.init(localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp"),
+                                                           initialPrompt: nil))
+        let state = try await adapter.providerCapabilities(for: handle)
+        XCTAssertEqual(state.selectors.first { $0.id == "model" }?.choices.map(\.name), names, "And once it has one")
+        await adapter.close(handle)
+    }
+
     private static func agent(_ id: String, _ title: String, task: String, model: String?, state: TranscriptActivityState,
                               output: String? = nil) -> TranscriptEntry {
         TranscriptEntry(content: .activity(
