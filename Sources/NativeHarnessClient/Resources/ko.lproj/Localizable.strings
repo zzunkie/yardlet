@@ -2033,7 +2033,6 @@
 "Works once for 5 minutes · %@ left" = "5분 동안 한 번 쓸 수 있습니다 · %@ 남음";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "휴대폰으로 찍을 코드나, 다른 컴퓨터의 Yardlet에서 열 링크를 만듭니다.";
 "%@ wants to connect to this Mac" = "%@ 기기가 이 Mac에 연결하려 합니다";
-"%@ wants to connect to this computer" = "%@ 기기가 이 컴퓨터에 연결하려 합니다";
 "Link code" = "확인 숫자";
 "Allow it if the phone shows the same number." = "휴대폰에 같은 숫자가 보이면 허용하세요.";
 "Sign in with %@" = "%@로 로그인";
