@@ -365,12 +365,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   - continuing work cut off by a quit or update
   - the memory saver
   - the Claude context limit preference
-  - the daily routing evaluation, off unless turned on
+  - the daily routing evaluation, off unless turned on, kept in `evaluation` under the storage folder
   - scheduled tasks and moves to accounts with room, after the newest harness runtimes are found
   - linking tasks started in the Claude app, and following the provider session lists
 
   Closing or hiding the main window, or ending the Windows session, writes drafts, task workspaces, splits, pending
-  state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Without a Windows layer for
+  state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Closing the window to quit,
+  or ending the Windows session, first records the work in progress for the next launch to continue, with an update as
+  the reason when one is downloaded and waiting to install. Without a Windows layer for
   memory pressure, the memory saver releases idle runtimes by how long they have gone unseen and how many are loaded,
   never by pressure.
 - **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the

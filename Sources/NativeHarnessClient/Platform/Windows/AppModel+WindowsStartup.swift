@@ -28,6 +28,6 @@ extension AppModel {
         splits.persistNow()
         StateFileWriter.shared.flush()
         sessionTools.keptRunWriter.flush()
-        UserDefaults.yardlet.synchronize()
+        preferences.synchronize()
     }
 }

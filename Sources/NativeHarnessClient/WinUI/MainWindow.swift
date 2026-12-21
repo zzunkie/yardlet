@@ -67,7 +67,7 @@ final class MainWindow {
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
         placement.restore()
-        window.closed.addHandler { [weak self] _, _ in self?.saveWindowState() }
+        window.closed.addHandler { [weak self] _, _ in self?.saveBeforeQuit() }
 
         let grid = taskPane
         let conversationRow = RowDefinition()
@@ -576,6 +576,11 @@ final class MainWindow {
 
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
+        saveWindowState()
+    }
+
+    func saveBeforeQuit() {
+        model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         saveWindowState()
     }
 
