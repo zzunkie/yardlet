@@ -2140,6 +2140,8 @@
 "Pairing QR code" = "Pairing QR code";
 "Keep this Mac awake on power" = "Keep this Mac awake on power";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "While plugged in, this Mac doesn't sleep on its own. The display can still turn off.";
+"Keep this computer awake on power" = "Keep this computer awake on power";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "While plugged in, this computer doesn't sleep on its own. The display can still turn off.";
 "On another computer, copy the link and open it in Yardlet there." = "On another computer, copy the link and open it in Yardlet there.";
 /* The desktop remote: another Mac's Yardlet in a window of its own (File › Connect to Mac…). */
 "%@ couldn't do that." = "%@ couldn't do that.";

@@ -484,7 +484,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   out of the clipboard's history and off other devices; and the paired devices with their permissions and Remove. The
   remote is the engine's `RemoteControlService`, as on the Mac. `Platform/Windows/WindowsRemoteHost.swift` keeps its
   keys in Credential Manager and its devices and audit log under `%LOCALAPPDATA%\Yardlet\remote`, in the Mac's
-  format. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
+  format. Keep this computer awake on power, the Mac's switch, holds a power request for the system while the
+  remote is on and the computer runs on mains power or has no battery (`Platform/Windows/WindowsPower.swift`,
+  `PowerCreateRequest`, shown in `powercfg /requests`); the display can still turn off. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
   room on the relay. The first time the listener opens, Windows Defender Firewall asks whether Yardlet may take
   connections on private and on public networks; a phone on the same network reaches it only on a network whose
   profile was allowed. A build carries
@@ -680,7 +682,7 @@ executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+", as the
-task composer has none. The remote has nothing that keeps the computer awake on power. Until Foundation
+task composer has none. Until Foundation
 there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that
 does not decrypt from a piece of one: a paired device that sends such a frame holds the frames after it, other phones'
 too, until the bytes reach the limit (4 + 65,535 bytes) and are dropped, and a phone whose frame was dropped is out of
