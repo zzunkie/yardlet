@@ -67,7 +67,7 @@ final class MainWindow {
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
         placement.restore()
-        window.closed.addHandler { [weak self] _, _ in self?.saveWindowState() }
+        window.closed.addHandler { [weak self] _, _ in self?.saveBeforeQuit() }
 
         let grid = taskPane
         let conversationRow = RowDefinition()
@@ -174,9 +174,11 @@ final class MainWindow {
         placement.finishOpening()
 
         Task {
+            let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
             await model.restoreIndex()
             log.write("tasks: \(model.store.sessions.count)")
             model.startPullRequestLookups()
+            model.startBackgroundWork(afterFinding: newestRuntimes)
             followRevealRequests()
             followPairedHosts()
             if shown == .other {
@@ -577,9 +579,15 @@ final class MainWindow {
         saveWindowState()
     }
 
+    func saveBeforeQuit() {
+        model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
+        saveWindowState()
+    }
+
     func saveWindowState() {
         placement.save()
         for drafts in hostDrafts.values { drafts.save() }
+        model.persistBeforeQuit()
     }
 
     func cameForward() {

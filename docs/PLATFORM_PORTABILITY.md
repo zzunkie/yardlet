@@ -362,6 +362,21 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   elevated (`AppNotificationManager.IsSupported()`, confirmed in its source), so Yardlet run as administrator shows
   none, nor does the app on a GitHub Actions runner, whose processes run elevated (its event log says
   `notifications: not supported`) unless the install check opens it at medium integrity.
+- **Work at launch.** Once the task index is read, the Windows app starts the same background work the Mac app does
+  (`Platform/Windows/AppModel+WindowsStartup.swift`):
+  - continuing work cut off by a quit or update
+  - the memory saver
+  - the Claude context limit preference
+  - the daily routing evaluation, off unless turned on, kept in `evaluation` under the storage folder
+  - scheduled tasks and moves to accounts with room, after the newest harness runtimes are found
+  - linking tasks started in the Claude app, and following the provider session lists
+
+  Closing or hiding the main window, or ending the Windows session, writes drafts, task workspaces, splits, pending
+  state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Closing the window to quit,
+  or ending the Windows session, first records the work in progress for the next launch to continue, with an update as
+  the reason when one is downloaded and waiting to install. Without a Windows layer for
+  memory pressure, the memory saver releases idle runtimes by how long they have gone unseen and how many are loaded,
+  never by pressure.
 - **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the
   taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
   its own (class `YardletTrayWindow`), with the tooltip Yardlet and the Mac menu bar's mark: the light parts of the
