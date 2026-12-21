@@ -29,6 +29,7 @@ on:
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableWorkspaceFileReplacement.swift'
       - 'Sources/CSQLiteWindows/**'
       - 'Sources/YardletAgentTools/**'
+      - 'Sources/YardletMCP/**'
       - 'Sources/YardletRemote/**'
       - '!Sources/YardletRemote/RemoteSecureListener.swift'
       - 'Sources/YardletRemoteFixture/**'
@@ -130,6 +131,10 @@ jobs:
           $started = Get-Date
           swift build -c release --product NativeHarnessClient --force-resolved-versions 2>&1 | Tee-Object -FilePath build.log
           $code = $LASTEXITCODE
+          if ($code -eq 0) {
+            swift build -c release --product yardlet-mcp --force-resolved-versions 2>&1 | Tee-Object -FilePath build.log -Append
+            $code = $LASTEXITCODE
+          }
           "BUILD_SECONDS=$([math]::Round(((Get-Date) - $started).TotalSeconds))" | Add-Content $env:GITHUB_ENV
           if ($code -eq 0) { "APP_BIN=$(swift build -c release --show-bin-path)" | Add-Content $env:GITHUB_ENV }
           exit $code
@@ -216,7 +221,7 @@ jobs:
         run: |
           $out = New-Item -ItemType Directory -Force windows-app-bin
           Get-ChildItem $env:APP_BIN -File |
-            Where-Object { $_.Name -eq 'NativeHarnessClient.exe' -or $_.Extension -in '.dll', '.pri', '.winmd' } |
+            Where-Object { $_.Name -in 'NativeHarnessClient.exe', 'yardlet-mcp.exe' -or $_.Extension -in '.dll', '.pri', '.winmd' } |
             Copy-Item -Destination $out
           Get-ChildItem $env:APP_BIN -Directory | Where-Object Name -match 'resources|bundle|^WindowsAppRuntime$' |
             Copy-Item -Destination $out -Recurse
@@ -318,6 +323,8 @@ jobs:
         shell: pwsh
         run: |
           swift build -c release --product NativeHarnessClient --force-resolved-versions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          swift build -c release --product yardlet-mcp --force-resolved-versions
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           swift build -c release --product yardlet-remote-fixture --force-resolved-versions
           exit $LASTEXITCODE

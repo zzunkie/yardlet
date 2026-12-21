@@ -123,6 +123,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     weak var sessions: (any SessionToolHandling)?
     var sharesTerminal: @MainActor () -> Bool = { TerminalSharingPreference.isOn() }
     var codeModeSetting: @MainActor () -> CodeModePreference.Mode = { CodeModePreference.mode() }
+    var showsWidgets = true
     weak var schedules: (any ScheduleToolHandling)?
     weak var approvals: (any AgentToolApprovalHandling)?
     var approvedReadServices: [UUID: Set<String>] = [:]
@@ -182,7 +183,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         guard browserTools || simulatorTools || computerUseTools || suggestions != nil || sessions != nil || schedules != nil
                 || connectors?.offersTools == true,
               let executable = environment.executableURL,
-              FileManager.default.isExecutableFile(atPath: executable.path(percentEncoded: false))
+              ExecutableLookup.current.isProgram(executable)
         else { return nil }
         do {
             try startEndpoint()
@@ -226,7 +227,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             allowed += ComputerUseToolCatalog.tools.filter(\.readOnly).map(\.name)
         }
         return AgentToolServerLaunch(
-            command: executable.path(percentEncoded: false),
+            command: executable.nativePath,
             environment: launchEnvironment,
             privateDirectory: environment.privateDirectory,
             leftOutServerURLs: connectorScope?.leftOutNativeServers.map(\.url) ?? [],
@@ -612,7 +613,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     private func offersWidget(to sessionID: UUID) -> Bool {
-        suggestions != nil && connectorScopes[sessionID]?.harness != .codex
+        showsWidgets && suggestions != nil && connectorScopes[sessionID]?.harness != .codex
     }
 
     private func showWidget(_ arguments: ToolJSON) async -> AgentToolResult {
