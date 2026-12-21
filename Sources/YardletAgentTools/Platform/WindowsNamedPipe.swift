@@ -39,7 +39,7 @@ package enum WindowsNamedPipe {
             case ERROR_PIPE_BUSY:
                 let left = deadline.timeIntervalSinceNow
                 guard left > 0 else { throw UnixSocketError.system("connect", ECONNREFUSED) }
-                _ = path.withCString(encodedAs: UTF16.self) { WaitNamedPipeW($0, DWORD(min(left, 1) * 1000)) }
+                _ = path.withCString(encodedAs: UTF16.self) { WaitNamedPipeW($0, max(1, DWORD(min(left, 1) * 1000))) }
             default:
                 throw UnixSocketError.system("connect", code)
             }
@@ -276,7 +276,9 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
                 continue
             }
             next = nil
-            guard waitForClient(instance) else {
+            let connected = waitForClient(instance)
+            if !stopped { next = try? Self.makeInstance(path: path, security: security, first: false) }
+            guard connected else {
                 CloseHandle(instance)
                 continue
             }
@@ -341,6 +343,7 @@ private final class PipeHangUpWatch: @unchecked Sendable {
     init(_ pipe: PipeHandle, onHangUp: @escaping @Sendable () -> Void) {
         let stop = CreateEventW(nil, true, false, nil)
         self.stop = stop
+        guard stop != nil else { return }
         let finished = finished
         finished.enter()
         let stopEvent = UncheckedHandle(value: stop)

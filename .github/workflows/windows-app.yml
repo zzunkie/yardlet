@@ -29,6 +29,7 @@ on:
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableWorkspaceFileReplacement.swift'
       - 'Sources/CSQLiteWindows/**'
       - 'Sources/YardletAgentTools/**'
+      - 'Sources/YardletMCP/**'
       - 'Sources/YardletRemote/**'
       - '!Sources/YardletRemote/RemoteSecureListener.swift'
       - 'Sources/YardletRemoteFixture/**'

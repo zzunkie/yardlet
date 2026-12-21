@@ -658,8 +658,8 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 switch for checking for updates, and Appearance has no interface size, color preset or code font size, as the Mac's
 has: the Windows screens draw at fixed sizes. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
-with its session, schedule and task suggestion tools, but no connector, terminal, browser, vault or code mode tools,
-since the Windows app has no connector credential storage, terminal, browser host or vault yet. A Windows layer for the rest of what `Platform/Portable/` stands in for:
+with its session, schedule and task suggestion tools, but no connector, terminal, browser, vault, code mode or widget tools,
+since the Windows app has no connector credential storage, terminal, browser host, vault or widget card yet. A Windows layer for the rest of what `Platform/Portable/` stands in for:
 the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks

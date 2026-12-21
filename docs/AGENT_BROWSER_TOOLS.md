@@ -836,7 +836,8 @@ cannot report the configuration, Yardlet leaves the plan setting alone. This als
 - On Windows the endpoint is a named pipe, `\\.\pipe\Yardlet-tools-<pid>-<random>`, with the same framing
   (`Sources/YardletAgentTools/Platform/WindowsNamedPipe.swift`). The app creates its first instance with
   `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a name another program already holds fails instead of being shared, and every
-  instance with a security descriptor that grants access to the app's user alone and `PIPE_REJECT_REMOTE_CLIENTS`. The
+  instance with a security descriptor that grants access to the app's user alone and `PIPE_REJECT_REMOTE_CLIENTS`. Once
+  a caller connects, the app creates the next instance before it answers, so the name never goes away between calls. The
   caller's process comes from `GetNamedPipeClientProcessId`, and `yardlet-mcp.exe` checks with
   `GetNamedPipeServerProcessId` that the pipe it opened is held by the process `YARDLET_TOOLS_APP_PID` names before it
   sends the token; it opens the pipe at the identification level, so the app cannot act as its caller. The app's

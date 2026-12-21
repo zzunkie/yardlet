@@ -25,6 +25,38 @@ final class WindowsNamedPipeTests: XCTestCase {
         XCTAssertThrowsError(try WindowsNamedPipeListener(path: endpoint) { _, _ in Data() })
     }
 
+    func testAnswersCallsThatFollowEachOtherAtOnce() throws {
+        let endpoint = WindowsNamedPipe.endpoint(prefix: "Yardlet-test-")
+        let listener = try WindowsNamedPipeListener(path: endpoint) { body, _ in body }
+        defer { listener.stop() }
+
+        for index in 0..<200 {
+            let body = Data("call \(index)".utf8)
+            let reply = try WindowsNamedPipe.exchange(path: endpoint, request: body, timeout: 10,
+                                                      maximumReplyLength: AgentToolFraming.maximumResultLength)
+            XCTAssertEqual(reply, body)
+        }
+    }
+
+    @MainActor
+    func testOffersTheServerWhenTheHelperIsAnExe() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Yardlet-test-\(UUID().uuidString)",
+                                                                      directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let helper = folder.appending(path: "\(AgentToolEnvironment.executableName).exe")
+        XCTAssertTrue(FileManager.default.createFile(atPath: helper.path(percentEncoded: false), contents: Data()))
+        var environment = AgentToolBroker.Environment(executableURL: helper,
+                                                      endpoint: WindowsNamedPipe.endpoint(prefix: "Yardlet-test-"),
+                                                      privateDirectory: folder)
+        environment.isEnabled = { true }
+        let broker = AgentToolBroker(environment: environment,
+                                     tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: BrowserAgentTabs { nil }))
+
+        let launch = broker.agentToolServer(for: UUID(), workspaceRoots: [])
+        XCTAssertEqual(launch?.command, helper.nativePath)
+    }
+
     func testTellsNothingListeningFromAnotherServer() throws {
         let missing = WindowsNamedPipe.endpoint(prefix: "Yardlet-test-")
         XCTAssertThrowsError(try WindowsNamedPipe.exchange(path: missing, request: Data("x".utf8), timeout: 2,

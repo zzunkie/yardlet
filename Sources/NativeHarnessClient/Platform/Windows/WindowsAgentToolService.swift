@@ -14,7 +14,7 @@ final class WindowsAgentToolService {
     nonisolated static var executableURL: URL? {
         guard let app = Bundle.main.executableURL else { return nil }
         let helper = app.deletingLastPathComponent().appending(path: "\(AgentToolEnvironment.executableName).exe")
-        return FileManager.default.isExecutableFile(atPath: helper.path(percentEncoded: false)) ? helper : nil
+        return ExecutableLookup.current.isProgram(helper) ? helper : nil
     }
 
     private init() {
@@ -30,6 +30,7 @@ final class WindowsAgentToolService {
                                  tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
         broker.sharesTerminal = { false }
         broker.codeModeSetting = { .off }
+        broker.showsWidgets = false
         broker.startEndpoint = { [unowned self] in try startListener() }
     }
 
