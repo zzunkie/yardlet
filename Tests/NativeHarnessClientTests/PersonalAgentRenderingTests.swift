@@ -97,9 +97,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
         let directory = try WindowlessRender.directory("personal-agent-tabs-qa")
         let size = NSSize(width: 1280, height: 800)
         for appearance in WindowlessRender.Appearance.allCases {
+            for split in model.splits.splits { model.splits.dissolve(split.id) }
             model.splits.activate(.session(task.id))
             for tab in model.splits.tabs where tab != .session(task.id) { model.splits.closeTab(tab) }
-            for split in model.splits.splits { model.splits.dissolve(split.id) }
             let reader = RenderedPersonalAgentReader(agents: [atlas, juniper], messages: messages)
             let host = WindowlessRender.Host(MainWindow(model: model) { reader }
                 .environment(\.colorScheme, appearance.colorScheme)

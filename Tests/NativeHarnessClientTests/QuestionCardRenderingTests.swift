@@ -175,10 +175,11 @@ final class QuestionCardRenderingTests: XCTestCase {
         }
     }
 
-    func testSkipOnTheLastQuestionSendsOnTheFirstClick() throws {
+    func testSkipOnTheLastQuestionClosesTheCardOnTheFirstClickWithoutSending() throws {
         final class Replies { var sent: [String] = [] }
         let replies = Replies()
-        let questions = [CodexAsyncQuestion(title: "Anything else before I start?", options: [], itemID: "q-1")]
+        let questions = [CodexAsyncQuestion(title: "Anything else before I start?", options: [],
+                                            itemID: "skip-\(UUID().uuidString)")]
         let directory = try WindowlessRender.directory("composer-stream-qa")
         try WindowlessRender.hostedInBothAppearances("question-card-skip", in: directory,
                                                      size: NSSize(width: 640, height: 240)) { appearance in
@@ -191,7 +192,9 @@ final class QuestionCardRenderingTests: XCTestCase {
         host.settle()
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Skip")))
         host.settle(passes: 2)
-        XCTAssertEqual(replies.sent.count, 1)
+        XCTAssertEqual(replies.sent, [])
+        XCTAssertEqual(CodexQuestionSkips.shared.unskipped(questions), [])
+        XCTAssertFalse(host.accessibilityElements().contains { $0.label == L10n.string("Skip") })
     }
 
     private static func codexCard(_ questions: [CodexAsyncQuestion], onAnswer: @escaping (String) -> Void,

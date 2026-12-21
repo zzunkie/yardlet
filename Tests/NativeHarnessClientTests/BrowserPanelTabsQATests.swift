@@ -70,11 +70,12 @@ final class BrowserPanelTabsQATests: XCTestCase {
         let model: AppModel
         let task: SessionRecord
         let legacy: SessionRecord
+        let others: [SessionRecord]
         let host: () -> StandInHost?
         let client: BrowserHostClient
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(otherTitles: [String] = []) throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-browser-panel-tabs-\(UUID().uuidString)")
         let folder = root.appending(path: "yardlet")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -88,7 +89,10 @@ final class BrowserPanelTabsQATests: XCTestCase {
                                  title: "Fix the sign-in screen")
         let legacy = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: cli,
                                    title: "Browser tab from an earlier build")
-        let sessions = [task, legacy]
+        let others = otherTitles.map {
+            SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: cli, title: $0)
+        }
+        let sessions = [task, legacy] + others
         defaults.set(Data(#"""
         {"version":1,"panelsRevision":2,
          "panels":{"trailingSurfaceID":"browser","isTerminalPresented":false,
@@ -122,7 +126,7 @@ final class BrowserPanelTabsQATests: XCTestCase {
         )
         addTeardownBlock { await model.shutdown() }
         _ = model.projects.ensureProject(forRoot: folder)
-        return Fixture(model: model, task: task, legacy: legacy, host: { host }, client: client)
+        return Fixture(model: model, task: task, legacy: legacy, others: others, host: { host }, client: client)
     }
 
     private func window(_ fixture: Fixture, _ appearance: WindowlessRender.Appearance, size: NSSize = size) -> some View {
@@ -964,7 +968,8 @@ final class BrowserPanelTabsQATests: XCTestCase {
     }
 
     func testATabDragsFromTheTitleBarWithoutMovingTheWindow() throws {
-        let fixture = try makeFixture()
+        let fixture = try makeFixture(otherTitles: ["Update the changelog"])
+        let third = WindowItem.session(try XCTUnwrap(fixture.others.first).id)
         let model = fixture.model, task = fixture.task, client = fixture.client
         let workspace = model.taskWorkspaces.state(for: task.id)
         model.splits.activate(.session(task.id))
@@ -1076,7 +1081,7 @@ final class BrowserPanelTabsQATests: XCTestCase {
         let last = try XCTUnwrap(tabFrames().last)
         let resting = CGPoint(x: last.maxX + 40, y: y)
         XCTAssertTrue(try isMovable(at: resting), "past the last tab")
-        model.splits.newTab()
+        model.splits.openInNewTab(third)
         host.settle { model.splits.tabs.count == 3 && tabFrames().count == 3 && !host.window.isMovable }
         XCTAssertTrue(tabFrames().contains { $0.contains(resting) }, "the new tab came under the pointer")
         XCTAssertFalse(host.window.isMovable, "on the new tab, which came under the resting pointer")
@@ -1092,7 +1097,10 @@ final class BrowserPanelTabsQATests: XCTestCase {
 
         XCTAssertTrue(try isMovable(at: CGPoint(x: resting.x, y: ParityTheme.windowTabBarHeight + 80)), "off the tabs")
         host.windowUnderPointerQueries = 0
-        model.splits.newTab()
+        let closed = try XCTUnwrap([.session(task.id), .session(fixture.legacy.id), third].first {
+            !model.splits.tabs.contains($0)
+        })
+        model.splits.openInNewTab(closed)
         host.settle { model.splits.tabs.count == 3 && tabFrames().count == 3 }
         host.settle(passes: 2)
         XCTAssertEqual(host.windowUnderPointerQueries, 0, "tabs off the pointer asked which window is under it")
