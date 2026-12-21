@@ -1267,7 +1267,10 @@ the person chose, once; following adds and updates the rest, read-only (`Session
     (the new-task account, or else the first account, `ProviderConnectionStore.defaultImportChoice`). Both open and
     archived sessions, but only those whose `cliSessionId` history is in that account's
     `projects/<folder name>/<id>.jsonl` (`followedConversations`). If one session has files under several orgs or
-    accounts, it counts as open if any of them is open, and as the one open file with the most recent activity. The only
+    accounts, it counts as open if any of them is open, and as the one open file with the most recent activity. A session
+    that moved to a new conversation keeps the IDs of those it left (`priorCliSessionIds`); each of those counts as
+    archived, from when the session left it (`priorCliSessionLeftAt`), unless another session is on it now, so the task
+    it came in as does not stay listed beside the current one under the same name. The only
     title followed is the Claude app's own `title` (without it the title is not followed, and on import the name still
     comes from the history).
   - Codex: `thread/list` on the App Server of the default Codex sign-in, as in the import sheet (the same `sourceKinds`;

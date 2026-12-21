@@ -167,6 +167,42 @@ final class SessionListFollowTests: XCTestCase {
             .map(\.providerSessionID)), [Self.ids[0], Self.ids[2], Self.ids[3]])
     }
 
+    func testAConversationASessionLeftFollowsItAsArchived() throws {
+        let desktop = root.appending(path: "claude-code-sessions")
+        let config = root.appending(path: "config")
+        let project = root.appending(path: "project")
+        try writeSession(desktop, sessionFile(id: Self.ids[0], cwd: project, title: "Planner", activity: 9_000, earlier: [
+            (Self.ids[1], 4_000), (Self.ids[2], nil), (Self.ids[3], 5_000)]))
+        try writeSession(desktop, sessionFile(id: Self.ids[3], cwd: project, title: "Other", activity: 8_000))
+        try writeSession(desktop, sessionFile(id: Self.ids[4], cwd: project, title: "Gone", earlier: [(Self.ids[5], 1_000)]))
+        for id in Self.ids[0...3] + [Self.ids[5]] { try transcript(config, project, id) }
+
+        let followed = ClaudeDesktopSessionCatalog.followedConversations(root: desktop, configDirectory: config)
+        let byID = Dictionary(uniqueKeysWithValues: followed.map { ($0.conversation.providerSessionID, $0) })
+        XCTAssertEqual(Set(byID.keys), Set(Self.ids[0...3]),
+                       "A session whose current conversation cannot be read keeps the one it left")
+        XCTAssertEqual(byID.filter { $0.value.isArchived }.keys.sorted(), [Self.ids[1], Self.ids[2]],
+                       "One another session is on now is that session's")
+        XCTAssertEqual(byID[Self.ids[1]]?.lastActivity, Date(timeIntervalSince1970: 4), "When the session left it")
+        XCTAssertEqual(byID[Self.ids[2]]?.lastActivity, Date(timeIntervalSince1970: 9), "Else the session's own")
+
+        func task(_ id: String, _ updated: TimeInterval, pinned: Bool = false) -> SessionRecord {
+            SessionRecord(harness: .claudeCode, workspaceURL: project, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                          title: "Planner", updatedAt: Date(timeIntervalSince1970: updated), providerSessionID: id,
+                          isPinned: pinned)
+        }
+        func archives(_ tasks: [SessionRecord]) -> Set<UUID> {
+            Set(SessionListFollow.plan(followed, state: SessionListFollow.State(
+                tasks: tasks, indexed: [], task: { conversation in
+                    tasks.first { $0.providerSessionID == conversation.providerSessionID }
+                }, isBusy: { _ in false })).archives.keys)
+        }
+        let now = task(Self.ids[0], 9), left = task(Self.ids[1], 3)
+        XCTAssertEqual(archives([now, left]), [left.id])
+        XCTAssertEqual(archives([now, task(Self.ids[1], 6)]), [], "One continued in Yardlet since stays")
+        XCTAssertEqual(archives([now, task(Self.ids[1], 3, pinned: true)]), [], "So does one the person pinned")
+    }
+
     func testTheIndexKnowsListedArchivedAndDeletedSessions() async throws {
         let repository = try SQLiteSessionRepository(databaseURL: root.appending(path: "index.sqlite3"))
         func record(_ id: String?, _ harness: HarnessKind = .claudeCode) -> SessionRecord {
@@ -603,7 +639,7 @@ final class SessionListFollowTests: XCTestCase {
     }
 
     private func sessionFile(id: String, cwd: URL, title: String?, archived: Bool = false,
-                             activity: Int64 = 1_791_000_000_000) -> Data {
+                             activity: Int64 = 1_791_000_000_000, earlier: [(id: String, leftAt: Int64?)] = []) -> Data {
         var value: [String: JSONValue] = [
             "sessionId": .string("local_\(UUID().uuidString.lowercased())"), "cliSessionId": .string(id),
             "cwd": .string(cwd.path(percentEncoded: false)), "originCwd": .string(cwd.path(percentEncoded: false)),
@@ -611,6 +647,12 @@ final class SessionListFollowTests: XCTestCase {
             "lastFocusedAt": .integer(activity), "permissionMode": .string("default")
         ]
         if let title { value["title"] = .string(title) }
+        if !earlier.isEmpty {
+            value["priorCliSessionIds"] = .array(earlier.map { .string($0.id) })
+            value["priorCliSessionLeftAt"] = .object(Dictionary(uniqueKeysWithValues: earlier.compactMap { prior in
+                prior.leftAt.map { (prior.id, JSONValue.integer($0)) }
+            }))
+        }
         return (try? JSONEncoder().encode(JSONValue.object(value))) ?? Data()
     }
 
