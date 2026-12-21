@@ -71,9 +71,13 @@ struct TaskPullRequestBadge: Equatable, Sendable {
         }
         self.facts = facts
         repository = pullRequest.repository
+        subject = pullRequest.title
     }
 
     private let repository: String?
+    let subject: String?
+
+    var menuTitle: String { ([title, subject].compactMap { $0 } + facts).joined(separator: " · ") }
 
     var help: String {
         let place = repository.map { "\($0) #\(number)" } ?? title

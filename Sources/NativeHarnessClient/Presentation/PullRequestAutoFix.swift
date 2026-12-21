@@ -28,6 +28,7 @@ struct PullRequestAutoFixRecord: Codable, Equatable, Sendable {
     var choice: Choice?
     var pullRequestURL: URL?
     var folderPath: String?
+    var taskID: UUID?
     var sentEvents: [String] = []
     var lastSentAt: Date?
 
@@ -117,9 +118,10 @@ final class PullRequestAutoFixStore {
     func record(for taskID: UUID) -> PullRequestAutoFixRecord? { records[taskID] }
 
     func setChoice(_ choice: PullRequestAutoFixRecord.Choice, for taskID: UUID, pullRequestURL: URL?,
-                   folder: URL?) {
+                   folder: URL?, owner: UUID? = nil) {
         var record = records[taskID] ?? PullRequestAutoFixRecord()
         record.choice = choice
+        if let owner { record.taskID = owner }
         if let pullRequestURL { record.pullRequestURL = pullRequestURL }
         if let folder { record.folderPath = folder.path(percentEncoded: false) }
         save(record, for: taskID)
@@ -140,8 +142,17 @@ final class PullRequestAutoFixStore {
         save(record, for: taskID)
     }
 
+    func move(_ source: UUID, to target: UUID, owner: UUID?) {
+        guard var record = records.removeValue(forKey: source) else { return }
+        record.taskID = owner
+        records[target] = record
+        write()
+    }
+
     func forget(_ taskID: UUID) {
-        guard records.removeValue(forKey: taskID) != nil else { return }
+        let left = records.filter { $0.key != taskID && $0.value.taskID != taskID }
+        guard left.count != records.count else { return }
+        records = left
         write()
     }
 

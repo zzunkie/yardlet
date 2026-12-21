@@ -63,13 +63,15 @@ final class TaskPullRequestTests: XCTestCase {
         return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 
-    func testTheFirstScanReadsBackFromTheEndAndStopsAtTheNewestLink() throws {
+    func testTheFirstScanReadsBackFromTheEndAndListsEachPullRequestNewestFirst() throws {
         let data = Self.transcript(megabytes: 3, links: [(0.1, 3), (0.5, 4)])
         var read = 0
         let scan = try Self.scan(data, reads: &read)
-        XCTAssertEqual(scan.link?.number, 4)
+        XCTAssertEqual(scan.links.map(\.number), [4, 3])
         XCTAssertEqual(scan.scannedThrough, Int64(data.count))
-        XCTAssertLessThan(read, data.count, "it stopped at the newest link")
+        XCTAssertEqual(read, data.count, "each part is read once")
+        let repeated = Self.transcript(megabytes: 0.1, links: [(0.2, 5), (0.4, 6), (0.6, 5)])
+        XCTAssertEqual(try Self.scan(repeated).links.map(\.number), [5, 6])
 
         let far = Self.transcript(megabytes: 3, links: [(0.05, 8)])
         XCTAssertNil(try Self.scan(far, maximumFirstScanBytes: 1_048_576).link)
@@ -99,7 +101,7 @@ final class TaskPullRequestTests: XCTestCase {
         let partial = Self.linkLine(22)
         data.append(Data(partial.prefix(30).utf8))
         let third = try Self.scan(data, previous: second)
-        XCTAssertEqual(third.link?.number, 21)
+        XCTAssertEqual(third.links.map(\.number), [21, 20])
         XCTAssertEqual(third.scannedThrough, Int64(data.count - 30))
         data.append(Data((partial.dropFirst(30) + "\n").utf8))
         XCTAssertEqual(try Self.scan(data, previous: third).link?.number, 22)
@@ -128,6 +130,29 @@ final class TaskPullRequestTests: XCTestCase {
         try handle.close()
         XCTAssertEqual(try reader.pullRequestLinkScan(sessionID: sessionID, previous: first)?.link?.number, 32)
         XCTAssertNil(try reader.pullRequestLinkScan(sessionID: "6b0c9d0e-1111-4222-8333-944455556666", previous: nil))
+    }
+
+    func testTheClaudeAppsSessionFileListsEveryPullRequestOfAConversation() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "pr-app-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = root.appending(path: "org/account")
+        try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
+        let file = account.appending(path: "local_1.json")
+        let id = "5b0c9d0e-1111-4222-8333-944455556666"
+        func write(_ pullRequests: String) throws {
+            try Data(#"{"cliSessionId": "\#(id)", "cwd": "/tmp/repo", "prs": [\#(pullRequests)]}"#.utf8).write(to: file)
+        }
+        let first = #"{"prNumber": 7, "repo": "o/r", "url": "https://github.com/o/r/pull/7", "state": "OPEN"}"#
+        try write(first + #", {"prNumber": 8, "url": "file:///tmp/8"}, {"prNumber": 9, "url": "https://github.com/o/r/pull/9"}"#)
+        let links = ClaudeAppPullRequestLinks(root: root)
+        let start = Date(timeIntervalSince1970: 1_000)
+        let read = links.links(for: id.uppercased(), now: start)
+        XCTAssertEqual(read.map(\.number), [9, 7], "newest first, web links only")
+        XCTAssertEqual(read.map(\.repository), ["o/r", "o/r"])
+        XCTAssertEqual(links.links(for: "another", now: start), [])
+        try write(first)
+        XCTAssertEqual(links.links(for: id, now: start.addingTimeInterval(1)).count, 2, "the files are not read on every look")
+        XCTAssertEqual(links.links(for: id, now: start.addingTimeInterval(10)).map(\.number), [7])
     }
 
     func testALaterScanReadsTheFileItFoundAndAMovedOneIsLookedForAgain() throws {
@@ -230,8 +255,8 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(none, .none)
         let calls = await fake.calls
         XCTAssertEqual(calls.map(\.arguments), [
-            ["pr", "view", "https://github.com/o/r/pull/77", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup"],
-            ["pr", "view", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup"]
+            ["pr", "view", "https://github.com/o/r/pull/77", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"],
+            ["pr", "view", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"]
         ])
         XCTAssertEqual(calls.map(\.directory), [folder, folder])
 
@@ -329,15 +354,16 @@ final class TaskPullRequestTests: XCTestCase {
     }
 
     @MainActor
-    private func monitor(link: LinkBox, branch: String? = "feature", cli: FakeGitHubCLI,
+    private func monitor(link: LinkBox, others: LinkBox = LinkBox(nil), branch: String? = "feature", cli: FakeGitHubCLI,
                          clock: PullRequestTestClock) -> TaskPullRequestMonitor {
         let monitor = TaskPullRequestMonitor()
         monitor.now = { clock.now }
         monitor.lookInterval = .seconds(3_600)
         monitor.start(TaskPullRequestSources(
-            scanLink: { _, _ in link.value.map { ClaudePullRequestLinkScan(file: Self.identity, scannedThrough: 1, link: $0) } },
+            scanLink: { _, _ in link.value.map { ClaudePullRequestLinkScan(file: Self.identity, scannedThrough: 1, links: [$0]) } },
             gitHubBranch: { _ in branch },
-            gitHub: GitHubPullRequestClient(cli: cli)
+            gitHub: GitHubPullRequestClient(cli: cli),
+            appLinks: { _ in [others.value, link.value].compactMap { $0 } }
         ))
         return monitor
     }
@@ -375,6 +401,44 @@ final class TaskPullRequestTests: XCTestCase {
         await monitor.lookAtShownTasks()
         XCTAssertEqual(monitor.questionCount, 2)
         XCTAssertEqual(monitor.pullRequest(for: target.taskID)?.number, 77, "what was known stays for the row")
+    }
+
+    @MainActor
+    func testATasksOtherPullRequestsShowBesideTheCurrentOneAndAreAskedAboutOnlyInView() async {
+        func link(_ number: Int) -> TaskPullRequestLink {
+            TaskPullRequestLink(number: number, url: URL(string: "https://github.com/o/r/pull/\(number)")!, repository: "o/r")
+        }
+        let cli = FakeGitHubCLI { arguments, _ in
+            let number = arguments.compactMap { $0.split(separator: "/").last.flatMap { Int($0) } }.first ?? 0
+            let json: [String: Any] = ["number": number, "url": "https://github.com/o/r/pull/\(number)",
+                                       "state": number == 78 ? "MERGED" : "OPEN", "title": "Change \(number)"]
+            return .init(status: 0, output: try JSONSerialization.data(withJSONObject: json), errorText: "")
+        }
+        let clock = PullRequestTestClock()
+        let others = LinkBox(link(78))
+        let monitor = monitor(link: LinkBox(link(77)), others: others, cli: cli, clock: clock)
+        let target = Self.claudeTarget()
+
+        await monitor.showRow(target).value
+        XCTAssertEqual(monitor.pullRequest(for: target.taskID)?.number, 77)
+        XCTAssertEqual(monitor.otherPullRequests(for: target.taskID).map(\.number), [78])
+        XCTAssertNil(monitor.otherPullRequests(for: target.taskID).first?.state)
+        XCTAssertEqual(monitor.questionCount, 1, "a sidebar row asks about its current one only")
+
+        clock.now += 1_000
+        await monitor.show([target]).value
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(monitor.otherPullRequests(for: target.taskID).first?.state, .merged)
+        XCTAssertEqual(monitor.otherPullRequests(for: target.taskID).first?.title, "Change 78")
+        XCTAssertEqual(monitor.pullRequest(for: target.taskID)?.number, 77)
+        let asked = monitor.questionCount
+        clock.now += 1_000
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(monitor.questionCount, asked + 1, "a merged one is not asked about again")
+
+        others.value = nil
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(monitor.otherPullRequests(for: target.taskID), [])
     }
 
     @MainActor

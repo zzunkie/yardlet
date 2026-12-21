@@ -64,6 +64,48 @@ final class TaskPullRequestRenderingTests: XCTestCase {
         XCTAssertFalse(none.accessibilityElements().contains { $0.label.hasPrefix(L10n.format("Pull request #%@", String(123))) })
     }
 
+    func testTheTitleBarShowsATasksOtherPullRequestsAndGathersThemWhenNarrow() throws {
+        let directory = try WindowlessRender.directory("pr-badge-qa")
+        func other(_ number: Int, _ state: TaskPullRequest.State, checks: TaskPullRequest.Checks? = nil) -> TaskPullRequest {
+            TaskPullRequest(number: number, url: URL(string: "https://github.com/o/r/pull/\(number)")!, repository: "o/r",
+                            state: state, checks: checks, title: "Change \(number)")
+        }
+        let others = [other(1_352, .open, checks: .pending), other(1_340, .merged), other(1_330, .closed), other(1_320, .draft)]
+        let session = Self.session()
+        let current = Self.states[1].pullRequest
+        let rows: [(CGFloat, Int)] = [(1_000, 1), (1_200, 4), (1_000, 4), (800, 1), (700, 4)]
+        let size = NSSize(width: 1_200, height: ParityTheme.titleBarHeight * CGFloat(rows.count))
+        for appearance in WindowlessRender.Appearance.allCases {
+            let sheet = VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    TitleBarShowcase(session: session, pullRequest: current, others: Array(others.prefix(row.1)))
+                        .frame(width: row.0)
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(ParityTheme.canvas)
+            .environment(\.colorScheme, appearance.colorScheme)
+            let capture = try WindowlessRender.hosted(sheet, size: size, appearance: appearance, passes: 4)
+            try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "title-bar-others-\(appearance.suffix).png"))
+        }
+        func labels(width: CGFloat) -> [String] {
+            let host = WindowlessRender.Host(
+                TitleBarShowcase(session: session, pullRequest: current, others: others).frame(width: width),
+                size: NSSize(width: width, height: ParityTheme.titleBarHeight), appearance: .light)
+            defer { host.close() }
+            host.settle(passes: 4)
+            return host.accessibilityElements().map(\.label)
+        }
+        let wide = labels(width: 1_200)
+        for number in [123, 1_352, 1_340] {
+            XCTAssertTrue(wide.contains(L10n.format("Pull request #%@", String(number))), "\(number) in \(wide)")
+        }
+        XCTAssertFalse(wide.contains(L10n.format("Pull request #%@", "1330")))
+        for shown in [wide, labels(width: 700)] {
+            XCTAssertTrue(shown.contains(L10n.string("This task's other pull requests")), "\(shown)")
+        }
+    }
+
     func testPressingTheBadgeOpensThePullRequest() throws {
         var opened: [URL] = []
         let badge = TaskPullRequestBadgeView(badge: TaskPullRequestBadge(Self.states[1].pullRequest)) { opened.append($0) }
@@ -397,6 +439,7 @@ extension TaskPullRequestRenderingTests {
 private struct TitleBarShowcase: View {
     let session: SessionRecord
     let pullRequest: TaskPullRequest?
+    var others: [TaskPullRequest] = []
     var servers: [TaskServerPort] = []
     var onOpenServer: (SessionRecord, TaskServerPort) -> Void = { _, _ in }
     @State private var panels = TaskSurfaceNavigationProjection.PanelState()
@@ -412,7 +455,7 @@ private struct TitleBarShowcase: View {
                 onToggleSessionRail: {}, panelState: $panels, focusedSurface: $focusedSurface,
                 onToggleSidebar: {}, onNewTask: {}, onResume: { _ in }, onRename: { _ in },
                 onTogglePinned: { _ in }, onArchive: { _ in }, onBackToConversation: { _ in },
-                pullRequest: pullRequest, onOpenPullRequest: { _ in },
+                pullRequest: pullRequest, otherPullRequests: others, onOpenPullRequest: { _ in },
                 servers: { [servers] _ in servers }, onOpenServer: onOpenServer
             )
         }

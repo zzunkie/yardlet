@@ -3361,6 +3361,7 @@
 "and %lld more" = "and %lld more";
 "Opens in this task's browser" = "Opens in this task's browser";
 "This task's servers" = "This task's servers";
+"This task's other pull requests" = "This task's other pull requests";
 
 /* MCP registries and programs on this Mac (2026-10-27) */
 "The registry asked Yardlet to wait. Try again in a minute." = "The registry asked Yardlet to wait. Try again in a minute.";

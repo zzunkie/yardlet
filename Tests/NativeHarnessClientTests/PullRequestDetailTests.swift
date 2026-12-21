@@ -302,6 +302,54 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertFalse(calls.contains { $0.starts(with: ["pr", "merge"]) || $0.starts(with: ["run", "rerun"]) })
     }
 
+    func testATasksOtherPullRequestHasItsOwnDetailsAndAutoFixAndWritesToTheTask() async throws {
+        let answers = AnswerBox(Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS")))
+        var fake: FakeGitHubCLI?
+        let center = center(answers, cli: &fake)
+        let task = UUID()
+        var asked: [UUID] = []
+        var sent: [UUID] = []
+        center.isTaskIdle = { id in
+            asked.append(id)
+            return true
+        }
+        center.deliver = { id, _ in
+            sent.append(id)
+            return true
+        }
+        func pullRequest(_ number: Int, state: TaskPullRequest.State? = .open) -> TaskPullRequest {
+            TaskPullRequest(number: number, url: URL(string: "https://github.com/o/r/pull/\(number)")!, repository: "o/r", state: state)
+        }
+        let (first, second) = (pullRequest(1), pullRequest(2))
+        let key = PullRequestDetailCenter.key(taskID: task, other: second.url)
+        center.show(taskID: task, pullRequest: first, folder: Self.folder)
+        center.showOthers([second, pullRequest(3, state: .merged)], of: task, folder: Self.folder)
+        XCTAssertEqual(center.state(for: task)?.url, first.url)
+        XCTAssertEqual(center.state(for: key)?.url, second.url)
+        XCTAssertNil(center.state(for: PullRequestDetailCenter.key(taskID: task, other: pullRequest(3).url)))
+        try await waitUntil { center.state(for: key)?.detail != nil && center.state(for: task)?.detail != nil }
+
+        center.requestMerge(taskID: key, .merge(.squash))
+        XCTAssertNil(center.state(for: task)?.pendingMerge)
+        center.cancelMerge(taskID: key)
+
+        center.setAutoFix(true, taskID: key)
+        try await waitUntil { center.autoFix.record(for: key)?.lastSentAt != nil }
+        XCTAssertEqual(sent, [task])
+        XCTAssertEqual(Set(asked), [task])
+        XCTAssertNil(center.autoFix.record(for: task))
+
+        center.setAutoFix(false, taskID: task)
+        center.show(taskID: task, pullRequest: second, folder: Self.folder)
+        center.showOthers([first], of: task, folder: Self.folder)
+        XCTAssertEqual(center.autoFix.record(for: task)?.isOn, true, "the choice stays with its pull request")
+        XCTAssertNil(center.autoFix.record(for: key))
+        XCTAssertEqual(center.autoFix.record(for: PullRequestDetailCenter.key(taskID: task, other: first.url))?.choice, .off)
+        center.forget(task)
+        XCTAssertTrue(center.autoFix.records.isEmpty)
+        XCTAssertNil(center.state(for: key))
+    }
+
     func testAnAutoFixTaskOffScreenIsLookedAtFromItsRecord() async throws {
         let answers = AnswerBox(Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS")))
         var fake: FakeGitHubCLI?

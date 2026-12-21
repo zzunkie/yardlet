@@ -5,6 +5,7 @@ import Observation
 @Observable
 final class TaskPullRequestMonitor {
     @ObservationIgnored let pullRequests = TaskStateTable<TaskPullRequest>()
+    @ObservationIgnored let others = TaskStateTable<[TaskPullRequest]>()
 
     @ObservationIgnored private(set) var sources: TaskPullRequestSources?
     @ObservationIgnored var policy = TaskPullRequestRefreshPolicy()
@@ -26,6 +27,7 @@ final class TaskPullRequestMonitor {
     private struct Record {
         var scan: ClaudePullRequestLinkScan?
         var link: TaskPullRequestLink?
+        var otherLinks: [TaskPullRequestLink] = []
         var subject: Subject?
         var lastAsked: Date?
     }
@@ -41,6 +43,15 @@ final class TaskPullRequestMonitor {
 
     func setPullRequest(_ pullRequest: TaskPullRequest?, for taskID: UUID) {
         pullRequests[taskID] = pullRequest
+    }
+
+    func otherPullRequests(for taskID: UUID) -> [TaskPullRequest] {
+        others[taskID] ?? []
+    }
+
+    func setOtherPullRequests(_ pullRequests: [TaskPullRequest], for taskID: UUID) {
+        let shown = pullRequests.isEmpty ? nil : pullRequests
+        if others[taskID] != shown { others[taskID] = shown }
     }
 
     @discardableResult
@@ -161,12 +172,15 @@ final class TaskPullRequestMonitor {
         let previousScan = records[id]?.scan
         let read = await Task.detached(priority: .utility) {
             let scan = target.claudeConversation.flatMap { sources.scanLink($0, previousScan) }
-            return (scan: scan, branch: scan?.link == nil ? sources.gitHubBranch(target.workspaceURL) : nil)
+            let links = TaskPullRequestLink.distinct(
+                (scan?.links ?? []) + (target.claudeConversation.map(sources.appLinks) ?? []))
+            return (scan: scan, links: links, branch: links.isEmpty ? sources.gitHubBranch(target.workspaceURL) : nil)
         }.value
         guard isShown(target) else { return }
         var record = records[id] ?? Record()
         record.scan = read.scan
-        record.link = read.scan?.link
+        record.link = read.links.first
+        record.otherLinks = Array(read.links.dropFirst())
         let folder = ProjectSidebarPresentation.normalizedPath(for: target.workspaceURL)
         let subject: Subject? = record.link.map { .link($0.url.absoluteString) }
             ?? read.branch.map { .branch(folder: folder, branch: $0) }
@@ -192,12 +206,53 @@ final class TaskPullRequestMonitor {
             apply(last.answer, about: subject, link: record.link, to: id)
         }
         records[id] = record
+        async let othersAsked: Void = lookAtOthers(of: target, occasion: occasion)
+        await askAboutCurrent(subject, subjectChanged: subjectChanged, of: target, occasion: occasion)
+        await othersAsked
+    }
+
+    private func lookAtOthers(of target: TaskPullRequestTarget,
+                              occasion: TaskPullRequestRefreshPolicy.Occasion) async {
+        let id = target.taskID
+        showOthers(for: id)
+        guard focused[id] != nil else { return }
+        for link in records[id]?.otherLinks ?? [] {
+            let subject = Subject.link(link.url.absoluteString)
+            let last = lastAnswers[subject]
+            var settled = false
+            if case let .found(pullRequest)? = last?.answer { settled = pullRequest.isSettled }
+            guard policy.shouldAsk(lastAsked: last?.askedAt, now: now(), occasion: occasion, subjectChanged: false,
+                                   settled: settled) else { continue }
+            await ask(subject, askedAt: now(), in: target.workspaceURL, occasion: occasion)
+        }
+    }
+
+    private func showOthers(for id: UUID) {
+        let known = otherPullRequests(for: id)
+        setOtherPullRequests((records[id]?.otherLinks ?? []).map { link in
+            let named = TaskPullRequest(link: link)
+            if case let .found(answer)? = lastAnswers[.link(link.url.absoluteString)]?.answer,
+               answer.number == link.number { return answer.named(by: link) }
+            return known.first { $0.isSamePullRequest(as: named) } ?? named
+        }, for: id)
+    }
+
+    private func askAboutCurrent(_ subject: Subject?, subjectChanged: Bool, of target: TaskPullRequestTarget,
+                                 occasion: TaskPullRequestRefreshPolicy.Occasion) async {
+        let id = target.taskID
         guard let subject else { return }
         let settled = pullRequests[id]?.isSettled == true
-        guard policy.shouldAsk(lastAsked: record.lastAsked, now: now(), occasion: occasion,
+        guard policy.shouldAsk(lastAsked: records[id]?.lastAsked, now: now(), occasion: occasion,
                                isFocused: focused[id] != nil, subjectChanged: subjectChanged,
                                settled: settled) else { return }
-        records[id]?.lastAsked = now()
+        let askedAt = now()
+        records[id]?.lastAsked = askedAt
+        await ask(subject, askedAt: askedAt, in: target.workspaceURL, occasion: occasion)
+    }
+
+    private func ask(_ subject: Subject, askedAt: Date, in folder: URL,
+                     occasion: TaskPullRequestRefreshPolicy.Occasion) async {
+        guard let sources else { return }
         guard asking.insert(subject).inserted else { return }
         defer { asking.remove(subject) }
 
@@ -209,15 +264,17 @@ final class TaskPullRequestMonitor {
         switch subject {
         case let .link(text):
             guard let url = URL(string: text) else { return }
-            answer = await sources.gitHub.pullRequest(at: url, in: target.workspaceURL)
+            answer = await sources.gitHub.pullRequest(at: url, in: folder)
         case let .branch(_, branch):
-            answer = await sources.gitHub.pullRequest(forBranch: branch, in: target.workspaceURL)
+            answer = await sources.gitHub.pullRequest(forBranch: branch, in: folder)
         }
-        let askedAt = records[id]?.lastAsked ?? now()
         lastAnswers[subject] = (askedAt, answer)
         for (taskID, other) in records where other.subject == subject {
-            if taskID != id { records[taskID]?.lastAsked = askedAt }
+            records[taskID]?.lastAsked = askedAt
             apply(answer, about: subject, link: other.link, to: taskID)
+        }
+        for (taskID, other) in records where other.otherLinks.contains(where: { .link($0.url.absoluteString) == subject }) {
+            showOthers(for: taskID)
         }
     }
 
@@ -227,10 +284,7 @@ final class TaskPullRequestMonitor {
         case var .found(pullRequest):
             if case .link = subject, let link {
                 guard pullRequest.number == link.number else { return }
-                pullRequest = TaskPullRequest(number: link.number, url: link.url,
-                                              repository: link.repository ?? pullRequest.repository,
-                                              source: .transcriptLink, state: pullRequest.state,
-                                              checks: pullRequest.checks, review: pullRequest.review)
+                pullRequest = pullRequest.named(by: link)
             }
             if pullRequests[id] != pullRequest { pullRequests[id] = pullRequest }
         case .none:
@@ -268,11 +322,12 @@ extension AppModel {
 
     func startPullRequestLookups() {
         guard !usesVisualFixture, pullRequests.sources == nil else { return }
+        let appLinks = ClaudeAppPullRequestLinks(root: claudeDesktopSessionsRoot)
         pullRequests.show(pullRequestTargets())
         pullRequests.start(.live(scanLink: { conversation, previous in
             try? ClaudeSubagentTranscriptReader(configDirectory: conversation.configDirectory)
                 .pullRequestLinkScan(sessionID: conversation.providerSessionID, previous: previous)
-        }))
+        }, appLinks: { appLinks.links(for: $0.providerSessionID) }))
         pullRequestDetails.isTaskIdle = { [weak self] id in self?.canTakeAutoFix(id) ?? false }
         pullRequestDetails.deliver = { [weak self] id, message in await self?.deliverAutoFix(message, to: id) ?? false }
         pullRequestDetails.start(GitHubPullRequestDetailClient(cli: LocalGitHubCLI()))

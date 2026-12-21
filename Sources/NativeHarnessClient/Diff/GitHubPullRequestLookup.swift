@@ -198,12 +198,14 @@ struct TaskPullRequestSources: Sendable {
     var scanLink: @Sendable (ClaudeConversationReference, ClaudePullRequestLinkScan?) -> ClaudePullRequestLinkScan?
     var gitHubBranch: @Sendable (URL) -> String?
     var gitHub: GitHubPullRequestClient
+    var appLinks: @Sendable (ClaudeConversationReference) -> [TaskPullRequestLink] = { _ in [] }
 
     static func live(
-        scanLink: @escaping @Sendable (ClaudeConversationReference, ClaudePullRequestLinkScan?) -> ClaudePullRequestLinkScan?
+        scanLink: @escaping @Sendable (ClaudeConversationReference, ClaudePullRequestLinkScan?) -> ClaudePullRequestLinkScan?,
+        appLinks: @escaping @Sendable (ClaudeConversationReference) -> [TaskPullRequestLink]
     ) -> TaskPullRequestSources {
         TaskPullRequestSources(scanLink: scanLink, gitHubBranch: { branchToAsk(in: $0) },
-                               gitHub: GitHubPullRequestClient(cli: LocalGitHubCLI()))
+                               gitHub: GitHubPullRequestClient(cli: LocalGitHubCLI()), appLinks: appLinks)
     }
 
     static func branchToAsk(in folder: URL, reader: GitMetadataReader = .live) -> String? {

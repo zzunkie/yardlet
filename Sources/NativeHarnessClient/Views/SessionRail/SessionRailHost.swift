@@ -10,6 +10,7 @@ struct SessionRailServices {
     var account: @MainActor () -> SessionRailAccount? = { nil }
     var accountMenu: SessionRailAccountMenu?
     var pullRequest: TaskPullRequest?
+    var otherPullRequests: [TaskPullRequest] = []
     var details: PullRequestDetailCenter?
     var readGit: (@Sendable (URL, String?) async -> SessionRailGitInfo)? = { folder, branch in
         await SessionRailGitInfo.read(folder: folder, knownBranch: branch)
@@ -87,12 +88,21 @@ struct SessionRailHost: View {
 
     private var git: SessionRailGitInfo? { readGit ?? services.git }
 
+    private var otherPullRequests: [SessionRailContent.OtherPullRequest] {
+        services.otherPullRequests.map { pullRequest in
+            let key = PullRequestDetailCenter.key(taskID: session.id, other: pullRequest.url)
+            return SessionRailContent.OtherPullRequest(pullRequest: pullRequest, state: services.details?.state(for: key),
+                                                       autoFix: services.details?.autoFix.record(for: key))
+        }
+    }
+
     private var content: SessionRailContent {
         SessionRailContent.make(
             session: session, projectName: services.projectName,
             instructionSources: instructionSources ?? TaskInstructionSources(origin: .detected, paths: []),
             git: git, options: options, connectors: connectors, account: account, entries: entries,
             codexPlan: codexPlan, pullRequest: services.pullRequest,
+            otherPullRequests: otherPullRequests,
             pullRequestState: services.details?.state(for: session.id),
             autoFix: services.details?.autoFix.record(for: session.id),
             autoFixPrompt: PullRequestAutoFixPrompt(rawValue: autoFixPrompt) ?? .ask,
@@ -145,6 +155,9 @@ struct SessionRailHost: View {
                 Task { await refreshGit() }
             }
             .onChange(of: services.pullRequest?.url, initial: true) { _, _ in followPullRequest() }
+            .onChange(of: services.otherPullRequests.map { OtherLook(url: $0.url, state: $0.state) }, initial: true) { _, _ in
+                followOtherPullRequests()
+            }
             .onDisappear { services.details?.hide(taskID: session.id) }
     }
 
@@ -185,6 +198,15 @@ struct SessionRailHost: View {
             let pause: Duration = isTurnRunning || hasRunning ? .seconds(5) : .seconds(30)
             try? await Task.sleep(for: pause)
         }
+    }
+
+    private struct OtherLook: Equatable {
+        let url: URL
+        let state: TaskPullRequest.State?
+    }
+
+    private func followOtherPullRequests() {
+        services.details?.showOthers(services.otherPullRequests, of: session.id, folder: session.workspaceURL)
     }
 
     private func followPullRequest() {

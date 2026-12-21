@@ -39,6 +39,7 @@ final class PullRequestDetailCenter {
 
     @ObservationIgnored private var shown: Set<UUID> = []
     @ObservationIgnored private var remoteShown: Set<UUID> = []
+    @ObservationIgnored private var others: [UUID: Set<UUID>] = [:]
     @ObservationIgnored private var asking: Set<UUID> = []
     @ObservationIgnored private var delivering: Set<UUID> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -66,7 +67,38 @@ final class PullRequestDetailCenter {
         client = nil
     }
 
+    static func key(taskID: UUID, other url: URL) -> UUID {
+        RemoteSidebarMirror.sessionID(for: "\(taskID.uuidString)|\(TaskPullRequest.canonical(url))")
+    }
+
+    func owner(of key: UUID) -> UUID {
+        others.first { $0.value.contains(key) }?.key ?? autoFix.record(for: key)?.taskID ?? key
+    }
+
+    func showOthers(_ pullRequests: [TaskPullRequest], of taskID: UUID, folder: URL) {
+        let listed = Dictionary(pullRequests.filter { $0.state != .merged && $0.state != .closed }
+            .map { (Self.key(taskID: taskID, other: $0.url), $0) }) { first, _ in first }
+        for key in others[taskID] ?? [] where listed[key] == nil { shown.remove(key) }
+        others[taskID] = (others[taskID] ?? []).union(listed.keys)
+        for (key, pullRequest) in listed { follow(pullRequest, as: key, folder: folder) }
+        updateLoop()
+    }
+
+    private func handOverAutoFix(to url: URL, of taskID: UUID) {
+        let incoming = Self.key(taskID: taskID, other: url)
+        guard autoFix.record(for: incoming) != nil else { return }
+        if let previous = autoFix.record(for: taskID)?.pullRequestURL {
+            autoFix.move(taskID, to: Self.key(taskID: taskID, other: previous), owner: taskID)
+        }
+        autoFix.move(incoming, to: taskID, owner: nil)
+    }
+
     func show(taskID: UUID, pullRequest: TaskPullRequest, folder: URL) {
+        handOverAutoFix(to: pullRequest.url, of: taskID)
+        follow(pullRequest, as: taskID, folder: folder)
+    }
+
+    private func follow(_ pullRequest: TaskPullRequest, as taskID: UUID, folder: URL) {
         let previous = states[taskID]
         shown.insert(taskID)
         if previous?.url != pullRequest.url || previous?.folder != folder {
@@ -94,6 +126,7 @@ final class PullRequestDetailCenter {
 
     func hide(taskID: UUID) {
         shown.remove(taskID)
+        shown.subtract(others[taskID] ?? [])
         updateLoop()
     }
 
@@ -207,33 +240,39 @@ final class PullRequestDetailCenter {
 
     func setAutoFix(_ on: Bool, taskID: UUID) {
         let state = states[taskID]
-        autoFix.setChoice(on ? .on : .off, for: taskID, pullRequestURL: state?.url, folder: state?.folder)
+        let owner = owner(of: taskID)
+        autoFix.setChoice(on ? .on : .off, for: taskID, pullRequestURL: state?.url, folder: state?.folder,
+                          owner: owner == taskID ? nil : owner)
         updateLoop()
         if on { Task { await evaluateAutoFix(taskID) } }
     }
 
     func taskBecameIdle(_ taskID: UUID) {
-        guard autoFix.record(for: taskID)?.isOn == true else { return }
-        Task { await evaluateAutoFix(taskID) }
+        let keys = autoFix.enabledTaskIDs.filter { owner(of: $0) == taskID }
+        guard !keys.isEmpty else { return }
+        Task { for key in keys { await evaluateAutoFix(key) } }
     }
 
     func forget(_ taskID: UUID) {
-        shown.remove(taskID)
-        states[taskID] = nil
+        for key in (others.removeValue(forKey: taskID) ?? []).union([taskID]) {
+            shown.remove(key)
+            if states[key] != nil { states[key] = nil }
+        }
         autoFix.forget(taskID)
         updateLoop()
     }
 
     func autoFixDecision(for taskID: UUID) -> PullRequestAutoFixDecision {
         PullRequestAutoFixPolicy.decide(record: autoFix.record(for: taskID), detail: states[taskID]?.detail,
-                                        taskIsIdle: isTaskIdle(taskID))
+                                        taskIsIdle: isTaskIdle(owner(of: taskID)))
     }
 
     func evaluateAutoFix(_ taskID: UUID) async {
+        let owner = owner(of: taskID)
         guard case let .send(key, message) = autoFixDecision(for: taskID), let deliver,
-              delivering.insert(taskID).inserted else { return }
-        defer { delivering.remove(taskID) }
-        if await deliver(taskID, message) {
+              delivering.insert(owner).inserted else { return }
+        defer { delivering.remove(owner) }
+        if await deliver(owner, message) {
             autoFix.recordSent(key, at: now(), for: taskID)
         }
     }

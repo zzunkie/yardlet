@@ -59,7 +59,8 @@ final class SessionRailRenderingTests: XCTestCase {
                                                      state: .open, checks: .failing, review: .changesRequested)
 
     private static func claudeContent(pullRequestState: PullRequestDetailCenter.TaskState? = nil,
-                                      autoFix: PullRequestAutoFixRecord? = nil) throws -> SessionRailContent {
+                                      autoFix: PullRequestAutoFixRecord? = nil,
+                                      others: [SessionRailContent.OtherPullRequest] = []) throws -> SessionRailContent {
         let entries = try SessionRailTests.claudeEntries()
         let options = ComposerSessionOptionsProjection.make(
             harness: .claudeCode, session: session(.claudeCode), providerCapabilities: Fixtures.claudeLiveCapabilities,
@@ -69,7 +70,8 @@ final class SessionRailRenderingTests: XCTestCase {
             instructionSources: TaskInstructionSources(origin: .detected, paths: ["/tmp/session-rail-qa/yardlet/CLAUDE.md",
                                                                                   "/tmp/session-rail-qa/yardlet/AGENTS.md"]),
             git: git, options: options, connectors: connectors, account: account, entries: entries, codexPlan: nil,
-            pullRequest: pullRequest, pullRequestState: pullRequestState ?? failingState, autoFix: autoFix)
+            pullRequest: pullRequest, otherPullRequests: others, pullRequestState: pullRequestState ?? failingState,
+            autoFix: autoFix)
     }
 
     private static func codexContent() -> SessionRailContent {
@@ -108,7 +110,8 @@ final class SessionRailRenderingTests: XCTestCase {
     }
 
     private func rail(_ content: SessionRailContent, folds: SessionRailFolds,
-                      actions: SessionRailActions = SessionRailActions(pullRequest: SessionRailPullRequestActions()),
+                      actions: SessionRailActions = SessionRailActions(pullRequest: SessionRailPullRequestActions(),
+                                                                      otherPullRequest: { _ in SessionRailPullRequestActions() }),
                       appearance: WindowlessRender.Appearance) -> some View {
         SessionRailView(content: content, folds: .constant(folds), preferences: Self.preferences(), actions: actions)
             .frame(height: 1500, alignment: .top)
@@ -221,12 +224,23 @@ final class SessionRailRenderingTests: XCTestCase {
             ("no-gh", Self.pullRequestState("", problem: .notInstalled), nil)
         ]
         for (name, state, autoFix) in states {
-            let content = try Self.claudeContent(pullRequestState: state, autoFix: autoFix)
+            let others: [SessionRailContent.OtherPullRequest] = name == "running" ? [
+                .init(pullRequest: TaskPullRequest(number: 343, url: PullRequestDetailTests.url, repository: nil),
+                      state: Self.pullRequestState(PullRequestDetailTests.viewJSON(
+                        mergeState: "CLEAN", lintStatus: "COMPLETED", lintConclusion: "SUCCESS", testConclusion: "SUCCESS")
+                        .replacingOccurrences(of: "341", with: "343")), autoFix: on),
+                .init(pullRequest: TaskPullRequest(number: 342, url: URL(string: "https://github.com/o/r/pull/342")!,
+                                                   repository: "o/r", state: .open, checks: .passing,
+                                                   title: "Archive the conversations a finished session has left behind")),
+                .init(pullRequest: TaskPullRequest(number: 330, url: URL(string: "https://github.com/o/r/pull/330")!,
+                                                   repository: "o/r", state: .merged, title: "Read the unread list"))
+            ] : []
+            let content = try Self.claudeContent(pullRequestState: state, autoFix: autoFix, others: others)
             var folds = SessionRailFolds()
             folds.setAll(folded: true)
             folds.setFolded(.changes, false)
             try WindowlessRender.hostedInBothAppearances("changes-\(name)", in: directory,
-                                                         size: NSSize(width: SessionRailPlacement.width, height: 900),
+                                                         size: NSSize(width: SessionRailPlacement.width, height: 1_100),
                                                          passes: 12) { appearance in
                 rail(content, folds: folds, appearance: appearance)
             }
