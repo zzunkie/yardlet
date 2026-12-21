@@ -31,7 +31,7 @@ final class TokenUsageLedgerTests: XCTestCase {
     }
 
     private func claude(_ id: String, session: String, output: Int64, read: Int64 = 100_000, write1h: Int64 = 2_000,
-                        model: String = "claude-opus-5-5", minutesAgo: Double = 5) throws -> String {
+                        model: String = "claude-opus-5-6-20261221", minutesAgo: Double = 5) throws -> String {
         try line(["type": "assistant", "sessionId": session, "cwd": "/work/app", "requestId": "req_\(id)",
                   "timestamp": timestamp(minutesAgo),
                   "message": ["id": id, "model": model, "role": "assistant", "content": [["type": "text", "text": "ok"]],
@@ -106,6 +106,16 @@ final class TokenUsageLedgerTests: XCTestCase {
         counted = box.counted
         XCTAssertEqual(counted.output, 250)
         await ledger.stop()
+    }
+
+    func testClaude56PricesIncludeFastModeAndDatedIDs() throws {
+        let opus = try XCTUnwrap(TokenUsagePrices.rates(model: "claude-opus-5-6-20261221", prompt: 1, fast: false,
+                                                        usOnly: false))
+        XCTAssertEqual(opus, TokenUsagePrices.Rates(input: 4, cacheWrite: 5, longCacheWrite: 8, cacheRead: 0.2, output: 20))
+        XCTAssertEqual(TokenUsagePrices.rates(model: "claude-opus-5-6", prompt: 1, fast: true, usOnly: false),
+                       opus.scaled(2))
+        XCTAssertEqual(TokenUsagePrices.rates(model: "claude-sonnet-5-6", prompt: 1, fast: true, usOnly: false),
+                       TokenUsagePrices.Rates(input: 2, cacheWrite: 2.5, longCacheWrite: 4, cacheRead: 0.1, output: 10))
     }
 
     func testCodexCountsItsRunningTotalsLeavingOutReplayedHistory() async throws {
