@@ -755,12 +755,12 @@ What the person does (per service):
 - Ad-hoc builds also have an identifier-based designated requirement, so no keychain permission prompt appears after an
   update. QA bundles have a different bundle ID, so their items do not mix.
 - Keychain calls run off the main thread, so the UI does not freeze while the keychain waits for a system prompt.
-- On Windows the same JSON value is a file named by the connector UUID in `%LOCALAPPDATA%Yardletnnector-credentials`,
+- On Windows the same JSON value is a file named by the connector UUID in `%LOCALAPPDATA%\Yardlet\connector-credentials`,
   sealed with DPAPI for the Windows user (`CryptProtectData` with `<bundle ID>.connectors` as its entropy,
   `WindowsConnectorCredentialStore`), because a Credential Manager item holds at most 2,560 bytes and a credential can be
   longer. A file that does not unseal is an error, not a missing credential. Unlike a Keychain item, which only Yardlet
   reads without asking, any program running as the same Windows user can unseal these files. Program connectors work in
-  `%LOCALAPPDATA%YardletConnectorPrograms<connector ID>`.
+  `%LOCALAPPDATA%\Yardlet\ConnectorPrograms\<connector ID>`.
 - `connectors.json` holds every tool list and can run to a megabyte, so it is read and written off the main thread: read
   once at launch, then written after each change, in order, with changes made close together written once. The main
   window and the browser panel reach the connectors only after the launch read ends; a browser tab shown before then

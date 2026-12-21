@@ -169,10 +169,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   size its last one had and lets Windows place it. Its
   colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set,
   or as Settings › Appearance › Theme chooses: the Mac's preference (`YardletPreferenceKeys.appearance`) set as each
-  window's requested theme, which every open window takes at once;
+  window's requested theme, which every open window takes at once; the accent is Windows' accent color, as the
+  Mac's System accent is the Mac's (`UISettings`, its darker shade on light and lighter on dark, followed when it
+  changes);
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
-  (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 200 and 360, a width every
+  (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 240 and 520, a width every
   window keeps, and hidden or shown again with Ctrl+B or Ctrl+\ (`WinUI/SidebarSplitter.swift`; the edge starts below the title bar): Home and Search tasks at the top, then Pinned, Chats and Projects, each
   project under its name, which collapses it and opens its menu, listing five tasks until Show more, and each task
   nested under the task it was started from, joined to it by the Mac's family guide, with its harness's mark, its
@@ -360,10 +362,30 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   elevated (`AppNotificationManager.IsSupported()`, confirmed in its source), so Yardlet run as administrator shows
   none, nor does the app on a GitHub Actions runner, whose processes run elevated (its event log says
   `notifications: not supported`) unless the install check opens it at medium integrity.
+- **Work at launch.** Once the task index is read, the Windows app starts the same background work the Mac app does
+  (`Platform/Windows/AppModel+WindowsStartup.swift`):
+  - continuing work cut off by a quit or update
+  - the memory saver
+  - the Claude context limit preference
+  - the daily routing evaluation, off unless turned on, kept in `evaluation` under the storage folder
+  - scheduled tasks and moves to accounts with room, after the newest harness runtimes are found
+  - linking tasks started in the Claude app, and following the provider session lists
+
+  Closing or hiding the main window, or ending the Windows session, writes drafts, task workspaces, splits, pending
+  state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Closing the window to quit,
+  or ending the Windows session, first records the work in progress for the next launch to continue, with an update as
+  the reason when one is downloaded and waiting to install. Without a Windows layer for
+  memory pressure, the memory saver releases idle runtimes by how long they have gone unseen and how many are loaded,
+  never by pressure.
 - **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the
   taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
-  its own (class `YardletTrayWindow`), with the executable's icon, else `Yardlet.ico` beside it, and the tooltip
-  Yardlet. A click brings the main window forward as it was left, and marks its task read if it finished while
+  its own (class `YardletTrayWindow`), with the tooltip Yardlet and the Mac menu bar's mark: the light parts of the
+  executable's icon, else of `Yardlet.ico` beside it, cut from the dark tile to fill the slot less an eighteenth,
+  in white on a dark taskbar and black on a light one (`SystemUsesLightTheme`), drawn again when that changes
+  (`WM_SETTINGCHANGE` with `ImmersiveColorSet`) or Explorer starts again (`Platform/Windows/WindowsTrayMark.swift`);
+  the whole icon where no mark can be cut out. It is drawn at the taskbar's small icon size for the system scale, read
+  with the thread per-monitor aware for that call, since the app's own thread reads 96 and a 16-pixel icon would be
+  stretched at 150%. A click brings the main window forward as it was left, and marks its task read if it finished while
   hidden; a right click opens a Win32 menu built from the same projection
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
   usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. The
@@ -469,11 +491,17 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **This computer's tasks elsewhere.** Settings holds Settings › Remote as the Mac's
   (`WinUI/RemoteSettingsPane.swift`): Allow remote connections, off until turned on and then served on the same
   network and over Tailscale by a listener on every interface at port 47616, advertised with DNS-SD, and through the
-  relay; the paths a device can take now; pairing with a QR code (Swift QR Code Generator) and Copy link, which keeps the link
+  relay; the paths a device can take now; a phone's request to link through the account (docs/REMOTE_PROTOCOL.md,
+  "12.1 Linking through an account"), its name and six-digit code with Decline and Allow, above the pairing, as the
+  Mac's card; pairing with a QR code (Swift QR Code Generator), each module a whole number of the screen's pixels and
+  at least four, with four modules of white around it, so a camera finds even edges at any display scale, and Copy
+  link, which keeps the link
   out of the clipboard's history and off other devices; and the paired devices with their permissions and Remove. The
   remote is the engine's `RemoteControlService`, as on the Mac. `Platform/Windows/WindowsRemoteHost.swift` keeps its
   keys in Credential Manager and its devices and audit log under `%LOCALAPPDATA%\Yardlet\remote`, in the Mac's
-  format. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
+  format. Keep this computer awake on power, the Mac's switch, holds a power request for the system while the
+  remote is on and the computer runs on mains power or has no battery (`Platform/Windows/WindowsPower.swift`,
+  `PowerCreateRequest`, shown in `powercfg /requests`); the display can still turn off. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
   room on the relay. The first time the listener opens, Windows Defender Firewall asks whether Yardlet may take
   connections on private and on public networks; a phone on the same network reaches it only on a network whose
   profile was allowed. A build carries
@@ -658,8 +686,8 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 switch for checking for updates, and Appearance has no interface size, color preset or code font size, as the Mac's
 has: the Windows screens draw at fixed sizes. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
-with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault or code mode tools,
-since the Windows app has no terminal, browser host or vault yet. Its connectors keep their credentials sealed with
+with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault, code mode or widget tools,
+since the Windows app has no terminal, browser host, vault or widget card yet. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
@@ -671,7 +699,7 @@ executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+". The
-task composer has its connectors in "+" but no @ mentions or slash command list. The remote has nothing that keeps the computer awake on power. Until Foundation
+task composer has its connectors in "+" but no @ mentions or slash command list. Until Foundation
 there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that
 does not decrypt from a piece of one: a paired device that sends such a frame holds the frames after it, other phones'
 too, until the bytes reach the limit (4 + 65,535 bytes) and are dropped, and a phone whose frame was dropped is out of
@@ -715,7 +743,7 @@ install and update hooks have put the Windows App Runtime's packages in place wi
 notifications (45 of its 60 seconds); it
 puts in an update downloaded earlier that is not yet in place and opens the app again; and it gives the process the
 AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed app whose package names a feed then does
-what Sparkle does on the Mac: it looks for an update when it opens and once a day, downloads one in the background,
+what Sparkle does on the Mac: it looks for an update when it opens and every four hours, downloads one in the background,
 and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
 the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub

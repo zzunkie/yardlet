@@ -235,6 +235,83 @@ final class SessionRailRenderingTests: XCTestCase {
         XCTAssertFalse(try Self.claudeContent(pullRequestState: Self.failingState, autoFix: on).changes?.asksAboutAutoFix == true)
     }
 
+    func testRailCardsStayInsideTheViewportBesideALegacyScroller() throws {
+        typealias Rail = SessionRailScrollView<EmptyView>
+        XCTAssertEqual(Rail.trailingInset(scroller: 0), ParitySpace.s12)
+        XCTAssertEqual(Rail.trailingInset(scroller: 6), 6)
+        XCTAssertEqual(Rail.trailingInset(scroller: 15), ParitySpace.s4)
+        XCTAssertEqual(Rail.trailingInset(scroller: 17), ParitySpace.s4)
+        let directory = try WindowlessRender.directory(Self.folder)
+        let claude = try Self.claudeContent()
+        let agent = PersonalAgent(id: .init(accountID: "mac", userID: "local", agentID: "alpha", roomID: "alpha", provider: .hermes),
+                                  name: "Alpha", rootThreadID: nil, isPaused: false, isPrimary: true)
+        let details = PersonalAgentDetails()
+        details.schedules = .loaded((0..<24).map {
+            PersonalAgentSchedule(id: "s\($0)", title: "Post the weekly digest to the team channel \($0)", isEnabled: $0 % 3 != 0)
+        })
+        details.memory = .loaded([])
+        for style in [NSScroller.Style.legacy, .overlay] {
+            let restoreScrollers = WindowlessRender.scrollers(style)
+            defer { restoreScrollers() }
+            for appearance in WindowlessRender.Appearance.allCases {
+                for (surface, raised) in [("rail", false), ("rail", true), ("details", false), ("details", true)] {
+                    let size = NSSize(width: SessionRailPlacement.width, height: surface == "rail" ? 640 : 240)
+                    let name = "\(surface)\(raised ? "-raised" : "")-\(style == .legacy ? "legacy" : "overlay")-\(appearance.suffix)"
+                    let view: AnyView = surface == "rail"
+                        ? AnyView(SessionRailView(content: claude, folds: .constant(everyCardOpen), preferences: Self.preferences(),
+                                                  actions: SessionRailActions(pullRequest: SessionRailPullRequestActions()),
+                                                  isRaised: raised))
+                        : AnyView(PersonalAgentDetailsPanel(
+                            agent: agent, avatar: nil, accountTitle: nil, details: details, isLoadingAttachment: false,
+                            outputActions: PersonalAgentOutputActions(open: { _ in }, start: {}, readEarlier: {}, retry: {}),
+                            retry: {}, loadMoreActivity: {}, close: raised ? {} : nil))
+                    let host = WindowlessRender.Host(
+                        view.frame(width: size.width, height: size.height)
+                            .environment(\.colorScheme, appearance.colorScheme),
+                        size: size, appearance: appearance)
+                    defer { host.close() }
+                    host.settle(scrollers: style)
+                    let scroll = try XCTUnwrap(WindowlessRender.scrollViews(in: host.hosting).max {
+                        ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+                    }, name)
+                    let viewport = scroll.contentView.bounds.width
+                    let document = try XCTUnwrap(scroll.documentView?.frame, name)
+                    XCTAssertEqual(scroll.scrollerStyle, style, name)
+                    XCTAssertGreaterThan(document.height, size.height, name)
+                    if style == .legacy { XCTAssertGreaterThan(scroll.bounds.width - viewport, 10, name) }
+                    XCTAssertLessThanOrEqual(document.width, viewport + 0.5, "nothing runs past the viewport, \(name)")
+
+                    let capture = try host.capture()
+                    try WindowlessRender.writePNG(capture.bitmap, to: directory.appending(path: "legacy-scroller-\(name).png"))
+                    let scroller = size.width - document.width
+                    let edge = document.width - (scroller > 10 ? ParitySpace.s4 : ParitySpace.s12)
+                    if style == .legacy { XCTAssertGreaterThan(scroller, 10, "the content takes the room beside the scroller, \(name)") }
+                    let trailing = try XCTUnwrap(Self.trailingEdge(capture, before: viewport, rows: 40...(size.height - 40)), name)
+                    XCTAssertLessThanOrEqual(trailing, edge + 0.5, "content keeps its trailing inset, \(name)")
+                    if surface == "rail" {
+                        XCTAssertEqual(trailing, edge, accuracy: 1, "cards' trailing edge, \(name)")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func trailingEdge(_ capture: WindowlessRender.Capture, before end: CGFloat,
+                                     rows: ClosedRange<CGFloat>) -> CGFloat? {
+        let bitmap = capture.bitmap, scale = capture.backingScaleFactor
+        guard let base = bitmap.colorAt(x: 2, y: Int(4 * scale))?.usingColorSpace(.deviceRGB) else { return nil }
+        var right = Int.min
+        for row in stride(from: rows.lowerBound, through: rows.upperBound, by: 2) {
+            let y = Int(row * scale)
+            for x in 0..<min(bitmap.pixelsWide, Int(end * scale)) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                if abs(color.redComponent - base.redComponent) + abs(color.greenComponent - base.greenComponent)
+                    + abs(color.blueComponent - base.blueComponent) > 0.03 { right = max(right, x) }
+            }
+        }
+        return right == Int.min ? nil : CGFloat(right + 1) / scale
+    }
+
     func testTheRailBesideTheConversationWideNarrowWithAPanelAndRaised() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let cases: [(name: String, size: NSSize, panel: Bool, raised: Bool, shows: Bool, expanded: Bool)] = [

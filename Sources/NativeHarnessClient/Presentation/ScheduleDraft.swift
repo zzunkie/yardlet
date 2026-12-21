@@ -44,6 +44,7 @@ struct ScheduleDraft: Equatable {
     var place = Place.chat
     var startsInNewWorktree = false
     var parentTaskID: UUID?
+    var browserProfile: String?
 
     init(now: Date, calendar: Calendar = .autoupdatingCurrent, place: Place = .chat, harness: HarnessKind? = nil,
          accountID: String? = nil, modelChoice: NewTaskModelChoice? = nil, startsInNewWorktree: Bool = false) {
@@ -92,6 +93,7 @@ struct ScheduleDraft: Equatable {
         }
         startsInNewWorktree = destination.startsInNewWorktree
         parentTaskID = destination.parentTaskID
+        browserProfile = destination.browserProfile
     }
 
     var times: [ScheduleTime] {
@@ -191,6 +193,7 @@ struct ScheduleDraft: Equatable {
                 break
             }
             destination.startsInNewWorktree = destination.workspacePath != nil && startsInNewWorktree
+            destination.browserProfile = browserProfile
         }
         var schedule = existing ?? ScheduledTask(name: "", prompt: "", trigger: trigger(now: now, calendar: calendar),
                                                  destination: destination, createdAt: now)

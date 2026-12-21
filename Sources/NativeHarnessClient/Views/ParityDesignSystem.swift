@@ -192,6 +192,9 @@ enum ParityTheme {
     static func conversationColumnWidth(in width: CGFloat) -> CGFloat {
         max(0, min(width, contentWidth) - 2 * conversationInset)
     }
+    static func conversationSpan(outer: CGFloat, inner: CGFloat) -> CGFloat {
+        inner + max(0, min(conversationInset, outer - inner))
+    }
     static func conversationFont(scale: CGFloat) -> Font {
         .parity(.body, scale: scale)
     }
@@ -941,5 +944,24 @@ extension View {
         frame(maxWidth: ParityTheme.contentWidth - 2 * ParityTheme.conversationInset, alignment: alignment)
             .padding(.horizontal, ParityTheme.conversationInset)
             .frame(maxWidth: .infinity)
+    }
+}
+
+struct ConversationScrollView<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var outerWidth: CGFloat = 0
+    @State private var innerWidth: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content
+                .padding(.trailing, innerWidth - ParityTheme.conversationSpan(outer: outerWidth, inner: innerWidth))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&innerWidth, $0) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Self.settle(&outerWidth, $0) }
+    }
+
+    private static func settle(_ width: inout CGFloat, _ next: CGFloat) {
+        if abs(next - width) > 0.5 { width = next }
     }
 }

@@ -184,7 +184,7 @@ final class DraftToolsQATests: XCTestCase {
     }
 
     private func titleBarControls<Content: View>(in host: WindowlessRender.Host<Content>, model: AppModel) -> [Control] {
-        let band = model.splits.tabs.count > 1 ? ParityTheme.windowTabBarHeight + ParityTheme.areaHeaderHeight
+        let band = model.splits.showsTabStrip ? ParityTheme.windowTabBarHeight + ParityTheme.areaHeaderHeight
             : ParityTheme.titleBarHeight
         return elements(in: host)
             .filter { $0.frame.midY < band && $0.frame.height > 0 }

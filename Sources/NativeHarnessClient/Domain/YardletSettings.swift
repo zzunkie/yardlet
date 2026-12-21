@@ -373,14 +373,6 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: TaskServersPreference.key, defaultValue: true),
         keywords: "localhost, port, dev server")
 
-    static let keepCookies = YardletSetting(
-        id: "keep_cookies", section: .browser, symbol: "person.2.badge.key", title: L10n.string("Keep cookies"),
-        detail: L10n.string("Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task"),
-        values: choices(BrowserTaskProfiles.Storage.self, title: \.title),
-        storage: .choice(key: BrowserTaskProfiles.storageKey, defaultValue: BrowserTaskProfiles.Storage.perTask.rawValue),
-        asksEveryTime: true,
-        keywords: "cookies, sign-ins, sessions, share logins")
-
     static let searchSuggestions = YardletSetting(
         id: "search_suggestions", section: .browser, symbol: "magnifyingglass",
         title: L10n.string("Autocomplete searches and URLs"),
@@ -764,7 +756,7 @@ enum YardletSettingCatalog {
         .turnCompletionNotifications, .approvalNotifications, .questionNotifications, .notificationSound,
         .yardletInstructions, .dailyEvaluation,
         .claudeAIConnectors,
-        .agentBrowserTools, .keepCookies, .searchSuggestions, .pageSuggestions, .muteAgentTabs, .memorySaver, .memorySaverLevel,
+        .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs, .memorySaver, .memorySaverLevel,
         .hideKeysAndTokens,
         .passwordManager, .addressesAndCards,
         .remoteConnections, .connectFromOutside, .keepAwakeOnPower,

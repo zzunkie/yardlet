@@ -8,6 +8,16 @@ struct HarnessModelOption: Codable, Equatable, Sendable, Identifiable {
     var resolvedModel: String? = nil
 
     var id: String { value }
+
+    var exactName: String {
+        guard let resolvedModel, !resolvedModel.isEmpty else { return name }
+        let exact = ClaudeComposerModelProjection.displayName(resolvedModel)
+        if value == ClaudeComposerModelProjection.defaultModel {
+            return name.contains(exact) ? name : L10n.format("Default (%@)", exact)
+        }
+        let family = exact.replacing(/\ [0-9.]+/, with: "", maxReplacements: 1)
+        return family == name ? exact : name
+    }
 }
 
 struct HarnessModelDefaults: Equatable, Sendable {
@@ -111,7 +121,7 @@ enum ClaudeComposerModelProjection {
         let configured = chosenModel ?? defaults?.model ?? defaultModel
         let listed = option(for: configured, in: catalog)
         let model = listed?.value ?? configured
-        var choices = catalog.map { ProviderCapabilityChoice(value: $0.value, name: $0.name, description: $0.description) }
+        var choices = catalog.map { ProviderCapabilityChoice(value: $0.value, name: $0.exactName, description: $0.description) }
         if listed == nil {
             choices.insert(.init(value: model, name: displayName(model), description: nil), at: 0)
         }
@@ -173,7 +183,7 @@ enum ClaudeComposerModelProjection {
         var parts = model.split(separator: "-").map(String.init)
         if parts.first == "claude" { parts.removeFirst() }
         guard let family = parts.first, !family.isEmpty else { return model }
-        let version = parts.dropFirst().prefix { $0.allSatisfy(\.isNumber) }
+        let version = parts.dropFirst().prefix { $0.count < 6 && $0.allSatisfy(\.isNumber) }
         let name = family.prefix(1).uppercased() + family.dropFirst()
         return version.isEmpty ? name : name + " " + version.joined(separator: ".")
     }

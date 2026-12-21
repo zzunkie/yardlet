@@ -1352,7 +1352,6 @@
 "The server sent a reply Yardlet could not read (%@)." = "サーバーから Yardlet が読み取れない応答が返されました（%@）。";
 "The server ended the session." = "サーバーがセッションを終了しました。";
 "The keychain refused the connector's credential: %@" = "Keychain がコネクタの認証情報を拒否しました: %@";
-"Windows refused the connector's credential: %@" = "Windows がコネクタの認証情報を拒否しました: %@";
 "Sign-in was not completed" = "サインインが完了しませんでした";
 "Connected to Yardlet" = "Yardlet に接続しました";
 "You can close this tab and return to Yardlet." = "このタブを閉じて Yardlet に戻ることができます。";
@@ -1397,7 +1396,6 @@
 "No connectors yet" = "コネクタはまだありません";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude タスクでは、各 Claude アカウントが claude.ai 上に持つコネクタも読み込まれます。ここでも接続されているサービスは二重に表示されます。";
 "Pick a service. Sign-ins and keys stay in your keychain." = "サービスを選択してください。サインイン情報やキーは Keychain に保存されます。";
-"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "サービスを選んでください。サインイン情報とキーはこのコンピュータに、Windows アカウントで保護して保存されます。";
 "Connect in one click" = "ワンクリックで接続";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet がサービスをすぐに追加します。サインインが必要な場合はブラウザが開くので、サインインして許可するだけで完了です。";
 "Paste a key or token" = "キーまたはトークンを貼り付け";
@@ -2960,6 +2958,8 @@
 "The browser did not hand over the new passkey." = "ブラウザが新しいパスキーを引き渡せませんでした。";
 "Check for Updates…" = "アップデートを確認…";
 "Automatically check for updates" = "アップデートを自動的に確認";
+"Send anonymous usage counts" = "匿名の利用カウントを送信";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "1日に最大1回、プラットフォーム、アーキテクチャ、Yardlet のバージョン、および日・週・月の初回利用かどうかだけを送信します。デバイス ID、IP アドレス、アカウント、会話内容は記録されません。";
 "This page has no code field to fill." = "このページには入力できるコード欄がありません。";
 "No two-factor QR code is on the screen." = "画面上に2要素認証の QR コードがありません。";
 "The two-factor code on the screen is already saved." = "画面上の2要素認証コードはすでに保存されています。";
@@ -3035,10 +3035,6 @@
 "Choose Another Code…" = "別のコードを選択…";
 "Save %@ as the site of “%@”?" = "「%2$@」のサイトとして %1$@ を保存しますか？";
 "Also save %@ in “%@”?" = "「%2$@」に %1$@ も保存しますか？";
-"Keep cookies" = "Cookie を保持";
-"Per task" = "タスクごと";
-"Shared by all tasks" = "すべてのタスクで共有";
-"Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task" = "タスク間でサインイン情報を共有します。エージェントが自らサイトにサインインした場合はそのタスク内のみに保持されます。パスワードマネージャに保存されたサインイン情報はすべてのタスクで使えます";
 "Session schedules" = "セッション内のスケジュール";
 "Loop wakeup" = "/loop 起動";
 "Next run in under a minute" = "次回実行まで1分未満";
@@ -4515,16 +4511,14 @@
 "Choosing a file…" = "ファイルを選択中…";
 "Filling in…" = "入力欄を埋めています…";
 "Shared" = "共有";
-"Isolated" = "分離";
 "Private" = "プライベート";
 "This task uses the shared browser profile, with your sign-ins." = "このタスクは、あなたのログインがある共有ブラウザプロファイルを使います。";
-"This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out." = "このタスクは共有プロファイルの Cookie をコピーした専用プロファイルを使います。ログインをローカルストレージに保存するサイトはログアウトした状態で始まります。";
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "このタスクは Cookie やサイトデータなしで始まり、タブをすべて閉じるとそれらも消えます。";
 "This task uses the browser profile “%@”." = "このタスクはブラウザプロファイル「%@」を使います。";
 "Profile" = "プロファイル";
-"Isolated from Shared" = "共有から分離";
 "Temporary (Private)" = "一時(プライベート)";
 "New Profile…" = "新規プロファイル…";
+"Browser profile" = "ブラウザプロファイル";
 "Browser profile: %@" = "ブラウザプロファイル: %@";
 "Use your Touch ID passkeys" = "Touch ID のパスキーを使用";
 "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs." = "新しいプロファイルはログインなしで始まります。別のブラウザから読み込むか、そのプロファイルのタブでログインしてください。";
@@ -4624,7 +4618,7 @@
 "Signs %@ out on this computer." = "このコンピュータで %@ からサインアウトします。";
 "This copy of Yardlet was not installed, so it does not update itself." = "この Yardlet はインストールされていないため、自動ではアップデートされません。";
 "Version %@ is ready and installs when Yardlet quits." = "バージョン %@ の準備ができました。Yardlet を終了するとインストールされます。";
-"Yardlet checks for updates once a day." = "Yardlet は 1 日に 1 回アップデートを確認します。";
+"Yardlet checks for updates every four hours." = "Yardlet は 4 時間ごとにアップデートを確認します。";
 "Couldn't check for updates: %@" = "アップデートを確認できませんでした: %@";
 "Find your computers and connect to them from here." = "自分のコンピュータを検索し、ここから接続します。";
 "Computers signed in to this account can connect to this one." = "このアカウントにサインインしているコンピュータから、このコンピュータに接続できます。";

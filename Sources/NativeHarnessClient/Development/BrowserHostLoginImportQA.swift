@@ -108,7 +108,6 @@ final class BrowserHostLoginImportQA {
             cookie("qa_signin", "OLD", domain: ".accounts.example.com"), cookie("qa_signin", "Y"),
             cookie("qa_leftover", "Y", domain: ".example.com"), cookie("qa_keep", "Y", url: "https://keep.test/")
         ])])
-        _ = MacBrowserHost.shared.takeOwnProfile(for: panelSession, site: "localhost", how: "import QA")
         let previous = BrowserHostPaneController.current
         NotificationCenter.default.post(name: BrowserHostQAFixture.openBrowserPanel, object: nil)
         guard await waitUntil(.seconds(10), { BrowserHostPaneController.current !== previous && BrowserHostPaneController.current?.view != nil }),
@@ -123,11 +122,6 @@ final class BrowserHostLoginImportQA {
             check("the panel's page loads", false, "not loaded")
             return await finish()
         }
-        await clearQACookies(tab)
-        _ = try? await tab.devTools.send("Network.setCookies", ["cookies": .array([
-            cookie("qa_signin", "T"), cookie("qa_leftover", "T", domain: ".example.com")
-        ])])
-
         let menu = controller.pageMenuItemsForQA.map(\.title)
         check("the page's menu offers the import", menu.contains(L10n.string("Import from Another Browser…")), "\(menu)")
         controller.startLoginImport()

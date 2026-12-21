@@ -121,6 +121,9 @@ Of those, only an account that offers the task's model is picked: one whose own 
 it, leaves out a model another account's list names is passed over however much room it has (see
 [AGENT_BROWSER_TOOLS.md](AGENT_BROWSER_TOOLS.md), "Models one plan offers"); a schedule's run and a task moving off a
 spent account then keep their account rather than go to one that would refuse the model.
+Claude Code lists its models by family ("Opus") with the exact model beside it (`resolvedModel`). Yardlet shows the
+version too (`HarnessModelOption.exactName`): "Opus 5.5", and "Default (Opus 5.5)" for its default. A name that is not
+the family's own, such as one the person configured, stays as it is.
 Model menus open with the last saved choices and refresh the account's list on first use after launch and after
 15 minutes. Concurrent reads for an account share one request, including reads from `list_accounts`. A menu showing
 another account's saved choices still reads its own account. Codex reuses a running App Server for the same runtime,
@@ -1044,8 +1047,11 @@ Yardlet removes there is the CLI's extra copies of Yardlet's tool schemas, descr
   last task to leave a process ends it. CLI 1.5.27 answers `session/close` but keeps the session's MCP server processes
   running until `agy acp` exits, so only the end of the process frees them. Another ACP agent that advertises
   `sessionCapabilities.close` is treated alike, and one that does not keeps such sessions until its process ends. The
-  memory saver detaches an idle ACP task as it does a Codex thread (unseen for three hours, beyond ten idle ones, and
-  down to five under a memory warning; `HarnessMemorySaver`), when the agent advertises `loadSession`, so the next
+  memory saver detaches an idle ACP task earlier than a Claude or Codex thread: unseen for thirty minutes (versus three
+  hours), beyond four idle loaded ones (versus ten), and down to two under a memory warning (versus five);
+  `HarnessMemorySaver`. It also recycles a shared ACP process whose physical footprint reaches 1.5 GiB and whose
+  sessions have all been idle for at least two minutes, by detaching every session on that process (including
+  on-screen ones) so the process stops and its memory is freed. Both require the agent to advertise `loadSession`, so the next
   message loads the same conversation again. Tasks in Bypass permissions share a second process,
   `agy acp --dangerously-skip-permissions` (see Saved options). Antigravity turns run only over ACP. An earlier version
   starts no conversation: its tasks say to update the CLI (Settings › CLI Updates or `agy update`), and the next request
@@ -1261,7 +1267,10 @@ the person chose, once; following adds and updates the rest, read-only (`Session
     (the new-task account, or else the first account, `ProviderConnectionStore.defaultImportChoice`). Both open and
     archived sessions, but only those whose `cliSessionId` history is in that account's
     `projects/<folder name>/<id>.jsonl` (`followedConversations`). If one session has files under several orgs or
-    accounts, it counts as open if any of them is open, and as the one open file with the most recent activity. The only
+    accounts, it counts as open if any of them is open, and as the one open file with the most recent activity. A session
+    that moved to a new conversation keeps the IDs of those it left (`priorCliSessionIds`); each of those counts as
+    archived, from when the session left it (`priorCliSessionLeftAt`), unless another session is on it now, so the task
+    it came in as does not stay listed beside the current one under the same name. The only
     title followed is the Claude app's own `title` (without it the title is not followed, and on import the name still
     comes from the history).
   - Codex: `thread/list` on the App Server of the default Codex sign-in, as in the import sheet (the same `sourceKinds`;

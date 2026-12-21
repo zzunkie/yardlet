@@ -208,8 +208,11 @@ actor ClaudeAdapter:
     }
 
     func advertisedModels(for localSessionID: UUID) -> [HarnessModelOption]? {
-        guard let models = initialResponses[localSessionID]?["models"]?.arrayValue else { return nil }
-        return models.compactMap { model in
+        initialResponses[localSessionID].flatMap(Self.models(in:))
+    }
+
+    private static func models(in initializeResponse: JSONValue) -> [HarnessModelOption]? {
+        initializeResponse["models"]?.arrayValue?.compactMap { model in
             guard let value = model["value"]?.stringValue ?? model["id"]?.stringValue, !value.isEmpty else { return nil }
             let levels = model["supportsEffort"]?.boolValue == true
                 ? model["supportedEffortLevels"]?.arrayValue?.compactMap(\.stringValue) ?? [] : []
@@ -1466,16 +1469,9 @@ actor ClaudeAdapter:
     }
 
     private func modelChoices(initializeResponse: JSONValue) -> [ProviderCapabilityChoice] {
-        let exposedModels: [ProviderCapabilityChoice] = initializeResponse["models"]?.arrayValue?.compactMap {
-            model -> ProviderCapabilityChoice? in
-            let value = model["value"]?.stringValue ?? model["id"]?.stringValue
-            guard let value else { return nil }
-            return ProviderCapabilityChoice(
-                value: value,
-                name: model["displayName"]?.stringValue ?? model["name"]?.stringValue ?? value,
-                description: model["description"]?.stringValue
-            )
-        } ?? []
+        let exposedModels = (Self.models(in: initializeResponse) ?? []).map {
+            ProviderCapabilityChoice(value: $0.value, name: $0.exactName, description: $0.description)
+        }
         return exposedModels.isEmpty ? [
             ProviderCapabilityChoice(value: "sonnet", name: "Sonnet", description: nil),
             ProviderCapabilityChoice(value: "opus", name: "Opus", description: nil),

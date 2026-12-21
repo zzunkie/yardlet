@@ -2118,6 +2118,7 @@
 "Works once for 5 minutes · %@ left" = "Works once for 5 minutes · %@ left";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "A code to scan with your phone, or a link for Yardlet on another computer.";
 "%@ wants to connect to this Mac" = "%@ wants to connect to this Mac";
+"%@ wants to connect to this computer" = "%@ wants to connect to this computer";
 "Link code" = "Link code";
 "Allow it if the phone shows the same number." = "Allow it if the phone shows the same number.";
 "Sign in with %@" = "Sign in with %@";
@@ -2141,6 +2142,8 @@
 "Pairing QR code" = "Pairing QR code";
 "Keep this Mac awake on power" = "Keep this Mac awake on power";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "While plugged in, this Mac doesn't sleep on its own. The display can still turn off.";
+"Keep this computer awake on power" = "Keep this computer awake on power";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "While plugged in, this computer doesn't sleep on its own. The display can still turn off.";
 "On another computer, copy the link and open it in Yardlet there." = "On another computer, copy the link and open it in Yardlet there.";
 /* The desktop remote: another Mac's Yardlet in a window of its own (File › Connect to Mac…). */
 "%@ couldn't do that." = "%@ couldn't do that.";
@@ -3162,12 +3165,6 @@
 "Choose Another Code…" = "Choose Another Code…";
 "Save %@ as the site of “%@”?" = "Save %@ as the site of “%@”?";
 "Also save %@ in “%@”?" = "Also save %@ in “%@”?";
-
-/* Browser profile per task */
-"Keep cookies" = "Keep cookies";
-"Per task" = "Per task";
-"Shared by all tasks" = "Shared by all tasks";
-"Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task" = "Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task";
 
 /* Claude Code session jobs (CronCreate, /loop) in a task's rail and the scheduled tasks list */
 "Session schedules" = "Session schedules";
@@ -4727,16 +4724,14 @@
 "Choosing a file…" = "Choosing a file…";
 "Filling in…" = "Filling in…";
 "Shared" = "Shared";
-"Isolated" = "Isolated";
 "Private" = "Private";
 "This task uses the shared browser profile, with your sign-ins." = "This task uses the shared browser profile, with your sign-ins.";
-"This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out." = "This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out.";
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "This task starts with no cookies or site data, and they are gone once its tabs close.";
 "This task uses the browser profile “%@”." = "This task uses the browser profile “%@”.";
 "Profile" = "Profile";
-"Isolated from Shared" = "Isolated from Shared";
 "Temporary (Private)" = "Temporary (Private)";
 "New Profile…" = "New Profile…";
+"Browser profile" = "Browser profile";
 "Browser profile: %@" = "Browser profile: %@";
 "Use your Touch ID passkeys" = "Use your Touch ID passkeys";
 "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs." = "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs.";
@@ -4838,7 +4833,7 @@
 "Signs %@ out on this computer." = "Signs %@ out on this computer.";
 "This copy of Yardlet was not installed, so it does not update itself." = "This copy of Yardlet was not installed, so it does not update itself.";
 "Version %@ is ready and installs when Yardlet quits." = "Version %@ is ready and installs when Yardlet quits.";
-"Yardlet checks for updates once a day." = "Yardlet checks for updates once a day.";
+"Yardlet checks for updates every four hours." = "Yardlet checks for updates every four hours.";
 "Couldn't check for updates: %@" = "Couldn't check for updates: %@";
 "Find your computers and connect to them from here." = "Find your computers and connect to them from here.";
 "Computers signed in to this account can connect to this one." = "Computers signed in to this account can connect to this one.";

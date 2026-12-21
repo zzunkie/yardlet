@@ -17,7 +17,7 @@ final class WindowsAgentToolService {
     nonisolated static var executableURL: URL? {
         guard let app = Bundle.main.executableURL else { return nil }
         let helper = app.deletingLastPathComponent().appending(path: "\(AgentToolEnvironment.executableName).exe")
-        return FileManager.default.isExecutableFile(atPath: helper.path(percentEncoded: false)) ? helper : nil
+        return ExecutableLookup.current.isProgram(helper) ? helper : nil
     }
 
     private init() {
@@ -33,6 +33,7 @@ final class WindowsAgentToolService {
                                  tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
         broker.sharesTerminal = { false }
         broker.codeModeSetting = { .off }
+        broker.showsWidgets = false
         connectors = ConnectorCenter(environment: Self.connectorEnvironment())
         broker.connectors = connectors
         connectors.onToolsChanged = { [weak broker, weak connectors] in
@@ -125,7 +126,7 @@ final class WindowsAgentToolService {
     private nonisolated static let directoryPrefix = "Yardlet-tools-"
 
     private nonisolated static func removeDirectoriesOfEndedRuns(in temporary: URL) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: temporary.path(percentEncoded: false))) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: temporary.nativePath)) ?? []
         for name in names where name.hasPrefix(directoryPrefix) {
             guard let process = Int32(name.dropFirst(directoryPrefix.count)), DWORD(bitPattern: process) != GetCurrentProcessId(),
                   WindowsProcessStatus.hasExited(process) else { continue }

@@ -15,7 +15,8 @@ actor ACPAdapter:
     HarnessFollowUpQueueing,
     HarnessSessionBranching,
     HarnessSessionForkOnStartConfiguring,
-    HarnessReleasedSessionReopening {
+    HarnessReleasedSessionReopening,
+    HarnessSharedProcessRecycling {
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         let transport: any ACPTransport
@@ -83,6 +84,7 @@ actor ACPAdapter:
     private var updateStepsInputs: [UUID: [String: JSONValue]] = [:]
     private let liveSteer: AntigravityLiveSteer?
     private var steerLedgers: [UUID: AntigravitySteerLedger] = [:]
+    var processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil
 
     private struct HeldNotice {
         let chunk: String
@@ -99,7 +101,8 @@ actor ACPAdapter:
         conversationStore: AntigravityConversationStore? = nil,
         agentTurnReadInterval: Duration = .seconds(2),
         liveSteer: AntigravityLiveSteer? = nil,
-        transportFactory: (@Sendable () -> any ACPTransport)? = nil
+        transportFactory: (@Sendable () -> any ACPTransport)? = nil,
+        processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil
     ) {
         self.liveSteer = kind == .antigravityCLI ? liveSteer : nil
         self.kind = kind
@@ -111,6 +114,7 @@ actor ACPAdapter:
         self.schemaCopies = schemaCopies
         self.conversationStore = conversationStore
         self.agentTurnReadInterval = agentTurnReadInterval
+        self.processMemoryReader = processMemoryReader
         let resourceOwner: TaskResourceOwner? = kind == .antigravityCLI ? .agentProcess(kind) : nil
         self.transportFactory = transportFactory
             ?? { ACPProcessTransport(executableURL: executableURL, resourceOwner: resourceOwner) }
@@ -1377,6 +1381,47 @@ actor ACPAdapter:
     func advertisedModels(for localSessionID: UUID) -> [HarnessModelOption]? {
         guard kind == .antigravityCLI else { return nil }
         return AntigravityACPOptions.catalog(from: antigravityModelsByLocalSessionID[localSessionID] ?? [])
+    }
+
+    func sharedLaneStatuses(idleSince: [UUID: Date],
+                            busySessions: Set<UUID>,
+                            sessionsWithActiveAgentRuns: Set<UUID>) -> [HarnessMemorySaver.SharedACPLaneStatus] {
+        guard reopensReleasedSessions else { return [] }
+        var result: [HarnessMemorySaver.SharedACPLaneStatus] = []
+        for (lane, process) in processes {
+            let sessions = laneByLocalSessionID.filter { $0.value == lane }.map(\.key)
+            guard !sessions.isEmpty else { continue }
+            guard sessions.allSatisfy({ !busySessions.contains($0) }) else { continue }
+            let hasPendingACPWork = sessions.contains(where: { promptTasks[$0] != nil || laneMoves[$0] != nil })
+                || permissions.values.contains(where: { sessions.contains($0.localSessionID) })
+            guard !hasPendingACPWork else { continue }
+            let hasOpening = openingLaneByLocalSessionID.values.contains(lane)
+            let hasAgentRun = sessions.contains(where: { sessionsWithActiveAgentRuns.contains($0) })
+            var latest: Date?
+            for id in sessions {
+                guard let idle = idleSince[id] else { latest = nil; break }
+                if latest == nil || idle > latest! { latest = idle }
+            }
+            let memoryBytes: UInt64?
+            let pid = processID(of: process.transport)
+            if let reader = processMemoryReader {
+                memoryBytes = reader(pid)
+            } else {
+                memoryBytes = pid.flatMap { LiveProcessTable().usage(of: $0)?.memoryBytes }
+            }
+            result.append(HarnessMemorySaver.SharedACPLaneStatus(
+                sessions: sessions,
+                memoryBytes: memoryBytes,
+                latestIdleSince: latest,
+                hasOpeningSession: hasOpening,
+                hasActiveAgentRun: hasAgentRun
+            ))
+        }
+        return result
+    }
+
+    private func processID(of transport: any ACPTransport) -> Int32? {
+        (transport as? ACPProcessTransport)?.runningProcessID
     }
 
     private func readVersion() throws -> String {

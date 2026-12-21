@@ -116,12 +116,13 @@ package enum SessionToolCatalog {
         AgentToolDefinition(
             name: sendMessageToTask,
             title: "Send message to task",
-            description: "Send a message to another Yardlet task, which answers with its own model, permissions "
-                + "and account. An idle task starts a turn on it; a running one reads it at its next step. It arrives "
+            description: "Send a message to another Yardlet task or a run_agent subagent, which answers with its own "
+                + "model, permissions and account. An idle one starts a turn on it; a running one reads it at its next "
+                + "step. A subagent continues in its session for 15 minutes after it ends. It arrives "
                 + "as this task's message, which the person did not type. No slash commands. Another project's task "
                 + "asks the person first unless this task runs without asking.",
             inputSchema: object([
-                "task_id": property("string", "The receiving task's id from list_tasks."),
+                "task_id": property("string", "The receiving task's id from list_tasks, or an agent id from run_agent."),
                 "message": property("string", "The message."),
                 "person_quotes": personQuotes,
                 "quote_latest_person_message": quoteLatestPersonMessage,

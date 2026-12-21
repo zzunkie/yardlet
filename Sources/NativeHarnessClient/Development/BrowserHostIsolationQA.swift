@@ -12,7 +12,7 @@ final class BrowserHostIsolationQA {
     private var client: BrowserHostClient { MacBrowserHost.shared.client }
     private var profiles: BrowserTaskProfiles { MacBrowserHost.shared.profiles }
     private static let passkeyKey = "qa-metadata-key-not-real"
-    private static let accountCookies = ["qa_accounts", "qa_seen"] + (1...30).map { String(format: "qa_s%02d", $0) }
+
 
     init(output: URL, base: String) {
         self.output = output
@@ -22,7 +22,6 @@ final class BrowserHostIsolationQA {
     func run() async {
         try? FileManager.default.createDirectory(at: output.appending(path: "markers"), withIntermediateDirectories: true)
         try? await Task.sleep(for: .seconds(3))
-        let page = base + "isolation"
         let defaultPreferences = MacBrowserHost.shared.paths.profile.appending(path: "Preferences")
         try? FileManager.default.createDirectory(at: MacBrowserHost.shared.paths.profile, withIntermediateDirectories: true)
         var preferences = (try? Data(contentsOf: defaultPreferences))
@@ -31,216 +30,162 @@ final class BrowserHostIsolationQA {
         webauthn["touchid"] = ["metadata_secret": Self.passkeyKey]
         preferences["webauthn"] = webauthn
         try? JSONSerialization.data(withJSONObject: preferences).write(to: defaultPreferences)
-        profiles.storage = .perTask
-        if CommandLine.arguments.contains("--ui-fixture-isolation-cookies") {
-            record["storage"] = .string(profiles.storage.rawValue)
-            await copiesCookiesAsStored()
-            return await finish()
-        }
-        if CommandLine.arguments.contains("--ui-fixture-isolation-sign-ins") {
-            record["storage"] = .string(profiles.storage.rawValue)
-            await keepsEveryAccount()
-            await takesAProfileForScriptsOnlyWhereTheyMaySignIn()
-            return await finish()
-        }
         if CommandLine.arguments.contains("--ui-fixture-isolation-cache") {
-            record["storage"] = .string(profiles.storage.rawValue)
             await boundsEachProfilesCache()
             return await finish()
         }
         if CommandLine.arguments.contains("--ui-fixture-isolation-shapes") {
-            record["storage"] = .string(profiles.storage.rawValue)
             await removesTheOldCopysDomainCookies()
             return await finish()
         }
         if CommandLine.arguments.contains("--ui-fixture-isolation-profiles") {
-            record["storage"] = .string(profiles.storage.rawValue)
             await keepsTheProfilesThePersonChooses()
             return await finish()
         }
-        if CommandLine.arguments.contains("--ui-fixture-isolation-shared") {
-            profiles.storage = .shared
-            record["storage"] = .string(profiles.storage.rawValue)
-            _ = try? client.openTab(url: page, viewport: .offscreenDefault)
-            try? await Task.sleep(for: .seconds(2))
-            await phase("iso-0-default")
-            for name in ["iso-4-shared", "iso-8-shared"] {
-                for _ in 0..<4 { _ = await taskTab(UUID(), page) }
-                await phase(name)
-            }
-            profiles.storage = .perTask
-            return await finish()
-        }
-        record["storage"] = .string(profiles.storage.rawValue)
-
-        guard let baseline = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(baseline, page) else {
-            check("the default profile's page loads", false, "no tab")
-            return await finish()
-        }
-        _ = await value(baseline, "document.cookie = 'baseline=1; path=/; max-age=3600'; document.cookie = 'who=; path=/; max-age=0'; "
-                        + "localStorage.removeItem('who'); 1")
-        await phase("iso-0-default")
-
-        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
-        guard let firstA = await taskTab(a, page), let tabB = await taskTab(b, page) else { return await finish() }
-        _ = await value(firstA, "document.cookie = 'who=S; path=/; max-age=3600'; 1")
-        let sharedB = await cookies(tabB), sharedDefault = await cookies(baseline)
-        check("new tasks use the default profile: a cookie one sets reaches the other and the default profile, and no folder is made",
-              sharedB.contains("baseline=1") && sharedB.contains("who=S") && sharedDefault.contains("who=S")
-                && !profiles.folderExists(profiles.key(for: a)) && !profiles.folderExists(profiles.key(for: b)),
-              "B \(sharedB) / default \(sharedDefault)")
-
-        let took = MacBrowserHost.shared.takeOwnProfile(for: a, site: "localhost", how: "QA")
-        let ownA = await reopened(a, from: firstA, page)
-        let again = MacBrowserHost.shared.takeOwnProfile(for: a, site: "localhost", how: "QA")
-        let departure = client.departure(of: firstA.id)?.departure
-        guard let tabA = ownA else {
-            check("a task that is to sign in itself takes a profile of its own and its tab opens again there", false,
-                  "took \(took), no tab")
-            return await finish()
-        }
-        let startA = await cookies(tabA)
-        check("a task that is to sign in itself takes a profile of its own, a copy of the default profile's cookies, and its tab "
-              + "opens again there once",
-              took && !again && client.tabs(forSession: a).map(\.id) == [tabA.id]
-                && departure == .reopened(key: firstA.key, cause: .ownProfile) && profiles.folderExists(profiles.key(for: a))
-                && startA.contains("baseline=1") && startA.contains("who=S"),
-              "took \(took), again \(again), tabs \(client.tabs(forSession: a).map(\.id)), \(String(describing: departure)), A \(startA)")
-        _ = await value(tabA, "document.cookie = 'who=A; path=/; max-age=3600'; localStorage.setItem('who', 'A'); 1")
-        let nowA = await cookies(tabA), nowB = await cookies(tabB), nowDefault = await cookies(baseline)
-        let storeB = await value(tabB, "localStorage.getItem('who')")
-        check("the task's own sign-in stays in its profile, and the other tasks and the default profile keep theirs",
-              nowA.contains("who=A") && nowB.contains("who=S") && !nowB.contains("who=A") && nowDefault.contains("who=S")
-                && storeB != .string("A"),
-              "A \(nowA) / B \(nowB) \(String(describing: storeB)) / default \(nowDefault)")
-
-        profiles.parentOf = { $0 == c ? a : $0 == d ? b : nil }
-        guard let tabC = await taskTab(c, page), let tabD = await taskTab(d, page) else { return await finish() }
-        let cookieC = await cookies(tabC), cookieD = await cookies(tabD)
-        check("a child of a task with a profile of its own starts with a copy of it; a child of a task in the default profile stays there",
-              cookieC.contains("who=A") && profiles.hasOwnProfile(c) && cookieD.contains("who=S") && !cookieD.contains("who=A")
-                && !profiles.hasOwnProfile(d) && !profiles.folderExists(profiles.key(for: d)),
-              "C \(cookieC) / D \(cookieD)")
-
-        let taskPreferences = (try? Data(contentsOf: profiles.folder(for: profiles.key(for: a)).appending(path: "Preferences")))
-            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
-        let copiedKey = taskPreferences?["webauthn"]?["touchid"]?["metadata_secret"]?.stringValue
-        check("a task profile carries the default profile's Touch ID passkey key", copiedKey == Self.passkeyKey,
-              copiedKey == nil ? "missing" : "present")
-        await phase("iso-4-contexts")
-
-        var more: [UUID] = []
-        for _ in 0..<4 {
-            let task = UUID()
-            more.append(task)
-            _ = await ownTab(task, page)
-        }
-        await phase("iso-8-contexts")
-
-        _ = await value(tabA, "document.cookie = 'visit=A; path=/'; 1")
-        for task in [a, b, c, d] + more { client.closeTabs(forSession: task) }
-        baseline.close()
-        client.terminateHost()
-        _ = await waitUntil(.seconds(20)) { !self.client.isHostRunning }
-        try? await Task.sleep(for: .seconds(1))
-        let reread = BrowserTaskProfiles(root: MacBrowserHost.shared.paths.root)
-        if let againA = await taskTab(a, page), let againB = await taskTab(b, page), let againC = await taskTab(c, page) {
-            let cookieA = await cookies(againA), store = await value(againA, "localStorage.getItem('who')")
-            let cookieB = await cookies(againB), cookieC = await cookies(againC)
-            check("after the host restarts each task opens in the profile it had: A's own sign-in, session cookie and local "
-                  + "storage, C's copy, and B in the default profile",
-                  cookieA.contains("who=A") && cookieA.contains("visit=A") && store == .string("A")
-                    && cookieB.contains("who=S") && !cookieB.contains("who=A") && cookieC.contains("who=A")
-                    && reread.profile(for: a)?.key == profiles.key(for: a) && reread.profile(for: b) == nil,
-                  "A \(cookieA) \(String(describing: store)) / B \(cookieB) / C \(cookieC)")
-        }
-
-        client.closeTabs(forSession: a)
-        profiles.storage = .shared
-        if let tabShared = await taskTab(a, page) {
-            let sharedCookies = await cookies(tabShared)
-            check("with shared storage a task with a profile of its own opens in the default profile",
-                  sharedCookies.contains("who=S") && !sharedCookies.contains("who=A"), sharedCookies)
-        }
-        client.closeTabs(forSession: a)
-        profiles.storage = .perTask
-        for task in [b, c] { client.closeTabs(forSession: task) }
-
-        await copiesCookiesAsStored()
-        await keepsEveryAccount()
-        await takesAProfileForScriptsOnlyWhereTheyMaySignIn()
+        await keepsTheProfilesThePersonChooses()
         await removesTheOldCopysDomainCookies()
         await boundsEachProfilesCache()
         let earlier = await sharesEarlierProfiles()
-        let kept = Set([a] + (earlier.map { [$0.kept, $0.moved] } ?? []))
-        let unkept = Set(([c] + more).map(profiles.key(for:)))
-        await removesProfilesWhileTheHostRuns(page, owner: a, keeping: kept)
+        await removesProfilesWhileTheHostRuns(base + "isolation", earlier: earlier)
+        await finish()
+    }
+
+    private func keepsTheProfilesThePersonChooses() async {
+        let page = base + "isolation"
+        let host = MacBrowserHost.shared
+        let root = host.paths.root
+        let shared = UUID(), first = UUID(), second = UUID(), temporary = UUID()
+        guard let sharedTab = await taskTab(shared, page),
+              let named = profiles.addNamedProfile(name: "QA " + UUID().uuidString.prefix(6)) else {
+            return check("profiles the person chooses: the shared tab loads and a profile is made", false, "no tab or profile")
+        }
+        _ = await value(sharedTab, "document.cookie = 'qa_jar=S; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'S'); 1")
+        let folder = root.appending(path: BrowserTaskProfiles.namedFolderPrefix + named.id.uuidString)
+        let foldersBefore = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
+
+        guard let before = await taskTab(first, page) else { return }
+        host.chooseProfile(.named(named.id), for: first)
+        let departure = client.departure(of: before.id)?.departure
+        guard let firstTab = await reopened(first, from: before, page) else {
+            return check("a task the person puts in a named profile opens its tabs again there", false, "no tab")
+        }
+        let startCookies = await cookies(firstTab)
+        let startStore = await value(firstTab, "localStorage.getItem('qa_jar')")
+        let preferences = (try? Data(contentsOf: folder.appending(path: "Preferences")))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
+        let key = preferences?["webauthn"]?["touchid"]?["metadata_secret"]?.stringValue
+        check("a task the person puts in a named profile opens its tab again in Browser/Profile-<UUID>, which starts empty "
+              + "but for the Touch ID key",
+              departure == .reopened(key: before.key, cause: .profileChanged)
+                && FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
+                && !startCookies.contains("qa_jar") && startStore == .null && key == Self.passkeyKey,
+              "\(String(describing: departure)), cookies \(startCookies), store \(String(describing: startStore)), key "
+                + (key == nil ? "missing" : key == Self.passkeyKey ? "copied" : "other"))
+
+        _ = await value(firstTab, "document.cookie = 'qa_jar=N; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'N'); 1")
+        profiles.choose(.named(named.id), for: second)
+        guard let secondTab = await taskTab(second, page) else { return }
+        let secondCookies = await cookies(secondTab), sharedCookies = await cookies(sharedTab)
+        let secondStore = await value(secondTab, "localStorage.getItem('qa_jar')")
+        let sharedStore = await value(sharedTab, "localStorage.getItem('qa_jar')")
+        check("tasks in one named profile share its cookies and storage, the shared profile keeps its own",
+              secondCookies.contains("qa_jar=N") && secondStore == .string("N") && sharedCookies.contains("qa_jar=S")
+                && !sharedCookies.contains("qa_jar=N") && sharedStore == .string("S"),
+              "second \(secondCookies) \(String(describing: secondStore)) / shared \(sharedCookies) "
+                + "\(String(describing: sharedStore))")
+
+        profiles.choose(.temporary, for: temporary)
+        guard let privateTab = await taskTab(temporary, page) else { return }
+        let privateStart = await cookies(privateTab)
+        let privateStore = await value(privateTab, "localStorage.getItem('qa_jar')")
+        _ = await value(privateTab, "document.cookie = 'qa_jar=T; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'T'); 1")
+        let privateSet = await cookies(privateTab)
+        for tab in client.tabs(forSession: temporary) { client.closeTab(tab) }
+        try? await Task.sleep(for: .seconds(1))
+        guard let privateAgain = await taskTab(temporary, page) else { return }
+        let privateLater = await cookies(privateAgain)
+        let privateLaterStore = await value(privateAgain, "localStorage.getItem('qa_jar')")
+        let foldersAfter = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
+        let made = foldersAfter.subtracting(foldersBefore).subtracting([folder.lastPathComponent]).filter {
+            FileManager.default.fileExists(atPath: root.appending(path: $0).appending(path: "Preferences").path(percentEncoded: false))
+        }
+        let logs = [host.paths.log, host.paths.log.deletingLastPathComponent().appending(path: "chromium.log")]
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+        let sharedKey = (try? Data(contentsOf: host.paths.profile.appending(path: "Preferences")))
+            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }?["webauthn"]?["touchid"]?["metadata_secret"]?
+            .stringValue
+        check("a Private task starts with no cookies or storage, keeps what it sets while its tabs are open, loses it when "
+              + "they close, makes no folder, and sets a Touch ID key of its own without changing the shared profile's",
+              !privateStart.contains("qa_jar") && privateStore == .null && privateSet.contains("qa_jar=T")
+                && !privateLater.contains("qa_jar") && privateLaterStore == .null && made.isEmpty
+                && !logs.contains("metadata_secret not set") && sharedKey == Self.passkeyKey && profiles.choice(for: temporary) == .temporary,
+              "start \(privateStart) \(String(describing: privateStore)), set \(privateSet), after closing \(privateLater) "
+                + "\(String(describing: privateLaterStore)), new folders \(made.sorted()), shared key "
+                + (sharedKey == Self.passkeyKey ? "unchanged" : "changed"))
+        client.closeTabs(forSession: temporary)
+
+        host.keptTasks = { [shared, first, second, temporary] }
+        host.removeNamedProfile(named.id)
+        let movedFirst = await reopened(first, from: firstTab, page), movedSecond = await reopened(second, from: secondTab, page)
+        var movedCookies = ""
+        if let movedFirst { movedCookies = await cookies(movedFirst) }
+        client.closeTabs(forSession: first)
+        client.closeTabs(forSession: second)
+        let gone = await waitUntil(.seconds(90)) { !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) }
+        check("deleting a named profile moves its tasks' tabs to the shared profile, and its folder goes once they close",
+              movedFirst != nil && movedSecond != nil && movedCookies.contains("qa_jar=S") && gone
+                && profiles.choice(for: first) == .shared,
+              "moved \(movedFirst != nil) \(movedSecond != nil), cookies \(movedCookies), folder gone \(gone)")
+        client.closeTabs(forSession: shared)
+    }
+
+    private func removesProfilesWhileTheHostRuns(_ page: String, earlier: (kept: UUID, moved: UUID)?) async {
+        let host = MacBrowserHost.shared
+        let owner = UUID()
+        guard let ownerResult = await namedTab(owner, page),
+              let openResult = await namedTab(UUID(), page),
+              let closingResult = await namedTab(UUID(), page),
+              let pid = host.process?.processIdentifier else {
+            return check("removal while the host runs: the tabs load", false, "no tab")
+        }
+        let ownerTab = ownerResult.tab
+        let openSession = openResult.tab.session, closingSession = closingResult.tab.session
+        let openFolderName = BrowserTaskProfiles.namedFolderPrefix + openResult.profile.id.uuidString
+        let closingFolderName = BrowserTaskProfiles.namedFolderPrefix + closingResult.profile.id.uuidString
+        let closingFolder = profiles.folder(named: closingFolderName)
+        _ = await value(ownerTab, "document.cookie = 'stay=A; path=/; max-age=3600'; 1")
+        let heldBefore = BrowserProfileFolderUse.keys(of: [closingFolderName: closingFolder], openInTreeOf: pid)
+            .contains(closingFolderName)
+        host.removeNamedProfile(closingResult.profile.id)
+        let closingGone = await waitUntil(.seconds(90)) { !self.profiles.profileFolderExists(closingFolderName) }
+        let removing = host.paths.root.appending(path: BrowserTaskProfiles.removingFolderName).path(percentEncoded: false)
+        let deleted = await waitUntil(.seconds(30)) { !FileManager.default.fileExists(atPath: removing) }
+        let openStayed = profiles.profileFolderExists(openFolderName) && client.isHostRunning
+        check("removal while the host runs: a removed named profile's folder goes, one still in use stays",
+              heldBefore && closingGone && deleted && openStayed,
+              "held before \(heldBefore), gone \(closingGone), deleted \(deleted), open stayed \(openStayed)")
+
+        host.removeNamedProfile(openResult.profile.id)
+        let openGone = await waitUntil(.seconds(90)) { !self.profiles.profileFolderExists(openFolderName) }
+        _ = await value(ownerTab, "document.cookie = 'after=A; path=/; max-age=3600'; 1")
+        let ownerFolderName = BrowserTaskProfiles.namedFolderPrefix + ownerResult.profile.id.uuidString
+        let ownerCookies = await cookies(ownerTab)
+        check("removal while the host runs: the other goes once removed, and a kept named profile stays with its cookies",
+              openGone && profiles.profileFolderExists(ownerFolderName) && ownerCookies.contains("stay=A")
+                && ownerCookies.contains("after=A"),
+              "gone \(openGone), owner \(ownerCookies)")
+        host.removeNamedProfile(ownerResult.profile.id)
+        client.closeTabs(forSession: owner)
+        if let openSession { client.closeTabs(forSession: openSession) }
+        if let closingSession { client.closeTabs(forSession: closingSession) }
 
         client.terminateHost()
         _ = await waitUntil(.seconds(20)) { !self.client.isHostRunning }
         try? await Task.sleep(for: .seconds(1))
-        let keptKeys = [profiles.key(for: a)] + (earlier.map { [profiles.key(for: $0.kept)] } ?? [])
-        let localState = (try? Data(contentsOf: MacBrowserHost.shared.paths.root.appending(path: "Local State")))
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        let listed = Set(((localState?["profile"] as? [String: Any])?["info_cache"] as? [String: Any])?.keys.map { $0 } ?? [])
-        let listedUnkept = unkept.filter { listed.contains(BrowserTaskProfiles.folderPrefix + $0) }
-        let left = profiles.unusedFolders(keeping: kept)
-        check("when the host ends, the folders of kept tasks with profiles of their own stay and the rest go, from "
-              + "Chromium's profile list too",
-              keptKeys.allSatisfy(profiles.folderExists) && left.isEmpty && !unkept.contains(where: profiles.folderExists)
-                && earlier.map { !profiles.folderExists(profiles.key(for: $0.moved)) } != false
-                && listed.contains(BrowserTaskProfiles.folderPrefix + profiles.key(for: a)) && listedUnkept.isEmpty,
-              "left \(left.count), this run's still there \(unkept.filter(profiles.folderExists).count) of \(unkept.count); "
-                + "Local State lists \(listed.count), removed ones still listed \(listedUnkept.count)")
-        await finish()
-    }
-
-    private func removesProfilesWhileTheHostRuns(_ page: String, owner: UUID, keeping kept: Set<UUID>) async {
-        let host = MacBrowserHost.shared
-        let open = UUID(), closing = UUID()
-        guard let ownerTab = await taskTab(owner, page), await ownTab(open, page) != nil,
-              await ownTab(closing, page) != nil, let pid = host.process?.processIdentifier else {
-            return check("removal while the host runs: the tabs load", false, "no tab")
-        }
-        _ = await value(ownerTab, "document.cookie = 'stay=A; path=/; max-age=3600'; 1")
-        let openKey = profiles.key(for: open), closingKey = profiles.key(for: closing)
-        let closingFolder = profiles.folder(for: closingKey)
-        host.keptTasks = { kept }
-        let heldBefore = BrowserProfileFolderUse.keys(of: [closingKey: closingFolder], openInTreeOf: pid).contains(closingKey)
-        let closed = ContinuousClock.now
-        client.closeTabs(forSession: closing)
-        var released: Duration?
-        while ContinuousClock.now - closed < .seconds(60), released == nil {
-            if BrowserProfileFolderUse.keys(of: [closingKey: closingFolder], openInTreeOf: pid).isEmpty {
-                released = ContinuousClock.now - closed
-            } else {
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-        }
-        record["profileReleasedAfterSeconds"] = released.map {
-            .number(Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18)
-        } ?? .null
-        let went = await waitUntil(.seconds(80)) { !self.profiles.folderExists(closingKey) }
-        let wentAfter = ContinuousClock.now - closed
-        await host.removeUnusedProfiles()?.value
-        let openStayed = profiles.folderExists(openKey) && client.isHostRunning
-        check("removal while the host runs: an archived task's profile goes soon after its tabs close, once the host has "
-              + "closed its files, and one whose tab is open stays",
-              heldBefore && released != nil && went && openStayed,
-              "held before \(heldBefore), released after \(String(describing: released)), gone \(went) after \(wentAfter), "
-                + "open one stayed \(openStayed)")
-        client.closeTabs(forSession: open)
-        let openWent = await waitUntil(.seconds(80)) { !self.profiles.folderExists(openKey) }
-        let removing = host.paths.root.appending(path: BrowserTaskProfiles.removingFolderName).path(percentEncoded: false)
-        let deleted = await waitUntil(.seconds(30)) { !FileManager.default.fileExists(atPath: removing) }
-        _ = await value(ownerTab, "document.cookie = 'after=A; path=/; max-age=3600'; 1")
-        let ownerCookies = await cookies(ownerTab)
-        check("removal while the host runs: the other one goes once its tab closes, both are deleted, and a kept task's "
-              + "profile with a tab open stays and keeps its cookies",
-              openWent && deleted && profiles.folderExists(profiles.key(for: owner)) && ownerCookies.contains("stay=A")
-                && ownerCookies.contains("after=A"),
-              "gone \(openWent), deleted \(deleted), owner \(ownerCookies)")
-        client.closeTabs(forSession: owner)
+        let left = profiles.unusedFolders(keeping: Set([owner] + (earlier.map { [$0.kept, $0.moved] } ?? [])))
+        check("when the host ends, removed named profiles' folders are gone",
+              left.allSatisfy { !$0.hasPrefix(BrowserTaskProfiles.namedFolderPrefix) || !profiles.profileFolderExists($0) },
+              "left \(left.count)")
     }
 
     private static let cacheCap: Int64 = 80 << 20
@@ -251,13 +196,14 @@ final class BrowserHostIsolationQA {
         let earlier = Self.allocatedBytes(in: defaultFolder.appending(path: "Cache"))
         let a = UUID(), b = UUID()
         guard let baseline = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(baseline, page),
-              let tabA = await ownTab(a, page), let tabB = await ownTab(b, page),
-              profiles.hasOwnProfile(a), profiles.hasOwnProfile(b) else {
-            return check("cache: the default profile's and two task profiles' pages load", false, "no tab")
+              let resultA = await namedTab(a, page), let resultB = await namedTab(b, page) else {
+            return check("cache: the default profile's and two named profiles' pages load", false, "no tab")
         }
+        let tabA = resultA.tab, tabB = resultB.tab
+        let folderA = profiles.folder(named: BrowserTaskProfiles.namedFolderPrefix + resultA.profile.id.uuidString)
+        let folderB = profiles.folder(named: BrowserTaskProfiles.namedFolderPrefix + resultB.profile.id.uuidString)
         let tabs: [(name: String, tab: BrowserTab, folder: URL)] = [
-            ("default", baseline, defaultFolder), ("A", tabA, profiles.folder(for: profiles.key(for: a))),
-            ("B", tabB, profiles.folder(for: profiles.key(for: b)))
+            ("default", baseline, defaultFolder), ("A", tabA, folderA), ("B", tabB, folderB)
         ]
         let run = UUID().uuidString.prefix(8)
         for (name, tab, _) in tabs {
@@ -305,263 +251,16 @@ final class BrowserHostIsolationQA {
         check("cache: each profile keeps its cookie and localStorage through the cache's eviction",
               kept.allSatisfy { $0.hasSuffix("true") }, kept.joined(separator: ", "))
         baseline.close()
-        for task in [a, b] { client.closeTabs(forSession: task) }
-    }
-
-    private nonisolated static func allocatedBytes(in folder: URL) -> Int64 {
-        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return 0 }
-        var total: Int64 = 0
-        for case let file as URL in files {
-            guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
-            total += Int64(values.totalFileAllocatedSize ?? 0)
-        }
-        return total
-    }
-
-    private func copiesCookiesAsStored() async {
-        let console = base.replacingOccurrences(of: "localhost", with: "127.0.0.1")
-        guard let home = try? client.openTab(url: console + "cookie-check/start", viewport: .offscreenDefault),
-              await waitUntil(.seconds(20), { home.currentURL?.contains("/cookie-check/verify") == true && !home.isLoading }),
-              let verify = home.currentURL else {
-            check("cookie check: the default profile signs in across two sites", false, "no verify page")
-            return
-        }
-        let signedIn = await value(home, "window.qa.cookieCheck")
-        record["cookieCheckAgent"] = .object(["userAgent": signedIn?["userAgent"] ?? .null,
-                                              "secChUa": signedIn?["secChUa"] ?? .null,
-                                              "secChUaPlatform": signedIn?["secChUaPlatform"] ?? .null])
-        check("cookie check: the default profile signs in across two sites", signedIn?["status"]?.stringValue == "ok",
-              Self.describe(signedIn))
-        if let framed = try? client.openTab(url: console + "cookie-check/console", viewport: .offscreenDefault) {
-            _ = await waitUntil(.seconds(10)) { !framed.isLoading && framed.currentURL?.contains("/cookie-check/console") == true }
-            var frame: JSONValue?
-            for _ in 0..<50 where frame == nil {
-                frame = await value(framed, "window.qa.frame")
-                if frame == nil { try? await Task.sleep(for: .milliseconds(200)) }
-            }
-            record["cookieCheckFrame"] = frame ?? .null
-            framed.close()
-        }
-        let e = UUID()
-        if let tabE = await ownTab(e, verify) {
-            let copied = await value(tabE, "window.qa.cookieCheck")
-            check("cookie check: a task's profile of its own signs in across two sites with the cookies it started with",
-                  copied?["status"]?.stringValue == "ok", Self.describe(copied))
-        }
-
-        let accounts = "https://accounts.example.com/"
-        let expires = JSONValue.number(Date().timeIntervalSince1970 + 3600)
-        func cookie(_ name: String, _ value: String, url: String = accounts, domain: String? = nil, secure: Bool = true,
-                    partitionedUnder site: String? = nil) -> JSONValue {
-            var fields: [String: JSONValue] = ["name": .string(name), "value": .string(value), "url": .string(url),
-                                               "path": .string("/"), "secure": .bool(secure), "httpOnly": .bool(true),
-                                               "sameSite": .string(secure ? "None" : "Lax"), "expires": expires]
-            if let domain { fields["domain"] = .string(domain) }
-            if let site { fields["partitionKey"] = .object(["topLevelSite": .string(site), "hasCrossSiteAncestor": .bool(false)]) }
-            return .object(fields)
-        }
-        let signIn = ["qa_signin", "__Host-qa_signin"]
-        let partition = JSONValue.object(["topLevelSite": .string("https://example.org"), "hasCrossSiteAncestor": .bool(false)])
-        for name in signIn + ["qa_session", "qa_plain", "qa_partitioned", "qa_probe"] {
-            for domain in ["accounts.example.com", ".accounts.example.com", ".example.com", "widget.example.net",
-                           ".widget.example.net", "probe.test"] {
-                _ = try? await home.devTools.send("Network.deleteCookies", ["name": .string(name), "domain": .string(domain)])
-                if name == "qa_partitioned" {
-                    _ = try? await home.devTools.send("Network.deleteCookies", [
-                        "name": .string(name), "domain": .string(domain), "partitionKey": partition
-                    ])
-                }
-            }
-        }
-        _ = try? await home.devTools.send("Network.setCookies", ["cookies": .array([
-            cookie("qa_signin", "A"), cookie("__Host-qa_signin", "A"),
-            cookie("qa_session", "A", domain: ".example.com"),
-            cookie("qa_plain", "A", url: "http://accounts.example.com/", domain: ".example.com", secure: false),
-            cookie("qa_partitioned", "A", url: "https://widget.example.net/", partitionedUnder: "https://example.org")
-        ])])
-        let planted = await storedCookies(home)
-        _ = try? await home.devTools.send("Network.setCookie", [
-            "name": .string("qa_probe"), "value": .string("1"), "url": .string("http://probe.test/"), "path": .string("/"),
-            "sourceScheme": .string("NonSecure"), "sourcePort": .integer(80), "expires": expires
-        ])
-        record["schemeBoundCookies"] = .bool(await sentCookies(home, "https://probe.test/")["qa_probe"] == nil)
-        let f = UUID()
-        guard let tabF = await ownTab(f, base + "isolation") else { return }
-        let started = await storedCookies(tabF)
-        let sent = await sentCookies(tabF, accounts)
-        let kept = { (cookies: [String]) in
-            cookies.filter { $0.contains(" partition=- ") }
-                .map { $0.replacingOccurrences(of: #" from=\S+"#, with: "", options: .regularExpression) }
-        }
-        record["cookiesCopied"] = .object(["default": .array(planted.map(JSONValue.string)),
-                                           "task": .array(started.map(JSONValue.string))])
-        check("cookies: a task's profile of its own starts with each cookie as the default profile stores it",
-              planted.count == 5 && kept(started) == kept(planted)
-                && !started.contains { $0.hasPrefix("qa_partitioned ") && $0.contains(" partition=- ") }
-                && signIn.allSatisfy { sent[$0]?.count == 1 },
-              "task \(started) / accounts.example.com gets \(sent)")
-
-        _ = try? await home.devTools.send("Network.setCookies", ["cookies": .array([
-            cookie("qa_signin", "B"), cookie("__Host-qa_signin", "B"), cookie("qa_signin", "OLD", domain: ".accounts.example.com")
-        ])])
-        let g = UUID()
-        var fromG: [String: [String]] = [:]
-        if let tabG = await ownTab(g, base + "isolation") { fromG = await sentCookies(tabG, accounts) }
-        check("cookies: a profile of its own leaves out the earlier copy's domain cookie beside the site's host-only one",
-              signIn.allSatisfy { fromG[$0] == ["B"] }, "a new profile of its own sends \(fromG)")
-        _ = try? await home.devTools.send("Network.deleteCookies", ["name": .string("qa_signin"), "domain": .string(".accounts.example.com")])
-        for task in [e, f, g] { client.closeTabs(forSession: task) }
-        home.close()
-    }
-
-    private func keepsEveryAccount() async {
-        let page = base + "follow/accounts"
-        let names = Self.accountCookies
-        guard let start = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(start, page) else {
-            return check("sign-ins: the default profile's page loads", false, "no tab")
-        }
-        for name in names {
-            _ = try? await start.devTools.send("Network.deleteCookies", ["name": .string(name), "domain": .string("localhost")])
-        }
-        let a = UUID(), b = UUID(), g = UUID()
-        guard let tabA = await taskTab(a, page), let tabB = await taskTab(b, page) else { return }
-        func signIn(_ tab: BrowserTab, _ account: String) async {
-            await personClick(tab, "#password")
-            _ = await value(tab, "document.querySelector('#user').value = '\(account)'; document.querySelector('#password').value = 'x'; 1")
-            await personClick(tab, "#go")
-            try? await Task.sleep(for: .seconds(3))
-        }
-        func held(_ tab: BrowserTab) async -> (accounts: [String]?, whole: Bool, said: String) {
-            let sent = await sentCookies(tab, page)
-            let sessions = Set(names.dropFirst(2).compactMap { sent[$0]?.first })
-            let missing = names.dropFirst(2).filter { sent[$0] == nil }.count
-            let whole = sessions.count == 1 && missing == 0 && sent["qa_seen"].map(Set.init) == sessions
-            return (sent["qa_accounts"], whole, "accounts \(sent["qa_accounts"]?.joined(separator: ",") ?? "none"), "
-                    + "\(sessions.count) sessions, \(missing) of 30 missing")
-        }
-        await signIn(tabA, "ONE")
-        await signIn(tabB, "TWO")
-        var person: [(name: String, held: (accounts: [String]?, whole: Bool, said: String))] = []
-        for (name, tab) in [("A", tabA), ("B", tabB), ("default", start)] { person.append((name, await held(tab))) }
-        check("sign-ins: an account the person adds on one task reaches the other task and the default profile, each holding both",
-              person.allSatisfy { $0.held.accounts == ["ONE.TWO"] && $0.held.whole },
-              person.map { "\($0.name) \($0.held.said)" }.joined(separator: "; "))
-
-        let broker = MacAgentToolService.shared.broker
-        guard let launch = broker.agentToolServer(for: g, workspaceRoots: []) else {
-            return check("sign-ins: the broker issues a task its tools", false, "no launch")
-        }
-        let token = launch.environment[AgentToolEnvironment.token] ?? ""
-        func call(_ tool: String, _ arguments: [String: ToolJSON] = [:]) async -> AgentToolResult {
-            await broker.handle(AgentToolCall(token: token, session: g.uuidString, tool: tool, arguments: .object(arguments)))
-        }
-        _ = await call(AgentToolCatalog.navigate, ["url": .string(page)])
-        guard let first = client.tab(forSession: g) else { return check("sign-ins: the agent's tab opens", false, "no tab") }
-        let fields = Self.refs(in: await call(AgentToolCatalog.snapshot).text, role: "textbox")
-        let typed = fields.count == 2 ? await call(AgentToolCatalog.type, ["ref": .string(fields[1]), "text": .string("x")]) : nil
-        let reopened = await reopened(g, from: first, page)
-        let departure = client.departure(of: first.id)?.departure
-        check("sign-ins: the agent typing into a password field first gives its task a profile of its own, and its tab opens "
-              + "again there once, with nothing typed",
-              typed?.isError == true && typed?.text.contains("profile of its own") == true && reopened != nil
-                && client.tabs(forSession: g).count == 1 && departure == .reopened(key: first.key, cause: .ownProfile)
-                && profiles.hasOwnProfile(g),
-              "fields \(fields.count), \(typed?.text ?? "no call"), \(String(describing: departure))")
-        let again = Self.refs(in: await call(AgentToolCatalog.snapshot).text, role: "textbox")
-        var signedIn: AgentToolResult?
-        if again.count == 2 {
-            _ = await call(AgentToolCatalog.type, ["ref": .string(again[0]), "text": .string("AGENT")])
-            signedIn = await call(AgentToolCatalog.type, ["ref": .string(again[1]), "text": .string("x"), "submit": .bool(true)])
-            try? await Task.sleep(for: .seconds(3))
-        }
-        let agent = client.tab(forSession: g)
-        let agentHeld = agent == nil ? nil : await held(agent!)
-        person = []
-        for (name, tab) in [("A", tabA), ("B", tabB), ("default", start)] { person.append((name, await held(tab))) }
-        check("sign-ins: the agent's sign-in stays in its task's profile, and the person's accounts stay as they were in the "
-              + "other tasks and the default profile",
-              signedIn?.isError == false && agent === reopened && agentHeld?.accounts == ["ONE.TWO.AGENT"]
-                && person.allSatisfy { $0.held.accounts == ["ONE.TWO"] && $0.held.whole },
-              "G \(agentHeld?.said ?? "no tab") \(signedIn?.text ?? "no call"); "
-                + person.map { "\($0.name) \($0.held.said)" }.joined(separator: "; "))
-        let logged = ((try? String(contentsOf: MacBrowserHost.shared.paths.log.deletingLastPathComponent()
-            .appending(path: "sign-ins.log"), encoding: .utf8)) ?? "")
-            .split(separator: "\n").filter { $0.contains("task \(g.uuidString.prefix(8))") }.map(String.init)
-        check("sign-ins: the log names the task that took a profile of its own and how, with no cookie value",
-              logged.count == 1 && logged[0].contains("localhost: task \(g.uuidString.prefix(8)) took a profile of its own for its "
-                + "agent (typed into a password or code field)") && !logged[0].contains("AGENT"),
-              logged.joined(separator: " | "))
-        for task in [a, b, g] { client.closeTabs(forSession: task) }
-        for name in names {
-            _ = try? await start.devTools.send("Network.deleteCookies", ["name": .string(name), "domain": .string("localhost")])
-        }
-        start.close()
-    }
-
-    private func takesAProfileForScriptsOnlyWhereTheyMaySignIn() async {
-        let broker = MacAgentToolService.shared.broker
-        func tools(_ task: UUID) -> ((String, [String: ToolJSON]) async -> AgentToolResult)? {
-            guard let launch = broker.agentToolServer(for: task, workspaceRoots: []) else { return nil }
-            let token = launch.environment[AgentToolEnvironment.token] ?? ""
-            return { tool, arguments in
-                await broker.handle(AgentToolCall(token: token, session: task.uuidString, tool: tool, arguments: .object(arguments)))
-            }
-        }
-        let s = UUID(), t = UUID()
-        guard let callS = tools(s), let callT = tools(t) else {
-            return check("page scripts: the broker issues the tasks their tools", false, "no launch")
-        }
-        let script: [String: ToolJSON] = ["function": .string("() => document.title")]
-
-        let frames = base + "frames"
-        _ = await callS(AgentToolCatalog.navigate, ["url": .string(frames)])
-        guard let firstS = client.tab(forSession: s) else { return check("page scripts: the agent's tab opens", false, "no tab") }
-        let started = ContinuousClock.now
-        let plain = await callS(AgentToolCatalog.evaluate, script)
-        record["pageScriptOnFramesSeconds"] = .number((ContinuousClock.now - started) / .seconds(1))
-        let remoteFrames = firstS.devTools.frameSessions.count
-        check("page scripts: a script on a page with no password or code field in any of its frames runs in the default "
-              + "profile",
-              !plain.isError && plain.text.contains("Frames") && remoteFrames >= 1 && !profiles.hasOwnProfile(s)
-                && client.tab(forSession: s) === firstS,
-              "\(plain.text), \(remoteFrames) frames from another site")
-
-        let framed = base + "login-frame?src=" + base.replacingOccurrences(of: "localhost", with: "127.0.0.1") + "login"
-        _ = await callS(AgentToolCatalog.navigate, ["url": .string(framed)])
-        guard let framedS = client.tab(forSession: s) else { return check("page scripts: the agent's tab opens", false, "no tab") }
-        let framedRemote = framedS.devTools.frameSessions.count
-        let inFrame = await callS(AgentToolCatalog.evaluate, script)
-        let reopenedS = await reopened(s, from: framedS, framed)
-        check("page scripts: a script on a page whose password field is in a frame from another site first gives the task "
-              + "a profile of its own, and does not run",
-              framedRemote >= 1 && inFrame.isError && inFrame.text.contains("profile of its own")
-                && inFrame.text.contains("did not run") && reopenedS != nil && profiles.hasOwnProfile(s),
-              "\(inFrame.text), \(framedRemote) frames from another site")
-
-        let login = base + "login"
-        _ = await callT(AgentToolCatalog.navigate, ["url": .string(login)])
-        guard let firstT = client.tab(forSession: t) else { return check("page scripts: the agent's tab opens", false, "no tab") }
-        let onLogin = await callT(AgentToolCatalog.evaluate, script)
-        let reopenedT = await reopened(t, from: firstT, login)
-        let again = reopenedT == nil ? nil : await callT(AgentToolCatalog.evaluate, script)
-        let logged = ((try? String(contentsOf: MacBrowserHost.shared.paths.log.deletingLastPathComponent()
-            .appending(path: "sign-ins.log"), encoding: .utf8)) ?? "")
-            .split(separator: "\n").filter { $0.contains("(page script)") }
-        check("page scripts: a script on a sign-in page first gives the task a profile of its own, and runs there when "
-              + "called again; the log names both tasks",
-              onLogin.isError && onLogin.text.contains("profile of its own") && reopenedT != nil && profiles.hasOwnProfile(t)
-                && again?.isError == false && again?.text.contains("Login") == true
-                && [s, t].allSatisfy { task in logged.contains { $0.contains("task \(task.uuidString.prefix(8))") } },
-              "\(onLogin.text) / \(again?.text ?? "not called again") / \(logged.count) page script lines")
-        for task in [s, t] { client.closeTabs(forSession: task) }
+        for id in [resultA.profile.id, resultB.profile.id] { MacBrowserHost.shared.removeNamedProfile(id) }
+        client.closeTabs(forSession: a)
+        client.closeTabs(forSession: b)
     }
 
     private func removesTheOldCopysDomainCookies() async {
         let site = base.replacingOccurrences(of: "localhost", with: "qa.localhost")
         let login = site + "shapes/login"
         let task = UUID()
-        guard let tab = await ownTab(task, site + "isolation") else { return }
+        guard let tab = await taskTab(task, site + "isolation") else { return }
         for name in ["qa_npw", "qa_prb"] {
             for domain in ["qa.localhost", ".qa.localhost"] {
                 _ = try? await tab.devTools.send("Network.deleteCookies", ["name": .string(name), "domain": .string(domain)])
@@ -604,6 +303,92 @@ final class BrowserHostIsolationQA {
         client.closeTabs(forSession: task)
     }
 
+    private func sharesEarlierProfiles() async -> (kept: UUID, moved: UUID)? {
+        let page = base + "isolation", only = "https://only.qa-earlier.test/"
+        let x = UUID(), y = UUID()
+        guard let home = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(home, page),
+              let resultX = await namedTab(x, page), let resultY = await namedTab(y, page) else {
+            check("earlier profiles: the tabs load", false, "no tab")
+            return nil
+        }
+        let tabX = resultX.tab, tabY = resultY.tab
+        _ = try? await home.devTools.send("Network.deleteCookies",
+                                          ["name": .string("qa_earlier"), "domain": .string("only.qa-earlier.test")])
+        _ = await value(home, "document.cookie = 'qa_mine=DEFAULT; path=/; max-age=3600'; 1")
+        _ = await value(tabX, "document.cookie = 'qa_mine=X; path=/; max-age=3600'; 1")
+        _ = await value(tabY, "document.cookie = 'qa_mine=Y; path=/; max-age=3600'; 1")
+        _ = try? await tabY.devTools.send("Network.setCookie", [
+            "name": .string("qa_earlier"), "value": .string("Y"), "url": .string(only), "path": .string("/"), "secure": .bool(true),
+            "httpOnly": .bool(true), "expires": .number(Date().timeIntervalSince1970 + 3600)
+        ])
+
+        let keyX = profiles.key(for: x), keyY = profiles.key(for: y)
+        for task in [x, y] { client.closeTabs(forSession: task) }
+        home.close()
+        client.terminateHost()
+        _ = await waitUntil(.seconds(20)) { !self.client.isHostRunning }
+        try? await Task.sleep(for: .seconds(1))
+
+        let xNamedFolder = profiles.folder(named: BrowserTaskProfiles.namedFolderPrefix + resultX.profile.id.uuidString)
+        let yNamedFolder = profiles.folder(named: BrowserTaskProfiles.namedFolderPrefix + resultY.profile.id.uuidString)
+        let xTaskFolder = profiles.folder(for: keyX)
+        let yTaskFolder = profiles.folder(for: keyY)
+        for (named, task) in [(xNamedFolder, xTaskFolder), (yNamedFolder, yTaskFolder)] {
+            if FileManager.default.fileExists(atPath: named.path(percentEncoded: false)) {
+                try? FileManager.default.moveItem(at: named, to: task)
+            } else {
+                try? FileManager.default.createDirectory(at: task, withIntermediateDirectories: true)
+            }
+        }
+        profiles.removeNamedProfile(resultX.profile.id)
+        profiles.removeNamedProfile(resultY.profile.id)
+        profiles.simulateLegacyOwnProfile(for: x)
+        profiles.simulateLegacyOwnProfile(for: y)
+
+        let started = Date()
+        profiles.restoreEarlierProfiles(emptying: [keyY])
+
+        guard let again = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(again, page),
+              let againX = await taskTab(x, page), let againY = await taskTab(y, page) else {
+            check("earlier profiles: the tabs load again", false, "no tab")
+            return nil
+        }
+        let fromDefault = await sentCookies(again, only), fromY = await sentCookies(againY, only)
+        let mineX = await sentCookies(againX, page)["qa_mine"], mineY = await sentCookies(againY, page)["qa_mine"]
+        let xHasFolder = profiles.folderExists(keyX), yHasFolder = profiles.folderExists(keyY)
+        let xHasCookies = FileManager.default.fileExists(
+            atPath: profiles.folder(for: keyX).appending(path: "Cookies").path(percentEncoded: false))
+        check("earlier profiles: one that signed in itself keeps its Task folder and cookies on disk; "
+              + "one of copies merges into Default and goes to the Trash; "
+              + "both tasks open in Default in the shared model",
+              xHasFolder && xHasCookies && !yHasFolder
+                && mineX == ["DEFAULT"] && mineY == ["DEFAULT"]
+                && fromDefault["qa_earlier"] == ["Y"] && fromY["qa_earlier"] == ["Y"],
+              "X folder \(xHasFolder) cookies \(xHasCookies) \(mineX ?? []), "
+                + "Y folder \(yHasFolder) \(mineY ?? []), default \(fromDefault), Y \(fromY)")
+        let trash = URL(filePath: NSHomeDirectory()).appending(path: ".Trash")
+        let recent = ((try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+            .filter { ((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) >= started.addingTimeInterval(-1) }
+        let backups = recent.filter { $0.lastPathComponent.hasPrefix("Yardlet cookie backup ")
+            && FileManager.default.fileExists(atPath: $0.appending(path: "Default/Cookies").path(percentEncoded: false)) }
+        let setAside = recent.filter { $0.lastPathComponent.hasPrefix("Yardlet task profiles ")
+            && FileManager.default.fileExists(atPath: $0.appending(path: "Task-\(keyY)/Cookies").path(percentEncoded: false)) }
+        let logged = ((try? String(contentsOf: MacBrowserHost.shared.paths.log.deletingLastPathComponent()
+            .appending(path: "sign-ins.log"), encoding: .utf8)) ?? "")
+            .split(separator: "\n").last { $0.contains("tasks share the default profile") }.map(String.init) ?? ""
+        check("earlier profiles: the default profile's cookies go to the Trash before it changes, the moved task's folder goes "
+              + "there whole, and the log says how many moved",
+              !backups.isEmpty && setAside.count == 1 && !profiles.folderExists(keyY)
+                && logged.contains("task profiles moved to it, their folders to the Trash (\(setAside.first?.lastPathComponent ?? "?"))")
+                && logged.contains("sites it had no cookie of"),
+              "backups \(backups.map(\.lastPathComponent)), set aside \(setAside.map(\.lastPathComponent)), log \(logged)")
+        for task in [x, y] { client.closeTabs(forSession: task) }
+        _ = try? await again.devTools.send("Network.deleteCookies",
+                                           ["name": .string("qa_earlier"), "domain": .string("only.qa-earlier.test")])
+        again.close()
+        return (x, y)
+    }
+
     private struct ShapesSignIn {
         var passwordless = false, passwordlessAfterShow = false, signedIn = false
 
@@ -635,90 +420,14 @@ final class BrowserHostIsolationQA {
         return result
     }
 
-    private func sharesEarlierProfiles() async -> (kept: UUID, moved: UUID)? {
-        let page = base + "isolation", only = "https://only.qa-earlier.test/"
-        let x = UUID(), y = UUID()
-        guard let home = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(home, page),
-              let tabX = await ownTab(x, page), let tabY = await ownTab(y, page) else {
-            check("earlier profiles: the tabs load", false, "no tab")
-            return nil
-        }
-        _ = try? await home.devTools.send("Network.deleteCookies", ["name": .string("qa_earlier"), "domain": .string("only.qa-earlier.test")])
-        _ = await value(home, "document.cookie = 'qa_mine=DEFAULT; path=/; max-age=3600'; 1")
-        _ = await value(tabX, "document.cookie = 'qa_mine=X; path=/; max-age=3600'; 1")
-        _ = await value(tabY, "document.cookie = 'qa_mine=Y; path=/; max-age=3600'; 1")
-        _ = try? await tabY.devTools.send("Network.setCookie", [
-            "name": .string("qa_earlier"), "value": .string("Y"), "url": .string(only), "path": .string("/"), "secure": .bool(true),
-            "httpOnly": .bool(true), "expires": .number(Date().timeIntervalSince1970 + 3600)
-        ])
-        let keyY = profiles.key(for: y)
-        for task in [x, y] { client.closeTabs(forSession: task) }
-        home.close()
-        client.terminateHost()
-        _ = await waitUntil(.seconds(20)) { !self.client.isHostRunning }
-        try? await Task.sleep(for: .seconds(1))
-        let started = Date()
-        profiles.restoreEarlierProfiles(emptying: [keyY])
-
-        guard let again = try? client.openTab(url: page, viewport: .offscreenDefault), await loaded(again, page),
-              let againX = await taskTab(x, page), let againY = await taskTab(y, page) else {
-            check("earlier profiles: the tabs load again", false, "no tab")
-            return nil
-        }
-        let fromDefault = await sentCookies(again, only), fromY = await sentCookies(againY, only)
-        let mineX = await sentCookies(againX, page)["qa_mine"], mineY = await sentCookies(againY, page)["qa_mine"]
-        check("earlier profiles: one that signed in itself stays its task's; one of copies moves its task to the default "
-              + "profile, which first takes, as stored, the sites it had none of",
-              profiles.hasOwnProfile(x) && !profiles.hasOwnProfile(y) && mineX == ["X"] && mineY == ["DEFAULT"]
-                && fromDefault["qa_earlier"] == ["Y"] && fromY["qa_earlier"] == ["Y"],
-              "X own \(profiles.hasOwnProfile(x)) \(mineX ?? []), Y own \(profiles.hasOwnProfile(y)) \(mineY ?? []), "
-                + "default \(fromDefault), Y \(fromY)")
-        let trash = URL(filePath: NSHomeDirectory()).appending(path: ".Trash")
-        let recent = ((try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: [.creationDateKey])) ?? [])
-            .filter { ((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) >= started.addingTimeInterval(-1) }
-        let backups = recent.filter { $0.lastPathComponent.hasPrefix("Yardlet cookie backup ")
-            && FileManager.default.fileExists(atPath: $0.appending(path: "Default/Cookies").path(percentEncoded: false)) }
-        let setAside = recent.filter { $0.lastPathComponent.hasPrefix("Yardlet task profiles ")
-            && FileManager.default.fileExists(atPath: $0.appending(path: "Task-\(keyY)/Cookies").path(percentEncoded: false)) }
-        let logged = ((try? String(contentsOf: MacBrowserHost.shared.paths.log.deletingLastPathComponent()
-            .appending(path: "sign-ins.log"), encoding: .utf8)) ?? "")
-            .split(separator: "\n").last { $0.contains("tasks share the default profile") }.map(String.init) ?? ""
-        check("earlier profiles: the default profile's cookies go to the Trash before it changes, the moved task's folder goes "
-              + "there whole, and the log says how many moved",
-              !backups.isEmpty && setAside.count == 1 && !profiles.folderExists(keyY)
-                && logged.contains("task profiles moved to it, their folders to the Trash (\(setAside.first?.lastPathComponent ?? "?"))")
-                && logged.contains("sites it had no cookie of"),
-              "backups \(backups.map(\.lastPathComponent)), set aside \(setAside.map(\.lastPathComponent)), log \(logged)")
-        for task in [x, y] { client.closeTabs(forSession: task) }
-        _ = try? await again.devTools.send("Network.deleteCookies", ["name": .string("qa_earlier"), "domain": .string("only.qa-earlier.test")])
-        again.close()
-        return (x, y)
-    }
-
-    private func personClick(_ tab: BrowserTab, _ selector: String) async {
-        let rect = await value(tab, "(() => { const r = document.querySelector('\(selector)').getBoundingClientRect(); "
-                               + "return [r.left + r.width / 2, r.top + r.height / 2]; })()")
-        guard let point = rect?.arrayValue, point.count == 2, let x = point[0].doubleValue, let y = point[1].doubleValue else {
-            return check("the page shows \(selector)", false, "not found")
-        }
-        tab.send(.focus(tab: tab.id, isFocused: true))
-        tab.send(.mouse(tab: tab.id, input: BrowserMouseInput(kind: .down, x: x, y: y, button: .left)))
-        tab.send(.mouse(tab: tab.id, input: BrowserMouseInput(kind: .up, x: x, y: y, button: .left)))
-        try? await Task.sleep(for: .milliseconds(300))
-    }
-
-    private func storedCookies(_ tab: BrowserTab) async -> [String] {
-        let planted: Set = ["qa_signin", "__Host-qa_signin", "qa_session", "qa_plain", "qa_partitioned"]
-        let all = try? await tab.devTools.send("Network.getAllCookies", [:], timeout: .seconds(10))
-        return (all?["cookies"]?.arrayValue ?? []).compactMap { cookie -> String? in
-            guard let name = cookie["name"]?.stringValue, planted.contains(name),
-                  cookie["domain"]?.stringValue?.contains("example.") == true else { return nil }
-            let partition = cookie["partitionKey"]?["topLevelSite"]?.stringValue ?? "-"
-            let port = cookie["sourcePort"].map { Self.describe($0) } ?? "?"
-            return "\(name) \(cookie["domain"]?.stringValue ?? "?") \(cookie["secure"]?.boolValue == true ? "Secure" : "-") "
-                + "partition=\(partition) from=\(cookie["sourceScheme"]?.stringValue ?? "?"):\(port) "
-                + "value=\(cookie["value"]?.stringValue ?? "?")"
-        }.sorted()
+    private func namedTab(_ session: UUID, _ url: String) async
+        -> (tab: BrowserTab, profile: BrowserTaskProfiles.NamedProfile)?
+    {
+        guard let first = await taskTab(session, url) else { return nil }
+        guard let named = profiles.addNamedProfile(name: "QA " + session.uuidString.prefix(6)) else { return nil }
+        MacBrowserHost.shared.chooseProfile(.named(named.id), for: session)
+        guard let tab = await reopened(session, from: first, url) else { return nil }
+        return (tab, named)
     }
 
     private func sentCookies(_ tab: BrowserTab, _ url: String) async -> [String: [String]] {
@@ -731,106 +440,20 @@ final class BrowserHostIsolationQA {
         return sent
     }
 
+    private nonisolated static func allocatedBytes(in folder: URL) -> Int64 {
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
+        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in files {
+            guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true else { continue }
+            total += Int64(values.totalFileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
     private static func describe(_ value: JSONValue?) -> String {
         guard let value, let data = try? JSONEncoder().encode(value) else { return "none" }
         return String(decoding: data, as: UTF8.self)
-    }
-
-    private func keepsTheProfilesThePersonChooses() async {
-        let page = base + "isolation"
-        let host = MacBrowserHost.shared
-        let root = host.paths.root
-        let shared = UUID(), first = UUID(), second = UUID(), temporary = UUID()
-        guard let sharedTab = await taskTab(shared, page),
-              let named = profiles.addNamedProfile(name: "QA " + UUID().uuidString.prefix(6)) else {
-            return check("profiles the person chooses: the shared tab loads and a profile is made", false, "no tab or profile")
-        }
-        _ = await value(sharedTab, "document.cookie = 'qa_jar=S; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'S'); 1")
-        let folder = root.appending(path: BrowserTaskProfiles.namedFolderPrefix + named.id.uuidString)
-        let foldersBefore = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
-
-        guard let before = await taskTab(first, page) else { return }
-        host.chooseProfile(.named(named.id), for: first)
-        let departure = client.departure(of: before.id)?.departure
-        guard let firstTab = await reopened(first, from: before, page) else {
-            return check("a task the person puts in a named profile opens its tabs again there", false, "no tab")
-        }
-        let startCookies = await cookies(firstTab)
-        let startStore = await value(firstTab, "localStorage.getItem('qa_jar')")
-        let preferences = (try? Data(contentsOf: folder.appending(path: "Preferences")))
-            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }
-        let key = preferences?["webauthn"]?["touchid"]?["metadata_secret"]?.stringValue
-        check("a task the person puts in a named profile opens its tab again in Browser/Profile-<UUID>, which starts empty "
-              + "but for the Touch ID key",
-              departure == .reopened(key: before.key, cause: .profileChanged)
-                && FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
-                && !startCookies.contains("qa_jar") && startStore == .null && key == Self.passkeyKey,
-              "\(String(describing: departure)), cookies \(startCookies), store \(String(describing: startStore)), key "
-                + (key == nil ? "missing" : key == Self.passkeyKey ? "copied" : "other"))
-
-        _ = await value(firstTab, "document.cookie = 'qa_jar=N; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'N'); 1")
-        profiles.choose(.named(named.id), for: second)
-        guard let secondTab = await taskTab(second, page) else { return }
-        let secondCookies = await cookies(secondTab), sharedCookies = await cookies(sharedTab)
-        let secondStore = await value(secondTab, "localStorage.getItem('qa_jar')")
-        let sharedStore = await value(sharedTab, "localStorage.getItem('qa_jar')")
-        let agentTook = host.takeOwnProfile(for: first, site: "localhost", how: "QA")
-        check("tasks in one named profile share its cookies and storage, the shared profile keeps its own, and an agent's "
-              + "sign-in there takes no profile of its own",
-              secondCookies.contains("qa_jar=N") && secondStore == .string("N") && sharedCookies.contains("qa_jar=S")
-                && !sharedCookies.contains("qa_jar=N") && sharedStore == .string("S") && !agentTook,
-              "second \(secondCookies) \(String(describing: secondStore)) / shared \(sharedCookies) "
-                + "\(String(describing: sharedStore)) / agent took \(agentTook)")
-
-        profiles.choose(.temporary, for: temporary)
-        guard let privateTab = await taskTab(temporary, page) else { return }
-        let privateStart = await cookies(privateTab)
-        let privateStore = await value(privateTab, "localStorage.getItem('qa_jar')")
-        _ = await value(privateTab, "document.cookie = 'qa_jar=T; path=/; max-age=3600'; localStorage.setItem('qa_jar', 'T'); 1")
-        let privateSet = await cookies(privateTab)
-        for tab in client.tabs(forSession: temporary) { client.closeTab(tab) }
-        try? await Task.sleep(for: .seconds(1))
-        guard let privateAgain = await taskTab(temporary, page) else { return }
-        let privateLater = await cookies(privateAgain)
-        let privateLaterStore = await value(privateAgain, "localStorage.getItem('qa_jar')")
-        let foldersAfter = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [])
-        let made = foldersAfter.subtracting(foldersBefore).subtracting([folder.lastPathComponent]).filter {
-            FileManager.default.fileExists(atPath: root.appending(path: $0).appending(path: "Preferences").path(percentEncoded: false))
-        }
-        let logs = [host.paths.log, host.paths.log.deletingLastPathComponent().appending(path: "chromium.log")]
-            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
-        let sharedKey = (try? Data(contentsOf: host.paths.profile.appending(path: "Preferences")))
-            .flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) }?["webauthn"]?["touchid"]?["metadata_secret"]?
-            .stringValue
-        check("a Private task starts with no cookies or storage, keeps what it sets while its tabs are open, loses it when "
-              + "they close, makes no folder, and sets a Touch ID key of its own without changing the shared profile's",
-              !privateStart.contains("qa_jar") && privateStore == .null && privateSet.contains("qa_jar=T")
-                && !privateLater.contains("qa_jar") && privateLaterStore == .null && made.isEmpty
-                && !logs.contains("metadata_secret not set") && sharedKey == Self.passkeyKey && profiles.choice(for: temporary) == .temporary,
-              "start \(privateStart) \(String(describing: privateStore)), set \(privateSet), after closing \(privateLater) "
-                + "\(String(describing: privateLaterStore)), new folders \(made.sorted()), shared key "
-                + (sharedKey == Self.passkeyKey ? "unchanged" : "changed"))
-        client.closeTabs(forSession: temporary)
-
-        host.keptTasks = { [shared, first, second, temporary] }
-        host.removeNamedProfile(named.id)
-        let movedFirst = await reopened(first, from: firstTab, page), movedSecond = await reopened(second, from: secondTab, page)
-        var movedCookies = ""
-        if let movedFirst { movedCookies = await cookies(movedFirst) }
-        client.closeTabs(forSession: first)
-        client.closeTabs(forSession: second)
-        let gone = await waitUntil(.seconds(90)) { !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) }
-        check("deleting a named profile moves its tasks' tabs to the shared profile, and its folder goes once they close",
-              movedFirst != nil && movedSecond != nil && movedCookies.contains("qa_jar=S") && gone
-                && profiles.choice(for: first) == .shared,
-              "moved \(movedFirst != nil) \(movedSecond != nil), cookies \(movedCookies), folder gone \(gone)")
-        client.closeTabs(forSession: shared)
-    }
-
-    private func ownTab(_ session: UUID, _ url: String) async -> BrowserTab? {
-        guard let first = await taskTab(session, url) else { return nil }
-        guard MacBrowserHost.shared.takeOwnProfile(for: session, site: "localhost", how: "QA") else { return first }
-        return await reopened(session, from: first, url)
     }
 
     private func reopened(_ session: UUID, from first: BrowserTab, _ url: String) async -> BrowserTab? {
@@ -839,12 +462,6 @@ final class BrowserHostIsolationQA {
             return tab !== first && tab.currentURL == url && !tab.isLoading
         }
         return ready ? client.tab(forSession: session) : nil
-    }
-
-    private static func refs(in snapshot: String, role: String) -> [String] {
-        snapshot.split(separator: "\n").filter { $0.contains("- \(role)") }.compactMap { line in
-            line.range(of: #"\[ref=(@e\d+)\]"#, options: .regularExpression).map { String(line[$0].dropFirst(5).dropLast()) }
-        }
     }
 
     private func taskTab(_ session: UUID, _ url: String) async -> BrowserTab? {
@@ -868,12 +485,6 @@ final class BrowserHostIsolationQA {
 
     private func cookies(_ tab: BrowserTab) async -> String {
         await value(tab, "document.cookie")?.stringValue ?? ""
-    }
-
-    private func phase(_ name: String) async {
-        try? JSONEncoder().encode(JSONValue.object(["name": .string(name)]))
-            .write(to: output.appending(path: "markers/\(name).json"))
-        try? await Task.sleep(for: .seconds(6))
     }
 
     private func waitUntil(_ timeout: Duration, _ condition: @escaping @MainActor () -> Bool) async -> Bool {

@@ -5,7 +5,7 @@ enum ClaudeDesktopSessionCatalog {
     static let maximumFiles = 2_000
 
     struct Session: Equatable, Sendable {
-        let cliSessionID: String
+        var cliSessionID: String
         let title: String?
         let workspaceURL: URL
         let originWorkspaceURL: URL?
@@ -15,10 +15,16 @@ enum ClaudeDesktopSessionCatalog {
         let effort: String?
         let permissionMode: String?
         let isArchived: Bool
-        let lastActivityAt: Date?
+        var lastActivityAt: Date?
         var desktopSessionID: String? = nil
         var startedFromDesktopSessionID: String? = nil
         var additionalDirectories: [URL] = []
+        var earlierConversations: [EarlierConversation] = []
+    }
+
+    struct EarlierConversation: Equatable, Sendable {
+        let cliSessionID: String
+        let leftAt: Date?
     }
 
     static func defaultRoot(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
@@ -38,9 +44,11 @@ enum ClaudeDesktopSessionCatalog {
             let folder = ProjectSidebarPresentation.normalizedPath(for: workspace)
             return PathRules.current.isStrictlyInside(folder, folder: base) ? origin : nil
         }
-        let activity = (value["lastActivityAt"] as? NSNumber).flatMap { number -> Date? in
-            guard !number.isJSONBoolean, number.doubleValue > 0 else { return nil }
-            return Date(timeIntervalSince1970: number.doubleValue / 1_000)
+        let leftAt = value["priorCliSessionLeftAt"] as? [String: Any] ?? [:]
+        let earlier = ((value["priorCliSessionIds"] as? [Any]) ?? []).prefix(64).compactMap { item -> EarlierConversation? in
+            guard let prior = text(item), UUID(uuidString: prior) != nil, prior.lowercased() != id.lowercased()
+            else { return nil }
+            return EarlierConversation(cliSessionID: prior.lowercased(), leftAt: time(leftAt[prior]))
         }
         return Session(
             cliSessionID: id.lowercased(), title: SessionTitleProjection.normalizedProviderTitle(text(value["title"])),
@@ -48,11 +56,17 @@ enum ClaudeDesktopSessionCatalog {
             worktreeName: origin == nil ? nil : (text(value["worktreeName"]) ?? workspace.lastPathComponent),
             branch: origin == nil ? nil : text(value["branch"]),
             model: text(value["model"]), effort: text(value["effort"]), permissionMode: text(value["permissionMode"]),
-            isArchived: (value["isArchived"] as? Bool) == true, lastActivityAt: activity,
+            isArchived: (value["isArchived"] as? Bool) == true, lastActivityAt: time(value["lastActivityAt"]),
             desktopSessionID: text(value["sessionId"]),
             startedFromDesktopSessionID: (value["lineageDetached"] as? Bool) == true ? nil
                 : text((value["spawnedFrom"] as? [String: Any])?["sessionId"]) ?? text(value["forkedFromSessionId"]),
-            additionalDirectories: additionalDirectories(value["additionalDirectories"], besides: workspace))
+            additionalDirectories: additionalDirectories(value["additionalDirectories"], besides: workspace),
+            earlierConversations: earlier)
+    }
+
+    private static func time(_ value: Any?) -> Date? {
+        guard let number = value as? NSNumber, !number.isJSONBoolean, number.doubleValue > 0 else { return nil }
+        return Date(timeIntervalSince1970: number.doubleValue / 1_000)
     }
 
     private static func additionalDirectories(_ value: Any?, besides workspace: URL) -> [URL] {
@@ -145,7 +159,9 @@ enum ClaudeDesktopSessionCatalog {
         var seen = Set<String>()
         let all = sessions(in: root)
         let parents = parentSessionIDs(of: all)
-        return all
+        let current = Set(all.map(\.cliSessionID))
+        var earlier: [Session] = []
+        let followed = all
             .sorted { lhs, rhs in
                 if lhs.isArchived != rhs.isArchived { return !lhs.isArchived }
                 return (lhs.lastActivityAt ?? .distantPast) > (rhs.lastActivityAt ?? .distantPast)
@@ -154,9 +170,21 @@ enum ClaudeDesktopSessionCatalog {
                 guard seen.insert(session.cliSessionID).inserted,
                       let conversation = conversation(for: session, parents: parents, running: running,
                                                       configDirectory: configDirectory) else { return nil }
+                earlier += session.earlierConversations.filter { !current.contains($0.cliSessionID) }.map {
+                    var left = session
+                    left.cliSessionID = $0.cliSessionID
+                    left.lastActivityAt = $0.leftAt ?? session.lastActivityAt
+                    return left
+                }
                 return SessionListFollow.Entry(conversation: conversation, isArchived: session.isArchived,
                                                sourceTitle: session.title)
             }
+        return followed + earlier.compactMap { session in
+            guard seen.insert(session.cliSessionID).inserted,
+                  let conversation = conversation(for: session, parents: parents, running: running,
+                                                  configDirectory: configDirectory) else { return nil }
+            return SessionListFollow.Entry(conversation: conversation, isArchived: true, sourceTitle: nil)
+        }
     }
 
     private static func conversation(

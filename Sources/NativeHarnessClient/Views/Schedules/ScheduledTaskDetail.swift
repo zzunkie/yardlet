@@ -225,6 +225,18 @@ struct ScheduledTaskDetail: View {
             if let permission = (choice ?? NewTaskModelChoice(model: nil)).permissionName(for: destination.harness) {
                 rows.append((L10n.string("Permissions"), permission))
             }
+            if MacBrowserHost.isAvailable, let bp = destination.browserProfile {
+                let profiles = MacBrowserHost.shared.profiles
+                let name: String
+                if bp == "temporary" {
+                    name = L10n.string("Private")
+                } else if let id = UUID(uuidString: bp), let profile = profiles.namedProfile(id) {
+                    name = profile.name
+                } else {
+                    name = L10n.string("Shared")
+                }
+                rows.append((L10n.string("Browser profile"), name))
+            }
         }
         rows.append((L10n.string("Next run"), nextRun.map { ScheduleText.moment($0, relativeTo: now, calendar: calendar) } ?? "—"))
         rows.append((L10n.string("Last run"), schedule.state.lastRunAt.map { ScheduleText.moment($0, relativeTo: now, calendar: calendar) } ?? "—"))

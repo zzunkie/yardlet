@@ -89,12 +89,16 @@ extension TaskWorkspaceState {
                 showInEngine(asking.key, link: link)
             }
         } else {
-            link.knownOpen = []
-            if !link.closing.isEmpty {
-                next = Navigation.closingTrailingTabs(link.closing.map(Navigation.browserTabID), in: next)
-                browserTabs.remove(link.closing)
+            let lostWithHost = Set(client.rememberedTabs(forSession: link.session)?.keys ?? [])
+            let droppedBlanks = link.knownOpen.subtracting(openKeys).subtracting(lostWithHost)
+                .filter { browserTabs.tab($0)?.address.isEmpty ?? true }
+            let removed = droppedBlanks.union(link.closing)
+            if !removed.isEmpty {
+                next = Navigation.closingTrailingTabs(removed.map(Navigation.browserTabID), in: next)
+                browserTabs.remove(removed)
                 link.closing = []
             }
+            link.knownOpen = []
         }
         if let fronted = client.tab(forSession: link.session) {
             let shown = Navigation.browserKey(inTab: next.trailingSurfaceID)

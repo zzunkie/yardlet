@@ -20,7 +20,7 @@ enum ConversationStyle {
     static let captionSize: Double = 12
     static let calloutSize: Double = 13
     static let bodySize: Double = 14
-    static let codeSize: Double = 13
+    static let codeSize: Double = 12.5
     static let smallCodeSize: Double = 12
 
     static func codeFont() -> FontFamily { FontFamily("Cascadia Mono, Consolas") }

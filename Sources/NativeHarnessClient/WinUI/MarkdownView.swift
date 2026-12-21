@@ -39,9 +39,9 @@ enum MarkdownView {
             return list(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, isLoose: isLoose, tone: tone)
         case let .blockQuote(blocks):
             let quote = Border()
-            quote.borderThickness = Thickness(left: 2, top: 0, right: 0, bottom: 0)
+            quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
             quote.borderBrush = WindowsTheme.strongSeparator.brush
-            quote.padding = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+            quote.padding = Thickness(left: 13, top: 0, right: 0, bottom: 0)
             quote.child = stack(blocks, tone: .secondary)
             return quote
         case let .code(language, code):

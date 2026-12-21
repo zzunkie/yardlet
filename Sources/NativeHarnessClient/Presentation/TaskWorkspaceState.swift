@@ -224,7 +224,7 @@ final class TaskWorkspaceState {
     @ObservationIgnored var onSideChatClose: (() -> Void)?
     @ObservationIgnored var onSimulatorTabsClose: (([UUID]) -> Void)?
 
-    init(snapshot: TaskWorkspaceSnapshot = .init(), sizes: TaskWorkspaceSizeStore? = nil) {
+    init(snapshot: TaskWorkspaceSnapshot = .init(), sizes: TaskWorkspaceSizeStore? = nil, restoring: Bool = false) {
         panels = snapshot.panels
         self.sizes = sizes ?? TaskWorkspaceSizeStore(TaskWorkspaceSizes(carriedBy: snapshot.layout))
         isExpanded = snapshot.layout.isExpanded
@@ -239,10 +239,40 @@ final class TaskWorkspaceState {
             panels.trailingSurfaceID = nil
         }
         panels = TaskSurfaceNavigationProjection.reconciled(panels)
-        let excess = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
-            .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
-        if !excess.isEmpty {
-            panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excess), in: panels)
+        if restoring {
+            let blankBrowserTabs = panels.trailingTabs.filter {
+                TaskSurfaceNavigationProjection.browserKey(inTab: $0).map { browserTabs.tab($0)?.address.isEmpty ?? true } ?? false
+            }
+            let addressedBrowserTabs = panels.trailingTabs.contains {
+                TaskSurfaceNavigationProjection.browserKey(inTab: $0).map { !(browserTabs.tab($0)?.address.isEmpty ?? true) } ?? false
+            }
+            let removedBlanks: [String]
+            if addressedBrowserTabs {
+                removedBlanks = blankBrowserTabs
+            } else if blankBrowserTabs.count > 1 {
+                let kept = panels.trailingSurfaceID.flatMap { blankBrowserTabs.contains($0) ? $0 : nil }
+                    ?? blankBrowserTabs[0]
+                removedBlanks = blankBrowserTabs.filter { $0 != kept }
+            } else {
+                removedBlanks = []
+            }
+            if !removedBlanks.isEmpty {
+                let keys = removedBlanks.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
+                panels = TaskSurfaceNavigationProjection.closingTrailingTabs(removedBlanks, in: panels)
+                browserTabs.remove(keys)
+            }
+            let excessFiles = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.filePath(inTab: $0) != nil }
+                .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
+            if !excessFiles.isEmpty {
+                panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excessFiles), in: panels)
+            }
+            let excessBrowser = panels.trailingTabs.filter { TaskSurfaceNavigationProjection.browserKey(inTab: $0) != nil }
+                .dropFirst(TaskSurfaceNavigationProjection.maxTabsPerKind)
+            if !excessBrowser.isEmpty {
+                let keys = excessBrowser.compactMap { TaskSurfaceNavigationProjection.browserKey(inTab: $0) }
+                panels = TaskSurfaceNavigationProjection.closingTrailingTabs(Array(excessBrowser), in: panels)
+                browserTabs.remove(keys)
+            }
         }
         transcript.bookmark = snapshot.transcript
         codex.bookmark = snapshot.codex
@@ -604,7 +634,7 @@ final class TaskWorkspaceStore {
         }
         let state = TaskWorkspaceState(snapshot: saved ?? .init(
             panels: TaskSurfaceNavigationProjection.initialPanelState(surfaceID: initialSurface)
-        ), sizes: sizes)
+        ), sizes: sizes, restoring: saved != nil)
         if saved == nil, initialSurface != nil { state.terminalStartRequested = state.panels.showsTerminal }
         state.onChange = { [weak self] in self?.changed(id) }
         state.onSideChatClose = { [weak self] in self?.onSideChatClose?(id) }

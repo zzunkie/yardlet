@@ -225,7 +225,7 @@ final class GeneralSettings {
         if let downloaded = updater.downloaded {
             return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
-        return L10n.string("Yardlet checks for updates once a day.")
+        return L10n.string("Yardlet checks for updates every four hours.")
     }
 
     private func check() {

@@ -47,6 +47,21 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
+    func testContentTakesItsWidthFromTheScrollViewNotThePanelsWidthConstant() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient/Views")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        let fixedWidth = try NSRegularExpression(pattern: #"\.frame\(\s*width:\s*[A-Z]\w*(\.\w+)*\.width\s*-"#)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for line in text.split(separator: "\n").map(String.init) {
+                XCTAssertNil(fixedWidth.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+                             "\(file.lastPathComponent) sizes content from a panel's width constant: \(line)")
+            }
+        }
+    }
+
     func testWindowsHandlersTakeTheirControlFromTheSenderNotAWeakWrapper() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient/WinUI")
         let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)

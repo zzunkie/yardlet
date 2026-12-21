@@ -77,6 +77,7 @@ struct ScheduleDestination: Codable, Equatable, Sendable {
     var startsInNewWorktree = false
     var targetTaskID: UUID?
     var parentTaskID: UUID?
+    var browserProfile: String?
 
     var workspaceURL: URL? {
         workspacePath.map { URL(filePath: $0, directoryHint: .isDirectory) }

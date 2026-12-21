@@ -84,7 +84,7 @@ final class ConnectorSettings {
         if state.cannotRead {
             let warning = SettingsGroup.text(L10n.format(
                 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
-                "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
+                FileConnectorRepository.live().fileURL.nativePath))
             warning.foreground = ComposerParts.orange.brush
             view.children.append(warning)
         }

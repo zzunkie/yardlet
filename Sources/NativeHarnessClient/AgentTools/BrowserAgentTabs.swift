@@ -14,7 +14,7 @@ struct BrowserAgentTabInfo: Equatable, Sendable {
 
 struct BrowserProfileSummary: Equatable, Sendable {
     enum Kind: String, Sendable {
-        case shared, named, taskIsolated = "task_isolated", ephemeral
+        case shared, named, ephemeral
     }
 
     var kind: Kind
@@ -225,7 +225,6 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         case .notResponding: "its page was not responding"
         case .couldNotOpen: "it could not open"
         case .hostEnded: "the browser host ended"
-        case .ownProfile: "the task took a browser profile of its own before signing in to a site itself"
         case .profileChanged: "the person moved the task to another browser profile"
         }
     }

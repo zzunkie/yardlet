@@ -157,10 +157,6 @@ extension BrowserAgentTools {
         let tree = try await send(page, "Page.getFrameTree")
         let frame = tree["frameTree"]?["frame"]
         let origin = VaultPageScripts.securityOrigin(of: frame) ?? frame?["url"]?.stringValue.flatMap(VaultSite.origin(of:)) ?? ""
-        if !vault.items(for: origin).isEmpty {
-            try await takeOwnProfile(sessionID, on: page, how: "password manager passkey", undone: "no passkey was prepared",
-                                     again: "call browser_fill_credential again")
-        }
         let request = VaultFillRequest(sessionID: sessionID, itemName: itemName, kind: .passkey, origin: origin)
         let grant: VaultFillGrant
         switch await vault.authorize(request) {

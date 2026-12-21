@@ -653,6 +653,13 @@ extension AppModel: ScheduleToolHandling {
                 message: "Yardlet does not choose a model or permission mode for \(harness.displayName) here."))
         }
         destination.modelChoice = hasChoice ? choice : nil
+        if !keepsBase, let profiles = scheduledTasks.browserProfiles {
+            switch profiles.effectiveChoice(for: caller.hostTaskID) {
+            case .shared: break
+            case .temporary: destination.browserProfile = "temporary"
+            case .named(let id): destination.browserProfile = id.uuidString
+            }
+        }
         if let topLevel = Self.bool(arguments[Key.topLevel]) {
             destination.parentTaskID = topLevel ? nil : caller.hostTaskID
         } else if !keepsBase {

@@ -252,6 +252,7 @@ extension AppModelRemoteBridge {
                 }
                 destination.startsInNewWorktree = supplied.destination.startsInNewWorktree
                 destination.parentTaskID = existing?.destination.parentTaskID
+                destination.browserProfile = existing?.destination.browserProfile
             }
             var schedule = existing ?? ScheduledTask(name: supplied.name, prompt: supplied.prompt,
                 trigger: supplied.trigger, destination: destination, createdAt: center.now())

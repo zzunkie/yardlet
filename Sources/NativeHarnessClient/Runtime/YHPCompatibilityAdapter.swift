@@ -726,7 +726,8 @@ actor YHPProviderCompatibilityAdapter:
     HarnessIdleCompacting,
     HarnessRunningSessionRenaming,
     HarnessAccountPluginSwitching,
-    HarnessReleasedSessionReopening
+    HarnessReleasedSessionReopening,
+    HarnessSharedProcessRecycling
 {
     nonisolated let kind: HarnessKind
     nonisolated let protocolManifest: HarnessAdapterManifest
@@ -752,6 +753,7 @@ actor YHPProviderCompatibilityAdapter:
     private let idleCompacting: (any HarnessIdleCompacting)?
     private let runningSessionRenaming: (any HarnessRunningSessionRenaming)?
     private let accountPluginSwitching: (any HarnessAccountPluginSwitching)?
+    private let sharedProcessRecycling: (any HarnessSharedProcessRecycling)?
     nonisolated let switchesAccountPlugins: Bool
 
     init(
@@ -779,6 +781,7 @@ actor YHPProviderCompatibilityAdapter:
         self.idleCompacting = adapter as? any HarnessIdleCompacting
         self.runningSessionRenaming = adapter as? any HarnessRunningSessionRenaming
         self.accountPluginSwitching = adapter as? any HarnessAccountPluginSwitching
+        self.sharedProcessRecycling = adapter as? any HarnessSharedProcessRecycling
         self.switchesAccountPlugins = accountPluginSwitching?.switchesAccountPlugins ?? false
         self.core = YHPCompatibilityAdapter(
             adapter: adapter,
@@ -823,6 +826,15 @@ actor YHPProviderCompatibilityAdapter:
 
     func advertisedModels(for localSessionID: UUID) async -> [HarnessModelOption]? {
         await modelCatalogReporting?.advertisedModels(for: localSessionID) ?? nil
+    }
+
+    func sharedLaneStatuses(idleSince: [UUID: Date],
+                            busySessions: Set<UUID>,
+                            sessionsWithActiveAgentRuns: Set<UUID>) async -> [HarnessMemorySaver.SharedACPLaneStatus] {
+        await sharedProcessRecycling?.sharedLaneStatuses(
+            idleSince: idleSince, busySessions: busySessions,
+            sessionsWithActiveAgentRuns: sessionsWithActiveAgentRuns
+        ) ?? []
     }
 
     func promptCache(for localSessionID: UUID) async -> ClaudePromptCacheState? {

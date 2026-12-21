@@ -1352,7 +1352,6 @@
 "The server sent a reply Yardlet could not read (%@)." = "서버가 Yardlet이 읽을 수 없는 응답을 보냈습니다(%@).";
 "The server ended the session." = "서버가 세션을 끝냈습니다.";
 "The keychain refused the connector's credential: %@" = "키체인이 커넥터 자격 증명을 거부했습니다: %@";
-"Windows refused the connector's credential: %@" = "Windows가 커넥터 자격 증명을 거부했습니다: %@";
 "Sign-in was not completed" = "로그인이 완료되지 않았습니다";
 "Connected to Yardlet" = "Yardlet에 연결되었습니다";
 "You can close this tab and return to Yardlet." = "이 탭을 닫고 Yardlet으로 돌아가도 됩니다.";
@@ -1397,7 +1396,6 @@
 "No connectors yet" = "아직 연결한 커넥터가 없습니다";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude 작업이 각 Claude 계정이 claude.ai에 연결해 둔 커넥터도 불러옵니다. 여기에도 연결한 서비스는 두 번 보입니다.";
 "Pick a service. Sign-ins and keys stay in your keychain." = "서비스를 고르세요. 로그인 정보와 키는 키체인에 보관됩니다.";
-"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "서비스를 고르세요. 로그인 정보와 키는 이 컴퓨터에 Windows 계정으로 봉인해 보관합니다.";
 "Connect in one click" = "한 번에 연결";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "누르면 바로 추가합니다. 로그인이 있는 서비스는 브라우저가 열리고, 로그인해 허용하면 끝납니다.";
 "Paste a key or token" = "키나 토큰 붙여 넣기";
@@ -2960,6 +2958,8 @@
 "The browser did not hand over the new passkey." = "브라우저가 새 패스키를 넘겨주지 않았습니다.";
 "Check for Updates…" = "업데이트 확인…";
 "Automatically check for updates" = "업데이트 자동 확인";
+"Send anonymous usage counts" = "익명 사용 횟수 보내기";
+"At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded." = "하루에 최대 한 번 플랫폼, 아키텍처, Yardlet 버전과 오늘·이번 주·이번 달 첫 사용 여부만 보냅니다. 기기 ID, IP 주소, 계정, 대화 내용은 기록하지 않습니다.";
 "This page has no code field to fill." = "이 페이지에는 채울 인증 코드 칸이 없습니다.";
 "No two-factor QR code is on the screen." = "화면에 2단계 인증 QR 코드가 없습니다.";
 "The two-factor code on the screen is already saved." = "화면의 2단계 인증 코드는 이미 저장되어 있습니다.";
@@ -3035,10 +3035,6 @@
 "Choose Another Code…" = "다른 코드 고르기…";
 "Save %@ as the site of “%@”?" = "“%2$@”에 %1$@ 사이트를 저장할까요?";
 "Also save %@ in “%@”?" = "“%2$@”에 %1$@ 사이트도 저장할까요?";
-"Keep cookies" = "쿠키 보관";
-"Per task" = "작업마다";
-"Shared by all tasks" = "모든 작업이 함께";
-"Tasks share your sign-ins. A task whose agent signs in to a site itself keeps that sign-in to itself. Sign-ins saved in the password manager work in every task" = "작업들이 로그인 상태를 함께 씁니다. 에이전트가 직접 로그인한 작업만 그 로그인을 따로 둡니다. 비밀번호 관리자에 저장한 로그인 정보는 모든 작업에서 씁니다";
 "Session schedules" = "세션 안 예약";
 "Loop wakeup" = "/loop 깨우기";
 "Next run in under a minute" = "다음 실행: 1분 안";
@@ -4515,16 +4511,14 @@
 "Choosing a file…" = "파일을 고르는 중…";
 "Filling in…" = "채우는 중…";
 "Shared" = "공유";
-"Isolated" = "분리됨";
 "Private" = "비공개";
 "This task uses the shared browser profile, with your sign-ins." = "이 작업은 내 로그인이 있는 공유 브라우저 프로필을 씁니다.";
-"This task has its own copy of the shared profile's cookies. Sites that keep sign-ins in local storage start signed out." = "이 작업은 공유 프로필의 쿠키를 복사한 자체 프로필을 씁니다. 로그인을 로컬 저장소에 두는 사이트는 로그아웃된 상태로 시작합니다.";
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "이 작업은 쿠키와 사이트 데이터 없이 시작하며, 탭을 모두 닫으면 그 데이터도 사라집니다.";
 "This task uses the browser profile “%@”." = "이 작업은 “%@” 브라우저 프로필을 씁니다.";
 "Profile" = "프로필";
-"Isolated from Shared" = "공유에서 분리";
 "Temporary (Private)" = "임시(비공개)";
 "New Profile…" = "새 프로필…";
+"Browser profile" = "브라우저 프로필";
 "Browser profile: %@" = "브라우저 프로필: %@";
 "Use your Touch ID passkeys" = "Touch ID 패스키 사용";
 "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs." = "새 프로필은 로그인 없이 시작합니다. 다른 브라우저에서 가져오거나 그 프로필의 탭에서 로그인하세요.";
@@ -4624,7 +4618,7 @@
 "Signs %@ out on this computer." = "이 컴퓨터에서 %@ 계정을 로그아웃합니다.";
 "This copy of Yardlet was not installed, so it does not update itself." = "설치하지 않은 Yardlet 사본이므로 자동으로 업데이트되지 않습니다.";
 "Version %@ is ready and installs when Yardlet quits." = "버전 %@이(가) 준비되었습니다. Yardlet을 종료하면 설치됩니다.";
-"Yardlet checks for updates once a day." = "Yardlet은 하루에 한 번 업데이트를 확인합니다.";
+"Yardlet checks for updates every four hours." = "Yardlet은 4시간마다 업데이트를 확인합니다.";
 "Couldn't check for updates: %@" = "업데이트를 확인하지 못했습니다: %@";
 "Find your computers and connect to them from here." = "내 계정의 컴퓨터를 찾아 여기에서 연결할 수 있습니다.";
 "Computers signed in to this account can connect to this one." = "같은 계정에 로그인한 다른 컴퓨터에서 이 컴퓨터에 연결할 수 있습니다.";

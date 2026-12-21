@@ -72,6 +72,10 @@ enum SessionToolPolicy {
 
     static let waitDefault: Duration = .seconds(120)
 
+    static let idleAgentRunLife: Duration = .seconds(15 * 60)
+    static let idleAgentRunLimit = 4
+    static let steeredTurnWait: Duration = .seconds(30)
+
     static let selfArchiveResultWait: Duration = .seconds(10)
     static let selfArchiveUnseenCallWait: Duration = .seconds(3)
     static let selfArchiveStopWait: Duration = .seconds(15)
@@ -206,6 +210,25 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var lastError: String?
     @ObservationIgnored var usageLimit: HarnessRateLimit?
     @ObservationIgnored var consumers: [Task<Void, Never>] = []
+    @ObservationIgnored var heldMessages: [String] = []
+    @ObservationIgnored var unreadSteers: [String: String] = [:]
+    @ObservationIgnored var steerTakenAtTurnEnd = false
+    @ObservationIgnored var steeredTurnWait: Task<Void, Never>?
+    @ObservationIgnored var isStartingTurn = false
+    @ObservationIgnored var codexTurnBaseline: Int?
+    @ObservationIgnored var awaitsNextTranscriptTurn = false
+    @ObservationIgnored var idleSince: ContinuousClock.Instant?
+    @ObservationIgnored var idleExpiry: Task<Void, Never>?
+    @ObservationIgnored var recordedForEvaluation = false
+
+    var isIdle: Bool { idleSince != nil }
+
+    var awaitsSteeredTurn: Bool { steeredTurnWait != nil }
+
+    func stopAwaitingSteeredTurn() {
+        steeredTurnWait?.cancel()
+        steeredTurnWait = nil
+    }
 
     init(id: UUID = UUID(), callerID: UUID, hostTaskID: UUID, harness: HarnessKind, model: String? = nil,
          prompt: String, workspaceURL: URL, depth: Int, permission: TaskPermissionLevel = .standard,
@@ -252,13 +275,20 @@ final class AgentRun: Identifiable {
         codexState?.thread?.turns.isEmpty == false ? codexState : nil
     }
 
+    private var awaitsNewTurn: Bool {
+        if harness != .codex { return awaitsNextTranscriptTurn }
+        guard let codexTurnBaseline else { return false }
+        return (codexState?.thread?.turns.count ?? 0) <= codexTurnBaseline
+    }
+
     var latestAnswer: String? {
+        guard !awaitsNewTurn else { return nil }
         if let codexThread { return CodexConversationProjection.latestAnswer(in: codexThread, workspaceURL: workspaceURL) }
         return AppModel.latestAnswer(in: presentation())
     }
 
     var lastWords: String? {
-        guard let turn = presentation().turns.last else { return nil }
+        guard !awaitsNewTurn, let turn = presentation().turns.last else { return nil }
         for item in (turn.work + turn.answers).reversed() {
             switch item.kind {
             case let .answer(text, _), let .commentary(text, _):
@@ -314,6 +344,8 @@ final class SessionToolCenter {
     @ObservationIgnored private var pendingRunWrites: [URL: UUID] = [:]
     @ObservationIgnored var waitCeilingOverride: Duration?
     @ObservationIgnored var selfArchiveWaitOverride: Duration?
+    @ObservationIgnored var idleAgentRunLifeOverride: Duration?
+    @ObservationIgnored var steeredTurnWaitOverride: Duration?
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
     @ObservationIgnored var reportedToParent: Set<UUID> = []
 
@@ -541,6 +573,10 @@ final class SessionToolCenter {
 
     func run(_ id: UUID) -> AgentRun? {
         runs[id]
+    }
+
+    var idleRuns: [AgentRun] {
+        runs.values.compactMap { run in run.idleSince.map { (run, $0) } }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     func runs(hostedBy taskID: UUID) -> [AgentRun] {

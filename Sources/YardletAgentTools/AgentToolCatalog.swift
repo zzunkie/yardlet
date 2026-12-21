@@ -453,7 +453,7 @@ package enum AgentToolCatalog {
             description: "List this task's browser tabs: each tab's id, the origin of its page (not its title, which "
                 + "the page writes), which one is active, which one the panel shows and whether the person is using it, "
                 + "whether the task's browser panel is open, and which browser profile its tabs use (profile.kind: shared, "
-                + "named, task_isolated or ephemeral; the person chooses it). " + tabIDNote,
+                + "named or ephemeral; the person chooses it). " + tabIDNote,
             inputSchema: object([:]),
             readOnly: true
         ),

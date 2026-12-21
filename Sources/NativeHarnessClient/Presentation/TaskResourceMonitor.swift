@@ -151,7 +151,7 @@ extension AppModel {
                 request.codexThreads[thread] = session.id
             }
         }
-        for run in sessionTools.runs.values where !run.state.isFinished {
+        for run in sessionTools.runs.values where !run.state.isFinished || run.isIdle {
             request.subagentHosts[run.id] = run.hostTaskID
             guard let conversation = run.handle?.providerSessionID.lowercased(), !conversation.isEmpty else { continue }
             if run.harness == .codex, request.codexThreads[conversation] == nil {

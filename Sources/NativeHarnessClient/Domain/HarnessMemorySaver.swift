@@ -3,10 +3,13 @@ import Foundation
 enum HarnessMemorySaver {
     struct Timing: Equatable, Sendable {
         var unseenBeforeRelease: TimeInterval = 3 * 3600
+        var acpUnseenBeforeRelease: TimeInterval = 30 * 60
         var pressureIdleGuard: TimeInterval = 60
         var pressureSpacing: TimeInterval = 60
         var criticalIdleGuard: TimeInterval = 10
         var checkInterval: TimeInterval = 60
+        var acpRecycleIdleGuard: TimeInterval = 120
+        var acpRecycleMemoryThreshold: UInt64 = 3 << 29
     }
 
     struct State {
@@ -15,6 +18,8 @@ enum HarnessMemorySaver {
     }
 
     static let idleLoadedLimit = 10
+    static let acpIdleLoadedLimit = 4
+    static let acpWarningIdleLoadedLimit = 2
 
     static func claudeCap(physicalMemory: UInt64) -> Int {
         max(6, Int(physicalMemory / (3 << 30)))
@@ -54,10 +59,18 @@ enum HarnessMemorySaver {
             if pickedSet.insert(runtime.task).inserted { picked.append(runtime.task) }
         }
         func idle(_ runtime: Runtime) -> TimeInterval { now.timeIntervalSince(runtime.idleSince) }
-        for runtime in free where idle(runtime) >= timing.unseenBeforeRelease { pick(runtime) }
-        for kind in [Kind.claudeProcess, .codexThread, .acpSession] {
+        for runtime in free {
+            let threshold = runtime.kind == .acpSession ? timing.acpUnseenBeforeRelease : timing.unseenBeforeRelease
+            if idle(runtime) >= threshold { pick(runtime) }
+        }
+        for kind in [Kind.claudeProcess, .codexThread] {
             let loaded = free.filter { $0.kind == kind && !pickedSet.contains($0.task) }
             loaded.prefix(max(0, loaded.count - idleLoadedLimit))
+                .filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
+        }
+        do {
+            let loaded = free.filter { $0.kind == .acpSession && !pickedSet.contains($0.task) }
+            loaded.prefix(max(0, loaded.count - acpIdleLoadedLimit))
                 .filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
         }
         switch pressureSweep {
@@ -71,14 +84,37 @@ enum HarnessMemorySaver {
                 pick(runtime)
                 excess -= 1
             }
-            for kind in [Kind.codexThread, .acpSession] {
+            for kind in [Kind.codexThread] {
                 let loaded = free.filter { $0.kind == kind && !pickedSet.contains($0.task) }
                 loaded.prefix(max(0, loaded.count - idleLoadedLimit / 2))
+                    .filter { idle($0) >= timing.pressureIdleGuard }.forEach(pick)
+            }
+            do {
+                let loaded = free.filter { $0.kind == .acpSession && !pickedSet.contains($0.task) }
+                loaded.prefix(max(0, loaded.count - acpWarningIdleLoadedLimit))
                     .filter { idle($0) >= timing.pressureIdleGuard }.forEach(pick)
             }
         case .critical?:
             free.filter { idle($0) >= timing.criticalIdleGuard }.forEach(pick)
         }
         return picked
+    }
+
+    struct SharedACPLaneStatus: Equatable, Sendable {
+        var sessions: [UUID]
+        var memoryBytes: UInt64?
+        var latestIdleSince: Date?
+        var hasOpeningSession: Bool
+        var hasActiveAgentRun: Bool
+    }
+
+    static func shouldRecycleLane(_ status: SharedACPLaneStatus, now: Date,
+                                  timing: Timing = Timing()) -> Bool {
+        guard !status.sessions.isEmpty else { return false }
+        guard let memoryBytes = status.memoryBytes,
+              memoryBytes >= timing.acpRecycleMemoryThreshold else { return false }
+        guard !status.hasOpeningSession, !status.hasActiveAgentRun else { return false }
+        guard let latest = status.latestIdleSince else { return false }
+        return now.timeIntervalSince(latest) >= timing.acpRecycleIdleGuard
     }
 }
