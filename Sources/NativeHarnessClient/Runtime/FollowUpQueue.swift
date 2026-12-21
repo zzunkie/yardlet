@@ -49,13 +49,14 @@ struct QueuedFollowUp: Identifiable, Sendable {
     let enqueuedAt: Date
     var state: QueuedFollowUpState
     var failureMessage: String?
+    let unstartedEntryID: UUID?
     var providerMessageID: String?
     var steered: Bool?
 
     private var _isNotFromPerson: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case id, draft, enqueuedAt, state, failureMessage, providerMessageID, steered
+        case id, draft, enqueuedAt, state, failureMessage, unstartedEntryID, providerMessageID, steered
     }
 
     init(
@@ -64,6 +65,7 @@ struct QueuedFollowUp: Identifiable, Sendable {
         enqueuedAt: Date = Date(),
         state: QueuedFollowUpState = .pending,
         failureMessage: String? = nil,
+        unstartedEntryID: UUID? = nil,
         providerMessageID: String? = nil,
         steered: Bool? = nil
     ) {
@@ -72,6 +74,7 @@ struct QueuedFollowUp: Identifiable, Sendable {
         self.enqueuedAt = enqueuedAt
         self.state = state
         self.failureMessage = failureMessage
+        self.unstartedEntryID = unstartedEntryID
         self.providerMessageID = providerMessageID
         self.steered = steered
         self._isNotFromPerson = Self.isNotFromPerson(draft.text)
@@ -105,6 +108,7 @@ extension QueuedFollowUp: Codable {
         enqueuedAt = try container.decode(Date.self, forKey: .enqueuedAt)
         state = try container.decode(QueuedFollowUpState.self, forKey: .state)
         failureMessage = try container.decodeIfPresent(String.self, forKey: .failureMessage)
+        unstartedEntryID = try container.decodeIfPresent(UUID.self, forKey: .unstartedEntryID)
         providerMessageID = try container.decodeIfPresent(String.self, forKey: .providerMessageID)
         steered = try container.decodeIfPresent(Bool.self, forKey: .steered)
         _isNotFromPerson = Self.isNotFromPerson(draft.text)
@@ -117,6 +121,7 @@ extension QueuedFollowUp: Codable {
         try container.encode(enqueuedAt, forKey: .enqueuedAt)
         try container.encode(state, forKey: .state)
         try container.encodeIfPresent(failureMessage, forKey: .failureMessage)
+        try container.encodeIfPresent(unstartedEntryID, forKey: .unstartedEntryID)
         try container.encodeIfPresent(providerMessageID, forKey: .providerMessageID)
         try container.encodeIfPresent(steered, forKey: .steered)
     }
@@ -126,7 +131,8 @@ extension QueuedFollowUp: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.draft == rhs.draft && lhs.enqueuedAt == rhs.enqueuedAt
             && lhs.state == rhs.state && lhs.failureMessage == rhs.failureMessage
-            && lhs.providerMessageID == rhs.providerMessageID && lhs.steered == rhs.steered
+            && lhs.unstartedEntryID == rhs.unstartedEntryID && lhs.providerMessageID == rhs.providerMessageID
+            && lhs.steered == rhs.steered
     }
 }
 

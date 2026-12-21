@@ -459,6 +459,45 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testRemovingAnUnsentFirstMessageLeavesNoTurnToRetry() async throws {
+        let adapter = FakeHarnessAdapter(kind: .openCode)
+        let model = try composerRefreshModel(adapter: adapter)
+        addTeardownBlock { await model.shutdown() }
+        await adapter.failNextCreate("The CLI exited during startup")
+        let created = await model.createSession(
+            harness: .openCode, workspaceURL: URL(filePath: "/tmp/not-started"),
+            runtimeExecutableURL: URL(filePath: "/tmp/opencode"), title: "Not started", initialPrompt: "Fix the tests")
+        XCTAssertNil(created)
+        let task = try XCTUnwrap(model.store.sessions.first)
+        let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
+        XCTAssertEqual(item.state, .failed)
+        await model.retryTurn("", in: task)
+
+        await adapter.failNextCreate("Still unavailable")
+        model.retryQueued(item.id, for: task)
+        try await waitUntil { model.followUps.item(item.id, in: task.id)?.state == .failed }
+        let cache = ConversationProjectionCache()
+        func conversation() -> ConversationPresentation {
+            cache.transcript(model.transcript(for: task.id), harness: task.harness, status: task.status,
+                             latestTurnIsComplete: false)
+        }
+        XCTAssertEqual(conversation().turns.flatMap(\.prompt).map(\.kind), [.userMessage(text: "Fix the tests", images: [])])
+
+        await model.removeQueued(item.id, for: task)
+        XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
+        let turn = try XCTUnwrap(conversation().turns.last)
+        XCTAssertTrue(turn.prompt.isEmpty)
+        guard case let .error(error) = turn.outcome else { return XCTFail("Missing startup error") }
+        XCTAssertTrue(error.message.contains("Still unavailable"), error.message)
+        XCTAssertFalse(turn.actions.canRetry)
+
+        await model.retryTurn("", in: task)
+        let starts = await adapter.createCount
+        let sent = await adapter.sentPrompts
+        XCTAssertEqual(starts, 2)
+        XCTAssertTrue(sent.isEmpty)
+    }
+
     func testCodexComposerRefreshDoesNotAttachDetachedTask() async throws {
         let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/composer"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Detached")

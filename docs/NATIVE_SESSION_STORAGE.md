@@ -250,13 +250,13 @@ read nothing in it, whatever mode the files inside have.
   own feature flag enables the pause. A Codex task asks for a prediction after a turn only while it is on screen or was
   within the last three hours. The setting stays the switch for all of it.
 - Per-file drafts in Files are stored in app-owned workspace preferences.
-- **A task whose harness did not start:** a task that came to exist but whose harness did not start (a schedule's run,
-  a child task, a new task) keeps the message it was made with and the reason in its conversation, as a message that
-  could not be sent does, so they are in the read cache after Yardlet opens again. A Codex conversation is drawn from
-  the thread the task's next message starts, which never had that message, so a Codex task also keeps it in its
-  follow-up queue, failed with the reason, as a Codex message that could not be sent waits there. The composer lists a
-  failed message even when another task or a schedule sent it, with Retry and Remove but no Edit; Retry sends it at
-  once to a task with no runtime, so it opens the task's thread.
+- **A task whose harness did not start:** the task keeps the first message and the startup error in the
+  conversation's read cache. Every harness also saves the original draft, including attachments, in the failed
+  follow-up queue. The queue item records the ID of the unsent message so the two stay linked across restarts. Retry
+  starts the harness and sends the draft. On success, the sent message replaces the unsent copy in the transcript;
+  Codex shows the new thread instead. If startup fails again, the message stays visible and queued. Remove takes the
+  unsent message out of both the queue and the conversation. The startup error stays visible without Retry, since the
+  agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
 - **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log` (one JSON object a
   line, 0600, the newest half kept past 512 KiB) gets a line each time Yardlet takes a runtime off a task
   (`AppModel.detachRuntime`): the time, the task's ID, its harness and the reason (`RuntimeDetachReason`: the task was
@@ -391,6 +391,8 @@ damaged or replaced file is not swapped for an empty conversation. Ordinary resu
 
 **Retry on a failed turn.** Codex retries capacity and connection errors with an empty continuation and the corresponding
 native trigger. Other retryable failures in Codex and transcript-based tasks send `Try again` in every app language.
+A first message saved after its task failed to start is retried from the failed follow-up queue instead, as described
+above.
 The original provider ID, scope, account, draft and retained history stay, and Yardlet checks the latest turn to reject
 duplicate or late actions.
 

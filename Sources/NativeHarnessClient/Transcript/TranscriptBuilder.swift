@@ -76,6 +76,11 @@ struct TranscriptBuilder: Sendable {
         entryLimit = max(entryLimit, min(limit, Self.maximumEntryLimit))
     }
 
+    mutating func removeUnstartedMessage(_ id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), case .user = entries[index].content else { return }
+        list.remove(at: index)
+    }
+
     mutating func replaceUserText(of id: UUID, with text: String) {
         guard let index = entries.lastIndex(where: { $0.id == id }),
               case let .user(_, images) = entries[index].content else { return }

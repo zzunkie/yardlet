@@ -722,12 +722,12 @@ final class AppModel {
         if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let draft = CodexComposerDraft(inputs: [.text(text)] + attachments)
             let input = HarnessUserInput.projecting(draft).input
+            var entryID: UUID?
             mutateTranscript(for: sessionID, publishImmediately: true) { builder in
-                builder.appendUser(input.promptText, images: input.transcriptImages)
+                entryID = builder.appendUser(input.promptText, images: input.transcriptImages)
             }
-            if store.sessions.first(where: { $0.id == sessionID })?.harness == .codex {
-                followUps.append(QueuedFollowUp(draft: draft, state: .failed, failureMessage: error), to: sessionID)
-            }
+            followUps.append(QueuedFollowUp(draft: draft, state: .failed, failureMessage: error, unstartedEntryID: entryID),
+                             to: sessionID)
         }
         recordLocalError(error, for: sessionID)
     }
@@ -1472,10 +1472,16 @@ final class AppModel {
         if item.state == .sent {
             guard await withdrawFollowUp(item, in: session) else { return }
         }
-        if pendingStopAndSendItemBySessionID[session.id] == itemID {
-            pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
+        takeOutOfQueue(itemID, from: session.id)
+    }
+
+    private func takeOutOfQueue(_ itemID: UUID, from sessionID: UUID) {
+        if pendingStopAndSendItemBySessionID[sessionID] == itemID {
+            pendingStopAndSendItemBySessionID.removeValue(forKey: sessionID)
         }
-        followUps.remove(itemID, from: session.id)
+        if let entryID = followUps.remove(itemID, from: sessionID)?.unstartedEntryID {
+            mutateTranscript(for: sessionID, publishImmediately: true) { $0.removeUnstartedMessage(entryID) }
+        }
     }
 
     @discardableResult
@@ -1492,10 +1498,7 @@ final class AppModel {
             Task { await editHeldFollowUp(itemID, for: session) }
             return nil
         }
-        if pendingStopAndSendItemBySessionID[session.id] == itemID {
-            pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
-        }
-        followUps.remove(itemID, from: session.id)
+        takeOutOfQueue(itemID, from: session.id)
         composer.restoreUnsent(item.draft)
         composerDrafts.persistNow()
         return item.draft
@@ -1608,6 +1611,7 @@ final class AppModel {
             if !delivery.policy.recordsMessagesWhenQueued {
                 let input = HarnessUserInput.projecting(item.draft).input
                 mutateTranscript(for: session.id, publishImmediately: true) { builder in
+                    if let entryID = item.unstartedEntryID { builder.removeUnstartedMessage(entryID) }
                     builder.appendUser(input.promptText, images: input.transcriptImages)
                 }
             }
@@ -1673,7 +1677,7 @@ final class AppModel {
             composer.notice = L10n.string("Send or clear the current draft before editing a queued message.")
             return
         }
-        followUps.remove(itemID, from: session.id)
+        takeOutOfQueue(itemID, from: session.id)
         composer.restoreUnsent(item.draft)
         composerDrafts.persistNow()
     }
@@ -1716,6 +1720,7 @@ final class AppModel {
             let input = HarnessUserInput.projecting(item.draft).input
             let images = input.transcriptImages
             mutateTranscript(for: sessionID, publishImmediately: true) { builder in
+                if let entryID = item.unstartedEntryID { builder.removeUnstartedMessage(entryID) }
                 builder.appendUser(input.promptText.isEmpty && images.isEmpty
                     ? L10n.string("Attached context") : input.promptText, images: images,
                     joinsRunningTurn: delivery.joinsRunningTurn == true)
