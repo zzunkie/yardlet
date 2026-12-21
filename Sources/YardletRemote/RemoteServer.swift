@@ -79,6 +79,11 @@ public struct RemoteLinkRequest: Equatable, Sendable {
     public var platform: String?
     public var code: String
     public var expiresAt: Date
+
+    public var spacedCode: String {
+        guard code.count == 6 else { return code }
+        return String(code.prefix(3)) + " " + String(code.suffix(3))
+    }
 }
 
 public enum RemoteHandshakeOutcome: Sendable {

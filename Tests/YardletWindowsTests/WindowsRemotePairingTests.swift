@@ -1,0 +1,33 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+@testable import YardletRemote
+
+final class WindowsRemotePairingTests: XCTestCase {
+    func testQRModulesAreWholePixelsAndAtLeastFour() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            for modules in [21, 41, 69, 77, 101] {
+                let layout = RemoteSettingsPane.qrLayout(modules: modules, scale: scale)
+                let pixels = layout.module * scale
+                XCTAssertEqual(pixels, pixels.rounded(), accuracy: 1e-9, "\(modules) modules at \(scale)")
+                XCTAssertGreaterThanOrEqual(pixels.rounded(), 4, "\(modules) modules at \(scale)")
+                XCTAssertGreaterThanOrEqual(layout.module * Double(modules), 156 - 1e-9)
+                XCTAssertEqual(layout.quietZone, layout.module * 4, accuracy: 1e-9)
+            }
+        }
+    }
+
+    func testADenseCodeAtOneHundredFiftyPercentGetsFourPixelModules() {
+        let layout = RemoteSettingsPane.qrLayout(modules: 69, scale: 1.5)
+        XCTAssertEqual(layout.module * 1.5, 4, accuracy: 1e-9)
+        XCTAssertEqual(layout.module * 69, 184, accuracy: 1e-9)
+    }
+
+    func testTheLinkCodeIsShownInTwoGroupsOfThree() {
+        let request = RemoteLinkRequest(id: "r", name: "Pixel", platform: "android", code: "482913",
+                                        expiresAt: Date())
+        XCTAssertEqual(request.spacedCode, "482 913")
+        XCTAssertEqual(RemoteLinkRequest(id: "r", name: "Pixel", platform: nil, code: "12", expiresAt: Date()).spacedCode,
+                       "12")
+    }
+}
