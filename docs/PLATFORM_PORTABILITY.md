@@ -486,8 +486,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   closes its window and clears what the main window held for it.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
-  Updates), Appearance (Theme), Harness Accounts and Remote, with the section's title over its page. It opens on the
+  Updates), Appearance (Theme), Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
+  resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
+  Remote and Harness Accounts, in the Mac's order, with the section's title over its page. It opens on the
   section shown last. Each page draws related settings together in one box with a divider between rows.
+  Yardlet Instructions keeps its text in `instructions.md` under `.yardlet/instructions` in the home folder, as the
+  Mac does, saved with `\n` line endings although the text box ends its lines with `\r`. The page follows changes made
+  elsewhere, by a paired device or an agent's `update_setting`, and a finished evaluation; Open Report opens the
+  report in the app Windows chooses for `.md`, else shows it in File Explorer. Each task gets the text, and the
+  evaluation's routing advice while the evaluation is on, when its runtime starts.
 - **This computer's tasks elsewhere.** Settings holds Settings › Remote as the Mac's
   (`WinUI/RemoteSettingsPane.swift`): Allow remote connections, off until turned on and then served on the same
   network and over Tailscale by a listener on every interface at port 47616, advertised with DNS-SD, and through the
