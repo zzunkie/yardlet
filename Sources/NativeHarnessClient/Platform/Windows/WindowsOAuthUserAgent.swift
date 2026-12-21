@@ -1,0 +1,197 @@
+import Crypto
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import WinSDK
+
+struct WindowsOAuthUserAgent: OAuthUserAgent {
+    var confirmation: @MainActor @Sendable (ConnectorSignInConfirmation) async -> Bool
+    var bringForward: @MainActor @Sendable () -> Void
+
+    func startLoopback(port: UInt16?, state: String) async throws -> any OAuthLoopbackReceiving {
+        try WindowsOAuthLoopback.start(port: port, state: state, onCallback: bringForward)
+    }
+
+    func open(_ url: URL) async -> Bool {
+        guard ConnectorOAuth.isSignInPage(url) else { return false }
+#if DEBUG
+        if ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_FOLLOW_SIGN_IN"] == "1" {
+            Task.detached { _ = try? await URLSession(configuration: .ephemeral).data(from: url) }
+            return true
+        }
+#endif
+        return await MainActor.run { WindowsBrowser.openSignInPage(url) }
+    }
+
+    func confirm(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
+        await self.confirmation(confirmation)
+    }
+
+    static func sha256(_ data: Data) -> Data {
+        Data(SHA256.hash(data: data))
+    }
+}
+
+final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
+    struct Failure: Error, LocalizedError {
+        var call: String
+        var code: Int32
+
+        var errorDescription: String? { "\(call) failed with Winsock error \(code)" }
+    }
+
+    let redirectURI: URL
+    private let state: String
+    private let listening: SOCKET
+    private let onCallback: @MainActor @Sendable () -> Void
+    private let lock = NSLock()
+    private let finished = DispatchSemaphore(value: 0)
+    private var stopping = false
+    private var outcome: Result<URL, Error>?
+    private var waiters: [Foundation.UUID: CheckedContinuation<URL, Error>] = [:]
+
+    private static let winsockStarted: Bool = {
+        var data = WSADATA()
+        return WSAStartup(0x0202, &data) == 0
+    }()
+
+    private init(listening: SOCKET, port: UInt16, state: String, onCallback: @escaping @MainActor @Sendable () -> Void) {
+        self.listening = listening
+        self.state = state
+        self.onCallback = onCallback
+        redirectURI = OAuthLoopbackRequest.redirectURI(port: port)
+    }
+
+    static func start(port fixedPort: UInt16? = nil, state: String,
+                      onCallback: @escaping @MainActor @Sendable () -> Void = {}) throws -> WindowsOAuthLoopback {
+        guard winsockStarted else { throw Failure(call: "WSAStartup", code: WSAGetLastError()) }
+        let socket = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP.rawValue, nil, 0, DWORD(WSA_FLAG_NO_HANDLE_INHERIT))
+        guard socket != INVALID_SOCKET else { throw Failure(call: "socket", code: WSAGetLastError()) }
+        func failure(_ call: String) -> Failure {
+            let failure = Failure(call: call, code: WSAGetLastError())
+            closesocket(socket)
+            return failure
+        }
+        var exclusive: Int32 = 1
+        let optioned = withUnsafeBytes(of: &exclusive) {
+            setsockopt(socket, SOL_SOCKET, ~SO_REUSEADDR, $0.baseAddress?.assumingMemoryBound(to: CChar.self), Int32($0.count))
+        }
+        guard optioned == 0 else { throw failure("SO_EXCLUSIVEADDRUSE") }
+        var address = sockaddr_in()
+        address.sin_family = ADDRESS_FAMILY(AF_INET)
+        address.sin_port = (fixedPort ?? 0).bigEndian
+        _ = inet_pton(AF_INET, "127.0.0.1", &address.sin_addr)
+        let bound = withUnsafePointer(to: address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, Int32(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard bound == 0 else { throw failure("bind") }
+        guard listen(socket, 8) == 0 else { throw failure("listen") }
+        var local = sockaddr_in()
+        var length = Int32(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &length) }
+        }
+        guard named == 0 else { throw failure("getsockname") }
+        let loopback = WindowsOAuthLoopback(listening: socket, port: UInt16(bigEndian: local.sin_port), state: state,
+                                            onCallback: onCallback)
+        let thread = Thread { loopback.serve() }
+        thread.name = "Yardlet connector sign-in"
+        thread.start()
+        return loopback
+    }
+
+    func callback() async throws -> URL {
+        let id = Foundation.UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock {
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else if let outcome {
+                        continuation.resume(with: outcome)
+                    } else {
+                        waiters[id] = continuation
+                    }
+                }
+            }
+        } onCancel: {
+            lock.withLock { waiters.removeValue(forKey: id) }?.resume(throwing: CancellationError())
+        }
+    }
+
+    func stop() {
+        let first = lock.withLock {
+            defer { stopping = true }
+            return !stopping
+        }
+        finish(.failure(CancellationError()))
+        if first { _ = finished.wait(timeout: .now() + 2) }
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        let pending: [CheckedContinuation<URL, Error>] = lock.withLock {
+            guard outcome == nil else { return [] }
+            outcome = result
+            defer { waiters.removeAll() }
+            return Array(waiters.values)
+        }
+        pending.forEach { $0.resume(with: result) }
+    }
+
+    private func serve() {
+        defer {
+            closesocket(listening)
+            finished.signal()
+        }
+        while !lock.withLock({ stopping }) {
+            var polled = [WSAPOLLFD(fd: listening, events: SHORT(POLLRDNORM), revents: 0)]
+            let ready = WSAPoll(&polled, 1, 50)
+            if ready == SOCKET_ERROR {
+                finish(.failure(Failure(call: "WSAPoll", code: WSAGetLastError())))
+                return
+            }
+            guard ready > 0, polled[0].revents & SHORT(POLLRDNORM) != 0 else { continue }
+            let connection = accept(listening, nil, nil)
+            guard connection != INVALID_SOCKET else { continue }
+            answer(connection)
+            closesocket(connection)
+        }
+    }
+
+    private func answer(_ connection: SOCKET) {
+        var limit: DWORD = 5_000
+        _ = withUnsafeBytes(of: &limit) {
+            setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, $0.baseAddress?.assumingMemoryBound(to: CChar.self), Int32($0.count))
+        }
+        var buffer = Data()
+        var chunk = [CChar](repeating: 0, count: 16 * 1024)
+        var head: String?
+        while head == nil, buffer.count <= OAuthLoopbackRequest.headLimit {
+            let read = recv(connection, &chunk, Int32(chunk.count), 0)
+            guard read > 0 else { return }
+            buffer.append(contentsOf: chunk[..<Int(read)].map { UInt8(bitPattern: $0) })
+            head = OAuthLoopbackRequest.head(in: buffer)
+        }
+        guard let head else { return }
+        let answer = OAuthLoopbackRequest.answer(head: head, state: state)
+        send(answer.response, on: connection)
+        _ = shutdown(connection, SD_SEND)
+        guard let url = answer.callback else { return }
+        finish(.success(url))
+        let onCallback = onCallback
+        Task { @MainActor in onCallback() }
+    }
+
+    private func send(_ data: Data, on connection: SOCKET) {
+        var bytes = data.map { CChar(bitPattern: $0) }
+        var sent = 0
+        while sent < bytes.count {
+            let count = bytes.withUnsafeMutableBufferPointer { pointer in
+                WinSDK.send(connection, pointer.baseAddress! + sent, Int32(pointer.count - sent), 0)
+            }
+            guard count > 0 else { return }
+            sent += Int(count)
+        }
+    }
+}

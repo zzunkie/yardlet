@@ -61,6 +61,11 @@ enum WindowsBrowser {
         return shellOpen(url)
     }
 
+    static func openSignInPage(_ url: URL) -> Bool {
+        guard ConnectorOAuth.isSignInPage(url) else { return false }
+        return shellOpen(url)
+    }
+
     @discardableResult
     static func openLink(_ url: URL) -> Bool {
         guard let url = ConversationLinkPolicy.externalURL(url) else { return false }

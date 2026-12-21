@@ -161,8 +161,13 @@ final class MainWindow {
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
+        composer.onManageConnectors = { [weak self] adding in
+            self?.showSettings()
+            self?.settings?.revealConnectors(adding: adding)
+        }
         keys.install(on: root)
         self.keys = keys
+        WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
         window.activated.addHandler { [weak self] _, args in
             guard let self else { return }
@@ -504,12 +509,15 @@ final class MainWindow {
     private func presentation(of session: SessionRecord) -> ConversationPresentation {
         let cache = projectionCaches[session.id] ?? ConversationProjectionCache()
         projectionCaches[session.id] = cache
-        if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
-            return cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+        var presentation = if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
+            cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+        } else {
+            cache.transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
+                             status: session.status, latestTurnIsComplete: session.completionState == .completed,
+                             latestTurnWasCutOff: session.completionState == .interrupted)
         }
-        return cache.transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
-                                status: session.status, latestTurnIsComplete: session.completionState == .completed,
-                                latestTurnWasCutOff: session.completionState == .interrupted)
+        presentation.appendHeldRequests(model.heldRequests(in: session.id))
+        return presentation
     }
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
@@ -588,6 +596,24 @@ final class MainWindow {
         placement.save()
         for drafts in hostDrafts.values { drafts.save() }
         model.persistBeforeQuit()
+    }
+
+    private func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
+        model.bringForwardFromMenuBar()
+        let message = TextBlock()
+        message.text = confirmation.message
+        message.textWrapping = .wrap
+        let dialog = ContentDialog()
+        dialog.title = confirmation.title
+        dialog.content = message
+        dialog.primaryButtonText = L10n.string("Continue")
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root.xamlRoot
+        dialog.requestedTheme = root.actualTheme
+        log.write("connector sign-in confirmation: \(confirmation.signInHost)")
+        guard let result = try? await dialog.showAsync()?.get() else { return false }
+        return result == .primary
     }
 
     func cameForward() {

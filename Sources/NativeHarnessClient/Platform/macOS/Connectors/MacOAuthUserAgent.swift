@@ -41,8 +41,6 @@ extension ConnectorSignInConfirmation {
 }
 
 final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
-    static let callbackPath = "/callback"
-
     let redirectURI: URL
     private let state: String
     private let listener: NWListener
@@ -55,7 +53,7 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         self.listener = listener
         self.state = state
         self.queue = queue
-        redirectURI = URL(string: "http://127.0.0.1:\(port)\(Self.callbackPath)")!
+        redirectURI = OAuthLoopbackRequest.redirectURI(port: port)
     }
 
     static func start(port fixedPort: UInt16? = nil, state: String) async throws -> MacOAuthLoopback {
@@ -132,9 +130,9 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
             guard let self else { return connection.cancel() }
             var buffer = buffer
             if let data { buffer.append(data) }
-            if let end = buffer.range(of: Data("\r\n\r\n".utf8)) {
-                self.answer(String(decoding: buffer[..<end.lowerBound], as: UTF8.self), on: connection)
-            } else if isComplete || error != nil || buffer.count > 64 * 1024 {
+            if let head = OAuthLoopbackRequest.head(in: buffer) {
+                self.answer(head, on: connection)
+            } else if isComplete || error != nil || buffer.count > OAuthLoopbackRequest.headLimit {
                 connection.cancel()
             } else {
                 self.receive(on: connection, buffer: buffer)
@@ -143,38 +141,12 @@ final class MacOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     }
 
     private func answer(_ head: String, on connection: NWConnection) {
-        let parts = head.split(separator: "\r\n").first?.split(separator: " ") ?? []
-        let target = parts.count >= 2 ? String(parts[1]) : ""
-        let path = target.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
-        guard parts.first == "GET", path == Self.callbackPath, let url = URL(string: "http://127.0.0.1\(target)"),
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              items.first(where: { $0.name == "state" })?.value == state else {
-            respond(on: connection, status: "404 Not Found", body: "")
-            return
-        }
-        let failed = items.contains { $0.name == "error" }
-        respond(on: connection, status: "200 OK", body: Self.page(failed: failed))
+        let answer = OAuthLoopbackRequest.answer(head: head, state: state)
+        connection.send(content: answer.response, completion: .contentProcessed { _ in connection.cancel() })
+        guard let url = answer.callback else { return }
         finish(.success(url))
         guard !QABackground.isOn else { return }
         DispatchQueue.main.async { NSApp?.activate() }
-    }
-
-    private func respond(on connection: NWConnection, status: String, body: String) {
-        let bytes = Data(body.utf8)
-        let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(bytes.count)\r\n"
-            + "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data(head.utf8) + bytes, completion: .contentProcessed { _ in connection.cancel() })
-    }
-
-    private static func page(failed: Bool) -> String {
-        let title = failed ? L10n.string("Sign-in was not completed") : L10n.string("Connected to Yardlet")
-        let detail = L10n.string("You can close this tab and return to Yardlet.")
-        return """
-            <!doctype html><html><head><meta charset="utf-8"><title>Yardlet</title>
-            <style>body{font:15px -apple-system,system-ui,sans-serif;margin:18vh auto;max-width:28em;padding:0 16px;color:#1d1d1f}
-            @media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#f5f5f7}}h1{font-size:20px}</style></head>
-            <body><h1>\(title)</h1><p>\(detail)</p></body></html>
-            """
     }
 }
 

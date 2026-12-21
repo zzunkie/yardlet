@@ -218,21 +218,7 @@ final class MacAgentToolService: NativeSurfaceResource {
     }
 
     func runConnectorQAIfRequested() {
-        let environment = ProcessInfo.processInfo.environment
-        if environment["YARDLET_CONNECTOR_QA_REMOVE_ALL"] == "1" {
-            connectors.connectors.map(\.id).forEach(connectors.remove)
-        }
-        guard let request = environment["YARDLET_CONNECTOR_QA_ADD"], !request.isEmpty else { return }
-        let parts = request.split(separator: "|", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let url = URL(string: parts[1]) else { return }
-        if let existing = connectors.connectors.first(where: { $0.serverURL == url }) {
-            if existing.status != .connected { connectors.connect(existing.id) }
-        } else {
-            Task {
-                guard let record = try? await connectors.add(name: parts[0], serverURL: url) else { return }
-                connectors.connect(record.id)
-            }
-        }
+        connectors.followQARequest()
     }
 #endif
 
