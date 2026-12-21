@@ -7,8 +7,9 @@ import WinUI
 @MainActor
 enum SidebarStyle {
     static let rowHeight: Double = 30
-    static let homeRowHeight: Double = 32
+    static let homeRowHeight: Double = 28
     static let rowCornerRadius: Double = 10
+    static let sectionGap: Double = 16
     static let rowInset: Double = 4
     static let gutterWidth: Double = 32
     static let familyIndent: Double = 20
@@ -145,11 +146,12 @@ final class SidebarList {
     }
 
     static func actionRow(glyph: String, title: String, height: Double = SidebarStyle.rowHeight,
-                          weight: UInt16 = 400) -> ListViewItem {
+                          weight: UInt16 = 400, glyphSize: Double = 14,
+                          glyphColor: ThemeColor = WindowsTheme.text) -> ListViewItem {
         let grid = Grid()
         grid.height = height
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
-        let mark = SidebarStyle.glyph(glyph, size: 14)
+        let mark = SidebarStyle.glyph(glyph, size: glyphSize, color: glyphColor)
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center
         grid.children.append(mark)

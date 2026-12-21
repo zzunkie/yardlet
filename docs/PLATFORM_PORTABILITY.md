@@ -169,10 +169,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   size its last one had and lets Windows place it. Its
   colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set,
   or as Settings › Appearance › Theme chooses: the Mac's preference (`YardletPreferenceKeys.appearance`) set as each
-  window's requested theme, which every open window takes at once;
+  window's requested theme, which every open window takes at once; the accent is Windows' accent color, as the
+  Mac's System accent is the Mac's (`UISettings`, its darker shade on light and lighter on dark, followed when it
+  changes);
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
-  (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 200 and 360, a width every
+  (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 240 and 520, a width every
   window keeps, and hidden or shown again with Ctrl+B or Ctrl+\ (`WinUI/SidebarSplitter.swift`; the edge starts below the title bar): Home and Search tasks at the top, then Pinned, Chats and Projects, each
   project under its name, which collapses it and opens its menu, listing five tasks until Show more, and each task
   nested under the task it was started from, joined to it by the Mac's family guide, with its harness's mark, its
