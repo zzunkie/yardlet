@@ -75,7 +75,9 @@ final class WindowsTrayIcon {
     private static let keySelectEvent: UINT = 0x401
     private static let contextMenuEvent: UINT = 0x7B
     private static let addIcon: DWORD = 0
+    private static let modifyIcon: DWORD = 1
     private static let deleteIcon: DWORD = 2
+    private static let iconOnly: UINT = 0x2
     private static let setVersion: DWORD = 4
     private static let versionFour: UINT = 4
     private static let iconFlags: UINT = 0x1 | 0x2 | 0x4 | 0x80
@@ -197,10 +199,27 @@ final class WindowsTrayIcon {
         }
         if taskbarCreated != 0, message == taskbarCreated {
             isShown = false
+            redrawIcon()
             update()
             return 0
         }
+        if message == UINT(WM_SETTINGCHANGE), let area = UnsafePointer<UInt16>(bitPattern: Int(lParam)),
+           String(decodingCString: area, as: UTF16.self) == "ImmersiveColorSet" {
+            redrawIcon()
+        }
         return nil
+    }
+
+    private func redrawIcon() {
+        let (previous, ownedPrevious) = (icon, ownsIcon)
+        (icon, ownsIcon) = Self.loadIcon()
+        if isShown, let window {
+            var data = Self.notifyData(window)
+            data.uFlags = Self.iconOnly
+            data.hIcon = icon
+            _ = Shell_NotifyIconW(Self.modifyIcon, &data)
+        }
+        if let previous, ownedPrevious { DestroyIcon(previous) }
     }
 
     private func command(for id: UINT) -> WindowsTrayMenu.Command? {
@@ -296,10 +315,22 @@ final class WindowsTrayIcon {
         }
     }
 
+    private static var taskbarDPI: UINT {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
+        defer { if let previous { _ = SetThreadDpiAwarenessContext(previous) } }
+        return GetDpiForSystem()
+    }
+
     private static func loadIcon() -> (HICON?, Bool) {
-        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
+        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, taskbarDPI))
         let executable = Bundle.main.executableURL
         let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
+        let light = WindowsTrayMark.taskbarIsLight
+        for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
+            guard let mark = WindowsTrayMark.icon(from: file, size: Int(size), light: light) else { continue }
+            QAEventLog.shared.write("tray mark: \(size) px for a \(light ? "light" : "dark") taskbar")
+            return (mark, true)
+        }
         for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
             var icon: HICON?
             let found = file.nativePath.withCString(encodedAs: UTF16.self) { path in
