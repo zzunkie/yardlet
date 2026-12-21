@@ -328,7 +328,7 @@ final class WindowsTrayIcon {
         let light = WindowsTrayMark.taskbarIsLight
         for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
             guard let mark = WindowsTrayMark.icon(from: file, size: Int(size), light: light) else { continue }
-            QAEventLog.shared.write("tray: mark \(size) px for a \(light ? "light" : "dark") taskbar")
+            QAEventLog.shared.write("tray mark: \(size) px for a \(light ? "light" : "dark") taskbar")
             return (mark, true)
         }
         for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
