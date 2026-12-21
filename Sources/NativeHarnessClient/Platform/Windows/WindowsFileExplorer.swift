@@ -14,4 +14,14 @@ enum WindowsFileExplorer {
         }
         return Int(bitPattern: result) > 32
     }
+
+    @discardableResult
+    static func open(_ url: URL) -> Bool {
+        let result = "open".withCString(encodedAs: UTF16.self) { verb in
+            url.nativePath.withCString(encodedAs: UTF16.self) { path in
+                ShellExecuteW(nil, verb, path, nil, nil, SW_SHOWNORMAL)
+            }
+        }
+        return Int(bitPattern: result) > 32
+    }
 }
