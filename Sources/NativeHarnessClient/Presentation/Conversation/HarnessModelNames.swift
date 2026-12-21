@@ -12,7 +12,7 @@ struct HarnessModelNames: Equatable, Sendable {
 
     func modelName(_ model: String) -> String {
         if harness == .claudeCode {
-            return ClaudeComposerModelProjection.option(for: model, in: claude)?.name
+            return ClaudeComposerModelProjection.option(for: model, in: claude)?.exactName
                 ?? ClaudeComposerModelProjection.displayName(model)
         }
         if harness == .codex, let option = codex.first(where: { $0.model == model || $0.id == model }) {

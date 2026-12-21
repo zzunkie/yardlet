@@ -121,6 +121,9 @@ Of those, only an account that offers the task's model is picked: one whose own 
 it, leaves out a model another account's list names is passed over however much room it has (see
 [AGENT_BROWSER_TOOLS.md](AGENT_BROWSER_TOOLS.md), "Models one plan offers"); a schedule's run and a task moving off a
 spent account then keep their account rather than go to one that would refuse the model.
+Claude Code lists its models by family ("Opus") with the exact model beside it (`resolvedModel`). Yardlet shows the
+version too (`HarnessModelOption.exactName`): "Opus 5.5", and "Default (Opus 5.5)" for its default. A name that is not
+the family's own, such as one the person configured, stays as it is.
 Model menus open with the last saved choices and refresh the account's list on first use after launch and after
 15 minutes. Concurrent reads for an account share one request, including reads from `list_accounts`. A menu showing
 another account's saved choices still reads its own account. Codex reuses a running App Server for the same runtime,
