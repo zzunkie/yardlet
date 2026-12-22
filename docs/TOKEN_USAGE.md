@@ -110,8 +110,8 @@ anywhere and no model is asked anything.
 The API-equivalent cost uses the providers' public prices, copied into Yardlet with the date of the copy
 (`TokenUsagePrices`), never fetched:
 
-- Anthropic, <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-11-10: input, 5-minute and 1-hour cache
-  writes, cache reads and output per model; Claude Haiku 5.5's prices over 100,000 prompt tokens; fast mode at twice
+- Anthropic, <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-12-22: input, 5-minute and 1-hour cache
+  writes, cache reads and output per model, including Claude Opus 5.6 and Claude Sonnet 5.6; Claude Haiku 5.5's prices over 100,000 prompt tokens; fast mode at twice
   the rates on the models that have it; US-only inference at 1.1 times.
 - OpenAI, <https://developers.openai.com/api/docs/pricing>, 2026-11-18: the GPT-6 family, including GPT-6.2 Astra and
   GPT-6.2 Sol, at the Standard tier, with long-context prices over 272K input tokens; a cache write at the 30-minute

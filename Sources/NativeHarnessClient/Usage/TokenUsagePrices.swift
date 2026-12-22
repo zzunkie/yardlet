@@ -28,7 +28,7 @@ enum TokenUsagePrices {
     }
 
     static let anthropic = Table(provider: "Anthropic", source: "https://platform.claude.com/docs/en/about-claude/pricing",
-                                 copied: "2026-11-10")
+                                 copied: "2026-12-22")
     static let openAI = Table(provider: "OpenAI", source: "https://developers.openai.com/api/docs/pricing",
                               copied: "2026-11-18")
     static let google = Table(provider: "Google", source: "https://aistudio.google.com/docs/pricing",
@@ -47,6 +47,7 @@ enum TokenUsagePrices {
         "claude-mythos-5-1": Model(rates: rates(10, 12.5, 20, 0.25, 50)),
         "claude-fable-5": Model(rates: rates(10, 12.5, 20, 1, 50)),
         "claude-mythos-5": Model(rates: rates(10, 12.5, 20, 1, 50)),
+        "claude-opus-5-6": Model(rates: rates(4, 5, 8, 0.2, 20), fastFactor: 2),
         "claude-opus-5-5": Model(rates: rates(4, 5, 8, 0.2, 20), fastFactor: 2),
         "claude-opus-5": Model(rates: rates(5, 6.25, 10, 0.5, 25), fastFactor: 2),
         "claude-opus-4-8": Model(rates: rates(5, 6.25, 10, 0.5, 25), fastFactor: 2),
@@ -55,6 +56,7 @@ enum TokenUsagePrices {
         "claude-opus-4-5": Model(rates: rates(5, 6.25, 10, 0.5, 25)),
         "claude-opus-4-1": Model(rates: rates(15, 18.75, 30, 1.5, 75)),
         "claude-opus-4": Model(rates: rates(15, 18.75, 30, 1.5, 75)),
+        "claude-sonnet-5-6": Model(rates: rates(2, 2.5, 4, 0.1, 10)),
         "claude-sonnet-5-5": Model(rates: rates(2, 2.5, 4, 0.1, 10)),
         "claude-sonnet-5": Model(rates: rates(2, 2.5, 4, 0.2, 10)),
         "claude-sonnet-4-6": Model(rates: rates(3, 3.75, 6, 0.3, 15)),
