@@ -66,6 +66,10 @@ struct LocalGitHubCLI: GitHubCLIRunning {
         #endif
     }
 
+    static func startFolder(for directory: URL) -> URL {
+        TaskFolderMissing(workspaceURL: directory) == nil ? directory : FileManager.default.homeDirectoryForCurrentUser
+    }
+
     func run(_ arguments: [String], in directory: URL, timeout: Duration) async throws -> GitHubCLIOutput {
         guard let executableURL else { throw GitHubCLIFailure.missing }
         return try await Task.detached(priority: .utility) {
@@ -74,7 +78,7 @@ struct LocalGitHubCLI: GitHubCLIRunning {
             let error = Pipe()
             process.executableURL = executableURL
             process.arguments = arguments
-            process.currentDirectoryURL = directory
+            process.currentDirectoryURL = Self.startFolder(for: directory)
             process.environment = RuntimeProcessEnvironment.values(executableURL: executableURL,
                                                                     overrides: Self.environment)
             process.standardInput = FileHandle.childNullDevice()

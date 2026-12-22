@@ -39,6 +39,9 @@ worktree branch at the original path, the banner offers **Recreate worktree** fi
 whose branch is gone, **Recreate empty folder** creates the directory inside its existing writable parent. The next
 message resumes the original provider session in that folder. Recovering the directory does not recover deleted files.
 
+A Claude Code task whose session the Claude app has moved to another folder goes there on its own, without the banner
+("Following the session list" below).
+
 The banner also offers the recorded repository when it exists, a folder picker, and a button to archive this task.
 When Codex confirms it can resume the same thread in the chosen folder, the task keeps its ID, storage scope and account.
 Saving the new folder preserves concurrent edits to the task. If attachment fails after that save, the next send
@@ -925,6 +928,8 @@ below it, `ClaudeSubagentTranscriptReader.pullRequestLinkScan`).
 - Only the record's number, URL and repository are kept in memory (per task). Conversation text is not kept, nothing is
   written or moved, and there is no model turn, attach or authentication change. If the history has no such record,
   Yardlet asks `gh` with the folder's branch (reading only Git files).
+- `gh` runs in the task's folder, or in the home folder when that one is gone (`LocalGitHubCLI.startFolder`), so a pull
+  request known by its link still updates.
 
 ## A task's parent link
 
@@ -1319,8 +1324,17 @@ the person chose, once; following adds and updates the rest, read-only (`Session
     stays `provider`, and this is not recent activity). Titles the person gave (`manual`), Yardlet's fallback titles
     (`automatic`, `provisional`) and `legacy` stay as they are. For Codex only the thread's `name` is followed (not the
     first request of an unnamed thread).
-  - The provider session ID, storage scope, account binding, project, additional roots, draft, read state, pin and
-    parent link do not change.
+  - The folder changes only for a Claude Code task whose own folder is gone while the Claude app's session is in one
+    that exists (`SessionListFollow.movedFolder`), as when the Claude app moves a session out of its scratch folder. The
+    same task then continues there (`AppModel.moveClaudeTask`), in the project it was in; if that project's folder was
+    the one that is gone, and no other project has the new one, the project takes the new folder and keeps its name. A
+    task in no project goes to the project that has the new folder, and one moved to Chats stays there. It waits while
+    the task works, or holds unsaved file edits or comments on changes. An attached runtime that is idle is let go
+    first, so the next message starts in the new folder. A task whose folder is there is never moved.
+    `AppModel.refreshTaskFolder` makes the same check when a task with a missing folder is opened, without waiting for
+    the next round.
+  - The provider session ID, storage scope, account binding, draft, read state, pin and parent link do not change, nor
+    the project and additional roots other than by that move.
 - **Archive:** a task the source archived that is listed in Yardlet is archived in Yardlet's index (`archived = 1`,
   `provider_archived = 1`, since the source has it archived; restoring a Codex task unarchives its thread, "Archive and
   unarchive" above). It is skipped (and looked at again the next round) in these cases: running or waiting for
@@ -1343,8 +1357,9 @@ the person chose, once; following adds and updates the rest, read-only (`Session
 - **What it does not touch:** it does not write to Claude app files, Claude Code history, Codex rollouts or threads (no
   `thread/archive`, `thread/unarchive`, `thread/name/set`, `thread/resume`, `thread/read` or `turn/start`, only
   `thread/list`). There is no model turn, runtime attach, credential copy or account change. What changes is Yardlet's
-  index rows (new rows, `updated_at`, provider titles, `archived` and `provider_archived`), the projects that import
-  creates, and the one preference above.
+  index rows (new rows, `updated_at`, provider titles, `archived` and `provider_archived`, and the folder, project and
+  worktree columns of a task that follows its session out of a missing folder), the projects that import creates, the
+  folder of a project that such a task was in, and the one preference above.
 
 ## Cloud sessions
 

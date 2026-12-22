@@ -254,6 +254,7 @@ final class SessionListFollowTests: XCTestCase {
         print("follow dry run: entries", entries.count, "open", entries.filter { !$0.isArchived }.count,
               "imports", plan.imports.count, Dictionary(grouping: places, by: { $0 }).mapValues(\.count),
               "activity", plan.activity.count, "titles", plan.titles.count,
+              "folders", plan.folders.count,
               "archived in the app and listed", archivedListed, "archives", plan.archives.count,
               "kept by newer Yardlet activity", archivedListed - plan.archives.count)
     }
@@ -430,6 +431,73 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(claudeCalls, [], "Nothing is written for the Claude session")
     }
 
+    func testAClaudeTaskFollowsItsSessionOutOfAFolderThatIsGone() async throws {
+        let fixture = try makeFixture(checksTaskFolders: true)
+        let model = fixture.model
+        let left = Project.canonical(root.appending(path: "left"))
+        let elsewhere = Project.canonical(root.appending(path: "elsewhere"))
+        for folder in [left, elsewhere] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let named = model.projects.ensureProject(forRoot: left, name: "Acme")
+        func make(_ id: String, in folder: URL, project: UUID? = nil) async throws -> SessionRecord {
+            try await model.store.createSession(
+                harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                title: "Imported", titleOrigin: .provider, providerSessionID: id, selectsSession: false,
+                connection: fixture.claudeAccount, projectID: project, lastActivityAt: Date(timeIntervalSince1970: 1_000))
+        }
+        let opened = try await make(Self.ids[0], in: left, project: named.id)
+        let stays = try await make(Self.ids[1], in: elsewhere)
+        let unsent = try await make(Self.ids[2], in: root.appending(path: "gone"))
+        let lost = try await make(Self.ids[3], in: root.appending(path: "gone"))
+        model.store.selectedSessionID = opened.id
+        model.composerDrafts.tasks.draft(for: opened.id).text = "Words not sent yet"
+        model.composerDrafts.tasks.draft(for: unsent.id).diffComments = [
+            DiffComment(path: "a.swift", workspaceRoot: nil, start: .init(side: .right, line: 1),
+                        end: .init(side: .right, line: 1), diffHunk: nil, body: "Look here")]
+        for id in Self.ids[0...2] {
+            try writeSession(fixture.desktop, sessionFile(id: id, cwd: fixture.project, title: "Imported", activity: 900_000))
+            try transcript(fixture.config, fixture.project, id)
+        }
+        try writeSession(fixture.desktop, sessionFile(id: Self.ids[3], cwd: root.appending(path: "nowhere"),
+                                                      title: "Imported", activity: 900_000))
+        try transcript(fixture.config, root.appending(path: "nowhere"), Self.ids[3])
+        let filesBefore = try desktopFiles(fixture.desktop)
+        func current(_ task: SessionRecord) throws -> SessionRecord {
+            try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+        }
+
+        await model.refreshTaskFolder(opened.id)
+        XCTAssertEqual(try current(opened).workspaceURL, opened.workspaceURL, "A folder that is there is never left")
+
+        try FileManager.default.removeItem(at: left)
+        await model.refreshTaskFolder(opened.id)
+        let moved = try current(opened)
+        XCTAssertTrue(Project.isSamePath(moved.workspaceURL, fixture.project), "Opening it follows at once")
+        XCTAssertNil(model.missingTaskFolders[opened.id])
+        XCTAssertEqual(moved.providerSessionID, opened.providerSessionID)
+        XCTAssertEqual(moved.connection, opened.connection)
+        XCTAssertEqual(moved.updatedAt, opened.updatedAt)
+        XCTAssertEqual(moved.projectID, named.id, "It stays in its project")
+        XCTAssertEqual(moved.additionalRoots, [])
+        let project = try XCTUnwrap(model.projects.project(id: named.id))
+        XCTAssertEqual(project.name, "Acme")
+        XCTAssertEqual(project.roots, [fixture.project], "The project's folder was the one that moved")
+        XCTAssertEqual(project.primaryRoot, fixture.project)
+        XCTAssertEqual(model.composerDrafts.tasks.existingDraft(for: opened.id)?.text, "Words not sent yet")
+
+        await model.followSessionLists()
+        XCTAssertEqual(try current(stays).workspaceURL, stays.workspaceURL)
+        XCTAssertEqual(try current(unsent).workspaceURL, unsent.workspaceURL, "Comments on the old folder's changes hold it")
+        XCTAssertEqual(try current(lost).workspaceURL, lost.workspaceURL, "Nowhere to go")
+        model.composerDrafts.tasks.draft(for: unsent.id).diffComments = []
+        await model.followSessionLists()
+        XCTAssertTrue(Project.isSamePath(try current(unsent).workspaceURL, fixture.project), "The list's pass follows too")
+        XCTAssertEqual(try desktopFiles(fixture.desktop), filesBefore)
+        let claudeCalls = await fixture.claude.calls
+        XCTAssertEqual(claudeCalls, [])
+    }
+
     func testAYardletCreatedClaudeSessionIsNotImportedASecondTime() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -590,7 +658,7 @@ final class SessionListFollowTests: XCTestCase {
         let project: URL
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(checksTaskFolders: Bool = false) throws -> Fixture {
         let project = Project.canonical(root.appending(path: "project"))
         let config = root.appending(path: "config")
         let desktop = root.appending(path: "claude-code-sessions")
@@ -612,7 +680,8 @@ final class SessionListFollowTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
-            registry: HarnessRegistry { harness, _ in harness == .codex ? codex as any HarnessAdapter : claude },
+            registry: HarnessRegistry(factory: { harness, _ in harness == .codex ? codex as any HarnessAdapter : claude },
+                                      startsHarnessesInTaskFolders: checksTaskFolders),
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
                 claudeConfigDirectory: config, codexHome: root.appending(path: "codex-home"),
                 codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),

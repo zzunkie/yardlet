@@ -1674,7 +1674,7 @@ struct MainWindow: View {
         .environment(\.composerConnectors, composerConnectors(for: session))
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
-        .task(id: "\(session.id)|\(model.isAttached(session.id))") {
+        .task(id: "\(session.id)|\(model.isAttached(session.id))|\(session.workspaceURL.path)") {
             await model.followDetachedConversation(for: session)
         }
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in

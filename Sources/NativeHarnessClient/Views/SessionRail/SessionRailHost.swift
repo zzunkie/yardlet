@@ -145,6 +145,7 @@ struct SessionRailHost: View {
                 Task { await refreshGit() }
             }
             .onChange(of: services.pullRequest?.url, initial: true) { _, _ in followPullRequest() }
+            .onChange(of: session.workspaceURL) { followPullRequest() }
             .onDisappear { services.details?.hide(taskID: session.id) }
     }
 

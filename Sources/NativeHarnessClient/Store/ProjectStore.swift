@@ -315,6 +315,14 @@ final class ProjectStore {
         return didChange
     }
 
+    @discardableResult
+    func replaceRoot(_ old: URL, with new: URL, in id: UUID) -> Bool {
+        guard project(containingRoot: new) == nil else { return false }
+        var didChange = false
+        update(id) { didChange = $0.replaceRoot(old, with: new) }
+        return didChange
+    }
+
     func togglePinned(_ id: UUID) {
         update(id) { $0.isPinned.toggle() }
     }
