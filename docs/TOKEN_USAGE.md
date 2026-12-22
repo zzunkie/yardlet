@@ -111,14 +111,14 @@ The API-equivalent cost uses the providers' public prices, copied into Yardlet w
 (`TokenUsagePrices`), never fetched:
 
 - Anthropic, <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-12-22: input, 5-minute and 1-hour cache
-  writes, cache reads and output per model, including Claude Opus 5.6 and Claude Sonnet 5.6; Claude Haiku 5.5's prices over 100,000 prompt tokens; fast mode at twice
-  the rates on the models that have it; US-only inference at 1.1 times.
-- OpenAI, <https://developers.openai.com/api/docs/pricing>, 2026-11-18: the GPT-6 family, including GPT-6.2 Astra and
-  GPT-6.2 Sol, at the Standard tier, with long-context prices over 272K input tokens; a cache write at the 30-minute
-  write price. Codex's Fast and Ultrafast premiums are not included in this estimate.
-- Google, <https://aistudio.google.com/docs/pricing>, `2026-12-03`: Gemini 4 Carbon, Neon, Hydrogen and Argon at the paid
-  tier's Standard prices (input, cache reads and output, which includes thinking). A Claude model Antigravity runs is
-  priced at Anthropic's table.
+  writes, cache reads and output per model, including Claude Opus 5.6 and Claude Sonnet 5.6; Claude Haiku 5.5's prices
+  over 100,000 prompt tokens; fast mode at twice the rates on the models that have it; US-only inference at 1.1 times.
+- OpenAI, <https://developers.openai.com/api/docs/pricing>, 2026-12-22: the GPT-6 family, including GPT-6.3 Astra,
+  GPT-6.2 Astra and GPT-6.2 Sol, at the Standard tier, with long-context prices over 272K input tokens; a cache write
+  at the 30-minute write price. Codex's Fast and Ultrafast premiums are not included in this estimate.
+- Google, <https://aistudio.google.com/docs/pricing>, `2026-12-22`: Gemini Helium and Gemini 4 Carbon, Neon, Hydrogen
+  and Argon at the paid tier's Standard prices (input, cache reads and output, which includes thinking). A Claude model
+  Antigravity runs is priced at Anthropic's table.
 
 A model missing from the table is counted in tokens only and named "No price" by model. A subscription does not pay
 these dollars, as the page says under the numbers; it pays in plan limits.

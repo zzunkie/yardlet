@@ -118,6 +118,17 @@ final class TokenUsageLedgerTests: XCTestCase {
                        TokenUsagePrices.Rates(input: 2, cacheWrite: 2.5, longCacheWrite: 4, cacheRead: 0.1, output: 10))
     }
 
+    func testGPT63AstraAndGeminiHeliumPrices() throws {
+        XCTAssertEqual(TokenUsagePrices.rates(model: "gpt-6.3-astra", prompt: 272_000, fast: false, usOnly: false),
+                       TokenUsagePrices.Rates(input: 8, cacheWrite: 10, longCacheWrite: 10, cacheRead: 0.4, output: 40))
+        XCTAssertEqual(TokenUsagePrices.rates(model: "gpt-6.3-astra", prompt: 272_001, fast: false, usOnly: false),
+                       TokenUsagePrices.Rates(input: 16, cacheWrite: 20, longCacheWrite: 20, cacheRead: 0.8, output: 60))
+        let helium = AntigravityUsageReader.modelID("gemini-helium-xhigh")
+        XCTAssertEqual(helium, "gemini-helium")
+        XCTAssertEqual(TokenUsagePrices.rates(model: helium, prompt: 1_000_000, fast: false, usOnly: false),
+                       TokenUsagePrices.Rates(input: 1.5, cacheWrite: 0, longCacheWrite: 0, cacheRead: 0.075, output: 7.5))
+    }
+
     func testCodexCountsItsRunningTotalsLeavingOutReplayedHistory() async throws {
         func count(_ ordinal: Int, input: Int64, cached: Int64, written: Int64 = 0, output: Int64) throws -> String {
             try line(["timestamp": timestamp(3), "ordinal": ordinal, "type": "event_msg",
