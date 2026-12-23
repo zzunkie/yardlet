@@ -166,7 +166,7 @@ enum ConversationImages {
             guard picture.canShow else { return nil }
             if let decodeHeight { return PackagedImage.thumbnail(of: file, height: decodeHeight) }
             let bitmap = BitmapImage()
-            Task { await read(file, into: bitmap) }
+            Task { await PackagedImage.read(file, into: bitmap) }
             return bitmap
         }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
@@ -176,15 +176,6 @@ enum ConversationImages {
         return bitmap
     }
 
-    private static func read(_ file: URL, into bitmap: BitmapImage) async {
-        do {
-            guard let opened = try await StorageFile.getFileFromPathAsync(file.nativePath)?.get(),
-                  let stream = try await opened.openAsync(.read)?.get() else { return }
-            try await bitmap.setSourceAsync(stream)?.get()
-        } catch {
-            QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
-        }
-    }
 }
 
 private extension ConversationPicture {

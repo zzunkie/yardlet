@@ -45,7 +45,8 @@ enum PackagedImage {
         return bitmap
     }
 
-    static func read(_ data: Data, into bitmap: BitmapImage) async {
+    @discardableResult
+    static func read(_ data: Data, into bitmap: BitmapImage) async -> Bool {
         do {
             let stream = InMemoryRandomAccessStream()
             let writer = DataWriter(try stream.getOutputStreamAt(0))
@@ -54,8 +55,10 @@ enum PackagedImage {
             _ = try writer.detachStream()
             try stream.seek(0)
             try await bitmap.setSourceAsync(stream)?.get()
+            return true
         } catch {
             QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
+            return false
         }
     }
 
@@ -66,13 +69,16 @@ enum PackagedImage {
         }.first
     }
 
-    private static func read(_ file: URL, into bitmap: BitmapImage) async {
+    @discardableResult
+    static func read(_ file: URL, into bitmap: BitmapImage) async -> Bool {
         do {
             guard let opened = try await StorageFile.getFileFromPathAsync(file.nativePath)?.get(),
-                  let stream = try await opened.openAsync(.read)?.get() else { return }
+                  let stream = try await opened.openAsync(.read)?.get() else { return false }
             try await bitmap.setSourceAsync(stream)?.get()
+            return true
         } catch {
             QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
+            return false
         }
     }
 }

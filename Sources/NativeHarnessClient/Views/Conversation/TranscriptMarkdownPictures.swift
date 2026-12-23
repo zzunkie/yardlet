@@ -1,92 +1,7 @@
 import AppKit
 import AVFoundation
 import AVKit
-import Markdown
 import SwiftUI
-import UniformTypeIdentifiers
-
-enum TranscriptPictureTarget: Equatable {
-    case image(URL)
-    case movie(URL)
-    case audio(URL)
-    case file(URL)
-    case web(URL)
-    case none
-
-    init(_ source: String, workspace: URL?) {
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.lowercased().hasPrefix("data:") {
-            guard trimmed.lowercased().hasPrefix("data:image/"), let url = URL(string: trimmed) else { self = .none; return }
-            self = .image(url)
-            return
-        }
-        guard let url = Self.linkURL(trimmed) else { self = .none; return }
-        let file: URL
-        switch url.scheme?.lowercased() {
-        case "http", "https":
-            self = .web(url)
-            return
-        case "file":
-            guard ["", "localhost"].contains(url.host()?.lowercased() ?? "") else { self = .none; return }
-            file = URL(filePath: url.path(percentEncoded: false))
-        case nil:
-            let path = url.path(percentEncoded: false)
-            if PathRules.current.isAbsolute(path) {
-                file = URL(filePath: path)
-            } else if path.hasPrefix("~/") {
-                file = FileManager.default.homeDirectoryForCurrentUser.appending(path: String(path.dropFirst(2)))
-            } else if let workspace, !path.isEmpty {
-                file = workspace.appending(path: path)
-            } else {
-                self = .none
-                return
-            }
-        default:
-            self = .none
-            return
-        }
-        let standardized = file.standardizedFileURL
-        let type = UTType(filenameExtension: standardized.pathExtension)
-        if type?.conforms(to: .image) == true {
-            self = .image(standardized)
-        } else if type?.conforms(to: .movie) == true {
-            self = .movie(standardized)
-        } else if type?.conforms(to: .audio) == true {
-            self = .audio(standardized)
-        } else {
-            self = .file(standardized)
-        }
-    }
-
-    var isLocalFile: Bool {
-        switch self {
-        case let .image(url), let .movie(url), let .audio(url), let .file(url): url.isFileURL
-        case .web, .none: false
-        }
-    }
-
-    var isImage: Bool {
-        if case .image = self { return true }
-        return false
-    }
-
-    var scales: Bool {
-        switch self {
-        case .image, .movie: true
-        case .audio, .file, .web, .none: false
-        }
-    }
-
-    static func linkURL(_ source: String) -> URL? {
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
-        guard let encoded = escaped.addingPercentEncoding(withAllowedCharacters: linkCharacters) else { return nil }
-        return URL(string: encoded)
-    }
-
-    private static let linkCharacters = CharacterSet(charactersIn:
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")
-}
 
 struct TranscriptMarkdownPictures: View {
     let pictures: [TranscriptMarkdownPicture]
@@ -101,15 +16,11 @@ struct TranscriptMarkdownPictures: View {
     @Environment(\.workspaceMarkdownDocument) private var fileMarkdown
     @Environment(\.remoteMarkdownImages) private var remoteImages
 
-    static let maximumHeight: CGFloat = 480
-    static let maximumHeightOfSeveral: CGFloat = 240
-    static let minimumRowHeight: CGFloat = 140
-
     var body: some View {
         let isOneOfSeveral = pictures.count > 1
-        TranscriptPictureRows(spacing: 8,
-                              maximumHeight: (isOneOfSeveral ? Self.maximumHeightOfSeveral : Self.maximumHeight) * interfaceScale,
-                              minimumHeight: Self.minimumRowHeight * interfaceScale) {
+        TranscriptPictureRows(placement: TranscriptPicturePlacement(
+            maximumHeight: TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: isOneOfSeveral) * interfaceScale,
+            minimumHeight: TranscriptPicturePlacement.minimumRowHeight * interfaceScale)) {
             ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
                 if let remoteImages, let url = TranscriptPictureTarget.linkURL(picture.source), url.scheme == nil {
                     RemoteMarkdownPicture(picture: picture, source: url, isOneOfSeveral: isOneOfSeveral,
@@ -229,11 +140,7 @@ private struct TranscriptMarkdownPictureView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.transcriptWorkspaceURL) private var workspaceURL
 
-    private var link: URL? {
-        guard let written = picture.link else { return nil }
-        let content = TranscriptInlineContent(markup: Document(parsing: "[link](<\(written)>)"))
-        return content.resolved(relativeTo: workspaceURL).runs.compactMap(\.link).first
-    }
+    private var link: URL? { picture.target(in: workspaceURL) }
 
     var body: some View {
         switch target {
@@ -314,8 +221,7 @@ private struct TranscriptPictureImage: View {
     @State private var read: (url: URL, size: CGSize?)?
 
     var body: some View {
-        let maxHeight = (isOneOfSeveral ? TranscriptMarkdownPictures.maximumHeightOfSeveral
-                                        : TranscriptMarkdownPictures.maximumHeight) * interfaceScale
+        let maxHeight = TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: isOneOfSeveral) * interfaceScale
         Group {
             switch size {
             case let size??:
@@ -494,83 +400,25 @@ struct TranscriptPictureRows: Layout {
         static let defaultValue = false
     }
 
-    var spacing: CGFloat
-    var maximumHeight: CGFloat
-    var minimumHeight: CGFloat
-
-    private struct Item {
-        let natural: CGSize
-        let scales: Bool
-        var aspect: CGFloat { natural.width / max(natural.height, 1) }
-    }
-
-    private struct Row {
-        var items: [Int] = []
-        var height: CGFloat = 0
-    }
+    var placement: TranscriptPicturePlacement
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
-        let placed = place(subviews, width: width)
-        let used = placed.map { $0.frame.maxX }.max() ?? 0
-        let height = placed.map { $0.frame.maxY }.max() ?? 0
+        let placed = frames(subviews, width: width)
+        let used = placed.map(\.maxX).max() ?? 0
+        let height = placed.map(\.maxY).max() ?? 0
         return CGSize(width: proposal.width ?? used, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (index, placement) in place(subviews, width: bounds.width).enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + placement.frame.minX, y: bounds.minY + placement.frame.minY),
-                                  proposal: ProposedViewSize(placement.frame.size))
+        for (index, frame) in frames(subviews, width: bounds.width).enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                                  proposal: ProposedViewSize(frame.size))
         }
     }
 
-    private func place(_ subviews: Subviews, width: CGFloat) -> [(frame: CGRect, index: Int)] {
-        let items = subviews.map { subview in
-            Item(natural: subview.sizeThatFits(.unspecified), scales: subview[Scales.self])
-        }
-        var rows: [Row] = []
-        var row = Row()
-        for index in items.indices {
-            let candidate = row.items + [index]
-            if row.items.isEmpty || height(of: candidate, items: items, width: width) >= minimumHeight {
-                row.items = candidate
-            } else {
-                rows.append(row)
-                row = Row(items: [index])
-            }
-        }
-        if !row.items.isEmpty { rows.append(row) }
-        var frames: [(frame: CGRect, index: Int)] = []
-        var y: CGFloat = 0
-        for row in rows {
-            let shared = height(of: row.items, items: items, width: width)
-            var x: CGFloat = 0
-            var rowHeight: CGFloat = 0
-            for index in row.items {
-                let item = items[index]
-                let size: CGSize
-                if item.scales {
-                    let height = min(shared, item.natural.height)
-                    size = CGSize(width: (height * item.aspect).rounded(), height: height.rounded())
-                } else {
-                    size = CGSize(width: min(item.natural.width, width), height: item.natural.height)
-                }
-                frames.append((CGRect(origin: CGPoint(x: x, y: y), size: size), index))
-                x += size.width + spacing
-                rowHeight = max(rowHeight, size.height)
-            }
-            y += rowHeight + spacing
-        }
-        return frames.sorted { $0.index < $1.index }
-    }
-
-    private func height(of row: [Int], items: [Item], width: CGFloat) -> CGFloat {
-        let fixed = row.filter { !items[$0].scales }.reduce(0) { $0 + items[$1].natural.width }
-        let aspects = row.filter { items[$0].scales }.reduce(0) { $0 + items[$1].aspect }
-        let gaps = spacing * CGFloat(max(row.count - 1, 0))
-        guard fixed + gaps <= width else { return 0 }
-        guard aspects > 0 else { return maximumHeight }
-        return min(maximumHeight, max(0, width - fixed - gaps) / aspects)
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        placement.frames(subviews.map { .init(natural: $0.sizeThatFits(.unspecified), scales: $0[Scales.self]) }, width: width)
     }
 }
 
@@ -597,8 +445,7 @@ private struct TranscriptPictureMovie: View {
     @State private var failed = false
 
     var body: some View {
-        let maxHeight = (isOneOfSeveral ? TranscriptMarkdownPictures.maximumHeightOfSeveral
-                                        : TranscriptMarkdownPictures.maximumHeight) * interfaceScale
+        let maxHeight = TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: isOneOfSeveral) * interfaceScale
         Group {
             switch size {
             case let size?? where !failed:

@@ -110,7 +110,7 @@ enum MarkdownView {
             panel.children.append(stack(blocks, tone: tone, at: place))
             return panel
         case let .pictures(pictures):
-            return text(TranscriptInlineContent(plainText: pictures.map(\.label).joined(separator: " ")), tone: .secondary)
+            return AnswerPictures.view(pictures, links: place.links)
         case .suggestedTask, .reviewComments, .visualization:
             return nil
         }

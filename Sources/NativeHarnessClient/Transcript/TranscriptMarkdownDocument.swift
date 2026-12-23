@@ -440,4 +440,10 @@ extension TranscriptMarkdownPicture {
         picture.link = link.destination.flatMap { $0.isEmpty ? nil : $0 }
         self = picture
     }
+
+    func target(in workspace: URL?) -> URL? {
+        guard let link else { return nil }
+        let content = TranscriptInlineContent(markup: Document(parsing: "[link](<\(link)>)"))
+        return content.resolved(relativeTo: workspace).runs.compactMap(\.link).first
+    }
 }

@@ -1,0 +1,273 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class AnswerPictureReading {
+    enum State {
+        case reading(ImagePixelSize?)
+        case shown(BitmapImage, ImagePixelSize)
+        case failed
+    }
+
+    private(set) var state = State.reading(nil) {
+        didSet {
+            let told = followers
+            if case .reading = state {} else { followers = [] }
+            told.forEach { $0() }
+        }
+    }
+    private var followers: [@MainActor () -> Void] = []
+
+    private struct Kept { weak var reading: AnswerPictureReading? }
+    private static var kept: [String: Kept] = [:]
+    private static let longestSide = (width: 1_920, height: 960)
+
+    static func of(_ url: URL, in workspace: URL? = nil) -> AnswerPictureReading {
+        let key = key(for: url, in: workspace)
+        if let known = kept[key]?.reading { return known }
+        kept = kept.filter { $0.value.reading != nil }
+        let reading = AnswerPictureReading()
+        kept[key] = Kept(reading: reading)
+        reading.read(url)
+        return reading
+    }
+
+    private static func key(for url: URL, in workspace: URL?) -> String {
+        let path = PathRules.current.path(of: url)
+        guard url.isFileURL, WorkspaceFileLocation.canLookQuickly(at: path, from: workspace),
+              let file = try? FileManager.default.attributesOfItem(atPath: path) else { return url.absoluteString }
+        let changed = (file[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+        return "\(url.absoluteString) \(changed) \(file[.size] ?? 0)"
+    }
+
+    func follow(_ change: @escaping @MainActor () -> Void) { followers.append(change) }
+
+    private func read(_ url: URL) {
+        Task {
+            let picture = ConversationPicture(key: url.absoluteString, name: "", source: .url(url))
+            let data = picture.inlineData
+            let size = if let data { ImagePixelSize(head: data) } else { await Self.size(ofFile: url) }
+            if let size { state = .reading(size) }
+            let bitmap = BitmapImage()
+            if let size {
+                let fitted = size.fitting(width: Self.longestSide.width, height: Self.longestSide.height)
+                if fitted != size { bitmap.decodePixelWidth = Int32(fitted.width) }
+            }
+            let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else {
+                await PackagedImage.read(url, into: bitmap)
+            }
+            let shown = size ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
+            state = isRead && shown.width > 0 && shown.height > 0 ? .shown(bitmap, shown) : .failed
+        }
+    }
+
+    @concurrent private nonisolated static func size(ofFile url: URL) async -> ImagePixelSize? {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? file.close() }
+        return (try? file.read(upToCount: ImagePixelSize.headLength)).flatMap { ImagePixelSize(head: $0) }
+    }
+}
+
+@MainActor
+final class AnswerPictures {
+    private struct Place {
+        let picture: TranscriptMarkdownPicture
+        let target: TranscriptPictureTarget
+        let reading: AnswerPictureReading?
+        let holder = Border()
+        var item = TranscriptPicturePlacement.Item(natural: .zero, scales: false)
+    }
+
+    private var places: [Place]
+    private let links: ConversationLinks
+    private let placement: TranscriptPicturePlacement
+    private var width: CGFloat = 0
+
+    static func view(_ pictures: [TranscriptMarkdownPicture], links: ConversationLinks) -> UIElement {
+        let rows = AnswerPictures(pictures, links: links)
+        let view = Grid()
+        for place in rows.places { view.children.append(place.holder) }
+        view.sizeChanged.addHandler { _, change in
+            guard let change else { return }
+            rows.fit(CGFloat(change.newSize.width))
+        }
+        return view
+    }
+
+    private init(_ pictures: [TranscriptMarkdownPicture], links: ConversationLinks) {
+        self.links = links
+        let highest = TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: pictures.count > 1)
+        placement = TranscriptPicturePlacement(maximumHeight: highest)
+        places = pictures.map { picture in
+            let target = Self.shown(TranscriptPictureTarget(picture.source, workspace: links.workspace), links: links)
+            let reading: AnswerPictureReading? = if case let .image(url) = target { .of(url, in: links.workspace) } else { nil }
+            return Place(picture: picture, target: target, reading: reading)
+        }
+        for index in places.indices {
+            places[index].holder.horizontalAlignment = .left
+            places[index].holder.verticalAlignment = .top
+            fill(index)
+            places[index].reading?.follow { [weak self] in
+                self?.fill(index)
+                self?.arrange()
+            }
+        }
+    }
+
+    static func shown(_ target: TranscriptPictureTarget, links: ConversationLinks) -> TranscriptPictureTarget {
+        target.isLocalFile && links.openFile == nil ? .none : target
+    }
+
+    private func fit(_ width: CGFloat) {
+        guard width > 0, width != self.width else { return }
+        self.width = width
+        arrange()
+    }
+
+    private func arrange() {
+        guard width > 0 else { return }
+        for (place, frame) in zip(places, placement.frames(places.map(\.item), width: width)) {
+            place.holder.margin = Thickness(left: Double(frame.minX), top: Double(frame.minY), right: 0, bottom: 0)
+            place.holder.width = Double(frame.width)
+            place.holder.height = Double(frame.height)
+        }
+    }
+
+    private func fill(_ index: Int) {
+        let place = places[index]
+        switch place.reading?.state {
+        case let .shown(bitmap, size)?:
+            places[index].item = .init(natural: CGSize(width: size.width, height: size.height), scales: true)
+            place.holder.child = drawn(bitmap, place)
+        case let .reading(size)?:
+            let natural = size.map { CGSize(width: $0.width, height: $0.height) }
+                ?? CGSize(width: min(placement.maximumHeight * 1.6, 360), height: placement.maximumHeight / 2)
+            places[index].item = .init(natural: natural, scales: true)
+            let room = Border()
+            room.background = WindowsTheme.subtleFill.brush
+            room.cornerRadius = ConversationStyle.corners(8)
+            try? AutomationProperties.setName(room, place.picture.label)
+            place.holder.child = room
+        case .failed?, nil:
+            let chip = chip(place)
+            try? chip.measure(.init(width: .infinity, height: .infinity))
+            let natural = CGSize(width: CGFloat(chip.desiredSize.width).rounded(.up), height: 28)
+            places[index].item = .init(natural: natural, scales: false)
+            place.holder.child = chip
+        }
+    }
+
+    private func drawn(_ bitmap: BitmapImage, _ place: Place) -> UIElement {
+        guard case let .image(url) = place.target else { return chip(place) }
+        let picture = ConversationPicture(key: url.absoluteString, name: place.picture.label, source: .url(url))
+        return Self.button(bitmap, picture, link: link(place.picture), links: links)
+    }
+
+    static func button(_ bitmap: BitmapImage, _ picture: ConversationPicture, link: URL? = nil,
+                       links: ConversationLinks = ConversationLinks()) -> Button {
+        let image = Image()
+        image.source = bitmap
+        image.stretch = .uniform
+        let frame = Border()
+        frame.background = WindowsTheme.subtleFill.brush
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.cornerRadius = ConversationStyle.corners(8)
+        frame.child = image
+        let button = Button()
+        button.content = frame
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.borderThickness = button.padding
+        button.minWidth = 0
+        button.minHeight = 0
+        button.cornerRadius = ConversationStyle.corners(8)
+        button.horizontalAlignment = .stretch
+        button.verticalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
+        button.verticalContentAlignment = .stretch
+        try? AutomationProperties.setName(button, picture.name)
+        try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+        button.click.addHandler { sender, _ in ConversationImages.preview(picture, over: (sender as? UIElement)?.xamlRoot) }
+        button.contextFlyout = menu(for: picture, link: link, links: links)
+        return button
+    }
+
+    private func link(_ picture: TranscriptMarkdownPicture) -> URL? {
+        picture.target(in: links.openFile == nil ? nil : links.workspace).flatMap(links.target)
+    }
+
+    private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks) -> MenuFlyout {
+        let menu = MenuFlyout()
+        if let link {
+            menu.items.append(TaskActions.item(L10n.string("Open Link")) { links.open(link) })
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        let view = MenuFlyoutItem()
+        view.text = L10n.string("View the image")
+        view.click.addHandler { sender, _ in ConversationImages.preview(picture, over: (sender as? UIElement)?.xamlRoot) }
+        menu.items.append(view)
+        guard let file = picture.file else { return menu }
+        menu.items.append(MenuFlyoutSeparator())
+        let rest: [(String, @MainActor () -> Void)] = [
+            (L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }),
+            (L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }),
+            (L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) })]
+        for (title, action) in rest { menu.items.append(TaskActions.item(title, action: action)) }
+        return menu
+    }
+
+    private func chip(_ place: Place) -> FrameworkElement {
+        let name = place.picture.label
+        switch place.target {
+        case let .image(url):
+            let help = url.isFileURL ? ConversationLinkMenu.copiedPath(url) : name
+            return Self.chip(name, glyph: ConversationStyle.Glyph.picture, help: help)
+        case let .movie(url), let .audio(url), let .file(url):
+            let links = links
+            let help = ConversationLinkMenu.copiedPath(url)
+            return Self.chip(name, glyph: ComposerParts.Glyph.file, help: help) { links.open(url) }
+        case let .web(url):
+            let links = links
+            guard let destination = link(place.picture) ?? links.target(url) else { fallthrough }
+            return Self.chip(name, glyph: "\u{E774}", detail: destination.host(), help: url.absoluteString) {
+                links.open(destination)
+            }
+        case .none:
+            return Self.chip(name, glyph: ConversationStyle.Glyph.picture, help: place.picture.source)
+        }
+    }
+
+    private static func chip(_ name: String, glyph: String, detail: String? = nil, help: String,
+                             action: (@MainActor () -> Void)? = nil) -> FrameworkElement {
+        let words = ConversationStyle.text(name, tone: .secondary, selectable: false, wraps: false)
+        words.maxWidth = detail == nil ? 310 : 200
+        if action != nil { words.foreground = WindowsTheme.accent.brush }
+        var pieces: [UIElement] = [ConversationStyle.icon(glyph, size: 13), words]
+        if let detail {
+            let more = ConversationStyle.text(detail, tone: .secondary, selectable: false, wraps: false)
+            more.maxWidth = 110
+            pieces.append(more)
+        }
+        let row = ConversationStyle.row(pieces)
+        for piece in pieces { (piece as? FrameworkElement)?.verticalAlignment = .center }
+        let frame = Border()
+        frame.height = 28
+        frame.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        frame.background = WindowsTheme.subtleFill.brush
+        frame.cornerRadius = ConversationStyle.corners(6)
+        frame.child = row
+        let title = [name, detail].compactMap { $0 }.joined(separator: ", ")
+        guard let action else {
+            try? AutomationProperties.setName(frame, title)
+            try? ToolTipService.setToolTip(frame, help)
+            return frame
+        }
+        let button = ConversationStyle.plainButton(frame, name: title, action: action)
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.cornerRadius = ConversationStyle.corners(6)
+        try? ToolTipService.setToolTip(button, help)
+        return button
+    }
+}

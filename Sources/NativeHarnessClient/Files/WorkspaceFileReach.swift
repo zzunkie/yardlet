@@ -18,10 +18,11 @@ extension WorkspaceFileLocation {
         names(aFileHere: rules.path(of: file), from: folders, rules: rules)
     }
 
-    static func canLookQuickly(at path: String, from workspace: URL) -> Bool {
-        guard names(aFileHere: path, from: workspace) else { return false }
+    static func canLookQuickly(at path: String, from workspace: URL?) -> Bool {
+        if let workspace, !names(aFileHere: path, from: workspace) { return false }
 #if os(Windows)
-        guard let drive = drive(of: path), drive != self.drive(of: PathRules.current.path(of: workspace)) else { return true }
+        guard let drive = drive(of: path) else { return workspace != nil }
+        if let workspace, drive == self.drive(of: PathRules.current.path(of: workspace)) { return true }
         let kind = "\(drive)\\".withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
         return kind == UINT(DRIVE_FIXED)
 #else
