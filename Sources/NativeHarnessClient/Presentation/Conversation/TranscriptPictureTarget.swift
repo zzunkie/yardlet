@@ -44,9 +44,7 @@ enum TranscriptPictureTarget: Equatable {
                 return
             }
         }
-        let path = PathRules.current.path(of: file)
-        guard workspace.map({ WorkspaceFileLocation.names(aFileHere: path, from: $0) }) ?? !PathRules.current.isNetworkOrDevice(path)
-        else { self = .none; return }
+        guard Self.isHere(file, workspace: workspace) else { self = .none; return }
         let standardized = file.standardizedFileURL
         self = switch FileTypes.mediaKind(forExtension: standardized.pathExtension) {
         case .image: .image(standardized)
@@ -54,6 +52,10 @@ enum TranscriptPictureTarget: Equatable {
         case .audio: .audio(standardized)
         case .pdf, nil: .file(standardized)
         }
+    }
+
+    static func isHere(_ file: URL, workspace: URL?) -> Bool {
+        WorkspaceFileLocation.isHere(file, from: [workspace].compactMap { $0 })
     }
 
     var isLocalFile: Bool {

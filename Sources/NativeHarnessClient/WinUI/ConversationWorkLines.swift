@@ -119,7 +119,7 @@ enum ConversationWorkLines {
         let showsSpinner = { (open: Bool) in spinner.visibility = phase == .running && !open ? .visible : .collapsed }
         showsSpinner(startsOpen)
         return statusLine(words: [title], phase: phase, name: title.text, startsOpen: startsOpen, trailing: [spinner],
-                          pictures: items.flatMap(\.toolPictures),
+                          pictures: items.flatMap { $0.toolPictures(in: context.links.workspace) },
                           detail: { box(items.map { line(for: $0, context: context) }) }) { open in
             showsSpinner(open)
             onToggle(open)
@@ -164,7 +164,8 @@ enum ConversationWorkLines {
         var pieces: [UIElement] = [mark, activity, detail]
         let caret = ConversationStyle.caret(isOpen: startsOpen && !live.items.isEmpty)
         if !live.items.isEmpty { pieces.append(caret) }
-        let thumbnails = live.items.isEmpty ? nil : ConversationImages.thumbnails(live.items.flatMap(\.toolPictures))
+        let pictures = live.items.flatMap { $0.toolPictures(in: context.links.workspace) }
+        let thumbnails = ConversationImages.thumbnails(pictures)
         if let thumbnails {
             thumbnails.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
             pieces.append(thumbnails)
@@ -327,7 +328,7 @@ enum ConversationWorkLines {
                                  record: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let texts = [tool.input, tool.output, tool.detail, tool.errorMessage].compactMap { $0 }.filter { !$0.isEmpty }
         let mcpBlocks = tool.mcpResult?.blocks ?? []
-        let pictures = tool.pictures
+        let pictures = tool.pictures(in: context.links.workspace)
         var trailing: [UIElement] = []
         if let counts = tool.lineCounts { trailing.append(FileChangeView.counts(counts, size: 13)) }
         if item.phase == .running {

@@ -40,6 +40,16 @@ final class WindowsAnswerPictureTests: XCTestCase {
         XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "Sources/a.png", from: work))
     }
 
+    func testAToolsPictureOnAnotherComputerIsNotAskedFor() {
+        let work = URL(filePath: "C:\\work\\shop", directoryHint: .isDirectory)
+        let shared = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
+        let far = URL(filePath: "//server/share/work/a.png"), near = URL(filePath: "C:\\work\\shop\\a.png")
+        let tool = ConversationTool(kind: .imageView, name: "a.png", images: [far, near].map { TranscriptImageAttachment(url: $0) })
+        XCTAssertEqual(tool.pictures(in: work).map(\.file), [nil, near])
+        XCTAssertEqual(tool.pictures(in: nil).map(\.file), [nil, near])
+        XCTAssertEqual(tool.pictures(in: shared).map(\.file), [far, near])
+    }
+
     @MainActor
     func testAnotherComputersAnswerShowsNoFileOfThisOne() {
         let file = TranscriptPictureTarget("C:/work/out/a.png", workspace: nil)
