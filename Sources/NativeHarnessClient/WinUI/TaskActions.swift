@@ -30,6 +30,10 @@ final class TaskActions {
         source.session(id)
     }
 
+    func pullRequest(of id: UUID) -> TaskPullRequest? {
+        session(id).flatMap { source.pullRequest(of: $0) }
+    }
+
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }
     }

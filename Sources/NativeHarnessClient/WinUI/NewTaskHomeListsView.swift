@@ -638,7 +638,7 @@ final class NewTaskHomeListsView {
     }
 
     private static func pill(_ pill: Pill) -> FrameworkElement {
-        let colors = toneColors(pill.tone)
+        let colors = PullRequestTones.colors(pill.tone)
         let border = Border()
         border.background = colors.fill.brush
         border.cornerRadius = ComposerParts.corners(9)
@@ -647,28 +647,5 @@ final class NewTaskHomeListsView {
         border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 11, color: colors.text)
         try? ToolTipService.setToolTip(border, pill.url.absoluteString)
         return border
-    }
-
-    private static func toneColors(_ tone: TaskPullRequestBadge.Tone) -> (text: ThemeColor, fill: ThemeColor) {
-        switch tone {
-        case .neutral: return (text: WindowsTheme.secondaryText, fill: WindowsTheme.subtleFill)
-        case .success: return (text: SidebarStyle.green, fill: greenFill)
-        case .pending: return (text: SidebarStyle.orange, fill: orangeFill)
-        case .failure: return (text: SidebarStyle.red, fill: redFill)
-        case .merged: return (text: purple, fill: purpleFill)
-        }
-    }
-
-    private static let purple = ThemeColor(light: .rgb(0.69, 0.32, 0.87), dark: .rgb(0.75, 0.35, 0.95))
-    private static let greenFill = ThemeColor(light: .tint(0.20, 0.78, 0.35), dark: .tint(0.19, 0.82, 0.35))
-    private static let orangeFill = ThemeColor(light: .tint(1.00, 0.58, 0.00), dark: .tint(1.00, 0.62, 0.04))
-    private static let redFill = ThemeColor(light: .tint(1.00, 0.23, 0.19), dark: .tint(1.00, 0.27, 0.23))
-    private static let purpleFill = ThemeColor(light: .tint(0.69, 0.32, 0.87), dark: .tint(0.75, 0.35, 0.95))
-}
-
-private extension UWP.Color {
-    static func tint(_ red: Double, _ green: Double, _ blue: Double) -> UWP.Color {
-        func byte(_ value: Double) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
-        return UWP.Color(a: byte(0.12), r: byte(red), g: byte(green), b: byte(blue))
     }
 }

@@ -29,6 +29,7 @@ final class TaskHeader {
     private let harnessMark = Border()
     private let harnessName = TextBlock()
     private let activity = Grid()
+    private var pullRequest: HeaderPullRequest?
     private var servers: HeaderServers?
     private let hostBadge = StackPanel()
     private let hostName = TextBlock()
@@ -60,7 +61,7 @@ final class TaskHeader {
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.columnSpacing = 8
         line.horizontalAlignment = .left
-        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(line, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 5))
         line.columnSpacing = 8
         view.children.append(line)
         let plusMinus = ComposerParts.label("\u{00B1}", size: 14, color: WindowsTheme.secondaryText, weight: 400)
@@ -120,7 +121,7 @@ final class TaskHeader {
         activity.width = 16
         activity.height = 16
         activity.verticalAlignment = .center
-        try? Grid.setColumn(activity, 3)
+        try? Grid.setColumn(activity, 4)
         activity.visibility = .collapsed
         line.children.append(activity)
 
@@ -139,9 +140,13 @@ final class TaskHeader {
         hostDot.verticalAlignment = .center
         hostBadge.children.append(hostDot)
         hostBadge.visibility = .collapsed
-        try? Grid.setColumn(hostBadge, 4)
+        try? Grid.setColumn(hostBadge, 5)
         line.children.append(hostBadge)
         view.visibility = .collapsed
+        let pullRequest = HeaderPullRequest { [weak self] id in self?.actions.pullRequest(of: id) }
+        try? Grid.setColumn(pullRequest.view, 2)
+        line.children.append(pullRequest.view)
+        self.pullRequest = pullRequest
         if let servers { add(servers) }
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -160,7 +165,7 @@ final class TaskHeader {
             }
             panel.openServer(server)
         }
-        try? Grid.setColumn(servers.view, 2)
+        try? Grid.setColumn(servers.view, 3)
         line.children.append(servers.view)
         self.servers = servers
     }
@@ -173,7 +178,8 @@ final class TaskHeader {
         guard view.visibility == .visible else { return [] }
         let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton, sideChatButton]
             .filter { $0.visibility == .visible }
-        return (activity.visibility == .visible ? [title, activity] : [title]) + (servers?.interactive ?? []) + buttons
+        return (activity.visibility == .visible ? [title, activity] : [title]) + (pullRequest?.interactive ?? [])
+            + (servers?.interactive ?? []) + buttons
     }
 
     func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil,
@@ -184,6 +190,7 @@ final class TaskHeader {
         let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
         let swapped = actions.map { $0 !== self.actions } ?? false
         if let actions { self.actions = actions }
+        pullRequest?.show(session?.id, again: swapped)
         guard state != drawn || swapped else { return }
         let before = drawn
         drawn = state
