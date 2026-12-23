@@ -813,13 +813,11 @@ adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). 
 the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
-in a message while it works (`request_user_input_async`); a new task's account, attachments, worktree and slash
-commands; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
+in a message while it works (`request_user_input_async`); a new task's account, attachments and worktree; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no connectors in "+".
-New task's composer has no slash commands.
 
 ## Installing and updating the Windows app
 

@@ -15,6 +15,8 @@ final class RemoteNewTaskPane {
     private let log: QAEventLog
     private var form: RemoteNewTaskForm?
     private let card = ComposerCard(metrics: .newTask)
+    private let commandList = ComposerCommandList()
+    private var isReadingCommands = false
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let mentionIndex = RemoteComposerMentionIndex()
     private let chips = ComposerOptionChips()
@@ -149,9 +151,29 @@ final class RemoteNewTaskPane {
         }
 
         let field = card.field
-        ComposerKeys.prepare(field, list: { [weak self] in self?.mentionList.take($0) ?? false },
-                             send: { [weak self] in self?.start() })
+        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+            guard let self else { return false }
+            return self.commandList.take(key) || self.mentionList.take(key)
+        }
+        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.start() })
+        field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        card.suggestions.children.append(commandList.view)
         card.suggestions.children.append(mentionList.view)
+        commandList.choose = { [weak self] command in
+            guard let self else { return }
+            self.log.write("command: \(command.name)")
+            self.write(ComposerCommands.inserting(command, in: self.card.field.text))
+        }
+        attachments.canStartCommand = { [weak self] in
+            guard let self, self.commandSource != nil else { return nil }
+            return !ComposerKeys.canSend(self.card.field.text)
+        }
+        attachments.onStartCommand = { [weak self] in
+            guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
+            self.write("/")
+        }
+        mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
         mentionList.source = { [weak self] in
             guard let self, self.model.composerExtensions, let form = self.form, !form.isChat,
                   let projectID = form.projectID else { return nil }
@@ -509,8 +531,36 @@ final class RemoteNewTaskPane {
         return control
     }
 
+    private func write(_ text: String) {
+        card.field.text = text
+        card.field.selectionStart = Int32(text.utf16.count)
+        textChanged()
+        _ = try? card.field.focus(.programmatic)
+    }
+
+    private var commandSource: ComposerCommandList.Source? {
+        guard let form, form.offersCommands, !form.isChat else { return nil }
+        return ComposerCommandList.Source(commands: form.commandRows, isLoading: isReadingCommands && form.commands.isEmpty)
+    }
+
+    private func showCommands() {
+        let wasOpen = commandList.query != nil
+        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        guard !wasOpen, commandList.query != nil, !isReadingCommands, let form else { return }
+        isReadingCommands = true
+        showCommands()
+        Task { [weak self] in
+            await form.loadCommands()
+            self?.isReadingCommands = false
+            self?.showCommands()
+        }
+    }
+
     private func textChanged() {
-        defer { mentionList.update() }
+        defer {
+            showCommands()
+            mentionList.update()
+        }
         let text = card.field.text
         guard text != textInDraft else { return }
         textInDraft = text

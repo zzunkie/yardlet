@@ -305,14 +305,9 @@ struct RemoteNewTaskView: View {
         await form.readOptions()
     }
 
-    private var commandRows: [ProviderComposerCommand] {
-        form.commands.map { ProviderComposerCommand(name: $0.name, description: $0.description ?? "",
-            argumentHint: $0.argumentHint ?? "", title: $0.title, group: $0.group) }
-    }
-
     private var editorCommands: ComposerEditorCommands? {
-        guard model.composerExtensions, form.chosenHarness?.harness == HarnessKind.claudeCode.rawValue, !isChat else { return nil }
-        return ComposerEditorCommands(commands: commandRows, isLoading: form.loadingCommands, choose: insertCommand)
+        guard form.offersCommands, !isChat else { return nil }
+        return ComposerEditorCommands(commands: form.commandRows, isLoading: form.loadingCommands, choose: insertCommand)
     }
 
     private func insertCommand(_ command: ProviderComposerCommand) {
@@ -321,7 +316,7 @@ struct RemoteNewTaskView: View {
     }
 
     @ViewBuilder private var commandMenu: some View {
-        if model.composerExtensions, form.chosenHarness?.harness == HarnessKind.claudeCode.rawValue {
+        if form.offersCommands {
             Button { commandSearch = ""; showsCommands = true; Task { await form.loadCommands() } } label: {
                 Image(systemName: "plus").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary).frame(width: 28, height: 28)
@@ -333,7 +328,7 @@ struct RemoteNewTaskView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L10n.string("Slash commands")).font(.callout.weight(.semibold))
                     TextField(L10n.string("Search commands"), text: $commandSearch).textFieldStyle(.roundedBorder)
-                    ComposerCommandPicker(commands: commandRows, query: commandSearch, isLoading: form.loadingCommands,
+                    ComposerCommandPicker(commands: form.commandRows, query: commandSearch, isLoading: form.loadingCommands,
                                           onSelect: insertCommand)
                 }.padding(8).frame(width: 340)
             }

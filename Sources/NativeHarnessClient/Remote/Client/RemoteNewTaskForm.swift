@@ -59,6 +59,15 @@ final class RemoteNewTaskForm {
         options?.harnesses?.first { $0.harness == (harness ?? options?.harness) }
     }
 
+    var offersCommands: Bool {
+        model.composerExtensions && chosenHarness?.harness == HarnessKind.claudeCode.rawValue
+    }
+
+    var commandRows: [ProviderComposerCommand] {
+        commands.map { ProviderComposerCommand(name: $0.name, description: $0.description ?? "",
+            argumentHint: $0.argumentHint ?? "", title: $0.title, group: $0.group) }
+    }
+
     var harnessID: String? { harness ?? options?.harness ?? model.newTask?.harness }
 
     var harnessName: String? { chosenHarness?.harnessName ?? model.newTask?.harnessName }

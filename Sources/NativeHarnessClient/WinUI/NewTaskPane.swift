@@ -21,6 +21,8 @@ final class NewTaskPane {
     private let signIn: HarnessSignIn
     private let windowHandle: () -> UInt64
     private let card = ComposerCard(metrics: .newTask)
+    private let commandList = ComposerCommandList()
+    private var readCommands: (place: CommandPlace, source: ComposerCommandList.Source)?
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
@@ -50,6 +52,12 @@ final class NewTaskPane {
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
     private var shownControls: Controls?
+
+    private struct CommandPlace: Equatable {
+        var folder: URL
+        var runtime: URL
+        var connection: ProviderConnection?
+    }
 
     private struct Controls: Equatable {
         var harnesses: [HarnessKind]
@@ -132,9 +140,29 @@ final class NewTaskPane {
         }
 
         let field = card.field
-        ComposerKeys.prepare(field, list: { [weak self] in self?.mentionList.take($0) ?? false },
-                             send: { [weak self] in self?.startTask() })
+        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+            guard let self else { return false }
+            return self.commandList.take(key) || self.mentionList.take(key)
+        }
+        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() })
+        field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        card.suggestions.children.append(commandList.view)
         card.suggestions.children.append(mentionList.view)
+        commandList.choose = { [weak self] command in
+            guard let self else { return }
+            self.log.write("command: \(command.name)")
+            self.write(ComposerCommands.inserting(command, in: self.card.field.text))
+        }
+        attachments.canStartCommand = { [weak self] in
+            guard let self, self.commandSource != nil else { return nil }
+            return !ComposerKeys.canSend(self.card.field.text)
+        }
+        attachments.onStartCommand = { [weak self] in
+            guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
+            self.write("/")
+        }
+        mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
         mentionList.source = { [weak self] in
             guard let self, self.optionsNow()?.input.showsMentionControl == true else { return nil }
             return ComposerMentionList.Source(draft: self.draft, roots: self.mentionRoots)
@@ -598,8 +626,52 @@ final class NewTaskPane {
             textInDraft = text
             draft.text = text
         }
+        showCommands()
         mentionList.update()
         showSendable()
+    }
+
+    private func write(_ text: String) {
+        card.field.text = text
+        card.field.selectionStart = Int32(text.utf16.count)
+        textChanged()
+        _ = try? card.field.focus(.programmatic)
+    }
+
+    private var commandPlace: CommandPlace? {
+        guard let harness = chosenHarness, optionsNow()?.commands != nil, let folder = draft.workspaceURL,
+              let runtime = runtimeURL else { return nil }
+        return CommandPlace(folder: folder, runtime: runtime, connection: model.connections.selected(for: harness))
+    }
+
+    private var commandSource: ComposerCommandList.Source? {
+        guard let place = commandPlace else { return nil }
+        guard let readCommands, readCommands.place == place else { return ComposerCommandList.Source(commands: []) }
+        return readCommands.source
+    }
+
+    private func showCommands() {
+        let wasOpen = commandList.query != nil
+        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        guard commandList.query != nil, let place = commandPlace,
+              readCommands?.place != place || (!wasOpen && readCommands?.source.error != nil) else { return }
+        log.write("commands: read")
+        finishReading(ComposerCommandList.Source(commands: [], isLoading: true), at: place)
+        Task {
+            do {
+                let commands = try await model.readHomeComposerCommands(
+                    workspaceURL: place.folder, runtimeURL: place.runtime, connection: place.connection)
+                finishReading(ComposerCommandList.Source(commands: commands), at: place)
+            } catch {
+                finishReading(ComposerCommandList.Source(commands: [], error: error.localizedDescription), at: place)
+            }
+        }
+    }
+
+    private func finishReading(_ source: ComposerCommandList.Source, at place: CommandPlace) {
+        guard source.isLoading || readCommands?.place == place else { return }
+        readCommands = (place, source)
+        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
     }
 
     private var mentionRoots: [URL] {
