@@ -31,6 +31,7 @@ final class MainWindow {
     private var conversationGeneration = 0
     private let pace = RedrawPace()
     private var shownSessionID: SessionRecord.ID?
+    private var pullRequestSession: SessionRecord?
     private var loggedAnswer: String?
     private let taskPane = Grid()
     private let railChips = ComposerOptionChips()
@@ -656,6 +657,10 @@ final class MainWindow {
         localPanel.show(session.map {
             .local(id: $0.id, workspace: $0.workspaceURL, additionalRoots: $0.additionalRootURLs)
         })
+        if session != pullRequestSession {
+            pullRequestSession = session
+            model.pullRequests.show(model.pullRequestTargets())
+        }
         if shown == .task {
             header?.show(session, actions: actions, panel: localPanel, rail: rail)
         } else if shown != .remote {
@@ -722,8 +727,41 @@ final class MainWindow {
         actions.suggestions = timeline.suggestions
         actions.openTask = { [weak self] in self?.show(.task($0)) }
         actions.openSchedule = { [weak self] in self?.showSchedule($0) }
+        actions.pullRequest = pullRequestActions(session)
         connectStops(reading, to: &actions)
         return actions
+    }
+
+    private func pullRequestActions(_ session: SessionRecord) -> RailPullRequestActions {
+        let id = session.id, details = model.pullRequestDetails
+        return RailPullRequestActions(
+            refresh: { Task { await details.refresh(id) } },
+            loadLog: { check in Task { await details.loadLog(taskID: id, check: check) } },
+            closeLog: { details.closeLog(taskID: id, check: $0) },
+            rerunFailed: { checks in Task { await details.rerunFailed(taskID: id, checks: checks) } },
+            requestMerge: { [weak self] in self?.confirmMerge($0, in: id) },
+            setAutoFix: { details.setAutoFix($0, taskID: id) },
+            draftFix: { [weak self] in self?.composer.add($0) })
+    }
+
+    private func confirmMerge(_ kind: PullRequestMergeRequest.Kind, in id: SessionRecord.ID) {
+        let details = model.pullRequestDetails
+        guard let number = details.state(for: id)?.detail?.number else { return }
+        details.requestMerge(taskID: id, kind)
+        let question = RailPullRequest.question(kind, number: number)
+        let dialog = ContentDialog()
+        dialog.title = question.title
+        dialog.primaryButtonText = question.confirm
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root.xamlRoot
+        dialog.requestedTheme = root.actualTheme
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
+                return details.cancelMerge(taskID: id)
+            }
+            await details.confirmMerge(taskID: id)
+        }
     }
 
     private func connectStops(_ reading: RailFeed.Reading, to actions: inout RailActions) {

@@ -154,6 +154,14 @@ final class TaskComposer {
         chips.prepare = { [weak self] in await self?.prepareSettings() }
     }
 
+    func add(_ text: String) {
+        guard let sessionID else { return }
+        let draft = model.composerDrafts.tasks.draft(for: sessionID)
+        let isEmpty = draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        draft.text = isEmpty ? text : draft.text + "\n\n" + text
+        focus()
+    }
+
     func focus() {
         _ = try? card.field.focus(.programmatic)
     }

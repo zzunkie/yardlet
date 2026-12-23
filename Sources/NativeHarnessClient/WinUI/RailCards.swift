@@ -33,7 +33,7 @@ struct RailCards {
     let actions: RailActions
     let ticks: RailTicks
     let showsAll: Bool
-    var showAll: @MainActor () -> Void = {}
+    var showAll: @MainActor (Bool) -> Void = { _ in }
 
     static func isSame(_ kind: SessionRailCardKind, _ a: RailFeed.Reading, _ b: RailFeed.Reading) -> Bool {
         let (left, right) = (a.content, b.content)
@@ -148,7 +148,8 @@ struct RailCards {
     func limited<Item>(_ items: [Item], to limit: Int, row: (Item) -> UIElement) -> StackPanel {
         let list = Self.stack((showsAll ? items : Array(items.prefix(limit))).map(row))
         if !showsAll, items.count > limit {
-            list.children.append(Self.textButton(L10n.format("Show %lld more", Int64(items.count - limit)), action: showAll))
+            let showAll = showAll
+            list.children.append(Self.textButton(L10n.format("Show %lld more", Int64(items.count - limit))) { showAll(true) })
         }
         return list
     }
@@ -429,21 +430,11 @@ struct RailCards {
                 list.children.append(line)
             }
         }
-        if let pullRequest = changes.pullRequest { list.children.append(self.pullRequest(pullRequest)) }
+        if let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest {
+            list.children.append(RailPullRequest(changes: changes, pullRequest: pullRequest, actions: pullRequestActions,
+                                                 openURL: actions.openURL, showsPassing: showsAll,
+                                                 showPassing: showAll).element())
+        }
         return list
-    }
-
-    private func pullRequest(_ pullRequest: TaskPullRequest) -> UIElement {
-        let badge = TaskPullRequestBadge(pullRequest)
-        let openURL = actions.openURL
-        let facts = Self.words(badge.facts.joined(separator: " · "), color: WindowsTheme.secondaryText)
-        facts.maxWidth = 130
-        let button = Self.button(Self.row(Glyph.pullRequest, badge.title, trailing: [facts]), name: badge.accessibilityLabel,
-                                 help: badge.help) { openURL(badge.url) }
-        try? AutomationProperties.setItemStatus(button, badge.accessibilityValue)
-        button.contextFlyout = Self.menu([MenuEntry(L10n.string("Copy link")) {
-            ConversationStyle.copy(badge.url.absoluteString)
-        }])
-        return button
     }
 }

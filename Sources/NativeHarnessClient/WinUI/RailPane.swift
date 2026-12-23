@@ -75,7 +75,7 @@ final class RailPane {
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
-            body.showAll = { [weak self] in self?.showAll(kind) }
+            body.showAll = { [weak self] in self?.showAll(kind, $0) }
             card.put(body.element(kind), drawing: reading)
         }
         if kinds != order {
@@ -91,8 +91,8 @@ final class RailPane {
         draw()
     }
 
-    private func showAll(_ kind: SessionRailCardKind) {
-        showsAll.insert(kind)
+    private func showAll(_ kind: SessionRailCardKind, _ all: Bool) {
+        if all { showsAll.insert(kind) } else { showsAll.remove(kind) }
         redraw(kind)
     }
 

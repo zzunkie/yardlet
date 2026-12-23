@@ -32,6 +32,7 @@ final class RailFeed {
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
     private var stopping: Set<String> = []
+    private var followedPullRequest: URL?
 
     init(model: AppModel) {
         self.model = model
@@ -39,6 +40,8 @@ final class RailFeed {
 
     func follow(_ id: SessionRecord.ID?) {
         guard id != self.id else { return }
+        if let old = self.id, followedPullRequest != nil { model.pullRequestDetails.hide(taskID: old) }
+        followedPullRequest = nil
         self.id = id
         generation += 1
         for task in [waiting, gitRead, work] { task?.cancel() }
@@ -86,6 +89,7 @@ final class RailFeed {
         guard let reading else { return }
         followFolder(of: reading.session)
         followWork(of: reading.session)
+        followPullRequest(of: reading.session)
         onRead(reading)
     }
 
@@ -121,7 +125,9 @@ final class RailFeed {
             connectors: model.composerConnectorList(for: session, slot: options.connectors),
             account: SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection)),
             entries: entries, codexPlan: codex?.thread?.turns.last(where: { $0.plan != nil })?.plan,
-            pullRequest: model.pullRequests.pullRequest(for: id), pullRequestState: nil,
+            pullRequest: model.pullRequests.pullRequest(for: id),
+            pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),
+            autoFixPrompt: .current(),
             codexChanges: codex.map { CodexWorkSurfaceProjection.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
@@ -136,6 +142,17 @@ final class RailFeed {
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
                        suggestionProgress: progress, stopping: stopping)
+    }
+
+    private func followPullRequest(of session: SessionRecord) {
+        let pullRequest = model.pullRequests.pullRequest(for: session.id)
+        guard pullRequest?.url != followedPullRequest else { return }
+        followedPullRequest = pullRequest?.url
+        if let pullRequest {
+            model.pullRequestDetails.show(taskID: session.id, pullRequest: pullRequest, folder: session.workspaceURL)
+        } else {
+            model.pullRequestDetails.hide(taskID: session.id)
+        }
     }
 
     private func followFolder(of session: SessionRecord) {

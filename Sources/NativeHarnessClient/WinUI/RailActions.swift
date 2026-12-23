@@ -20,4 +20,5 @@ struct RailActions {
     var stopTerminal: (@MainActor (CodexBackgroundTerminal) -> Void)?
     var stopEverything: (@MainActor () -> Void)?
     var openSchedule: (@MainActor (UUID) -> Void)?
+    var pullRequest: RailPullRequestActions?
 }

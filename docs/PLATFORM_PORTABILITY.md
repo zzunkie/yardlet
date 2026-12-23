@@ -387,9 +387,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   screen; `RailPane` redraws a card when what it shows changed. The rail is 280 px wide and keeps the Mac's rules for
   when it fits (`SessionRailPlacement`); where it doesn't, it opens over the conversation, and Escape or a click
   outside closes it. The header's button, Ctrl+Alt+I and the command palette show and hide it. A card's menu moves,
-  hides and shows cards, and Alt+click folds or opens them all. The Changes card names the pull request and opens it,
-  without its checks and merging; an agent's own conversation, a background command's output, dragging cards and a
-  paired computer's rail are missing.
+  hides and shows cards, and Alt+click folds or opens them all. The Changes card has the pull request's details from
+  `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent's own conversation, a background
+  command's output, dragging cards and a paired computer's rail are missing.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
