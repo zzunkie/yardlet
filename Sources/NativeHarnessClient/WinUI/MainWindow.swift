@@ -42,6 +42,7 @@ final class MainWindow {
     private var newTask: NewTaskPane?
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
+    private var appImport: OtherAppImportPane?
     private var hostWindows: [String: RemoteHostWindow] = [:]
     private var hostDetails: [String: RemoteHostDetail] = [:]
     private var hostDrafts: [String: RemoteComposerDrafts] = [:]
@@ -105,6 +106,13 @@ final class MainWindow {
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
         self.importPane = importPane
+        let appImport = OtherAppImportPane(model: model, log: log)
+        appImport.onOpenTask = { [weak self] in self?.showSelectedTask() }
+        self.appImport = appImport
+        newTask.onImportFromOtherApps = { [weak self] in
+            guard let self else { return }
+            self.appImport?.present(over: self.root)
+        }
 
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
@@ -605,7 +613,6 @@ final class MainWindow {
                 checksForUpdates: true, refreshing: model.isFollowingSessionLists
             ).offering { destination in
                 switch destination {
-                case .importFromOtherApps: false
                 case .checkForUpdates: updater != nil
                 default: true
                 }
@@ -635,12 +642,13 @@ final class MainWindow {
             settings?.revealAccounts(of: destination.harness, adding: destination == .addAccount)
         case .archivedTasks: showArchived()
         case .importConversation: importPane?.present(over: root.xamlRoot)
+        case .importFromOtherApps: appImport?.present(over: root)
         case .refreshFromOtherApps: Task { await model.followSessionListsNow() }
         case .checkForUpdates:
             showSettings()
             settings?.checkForUpdates()
         case .taskResourceUsage: showResourceUsage()
-        case .importFromOtherApps, .installUpdate, .updateWaiting, .cancelUpdateWait: break
+        case .installUpdate, .updateWaiting, .cancelUpdateWait: break
         }
     }
 
@@ -672,6 +680,10 @@ final class MainWindow {
         commands.importConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
+        }
+        commands.importFromOtherApps = { [weak self] in
+            guard let self else { return }
+            self.appImport?.present(over: self.root)
         }
         commands.showSettings = { [weak self] section in
             self?.showSettings()

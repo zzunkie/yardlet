@@ -16,6 +16,7 @@ struct CommandPaletteCommands {
     var showArchived: (@MainActor () -> Void)?
     var showResourceUsage: (@MainActor () -> Void)?
     var importConversation: (@MainActor () -> Void)?
+    var importFromOtherApps: (@MainActor () -> Void)?
     var showSettings: (@MainActor (SettingsSection?) -> Void)?
 
     var items: [CommandPaletteItem] {
@@ -62,6 +63,11 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: "import-conversation", title: L10n.string("Import conversation…"),
                                             subtitle: L10n.string("Continue a conversation started in another app or CLI."),
                                             systemName: "square.and.arrow.down", action: { importConversation() }))
+        }
+        if let importFromOtherApps {
+            items.append(CommandPaletteItem(id: "import-other-apps", title: L10n.string("Import Conversations from Other Apps…"),
+                                            subtitle: L10n.string("Bring in the conversations open in the Claude and Codex apps."),
+                                            systemName: "square.and.arrow.down.on.square", action: { importFromOtherApps() }))
         }
         if let showSettings {
             items.append(CommandPaletteItem(id: "harnesses", title: L10n.string("Harnesses"),

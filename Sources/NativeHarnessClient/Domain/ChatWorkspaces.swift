@@ -7,8 +7,7 @@ enum ChatWorkspaces {
 
     static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         [yardletRoot(home: home),
-         home.appending(path: "Documents/Codex", directoryHint: .isDirectory),
-         home.appending(path: "Library/Application Support/Claude/scratch-workspaces", directoryHint: .isDirectory)]
+         home.appending(path: "Documents/Codex", directoryHint: .isDirectory)] + OtherAppFolders.claudeChats(home: home)
     }
 
     static func isChat(_ workspace: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {

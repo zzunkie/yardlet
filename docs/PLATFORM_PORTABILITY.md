@@ -57,7 +57,7 @@ platform's layer has to provide:
 | `WorkspaceFileReplacement` | Saving a reviewed workspace file, from the Files panel and from another device (docs/REMOTE_PROTOCOL.md §15.27) | no-follow descriptors, `renameat` (`Platform/POSIX/`) |
 | `FileCloning`, `Trash`, `FileTypes` | Block-sharing copies, the Trash, file types | `copyfile`, `trashItem`, UTType |
 | `ShellLaunchEnvironment.userLoginShell` | The person's login shell | the user database |
-| `ClaudeConversationCatalog.runningSessionIDs` | Which Claude Code sessions run elsewhere | `kill(pid, 0)`, `sysctl` |
+| `ClaudeConversationCatalog.runningSessionIDs` | Which Claude Code sessions run elsewhere | `kill(pid, 0)`, `sysctl`; on Windows the process' creation time, which `procStart` holds as a `FILETIME` |
 | `HarnessAccountBroker.antigravityCredentialState` | Whether Antigravity is signed in | Keychain |
 | `AccountLoginController`, `NativeTerminalSession`, `TaskShellProcess` | The sign-in terminal, each terminal tab's shell, bash mode's shell | SwiftTerm and a PTY |
 | `BrowserPreviewModel`, `ConversationRenderState` | A tab's preview page, the conversation's cached turn views | WebKit, AppKit |
@@ -318,8 +318,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its place; Escape or Close preview gives the new task its composer back, and a double-click, like any other task's
   line, opens the task. Each panel is drawn again only when what
   it shows changes. While no project has anything to show, the recent tasks are there instead; Import conversation…
-  stands over either, since Windows has no File menu. Scheduled tasks are listed as on the Mac, and one opens in
-  Scheduled tasks. Over the title stand what runs low, the usage summary and the chosen folder's rows
+  and Import Conversations from Other Apps… stand over either, since Windows has no File menu. Scheduled tasks are listed
+  as on the Mac, and one opens in Scheduled tasks. Over the title stand what runs low, the usage summary and the chosen folder's rows
   (`WinUI/HomeNotices.swift`), one of which turns on New worktree while another task runs in that folder. At its foot are
   the Mac's large title (`NewTaskHeroTitleKind`), whose project name opens the project menu, the chip that chooses
   where a task without a project starts, and the composer card, whose bottom row holds the harness with its mark (a
@@ -368,6 +368,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   resolves as a terminal's `codex` would. Without `CLAUDE_CONFIG_DIR`, Claude Code's
   config folder is `.claude` in the profile folder (`USERPROFILE`), as Node.js's `os.homedir()` finds it on Windows
   whatever `HOME` says. Codex's history search is the Mac's alone.
+  Import Conversations from Other Apps… beside it is the Mac's bulk import (`WinUI/OtherAppImportPane.swift`): what the
+  Claude and Codex apps, their CLIs and Antigravity CLI have, by project, with boxes to choose from.
 - **Conversations.** `WinUI/ConversationTimeline.swift` draws the engine's `ConversationPresentation` for a task's
   own conversation and a host's, in the Mac's column: at most 768 wide and centered, a 32 gutter, text at 14 with the
   Mac's spacing between lines, blocks and turns. The request dock, the composer, its edit banner and the notices above
@@ -966,9 +968,7 @@ with its browser, session, schedule, task suggestion and connector tools, and `r
 since the Windows app has no vault or widget card yet. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
-credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
-finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
-from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
+credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not

@@ -28,7 +28,7 @@ enum ClaudeDesktopSessionCatalog {
     }
 
     static func defaultRoot(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: "Library/Application Support/Claude/claude-code-sessions", directoryHint: .isDirectory)
+        OtherAppFolders.claude(home: home).appending(path: "claude-code-sessions", directoryHint: .isDirectory)
     }
 
     static func session(from data: Data) -> Session? {

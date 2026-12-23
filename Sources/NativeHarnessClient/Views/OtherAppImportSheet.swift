@@ -7,7 +7,7 @@ struct OtherAppImportSheet: View {
     @State private var claudeAccountID: String
     @State private var codexAccountID: String
     @State private var listing = OtherAppConversations()
-    @State private var groups: [Group] = []
+    @State private var groups: [OtherAppImportGroup] = []
     @State private var isLoading = true
     @State private var selection = Set<String>()
     @State private var failures: [String: String] = [:]
@@ -33,26 +33,6 @@ struct OtherAppImportSheet: View {
 
     private var codexConnection: ProviderConnection? {
         (codexAccounts.first { $0.id == codexAccountID } ?? codexAccounts.first)?.connection
-    }
-
-    private struct Group: Identifiable {
-        let destination: ConversationImportDestination
-        let conversations: [ImportableConversation]
-        var id: String { destination.id }
-    }
-
-    private func grouped(_ conversations: [ImportableConversation]) -> [Group] {
-        let destinations = model.importDestinations(for: conversations)
-        return Dictionary(grouping: conversations) { destinations[$0.id] ?? .chats }
-            .map { destination, conversations in
-                Group(destination: destination, conversations: conversations.sorted { $0.updatedAt > $1.updatedAt })
-            }
-            .sorted { lhs, rhs in
-                if lhs.destination.isChats != rhs.destination.isChats { return !lhs.destination.isChats }
-                let lhsLatest = lhs.conversations.first?.updatedAt ?? .distantPast
-                let rhsLatest = rhs.conversations.first?.updatedAt ?? .distantPast
-                return lhsLatest == rhsLatest ? lhs.destination.name < rhs.destination.name : lhsLatest > rhsLatest
-            }
     }
 
     private func existingTask(for conversation: ImportableConversation) -> SessionRecord? {
@@ -232,22 +212,23 @@ struct OtherAppImportSheet: View {
             Spacer()
             Button(L10n.string("Import")) { Task { await importSelection() } }
                 .modalConfirm()
-                .disabled(selection.isEmpty || isImporting)
+                .disabled(selection.isEmpty || isImporting || isLoading)
         }
     }
 
     private func load() async {
         isLoading = true
-        defer { isLoading = false }
         let found = await model.otherAppConversations(claudeConnection: claudeConnection, codexConnection: codexConnection)
         guard !Task.isCancelled else { return }
+        isLoading = false
         listing = found
-        groups = grouped(found.all)
+        groups = OtherAppImportGroup.groups(found.all, destinations: model.importDestinations(for: found.all))
         let ids = Set(found.all.map(\.id))
         selection.formIntersection(ids)
     }
 
     private func importSelection() async {
+        guard !isLoading else { return }
         let chosen = groups.flatMap(\.conversations).filter { selection.contains($0.id) && existingTask(for: $0) == nil }
         guard !chosen.isEmpty else { return }
         failures = [:]

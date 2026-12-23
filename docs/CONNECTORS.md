@@ -535,7 +535,8 @@ not kept.
   `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`, and three apps that are not harnesses:
   the Claude app (`~/Library/Application Support/Claude/claude_desktop_config.json`, `mcpServers`), Cursor
   (`~/.cursor/mcp.json`, `mcpServers`) and VS Code (`~/Library/Application Support/Code/User/mcp.json` and
-  `Code - Insiders`, `servers`, read with its comments and trailing commas). Read only.
+  `Code - Insiders`, `servers`, read with its comments and trailing commas); on Windows the Claude app's and VS Code's
+  are under `%APPDATA%` (`OtherAppFolders`). Read only.
 - Sources: `claudeAiMcpEverConnected` in each account's `.claude.json` ("claude.ai · account", where the account is the
   address that folder's `oauthAccount` gives, or "address (organization)" for a team organization), plugins in Codex
   homes ("Codex plugin") and ChatGPT apps ("Codex app": the names in the cache Codex left, minus apps its settings

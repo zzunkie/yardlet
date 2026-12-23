@@ -12,6 +12,7 @@ final class NewTaskPane {
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
     var onImportConversation: (() -> Void)?
+    var onImportFromOtherApps: (() -> Void)?
     var onOpenUsage: (() -> Void)?
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
@@ -390,8 +391,13 @@ final class NewTaskPane {
         let link = ComposerParts.control(title: L10n.string("Import conversation…"), name: L10n.string("Import conversation"))
         try? ToolTipService.setToolTip(link, L10n.string("Continue a conversation started in another app or CLI."))
         link.click.addHandler { [weak self] _, _ in self?.onImportConversation?() }
-        try? Grid.setColumn(link, 1)
-        header.children.append(link)
+        let apps = ComposerParts.control(title: L10n.string("Import Conversations from Other Apps…"),
+                                         name: L10n.string("Import Conversations from Other Apps"))
+        try? ToolTipService.setToolTip(apps, L10n.string("Bring in the conversations open in the Claude and Codex apps."))
+        apps.click.addHandler { [weak self] _, _ in self?.onImportFromOtherApps?() }
+        let imports = ConversationStyle.row([link, apps], spacing: 2)
+        try? Grid.setColumn(imports, 1)
+        header.children.append(imports)
         recent.children.append(header)
         guard withRows else { return }
         for session in model.store.listedSessions.prefix(6) {

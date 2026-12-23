@@ -296,9 +296,9 @@ enum NativeMCPApp: String, CaseIterable, Equatable, Hashable, Sendable {
     }
 
     func file(home: URL) -> URL {
-        let support = home.appending(path: "Library/Application Support", directoryHint: .isDirectory)
+        let support = OtherAppFolders.support(home: home)
         return switch self {
-        case .claudeApp: support.appending(path: "Claude/claude_desktop_config.json")
+        case .claudeApp: OtherAppFolders.claude(home: home).appending(path: "claude_desktop_config.json")
         case .cursor: home.appending(path: ".cursor/mcp.json")
         case .vscode: support.appending(path: "Code/User/mcp.json")
         case .vscodeInsiders: support.appending(path: "Code - Insiders/User/mcp.json")

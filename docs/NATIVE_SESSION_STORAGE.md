@@ -645,9 +645,12 @@ homes, and stores the provider session ID, the `.native` scope and the account b
   Kimi Code, Grok Build, Hermes or OpenCode account's folder (`KIMI_CODE_HOME`, `GROK_HOME`, `HERMES_HOME`, OpenCode's
   XDG folders) is the environment the list is read in, and the imported task keeps that account's binding with the
   agent's session ID and the `.native` scope. Codex's search is not offered; nothing is copied into Yardlet's folders.
-- **Bulk import (File > Import Conversations from Other Apps…):**
+- **Bulk import (File > Import Conversations from Other Apps…; on Windows the account menu, New task and the command
+  palette, `WinUI/OtherAppImportPane.swift`):**
   - The Claude source is the Claude app's
-    `~/Library/Application Support/Claude/claude-code-sessions/<org>/<account>/local_*.json`. These are undocumented
+    `~/Library/Application Support/Claude/claude-code-sessions/<org>/<account>/local_*.json` (on Windows
+    `%APPDATA%\Claude` or the same folder inside the app's package, whichever changed last apart from
+    `claude_desktop_config.json`, which other programs write too, `OtherAppFolders`). These are undocumented
     files the Claude app owns, so they are only read (4 MiB per file, at most 2,000 files, links excluded), and a
     missing key or a value of another type counts only as that value being absent. Only sessions that are not archived
     and whose `cliSessionId` history is in the chosen Claude account's `projects/<folder name>/<id>.jsonl` show. The
@@ -687,7 +690,7 @@ homes, and stores the provider session ID, the `.native` scope and the account b
   for another app: before Yardlet continues that conversation, it sends the process SIGTERM (the CLI then ends its own
   commands and removes its registration) and ends what is still running a few seconds later. A process whose parent is
   alive, such as one a development build of Yardlet runs at the same time, is not touched and still holds its
-  conversation.
+  conversation. Windows ends such a process with Yardlet itself (a job object), so nothing is left there to end.
 - **Read-only following:** while a detached Claude or Codex task is visible, Yardlet checks the size and modification
   time of the native file (the Claude JSONL, or for Codex the rollout `path` the last `thread/read` reported) every 2
   seconds, and if they changed, reads it again with the same guards as the open path. Only the newest part is reread
