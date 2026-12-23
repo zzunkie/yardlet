@@ -71,8 +71,11 @@ final class TaskKeys {
             }
         case (UWP.VirtualKey.p.rawValue, true, false, true):
             return { [weak self] in
-                guard let self, case let .session(id, _)? = self.targets().pin else { return }
-                self.actions.togglePinned(id)
+                switch self?.targets().pin {
+                case let .session(id, _)?: self?.actions.togglePinned(id)
+                case let .split(id, _)?: self?.actions.togglePinnedSplit(id)
+                case nil: break
+                }
             }
         case (UWP.VirtualKey.u.rawValue, true, true, false) where source.managesTasks:
             return { [weak self] in
@@ -154,7 +157,7 @@ final class TaskKeys {
         let lists = source.lists()
         return TaskCommandTargets.make(
             layout: sidebar.layout, selection: selection, shownSession: session,
-            sidebarSessions: lists.groups.flatMap(\.sessions) + lists.chats, splits: [], details: lists.details,
+            sidebarSessions: lists.groups.flatMap(\.sessions) + lists.chats, splits: lists.splits, details: lists.details,
             shellBusy: lists.shellBusy)
     }
 

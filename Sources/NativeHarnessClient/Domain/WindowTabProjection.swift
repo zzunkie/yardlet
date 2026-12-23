@@ -62,15 +62,13 @@ enum WindowTabProjection {
             guard let split = splits.first(where: { $0.id == id }) else { return nil }
             let members = split.sessionIDs.compactMap { byID[$0] }
             guard !members.isEmpty || split.agent != nil || !split.remoteTasks.isEmpty else { return nil }
-            var isVertical = false
-            if case let .branch(axis, _, _) = split.root { isVertical = axis == .vertical }
             let titles = split.panes.compactMap { pane in
                 pane.sessionID.flatMap { byID[$0]?.title } ?? pane.agent.map(agents.name) ?? pane.remote.map(agents.title)
             }
             return WindowTab(
                 id: item,
                 title: split.customName ?? titles.joined(separator: " + "),
-                kind: .split(isVertical: isVertical),
+                kind: .split(isVertical: split.isVertical),
                 status: members.isEmpty ? nil
                     : SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
                 hasUnreadUpdate: members.contains(where: \.hasUnreadUpdate))

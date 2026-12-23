@@ -112,6 +112,7 @@ final class MainWindow {
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.session($0)) }
+        actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView($0) }
         actions.canOpenInSplitView = { [weak self] in self?.canOpenInSplitView($0) ?? false }
         actions.onBackToConversation = { [weak self] id in
@@ -153,14 +154,17 @@ final class MainWindow {
         self.splitter = splitter
         let keys = TaskKeys(source: .local(model), sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
-            guard let self, self.shown == .task, let session = self.selectedSession else { return (.home, nil) }
-            return (.session(session.id), session)
+            guard let self else { return (.home, nil) }
+            let session = self.shown == .task ? self.selectedSession : nil
+            if self.showsTasks, let split = self.activeSplit?.split { return (.split(split.id), session) }
+            return (session.map { .session($0.id) } ?? .home, session)
         }
         keys.activate = { [weak self] item in
             switch item {
             case .home: self?.showHome()
             case let .session(id): self?.show(.task(id))
-            case .split, .personalAgent, .remoteTask: break
+            case let .split(id): self?.show(.split(id))
+            case .personalAgent, .remoteTask: break
             }
         }
         keys.newTab = { [weak self] in self?.showHome() }
@@ -246,6 +250,11 @@ final class MainWindow {
             stopPicker()
             choose(id)
             if reads { Task { await model.store.markRead(id: id) } }
+        case let .split(id):
+            leaveRemote()
+            stopPicker()
+            model.splits.activate(.split(id))
+            showItem(model.splits.selection)
         case let .remoteTask(hostID, id):
             showRemoteTask(hostID, id: id)
         case .settings:
@@ -410,7 +419,7 @@ final class MainWindow {
         panes.show(drawing, newTask: newTask.view)
         shown = focused.sessionID == nil ? .newTask : .task
         shownItem = model.splits.selection
-        sidebar?.choose(focused.sessionID.map { .task($0) })
+        sidebar?.choose(.split(drawing.split.id))
         model.pullRequests.show(model.pullRequestTargets())
         if let id = focused.sessionID, before?.focusedSessionID != id { Task { await model.store.markRead(id: id) } }
         if focused.isEmpty, before?.focusedPaneID != focused.id || before?.focusedPane.isEmpty == false { newTask.show() }

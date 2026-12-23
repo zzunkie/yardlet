@@ -14,6 +14,7 @@ final class TaskActions {
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
     var openInNewTab: (@MainActor (UUID) -> Void)?
+    var openSplitInNewTab: (@MainActor (UUID) -> Void)?
     var openInSplitView: (@MainActor (UUID) -> Void)?
     var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
 
@@ -408,17 +409,42 @@ final class TaskActions {
 
     func splitMenu(_ split: @escaping @MainActor () -> SplitGroup?) -> MenuFlyout {
         menu { [weak self] menu in
-            guard let self, let model = self.model, let split = split() else { return }
+            guard let self, let split = split() else { return }
             menu.items.append(Self.item(L10n.string("Rename split view…")) { [weak self] in self?.rename(split) })
-            menu.items.append(Self.item(L10n.string(split.isPinned ? "Unpin split view" : "Pin split view")) {
-                model.splits.togglePinned(split.id)
+            menu.items.append(Self.item(L10n.string(split.isPinned ? "Unpin split view" : "Pin split view")) { [weak self] in
+                self?.togglePinnedSplit(split.id)
             })
-            menu.items.append(Self.item(L10n.string("End split view")) { model.splits.dissolve(split.id) })
-            menu.items.append(MenuFlyoutSeparator())
-            let archive = Self.item(L10n.string("Archive tasks…")) { [weak self] in self?.archive(split) }
-            archive.isEnabled = !self.members(of: split).isEmpty
-            menu.items.append(archive)
+            self.appendSplitEnding(split, to: menu)
         }
+    }
+
+    func splitRowMenu(for id: UUID) -> MenuFlyout {
+        menu { [weak self] menu in
+            guard let self, let split = self.model?.splits.splits.first(where: { $0.id == id }) else { return }
+            if let openSplitInNewTab = self.openSplitInNewTab {
+                menu.items.append(Self.item(L10n.string("Open in New Tab")) { openSplitInNewTab(id) })
+                menu.items.append(MenuFlyoutSeparator())
+            }
+            menu.items.append(Self.item(L10n.string(split.isPinned ? "Unpin" : "Pin")) { [weak self] in
+                self?.togglePinnedSplit(id)
+            })
+            menu.items.append(Self.item(L10n.string("Rename split view…")) { [weak self] in self?.rename(split) })
+            self.appendSplitEnding(split, to: menu)
+        }
+    }
+
+    private func appendSplitEnding(_ split: SplitGroup, to menu: MenuFlyout) {
+        menu.items.append(Self.item(L10n.string("End split view")) { [weak self] in
+            self?.model?.splits.dissolve(split.id)
+        })
+        menu.items.append(MenuFlyoutSeparator())
+        let archive = Self.item(L10n.string("Archive tasks…")) { [weak self] in self?.archive(split) }
+        archive.isEnabled = !members(of: split).isEmpty
+        menu.items.append(archive)
+    }
+
+    func togglePinnedSplit(_ id: UUID) {
+        model?.splits.togglePinned(id)
     }
 
     func members(of split: SplitGroup) -> [SessionRecord] {

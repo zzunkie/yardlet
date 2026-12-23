@@ -1797,10 +1797,7 @@ private struct SidebarSplitEntry: View {
         } isTargeted: { isDropTargeted = $0 }
     }
 
-    private var splitSymbol: String {
-        if case let .branch(axis, _, _) = split.root, axis == .vertical { return "rectangle.split.1x2" }
-        return "rectangle.split.2x1"
-    }
+    private var splitSymbol: String { split.isVertical ? "rectangle.split.1x2" : "rectangle.split.2x1" }
 }
 
 private struct TaskRow<Options: View>: View {

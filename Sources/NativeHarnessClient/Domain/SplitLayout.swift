@@ -262,6 +262,10 @@ struct SplitGroup: Identifiable, Codable, Hashable, Sendable {
 
     var panes: [SplitPane] { root.panes }
 
+    var isVertical: Bool {
+        if case .branch(.vertical, _, _) = root { true } else { false }
+    }
+
     var focusedPane: SplitPane {
         panes.first { $0.id == focusedPaneID } ?? panes[0]
     }

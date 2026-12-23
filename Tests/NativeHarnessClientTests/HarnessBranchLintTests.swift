@@ -37,7 +37,6 @@ final class HarnessBranchLintTests: XCTestCase {
         "WinUI/NewTaskPane.swift": 2,
         "WinUI/NewTaskParts.swift": 1,
         "WinUI/QAHarnessCheck.swift": 1,
-        "WinUI/SidebarRows.swift": 1,
         "WinUI/TaskComposer.swift": 4,
         "WinUI/TaskHeader.swift": 1,
         "WinUI/TaskSource.swift": 1

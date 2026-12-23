@@ -6,10 +6,46 @@ import WinUI
 enum SidebarPlace: Equatable {
     case home
     case task(UUID)
+    case split(UUID)
     case remoteTask(String, UUID)
     case settings
     case archived
     case schedules
+
+    init?(_ item: WindowItem) {
+        switch item {
+        case let .session(id): self = .task(id)
+        case let .split(id): self = .split(id)
+        case .home, .personalAgent, .remoteTask: return nil
+        }
+    }
+
+    var item: WindowItem? {
+        switch self {
+        case let .task(id): .session(id)
+        case let .split(id): .split(id)
+        case .home, .remoteTask, .settings, .archived, .schedules: nil
+        }
+    }
+}
+
+enum SidebarRowKey {
+    static func key(_ item: WindowItem) -> String? {
+        switch item {
+        case let .session(id): task(id)
+        case let .split(id): split(id)
+        case .home, .personalAgent, .remoteTask: nil
+        }
+    }
+
+    static func task(_ id: UUID) -> String { "task:" + id.uuidString }
+    static func split(_ id: UUID) -> String { "split:" + id.uuidString }
+
+    static func item(_ key: String) -> WindowItem? {
+        if key.hasPrefix("task:") { return UUID(uuidString: String(key.dropFirst(5))).map(WindowItem.session) }
+        if key.hasPrefix("split:") { return UUID(uuidString: String(key.dropFirst(6))).map(WindowItem.split) }
+        return nil
+    }
 }
 
 @MainActor
@@ -83,8 +119,9 @@ final class TaskSidebar {
         markChosen()
         guard isNew else { return }
         switch place {
-        case let .task(id): local.reveal(id)
-        case let .remoteTask(hostID, id): hostSections[hostID]?.body.reveal(id)
+        case let .task(id): local.reveal(.session(id))
+        case let .split(id): local.reveal(.split(id))
+        case let .remoteTask(hostID, id): hostSections[hostID]?.body.reveal(.session(id))
         default: break
         }
     }
@@ -97,17 +134,14 @@ final class TaskSidebar {
 
     private func markChosen() {
         places.choose(chosen == .home ? Self.homeKey : chosen == .schedules ? Self.schedulesKey : nil)
-        let rowKey: String? = switch chosen {
-        case let .task(id): Self.key(id)
-        case let .remoteTask(hostID, id): Self.remoteKey(hostID, id)
-        default: nil
-        }
+        let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
+            else { chosen?.item.flatMap(SidebarRowKey.key) }
         pinned.choose(rowKey)
         searchList.choose(rowKey)
-        if case let .task(id) = chosen { local.choose(id) } else { local.choose(nil) }
+        local.choose(chosen?.item)
         for (hostID, section) in hostSections {
             if case let .remoteTask(chosenHost, id) = chosen, chosenHost == hostID {
-                section.body.choose(id)
+                section.body.choose(.session(id))
             } else {
                 section.body.choose(nil)
             }
@@ -123,7 +157,6 @@ final class TaskSidebar {
 
     private static let homeKey = "home"
     private static let schedulesKey = "schedules"
-    private static func key(_ id: UUID) -> String { "task:" + id.uuidString }
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     private func make(footer: FrameworkElement) {
@@ -177,7 +210,9 @@ final class TaskSidebar {
         lists.children.append(connectAnother)
         pinned.onPick = { [weak self] key in self?.pickRow(key) }
         searchList.onPick = { [weak self] key in self?.pickRow(key) }
-        local.onPick = { [weak self] id in self?.pick(.task(id)) }
+        local.onPick = { [weak self] item in
+            if let place = SidebarPlace(item) { self?.pick(place) }
+        }
         local.onNewTaskInProject = { [weak self] folder in self?.onNewTaskInProject(folder) }
         local.onAddProject = { [weak self] in self?.onAddProject() }
         localHeader.onToggle = { [weak self] in self?.toggleHost(.local) }
@@ -281,8 +316,7 @@ final class TaskSidebar {
             pick(.remoteTask(hostID, id))
             return
         }
-        guard key.hasPrefix("task:"), let id = UUID(uuidString: String(key.dropFirst(5))) else { return }
-        pick(.task(id))
+        if let place = SidebarRowKey.item(key).flatMap(SidebarPlace.init) { pick(place) }
     }
 
     private func toggleHost(_ host: DesktopHostID) {
@@ -353,16 +387,14 @@ final class TaskSidebar {
         let waiting = Set(listed.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: details[$0.id]) != nil
         }.map(\.id))
-        let selection: WindowItem = if case let .task(id) = chosen { .session(id) } else { .home }
         let layout = SidebarProjection.layout(
-            visibleGroups: visibleGroups, allGroups: groups, chats: visibleChats, allChats: allChats, splits: [],
-            isFiltering: query != nil, disclosure: disclosure.disclosure, selection: selection, waiting: waiting,
+            visibleGroups: visibleGroups, allGroups: groups, chats: visibleChats, allChats: allChats,
+            splits: lists.splits, isFiltering: query != nil, disclosure: disclosure.disclosure,
+            selection: chosen?.item ?? .home, waiting: waiting,
             archivedParents: lists.archivedParents)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
-        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy) { _, session in
-            session.title
-        }
+        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy, title: \.title)
         drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy)
         if let hosts {
             let remotes = hosts.directory.sidebarHosts
@@ -404,7 +436,7 @@ final class TaskSidebar {
         func state(_ row: MultiHostSidebarProjection.TaskRow, hostID: String?) -> SidebarTaskRow.State {
             let detail = hostID.flatMap { details[$0]?[row.session.id] } ?? (hostID == nil ? local.details[row.session.id] : nil)
             return SidebarTaskRow.State(
-                title: row.session.title, harness: row.session.harness, isUnread: row.session.hasUnreadUpdate,
+                title: row.session.title, mark: .harness(row.session.harness), isUnread: row.session.hasUnreadUpdate,
                 status: SidebarTaskIndicatorProjection.status(
                     of: row.session, detail: detail, isShellBusy: hostID == nil && shellBusy.contains(row.session.id)),
                 place: nil, hostBadge: row.hostBadge, isOffline: row.isOffline)
@@ -419,7 +451,7 @@ final class TaskSidebar {
             var found: [(key: String, host: String?, id: UUID, state: SidebarTaskRow.State)] = []
             for row in multi.searchRows(matching: query) {
                 let hostID = row.key.host.remoteID
-                let key = hostID.map { Self.remoteKey($0, row.session.id) } ?? Self.key(row.session.id)
+                let key = hostID.map { Self.remoteKey($0, row.session.id) } ?? SidebarRowKey.task(row.session.id)
                 found.append((key: key, host: hostID, id: row.session.id, state: state(row, hostID: hostID)))
             }
             drawing.search = found
@@ -435,11 +467,11 @@ final class TaskSidebar {
         var summarized = Set<UUID>()
         var pinnedItems: [(key: String, item: SidebarItem)] = drawing.pinned.map {
             entry -> (key: String, item: SidebarItem) in
+            let key = entry.key
             switch entry {
-            case let .task(id, state):
-                let key = Self.key(id)
+            case let .task(id, state), let .split(id, state):
                 listedPinned.insert(key)
-                let row = pinnedRows[key] ?? SidebarTaskRow(id: id, actions: actions) { [weak self] in
+                let row = pinnedRows[key] ?? SidebarTaskRow(id: id, isSplit: entry.isSplit, actions: actions) { [weak self] in
                     self?.local.family(of: id, in: self?.layout)
                 }
                 pinnedRows[key] = row
@@ -450,7 +482,7 @@ final class TaskSidebar {
                 let line = summaries[top] ?? SidebarFamilySummaryRow()
                 summaries[top] = line
                 line.show(state)
-                return (key: SidebarProjection.familyKey(for: top), item: line.entry)
+                return (key: key, item: line.entry)
             }
         }
         for remote in drawing.remotePinned {
@@ -557,7 +589,9 @@ final class TaskSidebar {
         section.header.onNewTask = { [weak self] in self?.hostEvents.newTask(host) }
         section.header.onReconnect = { [weak self] in self?.hosts?.directory.reconnectNow(hostID: hostID) }
         section.header.fillMenu = { [weak self] menu, state in self?.fillHostMenu(menu, hostID: hostID, state: state) }
-        section.body.onPick = { [weak self] id in self?.pick(.remoteTask(hostID, id)) }
+        section.body.onPick = { [weak self] item in
+            if case let .session(id) = item { self?.pick(.remoteTask(hostID, id)) }
+        }
         section.body.onNewTaskInProject = { [weak self] folder in self?.hostEvents.newTaskInProject(hostID, folder) }
         return section
     }
@@ -602,7 +636,20 @@ final class SidebarTaskBody {
 
     enum Entry: Equatable {
         case task(UUID, SidebarTaskRow.State)
+        case split(UUID, SidebarTaskRow.State)
         case familySummary(UUID, SidebarFamilySummaryRow.State)
+
+        var key: String {
+            switch self {
+            case let .task(id, _): SidebarRowKey.task(id)
+            case let .split(id, _): SidebarRowKey.split(id)
+            case let .familySummary(top, _): SidebarProjection.familyKey(for: top)
+            }
+        }
+
+        var isSplit: Bool {
+            if case .split = self { true } else { false }
+        }
     }
 
     struct Drawing {
@@ -615,7 +662,7 @@ final class SidebarTaskBody {
     }
 
     let view = StackPanel()
-    var onPick: (UUID) -> Void = { _ in }
+    var onPick: (WindowItem) -> Void = { _ in }
     var onNewTaskInProject: (URL) -> Void = { _ in }
     var onAddProject: () -> Void = {}
     var offersNewTask = true {
@@ -628,7 +675,7 @@ final class SidebarTaskBody {
     private let disclosure: SidebarDisclosureStore
     private let managesProjects: Bool
     private var layout = SidebarProjection.Layout()
-    private var chosen: UUID?
+    private var chosen: WindowItem?
     private let isUnderHost: Bool
     var followsHeader = false
     private let chatsTitle: TextBlock
@@ -661,14 +708,14 @@ final class SidebarTaskBody {
         chats.onPick = { [weak self] key in self?.pickRow(key) }
     }
 
-    func choose(_ id: UUID?) {
-        chosen = id
-        let key = id.map { "task:" + $0.uuidString }
+    func choose(_ item: WindowItem?) {
+        chosen = item
+        let key = item.flatMap(SidebarRowKey.key)
         for list in [chats] + projects.values.map(\.list) { list.choose(key) }
     }
 
-    func reveal(_ id: UUID) {
-        if let key = SidebarProjection.disclosureKey(holding: .session(id), in: layout), disclosure.isCollapsed(key) {
+    func reveal(_ item: WindowItem) {
+        if let key = SidebarProjection.disclosureKey(holding: item, in: layout), disclosure.isCollapsed(key) {
             disclosure.expand(key)
         }
     }
@@ -729,20 +776,36 @@ final class SidebarTaskBody {
             choose(chosen)
             return
         }
-        guard key.hasPrefix("task:"), let id = UUID(uuidString: String(key.dropFirst(5))) else { return }
-        onPick(id)
+        if let item = SidebarRowKey.item(key) { onPick(item) }
+    }
+
+    private static func entry(_ row: SidebarRow, title: String, details: [UUID: TaskAttentionDetail],
+                              shellBusy: Set<UUID>) -> Entry {
+        func status(_ session: SessionRecord) -> SidebarTaskStatus? {
+            SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
+                                                  isShellBusy: shellBusy.contains(session.id))
+        }
+        switch row.content {
+        case let .session(session):
+            return .task(session.id, SidebarTaskRow.State(
+                title: title, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
+                status: status(session), place: row.familyPlace))
+        case let .split(split, members):
+            return .split(split.id, SidebarTaskRow.State(
+                title: title, mark: .split(isVertical: split.isVertical), isUnread: members.contains(where: \.hasUnreadUpdate),
+                status: SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
+                members: members.map { member in
+                    let words = [member.title, member.harness.displayName, status(member)?.accessibilityName]
+                    return .init(title: member.title, help: words.compactMap { $0 }.joined(separator: " · "))
+                }))
+        }
     }
 
     static func entries(_ rows: [SidebarRow], details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
-                        title: (SidebarRow, SessionRecord) -> String) -> [Entry] {
+                        title: (SidebarRow) -> String) -> [Entry] {
         rows.flatMap { family -> [Entry] in
-            var entries: [Entry] = family.rowsWithChildren.compactMap { row in
-                guard case let .session(session) = row.content else { return nil }
-                let status = SidebarTaskIndicatorProjection.status(
-                    of: session, detail: details[session.id], isShellBusy: shellBusy.contains(session.id))
-                return .task(session.id, SidebarTaskRow.State(
-                    title: title(row, session), harness: session.harness, isUnread: session.hasUnreadUpdate,
-                    status: status, place: row.familyPlace))
+            var entries = family.rowsWithChildren.map { row in
+                entry(row, title: title(row), details: details, shellBusy: shellBusy)
             }
             if !family.hiddenChildren.isEmpty, case let .session(top) = family.content {
                 entries.append(.familySummary(top.id, SidebarFamilySummaryRow.State(
@@ -758,16 +821,15 @@ final class SidebarTaskBody {
                         shellBusy: Set<UUID>) -> Drawing {
         var drawing = Drawing(layout: layout)
         if let chats = layout.chats {
-            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy) { row, _ in
-                SidebarProjection.chatRowTitle(for: row)
-            }
+            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy,
+                                    title: SidebarProjection.chatRowTitle)
             drawing.chatsHidden = chats.hiddenRowCount
         }
         drawing.projects = layout.sections.map { section in
             Project(
                 key: section.disclosureKey, group: section.group, isCollapsed: section.isCollapsed,
-                rows: entries(section.rows, details: details, shellBusy: shellBusy) { _, session in
-                    SidebarProjection.rowTitle(for: session, under: section.group)
+                rows: entries(section.rows, details: details, shellBusy: shellBusy) { row in
+                    SidebarProjection.rowTitle(for: row, under: section.group)
                 },
                 hiddenRowCount: section.hiddenRowCount, showsEmptyState: section.showsEmptyState,
                 status: section.isCollapsed ? SidebarTaskIndicatorProjection.summary(
@@ -783,20 +845,20 @@ final class SidebarTaskBody {
         func items(_ entries: [Entry]) -> [(key: String, item: SidebarItem)] {
             entries.map { entry in
                 switch entry {
-                case let .task(id, state):
+                case let .task(id, state), let .split(id, state):
                     listed.insert(id)
-                    let row = rows[id] ?? SidebarTaskRow(id: id, actions: actions) { [weak self] in
+                    let row = rows[id] ?? SidebarTaskRow(id: id, isSplit: entry.isSplit, actions: actions) { [weak self] in
                         self?.family(of: id)
                     }
                     rows[id] = row
                     row.show(state)
-                    return (key: "task:" + id.uuidString, item: row.entry)
+                    return (key: entry.key, item: row.entry)
                 case let .familySummary(top, state):
                     summarized.insert(top)
                     let line = summaries[top] ?? SidebarFamilySummaryRow()
                     summaries[top] = line
                     line.show(state)
-                    return (key: SidebarProjection.familyKey(for: top), item: line.entry)
+                    return (key: entry.key, item: line.entry)
                 }
             }
         }

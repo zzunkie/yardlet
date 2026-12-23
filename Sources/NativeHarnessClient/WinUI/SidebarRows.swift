@@ -89,6 +89,8 @@ enum SidebarStyle {
         return block
     }
 
+    static func splitGlyph(isVertical: Bool) -> String { isVertical ? "\u{E78A}" : "\u{E89F}" }
+
     static func glyph(_ code: String, size: Double = 12, color: ThemeColor = WindowsTheme.text) -> FontIcon {
         let icon = FontIcon()
         icon.glyph = code
@@ -258,14 +260,25 @@ final class SidebarRowPlate {
 
 @MainActor
 final class SidebarTaskRow {
+    enum Mark: Equatable {
+        case harness(HarnessKind)
+        case split(isVertical: Bool)
+    }
+
     struct State: Equatable {
         var title: String
-        var harness: HarnessKind
+        var mark: Mark
         var isUnread: Bool
         var status: SidebarTaskStatus?
         var place: SidebarFamilyPlace?
         var hostBadge: String?
         var isOffline = false
+        var members: [Member] = []
+
+        struct Member: Equatable {
+            var title: String
+            var help: String
+        }
     }
 
     let entry: SidebarItem
@@ -277,8 +290,10 @@ final class SidebarTaskRow {
     private let end = Grid()
     private var drawn: State?
     private weak var actions: TaskActions?
+    private let isSplit: Bool
 
-    init(id: UUID, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
+    init(id: UUID, isSplit: Bool = false, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
+        self.isSplit = isSplit
         grid.height = SidebarStyle.rowHeight
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let item = ListViewItem()
@@ -316,7 +331,7 @@ final class SidebarTaskRow {
         item.content = grid
         grid.background = SidebarStyle.clear
         grid.pointerPressed.addHandler { [weak self] _, args in
-            guard let self, let args, let open = self.actions?.openInNewTab,
+            guard let self, let args, let open = isSplit ? self.actions?.openSplitInNewTab : self.actions?.openInNewTab,
                   let pressed = try? args.getCurrentPoint(self.grid).properties,
                   pressed.isMiddleButtonPressed || (pressed.isLeftButtonPressed && TaskKeys.isControlDown) else { return }
             args.handled = true
@@ -329,24 +344,23 @@ final class SidebarTaskRow {
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
         guard self.actions == nil, let actions else { return }
         self.actions = actions
-        entry.view.contextFlyout = actions.rowMenu(for: id, family: family)
+        entry.view.contextFlyout = isSplit ? actions.splitRowMenu(for: id) : actions.rowMenu(for: id, family: family)
     }
 
     func show(_ state: State) {
         guard state != drawn else { return }
         let before = drawn
         drawn = state
-        if before?.harness != state.harness {
-            mark.child = HarnessIcon.element(for: state.harness)
-        }
+        if before?.mark != state.mark { mark.child = Self.icon(state.mark) }
         if before?.place != state.place {
             let depth = Double(state.place?.depth ?? 0)
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
             SidebarFamilyGuide.draw(state.place, in: guides, height: SidebarStyle.rowHeight)
         }
-        if before?.title != state.title {
+        if before?.title != state.title || before?.members != state.members {
             title.text = state.title
-            try? AutomationProperties.setName(entry.view, state.title)
+            try? AutomationProperties.setName(entry.view, state.members.isEmpty ? state.title
+                : L10n.format("Split view: %@", state.members.map(\.title).joined(separator: ", ")))
         }
         if before?.isUnread != state.isUnread {
             title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
@@ -360,9 +374,21 @@ final class SidebarTaskRow {
             badge.visibility = state.hostBadge == nil ? .collapsed : .visible
         }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
-        let help = ([state.title] + (state.hostBadge.map { [$0] } ?? []) + (state.status.map { [$0.help] } ?? []))
-            .joined(separator: "\n")
+        let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
+        let help = ([state.title] + (state.hostBadge.map { [$0] } ?? []) + status).joined(separator: "\n")
         try? ToolTipService.setToolTip(entry.view, help)
+    }
+
+    private static func icon(_ mark: Mark) -> UIElement? {
+        switch mark {
+        case let .harness(harness): return HarnessIcon.element(for: harness)
+        case let .split(isVertical):
+            let icon = SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 13,
+                                          color: WindowsTheme.secondaryText)
+            icon.horizontalAlignment = .center
+            icon.verticalAlignment = .center
+            return icon
+        }
     }
 }
 

@@ -13,6 +13,7 @@ enum TaskSource {
         var shellBusy: Set<UUID>
         var archivedParents: [UUID: UUID]
         var projectNames: [URL: String]
+        var splits: [SplitGroup] = []
         var isRestoring: Bool
     }
 
@@ -24,7 +25,8 @@ enum TaskSource {
             return Lists(groups: groups, chats: model.projects.chats(sessions: listed),
                          details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
                          archivedParents: model.store.archivedParentIDs,
-                         projectNames: model.projects.projectNames(for: groups), isRestoring: model.isRestoringIndex)
+                         projectNames: model.projects.projectNames(for: groups), splits: model.splits.splits,
+                         isRestoring: model.isRestoringIndex)
         case let .remote(model):
             let mirror = model.sidebar
             return Lists(groups: mirror.groups, chats: mirror.chats, details: mirror.details, shellBusy: [],

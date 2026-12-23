@@ -161,7 +161,7 @@ final class RemoteHostWindow {
         case let .task(id):
             let taskID = model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
             model.select(.task(taskID))
-        case .settings, .archived, .schedules, .remoteTask:
+        case .settings, .archived, .schedules, .split, .remoteTask:
             break
         }
     }

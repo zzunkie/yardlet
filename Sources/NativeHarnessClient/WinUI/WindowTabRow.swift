@@ -358,7 +358,7 @@ private final class WindowTabElement {
         case .newTask: SidebarStyle.glyph("\u{E70F}", size: 12, color: WindowsTheme.secondaryText)
         case let .task(harness): HarnessIcon.element(for: harness, size: 14)
         case let .split(isVertical):
-            SidebarStyle.glyph(isVertical ? "\u{E78A}" : "\u{E89F}", size: 12, color: WindowsTheme.secondaryText)
+            SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 12, color: WindowsTheme.secondaryText)
         case .personalAgent: SidebarStyle.glyph("\u{E99A}", size: 12, color: WindowsTheme.secondaryText)
         }
     }
