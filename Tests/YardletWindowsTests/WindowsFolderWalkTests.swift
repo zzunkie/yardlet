@@ -40,6 +40,12 @@ final class WindowsFolderWalkTests: XCTestCase {
         XCTAssertFalse(CodexComposerCommands.isInsideGitRepository(URL(filePath: "C:\\no-such-folder\\app")))
     }
 
+    func testInstructionFilesAreLookedForUpToTheDrive() {
+        let folder = URL(filePath: "C:\\work\\app", directoryHint: .isDirectory)
+        XCTAssertEqual(InstructionSourceProjection.folderChain(from: folder).map(\.nativePath), ["C:\\work\\app", "C:\\work", "C:\\"])
+        XCTAssertEqual(InstructionSourceProjection.folderChain(from: URL(filePath: "C:\\", directoryHint: .isDirectory)).count, 1)
+    }
+
     func testAWorktreeNameThatNoFolderHasIsNotFound() {
         let folder = URL(filePath: "C:\\work\\app", directoryHint: .isDirectory)
         XCTAssertNil(TaskWorktreeService().worktreeURL(containing: folder, named: "another-tree"))

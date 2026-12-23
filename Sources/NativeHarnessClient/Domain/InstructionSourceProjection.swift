@@ -39,15 +39,8 @@ enum InstructionSourceProjection {
     }
 
     static func folderChain(from cwd: URL) -> [URL] {
-        var chain: [URL] = []
-        var current = cwd.standardizedFileURL
-        while true {
-            chain.append(current)
-            let parent = current.deletingLastPathComponent().standardizedFileURL
-            if ProjectSidebarPresentation.normalizedPath(for: parent)
-                == ProjectSidebarPresentation.normalizedPath(for: current) { break }
-            current = parent
-        }
+        var chain = [cwd.parentFolder == nil ? cwd : cwd.standardizedFileURL]
+        while let parent = chain[chain.count - 1].parentFolder { chain.append(parent) }
         return chain
     }
 
