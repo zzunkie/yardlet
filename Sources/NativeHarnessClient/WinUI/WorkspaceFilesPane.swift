@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import UWP
-@preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
@@ -339,14 +338,7 @@ final class WorkspaceFilesPane {
     }
 
     private func offerMenu(on element: UIElement, of path: String) {
-        element.contextRequested.addHandler { [weak self] sender, args in
-            guard let self, let place = sender as? FrameworkElement, let args else { return }
-            args.handled = true
-            let options = FlyoutShowOptions()
-            var point = WindowsFoundation.Point(x: 0, y: 0)
-            if (try? args.tryGetPosition(place, &point)) == true { options.position = point }
-            try? self.fileMenu(path).showAt(place, options)
-        }
+        SidePanelParts.offerMenu(on: element) { [weak self] in self?.fileMenu(path) }
     }
 
     private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {

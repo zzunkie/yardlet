@@ -339,21 +339,3 @@ struct DiffFileContent: View {
         }
     }
 }
-
-extension DiffFile {
-    func code(from first: Int, to last: Int) -> String {
-        let range = min(first, last)...max(first, last)
-        return lines.filter { range.contains($0.id) && $0.commentAnchor != nil }
-            .map { String($0.text.dropFirst()) }
-            .joined(separator: "\n")
-    }
-
-    func hunk(containing lineID: Int) -> String? {
-        guard let index = lines.firstIndex(where: { $0.id == lineID }),
-              let start = lines[...index].lastIndex(where: { $0.kind == .hunkHeader }) else { return nil }
-        let end = lines[(start + 1)...].firstIndex { $0.kind == .hunkHeader || $0.kind == .fileHeader } ?? lines.endIndex
-        return lines[start..<end].map(\.text).joined(separator: "\n") + "\n"
-    }
-
-    var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
-}

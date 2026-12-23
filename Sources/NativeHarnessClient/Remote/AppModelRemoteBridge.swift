@@ -1317,16 +1317,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         if query.operation == .lastTurn {
             await prepareConversation(of: taskID)
             guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
-            let last: ReviewLastTurn
-            if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline {
-                last = .offered(Self.codexState(of: session, in: model).flatMap {
-                    CodexWorkSurfaceProjection.lastTurnDiff(from: $0, workspaceURL: session.workspaceURL)
-                })
-            } else {
-                last = .transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
-                                   isRunning: session.status == .running || session.status == .waitingForApproval,
-                                   workspaceURL: session.workspaceURL)
-            }
+            let last = Self.lastTurn(of: session, in: model)
             var result = RemoteReviewResult()
             result.lastTurnOffered = last.isOffered
             if let diff = last.diff {
@@ -1510,6 +1501,17 @@ final class AppModelRemoteBridge: RemoteBridge {
         return cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,
             latestTurnIsComplete: session.completionState == .completed)
+    }
+
+    static func lastTurn(of session: SessionRecord, in model: AppModel) -> ReviewLastTurn {
+        if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline {
+            return .offered(codexState(of: session, in: model).flatMap {
+                CodexWorkSurfaceProjection.lastTurnDiff(from: $0, workspaceURL: session.workspaceURL)
+            })
+        }
+        return .transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
+                           isRunning: session.status == .running || session.status == .waitingForApproval,
+                           workspaceURL: session.workspaceURL)
     }
 
     static func codexState(of session: SessionRecord, in model: AppModel) -> CodexTaskState? {

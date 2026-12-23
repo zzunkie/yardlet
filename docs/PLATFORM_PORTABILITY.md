@@ -233,11 +233,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the panel over a narrow conversation, Windows keeps it 320 wide beside it, and a window too narrow for both shows the
   panel alone until it is closed. Each window
   remembers which panel each task had open while it runs. Review (`WinUI/DiffReviewPane.swift`) reads the Mac's Review
-  (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) as the Mac's
-  Unstaged and Staged scopes, in the repository the Mac's Review picks (`DiffReviewPreferences`): the changed files
-  with their status and added and removed lines, and the chosen file's diff below them, its lines numbered and
-  tinted, scrolling sideways for long lines and showing its first 2,000 lines; staging, discarding and comments stay
-  on the Mac for now. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
+  (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) through the same
+  `DiffReviewReading`: what is unstaged or staged, a commit, the branch, or the task's last turn, which follows the turn
+  while it runs. The scope, repository, commit and file chosen are kept with the task (`DiffReviewPreferences`). It lists the
+  changed files with their status and added and removed lines, and the chosen file's diff below them, or beside them
+  where the panel is wide: its lines numbered and tinted, scrolling sideways for long lines and showing its first
+  2,000 lines. What is listed can be staged, unstaged or, once a dialog has named the files, discarded; the
+  service refuses when the files changed since. Comments stay on the Mac for now. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
   with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, at most 400 matches listed,
   and the chosen file's text, its first 3,000 lines or 400,000 bytes, read-only, with the Mac's notes for a large or
   not UTF-8 file. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`, `WinUI/FilePreviews.swift`) as

@@ -5,13 +5,16 @@ actor GitDiffService {
     private let processTimeout: Duration
     private let executableURL: URL
     private let arguments: [String]?
+    private let argumentLimit: Int
     private let parser = UnifiedDiffParser()
 
     init(
         processTimeout: Duration = .seconds(10),
         executableURL: URL = GitExecutableLocator.preferredURL(),
-        arguments: [String]? = nil
+        arguments: [String]? = nil,
+        argumentLimit: Int = PathRules.current.isWindows ? 24_000 : 500_000
     ) {
+        self.argumentLimit = argumentLimit
         self.processTimeout = processTimeout
         self.executableURL = executableURL
         self.arguments = arguments
@@ -261,21 +264,28 @@ actor GitDiffService {
         }
         switch action {
         case .stage:
-            try authorize()
-            try check(try await read(workspaceURL: root, arguments: ["add", "--all", "--"] + paths, deadline: deadline), allowed: [0])
+            try await change(paths, with: ["add", "--all"], in: root, deadline: deadline, authorizing: authorize)
         case .unstage:
             let head = try await read(workspaceURL: root, arguments: ["rev-parse", "--verify", "HEAD"], deadline: deadline)
-            let args = head.status == 0 ? ["reset", "--quiet", "HEAD", "--"] : ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--"]
-            try authorize()
-            try check(try await read(workspaceURL: root, arguments: args + paths, deadline: deadline), allowed: [0])
+            if head.status == 0 {
+                try await change(paths, with: ["reset", "--quiet"], at: "HEAD", in: root,
+                                 deadline: deadline, authorizing: authorize)
+            } else {
+                try await change(paths, with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
+                                 deadline: deadline, authorizing: authorize)
+            }
         case .discard:
-            let indexed = try await read(workspaceURL: root, arguments: ["ls-files", "--cached", "-z", "--"] + paths, deadline: deadline)
-            try check(indexed, allowed: [0])
-            let tracked = Set(indexed.text.split(separator: "\0").map(String.init))
+            var tracked: Set<String> = []
+            for portion in portions(of: paths) {
+                let indexed = try await read(workspaceURL: root, arguments: ["ls-files", "--cached", "-z", "--"] + portion,
+                                             deadline: deadline)
+                try check(indexed, allowed: [0])
+                tracked.formUnion(indexed.text.split(separator: "\0").map(String.init))
+            }
             let trackedPaths = paths.filter(tracked.contains)
             if !trackedPaths.isEmpty {
-                try authorize()
-                try check(try await read(workspaceURL: root, arguments: ["restore", "--worktree", "--"] + trackedPaths, deadline: deadline), allowed: [0])
+                try await change(trackedPaths, with: ["restore", "--worktree"], in: root,
+                                 deadline: deadline, authorizing: authorize)
             }
             for path in paths where !tracked.contains(path) {
                 let file = root.appending(path: path)
@@ -286,6 +296,42 @@ actor GitDiffService {
             }
         }
     }
+
+    private func portions(of paths: [String]) -> [[String]] {
+        var portions: [[String]] = [], length = 0
+        for path in paths {
+            let added = path.utf8.count + 3
+            if portions.isEmpty || length + added > argumentLimit {
+                portions.append([])
+                length = 0
+            }
+            portions[portions.count - 1].append(path)
+            length += added
+        }
+        return portions
+    }
+
+    private func change(_ paths: [String], with command: [String], at revision: String? = nil, in root: URL,
+                        deadline: ContinuousClock.Instant, authorizing authorize: @Sendable () throws -> Void) async throws {
+        let revision = revision.map { [$0] } ?? [], portions = portions(of: paths)
+        if portions.count > 1 {
+            let list = FileManager.default.temporaryDirectory.appending(path: "nhc-paths-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: list) }
+            try Data(paths.map { $0 + "\0" }.joined().utf8).write(to: list)
+            let listed = command + ["--pathspec-from-file=" + list.nativePath, "--pathspec-file-nul"]
+            try authorize()
+            let result = try await read(workspaceURL: root, arguments: listed + (revision.isEmpty ? [] : revision + ["--"]),
+                                        deadline: deadline)
+            guard result.status == Self.unknownOption else { return try check(result, allowed: [0]) }
+        }
+        for portion in portions {
+            try authorize()
+            try check(try await read(workspaceURL: root, arguments: command + revision + ["--"] + portion, deadline: deadline),
+                      allowed: [0])
+        }
+    }
+
+    private static let unknownOption: Int32 = 129
 
     private func branchName(_ ref: String) -> String {
         for prefix in ["refs/heads/", "refs/remotes/origin/"] where ref.hasPrefix(prefix) {

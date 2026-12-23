@@ -1,5 +1,6 @@
 import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -51,6 +52,17 @@ enum SidePanelParts {
         try? AutomationProperties.setName(button, name)
         button.click.addHandler { _, _ in action() }
         return button
+    }
+
+    static func offerMenu(on element: UIElement, _ menu: @escaping @MainActor () -> MenuFlyout?) {
+        element.contextRequested.addHandler { sender, args in
+            guard let place = sender as? FrameworkElement, let args, let menu = menu() else { return }
+            args.handled = true
+            let options = FlyoutShowOptions()
+            var point = WindowsFoundation.Point(x: 0, y: 0)
+            if (try? args.tryGetPosition(place, &point)) == true { options.position = point }
+            try? menu.showAt(place, options)
+        }
     }
 
     static func counts(added: Int, removed: Int) -> StackPanel {

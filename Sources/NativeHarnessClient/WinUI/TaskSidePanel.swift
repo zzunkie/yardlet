@@ -83,6 +83,8 @@ final class TaskSidePanel {
     var keepsRail: @MainActor () -> Bool = { false }
     var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
     var taskTitle: @MainActor (UUID) -> String = { _ in "" }
+    var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
+    private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let grip: SidePanelGrip
     private var separator: Border { grip.view }
     private var remoteLayout = TaskWorkspacePreferences()
@@ -374,8 +376,8 @@ final class TaskSidePanel {
         let close: @MainActor () -> Void = { [weak self] in self?.close() }
         switch (mode, target) {
         case let (.review, .local(_, workspace, roots)):
-            content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots), log: log,
-                                             onClose: close))
+            content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots),
+                                             context: reviewContext(target), log: log, onClose: close))
         case let (.files, .local(_, workspace, _)):
             var openPage: (@MainActor (URL) -> Void)?
             if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
@@ -394,7 +396,10 @@ final class TaskSidePanel {
         case let (.detail(detail), target):
             content = makeDetail?(detail, target, close).map { .detail($0) }
         case let (.review, .remote(taskID)):
-            content = host.map { .review(DiffReviewPane(source: .remote($0, taskID: taskID), log: log, onClose: close)) }
+            content = host.map {
+                .review(DiffReviewPane(source: .remote($0, taskID: taskID), context: reviewContext(target), log: log,
+                                       onClose: close))
+            }
         case let (.files, .remote(taskID)):
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log, onClose: close)) }
         }
@@ -406,6 +411,18 @@ final class TaskSidePanel {
             panel.windowHandle = windowHandle
             panel.start()
         }
+    }
+
+    private func reviewContext(_ target: Target) -> DiffReviewPane.Context {
+        guard case let .local(id, _, _) = target else {
+            return DiffReviewPane.Context(review: remoteReviews[target.key] ?? DiffReviewPreferences(),
+                                          keep: { [weak self] in self?.remoteReviews[target.key] = $0 })
+        }
+        let workspace = workspaces?.state(for: id)
+        return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
+                                      keep: { workspace?.review = $0 },
+                                      lastTurn: { [lastTurn] in lastTurn(id) },
+                                      openFile: { [weak self] in self?.openFile($0) })
     }
 
     private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {

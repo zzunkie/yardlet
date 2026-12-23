@@ -14,8 +14,6 @@ struct DiffPane: View {
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
 
-    nonisolated static let lastTurnByteLimit = 2 * 1024 * 1024
-
     @State private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     @State private var emptyTitle: String?
     @State private var repositories: [URL] = []
@@ -355,13 +353,7 @@ struct DiffPane: View {
         if isLoading { return L10n.string("Loading") }
         if errorMessage != nil { return L10n.string("Unavailable") }
         if isNotRepository, review.scope != .lastTurn { return nil }
-        if snapshot.isEmpty { return L10n.string("No changes") }
-        return L10n.format(
-            snapshot.fileCount == 1 ? "%d file · +%d −%d" : "%d files · +%d −%d",
-            snapshot.fileCount,
-            snapshot.additionCount,
-            snapshot.deletionCount
-        )
+        return snapshot.countsTitle
     }
 
     private var statusTint: Color {
@@ -426,55 +418,20 @@ struct DiffPane: View {
             repositories = found
             var resolved = review
             let repository = resolved.resolveRepository(among: found, workspaceURL: workspaceURL)
-            var title: String?
-            var target: GitDiffTarget?
-            let result: DiffSnapshot
-            switch scope {
-            case .unstaged:
-                target = .unstaged
-                result = try await service.load(workspaceURL: repository, target: .unstaged)
-            case .staged:
-                target = .staged
-                result = try await service.load(workspaceURL: repository, target: .staged)
-            case .commit:
-                let listed = try await service.recentCommits(workspaceURL: repository, limit: 50)
-                try Task.checkCancellation()
-                guard requestID == ticket else { return }
-                commits = listed
-                if let commit = resolved.resolveCommit(among: listed) {
-                    target = .commit(commit.id)
-                    result = try await service.load(workspaceURL: repository, target: .commit(commit.id))
-                } else {
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("No commits")
-                }
-            case .branch:
-                switch try await service.baseBranch(workspaceURL: repository) {
-                case let .found(base):
-                    target = .branch(base: base)
-                    result = try await service.load(workspaceURL: repository, target: .branch(base: base))
-                case .missing:
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("No base branch")
-                case .current:
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("On the base branch")
-                }
-            case .lastTurn:
-                return
+            let read = try await DiffReviewReading.read(resolved, in: repository, using: service) { listed in
+                if requestID == ticket { commits = listed }
             }
-            let root = result.isEmpty ? nil : try? await service.repositoryRoot(workspaceURL: repository)
-            try Task.checkCancellation()
             guard requestID == ticket, review.scope == scope else { return }
+            let result = read.snapshot
             snapshot = result
             loadedRepository = repository
-            loadedRoot = root ?? repository
+            loadedRoot = read.root ?? repository
             shownScope = scope
-            shownTarget = target
-            emptyTitle = title
+            shownTarget = read.target
+            emptyTitle = read.emptyTitle
             isNotRepository = false
             if review.repositoryPath != resolved.repositoryPath { review.repositoryPath = resolved.repositoryPath }
-            if scope == .commit, review.commit != resolved.commit { review.commit = resolved.commit }
+            if scope == .commit, review.commit != read.commit { review.commit = read.commit }
             if !result.files.contains(where: { $0.path == review.selectedPath }) {
                 review.selectedPath = result.files.first?.path
             }
@@ -496,19 +453,15 @@ struct DiffPane: View {
     }
 
     private func showLastTurn(ticket: UUID) async {
-        let diff = effectiveLastTurn.diff
-        let text = diff?.text ?? ""
-        let result = await Task.detached(priority: .userInitiated) {
-            let parsed = UnifiedDiffParser().parse(text, byteLimit: Self.lastTurnByteLimit)
-            return DiffSnapshot(lines: parsed.lines, isTruncated: parsed.isTruncated || diff?.isTruncated == true)
-        }.value
+        let read = await DiffReviewReading.lastTurn(effectiveLastTurn.diff)
+        let result = read.snapshot
         guard requestID == ticket, review.scope == .lastTurn else { return }
         snapshot = result
         shownScope = .lastTurn
         shownTarget = nil
         errorMessage = nil
         isLoading = false
-        emptyTitle = diff == nil ? L10n.string("No turns yet") : nil
+        emptyTitle = read.emptyTitle
         if !result.files.contains(where: { $0.path == review.selectedPath }) {
             review.selectedPath = result.files.first?.path
         }
