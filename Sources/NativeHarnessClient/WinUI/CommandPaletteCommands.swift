@@ -41,7 +41,7 @@ struct CommandPaletteCommands {
                 subtitle: L10n.string("The task's environment, settings, context, changes and progress beside the conversation."),
                 systemName: "list.bullet.rectangle", keys: WindowsShortcut.toggleSessionRail.keys, action: { rail.toggle() }))
         }
-        if let panel, shown != nil { items += panelItems(panel) }
+        if let panel { items += panelItems(panel) }
         if let splits { items += splits.items }
         if let showArchived {
             items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),

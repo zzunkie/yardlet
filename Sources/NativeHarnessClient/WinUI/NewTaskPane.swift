@@ -15,6 +15,7 @@ final class NewTaskPane {
     var onImportConversation: (() -> Void)?
     var onImportFromOtherApps: (() -> Void)?
     var onOpenUsage: (() -> Void)?
+    var takesWorkspace: @MainActor () -> Bool = { false }
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
     }
@@ -806,6 +807,7 @@ final class NewTaskPane {
         Task {
             var submission = begun
             submission.approvedLimit = approval
+            submission.takesDraftWorkspace = takesWorkspace()
             if let account = await model.newTaskAccount(harness: harness,
                 model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
                 submission.connection = account.connection

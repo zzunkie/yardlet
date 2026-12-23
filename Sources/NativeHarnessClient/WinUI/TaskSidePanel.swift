@@ -424,8 +424,12 @@ final class TaskSidePanel {
         }
     }
 
+    private var isHome: Bool {
+        if case .local(TaskWorkspaceStore.draftID, _, _) = target { true } else { false }
+    }
+
     private var offeredHere: [Mode] {
-        var offers: [Mode] = [.review]
+        var offers: [Mode] = isHome ? [] : [.review]
         if browserWorkspace != nil { offers.append(.browser) }
         offers.append(.files)
         if sideChat != nil, localWorkspace != nil { offers.append(.sideChat) }
@@ -492,7 +496,7 @@ final class TaskSidePanel {
     }
 
     private func findRepository() {
-        guard case let .local(_, folder, roots) = target, let workspace = localWorkspace else { return }
+        guard !isHome, case let .local(_, folder, roots) = target, let workspace = localWorkspace else { return }
         Task { [weak workspace] in
             guard let found = try? await GitDiffService().repositories(containing: [folder] + roots) else { return }
             workspace?.hasRepository = !found.isEmpty
@@ -713,13 +717,18 @@ final class TaskSidePanel {
                                       openPage: openPage, fileTasks: fileTasks(id))
     }
 
+    private func attachment(to id: UUID) -> (@MainActor (BrowserComment) -> Void)? {
+        guard !isHome else { return nil }
+        return { [attachElement] in attachElement(id, $0) }
+    }
+
     private func browserContent(_ id: UUID) -> Content? {
         guard let workspace = browserWorkspace, let client = workspace.browserClient else { return nil }
         if isBrowserElsewhere {
             return .browserElsewhere(BrowserElsewherePane(show: { BrowserWindows.shared.show(id) },
                                                           dock: { BrowserWindows.shared.dock(id) }))
         }
-        let attach: @MainActor (BrowserComment) -> Void = { [attachElement] in attachElement(id, $0) }
+        let attach = attachment(to: id)
         let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach)
         panel.moveOut = { [weak self] in
             guard let self else { return }

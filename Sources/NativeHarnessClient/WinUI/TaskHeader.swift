@@ -35,6 +35,7 @@ final class TaskHeader {
     private let hostName = TextBlock()
     private let hostDot = Ellipse()
     private var drawn: State?
+    private var showsHome = false
     var isBelowTabs = false {
         didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
     }
@@ -178,12 +179,26 @@ final class TaskHeader {
         guard view.visibility == .visible else { return [] }
         let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton, sideChatButton]
             .filter { $0.visibility == .visible }
+        if showsHome { return buttons }
         return (activity.visibility == .visible ? [title, activity] : [title]) + (pullRequest?.interactive ?? [])
             + (servers?.interactive ?? []) + buttons
     }
 
+    func showHome(_ panel: TaskSidePanel) {
+        show(nil)
+        showsHome = true
+        bind(panel)
+        line.visibility = .collapsed
+        view.visibility = .visible
+    }
+
     func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil,
               rail: RailFrame? = nil) {
+        if showsHome {
+            showsHome = false
+            line.visibility = .visible
+            view.visibility = .collapsed
+        }
         bind(session == nil ? nil : panel)
         bind(session == nil ? nil : rail)
         servers?.show(host == nil ? session?.id : nil)

@@ -11,6 +11,8 @@ final class TaskTerminalPanel {
         let folder: URL
         let additionalFolders: [URL]
 
+        @MainActor var taskID: UUID? { id == TaskWorkspaceStore.draftID ? nil : id }
+
         func contains(_ folder: URL) -> Bool {
             ([self.folder] + additionalFolders).contains { Project.isSamePath($0, folder) }
         }
@@ -137,7 +139,7 @@ final class TaskTerminalPanel {
 
     func run(_ command: String) {
         guard let workspace, let target else { return }
-        workspace.handOffToTerminal(command, in: target.folder, launch: .userLoginShell(), taskID: target.id)
+        workspace.handOffToTerminal(command, in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         guard workspace.panels.showsTerminal else { return toggle() }
         read()
         focus()
@@ -202,7 +204,7 @@ final class TaskTerminalPanel {
 
     private func draw(_ workspace: TaskWorkspaceState, _ target: Target) -> Drawing {
         _ = workspace.terminalRevision
-        let shown = workspace.terminal(in: target.folder, launch: .userLoginShell(), taskID: target.id)
+        let shown = workspace.terminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         if workspace.terminalStartRequested || workspace.terminalHandoff != nil {
             shown.start()
             workspace.splitTerminal?.start()
@@ -522,7 +524,7 @@ extension TaskTerminalPanel {
 
     private func addTab() {
         guard let workspace, let target else { return }
-        workspace.openTerminalTab(in: target.folder, launch: .userLoginShell(), taskID: target.id)
+        workspace.openTerminalTab(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         log.write("terminal: new tab")
         read()
         focus()
@@ -534,7 +536,7 @@ extension TaskTerminalPanel {
         if unsplits {
             workspace.unsplitTerminal()
         } else {
-            workspace.splitTerminal(in: target.folder, launch: .userLoginShell(), taskID: target.id)
+            workspace.splitTerminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         }
         read()
         if unsplits { focus() }
@@ -568,7 +570,7 @@ extension TaskTerminalPanel {
     private func restartInFolder() {
         guard let target, let workspace, let session = session(drawing.shown) else { return }
         confirmRestart(of: session) { [weak self] in
-            workspace.restartTerminal(in: target.folder, launch: .userLoginShell(), taskID: target.id)
+            workspace.restartTerminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
             self?.read()
             self?.focus()
         }

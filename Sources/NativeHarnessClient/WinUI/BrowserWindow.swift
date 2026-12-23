@@ -10,7 +10,7 @@ struct BrowserWindowRequest {
     let workspace: TaskWorkspaceState
     let client: BrowserHostClient
     let log: QAEventLog
-    let attach: @MainActor (BrowserComment) -> Void
+    let attach: (@MainActor (BrowserComment) -> Void)?
     let source: UInt64
 }
 

@@ -40,6 +40,7 @@ final class MainWindow {
     private lazy var splitTitle = SplitTitle(menu: actions.splitMenu { [weak self] in self?.model.splits.activeSplit })
     private var pullRequestSession: SessionRecord?
     private var newTask: NewTaskPane?
+    private var homeWorkspace: HomeWorkspace?
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
     private var appImport: OtherAppImportPane?
@@ -77,6 +78,10 @@ final class MainWindow {
         }
     }
     private var showsTasks: Bool { shown == .task || (shown == .newTask && panes.drawing != nil) }
+    private var showsHomeWorkspace: Bool { shown == .newTask && panes.drawing == nil }
+    private var shownPanel: TaskSidePanel? {
+        shown == .task ? surface.sidePanel : showsHomeWorkspace ? homeWorkspace?.sidePanel : nil
+    }
     private let windowID = UUID()
     private var isSeen = true
     var onTrayPreferenceChange: () -> Void = {}
@@ -114,6 +119,11 @@ final class MainWindow {
             answer: { [conversations] request, response, session in conversations.answer(request, response, in: session) },
             askForFolder: { [weak self] in self?.askForTaskFolder() })
         self.newTask = newTask
+        let conversation: @MainActor () -> TaskConversationPane = { [model, conversations, signIn, log, surfaceWindow] in
+            TaskConversationPane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow,
+                                 place: .panelTask)
+        }
+        homeWorkspace = HomeWorkspace(model: model, home: newTask, log: log, window: surfaceWindow, makeConversation: conversation)
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
         self.importPane = importPane
@@ -142,11 +152,8 @@ final class MainWindow {
         actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView($0) }
         actions.canOpenInSplitView = { [weak self] in self?.canOpenInSplitView($0) ?? false }
-        actions.openInSidePanel = { [weak self] in self?.surface.sidePanel.openTask($0) }
-        actions.canOpenInSidePanel = { [weak self] id in
-            guard let self, self.shown == .task else { return false }
-            return self.surface.sidePanel.canOpenTask(id)
-        }
+        actions.openInSidePanel = { [weak self] in self?.shownPanel?.openTask($0) }
+        actions.canOpenInSidePanel = { [weak self] in self?.shownPanel?.canOpenTask($0) ?? false }
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
             self.show(.task(id))
@@ -210,14 +217,11 @@ final class MainWindow {
             moveFocus: { [weak self] in self?.movePaneFocus($0) })
         keys.panel = { [weak self] in
             guard let self else { return nil }
-            return switch self.shown {
-            case .task: self.surface.sidePanel
-            case .remote: self.shownHost.flatMap { self.hostDetails[$0] }?.panel
-            case .newTask, .agent, .other: nil
-            }
+            return self.shown == .remote ? self.shownHost.flatMap { self.hostDetails[$0] }?.panel : self.shownPanel
         }
         keys.focusMessage = { [weak self] in
             if self?.shown == .task { self?.surface.composer.focus() }
+            if self?.showsHomeWorkspace == true { self?.newTask?.focus() }
             if self?.shown == .agent { self?.agentScreen?.focus() }
         }
         keys.goBack = { [weak self] in self?.goBack() }
@@ -321,7 +325,7 @@ final class MainWindow {
         case .settings:
             leaveRemote()
             stopPicker()
-            newTask?.hide()
+            leaveHome()
             let pane = settings ?? makeSettings()
             showOther(pane.view)
             pane.show()
@@ -329,7 +333,7 @@ final class MainWindow {
         case .archived:
             leaveRemote()
             stopPicker()
-            newTask?.hide()
+            leaveHome()
             let pane = archived ?? makeArchived()
             showOther(pane.view)
             pane.show()
@@ -337,7 +341,7 @@ final class MainWindow {
         case .schedules:
             leaveRemote()
             stopPicker()
-            newTask?.hide()
+            leaveHome()
             let pane = schedules ?? makeSchedules()
             showOther(pane.view)
             pane.show()
@@ -345,12 +349,12 @@ final class MainWindow {
         case .mail:
             leaveRemote()
             stopPicker()
-            newTask?.hide()
+            leaveHome()
             showOther((mail ?? makeMail()).view)
         case .calendar:
             leaveRemote()
             stopPicker()
-            newTask?.hide()
+            leaveHome()
             showOther((calendar ?? makeCalendar()).view)
         case let .personalAgent(identity):
             showAgent(identity)
@@ -489,6 +493,7 @@ final class MainWindow {
         leaveRemote()
         stopPicker()
         if !focused.isEmpty { newTask.hide() }
+        homeWorkspace?.release()
         header?.show(nil)
         setBody(panes.area.view)
         panes.show(drawing, newTask: newTask.view)
@@ -618,18 +623,24 @@ final class MainWindow {
         showItem(model.splits.selection)
     }
 
+    private func leaveHome() {
+        newTask?.hide()
+        homeWorkspace?.rest()
+    }
+
     private func showHome() {
-        guard let newTask else { return }
+        guard let newTask, let homeWorkspace else { return }
         leaveRemote()
         panes.release()
         model.splits.showNewTask()
         shownItem = .home
-        header?.show(nil)
+        homeWorkspace.show()
+        header?.showHome(homeWorkspace.sidePanel)
         if directory.hosts.isEmpty {
             stopPicker()
-            setBody(newTask.view)
+            setBody(homeWorkspace.view)
         } else {
-            setBody(hostFrame, content: newTask.view)
+            setBody(hostFrame, content: homeWorkspace.view)
             followPicker(chosen: .local)
         }
         shown = .newTask
@@ -714,7 +725,7 @@ final class MainWindow {
                                               sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = shown == .task ? selectedSession : nil
-        commands.panel = surface.sidePanel
+        commands.panel = shownPanel
         commands.rail = shown == .task ? surface.rail : nil
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.showHome() }
@@ -910,7 +921,7 @@ final class MainWindow {
         guard let agents else { return showHome() }
         leaveRemote()
         stopPicker()
-        newTask?.hide()
+        leaveHome()
         panes.release()
         follow(.personalAgent(identity))
         header?.show(nil)
@@ -1002,7 +1013,7 @@ final class MainWindow {
     }
 
     private func presentRemote(_ hostID: String, detail: RemoteHostDetail) {
-        newTask?.hide()
+        leaveHome()
         if let shownHost, shownHost != hostID { hostDetails[shownHost]?.hide() }
         shownHost = hostID
         setBody(hostFrame, content: detail.view)
@@ -1123,7 +1134,7 @@ final class MainWindow {
         if model.splits.focusedSessionID != id { model.splits.activate(.session(id)) }
         if model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         guard model.splits.activeSplit == nil else { return showSplit() }
-        newTask?.hide()
+        leaveHome()
         header?.show(nil)
         let surface = panes.showTask(id)
         setBody(surface.view)
@@ -1137,18 +1148,20 @@ final class MainWindow {
         model.store.selectedSessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
     }
 
+    private lazy var surfaceWindow = TaskSurfacePane.Window(
+        root: { [weak self] in self?.root },
+        handle: { [weak self] in self?.windowHandle ?? 0 },
+        actions: { [weak self] in self?.actions },
+        openTask: { [weak self] in self?.show(.task($0)) },
+        openSchedule: { [weak self] in self?.showSchedule($0) },
+        manageConnectors: { [weak self] adding in
+            self?.showSettings()
+            self?.settings?.revealConnectors(adding: adding)
+        },
+        askForFolder: { [weak self] in self?.askForTaskFolder() })
+
     private func makeSurface() -> TaskSurfacePane {
-        let surface = TaskSurfacePane(model: model, conversations: conversations, signIn: signIn, log: log, window: .init(
-            root: { [weak self] in self?.root },
-            handle: { [weak self] in self?.windowHandle ?? 0 },
-            actions: { [weak self] in self?.actions },
-            openTask: { [weak self] in self?.show(.task($0)) },
-            openSchedule: { [weak self] in self?.showSchedule($0) },
-            manageConnectors: { [weak self] adding in
-                self?.showSettings()
-                self?.settings?.revealConnectors(adding: adding)
-            },
-            askForFolder: { [weak self] in self?.askForTaskFolder() }))
+        let surface = TaskSurfacePane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow)
         surface.onShow = { [weak self, weak surface] session in
             guard let self, let surface else { return }
             self.surfaceShowed(session, on: surface)
@@ -1207,6 +1220,7 @@ final class MainWindow {
     private func pauseUnseen() {
         agentScreen?.windowHidden(!isSeen)
         panes.setPaused(!isSeen || !showsTasks)
+        homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
     }
 
     func saveBeforeQuit() {

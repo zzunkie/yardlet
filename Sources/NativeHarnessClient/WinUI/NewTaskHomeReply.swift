@@ -47,6 +47,11 @@ final class NewTaskHomeReplyPane {
         make()
     }
 
+    var links: ConversationLinks {
+        get { timeline.links }
+        set { timeline.links = newValue }
+    }
+
     var windowHandle: () -> UInt64 {
         get { composer.windowHandle }
         set { composer.windowHandle = newValue }
