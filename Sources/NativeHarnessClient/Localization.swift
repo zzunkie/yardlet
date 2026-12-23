@@ -86,10 +86,8 @@ enum L10n {
 
     #if os(Windows)
     private static let windowsLocalization: (languages: [String], chosen: String?, words: [String: String]) = {
-        let languages = windowsDisplayLanguages()
-        guard (UserDefaults.standard.array(forKey: AppLanguagePreference.key) ?? []).isEmpty else {
-            return (languages, nil, [:])
-        }
+        let preferred = UserDefaults.yardlet.stringArray(forKey: AppLanguagePreference.key) ?? []
+        let languages = preferred.isEmpty ? windowsDisplayLanguages() : preferred
         let lists = [activeBundle.resourceURL, activeBundle.bundleURL].compactMap { $0 }.map { folder in
             (folder, ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
                 .filter { $0.hasSuffix(".lproj") }
@@ -98,7 +96,7 @@ enum L10n {
         guard let found = lists.first(where: { !$0.1.isEmpty }) else { return (languages, nil, [:]) }
         let (folder, available) = found
         let chosen = preferredLocalization(from: available, forWindowsLanguages: languages)
-        guard let chosen, chosen != activeBundle.developmentLocalization,
+        guard let chosen, !preferred.isEmpty || chosen != activeBundle.developmentLocalization,
               let data = FileManager.default.contents(
                 atPath: folder.appending(path: "\(chosen).lproj/Localizable.strings").path(percentEncoded: false)),
               let words = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String]
@@ -307,8 +305,12 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
 
     static func stored(in defaults: UserDefaults = .standard,
                        domain: String = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName) -> Self {
-        guard let languages = defaults.persistentDomain(forName: domain)?[key] as? [String], !languages.isEmpty
-        else { return .system }
+#if os(Windows)
+        let stored = defaults.stringArray(forKey: key)
+#else
+        let stored = defaults.persistentDomain(forName: domain)?[key] as? [String]
+#endif
+        guard let languages = stored, !languages.isEmpty else { return .system }
         let codes = availableCases.filter { $0 != .system }.map(\.rawValue)
         return Bundle.preferredLocalizations(from: codes, forPreferences: languages).first
             .flatMap(Self.init(rawValue:)) ?? .system

@@ -254,14 +254,14 @@ final class GeneralSettings {
     }
 
     private static func languageChoice() -> Button {
-        let stored = (UserDefaults.standard.stringArray(forKey: AppLanguagePreference.key)?.first)
+        let stored = (UserDefaults.yardlet.stringArray(forKey: AppLanguagePreference.key)?.first)
             .flatMap { code in AppLanguagePreference.availableCases.first { $0 != .system && code.hasPrefix($0.rawValue) } }
             ?? .system
         return SettingsGroup.choice(named: L10n.string("Language"),
                                     options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
                                     selected: stored.rawValue) { value in
             guard let language = AppLanguagePreference(rawValue: value) else { return }
-            AppLanguagePreference.store(language, in: .standard)
+            AppLanguagePreference.store(language, in: .yardlet)
             QAEventLog.shared.write("settings: language \(value)")
         }
     }

@@ -439,8 +439,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   it answered in English on a Korean Windows while WinUI drew Settings and its switches in Korean (seen on a PC).
   A bundle made from a `.lproj` folder searches the same list, so `L10n` (`Localization.swift`) asks Windows for the
   user's display languages (`GetUserPreferredUILanguages`), chooses the bundle's localization they name, and reads its
-  `Localizable.strings` itself, unless Yardlet's own defaults name a language, which Settings › General › Language
-  writes (`AppLanguagePreference`) for the next launch. The QA event log's `language:` line says which it chose.
+  `Localizable.strings` itself. A language chosen in Settings › General › Language (`AppLanguagePreference`) takes the
+  place of Windows' at the next launch; `L10n` reads it from `UserDefaults.yardlet`, since Foundation would look for it
+  only in the standard preferences. The QA event log's `language:` line says which it chose.
 - **Time zone.** Foundation on Windows names the current time zone from `GetTimeZoneInformation`'s `StandardName`
   (confirmed in swift-foundation's source), which Windows writes in its display language, while ICU maps only the
   zone's registry name (`Korea Standard Time`); on a Korean Windows `TimeZone.current` was GMT, and a chat started at
@@ -899,8 +900,20 @@ Other macOS-specific values that the check does not catch:
 | `Account/HarnessAccountBroker.swift` | Finds the Grok home from the `HOME` environment variable (usually missing on Windows) | Use `homeDirectoryForCurrentUser` |
 | `Store/SessionRepository.swift`, `Domain/ProviderSessionTitleResolver.swift` | Pass the `URL.path(percentEncoded: false)` string to SQLite | `withUnsafeFileSystemRepresentation`. Whether `path()` becomes `/C:/…` on Windows is not confirmed |
 
-Foundation also provides `~/.yardlet`, `applicationSupportDirectory` and `UserDefaults` on Windows. The actual storage
-location there (AppData, the registry and so on) is not confirmed.
+Foundation also provides `~/.yardlet` and `applicationSupportDirectory` (`%LOCALAPPDATA%`) on Windows.
+
+**Preferences on Windows.** `UserDefaults.yardlet` there is `WindowsPreferences`
+(`Platform/Portable/WindowsPreferences.swift`, since the engine's own build on Windows uses it too), the file `preferences.plist` beside the
+rest of Yardlet's data in `%LOCALAPPDATA%\Yardlet`, not `UserDefaults.standard`. Foundation 6.4.2 keeps the standard ones
+in `<profiles folder>\<account name>\AppData\Local`, and an account's profile folder need not carry its name: on a PC where
+it does not, that folder does not exist, every write failed without an error, and each start began with the default
+settings (theme, language, window and sidebar sizes, switches). A later Foundation asks Windows for the folder. The
+first start with the new file copies what the standard ones hold. Foundation also writes preferences only when asked,
+which the app did when it quit; `WindowsPreferences` writes a second after a change, so ending without a quit keeps
+them too. `synchronize()` answers false for a path beyond ASCII although the file is written, so its answer is not used.
+It posts `UserDefaults.didChangeNotification` for each change too, as Apple's does and Foundation's elsewhere does not, so
+what follows a preference (the context limit for Claude Code tasks, moving tasks between accounts) follows it at once.
+Code Windows runs reads and writes `UserDefaults.yardlet`, never `.standard`.
 
 ## Foundation `Process`, `FileHandle` and file permissions on Windows
 

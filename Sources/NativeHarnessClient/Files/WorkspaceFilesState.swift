@@ -50,7 +50,7 @@ final class WorkspaceFilesState {
     var isLocal: Bool { provider.isLocal }
 
     init(preferences: WorkspaceFilePreferences = .init(), provider: any WorkspaceFiles = LocalWorkspaceFiles(),
-         viewDefaults: UserDefaults = .standard) {
+         viewDefaults: UserDefaults = .yardlet) {
         self.preferences = preferences
         self.provider = provider
         self.viewDefaults = viewDefaults

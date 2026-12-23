@@ -23,7 +23,13 @@ enum YardletProduct {
 
 extension UserDefaults {
     nonisolated(unsafe) static let yardlet: UserDefaults = {
-        guard NSClassFromString("XCTestCase") != nil else { return .standard }
+        guard NSClassFromString("XCTestCase") != nil else {
+#if os(Windows)
+            return WindowsPreferences.live()
+#else
+            return .standard
+#endif
+        }
         try? FileManager.default.createDirectory(at: TestProcessPreferences.folder, withIntermediateDirectories: true)
         atexit { try? FileManager.default.removeItem(at: TestProcessPreferences.folder) }
         return UserDefaults(suiteName: TestProcessPreferences.folder.appending(path: "yardlet").path(percentEncoded: false))!

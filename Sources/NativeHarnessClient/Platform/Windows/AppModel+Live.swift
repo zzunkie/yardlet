@@ -62,11 +62,6 @@ extension AppModel {
     }
 
     static func windowsStorageRootURL() throws -> URL {
-        let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"].map {
-            URL(filePath: $0, directoryHint: .isDirectory)
-        } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let root = base.appending(path: YardletProduct.applicationSupportDirectoryName, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+        try WindowsDataFolder.url()
     }
 }

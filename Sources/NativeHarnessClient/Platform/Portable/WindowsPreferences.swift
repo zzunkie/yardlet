@@ -1,0 +1,64 @@
+#if os(Windows)
+import Foundation
+
+enum WindowsDataFolder {
+    static func url() throws -> URL {
+        let base = ProcessInfo.processInfo.environment["LOCALAPPDATA"].map {
+            URL(filePath: $0, directoryHint: .isDirectory)
+        } ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let root = base.appending(path: YardletProduct.applicationSupportDirectoryName, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+}
+
+final class WindowsPreferences: UserDefaults {
+    static let fileName = "preferences"
+    static let writeDelay: TimeInterval = 1
+    private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
+    private let lock = NSLock()
+    private var willWrite = false
+
+    static func live() -> UserDefaults {
+        (try? WindowsDataFolder.url()).flatMap { open(in: $0, movingFrom: .standard) } ?? .standard
+    }
+
+    static func open(in folder: URL, movingFrom earlier: UserDefaults) -> UserDefaults? {
+        let file = folder.appending(path: fileName)
+        let isNew = !FileManager.default.fileExists(atPath: file.appendingPathExtension("plist").nativePath)
+        guard let preferences = WindowsPreferences(suiteName: file.nativePath) else { return nil }
+        if isNew {
+            for (key, value) in earlier.dictionaryRepresentation() { preferences.set(value, forKey: key) }
+        }
+        return preferences
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        super.set(value, forKey: defaultName)
+        changed()
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        super.removeObject(forKey: defaultName)
+        changed()
+    }
+
+    private func changed() {
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self)
+        writeSoon()
+    }
+
+    private func writeSoon() {
+        let isFirst = lock.withLock {
+            defer { willWrite = true }
+            return !willWrite
+        }
+        guard isFirst else { return }
+        nonisolated(unsafe) let preferences = self
+        Self.writes.asyncAfter(deadline: .now() + Self.writeDelay) {
+            preferences.lock.withLock { preferences.willWrite = false }
+            _ = preferences.synchronize()
+        }
+    }
+}
+#endif
