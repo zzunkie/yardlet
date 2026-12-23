@@ -11,7 +11,11 @@ final class WindowChrome {
     let surface = Grid()
     let body = Border()
     let footer = Border()
+    private let layer = Border()
     private let band = Border()
+    private let area = Border()
+    private let header: FrameworkElement
+    private var tabs: FrameworkElement?
     private let passthrough: () -> [FrameworkElement]
     private var pointerSource: InputNonClientPointerSource?
     private var window: Window?
@@ -32,18 +36,33 @@ final class WindowChrome {
 
     init(header: FrameworkElement, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
-        for height in [GridLength(value: Self.titleBarHeight, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star),
-                       GridLength(value: 0, gridUnitType: .auto)] {
+        self.header = header
+        for height in [GridLength(value: Self.titleBarHeight, gridUnitType: .pixel), GridLength(value: 0, gridUnitType: .auto),
+                       GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let row = RowDefinition()
             row.height = height
             surface.rowDefinitions.append(row)
         }
+        layer.background = Self.layerFill.brush
+        try? Grid.setRowSpan(layer, 4)
+        surface.children.append(layer)
         band.child = header
         surface.children.append(band)
-        try? Grid.setRow(body, 1)
-        surface.children.append(body)
-        try? Grid.setRow(footer, 2)
-        surface.children.append(footer)
+        for (row, slot) in [(1, area), (2, body), (3, footer)] {
+            try? Grid.setRow(slot, Int32(row))
+            surface.children.append(slot)
+        }
+    }
+
+    func show(tabs: FrameworkElement?) {
+        guard tabs !== self.tabs else { return }
+        self.tabs = tabs
+        band.child = nil
+        area.child = nil
+        band.child = tabs ?? header
+        area.child = tabs == nil ? nil : header
+        try? Grid.setRow(layer, tabs == nil ? 0 : 1)
+        try? Grid.setRowSpan(layer, tabs == nil ? 4 : 3)
     }
 
     func frame(_ window: Window, title: String, subtitle: TextBlock? = nil, sidebar: FrameworkElement, content: Grid) {
@@ -103,7 +122,7 @@ final class WindowChrome {
     }
 
     static func styleContent(_ content: Border) {
-        content.background = layerFill.brush
+        content.background = SidebarStyle.clear
         content.borderBrush = layerStroke.brush
         content.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
         content.cornerRadius = CornerRadius(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0)
@@ -149,8 +168,8 @@ final class WindowChrome {
         return RectInt32(x: left, y: top, width: width, height: height)
     }
 
-    private static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
-    private static let layerFill = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
+    static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
+    static let layerFill = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
 
     private static func titleBar(_ title: String, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
         let bar = Grid()

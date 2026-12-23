@@ -13,6 +13,7 @@ final class TaskActions {
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
+    var openInNewTab: (@MainActor (UUID) -> Void)?
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
@@ -40,10 +41,13 @@ final class TaskActions {
     func rowMenu(for id: UUID, family: @escaping @MainActor () -> Family?) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let session = self.session(id) else { return }
+            if let openInNewTab = self.openInNewTab {
+                menu.items.append(Self.item(L10n.string("Open in New Tab")) { openInNewTab(id) })
+            }
             if self.model != nil {
                 menu.items.append(Self.item(L10n.string("New nested task")) { [weak self] in self?.startNested(under: id) })
-                menu.items.append(MenuFlyoutSeparator())
             }
+            if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             menu.items.append(Self.item(L10n.string(session.isPinned ? "Unpin" : "Pin")) { [weak self] in
                 self?.togglePinned(id)
             })

@@ -18,6 +18,11 @@ final class MainWindow {
     private var actions: TaskActions?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
+    private let tabRow = WindowTabRow()
+    private var tabsGeneration = 0
+    private var showsTabs = false
+    private var shownItem: WindowItem?
+    private var remoteTitles: [RemoteTaskRef: SessionRecord] = [:]
     private lazy var notices = WindowNotices(model: model, log: log)
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
@@ -68,6 +73,7 @@ final class MainWindow {
         didSet {
             model.setShowsTasks(shown == .task, inWindow: windowID)
             rail.setPaused(shown != .task)
+            if shown != oldValue { followTabs() }
         }
     }
     private let windowID = UUID()
@@ -154,6 +160,7 @@ final class MainWindow {
             self.showHome()
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
+        actions.openInNewTab = { [weak self] in self?.openInNewTab(.session($0)) }
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
             self.show(.task(id))
@@ -173,8 +180,11 @@ final class MainWindow {
         makeHostFrame()
         let header = TaskHeader(actions: actions)
         self.header = header
-        let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
+        let chrome = WindowChrome(header: header.view) { [weak self, weak header] in
+            self?.showsTabs == true ? self?.tabRow.interactive ?? [] : header?.interactive ?? []
+        }
         self.chrome = chrome
+        connectTabs()
         connectRail()
         chrome.body.child = localPanel.view
         chrome.footer.child = notices.view
@@ -194,6 +204,10 @@ final class MainWindow {
             case .split, .personalAgent, .remoteTask: break
             }
         }
+        keys.newTab = { [weak self] in self?.showHome() }
+        keys.closeTab = { [weak self] in self?.closeTab() }
+        keys.reopenClosedTab = { [weak self] in self?.reopenClosedTab() }
+        keys.selectTab = { [weak self] in self?.selectTab(offset: $0) }
         keys.newTask = { [weak self] in self?.showHome() }
         keys.openModelMenu = { [weak self] in
             guard let self else { return }
@@ -267,13 +281,8 @@ final class MainWindow {
             followRevealRequests()
             followReviewRequests()
             followPairedHosts()
-            if shown == .other {
-                return
-            } else if let id = model.store.selectedSessionID ?? model.store.listedSessions.first?.id {
-                show(.task(id))
-            } else {
-                showHome()
-            }
+            followTabs()
+            if shown != .other { showItem(model.splits.selection) }
         }
     }
 
@@ -297,9 +306,7 @@ final class MainWindow {
             stopPicker()
             newTask?.hide()
             let pane = settings ?? makeSettings()
-            header?.show(nil)
-            setBody(pane.view)
-            shown = .other
+            showOther(pane.view)
             pane.show()
             log.write("showing settings")
         case .archived:
@@ -307,9 +314,7 @@ final class MainWindow {
             stopPicker()
             newTask?.hide()
             let pane = archived ?? makeArchived()
-            header?.show(nil)
-            setBody(pane.view)
-            shown = .other
+            showOther(pane.view)
             pane.show()
             log.write("showing archived tasks")
         case .schedules:
@@ -317,18 +322,111 @@ final class MainWindow {
             stopPicker()
             newTask?.hide()
             let pane = schedules ?? makeSchedules()
-            header?.show(nil)
-            setBody(pane.view)
-            shown = .other
+            showOther(pane.view)
             pane.show()
             log.write("showing scheduled tasks")
         }
+    }
+
+    private func showOther(_ element: UIElement) {
+        header?.show(nil)
+        setBody(element)
+        shownItem = nil
+        shown = .other
+    }
+
+    private func showItem(_ item: WindowItem) {
+        guard item != shownItem else { return }
+        switch item {
+        case let .session(id): show(.task(id))
+        case let .remoteTask(ref) where hostDetail(ref.hostID) != nil: showRemoteTask(ref.hostID, id: ref.taskID)
+        case .split:
+            if let id = model.splits.focusedSessionID { show(.task(id)) } else { showHome() }
+        case .home, .personalAgent, .remoteTask: showHome()
+        }
+    }
+
+    private func connectTabs() {
+        tabRow.actions = WindowTabRow.Actions(
+            select: { [weak self] item in
+                guard let self else { return }
+                self.model.splits.selectTab(item)
+                self.showItem(self.model.splits.selection)
+            },
+            close: { [weak self] in self?.closeTab($0) },
+            closeOthers: { [weak self] in self?.model.splits.closeOtherTabs(than: $0) },
+            closeToRight: { [weak self] in self?.model.splits.closeTabs(toTheRightOf: $0) },
+            togglePin: { [weak self] in self?.model.splits.togglePinTab($0) },
+            move: { [weak self] in self?.model.splits.moveTab($0, before: $1) },
+            reopenClosed: { [weak self] in self?.reopenClosedTab() },
+            newTab: { [weak self] in self?.showHome() })
+    }
+
+    private func followTabs() {
+        tabsGeneration += 1
+        let generation = tabsGeneration
+        let (drawing, isShown, selection) = withObservationTracking { readTabs() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == self.tabsGeneration else { return }
+                self.followTabs()
+            }
+        }
+        tabRow.show(drawing)
+        if isShown != showsTabs {
+            showsTabs = isShown
+            chrome?.show(tabs: isShown ? tabRow.view : nil)
+            header?.isBelowTabs = isShown
+            log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
+        }
+        if let shownItem, selection != shownItem { showItem(selection) }
+    }
+
+    private var isShowingTab: Bool { shown != .other && model.splits.selection != .home }
+
+    private func readTabs() -> (drawing: WindowTabRow.Drawing, isShown: Bool, selection: WindowItem) {
+        let splits = model.splits, selection = splits.selection, isShowingTab = isShowingTab
+        guard !model.isRestoringIndex, splits.showsTabStrip(isShowingTab: isShowingTab) else {
+            return (WindowTabRow.Drawing(), false, selection)
+        }
+        for ref in splits.tabs.compactMap(\.remoteTask) {
+            let sessions = directory.sidebarHost(ref.hostID)?.sidebar.sessions
+            if let session = sessions?.first(where: { $0.id == ref.taskID }) { remoteTitles[ref] = session }
+        }
+        let tabs = WindowTabProjection.tabs(
+            splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
+            shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, remoteTasks: remoteTitles)
+        return (WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
+                                     canReopenClosed: splits.canReopenClosedTab), true, selection)
+    }
+
+    private func openInNewTab(_ item: WindowItem) {
+        model.splits.openInNewTab(item)
+        showItem(model.splits.selection)
+    }
+
+    private func closeTab(_ item: WindowItem? = nil) {
+        guard item != nil || model.splits.canCloseTab(isShowingTab: isShowingTab) else { return }
+        model.splits.closeTab(item)
+        if shown != .other { showItem(model.splits.selection) }
+    }
+
+    private func reopenClosedTab() {
+        guard model.splits.canReopenClosedTab else { return }
+        model.splits.reopenClosedTab()
+        showItem(model.splits.selection)
+    }
+
+    private func selectTab(offset: Int) {
+        guard showsTabs else { return }
+        model.splits.selectTab(offset: offset, isShowingTab: isShowingTab)
+        showItem(model.splits.selection)
     }
 
     private func showHome() {
         guard let newTask else { return }
         leaveRemote()
         model.splits.showNewTask()
+        shownItem = .home
         header?.show(nil)
         if directory.hosts.isEmpty {
             stopPicker()
@@ -495,6 +593,7 @@ final class MainWindow {
     private func showRemoteNewTask(_ hostID: String, folder: URL? = nil) {
         guard let detail = hostDetail(hostID) else { return }
         log.write("new task host: \(detail.model.name)")
+        follow(.home)
         detail.showNewTask(projectID: folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
         presentRemote(hostID, detail: detail)
         sidebar?.choose(nil)
@@ -503,11 +602,17 @@ final class MainWindow {
     private func showRemoteTask(_ hostID: String, id: UUID) {
         guard let detail = hostDetail(hostID) else { return }
         let hostModel = detail.model
+        follow(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id)))
         let taskID = hostModel.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
         detail.choose(.task(taskID))
         presentRemote(hostID, detail: detail)
         sidebar?.choose(.remoteTask(hostID, id))
         log.write("inline remote: \(hostModel.name)")
+    }
+
+    private func follow(_ item: WindowItem) {
+        if model.splits.selection != item { model.splits.activate(item) }
+        shownItem = model.splits.selection
     }
 
     private func presentRemote(_ hostID: String, detail: RemoteHostDetail) {
@@ -537,8 +642,13 @@ final class MainWindow {
             stopPicker()
         }
         switch shown.selection {
-        case let .task(taskID): sidebar?.choose(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: taskID)))
-        default: sidebar?.choose(nil)
+        case let .task(taskID):
+            let id = RemoteSidebarMirror.sessionID(for: taskID)
+            follow(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id)))
+            sidebar?.choose(.remoteTask(hostID, id))
+        default:
+            follow(.home)
+            sidebar?.choose(nil)
         }
     }
 
@@ -568,6 +678,7 @@ final class MainWindow {
         guard let hostModel = directory.openModels.first(where: { $0.id == hostID }) else { return nil }
         let actions = TaskActions(source: .remote(hostModel), log: log, host: { [weak self] in self?.root },
                                   windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        actions.openInNewTab = { [weak self] in self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0))) }
         hostActions[hostID] = actions
         return actions
     }
@@ -592,7 +703,12 @@ final class MainWindow {
     private func forgetHost(_ hostID: String) {
         hostDrafts[hostID]?.stopSaving()
         hostWindows[hostID]?.close()
-        if shownHost == hostID { showHome() }
+        model.splits.removeRemoteHost(hostID)
+        remoteTitles = remoteTitles.filter { $0.key.hostID != hostID }
+        if shownHost == hostID {
+            shownItem = nil
+            showItem(model.splits.selection)
+        }
         hostDetails[hostID]?.forget()
         hostDetails[hostID] = nil
         hostDrafts[hostID] = nil
@@ -619,6 +735,7 @@ final class MainWindow {
 
     private func choose(_ id: SessionRecord.ID) {
         if model.splits.focusedSessionID != id { model.splits.activate(.session(id)) }
+        shownItem = model.splits.selection
         if model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         sidebar?.choose(.task(id))
         if let session = selectedSession, preparedSessionIDs.insert(id).inserted {
@@ -1017,6 +1134,7 @@ final class MainWindow {
             }
         }
         let known = Set(hostDetails.keys).union(hostDrafts.keys).union(hostActions.keys).union(hostWindows.keys)
+            .union(model.splits.tabs.compactMap { $0.remoteTask?.hostID })
         for hostID in known.subtracting(paired) { forgetHost(hostID) }
     }
 
@@ -1037,11 +1155,8 @@ final class MainWindow {
 
     private func revealRequested() {
         followRevealRequests()
-        if model.splits.selection == .home {
-            showHome()
-        } else if let id = model.splits.focusedSessionID {
-            show(.task(id))
-        }
+        shownItem = nil
+        showItem(model.splits.selection)
     }
 
     func close() {

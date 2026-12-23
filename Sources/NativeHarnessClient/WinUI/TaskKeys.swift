@@ -11,6 +11,10 @@ final class TaskKeys {
     var openModelMenu: (() -> Void)?
     var openSettings: (() -> Void)?
     var toggleRail: (() -> Void)?
+    var newTab: (@MainActor () -> Void)?
+    var closeTab: (@MainActor () -> Void)?
+    var reopenClosedTab: (@MainActor () -> Void)?
+    var selectTab: (@MainActor (_ offset: Int) -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
     var isCovered: () -> Bool = { false }
     var findOnPage: () -> Bool = { false }
@@ -75,6 +79,18 @@ final class TaskKeys {
         case (UWP.VirtualKey.i.rawValue, true, false, true):
             guard toggleRail != nil else { return nil }
             return { [weak self] in self?.toggleRail?() }
+        case (UWP.VirtualKey.t.rawValue, true, false, false):
+            return newTab
+        case (UWP.VirtualKey.w.rawValue, true, false, false):
+            return closeTab
+        case (UWP.VirtualKey.t.rawValue, true, true, false):
+            return reopenClosedTab
+        case (UWP.VirtualKey.tab.rawValue, true, _, false):
+            guard selectTab != nil else { return nil }
+            return { [weak self] in self?.selectTab?(shift ? -1 : 1) }
+        case (UWP.VirtualKey.pageUp.rawValue, true, false, false), (UWP.VirtualKey.pageDown.rawValue, true, false, false):
+            guard selectTab != nil else { return nil }
+            return { [weak self] in self?.selectTab?(key == .pageUp ? -1 : 1) }
         case (UWP.VirtualKey.k.rawValue, true, false, false):
             return { [weak self] in self?.openPalette(focused) }
         case (UWP.VirtualKey.b.rawValue, true, false, false), (220, true, false, false):
@@ -118,6 +134,8 @@ final class TaskKeys {
         guard let item = targets()[keyPath: row] else { return }
         activate(item)
     }
+
+    static var isControlDown: Bool { isDown(VK_CONTROL) }
 
     private static func isDown(_ key: Int32) -> Bool {
         GetKeyState(key) < 0

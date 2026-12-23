@@ -399,6 +399,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
   in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
   waits, so an answer being typed stays when the rail redraws.
+- **Window tabs.** Tasks open side by side as tabs in the main window's title bar (`WinUI/WindowTabRow.swift`), from the
+  store the Mac uses (`SplitStore`, `WindowTabProjection`), with its widths (`WindowTabWidths`). The row shows with
+  two tabs, or with one while New task or a page such as Settings is shown. Ctrl+T, or +, opens New task for another tab, and Ctrl+click, a middle click or Open in New Tab
+  on a sidebar row opens that task in one. Ctrl+W or a middle click closes a tab, Ctrl+Shift+T brings the last closed
+  one back, Ctrl+Tab and Ctrl+Page Up or Down go through them, and dragging reorders them. A tab's menu pins it and
+  closes the others. A paired computer's task can be a tab too. Splits, and tabs in a paired computer's own window, are
+  missing.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,

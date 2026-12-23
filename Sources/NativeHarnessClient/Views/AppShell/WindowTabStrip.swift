@@ -178,8 +178,8 @@ struct WindowTabStrip<SelectedTitle: View>: View {
 }
 
 enum WindowTabMetrics {
-    static let tabMaxWidth: CGFloat = 240
-    static let tabMinWidth: CGFloat = 120
+    static let tabMaxWidth: CGFloat = WindowTabWidths.most
+    static let tabMinWidth: CGFloat = WindowTabWidths.least
     static let spacing: CGFloat = 0
     static let inset: CGFloat = 10
     static let barHeight: CGFloat = ParityTheme.windowTabBarHeight
@@ -187,24 +187,16 @@ enum WindowTabMetrics {
     static let cornerRadius: CGFloat = 8
     static let footRadius: CGFloat = 6
 
-    static let shownMinWidth: CGFloat = 170
-    static let shownFloor: CGFloat = 96
+    static let shownMinWidth: CGFloat = WindowTabWidths.shownLeast
     static let newTabWidth: CGFloat = 34
-    static let markWidth: CGFloat = 36
-    static let titledWidth: CGFloat = 90
-    static let pinnedWidth: CGFloat = 40
+    static let markWidth: CGFloat = WindowTabWidths.mark
+    static let titledWidth: CGFloat = WindowTabWidths.titled
+    static let pinnedWidth: CGFloat = WindowTabWidths.pinned
 
     static func widths(count: Int, available: CGFloat) -> (shown: CGFloat, other: CGFloat) {
-        guard count > 0 else { return (tabMaxWidth, tabMaxWidth) }
-        let room = available - inset * 2 - CGFloat(count - 1) * spacing
-        let even = room / CGFloat(count)
-        if even >= tabMinWidth || count == 1 {
-            let width = min(tabMaxWidth, max(even, tabMinWidth))
-            return (width, width)
-        }
-        let others = CGFloat(count - 1)
-        let other = max(markWidth, min(tabMinWidth, (room - shownMinWidth) / others))
-        return (min(tabMaxWidth, max(shownFloor, room - others * other)), other)
+        let room = available - inset * 2 - CGFloat(max(0, count - 1)) * spacing
+        let widths = WindowTabWidths.widths(count: count, room: Double(room))
+        return (CGFloat(widths.shown), CGFloat(widths.other))
     }
 
     static func idealWidth(count: Int) -> CGFloat {

@@ -276,7 +276,7 @@ final class SidebarTaskRow {
     private let badge = TextBlock()
     private let end = Grid()
     private var drawn: State?
-    private var hasMenu = false
+    private weak var actions: TaskActions?
 
     init(id: UUID, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
         grid.height = SidebarStyle.rowHeight
@@ -314,13 +314,21 @@ final class SidebarTaskRow {
         try? Grid.setColumn(end, 3)
         grid.children.append(end)
         item.content = grid
+        grid.background = SidebarStyle.clear
+        grid.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let open = self.actions?.openInNewTab,
+                  let pressed = try? args.getCurrentPoint(self.grid).properties,
+                  pressed.isMiddleButtonPressed || (pressed.isLeftButtonPressed && TaskKeys.isControlDown) else { return }
+            args.handled = true
+            open(id)
+        }
         offerMenu(actions, id: id, family: family)
     }
 
     func offerMenu(_ actions: TaskActions?, id: UUID,
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
-        guard !hasMenu, let actions else { return }
-        hasMenu = true
+        guard self.actions == nil, let actions else { return }
+        self.actions = actions
         entry.view.contextFlyout = actions.rowMenu(for: id, family: family)
     }
 

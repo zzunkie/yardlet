@@ -27,6 +27,10 @@ final class TaskHeader {
     private let hostName = TextBlock()
     private let hostDot = Ellipse()
     private var drawn: State?
+    var isBelowTabs = false {
+        didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
+    }
+    private static let heightBelowTabs: Double = 40
 
     struct Host: Equatable {
         var name: String
