@@ -9,6 +9,7 @@ struct CommandPaletteCommands {
     var shown: SessionRecord?
     var panel: TaskSidePanel?
     var rail: RailFrame?
+    var splits: SplitCommandItems?
     var newTask: (@MainActor () -> Void)?
     var showTask: @MainActor (UUID) -> Void
     var showArchived: (@MainActor () -> Void)?
@@ -33,6 +34,7 @@ struct CommandPaletteCommands {
                 systemName: "list.bullet.rectangle", keys: "Ctrl+Alt+I", action: { rail.toggle() }))
         }
         if let panel, shown != nil { items += panelItems(panel) }
+        if let splits { items += splits.items }
         if let showArchived {
             items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),
                                             subtitle: L10n.string("Show archived tasks, read them and restore them."),

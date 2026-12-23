@@ -1,0 +1,119 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class SplitPaneFrame {
+    struct Drawing: Equatable {
+        var isFocused = false
+        var isMaximized = false
+        var showsTask = false
+    }
+
+    let id: UUID
+    let view = Grid()
+    let header: TaskHeader
+    var onFocus: @MainActor () -> Void = {}
+    var onClose: @MainActor () -> Void = {}
+    var onToggleMaximized: @MainActor () -> Void = {}
+    weak var surface: TaskSurfacePane?
+    private let bar = Grid()
+    private let empty = StackPanel()
+    private let slot = Border()
+    private let wash = Border()
+    private let maximize = ComposerParts.iconButton("\u{E740}", name: SplitPaneFrame.maximizeTitle(false), size: 12,
+                                                    foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 11,
+                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private var drawing: Drawing?
+    private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
+    private static let height: Double = 40
+
+    init(id: UUID, header: TaskHeader) {
+        self.id = id
+        self.header = header
+        header.isBelowTabs = true
+        for height in [SidebarStyle.pixels(Self.height), SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            view.rowDefinitions.append(row)
+        }
+        view.background = SidebarStyle.clear
+        makeBar()
+        try? Grid.setRow(slot, 1)
+        view.children.append(slot)
+        wash.background = Self.washFill.brush
+        wash.isHitTestVisible = false
+        try? Grid.setRowSpan(wash, 2)
+        view.children.append(wash)
+        try? AutomationProperties.setName(view, L10n.string("Pane"))
+        view.pointerPressed.addHandler { [weak self] _, _ in self?.focusIfNeeded() }
+        view.gettingFocus.addHandler { [weak self] _, args in
+            guard let args, args.focusState == .pointer || (args.focusState == .keyboard && args.direction != .none) else { return }
+            self?.focusIfNeeded()
+        }
+    }
+
+    static func maximizeTitle(_ isMaximized: Bool) -> String {
+        L10n.string(isMaximized ? "Restore split view" : "Maximize pane")
+    }
+
+    func show(_ next: Drawing) {
+        guard next != drawing else { return }
+        let before = drawing
+        drawing = next
+        wash.visibility = next.isFocused ? .collapsed : .visible
+        bar.opacity = next.isFocused ? 1 : 0.6
+        empty.visibility = next.showsTask ? .collapsed : .visible
+        if before?.isMaximized != next.isMaximized {
+            let title = Self.maximizeTitle(next.isMaximized)
+            maximize.content = ComposerParts.glyph(next.isMaximized ? "\u{E73F}" : "\u{E740}", size: 12)
+            try? AutomationProperties.setName(maximize, title)
+            try? ToolTipService.setToolTip(maximize, title + " (Ctrl+Alt+Enter)")
+        }
+        try? AutomationProperties.setItemStatus(view, next.isFocused ? L10n.string("Selected") : "")
+    }
+
+    func holds(_ element: UIElement?) -> Bool { slot.child === element }
+
+    func place(_ element: UIElement?) {
+        guard !holds(element) else { return }
+        slot.child = element
+    }
+
+    func release() {
+        slot.child = nil
+        surface = nil
+        header.show(nil)
+    }
+
+    private func focusIfNeeded() {
+        guard drawing?.isFocused == false else { return }
+        onFocus()
+    }
+
+    private func makeBar() {
+        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
+        bar.background = SidebarStyle.clear
+        empty.orientation = .horizontal
+        empty.spacing = 6
+        empty.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+        empty.children.append(ComposerParts.label(L10n.string("New task"), size: 12, color: WindowsTheme.text, weight: 500))
+        empty.children.append(ComposerParts.label(L10n.string("Or choose a task in the sidebar"), size: 12))
+        bar.children.append(empty)
+        bar.children.append(header.view)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.spacing = 4
+        buttons.verticalAlignment = .center
+        buttons.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
+        try? ToolTipService.setToolTip(close, L10n.string("Close pane") + " (Ctrl+Alt+W)")
+        maximize.click.addHandler { [weak self] _, _ in self?.onToggleMaximized() }
+        close.click.addHandler { [weak self] _, _ in self?.onClose() }
+        buttons.children.append(maximize)
+        buttons.children.append(close)
+        try? Grid.setColumn(buttons, 1)
+        bar.children.append(buttons)
+        view.children.append(bar)
+    }
+}

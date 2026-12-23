@@ -1,0 +1,120 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class SplitTaskPanes {
+    struct Drawing: Equatable {
+        var split: SplitGroup
+        var maximized: UUID?
+    }
+
+    let area = SplitAreaView()
+    var onFocus: @MainActor (UUID) -> Void = { _ in }
+    var onClose: @MainActor (UUID) -> Void = { _ in }
+    var onToggleMaximized: @MainActor (UUID) -> Void = { _ in }
+    private(set) var drawing: Drawing?
+    private(set) lazy var current = addSurface()
+    private var surfaces: [TaskSurfacePane] = []
+    private var frames: [UUID: SplitPaneFrame] = [:]
+    private let makeSurface: @MainActor () -> TaskSurfacePane
+    private let makeHeader: @MainActor () -> TaskHeader
+
+    init(makeSurface: @escaping @MainActor () -> TaskSurfacePane, makeHeader: @escaping @MainActor () -> TaskHeader) {
+        self.makeSurface = makeSurface
+        self.makeHeader = makeHeader
+    }
+
+    func header(of surface: TaskSurfacePane) -> TaskHeader? {
+        frames.values.first { $0.surface === surface }?.header
+    }
+
+    func setPaused(_ paused: Bool) {
+        for surface in surfaces { surface.setPaused(paused) }
+    }
+
+    func windowChanged(isActive: Bool) {
+        for surface in surfaces { surface.windowChanged(isActive: isActive) }
+    }
+
+    func showTask(_ id: SessionRecord.ID) -> TaskSurfacePane {
+        release()
+        current = surfaces.first { $0.sessionID == id } ?? current
+        restOthers()
+        return current
+    }
+
+    func release() {
+        guard drawing != nil else { return }
+        drawing = nil
+        area.clear()
+        for frame in frames.values { frame.release() }
+        frames = [:]
+        restOthers()
+    }
+
+    func show(_ next: Drawing, newTask: UIElement) {
+        guard next != drawing else { return }
+        let split = next.split, before = drawing
+        let shown = next.maximized.flatMap { id in split.panes.first { $0.id == id } }
+        let panes = shown.map { [$0] } ?? split.panes
+        drawing = next
+        let taken = assign(panes)
+        let wanted: [UUID: UIElement] = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
+            if let surface = taken[pane.id] { return (pane.id, surface.view) }
+            return pane.isEmpty && pane.id == split.focusedPaneID ? (pane.id, newTask) : nil
+        })
+        for (id, frame) in frames where frame.surface !== taken[id] || !frame.holds(wanted[id]) { frame.release() }
+        frames = frames.filter { id, _ in panes.contains { $0.id == id } }
+        var moved: Set<UUID> = []
+        for pane in panes {
+            let frame = frames[pane.id] ?? makeFrame(pane.id)
+            if frame.surface !== taken[pane.id] {
+                frame.surface = taken[pane.id]
+                moved.insert(pane.id)
+            }
+            frame.show(.init(isFocused: pane.id == split.focusedPaneID, isMaximized: next.maximized == pane.id,
+                             showsTask: frame.surface != nil))
+            frame.place(wanted[pane.id])
+        }
+        area.show(shown.map(SplitNode.pane) ?? split.root, panes: frames.mapValues(\.view))
+        if let focused = taken[split.focusedPaneID] { current = focused }
+        for pane in panes {
+            guard let id = pane.sessionID, let surface = taken[pane.id] else { continue }
+            if moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil { surface.show(id) }
+        }
+    }
+
+    private func addSurface() -> TaskSurfacePane {
+        let surface = makeSurface()
+        surfaces.append(surface)
+        return surface
+    }
+
+    private func restOthers() {
+        for surface in surfaces where surface !== current { surface.rest() }
+    }
+
+    private func assign(_ panes: [SplitPane]) -> [UUID: TaskSurfacePane] {
+        _ = current
+        var free = surfaces, taken: [UUID: TaskSurfacePane] = [:]
+        for pane in panes {
+            guard let id = pane.sessionID, let index = free.firstIndex(where: { $0.sessionID == id }) else { continue }
+            taken[pane.id] = free.remove(at: index)
+        }
+        for pane in panes where pane.sessionID != nil && taken[pane.id] == nil {
+            taken[pane.id] = free.isEmpty ? addSurface() : free.removeFirst()
+        }
+        for surface in free { surface.rest() }
+        return taken
+    }
+
+    private func makeFrame(_ id: UUID) -> SplitPaneFrame {
+        let frame = SplitPaneFrame(id: id, header: makeHeader())
+        frame.onFocus = { [weak self] in self?.onFocus(id) }
+        frame.onClose = { [weak self] in self?.onClose(id) }
+        frame.onToggleMaximized = { [weak self] in self?.onToggleMaximized(id) }
+        frames[id] = frame
+        return frame
+    }
+}

@@ -36,6 +36,8 @@ final class TaskSurfacePane {
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
     private var reads = 0
     private let pace = RedrawPace()
+    private var isPaused = false
+    private(set) var isResting = false
     private var drawnSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
 
@@ -55,12 +57,22 @@ final class TaskSurfacePane {
 
     func show(_ id: SessionRecord.ID) {
         sessionID = id
+        isResting = false
+        rail.setPaused(isPaused)
         if let session { conversations.prepare(session) }
         read()
     }
 
+    func rest() {
+        guard !isResting else { return }
+        isResting = true
+        reads += 1
+        rail.setPaused(true)
+    }
+
     func setPaused(_ paused: Bool) {
-        rail.setPaused(paused)
+        isPaused = paused
+        rail.setPaused(paused || isResting)
     }
 
     func windowChanged(isActive: Bool) {

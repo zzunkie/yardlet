@@ -204,6 +204,10 @@ final class NewTaskPane {
         chips.openModelMenu()
     }
 
+    func focus() {
+        _ = try? card.field.focus(.programmatic)
+    }
+
     func show() {
         let descriptors = model.runtimeSelections.newTaskDescriptors
         harnesses = descriptors.map(\.id)

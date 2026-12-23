@@ -61,7 +61,7 @@ final class SidebarSplitter {
     private func handlePointer() {
         grip.pointerEntered.addHandler { [weak self] _, _ in
             self?.line.background = WindowsTheme.strongSeparator.brush
-            Self.showResizeCursor()
+            Self.showResizeCursor(.horizontal)
         }
         grip.pointerExited.addHandler { [weak self] _, _ in
             guard let self, !self.isDragging else { return }
@@ -75,7 +75,7 @@ final class SidebarSplitter {
         }
         grip.pointerMoved.addHandler { [weak self] _, args in
             guard let self, let args else { return }
-            Self.showResizeCursor()
+            Self.showResizeCursor(.horizontal)
             guard self.isDragging, let point = try? args.getCurrentPoint(self.root) else { return }
             self.sidebar.width = DesktopSidebarWidth.clamped(Double(point.position.x))
             self.chrome.follow(sidebarWidth: self.sidebar.width, isShown: true)
@@ -97,7 +97,7 @@ final class SidebarSplitter {
         DesktopSidebarWidth.save(sidebar.width)
     }
 
-    private static func showResizeCursor() {
-        _ = SetCursor(LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: 32644)))
+    static func showResizeCursor(_ axis: SplitAxis) {
+        _ = SetCursor(LoadCursorW(nil, UnsafePointer<WCHAR>(bitPattern: axis == .horizontal ? 32644 : 32645)))
     }
 }

@@ -15,16 +15,14 @@ struct TaskDragItem: Codable, Transferable {
 }
 
 enum SplitLayoutMetrics {
-    static let minimumPaneWidth: CGFloat = 320
-    static let minimumPaneHeight: CGFloat = 200
-    static let handleThickness: CGFloat = 6
+    static let minimumPaneWidth = CGFloat(SplitPaneSizes.minimumWidth)
+    static let minimumPaneHeight = CGFloat(SplitPaneSizes.minimumHeight)
+    static let handleThickness = CGFloat(SplitPaneSizes.handle)
     static let paneHeaderHeight: CGFloat = ParityTheme.areaHeaderHeight
 
     static func canSplit(_ size: CGSize?, _ direction: SplitDirection) -> Bool {
         guard let size else { return true }
-        return direction.axis == .horizontal
-            ? size.width >= minimumPaneWidth * 2 + handleThickness
-            : size.height >= minimumPaneHeight * 2 + handleThickness
+        return SplitPaneSizes.canSplit(width: Double(size.width), height: Double(size.height), direction)
     }
 }
 
@@ -139,14 +137,8 @@ private struct SplitBranchView: View {
         available: CGFloat,
         isHorizontal: Bool
     ) -> [Double] {
-        guard fractions.indices.contains(boundary + 1) else { return fractions }
-        let pair = fractions[boundary] + fractions[boundary + 1]
-        let minimumSize = isHorizontal ? SplitLayoutMetrics.minimumPaneWidth : SplitLayoutMetrics.minimumPaneHeight
-        let minimum = min(Double(minimumSize / max(available, 1)), pair / 2)
-        var result = fractions
-        result[boundary] = min(max(fractions[boundary] + delta, minimum), pair - minimum)
-        result[boundary + 1] = pair - result[boundary]
-        return result
+        SplitPaneSizes.moving(fractions, boundary: boundary, by: delta, available: Double(available),
+                              axis: isHorizontal ? .horizontal : .vertical)
     }
 }
 

@@ -404,13 +404,20 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   two tabs, or with one while New task or a page such as Settings is shown. Ctrl+T, or +, opens New task for another tab, and Ctrl+click, a middle click or Open in New Tab
   on a sidebar row opens that task in one. Ctrl+W or a middle click closes a tab, Ctrl+Shift+T brings the last closed
   one back, Ctrl+Tab and Ctrl+Page Up or Down go through them, and dragging reorders them. A tab's menu pins it and
-  closes the others. A paired computer's task can be a tab too. Splits, and tabs in a paired computer's own window, are
-  missing.
+  closes the others. A paired computer's task can be a tab too. Tabs in a paired computer's own window are missing.
+- **Split view.** Tasks stand side by side in the main window as in the Mac's split view (`WinUI/SplitTaskPanes.swift`),
+  with `SplitStore`'s panes, sizes and focus. Each pane has its own header and its own `TaskSurfacePane`, the
+  conversation, message box, session rail and side panel of one task. Open in Split View on a sidebar row,
+  Ctrl+Shift+D (right) and Ctrl+Alt+Shift+D (down) split the focused pane, Ctrl+Alt+arrow keys or a click move the
+  focus, Ctrl+Alt+Enter maximizes a pane, Ctrl+Alt+W closes one, and dragging the line between panes resizes them
+  (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A paired
+  computer's task opens in its own tab instead. The split view's own row in the sidebar, and dragging a task into one,
+  are missing.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
   settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`): Review and
-  Files stand where the Mac has its side panel, and splits, the terminal, the activity view, forking
+  Files stand where the Mac has its side panel, and the terminal, the activity view, forking
   and importing from other apps aren't listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
   it and gives the focus back.
 - **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's

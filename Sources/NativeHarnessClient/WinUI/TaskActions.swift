@@ -14,6 +14,8 @@ final class TaskActions {
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
     var openInNewTab: (@MainActor (UUID) -> Void)?
+    var openInSplitView: (@MainActor (UUID) -> Void)?
+    var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
@@ -43,6 +45,11 @@ final class TaskActions {
             guard let self, let session = self.session(id) else { return }
             if let openInNewTab = self.openInNewTab {
                 menu.items.append(Self.item(L10n.string("Open in New Tab")) { openInNewTab(id) })
+            }
+            if let openInSplitView = self.openInSplitView {
+                let item = Self.item(L10n.string("Open in Split View")) { openInSplitView(id) }
+                item.isEnabled = self.canOpenInSplitView(id)
+                menu.items.append(item)
             }
             if self.model != nil {
                 menu.items.append(Self.item(L10n.string("New nested task")) { [weak self] in self?.startNested(under: id) })
@@ -396,6 +403,48 @@ final class TaskActions {
             case let .local(model): await model.rename(session, to: title)
             case let .remote(model): model.taskAction(session, .init(.rename, value: title))
             }
+        }
+    }
+
+    func splitMenu(_ split: @escaping @MainActor () -> SplitGroup?) -> MenuFlyout {
+        menu { [weak self] menu in
+            guard let self, let model = self.model, let split = split() else { return }
+            menu.items.append(Self.item(L10n.string("Rename split view…")) { [weak self] in self?.rename(split) })
+            menu.items.append(Self.item(L10n.string(split.isPinned ? "Unpin split view" : "Pin split view")) {
+                model.splits.togglePinned(split.id)
+            })
+            menu.items.append(Self.item(L10n.string("End split view")) { model.splits.dissolve(split.id) })
+            menu.items.append(MenuFlyoutSeparator())
+            let archive = Self.item(L10n.string("Archive tasks…")) { [weak self] in self?.archive(split) }
+            archive.isEnabled = !self.members(of: split).isEmpty
+            menu.items.append(archive)
+        }
+    }
+
+    func members(of split: SplitGroup) -> [SessionRecord] {
+        split.sessionIDs.compactMap(session)
+    }
+
+    func rename(_ split: SplitGroup) {
+        guard let model else { return }
+        let field = TextBox()
+        field.text = split.customName ?? ""
+        field.header = Self.text(L10n.string("Leave the name empty to show the tasks' titles."))
+        field.placeholderText = L10n.string("Split view name")
+        try? AutomationProperties.setName(field, L10n.string("Split view name"))
+        ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
+            model.splits.rename(split.id, to: field.text)
+        }
+    }
+
+    func archive(_ split: SplitGroup) {
+        let members = members(of: split)
+        guard let model, !members.isEmpty else { return }
+        ask(title: L10n.string("Archive the split view's tasks?"),
+            content: Self.text(L10n.format("Archive split view confirmation", Int64(members.count))),
+            confirm: L10n.string("Archive tasks")) { [weak self] in
+            guard let self else { return }
+            await model.archive(self.members(of: split))
         }
     }
 

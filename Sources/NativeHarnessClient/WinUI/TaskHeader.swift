@@ -31,6 +31,7 @@ final class TaskHeader {
         didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
     }
     private static let heightBelowTabs: Double = 40
+    private static let foldedWidth: Double = 362
 
     struct Host: Equatable {
         var name: String
@@ -127,6 +128,11 @@ final class TaskHeader {
         try? Grid.setColumn(hostBadge, 3)
         line.children.append(hostBadge)
         view.visibility = .collapsed
+        view.sizeChanged.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            let next: Visibility = self.view.actualWidth < Self.foldedWidth ? .collapsed : .visible
+            if self.harnessName.visibility != next { self.harnessName.visibility = next }
+        }
     }
 
     var interactive: [FrameworkElement] {

@@ -15,6 +15,14 @@ final class TaskKeys {
     var closeTab: (@MainActor () -> Void)?
     var reopenClosedTab: (@MainActor () -> Void)?
     var selectTab: (@MainActor (_ offset: Int) -> Void)?
+    struct Panes {
+        var split: @MainActor (SplitDirection) -> Void
+        var close: @MainActor () -> Void
+        var toggleMaximized: @MainActor () -> Void
+        var moveFocus: @MainActor (PaneFocusDirection) -> Void
+    }
+
+    var panes: Panes?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
     var isCovered: () -> Bool = { false }
     var findOnPage: () -> Bool = { false }
@@ -46,6 +54,7 @@ final class TaskKeys {
     private func action(for key: UWP.VirtualKey, typing: Bool, focused: Control?) -> (@MainActor () -> Void)? {
         let control = Self.isDown(VK_CONTROL), shift = Self.isDown(VK_SHIFT), alt = Self.isDown(VK_MENU)
         if alt, Self.isDown(VK_RMENU) { return nil }
+        if control, let panes, let action = paneAction(for: key, shift: shift, alt: alt, panes: panes) { return action }
         switch (key.rawValue, control, shift, alt) {
         case (UWP.VirtualKey.n.rawValue, true, false, false):
             return { [weak self] in self?.newTask() }
@@ -118,6 +127,19 @@ final class TaskKeys {
             }
         default:
             return nil
+        }
+    }
+
+    private func paneAction(for key: UWP.VirtualKey, shift: Bool, alt: Bool, panes: Panes) -> (@MainActor () -> Void)? {
+        switch (key, shift, alt) {
+        case (.d, true, _): { panes.split(alt ? .down : .right) }
+        case (.w, false, true): { panes.close() }
+        case (.enter, false, true): { panes.toggleMaximized() }
+        case (.left, false, true): { panes.moveFocus(.left) }
+        case (.right, false, true): { panes.moveFocus(.right) }
+        case (.up, false, true): { panes.moveFocus(.up) }
+        case (.down, false, true): { panes.moveFocus(.down) }
+        default: nil
         }
     }
 

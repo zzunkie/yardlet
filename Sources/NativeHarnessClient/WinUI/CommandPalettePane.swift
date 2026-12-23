@@ -222,7 +222,11 @@ enum CommandPaletteGlyphs {
         "slider.horizontal.3": "\u{E9E9}", "stop.circle": "\u{E71A}", "play.circle": "\u{E768}",
         "checkmark.circle": "\u{E930}", "circlebadge": "\u{EA3A}", "arrow.uturn.backward": "\u{E7A7}",
         "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}",
-        "list.bullet.rectangle": "\u{E8FD}"
+        "list.bullet.rectangle": "\u{E8FD}", "rectangle.righthalf.inset.filled": "\u{E90D}",
+        "rectangle.bottomhalf.inset.filled": "\u{E90E}", "rectangle.badge.xmark": "\u{E711}",
+        "arrow.down.right.and.arrow.up.left": "\u{E73F}", "arrow.up.left.and.arrow.down.right": "\u{E740}",
+        "arrow.left": "\u{E72B}", "arrow.right": "\u{E72A}", "arrow.up": "\u{E74A}", "arrow.down": "\u{E74B}",
+        "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "pin": "\u{E718}", "pin.slash": "\u{E77A}"
     ]
 
     static func glyph(_ systemName: String) -> String {
