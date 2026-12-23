@@ -107,7 +107,7 @@ final class BrowserHostStartPageQA {
         }
         await showLauncher(workspace)
         let launcherPages = TaskSidePanelTabs.visitedPageTabs(workspace.browserTabs, icons: client.addressHistory,
-                                                              limit: SidePanelLauncher.pageCount).map(\.id)
+                                                              limit: SidePanelLauncherList.pageCount).map(\.id)
         check("launcher: the task's pages, the latest closed first",
               launcherPages == [base + "tall", base + "second", base + "a11y"], "pages \(launcherPages)")
         await capture(window, "launcher-history")

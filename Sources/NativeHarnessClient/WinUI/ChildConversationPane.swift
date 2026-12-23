@@ -25,32 +25,26 @@ final class ChildConversationPane {
     private let source: Source
     private let slot = Border()
     private let note = SidePanelParts.notice(L10n.string("Showing recent conversation"))
-    private let stopButton: Button
-    private let refreshButton: Button
+    private let stopButton = SidePanelParts.headerButton(ComposerParts.Glyph.stop, "Stop agent")
+    private let refreshButton = SidePanelParts.headerButton("\u{E72C}", "Refresh")
     private var generation = 0
     private var work: Task<Void, Never>?
     private var savedChanges: String?
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
 
-    init(id: String, title: String, workspaceURL: URL?, source: Source, onClose: @escaping @MainActor () -> Void) {
+    init(id: String, workspaceURL: URL?, source: Source) {
         self.id = id
         self.source = source
-        stopButton = ComposerParts.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent"), size: 12,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        refreshButton = ComposerParts.iconButton("\u{E72C}", name: L10n.string("Refresh"), size: 12,
-                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         timeline.workspaceURL = workspaceURL
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        view.children.append(SidePanelParts.toolbar(title: title, trailing: [stopButton, refreshButton], onClose: onClose))
         note.visibility = .collapsed
-        try? Grid.setRow(note, 1)
         view.children.append(note)
-        try? Grid.setRow(slot, 2)
+        try? Grid.setRow(slot, 1)
         view.children.append(slot)
         stopButton.visibility = .collapsed
         stopButton.click.addHandler { [weak self] _, _ in self?.stop?() }
@@ -59,6 +53,8 @@ final class ChildConversationPane {
         slot.child = SidePanelParts.loading(L10n.string("Loading…"))
         follow()
     }
+
+    var headerActions: [FrameworkElement] { [stopButton, refreshButton] }
 
     func close() {
         generation += 1

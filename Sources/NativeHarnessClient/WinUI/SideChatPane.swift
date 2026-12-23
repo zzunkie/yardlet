@@ -6,7 +6,6 @@ import WinUI
 @MainActor
 final class SideChatPane {
     let view = Grid()
-    var onClose: @MainActor () -> Void = {}
     private let model: AppModel
     private let conversation: TaskConversationPane
     private let log: QAEventLog
@@ -24,20 +23,16 @@ final class SideChatPane {
         self.model = model
         self.conversation = conversation
         self.log = log
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        view.children.append(SidePanelParts.toolbar(title: L10n.string("Side chat"), trailing: []) { [weak self] in
-            self?.onClose()
-        })
         identity.orientation = .horizontal
         identity.spacing = 6
         identity.margin = Thickness(left: 14, top: 6, right: 14, bottom: 6)
-        try? Grid.setRow(identity, 1)
         view.children.append(identity)
-        try? Grid.setRow(slot, 2)
+        try? Grid.setRow(slot, 1)
         view.children.append(slot)
         ComposerParts.styleFlat(start)
         start.horizontalAlignment = .center

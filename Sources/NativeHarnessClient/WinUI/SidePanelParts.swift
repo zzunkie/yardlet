@@ -7,25 +7,9 @@ import WinUI
 enum SidePanelParts {
     static let toolbarHeight: Double = 40
 
-    static func toolbar(title: String, trailing: [UIElement], onClose: @escaping @MainActor () -> Void) -> Border {
-        let frame = Border()
-        frame.height = toolbarHeight
-        frame.padding = Thickness(left: 14, top: 0, right: 6, bottom: 0)
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        let bar = Grid()
-        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
-        frame.child = bar
-        let name = ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 600)
-        bar.children.append(name)
-        let close = ComposerParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close panel"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        close.click.addHandler { _, _ in onClose() }
-        let actions = ConversationStyle.row(trailing + [close], spacing: 2)
-        actions.verticalAlignment = .center
-        try? Grid.setColumn(actions, 1)
-        bar.children.append(actions)
-        return frame
+    static func headerButton(_ glyph: String, _ name: String) -> Button {
+        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
+                                 radius: 6)
     }
 
     static func segment(_ title: String, isOn: Bool, action: @escaping @MainActor () -> Void) -> Button {

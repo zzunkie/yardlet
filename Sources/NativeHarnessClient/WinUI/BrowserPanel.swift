@@ -28,7 +28,7 @@ final class BrowserPanel {
     private let workspace: TaskWorkspaceState
     private let client: BrowserHostClient
     private let log: QAEventLog
-    private let strip = BrowserTabStrip()
+    private let strip: SidePanelStrip?
     private let address = BrowserAddressField()
     private let toolbar = Grid()
     private let back = BrowserPanel.button("\u{E72B}", "Back")
@@ -82,14 +82,15 @@ final class BrowserPanel {
     private(set) var hasControlKeyboard = false
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
-         attach: (@MainActor (BrowserComment) -> Void)?, onClose: @escaping @MainActor () -> Void) {
+         attach: (@MainActor (BrowserComment) -> Void)?, onClose: (@MainActor () -> Void)? = nil) {
         self.place = place
         self.attach = attach
         self.session = session
         self.workspace = workspace
         self.client = client
         self.log = log
-        strip.closePanel = onClose
+        strip = onClose.map { _ in SidePanelStrip(name: L10n.string("Browser"), addName: L10n.string("New Tab")) }
+        if let onClose { strip?.closePanel = onClose }
         layOut()
         connect()
         tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
@@ -134,7 +135,7 @@ final class BrowserPanel {
                 self.follow()
             }
         }
-        strip.show(items)
+        strip?.show(items)
         if let shown, shown != key { show(shown) }
         draw()
     }
@@ -146,15 +147,11 @@ final class BrowserPanel {
             inTab: TaskSurfaceNavigationProjection.latestBrowserTab(in: workspace.panels))
     }
 
-    private func stripItems() -> [BrowserTabStrip.Item] {
+    private func stripItems() -> [SidePanelStrip.Item] {
+        guard strip != nil else { return [] }
         let shown = shownKey
-        return TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels).map { key in
-            let tab = workspace.browserTabs.tab(key)
-            return BrowserTabStrip.Item(
-                key: key, title: BrowserTabTitle.make(pageTitle: tab?.title ?? "", address: tab?.address),
-                address: tab?.address, favicon: tab?.favicon, isLoading: tab?.isLoading ?? false, isShown: key == shown,
-                isOpen: workspace.isBrowserTabOpen(key), isMuted: tab?.isMuted ?? false,
-                isPlaying: tab?.audio == .playing, isWaiting: tab?.wait != nil)
+        return keys.compactMap {
+            BrowserTabCommands.item(TaskSurfaceNavigationProjection.browserTabID($0), isShown: $0 == shown, in: workspace)
         }
     }
 
@@ -202,7 +199,7 @@ final class BrowserPanel {
             if let tab { release(tab) }
             if let current { adopt(current) }
         }
-        strip.show(stripItems())
+        strip?.show(stripItems())
         draw()
     }
 
@@ -431,7 +428,7 @@ extension BrowserPanel {
             guard let tab, tab.openFailure == nil, tab.pendingAddress == nil else { return }
             tab.send(.showDevTools(tab: tab.id, inspect: nil, over: nil))
         case .newTab: newTab(after: nil)
-        case .closeTab: if let key { close([key]) }
+        case .closeTab: if let key { close([TaskSurfaceNavigationProjection.browserTabID(key)]) }
         case .reopenClosedTab: reopenClosedTab()
         case .nextTab: showAdjacentTab(1)
         case .previousTab: showAdjacentTab(-1)
@@ -461,13 +458,13 @@ extension BrowserPanel {
 
     private func newTab(after key: UUID?) {
         guard workspace.openBrowserTab(after: key.map(TaskSurfaceNavigationProjection.browserTabID)) != nil else {
-            return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+            return refuseTab()
         }
         follow()
     }
 
-    private func close(_ keys: [UUID]) {
-        workspace.closeSidePanelTabs(keys.map(TaskSurfaceNavigationProjection.browserTabID))
+    private func close(_ tabs: [String]) {
+        workspace.closeSidePanelTabs(tabs)
         follow()
     }
 
@@ -482,29 +479,21 @@ extension BrowserPanel {
         }
     }
 
-    private func perform(_ action: BrowserTabStrip.Action, on key: UUID) {
-        let keys = keys
+    private func perform(_ action: SidePanelStrip.Action, on id: String) {
+        let ids = keys.map(TaskSurfaceNavigationProjection.browserTabID)
         switch action {
-        case .show: choose(key)
-        case .close: close([key])
-        case .closeOthers: close(keys.filter { $0 != key })
-        case .closeToTheRight: close(keys.firstIndex(of: key).map { Array(keys[($0 + 1)...]) } ?? [])
-        case .newToTheRight: newTab(after: key)
-        case .reload: workspace.reloadBrowserTab(key)
-        case .duplicate:
-            guard workspace.duplicateBrowserTab(key) != nil else {
-                return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
-            }
-        case .copyAddress:
-            if let address = BrowserTabAddress.copiable(workspace.browserTabAddress(key)) { _ = ConversationStyle.copy(address) }
-        case .openOutside: openOutside(key)
-        case .mute(let isMuted): workspace.setBrowserTabMuted(key, isMuted)
+        case .show: if let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) { choose(key) }
+        case .close: close([id])
+        case .closeOthers: close(ids.filter { $0 != id })
+        case .closeToTheRight: close(ids.firstIndex(of: id).map { Array(ids[($0 + 1)...]) } ?? [])
+        case let .page(action, key):
+            guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
+            follow()
         }
     }
 
-    private func openOutside(_ key: UUID?) {
-        guard let url = BrowserTabAddress.external(key.flatMap(workspace.browserTabAddress)) else { return }
-        WindowsBrowser.openLink(url)
+    func refuseTab() {
+        showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
     }
 
     private func navigate(_ action: BrowserNavigationAction) {
@@ -647,7 +636,7 @@ extension BrowserPanel {
         downloadStack.borderBrush = WindowsTheme.separator.brush
         downloadStack.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         downloadStack.visibility = .collapsed
-        let rows: [FrameworkElement] = [strip.view, toolbar, findRow.view, barStack, page, downloadStack]
+        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barStack, page, downloadStack]
         for (index, element) in rows.enumerated() {
             try? Grid.setRow(element, Int32(index))
             view.children.append(element)
@@ -698,8 +687,13 @@ extension BrowserPanel {
     }
 
     private func connect() {
-        strip.addTab = { [weak self] in self?.newTab(after: nil) }
-        strip.perform = { [weak self] action, key in self?.perform(action, on: key) }
+        strip?.addTab = { [weak self] in self?.newTab(after: nil) }
+        strip?.perform = { [weak self] action, id in self?.perform(action, on: id) }
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            self.strip?.describeAdd(WindowsShortcut.browserNew.named(L10n.string("New Tab")))
+            return true
+        }
         back.click.addHandler { [weak self] _, _ in self?.navigate(.back) }
         forward.click.addHandler { [weak self] _, _ in self?.navigate(.forward) }
         reload.click.addHandler { [weak self] _, _ in self?.navigate(self?.tab?.isLoading == true ? .stop : .reload) }
@@ -769,7 +763,8 @@ extension BrowserPanel {
         }
         let address = key.flatMap(workspace.browserTabAddress)
         add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
-            self?.openOutside(self?.key)
+            guard let self else { return }
+            BrowserTabCommands.openOutside(self.key, in: self.workspace)
         }
         return menu
     }

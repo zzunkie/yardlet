@@ -7,7 +7,8 @@ import YardletRemote
 @MainActor
 final class WorkspaceFilesPane {
     enum Source {
-        case local(workspace: URL)
+        case explorer(workspace: URL, WorkspaceFilesState, open: @MainActor (URL) -> Void)
+        case file(workspace: URL, WorkspaceFilesState, open: @MainActor (URL) -> Void, list: @MainActor () -> Void)
         case remote(RemoteHostModel, taskID: String)
     }
 
@@ -20,6 +21,7 @@ final class WorkspaceFilesPane {
     private let log: QAEventLog
     private let state: WorkspaceFilesState
     private let search = TextBox()
+    private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
     private let list = StackPanel()
     private let listScroller = ScrollViewer()
     private let fileSlot = Border()
@@ -49,16 +51,15 @@ final class WorkspaceFilesPane {
         let place: Place
     }
 
-    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil, fileTasks: FileTaskServices? = nil,
-         onClose: @escaping @MainActor () -> Void) {
+    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil, fileTasks: FileTaskServices? = nil) {
         self.fileTasks = FileTasksRow(fileTasks, log: log)
         self.fileTasks.view.padding = Thickness(left: 10, top: 0, right: 10, bottom: 6)
         self.source = source
         self.openPage = openPage
         self.log = log
         switch source {
-        case .local:
-            state = WorkspaceFilesState()
+        case let .explorer(_, state, _), let .file(_, state, _, _):
+            self.state = state
         case let .remote(model, taskID):
             let state = WorkspaceFilesState(preferences: model.files.panel(for: taskID),
                                             provider: RemoteWorkspaceFiles(model: model, taskID: taskID))
@@ -68,10 +69,12 @@ final class WorkspaceFilesPane {
             }
             self.state = state
         }
-        make(onClose: onClose)
+        make()
         follow()
-        loadIndex(force: false)
+        load(force: false)
     }
+
+    var headerActions: [FrameworkElement] { [refresh] }
 
     func stop() {
         isStopped = true
@@ -83,7 +86,7 @@ final class WorkspaceFilesPane {
 
     private var workspace: URL {
         switch source {
-        case let .local(workspace): workspace
+        case let .explorer(workspace, _, _), let .file(workspace, _, _, _): workspace
         case let .remote(_, taskID):
             state.resolvedWorkspace
                 ?? URL(string: "yardlet-remote://files/" + (taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID))
@@ -91,14 +94,27 @@ final class WorkspaceFilesPane {
         }
     }
 
-    func open(_ url: URL) {
-        state.open(url, in: workspace)
-        log.write("files: opening \(url.lastPathComponent)")
-        if let document = state.document, drawn?.place == .file(document.id, .source) { showRequestedLine() }
+    private var showsList: Bool {
+        if case .file = source { false } else { true }
     }
 
-    private func loadIndex(force: Bool) {
+    private func open(_ url: URL) {
+        switch source {
+        case let .explorer(_, _, open), let .file(_, _, open, _): open(url)
+        case .remote: state.open(url, in: workspace)
+        }
+    }
+
+    private func load(force: Bool) {
         guard !isStopped else { return }
+        guard showsList else {
+            if force, let path = state.preferences.selectedPath {
+                state.open(WorkspaceFileLocation(relativePath: path), in: workspace, refresh: true)
+            } else {
+                state.restore(in: workspace)
+            }
+            return
+        }
         if case .remote = source, connected != true { return }
         indexTask?.cancel()
         let state = state
@@ -107,6 +123,7 @@ final class WorkspaceFilesPane {
             await state.loadIndex(in: workspace, force: force)
             guard let self, !Task.isCancelled, !self.isStopped else { return }
             self.log.write("files: \(state.index.paths.count)")
+            guard case .remote = self.source else { return }
             if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
             } else {
@@ -115,17 +132,13 @@ final class WorkspaceFilesPane {
         }
     }
 
-    private func make(onClose: @escaping @MainActor () -> Void) {
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+    private func make() {
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        let refresh = ComposerParts.iconButton(ConversationStyle.Glyph.sync, name: L10n.string("Refresh"),
-                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        refresh.click.addHandler { [weak self] _, _ in self?.loadIndex(force: true) }
-        view.children.append(SidePanelParts.toolbar(title: L10n.string("Files"), trailing: [refresh], onClose: onClose))
-
+        refresh.click.addHandler { [weak self] _, _ in self?.load(force: true) }
         search.placeholderText = L10n.string("Find files")
         search.text = state.preferences.query
         search.fontSize = 12
@@ -135,20 +148,20 @@ final class WorkspaceFilesPane {
             guard let self else { return }
             let query = self.search.text
             if self.state.preferences.query != query { self.state.preferences.query = query }
-            if self.state.preferences.selectedPath != nil { self.state.showPicker() }
+            if case .remote = self.source, self.state.preferences.selectedPath != nil { self.state.showPicker() }
         }
-        try? Grid.setRow(search, 1)
+        search.visibility = showsList ? .visible : .collapsed
         view.children.append(search)
 
         list.padding = Thickness(left: 6, top: 0, right: 6, bottom: 8)
         listScroller.content = list
         listScroller.verticalScrollBarVisibility = .auto
         listScroller.horizontalScrollBarVisibility = .disabled
-        try? Grid.setRow(listScroller, 2)
+        try? Grid.setRow(listScroller, 1)
         view.children.append(listScroller)
-        try? Grid.setRow(fileSlot, 2)
+        try? Grid.setRow(fileSlot, 1)
         view.children.append(fileSlot)
-        try? Grid.setRow(message, 2)
+        try? Grid.setRow(message, 1)
         view.children.append(message)
         try? AutomationProperties.setName(view, L10n.string("Files"))
     }
@@ -169,12 +182,12 @@ final class WorkspaceFilesPane {
         }
         let reconnected = connected == false && isConnected
         connected = isConnected
-        if reconnected { loadIndex(force: true) }
+        if reconnected { load(force: true) }
         draw(Drawn(place: place))
     }
 
     private func currentPlace() -> Drawn.Place {
-        if let path = state.preferences.selectedPath {
+        if !isExplorer, let path = state.preferences.selectedPath {
             if let document = state.document, document.path == path {
                 return .file(document.id, state.previewKind == nil ? .source : state.fileView)
             }
@@ -182,6 +195,7 @@ final class WorkspaceFilesPane {
             if let error = state.fileError { return .fileError(error) }
             return .loading
         }
+        guard showsList else { return state.fileError.map(Drawn.Place.fileError) ?? .loading }
         if let error = state.indexError { return .unavailable(error) }
         if state.isIndexing && state.index.paths.isEmpty { return .indexing }
         _ = state.index.paths.count
@@ -239,7 +253,7 @@ final class WorkspaceFilesPane {
     private func media(_ path: String) -> UIElement {
         let words = L10n.string("Preview unavailable for this file")
         guard let media = state.media else { return noPreview(words, of: path) }
-        let name = path.split(separator: "/").last.map(String.init) ?? path
+        let name = PathRules.current.names(path).last ?? path
         let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
         return switch media.kind {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, unavailable: unavailable)
@@ -258,8 +272,13 @@ final class WorkspaceFilesPane {
         return empty
     }
 
+    private var isExplorer: Bool {
+        if case .explorer = source { true } else { false }
+    }
+
     private func localFile(_ path: String) -> URL? {
-        guard case let .local(workspace) = source, !path.isEmpty else { return nil }
+        if case .remote = source { return nil }
+        guard !path.isEmpty else { return nil }
         return WorkspaceFileLocation.url(for: path, in: workspace)
     }
 
@@ -315,6 +334,7 @@ final class WorkspaceFilesPane {
         for path in matches.prefix(Self.listedLimit) {
             let row = SidePanelParts.row(SidePanelParts.path(path), name: path, isSelected: false) { [weak self] in
                 guard let self else { return }
+                if let file = self.localFile(path) { return self.open(file) }
                 self.state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace)
             }
             offerMenu(on: row, of: path)
@@ -362,10 +382,15 @@ final class WorkspaceFilesPane {
         SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         header.columnSpacing = 4
         header.margin = Thickness(left: 6, top: 0, right: 10, bottom: 4)
-        let back = ComposerParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: L10n.string("Back"), size: 11,
-                                            foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        back.click.addHandler { [weak self] _, _ in self?.state.showPicker() }
-        header.children.append(back)
+        let list: Button
+        if case let .file(_, _, _, show) = source {
+            list = SidePanelParts.headerButton("\u{E8B7}", "Files")
+            list.click.addHandler { _, _ in show() }
+        } else {
+            list = SidePanelParts.headerButton(ConversationStyle.Glyph.chevronLeft, "Back")
+            list.click.addHandler { [weak self] _, _ in self?.state.showPicker() }
+        }
+        header.children.append(list)
         let name = SidePanelParts.path(path)
         try? Grid.setColumn(name, 1)
         offerMenu(on: name, of: path)
@@ -406,7 +431,7 @@ final class WorkspaceFilesPane {
         return grid
     }
 
-    private func showRequestedLine() {
+    func showRequestedLine() {
         guard let shown, let wanted = state.requestedLocation else { return }
         state.didNavigate(state.navigationID)
         shown.mark.visibility = .collapsed
@@ -448,7 +473,10 @@ final class WorkspaceFilesPane {
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = stack
         try? AutomationProperties.setName(scroller, document.path)
-        shown = ShownFile(scroller: scroller, text: text, numbers: numbers, mark: mark, lines: excerpt.lineCount)
+        shown = ShownFile(scroller: scroller, text: text, numbers: numbers, mark: mark, lines: excerpt.lineCount,
+                          bookmark: state.preferences.bookmarks[document.path]) { [weak self] in
+            self?.state.preferences.bookmarks[document.path] = $0
+        }
         return fileFrame(path: document.path, notice: notice, body: scroller)
     }
 }
@@ -462,8 +490,13 @@ private final class ShownFile {
     let mark: Border
     let lines: Int
     var wanted: Int?
+    private var bookmark: FileReadingBookmark?
+    private let keep: @MainActor (FileReadingBookmark) -> Void
 
-    init(scroller: ScrollViewer, text: TextBlock, numbers: TextBlock, mark: Border, lines: Int) {
+    init(scroller: ScrollViewer, text: TextBlock, numbers: TextBlock, mark: Border, lines: Int, bookmark: FileReadingBookmark?,
+         keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
+        self.bookmark = bookmark
+        self.keep = keep
         self.scroller = scroller
         self.text = text
         self.numbers = numbers
@@ -471,18 +504,47 @@ private final class ShownFile {
         self.lines = lines
         text.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+        scroller.viewChanged.addHandler { [weak self] _, args in
+            if args?.isIntermediate == false { self?.keepPlace() }
+        }
+        spaceLines()
         CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
     }
 
     private func followFont() {
         mark.visibility = .collapsed
         for block in [numbers, text] { CodeFont.shared.apply(to: block, size: 12) }
+        spaceLines()
+    }
+
+    private func spaceLines() {
+        for block in [numbers, text] {
+            block.lineStackingStrategy = .blockLineHeight
+            block.lineHeight = (CodeFont.shared.size(12) * 1.4).rounded()
+        }
+    }
+
+    private var lineHeight: Double { text.actualHeight / Double(max(1, lines)) }
+
+    private func keepPlace() {
+        guard bookmark == nil, wanted == nil, lineHeight > 0 else { return }
+        let offset = max(0, scroller.verticalOffset - Self.top), line = Int(offset / lineHeight)
+        keep(FileReadingBookmark(line: line + 1, lineOffset: offset - Double(line) * lineHeight,
+                                 horizontalOffset: scroller.horizontalOffset))
     }
 
     func place() {
-        guard let wanted, text.actualHeight > 0, scroller.actualHeight > 0 else { return }
+        guard text.actualHeight > 0, scroller.actualHeight > 0 else { return }
+        let height = lineHeight, bookmark = bookmark
+        self.bookmark = nil
+        guard let wanted else {
+            guard let bookmark else { return }
+            let top = Self.top + Double(min(bookmark.line, lines) - 1) * height + bookmark.lineOffset
+            _ = try? scroller.changeView(bookmark.horizontalOffset, top, nil, true)
+            return
+        }
         self.wanted = nil
-        let height = text.actualHeight / Double(max(1, lines)), top = Self.top + Double(wanted - 1) * height
+        let top = Self.top + Double(wanted - 1) * height
         mark.height = height
         mark.margin = Thickness(left: 0, top: top, right: 0, bottom: 0)
         mark.visibility = .visible

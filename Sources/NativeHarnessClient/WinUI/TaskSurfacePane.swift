@@ -198,9 +198,9 @@ final class TaskSurfacePane {
         let details = TaskDetailPanes(model: model, controls: agentControls) { [conversations] request, response, session in
             conversations.answer(request, response, in: session)
         }
-        sidePanel.makeDetail = { detail, target, onClose in
+        sidePanel.makeDetail = { detail, target in
             guard case let .local(id, _, _) = target else { return nil }
-            return details.make(detail, in: id, onClose: onClose)
+            return details.make(detail, in: id)
         }
         railFeed.onRead = { [weak self] in self?.railPane.show($0) }
         railChips.host = window.root

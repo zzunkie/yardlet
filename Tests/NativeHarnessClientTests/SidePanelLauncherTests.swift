@@ -20,10 +20,10 @@ final class SidePanelLauncherTests: XCTestCase {
             WorkSurfaceTab(id: "task:\(index)", title: index == 7 ? "Tidy the release notes" : "Task \(index)",
                            systemName: "text.bubble", detail: index == 8 ? "yardlet" : "landing")
         }
-        XCTAssertEqual(SidePanelLauncher.shown(tasks, query: "").map(\.id), (0..<6).map { "task:\($0)" })
-        XCTAssertEqual(SidePanelLauncher.shown(tasks, query: " release ").map(\.id), ["task:7"])
-        XCTAssertEqual(SidePanelLauncher.shown(tasks, query: "YARD").map(\.id), ["task:8"])
-        XCTAssertEqual(SidePanelLauncher.shown(tasks, query: "missing task"), [])
+        XCTAssertEqual(SidePanelLauncherList.shown(tasks, query: "").map(\.id), (0..<6).map { "task:\($0)" })
+        XCTAssertEqual(SidePanelLauncherList.shown(tasks, query: " release ").map(\.id), ["task:7"])
+        XCTAssertEqual(SidePanelLauncherList.shown(tasks, query: "YARD").map(\.id), ["task:8"])
+        XCTAssertEqual(SidePanelLauncherList.shown(tasks, query: "missing task"), [])
     }
 
     func testATaskTabNamesItsTaskWithItsHarnessAndProject() {

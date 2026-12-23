@@ -122,7 +122,7 @@ struct TaskDetail: View {
                             pages: { [workspaceState] in
                                 TaskSidePanelTabs.visitedPageTabs(workspaceState.browserTabs,
                                                                   icons: workspaceState.browserClient?.addressHistory,
-                                                                  limit: SidePanelLauncher.pageCount)
+                                                                  limit: SidePanelLauncherList.pageCount)
                             },
                             tasks: { [sidePanelTasks] in sidePanelTasks?.choiceTabs() ?? [] },
                             onOpen: openSidePanel,
@@ -870,7 +870,7 @@ struct TaskDetail: View {
             },
             activeID: panelState.trailingSurfaceID,
             choices: sidePanelChoices,
-            taskChoices: { tasks?.choiceTabs(limit: SidePanelTaskServices.menuCount) ?? [] },
+            taskChoices: { tasks?.choiceTabs(limit: SidePanelLauncherList.menuCount) ?? [] },
             select: { id in showSidePanelTab(id) },
             open: { id in openSidePanel(id) },
             closeTab: { id in closeSidePanelTab(id) },

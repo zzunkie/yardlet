@@ -12,19 +12,6 @@ struct SidePanelLauncher: View {
     @State private var query = ""
     @FocusState private var isSearchFocused: Bool
 
-    nonisolated static let recentCount = CommandPaletteSelection.recentTaskCount
-    nonisolated static let matchLimit = CommandPaletteSelection.taskLimit
-    static let pageCount = 5
-
-    static func shown(_ tasks: [WorkSurfaceTab], query: String) -> [WorkSurfaceTab] {
-        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
-        guard !normalized.isEmpty else { return Array(tasks.prefix(recentCount)) }
-        return Array(tasks.filter {
-            $0.title.localizedLowercase.contains(normalized)
-                || ($0.detail?.localizedLowercase.contains(normalized) ?? false)
-        }.prefix(matchLimit))
-    }
-
     var body: some View {
         let tasks = tasks()
         let pages = pages()
@@ -56,7 +43,7 @@ struct SidePanelLauncher: View {
     }
 
     private func taskSection(_ tasks: [WorkSurfaceTab]) -> some View {
-        let shown = Self.shown(tasks, query: query)
+        let shown = SidePanelLauncherList.shown(tasks, query: query)
         return VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Tasks"))
                 .font(.system(size: 12))

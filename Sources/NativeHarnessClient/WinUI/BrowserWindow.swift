@@ -125,13 +125,7 @@ final class BrowserWindow {
 final class BrowserElsewherePane {
     let view = Grid()
 
-    init(show: @escaping @MainActor () -> Void, dock: @escaping @MainActor () -> Void, onClose: @escaping @MainActor () -> Void) {
-        let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close panel"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-        close.horizontalAlignment = .right
-        close.verticalAlignment = .top
-        close.margin = Thickness(left: 0, top: 8, right: 8, bottom: 0)
-        close.click.addHandler { _, _ in onClose() }
+    init(show: @escaping @MainActor () -> Void, dock: @escaping @MainActor () -> Void) {
         let words = ConversationStyle.text(L10n.string("This browser is open in a separate window."),
                                            size: ConversationStyle.calloutSize, tone: .secondary)
         words.textAlignment = .center
@@ -150,7 +144,6 @@ final class BrowserElsewherePane {
         stack.verticalAlignment = .center
         for element in [icon, words, buttons] as [UIElement] { stack.children.append(element) }
         view.children.append(stack)
-        view.children.append(close)
         try? AutomationProperties.setName(view, L10n.string("Browser"))
     }
 }

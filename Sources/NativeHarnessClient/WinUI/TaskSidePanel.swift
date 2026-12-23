@@ -6,30 +6,31 @@ import YardletRemote
 
 @MainActor
 final class TaskSidePanel {
-    enum Mode: Equatable {
-        case review, browser, files, sideChat
-        case detail(TaskSideDetail)
+    typealias Navigation = TaskSurfaceNavigationProjection
 
-        init?(shownIn panels: TaskSurfaceNavigationProjection.PanelState) {
-            if TaskSurfaceNavigationProjection.browserKey(inTab: panels.trailingSurfaceID) != nil {
-                self = .browser
-            } else if panels.trailingSurfaceID == Self.sideChatTab {
-                self = .sideChat
-            } else {
-                return nil
-            }
-        }
+    enum Mode: Equatable {
+        case review, browser, files, sideChat, launcher
+        case file(String)
+        case detail(TaskSideDetail)
 
         static let sideChatTab = "sideChat"
 
-        static func closingSideChat(
-            in panels: TaskSurfaceNavigationProjection.PanelState
-        ) -> TaskSurfaceNavigationProjection.PanelState {
-            TaskSurfaceNavigationProjection.hidingTrailing(
-                TaskSurfaceNavigationProjection.closingTrailingTab(sideChatTab, in: panels))
+        init?(tab id: String?) {
+            switch id {
+            case "diff": self = .review
+            case "files": self = .files
+            case Self.sideChatTab: self = .sideChat
+            case Navigation.launcherID: self = .launcher
+            default:
+                if let path = Navigation.filePath(inTab: id) {
+                    self = .file(path)
+                } else if Navigation.browserKey(inTab: id) != nil {
+                    self = .browser
+                } else {
+                    return nil
+                }
+            }
         }
-
-        var isInWorkspace: Bool { self == .browser || self == .sideChat }
 
         var isDetail: Bool {
             if case .detail = self { true } else { false }
@@ -40,7 +41,9 @@ final class TaskSidePanel {
             case .review: "review"
             case .browser: "browser"
             case .files: "files"
+            case .file: "file"
             case .sideChat: "side chat"
+            case .launcher: "new tab"
             case .detail(.subtask): "child conversation"
             case .detail(.panel(.claudeTaskOutput)), .detail(.panel(.codexTerminal)): "output"
             case .detail(.panel): "agent conversation"
@@ -76,7 +79,7 @@ final class TaskSidePanel {
         }
     }
     var sideChat: (@MainActor () -> SideChatPane?)?
-    var makeDetail: (@MainActor (TaskSideDetail, Target, _ onClose: @escaping @MainActor () -> Void) -> (any TaskSideDetailPane)?)?
+    var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
     private let workspaces: TaskWorkspaceStore?
     private let log: QAEventLog
@@ -87,16 +90,20 @@ final class TaskSidePanel {
     var fileTasks: @MainActor (UUID) -> FileTaskServices? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let frame: SidePanelFrame
+    private let strip = SidePanelStrip(name: L10n.string("Tabs"), addName: L10n.string("Open panel"))
+    private let addMenu = MenuFlyout()
+    private let body = Grid()
+    private let slot = Border()
     private var remoteLayout = TaskWorkspacePreferences()
+    private var remotePanels: [String: Navigation.PanelState] = [:]
     private var target: Target?
-    private var modes: [String: Mode] = [:]
-    private var lastModes: [String: Mode] = [:]
-    private var behindDetail: [String: Mode] = [:]
+    private var details: [String: TaskSideDetail] = [:]
+    private var behindDetail: [String: String] = [:]
     private var offeredByHost: [Mode] = []
     private var content: Content?
     private var generation = 0
     private var workspaceReads = 0
-    private var shownInWorkspace: Mode?
+    private var stripReads = 0
     private var isBrowserElsewhere = false
     private var placedElsewhere = false
     private(set) var state = State()
@@ -107,6 +114,7 @@ final class TaskSidePanel {
         case browser(BrowserPanel)
         case browserElsewhere(BrowserElsewherePane)
         case sideChat(SideChatPane)
+        case launcher(SidePanelLauncherPane)
         case detail(any TaskSideDetailPane)
 
         func stop() {
@@ -116,7 +124,17 @@ final class TaskSidePanel {
             case let .browser(panel): panel.stop()
             case .browserElsewhere: break
             case let .sideChat(pane): pane.show(nil)
+            case let .launcher(pane): pane.stop()
             case let .detail(pane): pane.close()
+            }
+        }
+
+        var actions: [FrameworkElement] {
+            switch self {
+            case let .review(pane): pane.headerActions
+            case let .files(pane): pane.headerActions
+            case let .detail(pane): pane.headerActions
+            case .browser, .browserElsewhere, .sideChat, .launcher: []
             }
         }
 
@@ -127,6 +145,7 @@ final class TaskSidePanel {
             case let .browser(panel): panel.view
             case let .browserElsewhere(pane): pane.view
             case let .sideChat(pane): pane.view
+            case let .launcher(pane): pane.view
             case let .detail(pane): pane.view
             }
         }
@@ -140,6 +159,18 @@ final class TaskSidePanel {
         frame.preferences = { [weak self] in self?.preferences ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.preferences = $0 }
         frame.onClose = { [weak self] in self?.closeAll() }
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            body.rowDefinitions.append(row)
+        }
+        body.children.append(strip.view)
+        try? Grid.setRow(slot, 1)
+        body.children.append(slot)
+        strip.closePanel = { [weak self] in self?.closeAll() }
+        strip.perform = { [weak self] action, id in self?.perform(action, on: id) }
+        addMenu.opening.addHandler { [weak self] _, _ in self?.fillAddMenu() }
+        strip.offer(addMenu)
     }
 
     var keepsRail: @MainActor () -> Bool {
@@ -155,20 +186,45 @@ final class TaskSidePanel {
         guard target != self.target else { return }
         self.target = target
         if case .remote = target { followHost() } else { generation += 1 }
-        shownInWorkspace = nil
         followWorkspace()
         apply()
     }
 
+    private var panels: Navigation.PanelState {
+        get { localWorkspace?.panels ?? target.flatMap { remotePanels[$0.key] } ?? Navigation.PanelState() }
+        set {
+            if let workspace = localWorkspace {
+                workspace.setPanels(newValue)
+            } else if let target {
+                remotePanels[target.key] = Navigation.reconciled(newValue)
+            }
+        }
+    }
+
     func toggle(_ mode: Mode) {
-        guard let target, state.offered.contains(mode) else { return }
-        let opens = state.mode != mode
-        showInWorkspace(opens && mode.isInWorkspace ? mode : nil)
-        behindDetail[target.key] = nil
-        modes[target.key] = opens ? mode : nil
-        log.write("side panel: \(opens ? mode.word : "closed")")
+        guard state.offered.contains(mode) else { return }
+        if state.mode == mode { closeAll() } else { show(mode) }
+    }
+
+    private func show(_ mode: Mode) {
+        let tab: String? = switch mode {
+        case .review: "diff"
+        case .files: "files"
+        case .sideChat: Mode.sideChatTab
+        case .launcher: Navigation.launcherID
+        case .browser: Navigation.latestBrowserTab(in: panels) ?? Navigation.browserTabID(UUID())
+        case let .file(path): Navigation.fileTabID(path)
+        case .detail: nil
+        }
+        if let tab { select(tab) }
+        if mode == .sideChat { startSideChat() }
+    }
+
+    private func select(_ id: String) {
+        endDetail()
+        panels = Navigation.showing(id, in: panels)
         apply()
-        if opens { startSideChat() }
+        log.write("side panel: \(state.mode?.word ?? "closed")")
     }
 
     func openSideChat() {
@@ -180,21 +236,32 @@ final class TaskSidePanel {
     }
 
     func toggle() {
-        guard let target else { return }
+        guard target != nil, !state.offered.isEmpty else { return }
         guard state.mode == nil else { return closeAll() }
-        guard let mode = lastModes[target.key].flatMap({ state.offered.contains($0) ? $0 : nil }) ?? state.offered.first
-        else { return }
-        toggle(mode)
+        select(Self.reopenedTab(in: panels) { mode(of: $0) != nil })
+        if case let .launcher(pane) = content { pane.focus() }
+    }
+
+    nonisolated static func reopenedTab(in panels: Navigation.PanelState, canShow: (String) -> Bool) -> String {
+        var panels = panels
+        panels.trailingTabs.removeAll { !canShow($0) }
+        return Navigation.reopenedTrailingTab(in: panels)
     }
 
     func openFile(_ url: URL) {
-        guard case let .local(_, workspace, _) = target else { return }
-        if let folder = WorkspaceFileLocation.folder(url, in: workspace) {
-            WindowsFileExplorer.open(folder)
+        guard case let .local(_, folder, _) = target, let workspace = localWorkspace else { return }
+        if let shown = WorkspaceFileLocation.folder(url, in: folder) {
+            WindowsFileExplorer.open(shown)
             return
         }
-        if state.mode != .files { toggle(.files) }
-        if case let .files(pane) = content { pane.open(url) }
+        guard workspace.openFileTab(url, in: folder) else {
+            log.write("files: not opened \(url.lastPathComponent)")
+            return WindowsBeep.refuse()
+        }
+        log.write("files: opening \(url.lastPathComponent)")
+        endDetail()
+        apply()
+        if case let .files(pane) = content { pane.showRequestedLine() }
     }
 
     func openPage(_ url: URL) {
@@ -210,39 +277,70 @@ final class TaskSidePanel {
             WindowsBrowser.openLink(url)
             return
         }
-        followWorkspace()
+        showedPage()
+    }
+
+    private func showedPage() {
+        endDetail()
         apply()
         if case let .browser(panel) = content { panel.takeKeyboard() }
     }
 
     func closeAll() {
-        guard let target, state.mode != nil else { return }
-        showInWorkspace(nil)
-        behindDetail[target.key] = nil
-        modes[target.key] = nil
+        guard target != nil, state.mode != nil else { return }
+        endDetail()
+        panels = Navigation.hidingTrailing(panels)
         log.write("side panel: closed")
         apply()
     }
 
     func open(_ detail: TaskSideDetail) {
         guard let target, makeDetail != nil else { return }
-        if let shown = state.mode, !shown.isDetail { behindDetail[target.key] = shown }
-        modes[target.key] = .detail(detail)
+        var next = panels
+        if state.mode?.isDetail != true { behindDetail[target.key] = next.trailingSurfaceID }
+        details[target.key] = detail
+        next.trailingSurfaceID = TaskPanelDetail.surfaceID
+        panels = next
         log.write("side panel: \(Mode.detail(detail).word)")
         apply()
     }
 
     func close() {
+        guard state.mode?.isDetail == true else { return closeAll() }
+        closeTabs([TaskPanelDetail.surfaceID])
+    }
+
+    private func endDetail() {
+        guard let target, details.removeValue(forKey: target.key) != nil else { return }
+        behindDetail[target.key] = nil
+    }
+
+    private func closeTabs(_ ids: [String]) {
         guard let target else { return }
-        if state.mode == .sideChat { endSideChat(target) } else if state.mode == .browser { showInWorkspace(nil) }
-        let behind = behindDetail.removeValue(forKey: target.key)
-        modes[target.key] = state.mode?.isDetail == true ? behind : nil
+        let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID }
+        if !tabs.isEmpty {
+            if tabs.contains(Mode.sideChatTab) { log.write("side chat: closed") }
+            if let workspace = localWorkspace {
+                workspace.closeSidePanelTabs(tabs)
+            } else {
+                panels = Navigation.closingTrailingTabs(tabs, in: panels)
+            }
+        }
+        if tabs.count < ids.count {
+            let behind = behindDetail[target.key]
+            endDetail()
+            var next = panels
+            next.trailingSurfaceID = behind.flatMap {
+                next.trailingTabs.contains($0) || $0 == Navigation.launcherID ? $0 : nil
+            }
+            panels = next
+        }
         apply()
     }
 
     func forgetAll() {
-        modes = [:]
-        lastModes = [:]
+        remotePanels = [:]
+        details = [:]
         behindDetail = [:]
         show(nil)
     }
@@ -256,48 +354,20 @@ final class TaskSidePanel {
         localWorkspace.flatMap { $0.browserClient == nil ? nil : $0 }
     }
 
-    private func showInWorkspace(_ mode: Mode?) {
-        guard let workspace = localWorkspace, mode != nil || shownInWorkspace != nil else { return }
-        let panels = workspace.panels
-        let tab: String? = switch mode {
-        case .sideChat: Mode.sideChatTab
-        case .browser: TaskSurfaceNavigationProjection.latestBrowserTab(in: panels)
-            ?? TaskSurfaceNavigationProjection.browserTabID(UUID())
-        default: nil
-        }
-        workspace.setPanels(tab.map { TaskSurfaceNavigationProjection.showing($0, in: panels) }
-            ?? TaskSurfaceNavigationProjection.hidingTrailing(panels))
-        shownInWorkspace = mode
-    }
-
-    private func endSideChat(_ target: Target) {
-        guard let workspace = localWorkspace else { return }
-        shownInWorkspace = nil
-        lastModes[target.key] = nil
-        workspace.setPanels(Mode.closingSideChat(in: workspace.panels))
-        log.write("side chat: closed")
-    }
-
     private func followWorkspace() {
         workspaceReads += 1
         let read = workspaceReads
-        guard let target, let workspace = localWorkspace else { return }
-        let (shown, isElsewhere) = withObservationTracking {
-            (Mode(shownIn: workspace.panels), workspace.isBrowserPoppedOut)
+        guard let workspace = localWorkspace else { return }
+        isBrowserElsewhere = withObservationTracking {
+            _ = workspace.panels
+            _ = workspace.hasRepository
+            return workspace.isBrowserPoppedOut
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.workspaceReads == read else { return }
                 self.followWorkspace()
                 self.apply()
             }
-        }
-        shownInWorkspace = shown
-        isBrowserElsewhere = isElsewhere
-        let mode = modes[target.key]
-        if mode?.isDetail == true {
-            if shown != nil || behindDetail[target.key]?.isInWorkspace == true { behindDetail[target.key] = shown }
-        } else if shown != nil || mode?.isInWorkspace == true {
-            modes[target.key] = shown
         }
     }
 
@@ -325,22 +395,168 @@ final class TaskSidePanel {
         return offers
     }
 
-    private func apply() {
-        let offered: [Mode] = switch target {
+    private func mode(of id: String?) -> Mode? {
+        if id == TaskPanelDetail.surfaceID { return target.flatMap { details[$0.key] }.map(Mode.detail) }
+        guard let mode = Mode(tab: id) else { return nil }
+        return switch mode {
+        case .detail: mode
+        case .launcher: offered.isEmpty ? nil : mode
+        case .file: localWorkspace == nil ? nil : mode
+        default: offered.contains(mode) ? mode : nil
+        }
+    }
+
+    private var offered: [Mode] {
+        switch target {
         case .local: offeredHere
         case .remote: offeredByHost
         case nil: []
         }
-        let wanted = target.flatMap { modes[$0.key] }.flatMap { $0.isDetail || offered.contains($0) ? $0 : nil }
+    }
+
+    private func apply() {
+        let wanted = mode(of: panels.trailingSurfaceID)
         let next = State(offered: offered, mode: wanted, isTerminalShown: target == nil ? nil : terminal?.isShown)
+        let opens = state.mode == nil && next.mode != nil
         let changedContent = next.mode != state.mode || placedTarget != target
             || next.mode == .browser && placedElsewhere != isBrowserElsewhere
+        let changed = next != state
+        let movesKeyboard = changedContent && next.mode != nil && placedTarget == target && hasKeyboard
+        state = next
         if changedContent { place(next.mode) }
-        if let target, let mode = next.mode, !mode.isDetail { lastModes[target.key] = mode }
-        if next != state {
-            state = next
-            onState()
+        followStrip()
+        if movesKeyboard { strip.focusShown() }
+        if opens { findRepository() }
+        if changed { onState() }
+    }
+
+    private var hasKeyboard: Bool {
+        if case let .browser(panel) = content, panel.hasPageKeyboard || panel.hasControlKeyboard { return true }
+        return frame.hasKeyboard
+    }
+
+    private func findRepository() {
+        guard case let .local(_, folder, roots) = target, let workspace = localWorkspace else { return }
+        Task { [weak workspace] in
+            guard let found = try? await GitDiffService().repositories(containing: [folder] + roots) else { return }
+            workspace?.hasRepository = !found.isEmpty
         }
+    }
+
+    private func followStrip() {
+        stripReads += 1
+        let read = stripReads
+        guard state.mode != nil else { return }
+        let items = withObservationTracking {
+            stripItems()
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.stripReads == read else { return }
+                self.followStrip()
+            }
+        }
+        strip.show(items)
+    }
+
+    private func stripItems() -> [SidePanelStrip.Item] {
+        let panels = panels, workspace = localWorkspace, shown = panels.trailingSurfaceID
+        let paths = workspace?.openFilePaths ?? []
+        var items = panels.trailingTabs.compactMap { id -> SidePanelStrip.Item? in
+            guard mode(of: id) != nil else { return nil }
+            if let workspace, let page = BrowserTabCommands.item(id, isShown: id == shown, in: workspace) { return page }
+            return TaskSidePanelTabs.tab(id, filePaths: paths, browserTabs: nil, simulator: nil, fileSymbol: { _ in "doc.text" })
+                .map { SidePanelStrip.Item(tab: $0, isShown: id == shown) }
+        }
+        switch state.mode {
+        case let .detail(detail):
+            items.append(.init(tab: WorkSurfaceTab(id: TaskPanelDetail.surfaceID, title: detail.title, systemName: detail.symbol),
+                               isShown: true))
+        case .launcher:
+            items.append(.init(tab: WorkSurfaceTab(id: Navigation.launcherID, title: L10n.string("New tab"), systemName: "plus"),
+                               isShown: true))
+        default: break
+        }
+        return items
+    }
+
+    private func perform(_ action: SidePanelStrip.Action, on id: String) {
+        switch action {
+        case .show: if id != panels.trailingSurfaceID { select(id) }
+        case .close: closeTabs([id])
+        case .closeOthers: closeTabs(Navigation.otherTabs(than: id, in: panels))
+        case .closeToTheRight: closeTabs(Navigation.tabs(rightOf: id, in: panels))
+        case let .page(action, key):
+            guard let workspace = browserWorkspace else { return }
+            guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
+            if action == .newToTheRight || action == .duplicate { showedPage() }
+        }
+    }
+
+    private func refuseTab() {
+        if case let .browser(panel) = content { panel.refuseTab() } else { WindowsBeep.refuse() }
+    }
+
+    private var choices: [WorkSurfaceTab] {
+        var offersReview = localWorkspace?.hasRepository
+        if offersReview == false, case let .local(id, _, _) = target, lastTurn(id).diff != nil { offersReview = true }
+        let offered = offered
+        let choices = TaskSidePanelTabs.choices(canOpenSideChat: offered.contains(.sideChat), offersReview: offersReview,
+                                                offersSimulator: false) { id in
+            switch id {
+            case "diff": WindowsShortcut.surfaceReview.keys
+            case "terminal": WindowsShortcut.toggleTerminal.keys
+            case "browser": WindowsShortcut.surfaceBrowser.keys
+            default: nil
+            }
+        }
+        return choices.filter { choice in
+            switch choice.id {
+            case "diff": offered.contains(.review)
+            case "terminal": terminal != nil
+            case "browser": offered.contains(.browser)
+            case "files": offered.contains(.files)
+            default: choice.isAvailable
+            }
+        }
+    }
+
+    private func openChoice(_ id: String) {
+        switch id {
+        case "terminal":
+            if state.mode == .launcher { closeTabs([Navigation.launcherID]) }
+            if terminal?.isShown == false { terminal?.toggle() } else { terminal?.focus() }
+        case "browser":
+            guard browserWorkspace?.openBrowserTab() != nil else { return refuseTab() }
+            showedPage()
+        case Mode.sideChatTab: show(.sideChat)
+        default: select(id)
+        }
+    }
+
+    private func fillAddMenu() {
+        addMenu.items.clear()
+        for choice in choices {
+            let item = TaskActions.item(choice.title) { [weak self] in self?.openChoice(choice.id) }
+            let icon = FontIcon()
+            icon.glyph = SidePanelTabGlyphs.glyph(choice.systemName)
+            item.icon = icon
+            addMenu.items.append(item)
+        }
+    }
+
+    private func launcher() -> SidePanelLauncherPane {
+        SidePanelLauncherPane(read: { [weak self] in
+            guard let self else { return .init() }
+            let workspace = self.browserWorkspace
+            let pages = workspace.map {
+                TaskSidePanelTabs.visitedPageTabs($0.browserTabs, icons: $0.browserClient?.addressHistory,
+                                                  limit: SidePanelLauncherList.pageCount)
+            }
+            return .init(choices: self.choices, pages: pages ?? [])
+        }, open: { [weak self] in self?.openChoice($0) }, openPage: { [weak self] address in
+            guard let url = URL(string: address) else { return }
+            self?.openPage(url)
+        }, removePage: { [weak self] in self?.localWorkspace?.browserTabs.removeVisited($0) })
     }
 
     var windowHandle: @MainActor () -> UInt64 = { 0 }
@@ -348,44 +564,52 @@ final class TaskSidePanel {
 
     private func place(_ mode: Mode?) {
         let hadKeyboard = frame.hasKeyboard
-        defer { if hadKeyboard, mode?.isInWorkspace != true { onLeave() } }
+        defer { if hadKeyboard, mode == nil { onLeave() } }
         content?.stop()
         content = nil
-        frame.clear()
+        slot.child = nil
+        strip.show(actions: [])
         placedTarget = target
         placedElsewhere = isBrowserElsewhere
         guard let mode, let target else { return frame.show(nil) }
-        let close: @MainActor () -> Void = { [weak self] in self?.close() }
         switch (mode, target) {
         case let (.review, .local(_, workspace, roots)):
             content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots),
-                                             context: reviewContext(target), log: log, onClose: close))
-        case let (.files, .local(id, workspace, _)):
+                                             context: reviewContext(target), log: log))
+        case let (.files, .local(_, folder, _)):
+            guard let files = localWorkspace?.files else { break }
+            let source = WorkspaceFilesPane.Source.explorer(workspace: folder, files) { [weak self] in self?.openFile($0) }
+            content = .files(WorkspaceFilesPane(source: source, log: log))
+        case let (.file(path), .local(id, folder, _)):
             var openPage: (@MainActor (URL) -> Void)?
             if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
-            content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log, openPage: openPage,
-                                                fileTasks: fileTasks(id), onClose: close))
+            guard let reader = localWorkspace?.fileTabs.reader(for: path, in: folder) else { break }
+            let source = WorkspaceFilesPane.Source.file(workspace: folder, reader, open: { [weak self] in self?.openFile($0) },
+                                                        list: { [weak self] in self?.select("files") })
+            content = .files(WorkspaceFilesPane(source: source, log: log, openPage: openPage, fileTasks: fileTasks(id)))
         case let (.browser, .local(id, _, _)):
-            content = browserContent(id, onClose: close)
+            content = browserContent(id)
+        case (.launcher, _):
+            content = .launcher(launcher())
         case let (.sideChat, .local(id, _, _)):
             if let pane = sideChat?() {
-                pane.onClose = close
                 pane.show(id)
                 content = .sideChat(pane)
             }
-        case (.browser, .remote), (.sideChat, .remote):
+        case (.browser, .remote), (.sideChat, .remote), (.file, .remote):
             break
         case let (.detail(detail), target):
-            content = makeDetail?(detail, target, close).map { .detail($0) }
+            content = makeDetail?(detail, target).map { .detail($0) }
         case let (.review, .remote(taskID)):
             content = host.map {
-                .review(DiffReviewPane(source: .remote($0, taskID: taskID), context: reviewContext(target), log: log,
-                                       onClose: close))
+                .review(DiffReviewPane(source: .remote($0, taskID: taskID), context: reviewContext(target), log: log))
             }
         case let (.files, .remote(taskID)):
-            content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log, onClose: close)) }
+            content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log)) }
         }
-        frame.show(content?.element ?? Border())
+        strip.show(actions: content?.actions ?? [])
+        slot.child = content?.element
+        if !frame.isShown { frame.show(body) }
         if case let .browser(panel) = content {
             panel.windowHandle = windowHandle
             panel.start()
@@ -407,14 +631,14 @@ final class TaskSidePanel {
                                       openPage: openPage, fileTasks: fileTasks(id))
     }
 
-    private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {
+    private func browserContent(_ id: UUID) -> Content? {
         guard let workspace = browserWorkspace, let client = workspace.browserClient else { return nil }
         if isBrowserElsewhere {
             return .browserElsewhere(BrowserElsewherePane(show: { BrowserWindows.shared.show(id) },
-                                                          dock: { BrowserWindows.shared.dock(id) }, onClose: onClose))
+                                                          dock: { BrowserWindows.shared.dock(id) }))
         }
         let attach: @MainActor (BrowserComment) -> Void = { [attachElement] in attachElement(id, $0) }
-        let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach, onClose: onClose)
+        let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach)
         panel.moveOut = { [weak self] in
             guard let self else { return }
             BrowserWindows.shared.open(BrowserWindowRequest(

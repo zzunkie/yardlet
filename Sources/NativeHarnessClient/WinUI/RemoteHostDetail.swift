@@ -71,9 +71,9 @@ final class RemoteHostDetail {
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
         panel.onLeave = { [weak self] in self?.pane.focus() }
-        panel.makeDetail = { [model] detail, target, onClose in
-            guard case let .remote(taskID) = target, case let .subtask(activityID, title) = detail else { return nil }
-            return TaskDetailPanes.remoteSubtask(activityID, title: title, taskID: taskID, model: model, onClose: onClose)
+        panel.makeDetail = { [model] detail, target in
+            guard case let .remote(taskID) = target, case let .subtask(activityID, _) = detail else { return nil }
+            return TaskDetailPanes.remoteSubtask(activityID, taskID: taskID, model: model)
         }
         for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
             let row = RowDefinition()

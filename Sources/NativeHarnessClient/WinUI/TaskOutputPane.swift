@@ -9,26 +9,16 @@ final class TaskOutputPane {
     let view = Grid()
 
     private let slot = Border()
-    private let copyButton: Button
+    private let copyButton = SidePanelParts.headerButton("\u{E8C8}", "Copy output")
     private let words: TextBlock
     private let scroller = ScrollViewer()
     private let note = SidePanelParts.notice(L10n.string("(Earlier output not shown)"))
     private var work: Task<Void, Never>?
     private var shown: Output?
 
-    init(title: String, isRunning: @escaping @MainActor () -> Bool, read: @escaping @MainActor () async -> Output?,
-         onClose: @escaping @MainActor () -> Void) {
-        copyButton = ComposerParts.iconButton("\u{E8C8}", name: L10n.string("Copy output"), size: 12,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    init(isRunning: @escaping @MainActor () -> Bool, read: @escaping @MainActor () async -> Output?) {
         words = ConversationStyle.text("", size: ConversationStyle.smallCodeSize)
         words.fontFamily = ConversationStyle.codeFont()
-        for height in [SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            view.rowDefinitions.append(row)
-        }
-        view.children.append(SidePanelParts.toolbar(title: title, trailing: [copyButton], onClose: onClose))
-        try? Grid.setRow(slot, 1)
         view.children.append(slot)
         note.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         let stack = RailCards.stack([note, words], spacing: 0)
@@ -52,6 +42,8 @@ final class TaskOutputPane {
             }
         }
     }
+
+    var headerActions: [FrameworkElement] { [copyButton] }
 
     func close() {
         work?.cancel()

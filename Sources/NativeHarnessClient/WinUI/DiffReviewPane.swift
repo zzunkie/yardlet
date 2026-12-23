@@ -63,6 +63,7 @@ final class DiffReviewPane {
     private let limited = SidePanelParts.notice(L10n.string("Preview limited. Some changes are not shown."))
     private let body = Grid()
     private let message = Border()
+    private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
     private var lines: DiffLinesView?
     private var markdownTask: Task<Void, Never>?
     private var shownMarkdown: String?
@@ -83,7 +84,7 @@ final class DiffReviewPane {
     private var generation = 0
     private var connected: Bool?
 
-    init(source: Source, context: Context, log: QAEventLog, onClose: @escaping @MainActor () -> Void) {
+    init(source: Source, context: Context, log: QAEventLog) {
         self.source = source
         self.context = context
         self.log = log
@@ -99,7 +100,7 @@ final class DiffReviewPane {
             reading = remote
             remoteReading = remote
         }
-        make(onClose: onClose)
+        make()
         if case .remote = source { followConnection() } else { load() }
     }
 
@@ -121,16 +122,15 @@ final class DiffReviewPane {
         diffSlot.child = nil
     }
 
-    private func make(onClose: @escaping @MainActor () -> Void) {
+    var headerActions: [FrameworkElement] { [status, refresh] }
+
+    private func make() {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        let refresh = ComposerParts.iconButton(ConversationStyle.Glyph.sync, name: L10n.string("Refresh"),
-                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         refresh.click.addHandler { [weak self] _, _ in self?.load() }
-        view.children.append(SidePanelParts.toolbar(title: L10n.string("Review"), trailing: [status, refresh], onClose: onClose))
         makeBar()
         problem.background = WindowsTheme.subtleFill.brush
         problem.visibility = .collapsed
@@ -454,6 +454,7 @@ final class DiffReviewPane {
         guard reading.mutationUnavailableReason == nil, !isMutating,
               let root = frozen?.workspaceURL ?? shown?.repository else { return }
         let expected = frozen?.snapshot ?? snapshot
+        if hadKeyboard || changeHasKeyboard { _ = try? refresh.focus(.programmatic) }
         isMutating = true
         showProblem(nil)
         drawBar()
