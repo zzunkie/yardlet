@@ -162,6 +162,16 @@ final class TaskSidePanel {
         toggle(mode)
     }
 
+    func openFile(_ url: URL) {
+        guard case let .local(_, workspace, _) = target else { return }
+        if let folder = WorkspaceFileLocation.folder(url, in: workspace) {
+            WindowsFileExplorer.open(folder)
+            return
+        }
+        if state.mode != .files { toggle(.files) }
+        if case let .files(pane) = content { pane.open(url) }
+    }
+
     func openPage(_ url: URL) {
         guard let workspace = browserWorkspace, workspace.openBrowserPage(url) else {
             WindowsBrowser.openLink(url)

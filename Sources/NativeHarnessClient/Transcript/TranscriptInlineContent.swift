@@ -45,6 +45,10 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
                 }
                 continue
             }
+            if let file = run.link.flatMap({ Self.fileOnADrive($0) }) {
+                result[run.range].link = file
+                continue
+            }
             guard let link = run.link, link.scheme == nil, !link.relativeString.hasPrefix("#") else { continue }
             let base = link.relativeString.hasPrefix("~/") ? FileManager.default.homeDirectoryForCurrentUser : directory
             let relative = link.relativeString.hasPrefix("~/") ? String(link.relativeString.dropFirst(2)) : link.relativeString
@@ -52,6 +56,16 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
             result[run.range].link = resolved
         }
         return result
+    }
+
+    static func fileOnADrive(_ link: URL, rules: PathRules = .current) -> URL? {
+        guard rules.isWindows, link.scheme?.count == 1 else { return nil }
+        let parts = link.absoluteString.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let path = parts[0].removingPercentEncoding, rules.isAbsolute(path) else { return nil }
+        let file = URL(filePath: path)
+        guard parts.count > 1, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
+        components.fragment = String(parts[1])
+        return components.url ?? file
     }
 
     private static func render(_ markups: [any Markup], removingEmphasisMarks: Bool) -> AttributedString {
@@ -164,15 +178,10 @@ enum TranscriptFileReference {
     }
 
     static func url(for code: String, in workspace: URL) -> URL? {
-        guard let (path, line) = path(in: code) else { return nil }
-        let file: URL
-        if PathRules.current.isAbsolute(path) {
-            file = URL(filePath: path)
-        } else if path.hasPrefix("~/") {
-            file = FileManager.default.homeDirectoryForCurrentUser.appending(path: String(path.dropFirst(2)))
-        } else {
-            file = workspace.appending(path: path)
-        }
+        guard let (path, line) = path(in: code), WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
+        let file = path.hasPrefix("~/")
+            ? FileManager.default.homeDirectoryForCurrentUser.appending(path: String(path.dropFirst(2)))
+            : WorkspaceFileLocation.url(for: path, in: workspace)
         let standardized = file.standardizedFileURL
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: standardized.path(percentEncoded: false), isDirectory: &isDirectory)

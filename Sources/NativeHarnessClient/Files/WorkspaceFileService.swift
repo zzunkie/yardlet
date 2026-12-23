@@ -65,6 +65,7 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             throw WorkspaceFileError.outsideWorkspace
         }
         var path = target.path(percentEncoded: false)
+        guard names(aFileHere: path, from: workspace) else { throw WorkspaceFileError.outsideWorkspace }
         var line: Int?, column: Int?
         if let fragment = target.fragment,
            let match = fragment.firstMatch(of: /^L?([0-9]+)(?:C([0-9]+))?(?:-L?[0-9]+)?$/) {

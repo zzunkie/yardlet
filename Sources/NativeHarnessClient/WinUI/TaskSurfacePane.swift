@@ -206,8 +206,28 @@ final class TaskSurfacePane {
         terminal.onLeave = { [weak self] in self?.composer.focus() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
+                                           openTask: { [weak self] in self?.openTask($0, in: $1) },
+                                           openFile: { [weak self] in self?.sidePanel.openFile($0) },
                                            openInPanel: { [weak self] in self?.sidePanel.openPage($0) })
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
+    }
+
+    private func openTask(_ link: TaskLink, in place: TaskLinkPlace?) {
+        guard let session = model.store.sessions.first(where: { $0.id == sessionID }) else { return }
+        Task {
+            if case let .conversation(id) = link,
+               let subagent = await model.antigravitySubagents(of: session).first(where: { UUID(uuidString: $0.conversationID) == id }) {
+                sidePanel.open(.panel(.antigravitySubagent(subagent.conversationID, title: subagent.displayTitle)))
+                return
+            }
+            guard let task = await model.task(linkedBy: link) else { return log.write("task link: not found") }
+            log.write("task link: \(task.title)")
+            switch place {
+            case .newTab: window.actions()?.openInNewTab?(task.id)
+            case .splitView: window.actions()?.openInSplitView?(task.id)
+            case .sidePanel, nil: window.openTask(task.id)
+            }
+        }
     }
 
     private func connectRail() {

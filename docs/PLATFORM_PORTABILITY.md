@@ -369,8 +369,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   items has Load more items. Answers draw their
   Markdown from the engine's reading of it (`WinUI/MarkdownView.swift`, `TranscriptMarkdownDocument`): bold,
   italic, code, struck and linked words (a web link opens in the task's browser panel, where there is one, and its menu
-  offers the default browser too, `WinUI/ConversationLinks.swift`; a mail link opens the mail app, and any other
-  address, such as a file or script, stays plain words, `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
+  offers the default browser too, `WinUI/ConversationLinks.swift`; a file opens in the Files panel, a task's link its
+  task, a mail link the mail app, and any other address, such as a script, stays plain words,
+  `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
   (`TranscriptCodeSyntax`), tables as cards, whose columns share the conversation's width as the Mac's do
   (`TranscriptTableWidths`) and scroll sideways when there are too many, and rules; code is in Cascadia Mono, or Consolas where it is missing. A message's
   copy shows while the pointer is over it or the keyboard's focus is in it. A file's change opens to the Mac's diff box

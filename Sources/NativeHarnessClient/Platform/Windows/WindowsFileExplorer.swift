@@ -2,6 +2,11 @@ import Foundation
 import WinSDK
 
 enum WindowsFileExplorer {
+    static func runs(_ url: URL) -> Bool {
+        let kind = "." + url.pathExtension
+        return kind.count > 1 && kind.withCString(encodedAs: UTF16.self) { AssocIsDangerous($0) }
+    }
+
     @discardableResult
     static func reveal(_ url: URL) -> Bool {
         let selection = "/select,\"\(url.nativePath)\""

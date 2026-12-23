@@ -4,32 +4,89 @@ import UWP
 import WinUI
 
 struct ConversationLinks {
+    var workspace: URL?
     var runInTerminal: (@MainActor (String) -> Void)?
+    var openTask: (@MainActor (TaskLink, TaskLinkPlace?) -> Void)?
+    var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
 
-    static func isPage(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
+    static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 
-    @MainActor
-    func open(_ url: URL) {
-        if let openInPanel, Self.isPage(url) { openInPanel(url) } else { WindowsBrowser.openLink(url) }
+    func words(_ content: TranscriptInlineContent) -> AttributedString {
+        openFile == nil ? content.attributed : content.resolved(relativeTo: workspace)
+    }
+
+    func target(_ url: URL) -> URL? {
+        switch ConversationLinkKind(url) {
+        case .task: openTask == nil ? nil : url
+        case .file: openFile == nil || !url.isFileURL ? nil : url
+        case .web, .other: ConversationLinkPolicy.externalURL(url)
+        case .place: nil
+        }
     }
 
     @MainActor
-    func menu(for url: URL) -> MenuFlyout {
-        let menu = MenuFlyout()
-        if Self.isPage(url) {
-            if let openInPanel {
-                menu.items.append(TaskActions.item(L10n.string("Open in the browser panel")) { openInPanel(url) })
-            }
-            menu.items.append(TaskActions.item(L10n.string("Open in default browser")) { WindowsBrowser.openLink(url) })
-            menu.items.append(MenuFlyoutSeparator())
+    func help(_ url: URL) -> String {
+        switch ConversationLinkKind(url) {
+        case .task: L10n.string("Open task")
+        case .file: ConversationLinkMenu.copiedPath(url)
+        default: url.absoluteString
         }
-        menu.items.append(TaskActions.item(L10n.string("Copy link")) { _ = ConversationStyle.copy(url.absoluteString) })
+    }
+
+    @MainActor
+    func open(_ url: URL) {
+        switch ConversationLinkKind(url) {
+        case let .task(link): openTask?(link, TaskKeys.isControlDown ? .newTab : nil)
+        case .file: openFile?(url)
+        case .web: if let openInPanel { openInPanel(url) } else { WindowsBrowser.openLink(url) }
+        case .place: break
+        case .other: WindowsBrowser.openLink(url)
+        }
+    }
+
+    @MainActor
+    func menu(for url: URL, text: String) -> MenuFlyout {
+        let menu = MenuFlyout()
+        var places = ConversationLinkPlaces(taskPlaces: [.newTab, .splitView], browserPanel: openInPanel)
+        if let openTask { places.task = { link, _, place in openTask(link, place) } }
+        let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: true, places: places, workspace: workspace,
+                                                runs: WindowsFileExplorer.runs)
+        for (index, group) in groups.enumerated() {
+            if index > 0 { menu.items.append(MenuFlyoutSeparator()) }
+            for item in group {
+                menu.items.append(TaskActions.item(ConversationLinkMenu.title(item, for: url)) {
+                    perform(item, url: url, text: text, places: places)
+                })
+            }
+        }
         return menu
     }
 
     @MainActor
-    func offerMenu(on block: TextBlock, for links: [(place: Hyperlink, url: URL)]) {
+    private func perform(_ item: ConversationLinkMenu.Item, url: URL, text: String, places: ConversationLinkPlaces) {
+        switch item {
+        case .open: open(url)
+        case .openInNewTab: place(url, .newTab)
+        case .openInSplitView: place(url, .splitView)
+        case .openInSidePanel: place(url, .sidePanel)
+        case .openInBrowserPanel:
+            if let page = WorkspaceFileLocation.webPage(url, in: workspace) { openInPanel?(page) }
+        case .openInDefaultBrowser: WindowsBrowser.openLink(url)
+        case .openInItsApp: WindowsFileExplorer.open(url)
+        case .revealInFinder: WindowsFileExplorer.reveal(url)
+        case .copyLink: _ = ConversationStyle.copy(ConversationLinkMenu.copiedLink(url, text: text))
+        case .copyPath: _ = ConversationStyle.copy(ConversationLinkMenu.copiedPath(url))
+        }
+    }
+
+    @MainActor
+    private func place(_ url: URL, _ place: TaskLinkPlace) {
+        if let link = TaskLink(url) { openTask?(link, place) }
+    }
+
+    @MainActor
+    func offerMenu(on block: TextBlock, for links: [(place: Hyperlink, url: URL, text: String)]) {
         guard !links.isEmpty else { return }
         block.contextRequested.addHandler { sender, args in
             guard let block = sender as? TextBlock, let args else { return }
@@ -39,7 +96,7 @@ struct ConversationLinks {
             args.handled = true
             let options = FlyoutShowOptions()
             options.position = point
-            try? menu(for: link.url).showAt(block, options)
+            try? menu(for: link.url, text: link.text).showAt(block, options)
         }
     }
 

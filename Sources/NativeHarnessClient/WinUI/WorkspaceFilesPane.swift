@@ -30,6 +30,7 @@ final class WorkspaceFilesPane {
     private var connected: Bool?
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
+    private var shown: ShownFile?
 
     private struct ListedKey: Equatable {
         let paths: [String]
@@ -83,6 +84,12 @@ final class WorkspaceFilesPane {
                 ?? URL(string: "yardlet-remote://files/" + (taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID))
                 ?? URL(filePath: "/")
         }
+    }
+
+    func open(_ url: URL) {
+        state.open(url, in: workspace)
+        log.write("files: opening \(url.lastPathComponent)")
+        if let document = state.document, drawn?.place == .file(document.id) { showRequestedLine() }
     }
 
     private func loadIndex(force: Bool) {
@@ -212,6 +219,7 @@ final class WorkspaceFilesPane {
             showOnly(fileSlot)
             fileSlot.child = preview(document)
             log.write("files preview: \(document.path)")
+            showRequestedLine()
         }
     }
 
@@ -290,6 +298,16 @@ final class WorkspaceFilesPane {
         return grid
     }
 
+    private func showRequestedLine() {
+        guard let shown, let wanted = state.requestedLocation else { return }
+        state.didNavigate(state.navigationID)
+        shown.mark.visibility = .collapsed
+        guard let line = wanted.line, line <= shown.lines else { return }
+        shown.wanted = line
+        shown.place()
+        log.write("files: at line \(line)")
+    }
+
     private func preview(_ document: WorkspaceFileDocument) -> Grid {
         let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
                                                   characterLimit: Self.previewCharacterLimit)
@@ -304,9 +322,15 @@ final class WorkspaceFilesPane {
         text.isTextSelectionEnabled = true
         text.verticalAlignment = .top
         let columns = ConversationStyle.row([numbers, text], spacing: 12)
-        columns.padding = Thickness(left: 10, top: 4, right: 16, bottom: 12)
-        let stack = StackPanel()
-        stack.children.append(columns)
+        columns.padding = Thickness(left: 10, top: ShownFile.top, right: 16, bottom: 12)
+        let stack = StackPanel(), lines = Grid(), mark = Border()
+        mark.background = WindowsTheme.accent.brush
+        mark.opacity = 0.18
+        mark.verticalAlignment = .top
+        mark.visibility = .collapsed
+        lines.children.append(mark)
+        lines.children.append(columns)
+        stack.children.append(lines)
         if excerpt.hiddenLineCount > 0 {
             stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(excerpt.hiddenLineCount))))
         }
@@ -316,7 +340,37 @@ final class WorkspaceFilesPane {
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = stack
         try? AutomationProperties.setName(scroller, document.path)
+        shown = ShownFile(scroller: scroller, text: text, mark: mark, lines: excerpt.lineCount)
         return fileFrame(path: document.path, notice: notice, body: scroller)
+    }
+}
+
+@MainActor
+private final class ShownFile {
+    static let top = 4.0
+    let scroller: ScrollViewer
+    let text: TextBlock
+    let mark: Border
+    let lines: Int
+    var wanted: Int?
+
+    init(scroller: ScrollViewer, text: TextBlock, mark: Border, lines: Int) {
+        self.scroller = scroller
+        self.text = text
+        self.mark = mark
+        self.lines = lines
+        text.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+    }
+
+    func place() {
+        guard let wanted, text.actualHeight > 0, scroller.actualHeight > 0 else { return }
+        self.wanted = nil
+        let height = text.actualHeight / Double(max(1, lines)), top = Self.top + Double(wanted - 1) * height
+        mark.height = height
+        mark.margin = Thickness(left: 0, top: top, right: 0, bottom: 0)
+        mark.visibility = .visible
+        _ = try? scroller.changeView(nil, max(0, top - scroller.actualHeight / 3), nil, true)
     }
 }
 

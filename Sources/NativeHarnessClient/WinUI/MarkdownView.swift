@@ -120,8 +120,8 @@ enum MarkdownView {
                      tone: ConversationStyle.Tone = .primary, links: ConversationLinks = ConversationLinks()) -> TextBlock {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
-        let attributed = content.attributed
-        var placed: [(place: Hyperlink, url: URL)] = []
+        let attributed = links.words(content)
+        var placed: [(place: Hyperlink, url: URL, text: String)] = []
         for run in attributed.runs {
             let words = Run()
             words.text = String(attributed[run.range].characters)
@@ -131,10 +131,10 @@ enum MarkdownView {
                 if intent.contains(.code) { words.fontFamily = ConversationStyle.codeFont() }
                 if intent.contains(.strikethrough) { words.textDecorations = .strikethrough }
             }
-            if let link = run.link.flatMap(ConversationLinkPolicy.externalURL) {
+            if let link = run.link.flatMap(links.target) {
                 let place = Self.link(words, to: link, links: links)
                 block.inlines.append(place)
-                placed.append((place, link))
+                placed.append((place, link, words.text))
             } else {
                 block.inlines.append(words)
             }
@@ -147,7 +147,7 @@ enum MarkdownView {
         let link = Hyperlink()
         link.foreground = WindowsTheme.accent.brush
         link.inlines.append(words)
-        try? ToolTipService.setToolTip(link, url.absoluteString)
+        try? ToolTipService.setToolTip(link, links.help(url))
         link.click.addHandler { _, _ in links.open(url) }
         return link
     }
