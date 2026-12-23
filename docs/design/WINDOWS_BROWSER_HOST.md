@@ -118,7 +118,6 @@ A file chooser is WebView2's own, which is Windows' dialog.
 
 ## 7. Not built yet
 
-- In the panel: viewport sizes, picking an element, a window of its own and choosing a profile. Links in a conversation
-  still open in the default browser.
+- In the panel: viewport sizes, picking an element, a window of its own and choosing a profile.
 - The agent's browser tools, with a file chooser the agent's click opened, and the memory saver.
 - Removing the folder of a named profile that was deleted, and turning passkeys off for one.

@@ -37,6 +37,8 @@ final class WorkspaceFilesPane {
         let query: String
     }
 
+    private let openPage: (@MainActor (URL) -> Void)?
+
     private struct Drawn: Equatable {
         enum Place: Equatable {
             case unavailable(String), indexing, list, loading, file(UUID), media(String), fileError(String)
@@ -44,8 +46,10 @@ final class WorkspaceFilesPane {
         let place: Place
     }
 
-    init(source: Source, log: QAEventLog, onClose: @escaping @MainActor () -> Void) {
+    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil,
+         onClose: @escaping @MainActor () -> Void) {
         self.source = source
+        self.openPage = openPage
         self.log = log
         switch source {
         case .local:
@@ -242,6 +246,11 @@ final class WorkspaceFilesPane {
         }
     }
 
+    private func webPage(_ path: String) -> URL? {
+        guard case let .local(workspace) = source, !path.isEmpty else { return nil }
+        return WorkspaceFileLocation.webPage(WorkspaceFileLocation.url(for: path, in: workspace), in: workspace)
+    }
+
     private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {
         let grid = Grid()
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
@@ -250,7 +259,7 @@ final class WorkspaceFilesPane {
             grid.rowDefinitions.append(row)
         }
         let header = Grid()
-        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star])
+        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         header.columnSpacing = 4
         header.margin = Thickness(left: 6, top: 0, right: 10, bottom: 4)
         let back = ComposerParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: L10n.string("Back"), size: 11,
@@ -260,6 +269,13 @@ final class WorkspaceFilesPane {
         let name = SidePanelParts.path(path)
         try? Grid.setColumn(name, 1)
         header.children.append(name)
+        if let openPage, let page = webPage(path) {
+            let show = ComposerParts.iconButton("\u{E774}", name: L10n.string("Open in the browser panel"), size: 12,
+                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+            show.click.addHandler { _, _ in openPage(page) }
+            try? Grid.setColumn(show, 2)
+            header.children.append(show)
+        }
         grid.children.append(header)
         if let notice {
             let line = SidePanelParts.notice(notice)

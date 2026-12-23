@@ -140,6 +140,16 @@ final class TaskSidePanel {
         toggle(mode)
     }
 
+    func openPage(_ url: URL) {
+        guard let workspace = browserWorkspace, workspace.openBrowserPage(url) else {
+            WindowsBrowser.openLink(url)
+            return
+        }
+        followBrowser()
+        apply()
+        if case let .browser(panel) = content { panel.takeKeyboard() }
+    }
+
     func closeAll() {
         guard let target, state.mode != nil else { return }
         showBrowser(false)
@@ -268,7 +278,10 @@ final class TaskSidePanel {
             content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots), log: log,
                                              onClose: close))
         case let (.files, .local(_, workspace, _)):
-            content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log, onClose: close))
+            var openPage: (@MainActor (URL) -> Void)?
+            if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
+            content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log,
+                                                openPage: openPage, onClose: close))
         case let (.browser, .local(id, _, _)):
             content = browserWorkspace.flatMap { workspace in
                 workspace.browserClient.map { .browser(BrowserPanel(session: id, workspace: workspace, client: $0, log: log, onClose: close)) }

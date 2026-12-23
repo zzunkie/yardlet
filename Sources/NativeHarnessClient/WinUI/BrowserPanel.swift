@@ -81,6 +81,11 @@ final class BrowserPanel {
         follow()
     }
 
+    func takeKeyboard() {
+        follow()
+        if isBlankPage { address.focus() } else { focusPage() }
+    }
+
     func stop() {
         guard !isStopped else { return }
         isStopped = true

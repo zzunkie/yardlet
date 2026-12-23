@@ -9,10 +9,9 @@ final class GrowingMarkdown {
     private let place: MarkdownView.Place
     private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
 
-    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts,
-         run: (@MainActor (String) -> Void)? = nil) {
+    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts, links: ConversationLinks) {
         self.dialect = dialect
-        place = MarkdownView.Place(texts: texts, run: run)
+        place = MarkdownView.Place(texts: texts, links: links)
         view.spacing = WindowsTheme.proseBlockSpacing
         show(markdown)
     }
@@ -36,9 +35,9 @@ enum MarkdownView {
     fileprivate struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
-        var run: (@MainActor (String) -> Void)?
+        var links = ConversationLinks()
 
-        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index], run: run) }
+        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index], links: links) }
 
         @MainActor
         func mark(_ block: TextBlock, _ text: String, byLine: Bool = false) {
@@ -47,8 +46,8 @@ enum MarkdownView {
     }
 
     static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard,
-                        texts: FindableTexts? = nil, run: (@MainActor (String) -> Void)? = nil) -> StackPanel {
-        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts, run: run))
+                        texts: FindableTexts? = nil, links: ConversationLinks = ConversationLinks()) -> StackPanel {
+        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts, links: links))
     }
 
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
@@ -64,7 +63,7 @@ enum MarkdownView {
     fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
         switch block {
         case let .paragraph(content):
-            let words = text(content, tone: tone)
+            let words = text(content, tone: tone, links: place.links)
             place.mark(words, content.plainText)
             return words
         case let .heading(level, content):
@@ -74,7 +73,7 @@ enum MarkdownView {
             case 3: (13, 700)
             default: (13, 600)
             }
-            let heading = text(content, size: size, tone: tone)
+            let heading = text(content, size: size, tone: tone, links: place.links)
             heading.fontWeight = UWP.FontWeight(weight: weight)
             place.mark(heading, content.plainText)
             if level <= 2 { heading.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
@@ -118,10 +117,11 @@ enum MarkdownView {
     }
 
     static func text(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
-                     tone: ConversationStyle.Tone = .primary) -> TextBlock {
+                     tone: ConversationStyle.Tone = .primary, links: ConversationLinks = ConversationLinks()) -> TextBlock {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
         let attributed = content.attributed
+        var placed: [(place: Hyperlink, url: URL)] = []
         for run in attributed.runs {
             let words = Run()
             words.text = String(attributed[run.range].characters)
@@ -132,20 +132,23 @@ enum MarkdownView {
                 if intent.contains(.strikethrough) { words.textDecorations = .strikethrough }
             }
             if let link = run.link.flatMap(ConversationLinkPolicy.externalURL) {
-                block.inlines.append(Self.link(words, to: link))
+                let place = Self.link(words, to: link, links: links)
+                block.inlines.append(place)
+                placed.append((place, link))
             } else {
                 block.inlines.append(words)
             }
         }
+        links.offerMenu(on: block, for: placed)
         return block
     }
 
-    private static func link(_ words: Run, to url: URL) -> Hyperlink {
+    private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {
         let link = Hyperlink()
         link.foreground = WindowsTheme.accent.brush
         link.inlines.append(words)
         try? ToolTipService.setToolTip(link, url.absoluteString)
-        link.click.addHandler { _, _ in _ = WindowsBrowser.openLink(url) }
+        link.click.addHandler { _, _ in links.open(url) }
         return link
     }
 
@@ -198,7 +201,7 @@ enum MarkdownView {
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
             for (column, cell) in cells.enumerated() {
-                let text = text(cell, size: ConversationStyle.calloutSize, tone: tone)
+                let text = text(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
                 place.texts?.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
                                  showing: cell.plainText)
                 text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
@@ -305,7 +308,7 @@ enum MarkdownView {
         let actions = StackPanel()
         actions.orientation = .horizontal
         actions.spacing = 6
-        if let run = place.run, let command = TerminalCodeBlockCommand.command(language: language, code: code) {
+        if let run = place.links.runInTerminal, let command = TerminalCodeBlockCommand.command(language: language, code: code) {
             actions.children.append(ConversationStyle.runInTerminalButton { run(command) })
         }
         actions.children.append(copy)

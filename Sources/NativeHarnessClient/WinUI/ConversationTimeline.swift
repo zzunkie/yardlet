@@ -38,7 +38,7 @@ final class ConversationTimeline {
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var showHarnessSettings: (@MainActor () -> Void)?
-    var runInTerminal: (@MainActor (String) -> Void)?
+    var links = ConversationLinks()
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
     private var actionsChanged = false
@@ -243,7 +243,7 @@ final class ConversationTimeline {
         context.suggestions = suggestions
         context.agents = agents
         context.loadMoreItems = loadMoreItems
-        context.runInTerminal = runInTerminal
+        context.links = links
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit
@@ -345,7 +345,7 @@ final class ConversationTimeline {
             card.confirm = confirmAnswer
             return card
         }
-        let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL,
+        let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL, links: links,
                                answeredByComposerKeys: answeredByComposerKeys)
         card.confirm = confirmAnswer
         cards[key] = card

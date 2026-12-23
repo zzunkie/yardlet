@@ -12,6 +12,7 @@ final class RequestCard {
     private var note: String?
     private var answeredByComposerKeys: Bool
     private let workspaceURL: URL?
+    private let links: ConversationLinks
     private var input = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
@@ -21,11 +22,13 @@ final class RequestCard {
     private var fields: [Control] = []
 
     init(request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
-         note: String?, workspaceURL: URL? = nil, answeredByComposerKeys: Bool = false) {
+         note: String?, workspaceURL: URL? = nil, links: ConversationLinks = ConversationLinks(),
+         answeredByComposerKeys: Bool = false) {
         self.request = request
         self.respond = respond
         self.note = note
         self.workspaceURL = workspaceURL
+        self.links = links
         self.answeredByComposerKeys = answeredByComposerKeys
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
         view.child = content
@@ -189,7 +192,7 @@ final class RequestCard {
         case .choices, .freeText:
             let steps = request.form?.questionSteps ?? []
             let answers = request.recordedAnswers ?? sent.map { $0.answers(for: steps) }
-            content.children.append(Self.answerDetail(Self.questionSummary(steps, answers: answers)))
+            content.children.append(Self.answerDetail(Self.questionSummary(steps, answers: answers, links: links)))
         case let .mcpForm(form):
             let fields = StackPanel()
             fields.spacing = 12
@@ -446,7 +449,7 @@ final class RequestCard {
             guard shown != .some(markdown) else { return }
             shown = .some(markdown)
             if let markdown {
-                preview.child = MarkdownView.element(markdown)
+                preview.child = MarkdownView.element(markdown, links: links)
             } else {
                 let none = ConversationStyle.text(L10n.string("No preview"), size: ConversationStyle.captionSize,
                                                   tone: .tertiary)
@@ -643,7 +646,8 @@ final class RequestCard {
         }
     }
 
-    static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?) -> StackPanel {
+    static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?,
+                                links: ConversationLinks = ConversationLinks()) -> StackPanel {
         let list = StackPanel()
         list.spacing = 10
         for step in steps {
@@ -667,7 +671,7 @@ final class RequestCard {
                 box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
                 box.cornerRadius = ConversationStyle.corners(8)
                 box.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
-                box.child = MarkdownView.element(preview)
+                box.child = MarkdownView.element(preview, links: links)
                 block.children.append(box)
             }
             list.children.append(block)
@@ -680,7 +684,7 @@ final class RequestCard {
         box.background = WindowsTheme.subtleFill.brush
         box.cornerRadius = ConversationStyle.corners(8)
         box.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
-        box.child = MarkdownView.element(plan)
+        box.child = MarkdownView.element(plan, links: links)
         try? AutomationProperties.setName(box, L10n.string("Proposed plan"))
         panel.children.append(box)
         guard answersForm else { return }

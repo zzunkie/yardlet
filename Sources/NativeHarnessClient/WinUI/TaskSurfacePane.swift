@@ -199,7 +199,8 @@ final class TaskSurfacePane {
         sidePanel.terminal = terminal
         terminal.windowHandle = window.handle
         terminal.onLeave = { [weak self] in self?.composer.focus() }
-        timeline.runInTerminal = { [weak self] in self?.terminal.run($0) }
+        timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
+                                           openInPanel: { [weak self] in self?.sidePanel.openPage($0) })
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
 
