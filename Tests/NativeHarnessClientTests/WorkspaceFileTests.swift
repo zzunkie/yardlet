@@ -211,6 +211,9 @@ final class WorkspaceFileTests: XCTestCase {
             XCTAssertNil(posix.relativePath(of: path, in: folder), "\(path) in \(folder)")
         }
         XCTAssertEqual(posix.names("a\\b/c"), ["a\\b", "c"])
+        XCTAssertEqual(posix.parent(of: "/work/app/"), "/work")
+        XCTAssertEqual(posix.parent(of: "/work"), "/")
+        XCTAssertNil(posix.parent(of: "/"))
 
         let windows = PathRules.windows
         for path in ["C:\\Users\\me", "c:/x", "C:\\", "/C:/Users/me", "\\\\server\\share\\x", "//server/share",
@@ -225,6 +228,11 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertFalse(windows.isRelative("\\src"))
         XCTAssertFalse(windows.isRelative("C:src"))
         XCTAssertEqual(windows.names("a\\b/c"), ["a", "b", "c"])
+        XCTAssertEqual(windows.parent(of: "\\\\?\\C:\\work\\app"), "C:/work")
+        XCTAssertEqual(windows.parent(of: "C:\\work"), "C:/")
+        XCTAssertNil(windows.parent(of: "C:\\"))
+        XCTAssertEqual(windows.parent(of: "\\\\server\\share\\work"), "//server/share/")
+        XCTAssertNil(windows.parent(of: "\\\\server\\share"))
         XCTAssertEqual(windows.relativePath(of: "c:\\USERS\\Me\\Proj\\src\\a.swift", in: "C:\\Users\\me\\proj"), "src/a.swift")
         XCTAssertEqual(windows.relativePath(of: "/C:/Users/me/proj/a", in: "C:\\Users\\me\\proj\\"), "a")
         XCTAssertEqual(windows.relativePath(of: "\\\\?\\C:\\Users\\me\\proj\\a", in: "C:/Users/me/proj"), "a")

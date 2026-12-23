@@ -74,6 +74,12 @@ public struct PathRules: Equatable, Sendable {
         relativePath(of: url, in: folder).map { !$0.isEmpty } ?? false
     }
 
+    public func parent(of path: String) -> String? {
+        guard let parsed = parsed(path), !parsed.names.isEmpty else { return nil }
+        let root = parsed.root.count == 3 ? "//\(parsed.root[1])/\(parsed.root[2])" : parsed.root.joined(separator: "/")
+        return root + "/" + parsed.names.dropLast().joined(separator: "/")
+    }
+
     public func path(of url: URL) -> String {
         let path = url.path(percentEncoded: false)
         guard isWindows, let host = url.host(percentEncoded: false), !host.isEmpty,

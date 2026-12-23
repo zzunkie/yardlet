@@ -239,9 +239,9 @@ actor TaskWorktreeService {
         if let worktreeURL = layout.worktreeURL(containing: workspaceURL) { return worktreeURL }
         guard let name, !name.isEmpty else { return nil }
         var folder = URL(filePath: ProjectSidebarPresentation.normalizedPath(for: workspaceURL), directoryHint: .isDirectory)
-        while folder.path(percentEncoded: false) != "/" {
+        while let parent = folder.parentFolder {
             if folder.lastPathComponent == name { return folder }
-            folder = folder.deletingLastPathComponent()
+            folder = parent
         }
         return nil
     }
@@ -305,10 +305,9 @@ actor TaskWorktreeService {
     static func comparablePath(_ url: URL) -> String {
         var existing = URL(filePath: ProjectSidebarPresentation.normalizedPath(for: url))
         var missing: [String] = []
-        while !FileManager.default.fileExists(atPath: existing.path(percentEncoded: false)),
-              existing.path(percentEncoded: false) != "/" {
+        while !FileManager.default.fileExists(atPath: existing.path(percentEncoded: false)), let parent = existing.parentFolder {
             missing.insert(existing.lastPathComponent, at: 0)
-            existing = existing.deletingLastPathComponent()
+            existing = parent
         }
         var resolved = existing.path(percentEncoded: false)
         if let real = CanonicalPath.resolve(resolved) { resolved = real }

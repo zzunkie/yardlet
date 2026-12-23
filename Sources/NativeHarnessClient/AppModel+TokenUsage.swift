@@ -166,10 +166,9 @@ final class TokenUsageNames {
         if let known = folderProjects[folder] { return known }
         var project: Project?
         if !folder.isEmpty {
-            let url = URL(filePath: folder, directoryHint: .isDirectory).standardizedFileURL
-            if url.path != "/" {
-                project = ProjectProjection.project(containingRoot: url, in: projects)
-                    ?? self.project(containing: url.deletingLastPathComponent().path)
+            let url = URL(filePath: folder, directoryHint: .isDirectory)
+            if let parent = url.parentFolder {
+                project = ProjectProjection.project(containingRoot: url, in: projects) ?? self.project(containing: parent.path)
             }
         }
         folderProjects[folder] = .some(project)
