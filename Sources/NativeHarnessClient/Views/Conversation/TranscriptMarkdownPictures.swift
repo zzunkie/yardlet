@@ -587,11 +587,3 @@ private struct TranscriptPictureFileLink: View {
         TranscriptPictureLink(name: name, systemImage: systemImage, help: url.path(percentEncoded: false)) { openURL(url) }
     }
 }
-
-enum TranscriptMediaDuration {
-    static func text(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded())
-        let hours = total / 3_600, minutes = total / 60 % 60, rest = total % 60
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
-    }
-}

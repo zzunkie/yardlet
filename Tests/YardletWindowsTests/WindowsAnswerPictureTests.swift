@@ -49,6 +49,12 @@ final class WindowsAnswerPictureTests: XCTestCase {
         XCTAssertEqual(AnswerPictures.shown(file, links: ConversationLinks(openFile: open)), file)
     }
 
+    func testAPlayingTimeMayBeAnyNumber() {
+        XCTAssertEqual(TranscriptMediaDuration.text(61.4), "1:01")
+        XCTAssertEqual(TranscriptMediaDuration.text(.nan), "0:00")
+        XCTAssertFalse(TranscriptMediaDuration.text(1e300).isEmpty)
+    }
+
     func testPicturesShareARowUntilTheyWouldBeTooLow() {
         let placement = TranscriptPicturePlacement(maximumHeight: 240)
         let wide = TranscriptPicturePlacement.Item(natural: CGSize(width: 1_600, height: 900), scales: true)

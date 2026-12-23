@@ -52,6 +52,9 @@ it in place (`TranscriptPictureMovie`, `TranscriptPictureSound`).
   a side-panel tab for that file. Opening the same file again selects its tab. The explorer stays available from
   the panel's + menu. Each task can keep up to nine file tabs alongside its browser pages. Command-W closes the
   file tab while the file has keyboard focus. Directory links in conversations and Markdown previews open in Finder.
+- On Windows (`AnswerMedia`) a film's size, length and still come from the file's own properties and the system's
+  thumbnail, and pressing it puts a `MediaPlayerElement` in its place. Leaving the conversation ends it. A file Windows
+  can't read, or without a size, is a chip that opens in the Files panel.
 
 ## Mermaid diagrams
 

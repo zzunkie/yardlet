@@ -73,12 +73,17 @@ final class AnswerPictureReading {
 
 @MainActor
 final class AnswerPictures {
+    private static let pixelRounding: CGFloat = 2
+
     private struct Place {
         let picture: TranscriptMarkdownPicture
         let target: TranscriptPictureTarget
         let holder = Border()
         var image: URL?
         var reading: AnswerPictureReading?
+        var media: AnswerMediaReading?
+        var player: AnswerMediaPlayer?
+        var hasFailed = false
         var item = TranscriptPicturePlacement.Item(natural: .zero, scales: false)
     }
 
@@ -112,7 +117,9 @@ final class AnswerPictures {
             switch places[index].target {
             case let .image(url): read(url, at: index)
             case let .web(url): follow(url, at: index)
-            default: break
+            case let .movie(url): read(AnswerMediaReading(film: url), at: index)
+            case let .audio(url): read(AnswerMediaReading(sound: url), at: index)
+            case .file, .none: break
             }
             fill(index)
         }
@@ -122,6 +129,30 @@ final class AnswerPictures {
         places[index].image = url
         places[index].reading = .of(url, in: links.workspace)
         places[index].reading?.follow { [weak self] in self?.refill(index) }
+    }
+
+    private func read(_ media: AnswerMediaReading, at index: Int) {
+        places[index].media = media
+        media.onChange = { [weak self] in
+            guard let self, self.places[index].player == nil else { return }
+            self.fill(index)
+            self.arrange()
+        }
+    }
+
+    private func play(_ index: Int) {
+        guard let media = places[index].media, places[index].player == nil else { return }
+        let isSound = if case .sound = media.state { true } else { false }
+        let name = places[index].picture.label
+        places[index].player = AnswerMediaPlayer(media.url, name: name, isSound: isSound) { [weak self] hasFailed in
+            guard let self else { return }
+            self.places[index].player = nil
+            self.places[index].hasFailed = hasFailed
+            self.fill(index)
+            self.arrange()
+        }
+        fill(index)
+        arrange()
     }
 
     private func follow(_ url: URL, at index: Int) {
@@ -164,26 +195,53 @@ final class AnswerPictures {
 
     private func fill(_ index: Int) {
         let place = places[index]
+        if let media = place.media, !place.hasFailed { return fill(index, with: media) }
         switch place.reading?.state {
         case let .shown(bitmap, size)?:
             places[index].item = .init(natural: CGSize(width: size.width, height: size.height), scales: true)
             place.holder.child = drawn(bitmap, place)
         case let .reading(size)?:
-            let natural = size.map { CGSize(width: $0.width, height: $0.height) }
-                ?? CGSize(width: min(placement.maximumHeight * 1.6, 360), height: placement.maximumHeight / 2)
-            places[index].item = .init(natural: natural, scales: true)
-            let room = Border()
-            room.background = WindowsTheme.subtleFill.brush
-            room.cornerRadius = ConversationStyle.corners(8)
-            try? AutomationProperties.setName(room, place.picture.label)
-            place.holder.child = room
+            keepRoom(index, size)
         case .failed?, nil:
-            let chip = chip(place)
-            try? chip.measure(.init(width: .infinity, height: .infinity))
-            let natural = CGSize(width: CGFloat(chip.desiredSize.width).rounded(.up), height: 28)
-            places[index].item = .init(natural: natural, scales: false)
-            place.holder.child = chip
+            self.place(chip(place), at: index, height: 28)
         }
+    }
+
+    private func fill(_ index: Int, with media: AnswerMediaReading) {
+        let place = places[index], name = place.picture.label
+        let play: @MainActor () -> Void = { [weak self] in self?.play(index) }
+        switch media.state {
+        case .reading: keepRoom(index, nil)
+        case let .film(film):
+            places[index].item = .init(natural: CGSize(width: film.size.width, height: film.size.height), scales: true)
+            place.holder.child = place.player?.element ?? AnswerMedia.film(film, name: name, file: media.url, play: play)
+        case let .sound(seconds):
+            guard let player = place.player else {
+                return self.place(AnswerMedia.sound(name, seconds: seconds, play: play), at: index, height: 36)
+            }
+            let natural = CGSize(width: AnswerMediaPlayer.soundWidth, height: AnswerMediaPlayer.soundHeight)
+            places[index].item = .init(natural: natural, scales: false)
+            place.holder.child = player.element
+        case .failed: self.place(chip(place), at: index, height: 28)
+        }
+    }
+
+    private func keepRoom(_ index: Int, _ size: ImagePixelSize?) {
+        let natural = size.map { CGSize(width: $0.width, height: $0.height) }
+            ?? CGSize(width: min(placement.maximumHeight * 1.6, 360), height: placement.maximumHeight / 2)
+        places[index].item = .init(natural: natural, scales: true)
+        let room = Border()
+        room.background = WindowsTheme.subtleFill.brush
+        room.cornerRadius = ConversationStyle.corners(8)
+        try? AutomationProperties.setName(room, places[index].picture.label)
+        places[index].holder.child = room
+    }
+
+    private func place(_ element: FrameworkElement, at index: Int, height: CGFloat) {
+        try? element.measure(.init(width: .infinity, height: .infinity))
+        let natural = CGSize(width: CGFloat(element.desiredSize.width).rounded(.up) + Self.pixelRounding, height: height)
+        places[index].item = .init(natural: natural, scales: false)
+        places[index].holder.child = element
     }
 
     private func drawn(_ bitmap: BitmapImage, _ place: Place) -> UIElement {
@@ -270,7 +328,8 @@ final class AnswerPictures {
         case let .movie(url), let .audio(url), let .file(url):
             let links = links
             let help = ConversationLinkMenu.copiedPath(url)
-            return Self.chip(name, glyph: ComposerParts.Glyph.file, help: help) { links.open(url) }
+            let glyph = place.media == nil ? ComposerParts.Glyph.file : AnswerMedia.playGlyph
+            return Self.chip(name, glyph: glyph, help: help) { links.open(url) }
         case let .web(url):
             let links = links
             guard let destination = destination(place) else { fallthrough }
