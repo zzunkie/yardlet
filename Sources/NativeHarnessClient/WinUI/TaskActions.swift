@@ -661,12 +661,15 @@ final class TaskActions {
         let add = Button()
         add.content = L10n.string("Add folder…")
         content.children.append(add)
+        if let instructions = model.yardletInstructions {
+            content.children.append(ProjectInstructions.section(instructions, for: id))
+        }
 
         func showFolders() {
             folders.children.clear()
             guard let project = model.projects.project(id: id) else { return }
             for root in project.roots {
-                folders.children.append(folderRow(root, isPrimary: root == project.primaryRoot, project: id,
+                folders.children.append(folderRow(root, isPrimary: Project.isSamePath(root, project.primaryRoot), project: id,
                                                   changed: showFolders))
             }
         }
@@ -732,8 +735,9 @@ final class TaskActions {
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
                      action: @escaping @MainActor () async -> Void) {
-        guard let root = host()?.xamlRoot else { return }
+        guard let owner = host() as? FrameworkElement, let root = owner.xamlRoot else { return }
         let dialog = ContentDialog()
+        dialog.requestedTheme = owner.actualTheme
         dialog.title = title
         dialog.content = content
         dialog.primaryButtonText = confirm
