@@ -3012,7 +3012,7 @@ capability. The shared connector list still contains only the normal display pro
 ### 15.38 The host's mail and calendar
 
 The optional snapshot flags `hostCalendar: true` and `hostMail: true` advertise the requests and event below
-(`hostMail` only from a host that opens mail connections: a Mac, not yet a Windows or Linux one), with
+(`hostMail` only from a host that opens mail connections: a Mac or a Windows PC, not yet a Linux one), with
 which a remote desktop window shows the host's own calendar and mailbox: the accounts they hold there
 (docs/CALENDAR.md, "Accounts"; docs/MAILBOX.md, "Accounts"), read through the host's own transports, while each is on.
 Phones and older clients may ignore the flags and the event.

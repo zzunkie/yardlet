@@ -108,6 +108,8 @@
     "Windows.Storage.Streams.InMemoryRandomAccessStream",
     "Windows.Storage.Streams.DataWriter",
     "Windows.Storage.Streams.Buffer",
+    "Windows.Networking.HostName",
+    "Windows.Networking.Sockets.StreamSocket",
     "Windows.Data.Pdf.PdfDocument",
     "Windows.Data.Pdf.PdfPageRenderOptions",
     "Windows.Media.Core.MediaSource",

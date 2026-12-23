@@ -18,7 +18,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private var personalServices = Set(LocalConnectorService.googleDefaults)
     private var sharedServices: Set<LocalConnectorService>
 
-    init(center: ConnectorCenter, service: LocalConnectorService?) {
+    init(center: ConnectorCenter, service: LocalConnectorService?, openMail: @escaping @MainActor () -> Void) {
         self.center = center
         accounts = ConnectorAccountList(center: center, provider: .google)
         sharedServices = service.map { [$0] } ?? Set(LocalConnectorService.googleDefaults)
@@ -41,6 +41,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         view.children.append(work.problem)
         view.children.append(accounts.view)
         view.children.append(sharedSetup(isOpen: service == .googleAds || service == .googleAnalytics))
+        view.children.append(ConnectorSetupParts.link(L10n.string("Add a mail account with an app password (IMAP)"), action: openMail))
         listen()
     }
 

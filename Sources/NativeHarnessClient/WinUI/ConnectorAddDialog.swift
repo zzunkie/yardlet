@@ -134,14 +134,18 @@ final class ConnectorAddDialog {
     }
 
     static func hasPage(_ preset: ConnectorPreset) -> Bool {
-        [.googleAccount, .microsoftAccount, .appStoreConnectKey].contains(preset.signIn) || preset.isZoom || preset.id == "slack"
+        [.googleAccount, .microsoftAccount, .appStoreConnectKey, .mailPassword].contains(preset.signIn) || preset.isZoom || preset.id == "slack"
     }
 
     private func makePage(_ preset: ConnectorPreset) -> any ConnectorServicePage {
         switch preset.signIn {
-        case .googleAccount: GoogleConnectorPage(center: center, service: preset.localService)
+        case .googleAccount:
+            GoogleConnectorPage(center: center, service: preset.localService) { [weak self] in
+                if let mail = ConnectorPreset.preset(id: "imap-mail") { self?.open(mail) }
+            }
         case .microsoftAccount: MicrosoftConnectorPage(center: center, service: preset.localService)
         case .appStoreConnectKey: AppStoreConnectPage(center: center, windowHandle: windowHandle)
+        case .mailPassword: MailConnectorPage(center: center)
         default: preset.isZoom ? ZoomConnectorPage(center: center, product: preset) : SlackConnectorPage(center: center)
         }
     }
@@ -228,7 +232,7 @@ final class ConnectorAddDialog {
         let oneClick = ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
             .filter { Self.offered($0, in: center) && ConnectorSetupGuide.matches($0, query: query) }
         let keys = ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
-            .filter { $0.signIn != .mailPassword && center.isAvailable($0) && ConnectorSetupGuide.matches($0, query: query) }
+            .filter { center.isAvailable($0) && ConnectorSetupGuide.matches($0, query: query) }
         let microsoftSignsIn = center.microsoftBuiltInApp != nil && ConnectorSetupGuide.matchesMicrosoft(query: query)
         let ownApps = ownAppRows()
         if !oneClick.isEmpty || microsoftSignsIn {

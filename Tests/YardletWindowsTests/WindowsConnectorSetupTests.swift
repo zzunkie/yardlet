@@ -92,10 +92,11 @@ final class WindowsConnectorSetupTests: XCTestCase {
     }
 
     func testEveryServiceWithStepsHasAPage() throws {
-        for id in ["gmail", "google-ads", "outlook-mail", "microsoft-teams", "slack", "zoom-meetings", "app-store-connect"] {
+        for id in ["gmail", "google-ads", "outlook-mail", "microsoft-teams", "slack", "zoom-meetings", "app-store-connect",
+                   "imap-mail"] {
             XCTAssertTrue(ConnectorAddDialog.hasPage(try XCTUnwrap(ConnectorPreset.preset(id: id))), id)
         }
-        for id in ["github", "browserbase", "imap-mail"] {
+        for id in ["github", "browserbase"] {
             XCTAssertFalse(ConnectorAddDialog.hasPage(try XCTUnwrap(ConnectorPreset.preset(id: id))), id)
         }
     }

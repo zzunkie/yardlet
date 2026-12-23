@@ -75,7 +75,7 @@ struct GoogleMailboxAppPasswordSheet: View {
                 password = ""
                 dismiss()
             } catch {
-                issue = MailAccountSetupPage.explanation(for: error, preset: Self.preset)
+                issue = MailAccountDraft.explanation(for: error, preset: Self.preset)
             }
         }
     }

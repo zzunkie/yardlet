@@ -726,11 +726,11 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
 - **Windows:** Settings › Connectors (`WinUI/ConnectorSettings.swift`) draws the same list, rows, state words, switch,
   action and `…` menu from `ConnectorSettingsProjection`, and the claude.ai account connectors switch. Its Add connector
   dialog (`WinUI/ConnectorAddDialog.swift`) has the search, "Connect in one click" (without the Mac's three data
-  services and Xcode), "Paste a key or token" (without mail), "Needs an OAuth app of your own" and "Another MCP server".
-  Google, Microsoft 365, Slack, Zoom and App Store Connect open a page of their own in it, with "All services" and Escape
-  to go back: the same steps, checks of what is typed, services per account and sign-in as the Mac's
+  services and Xcode), "Paste a key or token", "Needs an OAuth app of your own" and "Another MCP server".
+  Google, Microsoft 365, Slack, Zoom, App Store Connect and Mail (IMAP) open a page of their own in it, with "All
+  services" and Escape to go back: the same steps, checks of what is typed, services per account and sign-in as the Mac's
   (`WinUI/AccountConnectorPages.swift`, `SignInAppConnectorPages.swift`, `AppStoreConnectPage.swift`,
-  `ConnectorSetupParts.swift`, `ConnectorAccountList.swift`). A connector's "Set up…" and "accounts and services…" open
+  `MailConnectorPage.swift`, `ConnectorSetupParts.swift`, `ConnectorAccountList.swift`). A connector's "Set up…" and "accounts and services…" open
   that page too. Two questions the Mac asks in a sheet or a dialog are asked in the page, because Windows shows one dialog
   at a time: an account's OAuth client and its removal. The steps, their progress, the account rows' rules and what
   the pages do are shared (`Presentation/ConnectorSetupAssistant.swift`, `ConnectorSetupProgress`, `ServiceAccountRow`,
@@ -1274,7 +1274,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorRegistryViews.swift` | "From MCP registries" (`ConnectorRegistrySection`) and a program's page (`ConnectorProgramPage`) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/GoogleSetupPage.swift`, `MicrosoftSetupPage.swift`, `SlackSetupPage.swift`, `ZoomSetupPage.swift`, `ServiceAccountList.swift`, `GoogleMailboxAppPasswordSheet.swift`, `ConnectorSetupAssistantViews.swift` | Google agent client setup and separate Calendar sign-in, a Google account's app password for Mail, Microsoft 365 and Zoom setup, the Slack setup steps, and the shared Google and Microsoft account list | views |
 | `Sources/NativeHarnessClient/Views/AppShell/AppStoreConnectSetupPage.swift` | The App Store Connect page (steps, key type, choosing the `.p8`, ID fields, key list, the Trash question) | views |
-| `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views |
+| `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views, Windows |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerPlusMenu.swift` | Rows and keys of the composer "+" menu (`ComposerMenuList`), the "+" order (`ComposerPlusMenu`), the connector list (`ComposerConnectorsMenu`) | views |
 | `Sources/NativeHarnessClient/Views/Conversation/Cards/ConnectorViewCard.swift`, `ConnectorViewWeb.swift`, `AppModel+ConnectorViews.swift` | A row's view (`ConnectorViewCard`), its web view, bridge script and policy (`MCPAppViewController`, `MCPAppSchemeHandler`), the views live at once (`MCPAppViewPool`), the request card for a view's write | views |
 | `Sources/NativeHarnessClient/WinUI/EmbeddedPageBlock.swift`, `EmbeddedPage.swift`, `EmbeddedPageScript.swift` | The same on Windows: a row's view, its WebView2 page and the outer page's script (`EmbeddedPage`), the pages live at once (`EmbeddedPages`) | Windows |
@@ -1518,7 +1518,8 @@ Live and MSN addresses use the Microsoft 365 connector. Each Mail (IMAP) connect
 read and sent, and its servers per service, are in docs/MAILBOX.md ("Mail accounts over IMAP"); this section covers
 what belongs to connectors.
 
-- **Adding.** Add connector › Mail (IMAP) › Set up… opens the setup page (`MailAccountSetupPage`): the address picks
+- **Adding.** Add connector › Mail (IMAP) › Set up… opens the setup page (`MailAccountSetupPage`, on Windows
+  `MailConnectorPage`; what is typed and what it means is `MailAccountDraft` in both): the address picks
   the service and its steps, the app password goes in a secure field, and Connect signs in to IMAP and SMTP once
   (`ConnectorCenter.addMailAccount`). Nothing is stored until both servers accept it. The same address added again
   replaces its password and servers. Every account shares the `mail_…` tools, each call naming its address in

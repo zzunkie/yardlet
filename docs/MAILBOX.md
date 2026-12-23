@@ -113,6 +113,10 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   service until the person deletes it there.
 - **Connecting.** Every connection is TLS from the first byte or upgraded with STARTTLS before signing in,
   and the server's certificate is checked against its name; a server that offers neither is not used.
+  The Mac connects with `URLSessionStreamTask`. Foundation on Windows has none, so there it is Windows'
+  `StreamSocket`, which also refuses a revoked certificate (`WindowsMailSocket`). A read ends after two
+  minutes without an answer, a write after one, and closing the socket ends both at once
+  (`MailStreamCalls`). Linux has no mail connections yet.
   Each account keeps one IMAP connection for the mailbox and its agent tools (`IMAPMailSession`), checked
   with `NOOP` after two minutes unused and opened again when the server closed it. SMTP is signed in to
   for each message sent.
@@ -266,7 +270,8 @@ calendar").
 | `Connectors/IMAPMailTransport.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS` |
 | `Connectors/MailServerPreset.swift`, `Connectors/MailAccountTools.swift` | The services' servers and setup steps; the tools an IMAP account offers agents |
 | `Domain/IMAPClient.swift`, `Domain/IMAPResponse.swift`, `Domain/SMTPClient.swift`, `Domain/MIMEMessage.swift`, `Domain/MailSocket.swift` | The IMAP and SMTP clients, reading the server's responses, reading MIME, and the byte stream they use (`Platform/macOS/MacMailSocket.swift` on the Mac) |
-| `Views/AppShell/MailAccountSetupPage.swift` | Adding an IMAP account |
+| `Domain/MailStreamCalls.swift`, `Platform/macOS/MacMailSocket.swift`, `Platform/Windows/WindowsMailSocket.swift` | The connections on the Mac and Windows, and ending what waits on one that closes |
+| `Presentation/Connectors/MailAccountDraft.swift`, `MailAccountWords.swift`, `Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | Adding an IMAP account: what is typed and its words, and the page on the Mac and on Windows |
 | `Presentation/MailboxCenter.swift` | The app's mailbox (`MailboxCenter`: accounts, lists, opened threads, watch, writing) and a window's view of it (`MailWindowState`) |
 | `Presentation/MailText.swift` | Names, subjects, times and the hand-off text |
 | `AppModel+Mailbox.swift` | Following the setting and the connectors, notifications and their clicks |

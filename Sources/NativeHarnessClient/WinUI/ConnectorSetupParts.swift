@@ -251,8 +251,8 @@ final class ConnectorField {
     private let problem = ConnectorSetupParts.problem()
     private let validate: @MainActor (String) -> ConnectorSetupAssistant.Validation
 
-    init(_ title: String, isSecret: Bool = false,
-         validate: @escaping @MainActor (String) -> ConnectorSetupAssistant.Validation) {
+    init(_ title: String, isSecret: Bool = false, placeholder: String = "",
+         validate: @escaping @MainActor (String) -> ConnectorSetupAssistant.Validation = { _ in .valid }) {
         self.validate = validate
         view.spacing = 3
         if isSecret {
@@ -265,6 +265,7 @@ final class ConnectorField {
         } else {
             let field = TextBox()
             field.header = title
+            field.placeholderText = placeholder
             open = field
             secret = nil
             view.children.append(field)
@@ -362,23 +363,29 @@ final class ConnectorSetupSteps {
     }
 
     private func rebuild(_ ids: [ConnectorSetupAssistant.StepID]) {
-        for row in rows { row.release() }
-        list.children.clear()
-        rows = ids.map { id in
-            Row(id: id, content: contents[id],
-                onOpen: { [weak self] in self?.save(ConnectorSetupProgress.marked(id, in: Self.saved)) },
-                onToggle: { [weak self] in self?.save(ConnectorSetupProgress.toggled(id, in: Self.saved)) })
+        let gone = rows.filter { !ids.contains($0.id) }
+        var kept = Dictionary(uniqueKeysWithValues: rows.filter { ids.contains($0.id) }.map { ($0.id, $0) })
+        for row in gone {
+            var index: UInt32 = 0
+            if list.children.indexOf(row.view, &index) { list.children.removeAt(index) }
+            row.release()
         }
-        for (index, row) in rows.enumerated() {
-            if index > 0 {
-                let separator = Border()
-                separator.height = 1
-                separator.background = WindowsTheme.separator.brush
-                separator.margin = Thickness(left: 30, top: 0, right: 0, bottom: 0)
-                list.children.append(separator)
-            }
-            list.children.append(row.view)
+        rows = ids.enumerated().map { index, id in
+            if let row = kept.removeValue(forKey: id) { return row }
+            let row = Row(id: id, content: contents[id], onOpen: { [weak self] in self?.mark(id) },
+                          onToggle: { [weak self] in self?.save(ConnectorSetupProgress.toggled(id, in: Self.saved)) })
+            list.children.insertAt(UInt32(index), row.view)
+            return row
         }
+        for (index, row) in rows.enumerated() { row.showSeparator(index > 0) }
+    }
+
+    func mark(_ id: ConnectorSetupAssistant.StepID) {
+        save(ConnectorSetupProgress.marked(id, in: Self.saved))
+    }
+
+    func forgetMailSteps() {
+        save(ConnectorSetupProgress.withoutMailSteps(Self.saved))
     }
 
     private func save(_ steps: String) {
@@ -389,7 +396,9 @@ final class ConnectorSetupSteps {
     @MainActor
     private final class Row {
         let id: ConnectorSetupAssistant.StepID
-        let view = Grid()
+        let view = StackPanel()
+        private let separator = Border()
+        private let line = Grid()
         private let marker = Button()
         private let circle = Border()
         private let number = TextBlock()
@@ -405,9 +414,14 @@ final class ConnectorSetupSteps {
              onToggle: @escaping @MainActor () -> Void) {
             self.id = id
             self.content = content
-            SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star])
-            view.columnSpacing = 10
-            view.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
+            separator.height = 1
+            separator.background = WindowsTheme.separator.brush
+            separator.margin = Thickness(left: 30, top: 0, right: 0, bottom: 0)
+            view.children.append(separator)
+            SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
+            line.columnSpacing = 10
+            line.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
+            view.children.append(line)
             circle.width = 20
             circle.height = 20
             circle.cornerRadius = ConversationStyle.corners(10)
@@ -422,7 +436,7 @@ final class ConnectorSetupSteps {
             marker.verticalAlignment = .top
             marker.content = circle
             marker.click.addHandler { _, _ in onToggle() }
-            view.children.append(marker)
+            line.children.append(marker)
 
             let top = Grid()
             top.columnSpacing = 8
@@ -445,7 +459,11 @@ final class ConnectorSetupSteps {
             body.children.append(copies)
             if let content { body.children.append(content) }
             try? Grid.setColumn(body, 1)
-            view.children.append(body)
+            line.children.append(body)
+        }
+
+        func showSeparator(_ isShown: Bool) {
+            ConnectorSetupParts.show(separator, when: isShown)
         }
 
         func release() {

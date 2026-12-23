@@ -18,4 +18,8 @@ enum ConnectorSetupProgress {
     static func toggled(_ id: ConnectorSetupAssistant.StepID, in text: String) -> String {
         encode(decode(text).symmetricDifference([id]))
     }
+
+    static func withoutMailSteps(_ text: String) -> String {
+        encode(decode(text).subtracting(ConnectorSetupAssistant.mailServiceSteps))
+    }
 }

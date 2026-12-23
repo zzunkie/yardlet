@@ -82,7 +82,7 @@ final class ConnectorImportList {
     static func offered(in center: ConnectorCenter) -> [ConnectorImportSuggestion] {
         guard !UserDefaults.yardlet.bool(forKey: ConnectorImportSuggestion.dismissedKey) else { return [] }
         return center.importSuggestions.filter { suggestion in
-            suggestion.preset.map { $0.signIn != .mailPassword && ConnectorAddDialog.offered($0, in: center) } ?? true
+            suggestion.preset.map { ConnectorAddDialog.offered($0, in: center) } ?? true
         }
     }
 

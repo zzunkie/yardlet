@@ -189,7 +189,7 @@ struct ConnectorSetupAssistant: Equatable {
                  detail: L10n.string("The app password the service made, not the password you sign in to its website with."),
                  isDone: accountEntered),
             Step(id: .mailConnect, title: L10n.string("Connect"),
-                 detail: L10n.string("Yardlet signs in to the mail server once to check it, and keeps the password in your keychain."),
+                 detail: MailAccountWords.connecting,
                  isDone: false)
         ])
     }
