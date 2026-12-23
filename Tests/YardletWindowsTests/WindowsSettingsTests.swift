@@ -18,8 +18,8 @@ final class WindowsSettingsTests: XCTestCase {
     func testGeneralShowsTheTaskSettingsWindowsFollows() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(GeneralSettings.taskSettings(in: context).map(\.id), [
-            "send_shortcut", "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "show_task_servers",
-            "continue_after_restart", "keep_screen_unlocked"
+            "send_shortcut", "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "auto_fix_failing_ci",
+            "show_task_servers", "continue_after_restart", "keep_screen_unlocked"
         ])
     }
 
@@ -41,10 +41,11 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["agent_code_mode", "auto_fix_failing_ci"] {
-            let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
-            XCTAssertFalse(setting.isShown(in: context), id)
-            XCTAssertNil(setting.value(in: context), id)
+        let codeMode = try XCTUnwrap(YardletSettingCatalog.setting("agent_code_mode"))
+        XCTAssertFalse(codeMode.isShown(in: context))
+        XCTAssertNil(codeMode.value(in: context))
+        for id in ["terminal_location", "auto_fix_failing_ci"] {
+            XCTAssertEqual(YardletSettingCatalog.setting(id)?.isShown(in: context), true, id)
         }
         for id in YardletSettingCatalog.withoutEffectHere { XCTAssertNotNil(YardletSettingCatalog.setting(id), id) }
     }

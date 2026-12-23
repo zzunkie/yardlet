@@ -666,7 +666,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Up and Down move through the results, or the sections while the search is empty, and Escape clears it.
 - **Task settings.** Settings › General › Tasks draws its rows from `YardletSettingCatalog`, as the Mac's does
   (`WinUI/CatalogSettingRows.swift`): messages sent while a task works, the context limit for Claude Code tasks, idle
-  compaction, continuing after a restart, and keeping the screen unlocked. `YardletSettingCatalog.withoutEffectHere`
+  compaction, whether a new pull request offers to fix its failing checks, continuing after a restart, and keeping the
+  screen unlocked. `YardletSettingCatalog.withoutEffectHere`
   names the settings nothing in the Windows app follows yet; they have no value there, so Settings, the agents'
   `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to. Next
   message suggestions is followed, since a phone shows them, but has no row while the Windows message box does not.
