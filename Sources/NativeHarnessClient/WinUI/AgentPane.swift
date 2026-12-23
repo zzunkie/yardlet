@@ -9,6 +9,7 @@ final class AgentPane {
     struct Doors {
         var accounts: @MainActor () -> Void
         var openWeb: @MainActor (URL) -> Void
+        var toggleDetails: @MainActor () -> Void
         var windowHandle: @MainActor () -> UInt64
     }
 
@@ -47,7 +48,11 @@ final class AgentPane {
     }
 
     let view = Grid()
+    var isCovered = false {
+        didSet { if isCovered != oldValue { fitMotion() } }
+    }
     private let agents: PersonalAgentsWindowState
+    private let files: AgentFiles
     private let doors: Doors
     private let log: QAEventLog
     private let avatar = AgentAvatar(size: 24, plays: true)
@@ -55,6 +60,7 @@ final class AgentPane {
     private let status = ComposerParts.label("", size: ConversationStyle.captionSize, weight: 400)
     private let web: Button
     private let refresh: Button
+    private let details = AgentParts.detailsButton()
     private let content = Grid()
     private let failure = Border()
     private let history = ScrollViewer()
@@ -79,13 +85,12 @@ final class AgentPane {
     private var scrollsItself = false
     private var lastSeen: (offset: Double, height: Double, viewport: Double)?
     private var topLoading = TranscriptTopLoading()
-    private var opening: Task<Void, Never>?
-    private var openings = 0
 
     private var center: PersonalAgentCenter { agents.center }
 
-    init(_ agents: PersonalAgentsWindowState, doors: Doors, log: QAEventLog) {
+    init(_ agents: PersonalAgentsWindowState, files: AgentFiles, doors: Doors, log: QAEventLog) {
         self.agents = agents
+        self.files = files
         self.doors = doors
         self.log = log
         web = MailParts.iconButton(MailParts.Glyph.outside, name: L10n.string("Open This Dot on the Web")) {}
@@ -110,15 +115,24 @@ final class AgentPane {
         isShown = false
         headingReads += 1
         messageReads += 1
-        avatar.isPaused = true
+        fitMotion()
         stopOpening()
         center.setVisible(false)
     }
 
     func windowHidden(_ isHidden: Bool) {
         self.isHidden = isHidden
-        avatar.isPaused = isHidden || !isShown
+        fitMotion()
         if isShown { center.setVisible(!isHidden) }
+    }
+
+    func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }
+
+    private func fitMotion() { avatar.isPaused = isHidden || !isShown || isCovered }
+
+    private func stopOpening() {
+        files.stop()
+        showFileNotice(.opened)
     }
 
     func focus() { composer.focus() }
@@ -131,9 +145,11 @@ final class AgentPane {
         words.children.append(name)
         words.children.append(status)
         avatar.view.verticalAlignment = .center
-        view.children.append(MailParts.toolbar(ConnectorSetupParts.line(spacing: 8, [avatar.view, words]), [web, refresh]))
+        let person = ConnectorSetupParts.line(spacing: 8, [avatar.view, words])
+        view.children.append(MailParts.toolbar(person, [web, refresh, details]))
         web.click.addHandler { [weak self] _, _ in self?.openWeb() }
         refresh.click.addHandler { [weak self] _, _ in self?.reload() }
+        details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
 
         MailParts.rows(content, [
             SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto
@@ -320,11 +336,11 @@ final class AgentPane {
         status.text = next.status ?? ""
         ConnectorSetupParts.show(status, when: next.status != nil)
         ConnectorSetupParts.show(avatar.view, when: next.look != nil)
-        avatar.isPaused = isHidden || !isShown
+        fitMotion()
         if let look = next.look { avatar.show(look, motion: next.motion) }
         let page = next.agent.flatMap { $0.capabilities.contains(.originalApp) ? DotsLinks.web(for: $0) : nil }
         ConnectorSetupParts.show(web, when: page != nil)
-        ConnectorSetupParts.show(refresh, when: next.agent != nil)
+        for button in [refresh, details] { ConnectorSetupParts.show(button, when: next.agent != nil) }
         refresh.isEnabled = !next.isLoading
         ConnectorSetupParts.show(content, when: next.agent != nil)
         ConnectorSetupParts.show(placeholder, when: next.agent == nil)
@@ -507,51 +523,20 @@ final class AgentPane {
     }
 
     private func open(_ attachment: PersonalAgentAttachment) {
-        guard let agent = center.selected, opening == nil else { return }
-        if attachment.isImage {
-            let item = ImageViewer.Item(name: attachment.name) { [center] in
-                try? await center.download(attachment, for: agent.id).data
-            }
-            return ImageViewer.open([item], over: view.xamlRoot)
-        }
-        openings += 1
-        let current = openings
-        showFileNotice(nil, isWorking: true)
-        opening = Task { [weak self, center] in
-            let read: Result<PersonalAgentPreviewFile, any Swift.Error>
-            do {
-                read = .success(try PersonalAgentPreviewFile(download: try await center.download(attachment, for: agent.id)))
-            } catch {
-                read = .failure(error)
-            }
-            guard let self, current == self.openings, !Task.isCancelled else { return }
-            self.opening = nil
-            switch read {
-            case let .success(file):
-                self.showFileNotice(nil, isWorking: false)
-                await AgentFileDialog.open(file, over: self.view, windowHandle: self.doors.windowHandle)
-            case let .failure(error):
-                self.showFileNotice(error as? PersonalAgentFailure ?? .attachmentUnavailable, isWorking: false)
-            }
-        }
+        guard let agent = center.selected else { return }
+        files.open(attachment.name, isImage: attachment.isImage, over: view, read: { [center] in
+            try await center.download(attachment, for: agent.id)
+        }, report: { [weak self] in self?.showFileNotice($0) })
     }
 
-    private func stopOpening() {
-        openings += 1
-        opening?.cancel()
-        opening = nil
-        showFileNotice(nil, isWorking: false)
-    }
-
-    private func showFileNotice(_ failure: PersonalAgentFailure?, isWorking: Bool) {
-        if let failure {
-            fileNotice.child = AgentParts.notice(failure.message)
-        } else if isWorking {
+    private func showFileNotice(_ state: AgentFiles.State) {
+        switch state {
+        case .opened: fileNotice.child = nil
+        case .reading:
             let ring = ConversationStyle.spinner(size: 14)
             ring.horizontalAlignment = .center
             fileNotice.child = ring
-        } else {
-            fileNotice.child = nil
+        case let .failed(failure): fileNotice.child = AgentParts.notice(failure.message)
         }
         ConnectorSetupParts.show(fileNotice, when: fileNotice.child != nil)
     }

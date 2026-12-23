@@ -1744,6 +1744,7 @@
 "Runs in" = "运行位置";
 "CPU %" = "CPU %";
 "Memory" = "内存";
+"Agent memory" = "记忆";
 "Processes" = "进程";
 "No running task processes" = "暂无正在运行的任务进程";
 "Claude app" = "Claude 应用";

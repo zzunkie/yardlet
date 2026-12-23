@@ -267,4 +267,65 @@ final class WindowsPersonalAgentTests: XCTestCase {
         data.append(Data(repeating: 0x80, count: row * height))
         return data
     }
+
+    func testAScheduleSaysWhenItRunsAndWhatItNeeds() {
+        var job = PersonalAgentSchedule(id: "job", title: nil, isEnabled: true)
+        job.timing = "every day at 9"
+        job.model = "Astra"
+        XCTAssertEqual(PersonalAgentDetailWords.title(job), L10n.string("Scheduled task"))
+        XCTAssertEqual(PersonalAgentDetailWords.timing(job), "every day at 9")
+        XCTAssertEqual(PersonalAgentDetailWords.note(job), L10n.format("Runs on its own with %@", "Astra"))
+        XCTAssertNil(PersonalAgentDetailWords.problem(job))
+        job.blockedReason = ""
+        XCTAssertEqual(PersonalAgentDetailWords.problem(job), L10n.string("Setup needed. It won't run until its setup is fixed."))
+        job.blockedReason = "No key"
+        XCTAssertEqual(PersonalAgentDetailWords.problem(job), L10n.format("Setup needed: %@", "No key"))
+
+        let off = PersonalAgentSchedule(id: "off", title: "Report", isEnabled: false)
+        XCTAssertEqual(PersonalAgentDetailWords.timing(off), L10n.string("Off"))
+        var beat = PersonalAgentSchedule(id: "beat", title: nil, isEnabled: true)
+        beat.kind = .heartbeat
+        for (interval, words) in [(nil, L10n.string("On")), (0, L10n.string("On")), (.infinity, L10n.string("On")),
+                                  (20, L10n.format("Every %lld min", Int64(1))), (5400, L10n.format("Every %lld min", Int64(90))),
+                                  (7200, L10n.format("Every %lld h", Int64(2)))] as [(TimeInterval?, String)] {
+            beat.interval = interval
+            XCTAssertEqual(PersonalAgentDetailWords.timing(beat), words)
+        }
+    }
+
+    func testAMemoryFileCountsItsCharactersAgainstTheLimit() {
+        let short = PersonalAgentMemoryLength("한국어 🙂", limit: 5)
+        XCTAssertEqual(short.count, 5)
+        XCTAssertFalse(short.isOver)
+        XCTAssertEqual(short.words, L10n.format("%@ characters", "5 / 5"))
+        let long = PersonalAgentMemoryLength(String(repeating: "a", count: 6), limit: 5)
+        XCTAssertTrue(long.isOver)
+        XCTAssertEqual(long.words, L10n.format("%@ characters, over the limit Hermes keeps", "6 / 5"))
+    }
+
+    func testAnOutputSaysWhereItCameFrom() throws {
+        let page = try XCTUnwrap(URL(string: "https://example.com/plan"))
+        func output(_ kind: PersonalAgentOutput.Kind, _ source: PersonalAgentOutput.Source) -> PersonalAgentOutput {
+            PersonalAgentOutput(id: "output", title: "Plan", kind: kind, source: source, producedAt: nil)
+        }
+        let task = PersonalAgentOutput.Source.task(threadID: "thread", turnID: "turn", itemID: "item")
+        let file = PersonalAgentRemoteFile(path: "/work/plan.md", threadID: "thread", environmentID: nil)
+        XCTAssertEqual(PersonalAgentDetailWords.origin(output(.link(page), .message(id: "message"))),
+                       L10n.format("Sent in the conversation: %@", page.absoluteString))
+        XCTAssertEqual(PersonalAgentDetailWords.origin(output(.link(page), task)),
+                       L10n.format("Made by a task: %@", page.absoluteString))
+        XCTAssertEqual(PersonalAgentDetailWords.origin(output(.remoteFile(file, isImage: false), task)),
+                       L10n.format("On the dot's computer: %@", "/work/plan.md"))
+    }
+
+    func testATaskOfAnAgentOpensPagesButNoMailOrFiles() throws {
+        var links = ConversationLinks()
+        links.opensOnlyPages = true
+        let page = try XCTUnwrap(URL(string: "https://example.com/plan"))
+        XCTAssertEqual(links.target(page), page)
+        XCTAssertNil(links.target(try XCTUnwrap(URL(string: "mailto:dana@example.com"))))
+        XCTAssertNil(links.target(URL(filePath: "C:/work/plan.md")))
+        links.opensOnlyPages = false
+        XCTAssertNotNil(links.target(try XCTUnwrap(URL(string: "mailto:dana@example.com"))))
+    }
 }

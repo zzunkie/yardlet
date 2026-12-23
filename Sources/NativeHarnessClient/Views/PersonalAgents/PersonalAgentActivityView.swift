@@ -41,8 +41,7 @@ struct PersonalAgentActivityView: View {
                 .foregroundStyle(.secondary).accessibilityHidden(true)
             Text(reading.activity.title).font(.parity(.control, weight: .semibold, scale: scale))
                 .lineLimit(1).truncationMode(.tail)
-            let status = PersonalAgentDetailsPanel.statusText(reading.activity)
-            if !status.isEmpty { Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1) }
+            if let status = PersonalAgentDetailWords.status(reading.activity) { Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1) }
             PersonalAgentHeaderGap()
             ParityHeaderButton(systemName: "arrow.clockwise", help: L10n.string("Refresh"), action: reload)
                 .disabled(history.phase == .loading)

@@ -927,7 +927,7 @@ struct PersonalAgentDetailsPanel: View {
                     .buttonStyle(.plain).parityPointer()
                     .help(item.preview ?? item.title)
                     .accessibilityLabel(item.title)
-                    .accessibilityValue(Self.statusText(item))
+                    .accessibilityValue(PersonalAgentDetailWords.status(item) ?? "")
                     .accessibilityAddTraits(item.id == openedActivityID ? .isSelected : [])
                 }
                 if details?.activityCursor != nil {
@@ -985,8 +985,7 @@ struct PersonalAgentDetailsPanel: View {
         .buttonStyle(.plain).parityPointer()
         .help(thread.preview ?? thread.displayTitle)
         .accessibilityLabel(thread.displayTitle)
-        .accessibilityValue([place?.text, Self.statusText(activity)].compactMap { $0?.isEmpty == false ? $0 : nil }
-            .joined(separator: ", "))
+        .accessibilityValue([place?.text, PersonalAgentDetailWords.status(activity)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(opened ? .isSelected : [])
     }
 
@@ -1004,31 +1003,19 @@ struct PersonalAgentDetailsPanel: View {
 
     private func heartbeatRow(_ item: PersonalAgentSchedule) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            SessionRailRow(systemName: "heart", title: item.title ?? L10n.string("Heartbeat")) {
-                Text(item.isEnabled == false ? L10n.string("Paused") : Self.every(item.interval))
-                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
-            }
-            scheduleNote(L10n.string("Heartbeat · checks in this conversation when it's idle"), systemName: nil)
+            SessionRailRow(systemName: "heart", title: PersonalAgentDetailWords.title(item)) { timing(item) }
+            if let note = PersonalAgentDetailWords.note(item) { scheduleNote(note, systemName: nil) }
         }
         .accessibilityElement(children: .combine)
     }
 
     private func scheduleRow(_ item: PersonalAgentSchedule) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            SessionRailRow(systemName: "clock", title: item.title ?? L10n.string("Scheduled task")) {
-                if item.isEnabled == false {
-                    Text(L10n.string("Off")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
-                } else if let timing = item.timing {
-                    Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-            }
-            if let model = item.model {
-                scheduleNote(L10n.format("Runs on its own with %@", model), systemName: "pin")
-            }
-            if let reason = item.blockedReason {
+            SessionRailRow(systemName: "clock", title: PersonalAgentDetailWords.title(item)) { timing(item) }
+            if let note = PersonalAgentDetailWords.note(item) { scheduleNote(note, systemName: "pin") }
+            if let problem = PersonalAgentDetailWords.problem(item) {
                 Label {
-                    Text(reason.isEmpty ? L10n.string("Setup needed. It won't run until its setup is fixed.")
-                         : L10n.format("Setup needed: %@", reason))
+                    Text(problem)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                     .font(.yardlet(.caption, scale: interfaceScale))
@@ -1037,6 +1024,13 @@ struct PersonalAgentDetailsPanel: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func timing(_ item: PersonalAgentSchedule) -> some View {
+        if let timing = PersonalAgentDetailWords.timing(item) {
+            Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+        }
     }
 
     private func scheduleNote(_ text: String, systemName: String?) -> some View {
@@ -1049,13 +1043,6 @@ struct PersonalAgentDetailsPanel: View {
         .padding(.leading, 24 * interfaceScale)
     }
 
-    static func every(_ interval: TimeInterval?) -> String {
-        guard let interval, interval.isFinite, interval > 0 else { return L10n.string("On") }
-        let minutes = Int((interval / 60).rounded())
-        if minutes >= 60, minutes % 60 == 0 { return L10n.format("Every %lld h", Int64(minutes / 60)) }
-        return L10n.format("Every %lld min", Int64(max(1, minutes)))
-    }
-
     private var computers: some View {
         state(details?.computers, empty: L10n.string("No computers"), isEmpty: \.isEmpty) { items in
             VStack(alignment: .leading, spacing: 4) {
@@ -1065,7 +1052,7 @@ struct PersonalAgentDetailsPanel: View {
                             .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(computer.name).lineLimit(1).truncationMode(.middle)
-                            if let status = Self.statusText(computer) {
+                            if let status = PersonalAgentDetailWords.status(computer) {
                                 Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
@@ -1084,25 +1071,6 @@ struct PersonalAgentDetailsPanel: View {
         case (_, .failed): "xmark.circle"
         case (_, .interrupted): "pause.circle"
         default: "circle"
-        }
-    }
-
-    static func statusText(_ item: PersonalAgentActivity) -> String {
-        switch (item.status, item.outcome) {
-        case (.running, _): L10n.string("Running")
-        case (_, .succeeded): L10n.string("Completed")
-        case (_, .failed): L10n.string("Failed")
-        case (_, .interrupted): L10n.string("Interrupted")
-        default: ""
-        }
-    }
-
-    static func statusText(_ computer: PersonalAgentComputer) -> String? {
-        switch computer.availability {
-        case .connected: L10n.string("Connected")
-        case .disconnected: L10n.string("Not connected")
-        case .offline: L10n.string("Offline")
-        case .unknown: computer.isAttached ? L10n.string("Allowed for this dot") : nil
         }
     }
 }

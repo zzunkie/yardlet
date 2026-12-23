@@ -1744,6 +1744,7 @@
 "Runs in" = "실행 위치";
 "CPU %" = "CPU %";
 "Memory" = "메모리";
+"Agent memory" = "메모리";
 "Processes" = "프로세스";
 "No running task processes" = "실행 중인 작업 프로세스 없음";
 "Claude app" = "Claude 앱";

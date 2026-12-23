@@ -11,6 +11,7 @@ struct ConversationLinks {
     var openInPanel: (@MainActor (URL) -> Void)?
     var pages = EmbeddedPageActions()
     var webImages: TranscriptWebImages?
+    var opensOnlyPages = false
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 
@@ -22,7 +23,8 @@ struct ConversationLinks {
         switch ConversationLinkKind(url) {
         case .task: openTask == nil ? nil : url
         case .file: openFile == nil || !url.isFileURL ? nil : url
-        case .web, .other: ConversationLinkPolicy.externalURL(url)
+        case .web: ConversationLinkPolicy.externalURL(url)
+        case .other: opensOnlyPages ? nil : ConversationLinkPolicy.externalURL(url)
         case .place: nil
         }
     }

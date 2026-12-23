@@ -1,0 +1,146 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class AgentActivityPane {
+    struct Doors {
+        var close: @MainActor () -> Void
+        var toggleDetails: @MainActor () -> Void
+    }
+
+    let view = Grid()
+    let reading: PersonalAgentActivityReading
+    private let center: PersonalAgentCenter
+    private let agent: PersonalAgent
+    private let doors: Doors
+    private let refresh: Button
+    private let details = AgentParts.detailsButton()
+    private let notices = StackPanel()
+    private let slot = Border()
+    private let timeline = ConversationTimeline()
+    private let cache = ConversationProjectionCache()
+    private var shown: PersonalAgentActivityHistory?
+    private var reads = 0
+
+    init(_ reading: PersonalAgentActivityReading, of agent: PersonalAgent, in center: PersonalAgentCenter, doors: Doors) {
+        self.reading = reading
+        self.agent = agent
+        self.center = center
+        self.doors = doors
+        refresh = MailParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh task")) {}
+        view.background = WindowsTheme.canvas.brush
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        view.children.append(toolbar())
+        notices.spacing = 8
+        WindowsTheme.conversationColumn(notices, top: 8, bottom: 8)
+        try? Grid.setRow(notices, 1)
+        view.children.append(notices)
+        try? Grid.setRow(slot, 2)
+        view.children.append(slot)
+        refresh.click.addHandler { [weak self] _, _ in self?.center.reloadActivity() }
+        details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
+        timeline.links.opensOnlyPages = true
+        timeline.loadMoreItems = { [center] in center.loadActivityItems(of: $0) }
+        view.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .escape, !args.handled else { return }
+            args.handled = true
+            self.doors.close()
+        }
+        follow()
+    }
+
+    func stop() { reads += 1 }
+
+    func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }
+
+    func focus() { _ = try? refresh.focus(.programmatic) }
+
+    private var backTitle: String { L10n.format("Back to %@", agent.name) }
+
+    private func toolbar() -> Border {
+        let back = MailParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: backTitle) { [weak self] in
+            self?.doors.close()
+        }
+        let title = ComposerParts.label(reading.activity.title, size: 13, color: WindowsTheme.text, weight: 600)
+        let line = Grid()
+        line.columnSpacing = 8
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        var parts: [FrameworkElement] = [back, ComposerParts.glyph(AgentParts.glyph(reading.activity), size: 13), title]
+        if let status = PersonalAgentDetailWords.status(reading.activity) {
+            parts.append(ComposerParts.label(status, size: ConversationStyle.captionSize, weight: 400))
+        }
+        for (column, part) in parts.enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        return MailParts.toolbar(line, [refresh, details])
+    }
+
+    private func follow() {
+        reads += 1
+        let current = reads
+        let next = withObservationTracking { reading.history } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, current == self.reads else { return }
+                self.follow()
+            }
+        }
+        draw(next)
+    }
+
+    private func draw(_ next: PersonalAgentActivityHistory) {
+        guard next != shown else { return }
+        shown = next
+        refresh.isEnabled = next.phase != .loading
+        drawNotices(next)
+        switch next.phase {
+        case .loading: slot.child = SidePanelParts.loading(L10n.string("Loading task…"))
+        case .missing: say(L10n.string("This task is no longer available."), glyph: ConversationStyle.Glyph.question)
+        case let .failed(failure): say(failure.message, glyph: ConversationStyle.Glyph.warning, canRetry: true)
+        case .loaded where next.isEmpty: say(L10n.string("This task has no turns yet."), glyph: ConversationStyle.Glyph.message)
+        case .loaded:
+            slot.child = timeline.view
+            timeline.loadEarlier = next.hasEarlierTurns ? { [center] in center.loadEarlierActivityTurns() } : nil
+            timeline.show(cache.codex(next.state, workspaceURL: URL(filePath: "/"), historySelection: nil),
+                          conversationID: "dot:" + next.threadID)
+        }
+    }
+
+    private func drawNotices(_ next: PersonalAgentActivityHistory) {
+        notices.children.clear()
+        func add(_ words: String, _ failure: PersonalAgentFailure?, retry: @escaping @MainActor () -> Void) {
+            let notice = AgentParts.notice(words, buttons: [
+                SidePanelParts.segment(L10n.string("Try again"), isOn: false, action: retry)
+            ])
+            try? ToolTipService.setToolTip(notice, failure?.message)
+            notices.children.append(notice)
+        }
+        if next.phase == .loaded, next.isPartial {
+            add(L10n.string("Some steps of this task could not be loaded."), next.itemFailures.values.first) { [center] in
+                center.retryActivityItems()
+            }
+        }
+        if next.phase == .loaded, let failure = next.earlierTurnsFailure {
+            add(L10n.string("Earlier turns could not be loaded."), failure) { [center] in center.loadEarlierActivityTurns() }
+        }
+        ConnectorSetupParts.show(notices, when: notices.children.size > 0)
+    }
+
+    private func say(_ words: String, glyph: String, canRetry: Bool = false) {
+        let stack = SidePanelParts.emptyState(title: words, detail: nil, glyph: glyph)
+        stack.spacing = 12
+        stack.maxWidth = 380
+        var buttons: [FrameworkElement] = []
+        if canRetry {
+            buttons.append(SidePanelParts.segment(L10n.string("Try again"), isOn: false) { [center] in center.reloadActivity() })
+        }
+        buttons.append(SidePanelParts.segment(backTitle, isOn: false) { [weak self] in self?.doors.close() })
+        let line = ConnectorSetupParts.line(spacing: 8, buttons)
+        line.horizontalAlignment = .center
+        stack.children.append(line)
+        slot.child = stack
+    }
+}

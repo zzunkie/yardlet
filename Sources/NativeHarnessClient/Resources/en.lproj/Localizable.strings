@@ -1812,6 +1812,7 @@
 "Runs in" = "Runs in";
 "CPU %" = "CPU %";
 "Memory" = "Memory";
+"Agent memory" = "Memory";
 "Processes" = "Processes";
 "No running task processes" = "No running task processes";
 "Claude app" = "Claude app";

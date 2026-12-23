@@ -55,6 +55,23 @@ enum AgentParts {
         Task { if (try? await dialog.showAsync()?.get()) == .primary { perform() } }
     }
 
+    static func detailsButton() -> Button { MailParts.iconButton("\u{E90D}", name: L10n.string("Show details")) {} }
+
+    static func mark(_ details: Button, isOn: Bool) {
+        details.background = isOn ? WindowsTheme.selectedFill.brush : ComposerParts.clear
+        MailParts.change(details, glyph: "\u{E90D}", name: L10n.string(isOn ? "Hide details" : "Show details"))
+    }
+
+    static func glyph(_ item: PersonalAgentActivity) -> String {
+        switch (item.status, item.outcome) {
+        case (.running, _): "\u{E99A}"
+        case (_, .succeeded): "\u{E930}"
+        case (_, .failed): "\u{EA39}"
+        case (_, .interrupted): "\u{E769}"
+        default: ConversationStyle.Glyph.circle
+        }
+    }
+
     static func chip(_ title: String, glyph: String, help: String? = nil,
                      action: (@MainActor () -> Void)? = nil) -> Button {
         let chip = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text,

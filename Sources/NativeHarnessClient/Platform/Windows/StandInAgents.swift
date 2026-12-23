@@ -2,6 +2,22 @@
 import Foundation
 
 actor StandInAgents: PersonalAgentClient {
+    private struct Details: Decodable {
+        var activity: [JSONValue]?
+        var schedules: JSONValue?
+        var jobs: [JSONValue]?
+        var heartbeat: JSONValue?
+        var computers: JSONValue?
+        var threads: [String]?
+        var memory: [String: String]?
+    }
+
+    private struct Work: Decodable {
+        var thread: JSONValue
+        var turns: [JSONValue]
+        var items: [String: [JSONValue]]
+    }
+
     private struct Contents: Decodable {
         var agents: [PersonalAgent]
         var messages: [String: [PersonalAgentMessage]]
@@ -9,6 +25,8 @@ actor StandInAgents: PersonalAgentClient {
         var files: [String: String] = [:]
         var avatars: [String: String] = [:]
         var sheets: [String: String] = [:]
+        var details: [String: Details] = [:]
+        var work: [String: Work] = [:]
     }
 
     private static let shared: (dots: StandInAgents, hermes: StandInAgents)? = {
@@ -48,11 +66,13 @@ actor StandInAgents: PersonalAgentClient {
     private var states: [UUID: AsyncStream<PersonalAgentLiveUpdate>.Continuation] = [:]
     private var revision: Int64 = 0
     private var answered: [String: DotsInputResult] = [:]
+    private var memory: [String: [String: (text: String, revision: Int)]] = [:]
 
     private init(_ contents: Contents, for provider: PersonalAgentProviderID) {
         self.contents = contents
         self.provider = provider
         messages = contents.messages
+        memory = contents.details.compactMapValues { $0.memory?.mapValues { ($0, 1) } }
     }
 
     func agents() async throws -> [PersonalAgent] {
@@ -146,7 +166,8 @@ actor StandInAgents: PersonalAgentClient {
     private func show(isWorking: Bool, for agent: PersonalAgent) {
         revision += 1
         let thread = PersonalAgentLiveThread(
-            threadID: "thread", streamState: .attached, turnID: "turn", turnStatus: isWorking ? .inProgress : .completed,
+            threadID: agent.rootThreadID ?? "thread", streamState: .attached, turnID: "turn",
+            turnStatus: isWorking ? .inProgress : .completed,
             isActive: isWorking, activityType: isWorking ? "searching" : "ready", activityLabel: nil)
         let state = PersonalAgentLiveState(roomID: agent.id.roomID, subscriptionID: "stand-in", revision: revision,
                                            threads: [thread])
@@ -187,23 +208,98 @@ actor StandInAgents: PersonalAgentClient {
     }
 
     func activity(for agent: PersonalAgent, cursor: String?) async throws -> PersonalAgentActivityPage {
-        PersonalAgentActivityPage(items: [], cursor: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        let pages = contents.details[agent.id.agentID]?.activity ?? []
+        if pages.isEmpty { return PersonalAgentActivityPage(items: [], cursor: nil) }
+        return try DotsProjection.activity(page(cursor, of: pages))
     }
 
-    func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule] { [] }
-    func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer] { [] }
+    func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule] {
+        try await Task.sleep(for: .milliseconds(300))
+        guard let details = contents.details[agent.id.agentID] else { return [] }
+        if let page = details.schedules { return try DotsProjection.schedules(page) }
+        let heartbeat = details.heartbeat.flatMap(HermesPersonalAgentService.heartbeat)
+        return (heartbeat.map { [$0] } ?? []) + (details.jobs ?? []).compactMap(HermesPersonalAgentService.schedule)
+    }
+
+    func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer] {
+        guard let root = agent.rootThreadID, let list = contents.details[agent.id.agentID]?.computers else {
+            throw PersonalAgentFailure.unavailable
+        }
+        return try DotsProjection.computers(list, rootThreadID: root)
+    }
+
+    func boundThreads(for agent: PersonalAgent) async throws -> [PersonalAgentThreadBinding] {
+        let threads = contents.details[agent.id.agentID]?.threads ?? [], root = agent.rootThreadID
+        return threads.map { PersonalAgentThreadBinding(id: $0, parentID: $0 == root ? nil : root, attachedAt: nil) }
+    }
+
+    func outputThreads(for agent: PersonalAgent) async throws -> [String] { try await boundThreads(for: agent).map(\.id) }
 
     func activityThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
-        throw PersonalAgentFailure.missing
+        try await Task.sleep(for: .milliseconds(300))
+        return try PersonalAgentActivityHistory.thread(.object(["thread": work(threadID).thread]), id: threadID)
     }
 
     func activityTurns(_ threadID: String, cursor: String?, for agent: PersonalAgent) async throws -> CodexTurnPage {
-        throw PersonalAgentFailure.missing
+        try PersonalAgentActivityHistory.turnPage(page(cursor, of: work(threadID).turns))
     }
 
     func activityItems(_ threadID: String, turnID: String, cursor: String?,
                        for agent: PersonalAgent) async throws -> CodexItemPage {
-        throw PersonalAgentFailure.missing
+        try PersonalAgentActivityHistory.itemPage(page(cursor, of: work(threadID).items[turnID] ?? []), turnID: turnID)
+    }
+
+    func outputThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
+        try await activityThread(threadID, for: agent)
+    }
+
+    func outputTurns(_ threadID: String, cursor: String?, for agent: PersonalAgent) async throws -> CodexTurnPage {
+        try await activityTurns(threadID, cursor: cursor, for: agent)
+    }
+
+    func outputItems(_ threadID: String, turnID: String, cursor: String?,
+                     for agent: PersonalAgent) async throws -> CodexItemPage {
+        try await activityItems(threadID, turnID: turnID, cursor: cursor, for: agent)
+    }
+
+    func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
+        try await Task.sleep(for: .milliseconds(300))
+        return PersonalAgentDownload(data: try read(contents.files[file.path]), name: file.name)
+    }
+
+    func memoryFiles(for agent: PersonalAgent) async throws -> [PersonalAgentMemoryFile] {
+        try await Task.sleep(for: .milliseconds(300))
+        let files = memory[agent.id.agentID] ?? [:]
+        return PersonalAgentMemoryFile.Kind.allCases.compactMap { kind in files[kind.rawValue].map { Self.file(kind, $0) } }
+    }
+
+    func saveMemoryFile(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
+                        for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile {
+        try await Task.sleep(for: .milliseconds(600))
+        let old = memory[agent.id.agentID]?[kind.rawValue]
+        guard let old, "\(old.revision)" == revision, !text.contains("refuse") else { throw PersonalAgentFailure.unavailable }
+        let new = (text: text, revision: old.revision + 1)
+        memory[agent.id.agentID]?[kind.rawValue] = new
+        await QAEventLog.shared.write("stand-in agents: \(kind.rawValue) saved with \(text.count) characters")
+        return Self.file(kind, new)
+    }
+
+    private static func file(_ kind: PersonalAgentMemoryFile.Kind,
+                             _ saved: (text: String, revision: Int)) -> PersonalAgentMemoryFile {
+        PersonalAgentMemoryFile(kind: kind, text: saved.text, revision: "\(saved.revision)",
+                                characterLimit: kind == .soul ? nil : 240)
+    }
+
+    private func work(_ id: String) throws -> Work {
+        guard let work = contents.work[id] else { throw PersonalAgentFailure.missing }
+        return work
+    }
+
+    private func page(_ cursor: String?, of pages: [JSONValue]) throws -> JSONValue {
+        let index = cursor.flatMap(Int.init) ?? 0
+        guard pages.indices.contains(index) else { throw PersonalAgentFailure.invalidResponse }
+        return pages[index]
     }
 
     func stop() async {}

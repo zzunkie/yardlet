@@ -64,7 +64,7 @@ final class MainWindow {
     private var calendar: CalendarPane?
     private var isShowingCalendar = false
     private let agents: PersonalAgentsWindowState?
-    private var agentPane: AgentPane?
+    private var agentScreen: AgentScreen?
     private var agentsKey: String?
     private var agentsLoading: Task<Void, Never>?
     private let updater: WindowsUpdater?
@@ -211,7 +211,7 @@ final class MainWindow {
         }
         keys.focusMessage = { [weak self] in
             if self?.shown == .task { self?.surface.composer.focus() }
-            if self?.shown == .agent { self?.agentPane?.focus() }
+            if self?.shown == .agent { self?.agentScreen?.focus() }
         }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
@@ -503,7 +503,7 @@ final class MainWindow {
         switch shown {
         case .task: surface.composer.focus()
         case .newTask: newTask?.focus()
-        case .agent: agentPane?.focus()
+        case .agent: agentScreen?.focus()
         case .remote, .other: break
         }
     }
@@ -756,7 +756,7 @@ final class MainWindow {
         chrome?.body.child = element
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
-        if element !== agentPane?.view { agentPane?.hide() }
+        if element !== agentScreen?.view { agentScreen?.hide() }
         if let content, placedContent !== content {
             hostContent.child = content
             placedContent = content
@@ -906,12 +906,12 @@ final class MainWindow {
         panes.release()
         follow(.personalAgent(identity))
         header?.show(nil)
-        let pane = agentPane ?? AgentPane(agents, doors: .init(
+        let screen = agentScreen ?? AgentScreen(agents, doors: .init(
             accounts: { [weak self] in self?.showAgentAccounts() }, openWeb: { WindowsBrowser.openLink($0) },
             windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
-        agentPane = pane
-        setBody(pane.view)
-        pane.show(identity)
+        agentScreen = screen
+        setBody(screen.view)
+        screen.show(identity)
         shown = .agent
         sidebar?.choose(.personalAgent(identity))
     }
@@ -1187,7 +1187,7 @@ final class MainWindow {
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
-        agentPane?.windowHidden(true)
+        agentScreen?.windowHidden(true)
         panes.setPaused(true)
         newTask?.isInTray = true
         saveWindowState()
@@ -1236,7 +1236,7 @@ final class MainWindow {
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         if isShowingCalendar { calendar?.show() }
-        agentPane?.windowHidden(false)
+        agentScreen?.windowHidden(false)
         panes.setPaused(!showsTasks)
         newTask?.isInTray = false
     }
