@@ -7,6 +7,7 @@ import WinUI
 @MainActor
 enum SidebarStyle {
     static let rowHeight: Double = 30
+    static let twoLineRowHeight: Double = 42
     static let homeRowHeight: Double = 28
     static let rowCornerRadius: Double = 10
     static let sectionGap: Double = 16
@@ -267,6 +268,7 @@ final class SidebarTaskRow {
 
     struct State: Equatable {
         var title: String
+        var subtitle: String?
         var mark: Mark
         var isUnread: Bool
         var status: SidebarTaskStatus?
@@ -286,6 +288,7 @@ final class SidebarTaskRow {
     private let guides = Grid()
     private let mark = Border()
     private let title = TextBlock()
+    private let subtitle = SidebarStyle.label("", size: 11)
     private let badge = TextBlock()
     private let end = Grid()
     private var drawn: State?
@@ -308,9 +311,13 @@ final class SidebarTaskRow {
         title.textWrapping = .noWrap
         title.textTrimming = .characterEllipsis
         title.maxLines = 1
-        title.verticalAlignment = .center
-        try? Grid.setColumn(title, 1)
-        grid.children.append(title)
+        let words = StackPanel()
+        words.verticalAlignment = .center
+        words.children.append(title)
+        subtitle.visibility = .collapsed
+        words.children.append(subtitle)
+        try? Grid.setColumn(words, 1)
+        grid.children.append(words)
         badge.fontSize = 11
         badge.foreground = WindowsTheme.tertiaryText.brush
         badge.textWrapping = .noWrap
@@ -352,10 +359,16 @@ final class SidebarTaskRow {
         let before = drawn
         drawn = state
         if before?.mark != state.mark { mark.child = Self.icon(state.mark) }
-        if before?.place != state.place {
+        let height = state.subtitle == nil ? SidebarStyle.rowHeight : SidebarStyle.twoLineRowHeight
+        if before?.subtitle != state.subtitle {
+            grid.height = height
+            subtitle.text = state.subtitle ?? ""
+            subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
+        }
+        if before?.place != state.place || before?.subtitle != state.subtitle {
             let depth = Double(state.place?.depth ?? 0)
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
-            SidebarFamilyGuide.draw(state.place, in: guides, height: SidebarStyle.rowHeight)
+            SidebarFamilyGuide.draw(state.place, in: guides, height: height)
         }
         if before?.title != state.title || before?.members != state.members {
             title.text = state.title
@@ -375,7 +388,7 @@ final class SidebarTaskRow {
         }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
         let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
-        let help = ([state.title] + (state.hostBadge.map { [$0] } ?? []) + status).joined(separator: "\n")
+        let help = ([state.title] + [state.subtitle, state.hostBadge].compactMap(\.self) + status).joined(separator: "\n")
         try? ToolTipService.setToolTip(entry.view, help)
     }
 

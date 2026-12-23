@@ -97,6 +97,19 @@ enum SidebarGrouping: String, CaseIterable, Sendable {
     case state
 
     static let defaultsKey = "YardletSidebarGrouping"
+
+    var title: String {
+        switch self {
+        case .project: L10n.string("Project")
+        case .state: L10n.string("State")
+        }
+    }
+}
+
+struct SidebarListedPlace: Equatable, Sendable {
+    let title: String
+    let subtitle: String
+    let projectName: String?
 }
 
 struct SidebarStateSection: Identifiable, Hashable, Sendable {
@@ -471,6 +484,19 @@ enum SidebarProjection {
             split.customName ?? members.map {
                 SessionTitleProjection.titleUnderProject($0, projectNames: projectNames(for: group))
             }.joined(separator: " + ")
+        }
+    }
+
+    static func listedPlace(of row: SidebarRow, in groups: [WorkspaceGroup]) -> SidebarListedPlace? {
+        switch row.project {
+        case nil:
+            return nil
+        case .chats:
+            return SidebarListedPlace(title: chatRowTitle(for: row), subtitle: L10n.string("Chats"), projectName: nil)
+        case let .project(key):
+            guard let group = groups.first(where: { $0.workspaceURL.standardizedFileURL == key }) else { return nil }
+            return SidebarListedPlace(title: rowTitle(for: row, under: group), subtitle: group.displayName,
+                                      projectName: group.project?.name)
         }
     }
 

@@ -1,0 +1,61 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsSidebarTests: XCTestCase {
+    private let folder = URL(filePath: "C:/work/yardlet", directoryHint: .isDirectory)
+
+    private func session(_ title: String, minutesAgo: Double, unread: Bool = false,
+                         status: SessionStatus = .ready, parent: UUID? = nil) -> SessionRecord {
+        var session = SessionRecord(
+            harness: .codex, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "C:/bin/codex.exe"), title: title,
+            status: status, updatedAt: Date(timeIntervalSinceReferenceDate: 800_000_000 - minutesAgo * 60),
+            hasUnreadUpdate: unread)
+        session.parentTaskID = parent
+        return session
+    }
+
+    private func drawing(_ sessions: [SessionRecord], chats: [SessionRecord] = []) -> SidebarTaskBody.Drawing {
+        let groups = [WorkspaceGroup(workspaceURL: folder, sessions: sessions)]
+        let layout = SidebarProjection.layout(
+            visibleGroups: groups, allGroups: groups, chats: chats, splits: [], isFiltering: false,
+            state: { TaskAttentionProjection.state(of: $0) })
+        return SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: groups)
+    }
+
+    func testTasksGroupedByStateNameTheirProject() throws {
+        let unread = session("Read me", minutesAgo: 5, unread: true), idle = session("Old", minutesAgo: 90)
+        let chat = session("Question", minutesAgo: 3)
+        let drawn = drawing([unread, idle], chats: [chat])
+        let groups = try XCTUnwrap(drawn.groups)
+        XCTAssertEqual(groups.map(\.key), ["state:unread", "state:idle"])
+        XCTAssertTrue(drawn.projects.isEmpty && drawn.chats.isEmpty)
+        guard case let .task(id, state) = try XCTUnwrap(groups[0].rows.first) else { return XCTFail("no task") }
+        XCTAssertEqual(id, unread.id)
+        XCTAssertEqual(state.subtitle, "yardlet")
+        let subtitles = groups[1].rows.compactMap { row -> String? in
+            if case let .task(_, state) = row { state.subtitle } else { nil }
+        }
+        XCTAssertEqual(subtitles, [L10n.string("Chats"), "yardlet"])
+    }
+
+    func testASubtaskHasNoSecondLine() throws {
+        let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
+        let rows = try XCTUnwrap(drawing([top, nested]).groups?.first?.rows)
+        XCTAssertEqual(rows.count, 2)
+        guard case let .task(id, state) = rows[1] else { return XCTFail("no task") }
+        XCTAssertEqual(id, nested.id)
+        XCTAssertNil(state.subtitle)
+    }
+
+    func testTheGroupingIsKept() throws {
+        let suite = "yardlet-sidebar-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SidebarGroupingStore(defaults: defaults)
+        XCTAssertEqual(store.grouping, .project)
+        store.grouping = .state
+        XCTAssertEqual(SidebarGroupingStore(defaults: defaults).grouping, .state)
+    }
+}

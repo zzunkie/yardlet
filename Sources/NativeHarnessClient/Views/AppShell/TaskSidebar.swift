@@ -582,7 +582,7 @@ struct TaskSidebar: View {
 
     @ViewBuilder
     private func rowEntry(_ row: SidebarRow, under group: WorkspaceGroup?, title: String? = nil) -> some View {
-        let listed = listedProject(of: row)
+        let listed = SidebarProjection.listedPlace(of: row, in: allGroups)
         Group {
             switch row.content {
             case let .session(session):
@@ -631,26 +631,6 @@ struct TaskSidebar: View {
         .padding(.horizontal, 4)
         .id(row.id)
         .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 2)
-    }
-
-    private struct ListedProject {
-        let title: String
-        let subtitle: String
-        let projectName: String?
-    }
-
-    private func listedProject(of row: SidebarRow) -> ListedProject? {
-        switch row.project {
-        case nil:
-            return nil
-        case .chats:
-            return ListedProject(title: SidebarProjection.chatRowTitle(for: row), subtitle: L10n.string("Chats"),
-                                 projectName: nil)
-        case let .project(key):
-            guard let group = allGroups.first(where: { $0.workspaceURL.standardizedFileURL == key }) else { return nil }
-            return ListedProject(title: SidebarProjection.rowTitle(for: row, under: group), subtitle: group.displayName,
-                                 projectName: group.project?.name)
-        }
     }
 
     private func projectName(of session: SessionRecord) -> String? {
@@ -765,7 +745,7 @@ private struct SidebarGroupingMenu: View {
             Section(L10n.string("Group by")) {
                 Picker(L10n.string("Group by"), selection: $grouping) {
                     ForEach(SidebarGrouping.allCases, id: \.self) { grouping in
-                        Text(Self.title(grouping)).tag(grouping)
+                        Text(grouping.title).tag(grouping)
                     }
                 }
                 .pickerStyle(.inline)
@@ -787,14 +767,7 @@ private struct SidebarGroupingMenu: View {
         .onHover { isHovering = $0 }
         .help(L10n.string(isEnabled ? "Group by" : "Turn off the activity view to group tasks"))
         .accessibilityLabel(L10n.string("Group by"))
-        .accessibilityValue(Self.title(grouping))
-    }
-
-    static func title(_ grouping: SidebarGrouping) -> String {
-        switch grouping {
-        case .project: L10n.string("Project")
-        case .state: L10n.string("State")
-        }
+        .accessibilityValue(grouping.title)
     }
 }
 

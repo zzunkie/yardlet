@@ -17,10 +17,33 @@ enum TaskSource {
         var isRestoring: Bool
     }
 
-    func lists() -> Lists {
+    var listedSessions: [SessionRecord] {
+        switch self {
+        case let .local(model): model.store.listedSessions
+        case let .remote(model): model.sidebar.sessions
+        }
+    }
+
+    var attention: (SessionRecord) -> TaskAttentionState {
+        let (details, shellBusy): ([UUID: TaskAttentionDetail], Set<UUID>) = switch self {
+        case let .local(model): (model.taskAttentionDetails, model.shellBusySessionIDs)
+        case let .remote(model): (model.sidebar.details, [])
+        }
+        return {
+            TaskAttentionProjection.state(of: $0, detail: details[$0.id], isShellBusy: shellBusy.contains($0.id))
+        }
+    }
+
+    func members(ofSplit id: UUID) -> Set<UUID> {
+        guard case let .local(model) = self else { return [] }
+        return Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])
+    }
+
+    func lists(in order: SidebarOrderHold? = nil) -> Lists {
+        func ordered(_ sessions: [SessionRecord]) -> [SessionRecord] { order?.listing(sessions) ?? sessions }
         switch self {
         case let .local(model):
-            let listed = model.store.listedSessions
+            let listed = ordered(model.store.listedSessions)
             let groups = model.projects.visibleGroups(sessions: listed)
             return Lists(groups: groups, chats: model.projects.chats(sessions: listed),
                          details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
@@ -29,7 +52,10 @@ enum TaskSource {
                          isRestoring: model.isRestoringIndex)
         case let .remote(model):
             let mirror = model.sidebar
-            return Lists(groups: mirror.groups, chats: mirror.chats, details: mirror.details, shellBusy: [],
+            let groups = mirror.groups.map {
+                WorkspaceGroup(workspaceURL: $0.workspaceURL, sessions: ordered($0.sessions), project: $0.project)
+            }
+            return Lists(groups: groups, chats: ordered(mirror.chats), details: mirror.details, shellBusy: [],
                          archivedParents: [:],
                          projectNames: Dictionary(mirror.groups.map { ($0.workspaceURL, $0.displayName) },
                                                   uniquingKeysWith: { first, _ in first }),

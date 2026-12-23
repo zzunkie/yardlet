@@ -79,6 +79,10 @@ final class TaskSidebar {
     private var pinnedRows: [String: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
 
+    private let groupingButton = SidebarGroupingButton()
+    private let orderHold = SidebarOrderHold()
+    private var isPointerOverList = false
+    private var isListAtTop = true
     private let searchList = SidebarList()
     private var searchRows: [String: SidebarTaskRow] = [:]
     private let localHeader = SidebarHostHeader()
@@ -223,6 +227,7 @@ final class TaskSidebar {
         scroller.content = lists
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
+        followPointer()
         try? Grid.setRow(scroller, 2)
         view.children.append(scroller)
 
@@ -233,6 +238,39 @@ final class TaskSidebar {
         footerFrame.child = footer
         try? Grid.setRow(footerFrame, 3)
         view.children.append(footerFrame)
+    }
+
+    private func followPointer() {
+        for (event, isOver) in [(scroller.pointerEntered, true), (scroller.pointerExited, false)] {
+            event.addHandler { [weak self] _, _ in self?.pointerIsOverList(isOver) }
+        }
+        scroller.unloaded.addHandler { [weak self] _, _ in self?.pointerIsOverList(false) }
+        scroller.viewChanged.addHandler { [weak self] _, _ in
+            guard let self, self.isListAtTop != (self.scroller.verticalOffset <= 1) else { return }
+            self.isListAtTop.toggle()
+            self.holdOrder()
+        }
+    }
+
+    private func pointerIsOverList(_ isOver: Bool) {
+        guard isOver != isPointerOverList else { return }
+        isPointerOverList = isOver
+        holdOrder()
+    }
+
+    private func holdOrder() {
+        let listed = source.listedSessions
+        let state = SidebarGroupingStore.shared.grouping == .state ? source.attention : nil
+        let shown: Set<UUID> = switch chosen?.item {
+        case let .session(id): [id]
+        case let .split(id): source.members(ofSplit: id)
+        default: []
+        }
+        if isPointerOverList {
+            orderHold.holdAll(showing: shown, listing: listed, state: state)
+        } else {
+            orderHold.hold(isListAtTop ? [] : listed.filter { shown.contains($0.id) }, listing: listed, state: state)
+        }
     }
 
     private func makeConnectAnother() {
@@ -268,6 +306,8 @@ final class TaskSidebar {
     private func makeSearch() -> Grid {
         let row = Grid()
         row.margin = Thickness(left: SidebarStyle.rowInset, top: 8, right: SidebarStyle.rowInset, bottom: 0)
+        row.columnSpacing = 4
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
         search.placeholderText = L10n.string("Search tasks")
         try? AutomationProperties.setName(search, L10n.string("Search tasks"))
         search.fontSize = SidebarStyle.titleFontSize
@@ -289,6 +329,8 @@ final class TaskSidebar {
         magnifier.verticalAlignment = .center
         magnifier.isHitTestVisible = false
         row.children.append(magnifier)
+        try? Grid.setColumn(groupingButton.view, 1)
+        row.children.append(groupingButton.view)
         return row
     }
 
@@ -358,6 +400,7 @@ final class TaskSidebar {
     private func follow() {
         generation += 1
         let generation = generation
+        holdOrder()
         let drawing = withObservationTracking {
             read()
         } onChange: { [weak self] in
@@ -370,7 +413,10 @@ final class TaskSidebar {
     }
 
     private func read() -> Drawing {
-        let lists = source.lists()
+        let lists = source.lists(in: orderHold)
+        let held = orderHold.heldStates, attention = source.attention
+        let state: ((SessionRecord) -> TaskAttentionState)? = SidebarGroupingStore.shared.grouping == .state
+            ? { held[$0.id] ?? attention($0) } : nil
         let groups = lists.groups
         let allChats = lists.chats
         let details = lists.details
@@ -391,11 +437,11 @@ final class TaskSidebar {
             visibleGroups: visibleGroups, allGroups: groups, chats: visibleChats, allChats: allChats,
             splits: lists.splits, isFiltering: query != nil, disclosure: disclosure.disclosure,
             selection: chosen?.item ?? .home, waiting: waiting,
-            archivedParents: lists.archivedParents)
+            archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
         drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy, title: \.title)
-        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy)
+        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, groups: groups)
         if let hosts {
             let remotes = hosts.directory.sidebarHosts
             if !remotes.isEmpty {
@@ -634,6 +680,14 @@ final class SidebarTaskBody {
         let status: SidebarTaskStatus?
     }
 
+    struct Group {
+        let key: String
+        let title: String
+        let isCollapsed: Bool
+        let rows: [Entry]
+        let hiddenRowCount: Int
+    }
+
     enum Entry: Equatable {
         case task(UUID, SidebarTaskRow.State)
         case split(UUID, SidebarTaskRow.State)
@@ -657,8 +711,11 @@ final class SidebarTaskBody {
         var chats: [Entry] = []
         var chatsHidden = 0
         var projects: [Project] = []
+        var groups: [Group]?
 
-        var isEmpty: Bool { chats.isEmpty && projects.allSatisfy(\.rows.isEmpty) }
+        var isEmpty: Bool {
+            chats.isEmpty && projects.allSatisfy(\.rows.isEmpty) && (groups ?? []).isEmpty
+        }
     }
 
     let view = StackPanel()
@@ -685,6 +742,9 @@ final class SidebarTaskBody {
     private let projectsPanel = StackPanel()
     private var projects: [String: SidebarProjectSection] = [:]
     private var shownProjectKeys: [String] = []
+    private let groupsPanel = StackPanel()
+    private var groups: [String: SidebarStateGroup] = [:]
+    private var shownGroupKeys: [String] = []
     private var rows: [UUID: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
 
@@ -705,13 +765,14 @@ final class SidebarTaskBody {
         makeProjectsTitle()
         view.children.append(projectsTitle)
         view.children.append(projectsPanel)
+        view.children.append(groupsPanel)
         chats.onPick = { [weak self] key in self?.pickRow(key) }
     }
 
     func choose(_ item: WindowItem?) {
         chosen = item
         let key = item.flatMap(SidebarRowKey.key)
-        for list in [chats] + projects.values.map(\.list) { list.choose(key) }
+        for list in [chats] + projects.values.map(\.list) + groups.values.map(\.list) { list.choose(key) }
     }
 
     func reveal(_ item: WindowItem) {
@@ -779,8 +840,8 @@ final class SidebarTaskBody {
         if let item = SidebarRowKey.item(key) { onPick(item) }
     }
 
-    private static func entry(_ row: SidebarRow, title: String, details: [UUID: TaskAttentionDetail],
-                              shellBusy: Set<UUID>) -> Entry {
+    private static func entry(_ row: SidebarRow, title: String, subtitle: String? = nil,
+                              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) -> Entry {
         func status(_ session: SessionRecord) -> SidebarTaskStatus? {
             SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
                                                   isShellBusy: shellBusy.contains(session.id))
@@ -788,7 +849,7 @@ final class SidebarTaskBody {
         switch row.content {
         case let .session(session):
             return .task(session.id, SidebarTaskRow.State(
-                title: title, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
+                title: title, subtitle: subtitle, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                 status: status(session), place: row.familyPlace))
         case let .split(split, members):
             return .split(split.id, SidebarTaskRow.State(
@@ -802,10 +863,11 @@ final class SidebarTaskBody {
     }
 
     static func entries(_ rows: [SidebarRow], details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
-                        title: (SidebarRow) -> String) -> [Entry] {
+                        subtitle: (SidebarRow) -> String? = { _ in nil }, title: (SidebarRow) -> String) -> [Entry] {
         rows.flatMap { family -> [Entry] in
             var entries = family.rowsWithChildren.map { row in
-                entry(row, title: title(row), details: details, shellBusy: shellBusy)
+                entry(row, title: title(row), subtitle: row.isNestedChild ? nil : subtitle(row), details: details,
+                      shellBusy: shellBusy)
             }
             if !family.hiddenChildren.isEmpty, case let .session(top) = family.content {
                 entries.append(.familySummary(top.id, SidebarFamilySummaryRow.State(
@@ -818,8 +880,21 @@ final class SidebarTaskBody {
     }
 
     static func drawing(_ layout: SidebarProjection.Layout, details: [UUID: TaskAttentionDetail],
-                        shellBusy: Set<UUID>) -> Drawing {
+                        shellBusy: Set<UUID>, groups: [WorkspaceGroup] = []) -> Drawing {
         var drawing = Drawing(layout: layout)
+        if !layout.states.isEmpty {
+            drawing.groups = layout.states.map { section in
+                let places = Dictionary(uniqueKeysWithValues: section.rows.flatMap(\.rowsWithChildren).compactMap { row in
+                    SidebarProjection.listedPlace(of: row, in: groups).map { (row.id, $0) }
+                })
+                return Group(
+                    key: section.disclosureKey, title: section.title, isCollapsed: section.isCollapsed,
+                    rows: entries(section.rows, details: details, shellBusy: shellBusy,
+                                  subtitle: { places[$0.id]?.subtitle }) { places[$0.id]?.title ?? $0.title },
+                    hiddenRowCount: section.hiddenRowCount)
+            }
+            return drawing
+        }
         if let chats = layout.chats {
             drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy,
                                     title: SidebarProjection.chatRowTitle)
@@ -878,6 +953,15 @@ final class SidebarTaskBody {
         for (key, section) in projects where !keptKeys.contains(key) {
             plans.append((section.list, []))
         }
+        let shownGroups = (drawing.groups ?? []).map { state -> SidebarStateGroup in
+            let group = groups[state.key] ?? makeGroup(state.key)
+            groups[state.key] = group
+            group.show(title: state.title, isCollapsed: state.isCollapsed, hiddenRowCount: state.hiddenRowCount)
+            plans.append((group.list, items(state.rows)))
+            return group
+        }
+        let keptGroups = Set(shownGroups.map(\.key))
+        for (key, group) in groups where !keptGroups.contains(key) { plans.append((group.list, [])) }
         let changed = plans.filter { $0.list.differs($0.rows.map(\.key)) }
         for plan in changed { plan.list.empty() }
         for plan in changed { plan.list.fill(plan.rows) }
@@ -891,13 +975,31 @@ final class SidebarTaskBody {
             projectsPanel.children.clear()
             for section in sections { projectsPanel.children.append(section.view) }
         }
+        groups = groups.filter { keptGroups.contains($0.key) }
+        let groupKeys = shownGroups.map(\.key)
+        if groupKeys != shownGroupKeys {
+            shownGroupKeys = groupKeys
+            groupsPanel.children.clear()
+            for group in shownGroups { groupsPanel.children.append(group.view) }
+        }
+        groupsPanel.margin = Thickness(left: 0, top: followsHeader ? 0 : SidebarStyle.sectionGap - 4, right: 0, bottom: 0)
+        groupsPanel.visibility = shownGroups.isEmpty ? .collapsed : .visible
 
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chats.view.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chatsMore.visibility = drawing.chatsHidden > 0 ? .visible : .collapsed
-        projectsTitle.visibility = isUnderHost || (filtering && drawing.projects.isEmpty) ? .collapsed : .visible
+        projectsTitle.visibility = isUnderHost || drawing.groups != nil || (filtering && drawing.projects.isEmpty)
+            ? .collapsed : .visible
         spaceTitles(hasChats: !drawing.chats.isEmpty)
         choose(chosen)
+    }
+
+    private func makeGroup(_ key: String) -> SidebarStateGroup {
+        let group = SidebarStateGroup(key: key)
+        group.onToggle = { [weak self] in self?.disclosure.toggle(key) }
+        group.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
+        group.list.onPick = { [weak self] picked in self?.pickRow(picked) }
+        return group
     }
 
     private func makeProject(_ key: String) -> SidebarProjectSection {
