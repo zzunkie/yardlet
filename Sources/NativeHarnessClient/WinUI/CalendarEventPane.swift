@@ -1,0 +1,180 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class CalendarEventPane {
+    struct State: Equatable {
+        var event: CalendarEvent
+        var when: String
+        var place: String?
+        var account: CalendarAccount?
+        var color: ThemeRGB
+    }
+
+    struct Doors {
+        var respond: @MainActor (CalendarEvent, CalendarResponse) async throws -> Void
+        var askAgent: @MainActor (CalendarEvent, CalendarAccount) -> Void
+        var openLink: @MainActor (URL) -> Void
+        var close: @MainActor () -> Void
+    }
+
+    let view = Border()
+    private let doors: Doors
+    private let stripe = Border()
+    private let content = ConnectorSetupParts.column(spacing: 14)
+    private let service = Border()
+    private let answers = StackPanel()
+    private let problem = ConnectorSetupParts.problem()
+    private var state: State?
+    private var answering: Set<CalendarEventKey> = []
+
+    init(doors: Doors) {
+        self.doors = doors
+        view.width = CalendarParts.sideWidth
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
+        stripe.height = 3
+        content.margin = Thickness(left: 20, top: 17, right: 20, bottom: 12)
+        let scroller = ScrollViewer()
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        scroller.content = content
+        service.padding = Thickness(left: 16, top: 0, right: 16, bottom: 16)
+        let column = Grid()
+        MailParts.rows(column, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        for (row, part) in ([stripe, scroller, service] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(part, Int32(row))
+            column.children.append(part)
+        }
+        view.child = column
+    }
+
+    func show(_ state: State) {
+        guard state != self.state else { return }
+        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(nil, in: problem) }
+        self.state = state
+        stripe.background = CalendarParts.brush(state.color, 0.9)
+        content.children.clear()
+        content.children.append(heading(state))
+        content.children.append(CalendarParts.rule())
+        if state.event.response != nil, state.account?.provider.answersInvitations == true {
+            content.children.append(invitation(state.event))
+        }
+        let details = details(state.event)
+        if details.children.size > 0 { content.children.append(details) }
+        content.children.append(CalendarParts.rule())
+        if let account = state.account {
+            content.children.append(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
+                doors.askAgent(state.event, account)
+            })
+        }
+        service.child = state.account.flatMap { CalendarText.webLink(state.event, account: $0) }.map { link in
+            self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
+        }
+        try? AutomationProperties.setName(view, CalendarText.title(state.event))
+    }
+
+    private func heading(_ state: State) -> StackPanel {
+        let row = Grid()
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        let title = ConversationStyle.text(CalendarText.title(state.event), size: 18, semibold: true)
+        title.maxLines = 4
+        title.textTrimming = .characterEllipsis
+        try? AutomationProperties.setHeadingLevel(title, .level2)
+        row.children.append(title)
+        let close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close"), size: 11, action: doors.close)
+        close.verticalAlignment = .top
+        try? Grid.setColumn(close, 1)
+        row.children.append(close)
+        let stack = ConnectorSetupParts.column(spacing: 6, [
+            row, ConversationStyle.text(state.when, size: 13, tone: .secondary)
+        ])
+        if let place = state.place {
+            let line = Grid()
+            line.columnSpacing = 6
+            SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
+            let dot = Ellipse()
+            dot.width = 8
+            dot.height = 8
+            dot.fill = CalendarParts.brush(state.color, 1)
+            dot.verticalAlignment = .center
+            line.children.append(dot)
+            let words = ConversationStyle.text(place, size: 13)
+            words.maxLines = 2
+            words.textTrimming = .characterEllipsis
+            try? Grid.setColumn(words, 1)
+            line.children.append(words)
+            stack.children.append(line)
+        }
+        return stack
+    }
+
+    private func invitation(_ event: CalendarEvent) -> StackPanel {
+        answers.children.clear()
+        answers.orientation = .horizontal
+        answers.spacing = 8
+        if event.response != .accepted {
+            answers.children.append(answer(.accepted, L10n.string("Accept invitation"), isProminent: event.awaitsAnswer))
+        }
+        if event.response != .declined {
+            answers.children.append(answer(.declined, L10n.string("Decline invitation"), isProminent: false))
+        }
+        showAnswering()
+        (problem.parent as? StackPanel)?.children.clear()
+        return ConnectorSetupParts.column(spacing: 8, [
+            ConversationStyle.text(CalendarText.answer(event.response), size: 13), answers, problem
+        ])
+    }
+
+    private func answer(_ response: CalendarResponse, _ title: String, isProminent: Bool) -> Button {
+        let action: @MainActor () -> Void = { [weak self] in self?.send(response) }
+        return isProminent ? ConversationStyle.prominentButton(title, action: action)
+            : ConversationStyle.grayButton(title, action: action)
+    }
+
+    private func send(_ response: CalendarResponse) {
+        guard let event = state?.event, answering.insert(event.id).inserted else { return }
+        ConnectorSetupParts.show(nil, in: problem)
+        showAnswering()
+        Task { [weak self, doors] in
+            var failure: String?
+            do { try await doors.respond(event, response) } catch { failure = error.localizedDescription }
+            guard let self else { return }
+            self.answering.remove(event.id)
+            if self.state?.event.id == event.id { ConnectorSetupParts.show(failure, in: self.problem) }
+            self.showAnswering()
+        }
+    }
+
+    private func showAnswering() {
+        let isBusy = state.map { answering.contains($0.event.id) } ?? false
+        for child in answers.children { (child as? Button).map { $0.isEnabled = !isBusy } }
+    }
+
+    private func details(_ event: CalendarEvent) -> StackPanel {
+        let stack = ConnectorSetupParts.column(spacing: 6)
+        if let people = CalendarText.people(event) { stack.children.append(CalendarParts.line(CalendarParts.Glyph.people, people)) }
+        if let url = event.conferenceURL {
+            let name = CalendarText.conference(url)
+            let open = link(name, name: name, glyph: nil, to: url)
+            open.content = CalendarParts.line(CalendarParts.Glyph.video, name)
+            open.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
+            stack.children.append(open)
+        }
+        if let location = event.location { stack.children.append(CalendarParts.line(CalendarParts.Glyph.place, location)) }
+        if let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+            stack.children.append(CalendarParts.line(CalendarParts.Glyph.notes, notes, limit: 6))
+        }
+        return stack
+    }
+
+    private func link(_ title: String, name: String, glyph: String?, to url: URL) -> Button {
+        let words = SidebarStyle.label(title)
+        let content = ConversationStyle.row([words] + (glyph.map { [ComposerParts.glyph($0, size: 10)] } ?? []), spacing: 5)
+        let button = ConversationStyle.plainButton(content, name: name) { [doors] in doors.openLink(url) }
+        try? ToolTipService.setToolTip(button, url.absoluteString)
+        return button
+    }
+}

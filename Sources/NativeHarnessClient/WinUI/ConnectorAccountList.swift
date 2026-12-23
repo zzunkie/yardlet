@@ -108,6 +108,12 @@ final class ConnectorAccountList {
             title.textTrimming = .characterEllipsis
             title.verticalAlignment = .center
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
+            if row.account.services.contains(where: \.hasGoogleUISignIn) {
+                content.children.append(ConnectorSetupParts.line(spacing: 5, [
+                    ComposerParts.glyph(CalendarParts.Glyph.calendar, size: 11),
+                    SettingsGroup.text(L10n.string("Yardlet Calendar connected"))
+                ]))
+            }
             if mail == .shown {
                 content.children.append(ConnectorSetupParts.line(spacing: 5, [
                     ComposerParts.glyph(MailParts.Glyph.mail, size: 11), SettingsGroup.text(L10n.string("Shown in Mail"))
@@ -175,6 +181,9 @@ final class ConnectorAccountList {
             }
             if row.account.provider == .google {
                 add(L10n.string("Change OAuth client for this account…")) { [weak self] in self?.editClient() }
+                if center.googleBuiltInApp != nil {
+                    add(L10n.string("Sign in to Google for Yardlet Calendar")) { [weak self] in self?.signInToCalendar() }
+                }
             }
             if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             add(row.account.provider.removalWord) { [weak self] in self?.askRemoval() }
@@ -278,6 +287,23 @@ final class ConnectorAccountList {
                 work.ring, SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }, connect
             ]))
             open(contents)
+        }
+
+        private func signInToCalendar() {
+            close()
+            let work = ConnectorWork()
+            self.work = work
+            open([
+                SettingsGroup.text(L10n.string("Sign in to Google for Yardlet Calendar"), isTitle: true),
+                ConnectorSetupParts.ending(work.problem, [
+                    work.ring, SettingsGroup.button(L10n.string("Close")) { [weak self] in self?.close() }
+                ])
+            ])
+            work.run { [weak self, weak work] in
+                guard let self else { return }
+                try await self.center.signInGoogleCalendarUI(account: self.id)
+                if self.isShowing(work) { self.close() }
+            }
         }
 
         private func editClient() {

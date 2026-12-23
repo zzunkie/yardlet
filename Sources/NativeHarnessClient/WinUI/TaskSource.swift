@@ -98,6 +98,13 @@ enum TaskSource {
         }
     }
 
+    var calendar: CalendarCenter {
+        switch self {
+        case let .local(model): model.calendar
+        case let .remote(model): model.calendar
+        }
+    }
+
     var managesProjects: Bool { capabilities.canManageLocalProjects }
 
     var managesTasks: Bool { capabilities.canManageTasks }

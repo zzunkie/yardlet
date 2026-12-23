@@ -543,8 +543,7 @@ struct MainWindow: View {
     }
 
     private func showEvent(_ event: CalendarEvent) {
-        if !calendarWindow.range.contains(event.start) { calendarWindow.show(event.start, as: calendarWindow.span) }
-        calendarWindow.selection = event.id
+        calendarWindow.reveal(event)
         showCalendar()
     }
 

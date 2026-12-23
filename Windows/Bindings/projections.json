@@ -45,6 +45,8 @@
     "Microsoft.UI.Xaml.Documents.Run",
     "Microsoft.UI.Xaml.Documents.Hyperlink",
     "Microsoft.UI.Xaml.Media.SolidColorBrush",
+    "Microsoft.UI.Xaml.Media.LinearGradientBrush",
+    "Microsoft.UI.Xaml.Media.GradientStop",
     "Microsoft.UI.Xaml.Media.FontFamily",
     "Microsoft.UI.Xaml.Media.ScaleTransform",
     "Microsoft.UI.Xaml.Controls.Button",

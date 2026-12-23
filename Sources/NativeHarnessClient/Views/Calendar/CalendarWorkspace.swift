@@ -31,8 +31,7 @@ struct CalendarWorkspace: View {
                             if let onSelectEvent {
                                 onSelectEvent(event)
                             } else {
-                                if !window.range.contains(event.start) { window.show(event.start, as: window.span) }
-                                window.selection = event.id
+                                window.reveal(event)
                             }
                         },
                         onOpenConnectors: { onOpenConnectors?() }

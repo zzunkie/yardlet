@@ -74,6 +74,11 @@ final class CalendarWindowState {
         self.span = span
     }
 
+    func reveal(_ event: CalendarEvent) {
+        if !event.overlaps(range) { show(event.start, as: span) }
+        selection = event.id
+    }
+
     func noteDayChanged() {
         let start = calendar.startOfDay(for: now())
         guard start != today else { return }

@@ -12,20 +12,16 @@ final class MailFolderList {
         case gap
     }
 
-    struct Entry: Equatable {
-        var id: String
-        var row: Row
-    }
+    typealias Entry = KeyedRows<Row>.Entry
 
-    let view = StackPanel()
+    var view: StackPanel { rows.view }
     private let center: MailboxCenter
     private let window: MailWindowState
-    private var drawn: [(entry: Entry, element: FrameworkElement)] = []
+    private lazy var rows = KeyedRows<Row>(spacing: 1) { [unowned self] in self.make($0) }
 
     init(center: MailboxCenter, window: MailWindowState) {
         self.center = center
         self.window = window
-        view.spacing = 1
         try? AutomationProperties.setName(view, L10n.string("Mailboxes"))
     }
 
@@ -54,20 +50,7 @@ final class MailFolderList {
     }
 
     func show(_ entries: [Entry]) {
-        guard entries != drawn.map(\.entry) else { return }
-        let kept = Dictionary(drawn.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var focused: String?
-        for old in drawn where (old.element as? Control)?.focusState ?? .unfocused != .unfocused { focused = old.entry.id }
-        let next = entries.map { entry in
-            if let old = kept[entry.id], old.entry == entry { return old }
-            return (entry: entry, element: make(entry))
-        }
-        view.keepChildren(next.map(\.element), shown: drawn.map(\.element))
-        drawn = next
-        guard let focused, let new = next.first(where: { $0.entry.id == focused }), kept[focused]?.element !== new.element
-        else { return }
-        try? view.updateLayout()
-        _ = try? new.element.focus(.programmatic)
+        rows.show(entries)
     }
 
     private func make(_ entry: Entry) -> FrameworkElement {

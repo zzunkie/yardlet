@@ -12,6 +12,7 @@ enum SidebarPlace: Equatable {
     case archived
     case schedules
     case mail
+    case calendar
 
     init?(_ item: WindowItem) {
         switch item {
@@ -25,7 +26,7 @@ enum SidebarPlace: Equatable {
         switch self {
         case let .task(id): .session(id)
         case let .split(id): .split(id)
-        case .home, .remoteTask, .settings, .archived, .schedules, .mail: nil
+        case .home, .remoteTask, .settings, .archived, .schedules, .mail, .calendar: nil
         }
     }
 }
@@ -206,9 +207,13 @@ final class TaskSidebar {
         let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
                                               height: SidebarStyle.homeRowHeight, glyphSize: 12,
                                               glyphColor: WindowsTheme.secondaryText)
+        let calendar = SidebarList.actionRow(glyph: CalendarParts.Glyph.calendar, title: L10n.string("Calendar"),
+                                             height: SidebarStyle.homeRowHeight, glyphSize: 12,
+                                             glyphColor: WindowsTheme.secondaryText)
         placeRows = [PlaceRow(key: "home", place: .home, item: home),
                      PlaceRow(key: "schedules", place: .schedules, item: schedules),
-                     PlaceRow(key: "mail", place: .mail, item: mailRow.entry)]
+                     PlaceRow(key: "mail", place: .mail, item: mailRow.entry),
+                     PlaceRow(key: "calendar", place: .calendar, item: calendar)]
         places.onPick = { [weak self] key in
             guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }
             self.pick(row.place)
@@ -435,6 +440,7 @@ final class TaskSidebar {
         var isRestoring = false
         var showsHome = true
         var showsMail = false
+        var showsCalendar = false
         var hasUnseenMail = false
         var localHost: SidebarHostHeader.State?
         var remoteHosts: [RemoteHostDrawing] = []
@@ -489,6 +495,7 @@ final class TaskSidebar {
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
         drawing.showsMail = source.mailbox.isEnabled
+        drawing.showsCalendar = source.calendar.isEnabled
         drawing.hasUnseenMail = drawing.showsMail && source.mailbox.hasUnseenMail
         if isShowingActivity {
             let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
@@ -651,7 +658,13 @@ final class TaskSidebar {
     }
 
     private func showPlaces(_ drawing: Drawing) {
-        let rows = placeRows.filter { $0.place == .mail ? drawing.showsMail : drawing.showsHome }
+        let rows = placeRows.filter { row in
+            switch row.place {
+            case .mail: drawing.showsMail
+            case .calendar: drawing.showsCalendar
+            default: drawing.showsHome
+            }
+        }
         if places.differs(rows.map(\.key)) {
             places.empty()
             places.fill(rows.map { (key: $0.key, item: $0.item) })

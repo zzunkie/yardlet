@@ -1,0 +1,367 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class CalendarPane {
+    struct Doors {
+        var schedules: @MainActor () -> [ScheduledTask]
+        var openSchedule: (@MainActor (UUID) -> Void)?
+        var askAgent: @MainActor (String) -> Void
+        var openLink: @MainActor (URL) -> Void
+        var openConnectors: (@MainActor () -> Void)?
+    }
+
+    private struct Drawing: Equatable {
+        enum Side: Equatable {
+            case none
+            case event(CalendarEventPane.State)
+            case runs([CalendarScheduleSlot], day: Date, now: Date)
+        }
+
+        var month: String
+        var days: String
+        var span: CalendarSpan
+        var isReading: Bool
+        var canShowToday: Bool
+        var grid: CalendarDaysGrid.State
+        var rail: [CalendarListRail.Entry]
+        var side: Side
+    }
+
+    let view = Grid()
+    let window = CalendarWindowState()
+    private let center: CalendarCenter
+    private let doors: Doors
+    private let log: QAEventLog
+    private let month = SidebarStyle.label("", size: 15, color: WindowsTheme.text, semibold: true)
+    private let dates = SidebarStyle.label("", size: 13)
+    private let busy = Border()
+    private let today: Button
+    private let previous: Button
+    private let next: Button
+    private let spans: [(span: CalendarSpan, frame: Border, words: TextBlock)]
+    private let rail: CalendarListRail
+    private let railLine = Border()
+    private let grid: CalendarDaysGrid
+    private let side = Border()
+    private var shownSide: Border?
+    private let event: CalendarEventPane
+    private let runs: CalendarRunsList
+    private var drawn: Drawing?
+    private var readRanges: [DateInterval] = []
+    private var ticking: Task<Void, Never>?
+    private var generation = 0
+    private var isShown = false
+
+    init(center: CalendarCenter, doors: Doors, log: QAEventLog) {
+        self.center = center
+        self.doors = doors
+        self.log = log
+        let window = window
+        today = ConversationStyle.grayButton(L10n.string("Today")) { window.showToday() }
+        typealias Glyph = CalendarParts.Glyph
+        previous = MailParts.iconButton(Glyph.previous, name: L10n.string("Previous week"), size: 11) { window.move(-1) }
+        next = MailParts.iconButton(Glyph.next, name: L10n.string("Next week"), size: 11) { window.move(1) }
+        let choices: [(CalendarSpan, String)] = [(.day, L10n.string("Calendar day")), (.week, L10n.string("Calendar week"))]
+        spans = choices.map { span, title -> (span: CalendarSpan, frame: Border, words: TextBlock) in
+            let words = ComposerParts.label(title, size: 12)
+            let button = Button()
+            ComposerParts.styleFlat(button)
+            button.height = ComposerParts.controlHeight
+            button.padding = Thickness(left: 9, top: 0, right: 9, bottom: 0)
+            button.content = words
+            try? AutomationProperties.setName(button, title)
+            button.click.addHandler { _, _ in window.span = span }
+            let frame = Border()
+            frame.cornerRadius = ConversationStyle.corners(6)
+            frame.verticalAlignment = .center
+            frame.child = button
+            return (span, frame, words)
+        }
+        let showDay: @MainActor (Date) -> Void = { day in
+            window.show(day, as: .day)
+            window.selection = nil
+        }
+        rail = CalendarListRail(center: center, doors: .init(
+            selectEvent: { window.reveal($0) }, showRuns: showDay, openConnectors: doors.openConnectors))
+        grid = CalendarDaysGrid { choice in
+            switch choice {
+            case let .event(key): window.selection = window.selection == key ? nil : key
+            case let .schedule(id): doors.openSchedule?(id)
+            case let .day(day): showDay(day)
+            }
+        }
+        event = CalendarEventPane(doors: .init(
+            respond: { try await center.respond(to: $0, $1) },
+            askAgent: { doors.askAgent(CalendarText.handoff($0, account: $1, calendar: window.calendar)) },
+            openLink: doors.openLink, close: { window.selection = nil }))
+        runs = CalendarRunsList(calendar: window.calendar, openSchedule: doors.openSchedule)
+        layOut()
+        followAccounts()
+    }
+
+    func show() {
+        guard !isShown else { return }
+        isShown = true
+        window.noteDayChanged()
+        follow()
+        ticking = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60 - Calendar.current.component(.second, from: Date())))
+                guard !Task.isCancelled, let self else { return }
+                self.window.noteDayChanged()
+                self.follow()
+            }
+        }
+        log.write("showing calendar")
+    }
+
+    func hide() {
+        guard isShown else { return }
+        isShown = false
+        generation += 1
+        ticking?.cancel()
+        ticking = nil
+        readRanges = []
+        center.stopShowing(for: window.daysViewer)
+        center.stopShowing(for: window.upcomingViewer)
+    }
+
+    private func layOut() {
+        view.background = WindowsTheme.canvas.brush
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
+        today.height = ComposerParts.controlHeight
+        today.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        today.minHeight = 0
+        today.fontSize = 12
+        today.verticalAlignment = .center
+        today.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        let title = ConversationStyle.row([month, dates], spacing: 10)
+        title.verticalAlignment = .center
+        try? AutomationProperties.setHeadingLevel(month, .level2)
+        let segments = ConversationStyle.row(spans.map(\.frame), spacing: 2)
+        segments.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+        try? AutomationProperties.setName(segments, L10n.string("Calendar span"))
+        view.children.append(MailParts.toolbar(title, [busy, today, previous, next, segments]))
+
+        let columns = Grid()
+        SidebarStyle.columns(columns, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        railLine.width = 1
+        railLine.background = WindowsTheme.separator.brush
+        grid.view.margin = Thickness(left: 6, top: 0, right: 12, bottom: 0)
+        for (index, part) in ([rail.view, railLine, grid.view, side] as [FrameworkElement]).enumerated() {
+            try? Grid.setColumn(part, Int32(index))
+            columns.children.append(part)
+        }
+        try? Grid.setRow(columns, 1)
+        view.children.append(columns)
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.fitRail() }
+        view.actualThemeChanged.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.follow() }
+        }
+    }
+
+    private func fitRail() {
+        let width = view.actualWidth
+        guard width > 0 else { return }
+        let room = width - CalendarListRail.width - (side.child == nil ? 0 : CalendarParts.sideWidth)
+        let shows: Visibility = room < 320 ? .collapsed : .visible
+        if rail.view.visibility != shows {
+            rail.view.visibility = shows
+            railLine.visibility = shows
+        }
+        dates.visibility = width < 520 ? .collapsed : .visible
+    }
+
+    private func followAccounts() {
+        let isEnabled = withObservationTracking { center.isEnabled } onChange: { [weak self] in
+            Task { @MainActor in self?.followAccounts() }
+        }
+        if !isEnabled { window.reset() }
+    }
+
+    private func follow() {
+        guard isShown else { return }
+        generation += 1
+        let current = generation
+        let isDark = view.actualTheme == .dark
+        let (drawing, ranges) = withObservationTracking {
+            (read(now: Date(), isDark: isDark), window.readRanges)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        draw(drawing)
+        show(ranges)
+    }
+
+    private func show(_ ranges: [DateInterval]) {
+        guard ranges != readRanges, let first = ranges.first else { return }
+        readRanges = ranges
+        center.show(first, for: window.daysViewer)
+        if ranges.count > 1 {
+            center.show(ranges[1], for: window.upcomingViewer)
+        } else {
+            center.stopShowing(for: window.upcomingViewer)
+        }
+    }
+
+    private func read(now: Date, isDark: Bool) -> Drawing {
+        let range = window.range, calendar = window.calendar
+        let events = center.events(in: range)
+        let schedules = center.showsSchedules ? doors.schedules() : []
+        let slots = CalendarScheduleSlot.slots(of: schedules, in: range, calendar: calendar)
+        let colors = CalendarParts.colors(of: center)
+        let chosen = window.selection.flatMap { key in events.first { $0.id == key } }
+        var side = Drawing.Side.none
+        if let chosen {
+            let account = center.account(chosen.id.calendar.accountID)
+            let info = center.accountCalendars[chosen.id.calendar.accountID]?.first { $0.id == chosen.id.calendar }
+            side = .event(.init(event: chosen, when: CalendarText.when(chosen, calendar: calendar),
+                                place: info.map { CalendarText.place($0, account: account) }, account: account,
+                                color: colors[chosen.id.calendar] ?? CalendarParts.color(nil)))
+        } else if window.span == .day, !slots.isEmpty {
+            side = .runs(slots, day: range.start, now: calendar.startOfMinute(now))
+        }
+        let blocks = CalendarBlocks(calendar: calendar, colors: colors, accent: CalendarParts.color(nil),
+                                    selection: window.selection, isDark: isDark, opensSchedules: doors.openSchedule != nil)
+        let isRead = center.shownEvents.keys.contains { $0.contains(range) }
+        var grid = blocks.grid(window.days, today: window.today, events: events, slots: slots, now: now)
+        grid.isRead = isRead
+        return Drawing(
+            month: CalendarText.month(range.start, calendar: calendar),
+            days: CalendarText.days(range, span: window.span, calendar: calendar), span: window.span,
+            isReading: center.loading.contains { $0.contains(range) } && !isRead,
+            canShowToday: !(window.showsToday && window.span == .week),
+            grid: grid,
+            rail: CalendarListRail.entries(in: center, window: window, schedules: schedules, now: now), side: side)
+    }
+
+    private func draw(_ drawing: Drawing) {
+        guard drawing != drawn else { return }
+        if drawing.month != drawn?.month { month.text = drawing.month }
+        if drawing.days != drawn?.days { dates.text = drawing.days }
+        if drawing.isReading != drawn?.isReading {
+            let ring = drawing.isReading ? ConversationStyle.spinner(size: 14) : nil
+            if let ring { try? AutomationProperties.setName(ring, L10n.string("Reading the calendar…")) }
+            busy.child = ring
+        }
+        if today.isEnabled != drawing.canShowToday { today.isEnabled = drawing.canShowToday }
+        if drawing.span != drawn?.span { show(drawing.span) }
+        grid.show(drawing.grid)
+        rail.show(drawing.rail)
+        if drawing.side != drawn?.side { show(drawing.side) }
+        drawn = drawing
+    }
+
+    private func show(_ span: CalendarSpan) {
+        for part in spans {
+            let isOn = part.span == span
+            part.frame.background = isOn ? WindowsTheme.selectedFill.brush : ComposerParts.clear
+            part.words.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            if let button = part.frame.child {
+                try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
+            }
+        }
+        MailParts.change(previous, glyph: CalendarParts.Glyph.previous,
+                         name: L10n.string(span == .day ? "Previous day" : "Previous week"))
+        MailParts.change(next, glyph: CalendarParts.Glyph.next, name: L10n.string(span == .day ? "Next day" : "Next week"))
+    }
+
+    private func show(_ side: Drawing.Side) {
+        let shown: Border?
+        switch side {
+        case .none: shown = nil
+        case let .event(state):
+            event.show(state)
+            shown = event.view
+        case let .runs(slots, day, now):
+            runs.show(slots, on: day, now: now)
+            shown = runs.view
+        }
+        guard shownSide !== shown else { return }
+        shownSide = shown
+        self.side.child = shown
+        fitRail()
+    }
+}
+
+@MainActor
+struct CalendarBlocks {
+    var calendar: Calendar
+    var colors: [CalendarKey: ThemeRGB]
+    var accent: ThemeRGB
+    var selection: CalendarEventKey?
+    var isDark: Bool
+    var opensSchedules: Bool
+
+    private static let roomForTimes: CGFloat = 34
+
+    func grid(_ days: [Date], today: Date, events: [CalendarEvent], slots: [CalendarScheduleSlot],
+              now: Date) -> CalendarDaysGrid.State {
+        let runs = CalendarDayRuns.byDay(slots, days: days, calendar: calendar)
+        let allDay = CalendarAllDay.days(days, events: events, calendar: calendar)
+        let shown = days.enumerated().map { index, day in
+            let weekday = CalendarText.weekday(day, calendar: calendar), number = String(calendar.component(.day, from: day))
+            var above = allDay[index].listed.map { self.allDay($0) }
+            if !runs[index].recurring.isEmpty {
+                above.append(recurring(runs[index].recurring, day: day, today: today, now: now))
+            }
+            return CalendarDaysGrid.Day(
+                date: day, weekday: weekday, number: number, name: weekday + " " + number,
+                isToday: calendar.isDate(day, inSameDayAs: today), isWeekend: calendar.isDateInWeekend(day), accent: accent,
+                isDark: isDark, allDay: above, more: allDay[index].more,
+                items: CalendarDayItem.items(on: day, events: events, runs: runs[index].once, calendar: calendar)
+                    .sorted { $0.start < $1.start }.map { item($0, day: day) })
+        }
+        return CalendarDaysGrid.State(
+            days: shown,
+            hours: (0..<24).map { hour in
+                CalendarText.hour(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today, calendar: calendar)
+            },
+            rows: CalendarAllDay.rows(allDay, runs: runs), firstHour: CalendarHours.first(of: events, calendar: calendar),
+            now: shown.contains(where: \.isToday) ? CalendarHours.hour(of: now, on: today, calendar: calendar) : nil)
+    }
+
+    private func color(_ event: CalendarEvent) -> ThemeRGB { colors[event.id.calendar] ?? accent }
+
+    private func allDay(_ event: CalendarEvent) -> CalendarDaysGrid.Item {
+        let title = CalendarText.title(event)
+        return .init(id: DeskTodayItem.eventID(event.id), block: .init(
+            kind: .allDay, title: title, name: title + ", " + L10n.string("All day"), color: color(event),
+            isSelected: selection == event.id, awaitsAnswer: event.awaitsAnswer, isDark: isDark), choice: .event(event.id))
+    }
+
+    private func recurring(_ runs: [CalendarScheduleSlot], day: Date, today: Date, now: Date) -> CalendarDaysGrid.Item {
+        let words = CalendarText.recurring(runs, on: day, today: today, now: now, calendar: calendar)
+        return .init(id: "recurring", block: .init(
+            kind: .recurring, title: words, name: words, hint: L10n.string("Show the day's runs"), color: accent,
+            isDark: isDark), choice: .day(day))
+    }
+
+    private func item(_ item: CalendarDayItem, day: Date) -> CalendarDaysGrid.Item {
+        typealias Grid = CalendarDaysGrid
+        let height = item.frame(width: 100, perHour: Grid.perHour, shortest: Grid.shortest).height
+        let isLow = height < 22
+        switch item.content {
+        case let .event(event):
+            let title = CalendarText.title(event)
+            return .init(id: item.id, block: .init(
+                kind: .event, title: title,
+                time: height >= Self.roomForTimes ? CalendarText.time(event.start, calendar: calendar) : nil,
+                name: title + ", " + CalendarText.times(event.start, event.end, calendar: calendar), color: color(event),
+                isSelected: selection == event.id, awaitsAnswer: event.awaitsAnswer, isLow: isLow, isDark: isDark),
+                choice: .event(event.id), place: item)
+        case let .run(slot):
+            return .init(id: item.id, block: .init(
+                kind: .run, title: slot.name, name: slot.name + ", " + CalendarText.time(slot.at, calendar: calendar),
+                hint: L10n.string(opensSchedules ? "Open the scheduled task" : "Show the day's runs"),
+                color: accent, isLow: isLow, isDark: isDark),
+                choice: opensSchedules ? .schedule(slot.scheduleID) : .day(day), place: item)
+        }
+    }
+}

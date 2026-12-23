@@ -8,8 +8,6 @@ struct CalendarListRail: View {
     let onOpenConnectors: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
-    static let upcomingLimit = 8
-
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
@@ -32,60 +30,11 @@ struct CalendarListRail: View {
         .background(ParityTheme.innerRail)
     }
 
-    private enum Item: Identifiable {
-        case event(CalendarEvent)
-        case runs(count: Int, from: Date)
-
-        var id: String {
-            switch self {
-            case let .event(event): "\(event.id.calendar.accountID) \(event.id.calendar.calendarID) \(event.id.eventID) \(event.start.timeIntervalSinceReferenceDate)"
-            case let .runs(_, from): "runs \(from.timeIntervalSinceReferenceDate)"
-            }
-        }
-
-        var start: Date {
-            switch self {
-            case let .event(event): event.start
-            case let .runs(_, from): from
-            }
-        }
-    }
-
-    private var upcomingByDay: [(day: Date, items: [Item])] {
-        let now = Date()
-        let calendar = window.calendar
-        let range = window.upcomingRange
-        var items: [Item] = center.events(in: range).filter { $0.end > now }.map(Item.event)
-        if center.showsSchedules {
-            var runs: [(day: Date, count: Int, from: Date)] = []
-            let toCome = DateInterval(start: max(now, range.start), end: range.end)
-            for slot in CalendarScheduleSlot.slots(of: schedules, in: toCome, calendar: calendar) {
-                let day = calendar.startOfDay(for: slot.at)
-                if runs.last?.day == day { runs[runs.count - 1].count += 1 } else { runs.append((day, 1, slot.at)) }
-            }
-            items += runs.map { Item.runs(count: $0.count, from: $0.from) }
-        }
-        items.sort { first, second in
-            let firstDay = calendar.startOfDay(for: max(first.start, range.start))
-            let secondDay = calendar.startOfDay(for: max(second.start, range.start))
-            if firstDay != secondDay { return firstDay < secondDay }
-            if case .runs = first { return false }
-            if case .runs = second { return true }
-            if case let .event(event) = first, event.isAllDay { return true }
-            if case let .event(event) = second, event.isAllDay { return false }
-            return first.start < second.start
-        }
-        var days: [(day: Date, items: [Item])] = []
-        for item in items.prefix(Self.upcomingLimit) {
-            let day = calendar.startOfDay(for: max(item.start, range.start))
-            if days.last?.day == day { days[days.count - 1].items.append(item) } else { days.append((day, [item])) }
-        }
-        return days
-    }
-
     @ViewBuilder
     private var upcoming: some View {
-        let days = upcomingByDay
+        let days = CalendarUpcomingDay.days(of: center.events(in: window.upcomingRange),
+                                            schedules: center.showsSchedules ? schedules : [],
+                                            in: window.upcomingRange, now: Date(), calendar: window.calendar)
         if days.isEmpty {
             Text(L10n.string(center.loading.isEmpty ? "Nothing in the coming days" : "Reading the calendar…"))
                 .font(.system(size: 12 * scale))
@@ -125,11 +74,7 @@ struct CalendarListRail: View {
     @ViewBuilder
     private var calendarList: some View {
         ForEach(center.accounts) { account in
-            let calendars = center.calendars.filter { $0.id.accountID == account.id }
-            let groups = account.provider == .apple
-                ? Dictionary(grouping: calendars, by: { $0.source ?? "" }).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
-                : [(key: "", value: calendars)]
-            ForEach(groups.map { (id: account.id.uuidString + " " + $0.key, source: $0.key, calendars: $0.value) }, id: \.id) { group in
+            ForEach(CalendarGroup.groups(of: account, calendars: center.calendars)) { group in
                 Text(CalendarText.account(account, source: group.source))
                     .font(.system(size: 12 * scale))
                     .foregroundStyle(.secondary)

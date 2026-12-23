@@ -4225,6 +4225,7 @@
 "Nothing in the coming days" = "Nothing in the coming days";
 "Opens Settings › Connectors" = "Opens Settings › Connectors";
 "Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here." = "Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here.";
+"Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here." = "Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here.";
 "Shown" = "Shown";
 "Hidden" = "Hidden";
 "Mac Calendar" = "Mac Calendar";

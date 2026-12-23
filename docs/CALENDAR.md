@@ -14,6 +14,17 @@ calendar reads the days a screen shows while it shows them and keeps them in mem
   "What is kept") and takes a window showing the calendar back to its tasks, at today and in the week. The calendar
   connectors and their Keychain items stay; they belong to Settings › Connectors.
 
+## On Windows
+
+The calendar is a row under Mail in the sidebar, and the same page of Settings turns it on. The list beside the days,
+the days, an event and a day's runs are the ones described below, with these differences:
+
+- There is no Apple Calendar, so nothing reaches the calendar two ways.
+- The list goes when the window is too narrow for it beside the days.
+- The arrow keys go from event to event, and through a day's runs once Tab has reached them.
+- The home's desk does not show today's events yet, and in another computer's calendar a run shows its day instead of
+  opening its scheduled task.
+
 ## Accounts
 
 - Every Google Calendar, Outlook Calendar and Apple Calendar connector that is connected is an account of the
@@ -156,11 +167,12 @@ while the calendar is on.
 - The axis is drawn again only when what it shows changes, to the minute, so the time line moving draws no other part
   of the desk.
 
-## From another Mac
+## From another computer
 
-Another Mac's window onto this one shows this Mac's calendar under the same words, read through this Mac while the
-calendar is on here and the other Mac has its Mail and Calendar permission (Settings › Remote › Paired devices). The
-other Mac keeps what it reads in memory only (docs/REMOTE_PROTOCOL.md, "15.38 The host's mail and calendar").
+Another computer's window onto this one shows this one's calendar under the same words, read through this one while the
+calendar is on here and the other has its Mail and Calendar permission (Settings › Remote › Paired devices). The other
+computer keeps what it reads in memory only (docs/REMOTE_PROTOCOL.md, "15.38 The host's mail and calendar"). Either may
+be a Mac or a Windows PC.
 
 ## Not included
 
@@ -179,9 +191,11 @@ other Mac keeps what it reads in memory only (docs/REMOTE_PROTOCOL.md, "15.38 Th
 | `Connectors/MacCalendarTransport.swift` | The Mac's calendars through `MacDataStoring` |
 | `Presentation/CalendarCenter.swift` | The app's calendar: accounts, what is read and kept, the Mac's copies, choices and answers |
 | `Presentation/CalendarWindowState.swift` | A window's days and chosen event, scheduled runs on the days, laying out events that overlap, and dates and the hand-off text (`CalendarText`) |
+| `Presentation/CalendarListProjection.swift` | What the list, a day, the row above the hours and a day's runs hold, on every platform, and an event's words |
 | `AppModel+Calendar.swift` | Following the setting and the connectors |
 | `Presentation/DeskProjection.swift`, `Views/AppShell/DeskHome.swift`, `Views/AppShell/DeskTimeAxis.swift` | The desk's today: its events, what is left, the three zones and the time axis |
 | `Views/Calendar/` | The sidebar (`CalendarSidebar`), the days (`CalendarWorkspace`, `CalendarDaysView`), a day's runs (`CalendarDayRunsList`) and an event (`CalendarEventDetail`) |
+| `WinUI/Calendar*.swift` | The same on Windows: the place itself (`CalendarPane`), the list (`CalendarListRail`), the days (`CalendarDaysGrid`, `CalendarBlock`), a day's runs (`CalendarRunsList`) and an event (`CalendarEventPane`) |
 
 Tests: `GoogleConnectorTests` and `MicrosoftConnectorTests` (the transports against a fake Google and a fake Graph),
 `CalendarCenterTests` (one calendar reached two ways, the Mac's copy standing in, reading only what is shown and not

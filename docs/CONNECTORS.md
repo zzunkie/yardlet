@@ -740,8 +740,7 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   (`WinUI/ConnectorProgramPage.swift`), with the Mac's rules and texts (`ConnectorRegistryRules`, `ConnectorProgramWords`,
   `ConnectorSetupTile`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
-  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
-  yet: the Google page's Yardlet Calendar and Mailbox part.
+  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`).
 
 What the person does (per service):
 

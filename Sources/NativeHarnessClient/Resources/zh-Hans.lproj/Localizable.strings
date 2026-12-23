@@ -4034,6 +4034,7 @@
 "Nothing in the coming days" = "未来几天暂无安排";
 "Opens Settings › Connectors" = "打开“设置”›“连接器”";
 "Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here." = "在“设置”›“连接器”中连接 Google 日历、Outlook 日历或 Apple 日历，即可在此查看你的日历。";
+"Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here." = "在“设置”›“连接器”中连接 Google 日历或 Outlook 日历，即可在此查看你的日历。";
 "Shown" = "已显示";
 "Hidden" = "已隐藏";
 "Mac Calendar" = "Mac 日历";

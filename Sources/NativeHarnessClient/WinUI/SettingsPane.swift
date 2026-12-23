@@ -273,7 +273,7 @@ final class GeneralSettings {
         self.updater = updater
         self.log = log
         launch = context().launchAtLogin
-        beside = CatalogSettingRows([.mailbox], log: log, context: context)
+        beside = CatalogSettingRows([.mailbox, .calendar], log: log, context: context)
         tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
         terminal = CatalogSettingRows(Self.terminalSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()

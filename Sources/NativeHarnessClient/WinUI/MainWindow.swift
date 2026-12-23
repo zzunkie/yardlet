@@ -61,6 +61,8 @@ final class MainWindow {
     private var schedules: SchedulesPane?
     private var mail: MailPane?
     private var isShowingMail = false
+    private var calendar: CalendarPane?
+    private var isShowingCalendar = false
     private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
@@ -274,6 +276,7 @@ final class MainWindow {
             followRevealRequests()
             followReviewRequests()
             followMail()
+            followCalendar()
             followPairedHosts()
             followTabs()
             if shown != .other { showItem(model.splits.selection) }
@@ -326,6 +329,11 @@ final class MainWindow {
             stopPicker()
             newTask?.hide()
             showOther((mail ?? makeMail()).view)
+        case .calendar:
+            leaveRemote()
+            stopPicker()
+            newTask?.hide()
+            showOther((calendar ?? makeCalendar()).view)
         }
     }
 
@@ -732,6 +740,7 @@ final class MainWindow {
         }
         chrome?.body.child = element
         showMail(element === mail?.view)
+        showCalendar(element === calendar?.view)
         if let content, placedContent !== content {
             hostContent.child = content
             placedContent = content
@@ -766,10 +775,7 @@ final class MainWindow {
         let pane = MailPane(center: center, doors: .init(
             askAgent: { [weak self] thread in
                 guard let self, let account = center.account(thread.summary.id.accountID) else { return }
-                self.model.composerDrafts.home.takeReference(
-                    MailText.handoff(thread, account: account, accounts: center.accounts))
-                self.showHome()
-                self.newTask?.focus()
+                self.startTask(about: MailText.handoff(thread, account: account, accounts: center.accounts))
             },
             openLink: { [model] in model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) }) },
             openConnectors: { [weak self] in
@@ -787,6 +793,39 @@ final class MainWindow {
             windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
         mail = pane
         return pane
+    }
+
+    private func showCalendar(_ shows: Bool) {
+        guard shows != isShowingCalendar, let calendar else { return }
+        isShowingCalendar = shows
+        if shows { calendar.show() } else { calendar.hide() }
+    }
+
+    private func followCalendar() {
+        let isOn = withObservationTracking { model.calendar.isEnabled } onChange: { [weak self] in
+            Task { @MainActor in self?.followCalendar() }
+        }
+        if !isOn, isShowingCalendar { showHome() }
+    }
+
+    private func makeCalendar() -> CalendarPane {
+        let pane = CalendarPane(center: model.calendar, doors: .init(
+            schedules: { [model] in model.scheduledTasks.schedules },
+            openSchedule: { [weak self] in self?.showSchedule($0) },
+            askAgent: { [weak self] in self?.startTask(about: $0) },
+            openLink: { WindowsBrowser.openLink($0) },
+            openConnectors: { [weak self] in
+                self?.showSettings()
+                self?.settings?.revealConnectors(adding: false)
+            }), log: log)
+        calendar = pane
+        return pane
+    }
+
+    private func startTask(about reference: String) {
+        model.composerDrafts.home.takeReference(reference)
+        showHome()
+        newTask?.focus()
     }
 
     private func makeHostFrame() {
@@ -1053,6 +1092,7 @@ final class MainWindow {
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
+        if isShowingCalendar { calendar?.hide() }
         panes.setPaused(true)
         saveWindowState()
     }
@@ -1099,6 +1139,7 @@ final class MainWindow {
         }
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
+        if isShowingCalendar { calendar?.show() }
         panes.setPaused(!showsTasks)
     }
 

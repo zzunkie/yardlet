@@ -169,7 +169,9 @@ final class RemoteHostWindow {
             let taskID = model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
             detail?.choose(.task(taskID))
         case .mail:
-            detail?.showMail()
+            detail?.show(.mail)
+        case .calendar:
+            detail?.show(.calendar)
         case .settings, .archived, .schedules, .split, .remoteTask:
             break
         }
@@ -180,10 +182,11 @@ final class RemoteHostWindow {
     }
 
     private func markSelection(_ shown: RemoteHostDetail.Shown) {
-        let place: SidebarPlace? = switch shown.selection {
-        case _ where shown.isMail: .mail
-        case .newTask: .home
-        case let .task(id): .task(RemoteSidebarMirror.sessionID(for: id))
+        let place: SidebarPlace? = switch (shown.place, shown.selection) {
+        case (.mail?, _): .mail
+        case (.calendar?, _): .calendar
+        case (nil, .newTask): .home
+        case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil
         }
         sidebar?.choose(place)

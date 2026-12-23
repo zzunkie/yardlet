@@ -4034,6 +4034,7 @@
 "Nothing in the coming days" = "今後数日間の予定はありません";
 "Opens Settings › Connectors" = "設定 › コネクタを開きます";
 "Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here." = "ここにカレンダーを表示するには、「設定」›「コネクタ」で Google カレンダー、Outlook カレンダー、または Apple カレンダーを接続してください。";
+"Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here." = "ここにカレンダーを表示するには、「設定」›「コネクタ」で Google カレンダーまたは Outlook カレンダーを接続してください。";
 "Shown" = "表示中";
 "Hidden" = "非表示";
 "Mac Calendar" = "Mac カレンダー";

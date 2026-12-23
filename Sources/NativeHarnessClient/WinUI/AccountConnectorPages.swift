@@ -9,6 +9,8 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private let personal = GoogleClientEntry()
     private let shared = GoogleClientEntry()
     private let work = ConnectorWork()
+    private let calendar = SettingsGroup.button(L10n.string("Sign in to Google for Yardlet Calendar")) {}
+    private let calendarWork = ConnectorWork()
     private let accounts: ConnectorAccountList
     private let signIn: Button
     private let save: Button
@@ -41,6 +43,10 @@ final class GoogleConnectorPage: ConnectorServicePage {
         view.children.append(work.problem)
         view.children.append(accounts.view)
         view.children.append(sharedSetup(isOpen: service == .googleAds || service == .googleAnalytics))
+        view.children.append(CalendarParts.rule())
+        view.children.append(ConnectorSetupParts.heading(L10n.string("Yardlet Calendar and Mailbox")))
+        view.children.append(ConnectorSetupParts.line([calendar, calendarWork.ring]))
+        view.children.append(calendarWork.problem)
         view.children.append(ConnectorSetupParts.link(L10n.string("Add a mail account with an app password (IMAP)"), action: openMail))
         listen()
     }
@@ -74,6 +80,10 @@ final class GoogleConnectorPage: ConnectorServicePage {
         personal.onChange = { [weak self] in self?.refresh() }
         shared.onChange = { [weak self] in self?.refresh() }
         work.onChange = { [weak self] in self?.refresh() }
+        calendarWork.onChange = { [weak self] in self?.refresh() }
+        calendar.click.addHandler { [weak self] _, _ in
+            self?.calendarWork.run { [weak self] in try await self?.center.signInGoogleCalendarUI() }
+        }
         personal.id.focusWhenShown()
         signIn.click.addHandler { [weak self] _, _ in self?.addAccount() }
         save.click.addHandler { [weak self] _, _ in self?.saveShared() }
@@ -92,6 +102,8 @@ final class GoogleConnectorPage: ConnectorServicePage {
         ConnectorSetupParts.enable(signIn, personal.draft.valid && !personalServices.isEmpty && !work.isBusy)
         ConnectorSetupParts.show(savedID, when: saved != nil)
         savedID.text = saved ?? ""
+        ConnectorSetupParts.show(calendar, when: center.googleBuiltInApp != nil)
+        calendar.isEnabled = !calendarWork.isBusy
         save.isEnabled = shared.draft.valid && !work.isBusy
         remove.isEnabled = !work.isBusy
         ConnectorSetupParts.show(remove, when: saved != nil)
