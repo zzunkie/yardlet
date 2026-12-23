@@ -146,7 +146,7 @@ final class SidebarAccountFooter {
 
     private func item(_ entry: SidebarAccountMenu.Item) -> MenuFlyoutItem {
         let item = ComposerParts.menuItem(entry.title, glyph: Self.glyph(entry.destination),
-                                          keys: entry.destination == .settings ? "Ctrl+," : nil) { [weak self] in
+                                          keys: entry.destination == .settings ? WindowsShortcut.settings.keys : nil) { [weak self] in
             self?.source.onSelect(entry.destination)
         }
         if let harness = entry.harness { item.icon = HarnessIcon.element(for: harness) }

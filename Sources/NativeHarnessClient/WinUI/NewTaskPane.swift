@@ -72,7 +72,7 @@ final class NewTaskPane {
         var notice: String?
         var limit: PlanLimit?
         var hasRuntime: Bool
-        var keys: SendShortcut
+        var send: ComposerSendKeys.Choice
     }
 
     init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
@@ -354,7 +354,7 @@ final class NewTaskPane {
                         needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
-                        keys: ComposerSendKeys.shared.choice.keys)
+                        send: ComposerSendKeys.shared.choice)
     }
 
     private func showRecent(withRows: Bool) {

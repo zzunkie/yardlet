@@ -207,7 +207,8 @@ final class TerminalGridView {
     private func press(_ key: Int32) -> Bool {
         guard let press = TaskKeys.terminalPress(key),
               let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
-                                               applicationCursor: terminal.applicationCursor) else { return false }
+                                               applicationCursor: terminal.applicationCursor,
+                                               table: WindowsShortcutPreferences.shared.table) else { return false }
         if case .send = action { sendTyped() }
         perform(action)
         return true

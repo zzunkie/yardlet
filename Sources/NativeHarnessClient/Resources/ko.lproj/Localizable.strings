@@ -1534,6 +1534,11 @@
 "Always ⌘Return" = "항상 ⌘Return";
 "Ctrl+Enter for multiline" = "여러 줄이면 Ctrl+Enter";
 "Always Ctrl+Enter" = "항상 Ctrl+Enter";
+"Yardlet can't use this key." = "Yardlet에서 쓸 수 없는 키입니다.";
+"Windows uses %@ itself." = "%@ 키는 Windows가 직접 씁니다.";
+"Text boxes use %@." = "%@ 키는 글 상자에서 씁니다.";
+"Hold Ctrl or Alt together with this key." = "이 키는 Ctrl이나 Alt와 함께 눌러 주세요.";
+"Esc cancels. Windows keeps shortcuts with its own logo key for itself." = "Esc를 누르면 취소합니다. Windows 로고 키를 쓰는 단축키는 Windows가 직접 씁니다.";
 "Messages sent while a task works" = "작업 중에 보낸 메시지";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "‘지금 보내기’는 진행 중인 턴을 멈추지 않고 메시지를 전달합니다. ‘턴이 끝난 뒤’는 턴이 끝날 때까지 기다렸다가 보냅니다.";
 "After the turn" = "턴이 끝난 뒤";

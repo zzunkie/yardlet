@@ -17,12 +17,18 @@ final class ConversationFindBar {
     private var focused = 0
 
     init() {
-        previous = Self.button("\u{E70E}", name: L10n.string("Previous result"), keys: "Shift+F3")
-        next = Self.button("\u{E70D}", name: L10n.string("Next result"), keys: "F3")
+        previous = Self.button("\u{E70E}", name: L10n.string("Previous result"))
+        next = Self.button("\u{E70D}", name: L10n.string("Next result"))
         let close = Self.button(ComposerParts.Glyph.remove, name: L10n.string("Close find"), keys: "Esc")
         previous.click.addHandler { [weak self] _, _ in self?.find?.previous() }
         next.click.addHandler { [weak self] _, _ in self?.find?.next() }
         close.click.addHandler { [weak self] _, _ in self?.find?.close() }
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            try? ToolTipService.setToolTip(self.previous, WindowsShortcut.previousResult.named(L10n.string("Previous result")))
+            try? ToolTipService.setToolTip(self.next, WindowsShortcut.nextResult.named(L10n.string("Next result")))
+            return true
+        }
 
         let top = Grid()
         top.height = 40
@@ -128,12 +134,12 @@ final class ConversationFindBar {
         try? field.selectAll()
     }
 
-    private static func button(_ glyph: String, name: String, keys: String) -> Button {
+    private static func button(_ glyph: String, name: String, keys: String? = nil) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText,
                                               fill: nil, radius: 6)
         button.width = 24
         button.height = 24
-        try? ToolTipService.setToolTip(button, "\(name) (\(keys))")
+        if let keys { try? ToolTipService.setToolTip(button, "\(name) (\(keys))") }
         return button
     }
 }

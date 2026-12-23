@@ -1601,6 +1601,11 @@
 "Always ⌘Return" = "Always ⌘Return";
 "Ctrl+Enter for multiline" = "Ctrl+Enter for multiline";
 "Always Ctrl+Enter" = "Always Ctrl+Enter";
+"Yardlet can't use this key." = "Yardlet can't use this key.";
+"Windows uses %@ itself." = "Windows uses %@ itself.";
+"Text boxes use %@." = "Text boxes use %@.";
+"Hold Ctrl or Alt together with this key." = "Hold Ctrl or Alt together with this key.";
+"Esc cancels. Windows keeps shortcuts with its own logo key for itself." = "Esc cancels. Windows keeps shortcuts with its own logo key for itself.";
 "Messages sent while a task works" = "Messages sent while a task works";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "Send now reaches the running turn without stopping it. After the turn waits until it ends.";
 "After the turn" = "After the turn";

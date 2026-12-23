@@ -18,18 +18,22 @@ enum TerminalKeys {
 
     private static let letters: ClosedRange<Int32> = 0x41...0x5A
     private static let digits: ClosedRange<Int32> = 0x30...0x39
-    private static let toggleLetter: Int32 = 0x4A
-    private static let editingLetters: Set<Int32> = [0x41, 0x43, 0x4C, 0x56]
+    private static let editingLetters: Set<Int32> = [0x41, 0x43, 0x56]
 
-    static func keepsFromWindow(_ press: Press) -> Bool {
+    static func keepsFromWindow(_ press: Press, table: WindowsShortcutTable = .standard) -> Bool {
+        let chord = WindowsKeyChord(press)
+        if table.commands(for: chord, in: .window).contains(.toggleTerminal) { return false }
+        if table.commands(for: chord, in: .terminal).contains(.attachSelection) { return true }
         if press.control, !press.shift, !press.alt {
-            return (letters.contains(press.key) && press.key != toggleLetter) || press.key == 0xDC
+            return letters.contains(press.key) || press.key == 0xDC
         }
         if press.control, press.shift, !press.alt { return editingLetters.contains(press.key) }
         return !press.control && !press.alt && (0x70...0x7B).contains(press.key)
     }
 
-    static func action(for press: Press, hasSelection: Bool, applicationCursor: Bool) -> Action? {
+    static func action(for press: Press, hasSelection: Bool, applicationCursor: Bool,
+                       table: WindowsShortcutTable = .standard) -> Action? {
+        if table.commands(for: WindowsKeyChord(press), in: .terminal).contains(.attachSelection) { return .attachSelection }
         if press.control, !press.alt, let action = editing(press, hasSelection: hasSelection) { return action }
         if let action = scrolling(press) { return action }
         if let bytes = named(press, applicationCursor: applicationCursor) { return .send(bytes) }
@@ -43,7 +47,6 @@ enum TerminalKeys {
         case (0x2D, false): .copy
         case (0x56, _): .paste
         case (0x41, true): .selectAll
-        case (0x4C, true): .attachSelection
         default: nil
         }
     }

@@ -12,8 +12,8 @@ final class HistoryButtons {
     let view = StackPanel()
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}
-    private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"), keys: "Alt+Left")
-    private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"), keys: "Alt+Right")
+    private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"))
+    private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"))
     private var state: State?
 
     init() {
@@ -26,6 +26,12 @@ final class HistoryButtons {
         view.children.append(back)
         view.children.append(forward)
         show(State())
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            try? ToolTipService.setToolTip(self.back, WindowsShortcut.back.named(L10n.string("Back")))
+            try? ToolTipService.setToolTip(self.forward, WindowsShortcut.forward.named(L10n.string("Forward")))
+            return true
+        }
     }
 
     var interactive: [FrameworkElement] { [back, forward].filter(\.isEnabled) }
@@ -42,10 +48,7 @@ final class HistoryButtons {
         (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.secondaryText : WindowsTheme.tertiaryText).brush
     }
 
-    private static func button(_ glyph: String, _ title: String, keys: String) -> Button {
-        let button = ComposerParts.iconButton(glyph, name: title, size: 12, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 7)
-        try? ToolTipService.setToolTip(button, title + " (\(keys))")
-        return button
+    private static func button(_ glyph: String, _ title: String) -> Button {
+        ComposerParts.iconButton(glyph, name: title, size: 12, foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     }
 }

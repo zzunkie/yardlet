@@ -70,17 +70,18 @@ final class TaskHeader {
         railButton.click.addHandler { [weak self] _, _ in self?.rail?.toggle() }
         panelButtons.children.append(railButton)
         terminalButton.visibility = .collapsed
-        try? ToolTipService.setToolTip(terminalButton, L10n.string("Terminal") + " (Ctrl+J)")
         terminalButton.click.addHandler { [weak self] _, _ in self?.panel?.terminal?.toggle() }
         panelButtons.children.append(terminalButton)
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (browserButton, .browser), (filesButton, .files)] {
             button.visibility = .collapsed
-            if mode == .review { try? ToolTipService.setToolTip(button, L10n.string("Review") + " (Ctrl+2)") }
-            if mode == .browser { try? ToolTipService.setToolTip(button, L10n.string("Browser") + " (Ctrl+4)") }
             button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
             panelButtons.children.append(button)
         }
         panelButtons.visibility = .collapsed
+        WindowsShortcutPreferences.follow { [weak self] in
+            self?.describeKeys()
+            return self != nil
+        }
         try? Grid.setColumn(panelButtons, 1)
         view.children.append(panelButtons)
 
@@ -202,6 +203,16 @@ final class TaskHeader {
         showRail()
     }
 
+    private func describeKeys() {
+        for (button, title, shortcut) in [(terminalButton, "Terminal", WindowsShortcut.toggleTerminal),
+                                          (reviewButton, "Review", .surfaceReview), (browserButton, "Browser", .surfaceBrowser)] {
+            try? ToolTipService.setToolTip(button, shortcut.named(L10n.string(title)))
+        }
+        if let title = rail?.toggleTitle {
+            try? ToolTipService.setToolTip(railButton, WindowsShortcut.toggleSessionRail.named(title))
+        }
+    }
+
     private func showRail() {
         let isShown = rail?.state.isOnScreen
         guard isShown != railIsShown else { return }
@@ -210,8 +221,8 @@ final class TaskHeader {
         ComposerParts.styleFlat(railButton, rest: isShown == true ? WindowsTheme.selectedFill.brush : nil)
         if let title = rail?.toggleTitle {
             try? AutomationProperties.setName(railButton, title)
-            try? ToolTipService.setToolTip(railButton, title + " (Ctrl+Alt+I)")
         }
+        describeKeys()
         showButtons()
     }
 

@@ -444,7 +444,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   SwiftTerm has no view for Windows, so `WinUI/TerminalGridView.swift` draws each row's text at the columns the parser
   gives it, in the Mac's colors (`TerminalPalette`), and a text box with no look of its own takes the typing, so an
   input method composes there. While the terminal has the keyboard, Ctrl with a letter and the function keys go to the
-  shell instead of the window, except Ctrl+J. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
+  shell instead of the window, except Ctrl+J or the key chosen in its place. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
   something is selected, Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message
   (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
   "Share the terminal with agents" is on. A code block marked as PowerShell offers Run in terminal; one marked for a
@@ -688,9 +688,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   host's New task in place. A host's window no longer closes its connection when it closes, since the sidebar follows
   every paired host. Removing a host from its window, from the sidebar, or from Settings, or its pairing ending,
   closes its window and clears what the main window held for it.
+- **Keyboard shortcuts.** Every key of the window, the message box, the terminal and the browser panel comes from one table
+  (`WindowsShortcut` in `Platform/Windows/WindowsShortcut.swift`), and so do the keys shown in tooltips, menus and the
+  command palette. Settings › Keyboard shortcuts changes them as on the Mac: it asks before it takes a key from another
+  command, and refuses keys Windows or a text box needs. The changes are kept on the PC under
+  `YardletWindowsKeyboardShortcuts`; the Mac keeps its own. Two places may share a key by default, such as Ctrl+T in the
+  window and in a page.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
-  Updates), Appearance (Theme), Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
+  Updates), Appearance (Theme), Keyboard shortcuts, Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
   Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
   opens on the section shown last. Each page draws related settings together in one box with a divider between rows.

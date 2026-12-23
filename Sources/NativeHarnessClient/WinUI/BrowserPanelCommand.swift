@@ -6,9 +6,41 @@ enum BrowserPanelCommand: Equatable {
     case selectTab(Int)
     case zoom(BrowserZoomAction)
 
-    static func of(_ press: TerminalKeys.Press, inPage: Bool) -> Self? {
-        guard let command = control(press) ?? key(press) else { return nil }
+    static func of(_ press: TerminalKeys.Press, inPage: Bool, table: WindowsShortcutTable = .standard) -> Self? {
+        guard let command = table.commands(for: WindowsKeyChord(press), in: .browser).first.flatMap(Self.init) ?? mouseKey(press) else {
+            return nil
+        }
         return inPage || command.worksOutsidePage ? command : nil
+    }
+
+    init?(_ shortcut: WindowsShortcut) {
+        switch shortcut {
+        case .browserNew: self = .newTab
+        case .browserClose: self = .closeTab
+        case .browserReopen: self = .reopenClosedTab
+        case .browserNext: self = .nextTab
+        case .browserPrevious: self = .previousTab
+        case .browserFind: self = .find
+        case .browserFindNext: self = .findNext
+        case .browserFindPrevious: self = .findPrevious
+        case .browserAddress: self = .focusAddress
+        case .browserReload: self = .reload
+        case .browserHardReload: self = .reloadIgnoringCache
+        case .browserBack: self = .back
+        case .browserForward: self = .forward
+        case .browserZoomIn: self = .zoom(.zoomIn)
+        case .browserZoomOut: self = .zoom(.zoomOut)
+        case .browserReset: self = .zoom(.reset)
+        case .browserPrint: self = .print
+        case .browserDevTools: self = .devTools
+        case let .browserTab(number): self = .selectTab(number)
+        default: return nil
+        }
+    }
+
+    private static func mouseKey(_ press: TerminalKeys.Press) -> Self? {
+        guard !press.control, !press.shift, !press.alt else { return nil }
+        return press.key == VK_BROWSER_BACK ? .back : press.key == VK_BROWSER_FORWARD ? .forward : nil
     }
 
     static func staysInPage(_ press: TerminalKeys.Press) -> Bool {
@@ -28,42 +60,6 @@ enum BrowserPanelCommand: Equatable {
     }
 
     private static func letter(_ letter: Unicode.Scalar) -> Int32 { Int32(letter.value) }
-
-    private static func control(_ press: TerminalKeys.Press) -> Self? {
-        guard press.control, !press.alt else { return nil }
-        switch (press.key, press.shift) {
-        case (letter("F"), false): return .find
-        case (letter("G"), let shift): return shift ? .findPrevious : .findNext
-        case (letter("L"), false): return .focusAddress
-        case (letter("R"), let shift): return shift ? .reloadIgnoringCache : .reload
-        case (VK_F5, false): return .reloadIgnoringCache
-        case (letter("P"), false): return .print
-        case (letter("I"), true): return .devTools
-        case (letter("T"), let shift): return shift ? .reopenClosedTab : .newTab
-        case (letter("W"), false), (VK_F4, false): return .closeTab
-        case (VK_TAB, let shift): return shift ? .previousTab : .nextTab
-        case (VK_NEXT, false): return .nextTab
-        case (VK_PRIOR, false): return .previousTab
-        case (letter("1")...letter("9"), false): return .selectTab(Int(press.key - letter("0")))
-        case (VK_OEM_PLUS, _), (VK_ADD, false): return .zoom(.zoomIn)
-        case (VK_OEM_MINUS, false), (VK_SUBTRACT, false): return .zoom(.zoomOut)
-        case (letter("0"), false), (VK_NUMPAD0, false): return .zoom(.reset)
-        default: return nil
-        }
-    }
-
-    private static func key(_ press: TerminalKeys.Press) -> Self? {
-        guard !press.control else { return nil }
-        switch (press.key, press.shift, press.alt) {
-        case (VK_F3, let shift, false): return shift ? .findPrevious : .findNext
-        case (VK_F5, let shift, false): return shift ? .reloadIgnoringCache : .reload
-        case (VK_F12, false, false): return .devTools
-        case (letter("D"), false, true): return .focusAddress
-        case (VK_LEFT, false, true), (VK_BROWSER_BACK, false, false): return .back
-        case (VK_RIGHT, false, true), (VK_BROWSER_FORWARD, false, false): return .forward
-        default: return nil
-        }
-    }
 
     private var worksOutsidePage: Bool {
         switch self {

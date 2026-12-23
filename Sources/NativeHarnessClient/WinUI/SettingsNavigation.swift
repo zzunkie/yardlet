@@ -29,6 +29,7 @@ enum SettingsStyle {
     static func glyph(_ section: SettingsSection) -> String {
         switch section {
         case .appearance: "\u{E790}"
+        case .keyboardShortcuts: "\u{E765}"
         case .accounts: "\u{E77B}"
         case .harnesses: "\u{E81E}"
         case .cliUpdates: "\u{E895}"

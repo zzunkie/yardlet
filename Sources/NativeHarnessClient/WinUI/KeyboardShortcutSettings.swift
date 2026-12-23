@@ -1,0 +1,277 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+extension WindowsShortcutPreferences {
+    @MainActor
+    static func follow(_ draw: @escaping @MainActor () -> Bool) {
+        guard draw() else { return }
+        withObservationTracking { _ = shared.table } onChange: {
+            Task { @MainActor in follow(draw) }
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class WindowsShortcutEditor {
+    enum Edit: Equatable {
+        case recording
+        case conflict(WindowsKeyChord, [WindowsShortcut])
+        case refused(String)
+    }
+
+    @ObservationIgnored let preferences: WindowsShortcutPreferences
+    @ObservationIgnored var send: @MainActor () -> SendShortcut = { ComposerSendKeys.shared.choice.keys }
+    private(set) var selection: WindowsShortcut?
+    private(set) var edit: Edit = .recording
+    var confirmsRestore = false
+
+    init(preferences: WindowsShortcutPreferences = .shared) {
+        self.preferences = preferences
+    }
+
+    var isRecording: Bool { selection != nil && edit == .recording }
+
+    func start(_ command: WindowsShortcut) {
+        selection = command
+        edit = .recording
+        confirmsRestore = false
+    }
+
+    func cancel() {
+        selection = nil
+        edit = .recording
+        confirmsRestore = false
+    }
+
+    func record(_ chord: WindowsKeyChord) {
+        guard let selection else { return }
+        if chord == WindowsKeyChord(WindowsKeyChord.escape) { return cancel() }
+        set(chord, for: selection)
+    }
+
+    func set(_ chord: WindowsKeyChord?, for command: WindowsShortcut, replacing confirmed: [WindowsShortcut] = []) {
+        let table = preferences.table
+        switch table.proposal(chord, for: command, send: send()) {
+        case let .conflicts(commands) where Set(commands) != Set(confirmed):
+            if let chord { edit = .conflict(chord, commands) }
+        case let .refused(reason):
+            edit = .refused(reason)
+        case .ready, .conflicts:
+            preferences.save(table.assigning(chord, to: command, send: send(), replacing: confirmed))
+            cancel()
+        }
+    }
+
+    func restore(_ command: WindowsShortcut) {
+        guard let chord = command.defaults(send: send()).first else { return }
+        set(chord, for: command)
+    }
+
+    func restoreAll() {
+        preferences.save(WindowsShortcutTable())
+        cancel()
+    }
+}
+
+@MainActor
+final class KeyboardShortcutSettings {
+    let view = StackPanel()
+    private let editor = WindowsShortcutEditor()
+    private let log: QAEventLog
+    private let search = TextBox()
+    private let restoreAll = Button()
+    private let confirm = StackPanel()
+    private let nothing = SettingsGroup.text(L10n.string("No matching commands"))
+    private let groups = StackPanel()
+    private var rows: [WindowsShortcut: ShortcutSettingRow] = [:]
+    private var holders: [Border] = []
+    private var listed: [WindowsShortcut] = []
+    private var generation = 0
+
+    init(log: QAEventLog) {
+        self.log = log
+        view.spacing = 12
+        let top = Grid()
+        top.columnSpacing = 8
+        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
+        search.placeholderText = L10n.string("Search commands")
+        try? AutomationProperties.setName(search, L10n.string("Search commands"))
+        search.textChanged.addHandler { [weak self] _, _ in
+            self?.editor.cancel()
+            self?.list()
+        }
+        top.children.append(search)
+        restoreAll.content = L10n.string("Restore all")
+        restoreAll.click.addHandler { [weak self] _, _ in
+            self?.editor.cancel()
+            self?.editor.confirmsRestore = true
+        }
+        try? Grid.setColumn(restoreAll, 1)
+        top.children.append(restoreAll)
+        view.children.append(top)
+
+        confirm.spacing = 8
+        confirm.children.append(SettingsGroup.text(L10n.string("Restore all customized shortcuts to their defaults?"), isTitle: true))
+        let restore: @MainActor () -> Void = { [weak self] in
+            self?.editor.restoreAll()
+            self?.log.write("shortcuts: all restored")
+        }
+        let cancel: @MainActor () -> Void = { [weak self] in self?.editor.cancel() }
+        confirm.children.append(ShortcutSettingRow.buttons([
+            (L10n.string("Restore defaults"), restore), (L10n.string("Cancel"), cancel)
+        ]))
+        view.children.append(confirm)
+        view.children.append(nothing)
+        view.children.append(groups)
+        view.unloaded.addHandler { [weak self] _, _ in
+            self?.editor.cancel()
+            TaskKeys.recorder = nil
+        }
+        for command in WindowsShortcut.all { rows[command] = ShortcutSettingRow(command, editor: editor) }
+        list()
+        follow()
+    }
+
+    static var searchItems: [SettingsSearchItem] {
+        WindowsShortcut.all.map { command in
+            SettingsSearchItem(id: "command:\(command.id)", kind: .command,
+                               destination: SettingsDestination(.keyboardShortcuts, shortcutQuery: command.title),
+                               title: command.title,
+                               words: [command.definition.title, command.scope.rawValue, command.scope.title])
+        }
+    }
+
+    func search(_ query: String) {
+        search.text = query
+    }
+
+    private func list() {
+        let query = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let table = editor.preferences.table, send = editor.send()
+        let found = WindowsShortcut.all.filter { command in
+            query.isEmpty || [command.title, command.definition.title, command.scope.title, table.allKeys(for: command, send: send) ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+        nothing.visibility = found.isEmpty ? .visible : .collapsed
+        guard found != listed else { return }
+        listed = found
+        for holder in holders { holder.child = nil }
+        holders = []
+        groups.children.clear()
+        for scope in WindowsShortcut.Scope.allCases {
+            let commands = found.filter { $0.scope == scope }
+            guard !commands.isEmpty else { continue }
+            groups.children.append(SettingsGroup.groupTitle(scope.title, isFirst: groups.children.size == 0))
+            let group = SettingsGroup()
+            for command in commands {
+                if let row = rows[command] { holders.append(group.append(row.view, padding: 8)) }
+            }
+            groups.children.append(group.view)
+        }
+    }
+
+    private func follow() {
+        generation += 1
+        let current = generation
+        let (table, send, selection, edit, confirms) = withObservationTracking {
+            (editor.preferences.table, editor.send(), editor.selection, editor.edit, editor.confirmsRestore)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        restoreAll.isEnabled = !table.overrides.isEmpty
+        confirm.visibility = confirms ? .visible : .collapsed
+        for (command, row) in rows {
+            row.show(keys: table.allKeys(for: command, send: send), isCustomized: table.isCustomized(command),
+                     edit: command == selection ? edit : nil)
+        }
+        let record: @MainActor (WindowsKeyChord) -> Void = { [weak self] chord in
+            self?.log.write("shortcut recorded: \(chord.displayText)")
+            self?.editor.record(chord)
+        }
+        TaskKeys.recorder = editor.isRecording ? record : nil
+    }
+}
+
+@MainActor
+final class ShortcutSettingRow {
+    let view = StackPanel()
+    private struct Shown: Equatable {
+        var keys: String?
+        var isCustomized: Bool
+        var edit: WindowsShortcutEditor.Edit?
+    }
+
+    private let command: WindowsShortcut
+    private let editor: WindowsShortcutEditor
+    private let keys = Button()
+    private let editing = StackPanel()
+    private var shown: Shown?
+
+    init(_ command: WindowsShortcut, editor: WindowsShortcutEditor) {
+        self.command = command
+        self.editor = editor
+        view.spacing = 8
+        keys.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            _ = try? self.keys.focus(.programmatic)
+            self.editor.start(self.command)
+        }
+        view.children.append(SettingsGroup.row(title: command.title, control: keys).row)
+        editing.spacing = 8
+        editing.visibility = .collapsed
+        view.children.append(editing)
+    }
+
+    func show(keys text: String?, isCustomized: Bool, edit: WindowsShortcutEditor.Edit?) {
+        let next = Shown(keys: text, isCustomized: isCustomized, edit: edit)
+        guard next != shown else { return }
+        shown = next
+        let words = text ?? L10n.string("Unassigned")
+        keys.content = words
+        try? AutomationProperties.setName(keys, L10n.format("Change shortcut for %@", command.title) + ", " + words)
+        editing.children.clear()
+        editing.visibility = edit == nil ? .collapsed : .visible
+        if let edit { draw(edit, next) }
+    }
+
+    private func draw(_ edit: WindowsShortcutEditor.Edit, _ shown: Shown) {
+        let command = command, editor = editor
+        var choices: [(String, @MainActor () -> Void)] = []
+        switch edit {
+        case .recording:
+            say(L10n.string("Press a shortcut"), isTitle: true)
+            say(L10n.string("Esc cancels. Windows keeps shortcuts with its own logo key for itself."))
+            if shown.keys != nil { choices.append((L10n.string("Clear"), { editor.set(nil, for: command) })) }
+            if shown.isCustomized { choices.append((L10n.string("Restore default"), { editor.restore(command) })) }
+        case let .conflict(chord, commands):
+            let names = commands.map { $0.scope.title + " · " + $0.title }.joined(separator: ", ")
+            say(L10n.format("%@ is assigned to %@.", chord.displayText, names), isTitle: true)
+            choices.append((L10n.string("Clear and assign"), { editor.set(chord, for: command, replacing: commands) }))
+        case let .refused(reason):
+            say(reason, isTitle: true)
+            choices.append((L10n.string("Try another key"), { editor.start(command) }))
+        }
+        choices.append((L10n.string("Cancel"), { editor.cancel() }))
+        editing.children.append(Self.buttons(choices))
+    }
+
+    private func say(_ words: String, isTitle: Bool = false) {
+        let text = SettingsGroup.text(words, isTitle: isTitle)
+        if isTitle { try? AutomationProperties.setLiveSetting(text, .polite) }
+        editing.children.append(text)
+    }
+
+    static func buttons(_ choices: [(String, @MainActor () -> Void)]) -> StackPanel {
+        let row = StackPanel()
+        row.orientation = .horizontal
+        row.spacing = 8
+        for (title, action) in choices { row.children.append(SettingsGroup.button(title, action: action)) }
+        return row
+    }
+}

@@ -20,6 +20,7 @@ final class SettingsPane {
     private(set) var section: SettingsSection
     private let general: GeneralSettings
     private let appearance = AppearanceSettings()
+    private lazy var shortcuts = KeyboardShortcutSettings(log: log)
     private let accounts: HarnessAccountSettings
     private let harnesses: HarnessSettings
     private let cliUpdates: CLIUpdateSettings
@@ -36,6 +37,7 @@ final class SettingsPane {
     }
     private var searchItems: [SettingsSearchItem] {
         WindowsSettingsSearch.items(sections: sections, places: Set(places.keys), context: context())
+            + KeyboardShortcutSettings.searchItems
     }
     private static let sectionKey = "Yardlet.windows.settingsSection"
 
@@ -94,7 +96,7 @@ final class SettingsPane {
     }
 
     static func sections(model: AppModel) -> [SettingsSection] {
-        [.general, .appearance] + (model.yardletInstructions == nil ? [] : [.instructions])
+        [.general, .appearance, .keyboardShortcuts] + (model.yardletInstructions == nil ? [] : [.instructions])
             + (model.connectorCenter == nil ? [] : [.connectors]) + (AppBrowser.isAvailable ? [.browser] : [])
             + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
@@ -114,11 +116,12 @@ final class SettingsPane {
     func focusSearch() { navigation.focusSearch() }
 
     func found(_ query: String, limit: Int) -> [SettingsSearchItem] {
-        SettingsSearch.results(query, in: searchItems, limit: limit)
+        SettingsSearch.results(query, in: searchItems.filter { $0.kind != .command }, limit: limit)
     }
 
     func open(_ destination: SettingsDestination) {
         show(destination.section)
+        if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
         guard section == destination.section, let place = destination.anchor.flatMap({ places[$0] }) else {
             highlight.hide()
             return
@@ -196,6 +199,8 @@ final class SettingsPane {
         switch section {
         case .appearance:
             panel.children.append(appearance.view)
+        case .keyboardShortcuts:
+            panel.children.append(shortcuts.view)
         case .accounts:
             panel.children.append(accounts.view)
         case .harnesses:

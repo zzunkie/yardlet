@@ -44,11 +44,16 @@ final class BrowserTabStrip {
         scroller.verticalScrollBarVisibility = .disabled
         try? AutomationProperties.setName(row, L10n.string("Browser"))
         view.children.append(scroller)
-        let add = Self.button("\u{E710}", name: L10n.string("New Tab"), keys: "Ctrl+T")
+        let add = Self.button("\u{E710}", name: L10n.string("New Tab"))
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard self != nil else { return false }
+            try? ToolTipService.setToolTip(add, WindowsShortcut.browserNew.named(L10n.string("New Tab")))
+            return true
+        }
         add.click.addHandler { [weak self] _, _ in self?.addTab() }
         try? Grid.setColumn(add, 1)
         view.children.append(add)
-        let close = Self.button("\u{E711}", name: L10n.string("Close panel"), keys: nil)
+        let close = Self.button("\u{E711}", name: L10n.string("Close panel"))
         close.click.addHandler { [weak self] _, _ in self?.closePanel() }
         try? Grid.setColumn(close, 3)
         view.children.append(close)
@@ -70,12 +75,11 @@ final class BrowserTabStrip {
         scroller.maxWidth = max(0, view.actualWidth - 16 - 2 * 30)
     }
 
-    private static func button(_ glyph: String, name: String, keys: String?) -> Button {
+    private static func button(_ glyph: String, name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil,
                                               radius: 7)
         button.width = 26
         button.height = 26
-        if let keys { try? ToolTipService.setToolTip(button, "\(name) (\(keys))") }
         return button
     }
 

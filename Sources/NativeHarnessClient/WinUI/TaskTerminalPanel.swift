@@ -347,7 +347,11 @@ extension TaskTerminalPanel {
         split.click.addHandler { [weak self] _, _ in self?.toggleSplit() }
         let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Hide terminal"), size: 11,
                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-        try? ToolTipService.setToolTip(close, L10n.string("Hide terminal") + " (Ctrl+J)")
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard self != nil else { return false }
+            try? ToolTipService.setToolTip(close, WindowsShortcut.toggleTerminal.named(L10n.string("Hide terminal")))
+            return true
+        }
         close.click.addHandler { [weak self] _, _ in self?.toggle() }
         for button in [add, split, close] { buttons.children.append(button) }
         try? Grid.setColumn(buttons, 1)

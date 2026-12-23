@@ -1534,6 +1534,11 @@
 "Always ⌘Return" = "常に ⌘Return";
 "Ctrl+Enter for multiline" = "複数行には Ctrl+Enter";
 "Always Ctrl+Enter" = "常に Ctrl+Enter";
+"Yardlet can't use this key." = "このキーは Yardlet では使えません。";
+"Windows uses %@ itself." = "%@ は Windows 自体が使います。";
+"Text boxes use %@." = "%@ はテキスト欄で使われます。";
+"Hold Ctrl or Alt together with this key." = "このキーは Ctrl か Alt と一緒に押してください。";
+"Esc cancels. Windows keeps shortcuts with its own logo key for itself." = "Esc でキャンセルします。Windows ロゴキーを使うショートカットは Windows 専用です。";
 "Messages sent while a task works" = "タスクの作業中に送ったメッセージ";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "「今すぐ送信」は実行中のターンを止めずにメッセージを届けます。「ターンの終了後」はターンが終わるまで待ってから送信します。";
 "After the turn" = "ターンの終了後";

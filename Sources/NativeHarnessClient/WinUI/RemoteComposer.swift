@@ -47,7 +47,7 @@ final class RemoteComposer {
         var harness: HarnessKind
         var harnessName: String
         var options: ComposerSessionOptions?
-        var keys: SendShortcut
+        var send: ComposerSendKeys.Choice
         var isConnected: Bool
         var isRunning: Bool
         var policy: FollowUpPolicy
@@ -227,7 +227,7 @@ final class RemoteComposer {
         let state = model.composerStates[taskID]
         return Shown(
             taskID: taskID, harness: harness, harnessName: task?.harnessName ?? model.name,
-            options: model.railComposerOptions(taskID), keys: ComposerSendKeys.shared.choice.keys,
+            options: model.railComposerOptions(taskID), send: ComposerSendKeys.shared.choice,
             isConnected: model.isConnected, isRunning: task?.running == true,
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
@@ -256,7 +256,7 @@ final class RemoteComposer {
     private var placeholder: String {
         guard let shown else { return L10n.string("Choose a task") }
         guard shown.isConnected else { return L10n.format("Waiting for %@…", model.name) }
-        if shown.isRunning { return shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.keys) }
+        if shown.isRunning { return shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.send.keys) }
         return L10n.format("Ask %@…", shown.harnessName)
     }
 
@@ -270,9 +270,9 @@ final class RemoteComposer {
             return
         }
         if shown.isRunning {
-            ComposerKeys.tell(card.field, shown.policy.returnHint(preferred: shown.preferred, keys: shown.keys))
+            ComposerKeys.tell(card.field, shown.policy.returnHint(preferred: shown.preferred, keys: shown.send.keys))
         } else {
-            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: shown.keys)
+            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: shown.send.keys)
         }
         let options = shown.options
         if options?.mode == .planIndicator {
@@ -309,10 +309,10 @@ final class RemoteComposer {
                          { [weak self] in self?.act(resumes ? "resume" : "pause") })
             }
             followUpButton.button.flyout = ComposerFollowUps.menu(
-                policy: shown.policy, returnMode: shown.returnMode, canSteer: true, keys: shown.keys, pause: pause
+                policy: shown.policy, returnMode: shown.returnMode, canSteer: true, keys: shown.send.keys, pause: pause
             ) { [weak self] mode in self?.send(mode) }
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
-                + shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.keys))
+                + shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.send.keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }

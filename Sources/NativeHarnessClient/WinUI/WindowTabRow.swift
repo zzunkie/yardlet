@@ -59,7 +59,11 @@ final class WindowTabRow {
         line.verticalAlignment = .bottom
         line.children.append(scroller)
         add.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
-        try? ToolTipService.setToolTip(add, L10n.string("New Tab") + " (Ctrl+T)")
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            try? ToolTipService.setToolTip(self.add, WindowsShortcut.newTab.named(L10n.string("New Tab")))
+            return true
+        }
         add.click.addHandler { [weak self] _, _ in self?.actions.newTab() }
         line.children.append(add)
         view.children.append(line)

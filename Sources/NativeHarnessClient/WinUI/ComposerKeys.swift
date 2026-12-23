@@ -19,6 +19,24 @@ enum ComposerReturnKey: Equatable {
         }
     }
 
+    private var command: WindowsShortcut {
+        switch self {
+        case .send: .composerSend
+        case .alternate: .composerAlternate
+        case .newline: .composerNewline
+        }
+    }
+
+    static func resolve(_ chord: WindowsKeyChord, keys: SendShortcut, draft: String,
+                        table: WindowsShortcutTable = .standard) -> Self? {
+        for action in [Self.send, .alternate, .newline]
+        where table.isCustomized(action.command) && table.chords(for: action.command).contains(chord) { return action }
+        guard chord.key == WindowsKeyChord.enter,
+              let action = Self(control: chord.control, shift: chord.shift, alt: chord.alt, keys: keys, draft: draft),
+              !table.isCustomized(action.command) else { return nil }
+        return action
+    }
+
     static func allowSymbol(_ keys: SendShortcut) -> String {
         keys == .commandReturn ? keys.sendSymbol : SendShortcut.return.sendSymbol
     }
@@ -30,9 +48,11 @@ final class ComposerSendKeys {
     struct Choice: Equatable {
         var keys: SendShortcut
         var followUp: FollowUpMode
+        var symbols: [String]
 
         static func current(in defaults: UserDefaults = .yardlet) -> Self {
-            Self(keys: .current(in: defaults), followUp: .current(in: defaults))
+            let keys = SendShortcut.current(in: defaults)
+            return Self(keys: keys, followUp: .current(in: defaults), symbols: [keys.sendSymbol, keys.alternateSymbol])
         }
     }
 
@@ -71,22 +91,25 @@ enum ComposerKeys {
                 args.handled = true
                 return
             }
-            switch args.key {
-            case .enter:
-                switch ComposerReturnKey(control: isDown(VK_CONTROL), shift: isDown(VK_SHIFT), alt: isDown(VK_MENU),
-                                         keys: ComposerSendKeys.shared.choice.keys, draft: field.text) {
-                case .send:
-                    args.handled = true
-                    send()
-                case .alternate:
-                    args.handled = true
-                    if alternate?() != true { send() }
-                case .newline, nil:
-                    return
-                }
-            case .escape:
+            if args.key == .escape {
                 if let escape, escape() { args.handled = true }
-            default:
+                return
+            }
+            guard let press = TaskKeys.terminalPress(args.key.rawValue) else { return }
+            let chord = WindowsKeyChord(press)
+            switch ComposerReturnKey.resolve(chord, keys: ComposerSendKeys.shared.choice.keys, draft: field.text,
+                                             table: WindowsShortcutPreferences.shared.table) {
+            case .send:
+                args.handled = true
+                send()
+            case .alternate:
+                args.handled = true
+                if alternate?() != true { send() }
+            case .newline:
+                guard chord.key != WindowsKeyChord.enter || chord.control || chord.alt else { return }
+                args.handled = true
+                insertLine(in: field)
+            case nil:
                 return
             }
         }
@@ -97,7 +120,14 @@ enum ComposerKeys {
     }
 
     static func tell(_ field: TextBox, sending words: String, with keys: SendShortcut) {
-        tell(field, L10n.format(words, keys.sendKeyName))
+        tell(field, keys.sendKeyName.isEmpty ? "" : L10n.format(words, keys.sendKeyName))
+    }
+
+    private static func insertLine(in field: TextBox) {
+        let start = field.selectionStart
+        field.selectedText = "\r"
+        field.selectionStart = start + 1
+        field.selectionLength = 0
     }
 
     static func sendButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {

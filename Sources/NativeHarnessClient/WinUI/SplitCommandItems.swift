@@ -24,23 +24,23 @@ struct SplitCommandItems {
                 title: L10n.string(direction == .right ? "Split pane right" : "Split pane down"),
                 subtitle: L10n.string("Show another task beside the focused pane."),
                 systemName: direction == .right ? "rectangle.righthalf.inset.filled" : "rectangle.bottomhalf.inset.filled",
-                keys: direction == .right ? "Ctrl+Shift+D" : "Ctrl+Alt+Shift+D", action: { split(direction) }))
+                keys: (direction == .right ? WindowsShortcut.splitRight : .splitDown).keys, action: { split(direction) }))
         }
         guard let active else { return items }
         items.append(CommandPaletteItem(
             id: "close-pane", title: L10n.string("Close pane"),
             subtitle: L10n.string("Take the task out of the split view; it keeps its own row."),
-            systemName: "rectangle.badge.xmark", keys: "Ctrl+Alt+W", action: { close() }))
+            systemName: "rectangle.badge.xmark", keys: WindowsShortcut.closePane.keys, action: { close() }))
         items.append(CommandPaletteItem(
             id: "maximize-pane", title: SplitPaneFrame.maximizeTitle(isMaximized),
             subtitle: L10n.string("Show the focused pane alone for now; the split view keeps its panes."),
             systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-            keys: "Ctrl+Alt+Enter", action: { toggleMaximized() }))
-        for (direction, title, symbol, key) in Self.focusMoves {
+            keys: WindowsShortcut.maximizePane.keys, action: { toggleMaximized() }))
+        for (direction, title, symbol, shortcut) in Self.focusMoves {
             items.append(CommandPaletteItem(
                 id: "focus-pane-\(direction.rawValue)", title: L10n.string(title),
                 subtitle: L10n.string("Move the pane focus inside this split view."),
-                systemName: symbol, keys: "Ctrl+Alt+" + key, action: { moveFocus(direction) }))
+                systemName: symbol, keys: shortcut.keys, action: { moveFocus(direction) }))
         }
         return items + splitItems(active)
     }
@@ -63,8 +63,8 @@ struct SplitCommandItems {
         return items
     }
 
-    private static let focusMoves: [(PaneFocusDirection, String, String, String)] = [
-        (.left, "Focus pane left", "arrow.left", "Left"), (.right, "Focus pane right", "arrow.right", "Right"),
-        (.up, "Focus pane above", "arrow.up", "Up"), (.down, "Focus pane below", "arrow.down", "Down")
+    private static let focusMoves: [(PaneFocusDirection, String, String, WindowsShortcut)] = [
+        (.left, "Focus pane left", "arrow.left", .focusLeft), (.right, "Focus pane right", "arrow.right", .focusRight),
+        (.up, "Focus pane above", "arrow.up", .focusUp), (.down, "Focus pane below", "arrow.down", .focusDown)
     ]
 }

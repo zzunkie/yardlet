@@ -58,6 +58,12 @@ final class SplitPaneFrame {
         L10n.string(isMaximized ? "Restore split view" : "Maximize pane")
     }
 
+    private func describeKeys() {
+        let title = Self.maximizeTitle(drawing?.isMaximized == true)
+        try? ToolTipService.setToolTip(maximize, WindowsShortcut.maximizePane.named(title))
+        try? ToolTipService.setToolTip(close, WindowsShortcut.closePane.named(L10n.string("Close pane")))
+    }
+
     func show(_ next: Drawing) {
         guard next != drawing else { return }
         let before = drawing
@@ -69,7 +75,7 @@ final class SplitPaneFrame {
             let title = Self.maximizeTitle(next.isMaximized)
             maximize.content = ComposerParts.glyph(next.isMaximized ? "\u{E73F}" : "\u{E740}", size: 12)
             try? AutomationProperties.setName(maximize, title)
-            try? ToolTipService.setToolTip(maximize, title + " (Ctrl+Alt+Enter)")
+            describeKeys()
         }
         try? AutomationProperties.setItemStatus(view, next.isFocused ? L10n.string("Selected") : "")
     }
@@ -107,7 +113,10 @@ final class SplitPaneFrame {
         buttons.spacing = 4
         buttons.verticalAlignment = .center
         buttons.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
-        try? ToolTipService.setToolTip(close, L10n.string("Close pane") + " (Ctrl+Alt+W)")
+        WindowsShortcutPreferences.follow { [weak self] in
+            self?.describeKeys()
+            return self != nil
+        }
         maximize.click.addHandler { [weak self] _, _ in self?.onToggleMaximized() }
         close.click.addHandler { [weak self] _, _ in self?.onClose() }
         buttons.children.append(maximize)

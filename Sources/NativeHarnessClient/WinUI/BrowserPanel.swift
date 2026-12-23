@@ -408,7 +408,7 @@ extension BrowserPanel {
             draw()
             return true
         }
-        guard let command = BrowserPanelCommand.of(press, inPage: inPage) else { return false }
+        guard let command = BrowserPanelCommand.of(press, inPage: inPage, table: WindowsShortcutPreferences.shared.table) else { return false }
         perform(command)
         return true
     }
@@ -748,14 +748,14 @@ extension BrowserPanel {
             menu.items.append(entry)
         }
         let isOpen = tab != nil && tab?.openFailure == nil
-        add("Find in page", "Ctrl+F", enabled: isOpen) { [weak self] in self?.perform(.find) }
-        add("Print", "Ctrl+P", enabled: isOpen) { [weak self] in self?.perform(.print) }
+        add("Find in page", WindowsShortcut.browserFind.keys, enabled: isOpen) { [weak self] in self?.perform(.find) }
+        add("Print", WindowsShortcut.browserPrint.keys, enabled: isOpen) { [weak self] in self?.perform(.print) }
         menu.items.append(MenuFlyoutSeparator())
-        add("Zoom In", "Ctrl++", enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomIn)) }
-        add("Zoom Out", "Ctrl+-", enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomOut)) }
-        add("Actual Size", "Ctrl+0", enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
+        add("Zoom In", WindowsShortcut.browserZoomIn.keys, enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomIn)) }
+        add("Zoom Out", WindowsShortcut.browserZoomOut.keys, enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomOut)) }
+        add("Actual Size", WindowsShortcut.browserReset.keys, enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
         menu.items.append(MenuFlyoutSeparator())
-        add("Open Developer Tools", "F12", enabled: isOpen) { [weak self] in self?.perform(.devTools) }
+        add("Open Developer Tools", WindowsShortcut.browserDevTools.keys, enabled: isOpen) { [weak self] in self?.perform(.devTools) }
         menu.items.append(viewportMenu(isOpen: isOpen))
         if moveOut != nil {
             add(place == .window ? "Dock Back into Panel" : "Open in Separate Window") { [weak self] in self?.moveOut?() }
@@ -995,7 +995,7 @@ extension BrowserPanel {
         zoom.visibility = percent == 100 || isBlankPage ? .collapsed : .visible
         zoom.content = "\(percent)%"
         try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
-        try? ToolTipService.setToolTip(zoom, L10n.string("Reset zoom") + " (Ctrl+0)")
+        try? ToolTipService.setToolTip(zoom, WindowsShortcut.browserReset.named(L10n.string("Reset zoom")))
     }
 
     private func drawBars() {

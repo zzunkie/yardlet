@@ -22,22 +22,22 @@ struct CommandPaletteCommands {
         if let newTask {
             items.append(CommandPaletteItem(id: "new-task", title: L10n.string("New task"),
                                             subtitle: L10n.string("Choose a project and harness to start a task."),
-                                            systemName: "square.and.pencil", keys: "Ctrl+N", action: { newTask() }))
+                                            systemName: "square.and.pencil", keys: WindowsShortcut.newTask.keys, action: { newTask() }))
         }
         items.append(CommandPaletteItem(id: "toggle-sidebar",
                                         title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),
                                         subtitle: L10n.string("Change the task navigation layout."),
-                                        systemName: "sidebar.left", keys: "Ctrl+B", action: { splitter.toggle() }))
+                                        systemName: "sidebar.left", keys: WindowsShortcut.toggleSidebar.keys, action: { splitter.toggle() }))
         items.append(CommandPaletteItem(
             id: "toggle-activity",
             title: ActivityViewToggle.title(isShown: splitter.isShown && sidebar.isShowingActivity),
-            subtitle: L10n.string("Turn the sidebar activity view on or off"), systemName: "bell", keys: "Ctrl+Alt+U",
+            subtitle: L10n.string("Turn the sidebar activity view on or off"), systemName: "bell", keys: WindowsShortcut.toggleActivityView.keys,
             action: { sidebar.toggleActivity(in: splitter) }))
         if let rail, shown != nil {
             items.append(CommandPaletteItem(
                 id: "toggle-session-rail", title: rail.toggleTitle,
                 subtitle: L10n.string("The task's environment, settings, context, changes and progress beside the conversation."),
-                systemName: "list.bullet.rectangle", keys: "Ctrl+Alt+I", action: { rail.toggle() }))
+                systemName: "list.bullet.rectangle", keys: WindowsShortcut.toggleSessionRail.keys, action: { rail.toggle() }))
         }
         if let panel, shown != nil { items += panelItems(panel) }
         if let splits { items += splits.items }
@@ -63,14 +63,14 @@ struct CommandPaletteCommands {
                                             systemName: "square.grid.2x2", action: { showSettings(.harnesses) }))
             items.append(CommandPaletteItem(id: "settings", title: L10n.string("Settings"),
                                             subtitle: L10n.string("Change appearance, notifications, and app preferences."),
-                                            systemName: "gearshape.2", keys: "Ctrl+,", action: { showSettings(nil) }))
+                                            systemName: "gearshape.2", keys: WindowsShortcut.settings.keys, action: { showSettings(nil) }))
         }
-        for (id, name, symbol, keys, act) in Self.zoom {
+        for (id, name, symbol, shortcut, act) in Self.zoom {
             items.append(CommandPaletteItem(id: id, title: L10n.string(name), subtitle: YardletSetting.interfaceSize.title,
-                                            systemName: symbol, keys: keys, action: { act(InterfaceScale.shared) }))
+                                            systemName: symbol, keys: shortcut.keys, action: { act(InterfaceScale.shared) }))
         }
         items.append(CommandPaletteItem(id: "help", title: L10n.string("Yardlet Help"), subtitle: YardletProduct.name,
-                                        systemName: "questionmark.circle", keys: "F1",
+                                        systemName: "questionmark.circle", keys: WindowsShortcut.help.keys,
                                         action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }))
         if let shown { items += taskItems(shown) }
         return items
@@ -89,16 +89,16 @@ struct CommandPaletteCommands {
         }
     }
 
-    private static let zoom: [(String, String, String, String, @MainActor (InterfaceScale) -> Void)] = [
-        ("zoom-in", "Zoom In", "plus.magnifyingglass", "Ctrl++", { $0.zoomIn() }),
-        ("zoom-out", "Zoom Out", "minus.magnifyingglass", "Ctrl+-", { $0.zoomOut() }),
-        ("actual-size", "Actual Size", "1.magnifyingglass", "Ctrl+0", { $0.actualSize() })
+    private static let zoom: [(String, String, String, WindowsShortcut, @MainActor (InterfaceScale) -> Void)] = [
+        ("zoom-in", "Zoom In", "plus.magnifyingglass", .zoomIn, { $0.zoomIn() }),
+        ("zoom-out", "Zoom Out", "minus.magnifyingglass", .zoomOut, { $0.zoomOut() }),
+        ("actual-size", "Actual Size", "1.magnifyingglass", .actualSize, { $0.actualSize() })
     ]
 
     private func panelItems(_ panel: TaskSidePanel) -> [CommandPaletteItem] {
         let terminal = panel.terminal.map { terminal in
             CommandPaletteItem(id: "panel-terminal", title: L10n.string(terminal.isShown ? "Hide terminal" : "Show terminal"),
-                               subtitle: L10n.string("Terminal"), systemName: "terminal", keys: "Ctrl+J",
+                               subtitle: L10n.string("Terminal"), systemName: "terminal", keys: WindowsShortcut.toggleTerminal.keys,
                                action: { terminal.toggle() })
         }
         return (terminal.map { [$0] } ?? []) + panel.state.offered.map { mode in
@@ -114,8 +114,8 @@ struct CommandPaletteCommands {
 
     private static func panelCommand(_ mode: TaskSidePanel.Mode) -> (id: String, title: String, systemName: String, keys: String?) {
         switch mode {
-        case .review: ("toggle-review", "Review", "doc.text.magnifyingglass", "Ctrl+2")
-        case .browser: ("toggle-browser", "Browser", "globe", "Ctrl+4")
+        case .review: ("toggle-review", "Review", "doc.text.magnifyingglass", WindowsShortcut.surfaceReview.keys)
+        case .browser: ("toggle-browser", "Browser", "globe", WindowsShortcut.surfaceBrowser.keys)
         case .files, .detail: ("toggle-files", "Files", "folder", nil)
         }
     }
@@ -138,7 +138,7 @@ struct CommandPaletteCommands {
         }
         items.append(item("mark-read", L10n.string("Mark task as read"), "checkmark.circle") { actions.markRead(id) })
         if source.managesTasks, !session.hasUnreadUpdate {
-            items.append(item("mark-unread", L10n.string("Mark task as unread"), "circlebadge", keys: "Ctrl+Shift+U") {
+            items.append(item("mark-unread", L10n.string("Mark task as unread"), "circlebadge", keys: WindowsShortcut.markUnread.keys) {
                 actions.markUnread(id)
             })
         }

@@ -136,7 +136,7 @@ final class ActivityButton {
     private func showHint() {
         guard !withholdsHint else { return }
         let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
-        try? ToolTipService.setToolTip(view, toggle.help + " (Ctrl+Alt+U)")
+        try? ToolTipService.setToolTip(view, WindowsShortcut.toggleActivityView.named(toggle.help))
     }
 
     private func follow() {
