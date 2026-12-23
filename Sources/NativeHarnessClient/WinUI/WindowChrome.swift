@@ -13,6 +13,8 @@ final class WindowChrome {
     let footer = Border()
     private let layer = Border()
     private let band = Border()
+    private let bandLine = Grid()
+    private let title = Border()
     private let area = Border()
     private let header: FrameworkElement
     private var tabs: FrameworkElement?
@@ -34,7 +36,7 @@ final class WindowChrome {
     private static let brandLeading: Double = 16
     private static let brandTrailing: Double = 12
 
-    init(header: FrameworkElement, passthrough: @escaping () -> [FrameworkElement]) {
+    init(header: FrameworkElement, leading: FrameworkElement? = nil, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
         self.header = header
         for height in [GridLength(value: Self.titleBarHeight, gridUnitType: .pixel), GridLength(value: 0, gridUnitType: .auto),
@@ -46,7 +48,12 @@ final class WindowChrome {
         layer.background = Self.layerFill.brush
         try? Grid.setRowSpan(layer, 4)
         surface.children.append(layer)
-        band.child = header
+        SidebarStyle.columns(bandLine, [SidebarStyle.auto, SidebarStyle.star])
+        if let leading { bandLine.children.append(leading) }
+        try? Grid.setColumn(title, 1)
+        bandLine.children.append(title)
+        title.child = header
+        band.child = bandLine
         surface.children.append(band)
         for (row, slot) in [(1, area), (2, body), (3, footer)] {
             try? Grid.setRow(slot, Int32(row))
@@ -57,9 +64,9 @@ final class WindowChrome {
     func show(tabs: FrameworkElement?) {
         guard tabs !== self.tabs else { return }
         self.tabs = tabs
-        band.child = nil
+        title.child = nil
         area.child = nil
-        band.child = tabs ?? header
+        title.child = tabs ?? header
         area.child = tabs == nil ? nil : header
         try? Grid.setRow(layer, tabs == nil ? 0 : 1)
         try? Grid.setRowSpan(layer, tabs == nil ? 4 : 3)

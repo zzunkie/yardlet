@@ -20,6 +20,7 @@ final class MainWindow {
     private var header: TaskHeader?
     private var chrome: WindowChrome?
     private let tabRow = WindowTabRow()
+    private let history = HistoryButtons()
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -135,13 +136,15 @@ final class MainWindow {
         let titles = Grid()
         titles.children.append(header.view)
         titles.children.append(splitTitle.view)
-        let chrome = WindowChrome(header: titles) { [weak self, weak header] in
+        let chrome = WindowChrome(header: titles, leading: history.view) { [weak self, weak header] in
             guard let self else { return [] }
-            return self.showsTabs ? self.tabRow.interactive : (header?.interactive ?? []) + [self.splitTitle.view]
+            let titles = self.showsTabs ? self.tabRow.interactive : (header?.interactive ?? []) + [self.splitTitle.view]
+            return self.history.interactive + titles
         }
         self.chrome = chrome
         connectTabs()
         connectPanes()
+        connectHistory()
         chrome.body.child = surface.view
         chrome.footer.child = notices.view
         WindowChrome.styleContent(content)
@@ -168,6 +171,8 @@ final class MainWindow {
             split: { [weak self] in self?.splitPane($0) }, close: { [weak self] in self?.closePane() },
             toggleMaximized: { [weak self] in self?.toggleMaximizedPane() },
             moveFocus: { [weak self] in self?.movePaneFocus($0) })
+        keys.goBack = { [weak self] in self?.goBack() }
+        keys.goForward = { [weak self] in self?.goForward() }
         keys.newTask = { [weak self] in self?.showHome() }
         keys.openModelMenu = { [weak self] in
             guard let self else { return }
@@ -306,7 +311,7 @@ final class MainWindow {
     private func followTabs() {
         tabsGeneration += 1
         let generation = tabsGeneration
-        let (drawing, isShown, selection, split, name) = withObservationTracking { readTabs() } onChange: { [weak self] in
+        let (drawing, isShown, selection, split, name, visits) = withObservationTracking { readTabs() } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, generation == self.tabsGeneration else { return }
                 self.followTabs()
@@ -320,6 +325,7 @@ final class MainWindow {
             log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
         }
         splitTitle.show(name)
+        history.show(visits)
         if let shownItem, selection != shownItem {
             showItem(selection)
         } else if shownItem != nil, let split, split != panes.drawing {
@@ -338,10 +344,11 @@ final class MainWindow {
     }
 
     private func readTabs() -> (drawing: WindowTabRow.Drawing, isShown: Bool, selection: WindowItem,
-                                split: SplitTaskPanes.Drawing?, splitName: String?) {
+                                split: SplitTaskPanes.Drawing?, splitName: String?, history: HistoryButtons.State) {
         let splits = model.splits, selection = splits.selection, isShowingTab = isShowingTab, split = activeSplit
+        let history = HistoryButtons.State(canGoBack: shown == .other || splits.canGoBack, canGoForward: splits.canGoForward)
         guard !model.isRestoringIndex, splits.showsTabStrip(isShowingTab: isShowingTab) else {
-            return (WindowTabRow.Drawing(), false, selection, split, isShowingTab ? split.map { splitName($0.split) } : nil)
+            return (WindowTabRow.Drawing(), false, selection, split, isShowingTab ? split.map { splitName($0.split) } : nil, history)
         }
         for ref in splits.tabs.compactMap(\.remoteTask) {
             let sessions = directory.sidebarHost(ref.hostID)?.sidebar.sessions
@@ -351,7 +358,32 @@ final class MainWindow {
             splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
             shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, remoteTasks: remoteTitles)
         return (WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
-                                     canReopenClosed: splits.canReopenClosedTab), true, selection, split, nil)
+                                     canReopenClosed: splits.canReopenClosedTab), true, selection, split, nil, history)
+    }
+
+    private func connectHistory() {
+        history.goBack = { [weak self] in self?.goBack() }
+        history.goForward = { [weak self] in self?.goForward() }
+        root.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let buttons = try? args.getCurrentPoint(self.root)?.properties,
+                  buttons.isXButton1Pressed || buttons.isXButton2Pressed else { return }
+            args.handled = true
+            if buttons.isXButton1Pressed { self.goBack() } else { self.goForward() }
+        }
+    }
+
+    private func goBack() {
+        if shown != .other {
+            guard model.splits.canGoBack else { return }
+            model.splits.goBack()
+        }
+        followPanes()
+    }
+
+    private func goForward() {
+        guard model.splits.canGoForward else { return }
+        model.splits.goForward()
+        followPanes()
     }
 
     private func connectPanes() {

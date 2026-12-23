@@ -23,6 +23,8 @@ final class TaskKeys {
     }
 
     var panes: Panes?
+    var goBack: (@MainActor () -> Void)?
+    var goForward: (@MainActor () -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
     var isCovered: () -> Bool = { false }
     var findOnPage: () -> Bool = { false }
@@ -100,6 +102,10 @@ final class TaskKeys {
         case (UWP.VirtualKey.pageUp.rawValue, true, false, false), (UWP.VirtualKey.pageDown.rawValue, true, false, false):
             guard selectTab != nil else { return nil }
             return { [weak self] in self?.selectTab?(key == .pageUp ? -1 : 1) }
+        case (UWP.VirtualKey.left.rawValue, false, false, true), (UWP.VirtualKey.goBack.rawValue, false, false, false):
+            return goBack
+        case (UWP.VirtualKey.right.rawValue, false, false, true), (UWP.VirtualKey.goForward.rawValue, false, false, false):
+            return goForward
         case (UWP.VirtualKey.k.rawValue, true, false, false):
             return { [weak self] in self?.openPalette(focused) }
         case (UWP.VirtualKey.b.rawValue, true, false, false), (220, true, false, false):

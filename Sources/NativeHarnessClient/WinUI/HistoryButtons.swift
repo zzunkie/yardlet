@@ -1,0 +1,51 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class HistoryButtons {
+    struct State: Equatable {
+        var canGoBack = false
+        var canGoForward = false
+    }
+
+    let view = StackPanel()
+    var goBack: @MainActor () -> Void = {}
+    var goForward: @MainActor () -> Void = {}
+    private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"), keys: "Alt+Left")
+    private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"), keys: "Alt+Right")
+    private var state: State?
+
+    init() {
+        view.orientation = .horizontal
+        view.spacing = 2
+        view.verticalAlignment = .center
+        view.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
+        back.click.addHandler { [weak self] _, _ in self?.goBack() }
+        forward.click.addHandler { [weak self] _, _ in self?.goForward() }
+        view.children.append(back)
+        view.children.append(forward)
+        show(State())
+    }
+
+    var interactive: [FrameworkElement] { [back, forward].filter(\.isEnabled) }
+
+    func show(_ next: State) {
+        guard next != state else { return }
+        state = next
+        Self.enable(back, next.canGoBack)
+        Self.enable(forward, next.canGoForward)
+    }
+
+    private static func enable(_ button: Button, _ enabled: Bool) {
+        button.isEnabled = enabled
+        (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.secondaryText : WindowsTheme.tertiaryText).brush
+    }
+
+    private static func button(_ glyph: String, _ title: String, keys: String) -> Button {
+        let button = ComposerParts.iconButton(glyph, name: title, size: 12, foreground: WindowsTheme.secondaryText,
+                                              fill: nil, radius: 7)
+        try? ToolTipService.setToolTip(button, title + " (\(keys))")
+        return button
+    }
+}

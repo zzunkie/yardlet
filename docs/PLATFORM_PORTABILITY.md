@@ -413,6 +413,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A paired
   computer's task opens in its own tab instead. The split view's own row in the sidebar, and dragging a task into one,
   are missing.
+- **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
+  Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
+  `SplitStore`'s history. On a page such as Settings, back returns to the task.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
