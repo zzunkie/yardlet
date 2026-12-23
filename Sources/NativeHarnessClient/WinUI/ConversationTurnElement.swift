@@ -15,6 +15,7 @@ struct ConversationTurnContext {
     var editMessage: (@MainActor (ConversationTurn) -> Void)? = nil
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
+    var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
 }
@@ -338,6 +339,7 @@ final class ConversationTurnElement {
                 editRequest = { restore(draft) }
             }
             return ConversationMessages.errorCard(error, harness: context.harness, retry: retry, editRequest: editRequest,
+                                                  showHarnessSettings: error.entryID == nil ? nil : context.showHarnessSettings,
                                                   signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil)
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,

@@ -217,6 +217,13 @@ struct ComposerCommandOptions: Equatable {
     var readsGitRepository = false
     var readsCatalogWhenTypedDetached = false
     var harnessSettingsCommands: [ComposerHarnessSettingsCommand] = []
+
+    func harnessSettingsSection(for text: String) -> HarnessSettingsSection? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.first == "/" else { return nil }
+        let name = String(text.dropFirst())
+        return harnessSettingsCommands.first { $0.answers(name) }?.section
+    }
 }
 
 struct ComposerHarnessSettingsCommand: Equatable {

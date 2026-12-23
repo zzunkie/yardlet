@@ -96,6 +96,9 @@ final class TaskActions {
                 menu.items.append(account)
             }
             if self.canChooseAccount(of: session) { menu.items.append(self.accountItem(for: id)) }
+            if self.model != nil {
+                menu.items.append(Self.item(L10n.string("Harness settings…")) { [weak self] in self?.showHarnessSettings(id) })
+            }
             if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             if self.source.managesTasks {
                 menu.items.append(Self.item(L10n.string("Rename task")) { [weak self] in self?.rename(id) })
@@ -185,6 +188,18 @@ final class TaskActions {
     func chooseAccount(_ id: UUID) {
         guard let session = session(id), let owner = host() as? FrameworkElement else { return }
         TaskAccountDialog(source: source, task: session, log: log).show(in: owner)
+    }
+
+    func showHarnessSettings(_ id: UUID, section: HarnessSettingsSection = .controls) {
+        guard let model, let session = session(id), let owner = host() as? FrameworkElement else { return }
+        TaskHarnessSettingsDialog(model: model, task: session, section: section, log: log,
+                                  fork: { [weak self] in await self?.branch(id) }).show(in: owner)
+    }
+
+    func branch(_ id: UUID, at point: BranchPoint = .latest) async {
+        guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
+        log.write("branched: \(session.title)")
+        if model.store.selectedSessionID == child.id { model.revealTask(child.id) }
     }
 
     func rename(_ id: UUID) {

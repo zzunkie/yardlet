@@ -174,7 +174,8 @@ enum ConversationMessages {
     }
 
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
-                          editRequest: (@MainActor () -> Void)? = nil, signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
+                          editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
+                          signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
             size: ConversationStyle.calloutSize, semibold: true
@@ -212,6 +213,9 @@ enum ConversationMessages {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
             try? ToolTipService.setToolTip(edit, L10n.string("Restore this request to the composer without sending"))
             buttons.append(edit)
+        }
+        if let showHarnessSettings, signIn == nil {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Harness settings"), action: showHarnessSettings))
         }
         if !buttons.isEmpty { card.children.append(ConversationStyle.row(buttons, spacing: 8)) }
         card.children.append(errorDetails(error))

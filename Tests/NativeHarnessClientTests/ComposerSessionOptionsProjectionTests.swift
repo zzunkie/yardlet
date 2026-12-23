@@ -411,6 +411,8 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(claude.commands?.harnessSettingsCommands.count, 1)
         XCTAssertEqual(manager?.section, .plugins)
         XCTAssertEqual(manager.map { ["plugin", "plugins", "review"].map($0.answers) }, [true, true, false])
+        XCTAssertEqual(["/plugin", " /plugins\n", "plugin", "/plugin list", "/review"].map { claude.commands?.harnessSettingsSection(for: $0) },
+                       [.plugins, .plugins, nil, nil, nil])
         state.composerCommands.append(ProviderComposerCommand(name: "plugins", description: "", argumentHint: ""))
         let listed = ComposerSessionOptionsProjection.make(harness: .claudeCode, session: nil, providerCapabilities: state,
                                                            providerUsage: nil, isAttached: true)

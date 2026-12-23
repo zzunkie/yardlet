@@ -176,6 +176,11 @@ final class MainWindow {
             self?.showSettings()
             self?.settings?.revealConnectors(adding: adding)
         }
+        composer.onShowHarnessSettings = { [weak self] id, section in self?.actions?.showHarnessSettings(id, section: section) }
+        timeline.showHarnessSettings = { [weak self] in
+            guard let self, let id = self.selectedSession?.id else { return }
+            self.actions?.showHarnessSettings(id)
+        }
         keys.install(on: root)
         self.keys = keys
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }

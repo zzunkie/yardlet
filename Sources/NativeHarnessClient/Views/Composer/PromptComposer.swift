@@ -662,10 +662,7 @@ struct PromptComposer: View {
     }
 
     private func harnessSettingsSection(for text: String) -> HarnessSettingsSection? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard actions.showHarnessSettings != nil, text.first == "/" else { return nil }
-        let name = String(text.dropFirst())
-        return options.commands?.harnessSettingsCommands.first { $0.answers(name) }?.section
+        actions.showHarnessSettings == nil ? nil : options.commands?.harnessSettingsSection(for: text)
     }
 
     private var codexCommandContext: CodexComposerCommandContext {

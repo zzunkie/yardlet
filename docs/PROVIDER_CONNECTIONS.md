@@ -927,7 +927,8 @@ off with its own command, the row has a switch, and Yardlet changes nothing else
 
 **Where the sheet opens.** With a task open, for any harness:
 
-- **⌘K:** "Harness settings…" among the task's commands, at the sheet's first section.
+- **⌘K:** "Harness settings…" among the task's commands, at the sheet's first section. On Windows it is in the task's
+  title menu.
 - **Codex's Skills list in the composer:** "Manage skills…" under a divider at its bottom, at Skills.
 - **Claude Code's `/plugin` (or `/plugins`) in the composer,** chosen from the typed `/` list or sent: the draft is
   cleared and the sheet opens at Plugins, where the account's plugins are listed and switched. Claude Code manages

@@ -30,6 +30,7 @@ final class ConversationTimeline {
     var editMessage: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
+    var showHarnessSettings: (@MainActor () -> Void)?
     private var actionsChanged = false
     var notices: TaskProviderNotices?
     private var limitState: LimitState?
@@ -195,7 +196,8 @@ final class ConversationTimeline {
                     ?? CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
             },
             retry: retry, signIn: signIn, restoreRequest: restoreRequest, editMessage: editMessage,
-            answerQuestion: answerQuestion, answerQuestionWhileWorking: answerQuestionWhileWorking
+            answerQuestion: answerQuestion, answerQuestionWhileWorking: answerQuestionWhileWorking,
+            showHarnessSettings: showHarnessSettings
         )
     }
 

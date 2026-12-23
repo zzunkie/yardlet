@@ -30,6 +30,7 @@ final class TaskComposer {
     var onSent: (() -> Void)?
     var onEscape: (() -> Void)?
     var onManageConnectors: ((_ adding: Bool) -> Void)?
+    var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -445,8 +446,16 @@ final class TaskComposer {
             card.field.text = ""
             return
         }
-        guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         let draft = model.composerDrafts.tasks.draft(for: session.id)
+        if draft.attachments.isEmpty, let onShowHarnessSettings,
+           let section = shown?.options.commands?.harnessSettingsSection(for: text) {
+            draft.clear()
+            textInDraft = draft.text
+            card.field.text = draft.text
+            onShowHarnessSettings(session.id, section)
+            return
+        }
+        guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         draft.text = text
         guard let sending = model.sendDraft(of: session, action: action, allowing: approval) else { return }
         onSent?()

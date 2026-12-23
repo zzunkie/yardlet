@@ -391,6 +391,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that extends `Path` changes only what Windows keeps in the registry, not the environment of apps that are open, so the
   app adds the folders kept there to its own `Path` whenever it looks for a harness or starts one
   (`Platform/Windows/WindowsSearchPath.swift`): a harness installed while Yardlet runs is found without a restart.
+- **A task's harness settings.** **Harness settings…** in a task's title menu, where the Mac has it in ⌘K, opens the
+  Mac's sheet as a dialog (`WinUI/TaskHarnessSettingsDialog.swift`) over the same `HarnessSettingsSheetProjection`: the
+  harness's controls, and its skills and plugins with their switches (PROVIDER_CONNECTIONS.md, "Skill and plugin
+  switches"). Sending `/plugin` in a Claude Code task and an error card's Harness settings button open it too. A
+  permission mode that asks first asks inside the dialog, as Windows shows one dialog at a time. A paired computer's
+  task does not have it.
 - **Token usage.** Settings › Usage (`WinUI/TokenUsageSettings.swift`) is the Mac's page (docs/TOKEN_USAGE.md), its
   texts, scales and colors shared in `Presentation/TokenUsagePresentation.swift`, and today's line stands in the
   sidebar's account menu and the notification area menu. Counting starts with the app, reads the same transcripts and

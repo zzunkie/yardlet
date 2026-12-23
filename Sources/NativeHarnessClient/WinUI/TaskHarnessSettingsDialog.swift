@@ -1,0 +1,434 @@
+import Foundation
+import Observation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class TaskHarnessSettingsDialog {
+    private static let width: Double = 620
+    private static let height: Double = 400
+    private let model: AppModel
+    private let task: SessionRecord
+    private let log: QAEventLog
+    private let source: HarnessSettingsSource
+    private let dialog = ContentDialog()
+    private let progress = Border()
+    private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh capabilities"), size: 13,
+                                                   foreground: WindowsTheme.text, fill: nil, radius: 6)
+    private let sections = StackPanel()
+    private let scroller = ScrollViewer()
+    private let page = StackPanel()
+    private let question = Border()
+    private let messages = StackPanel()
+    private var section: HarnessSettingsSection
+    private var content = HarnessSettingsSheetContent()
+    private var drawn: Page?
+    private var drawnSections: Sections?
+    private var labels: [String: TextBlock] = [:]
+    private var switches: [HarnessSwitchRow] = []
+    private var isOpen = true
+    private var generation = 0
+
+    private struct Page: Equatable {
+        var section: HarnessSettingsSection
+        var controls: [HarnessSettingsControl] = []
+        var notes: [String] = []
+        var items: [HarnessSettingsListItem] = []
+        var switchNote: String?
+        var isLoading = false
+    }
+
+    private struct Sections: Equatable {
+        var all: [HarnessSettingsSection]
+        var shown: HarnessSettingsSection
+    }
+
+    private var actions: HarnessSettingsActions
+
+    init(model: AppModel, task: SessionRecord, section: HarnessSettingsSection = .controls, log: QAEventLog,
+         fork: @escaping @MainActor () async -> Void) {
+        self.model = model
+        self.task = task
+        self.section = section
+        self.log = log
+        source = HarnessSettingsSource(harness: task.harness)
+        let dialog = dialog
+        actions = HarnessSettingsActions(model: model, session: task, dismiss: { try? dialog.hide() })
+        actions.fork = fork
+    }
+
+    func show(in owner: FrameworkElement) {
+        let window = owner.xamlRoot?.size
+        let width = min(Self.width, max(280, Double(window?.width ?? 0) - 96))
+        let frame = StackPanel()
+        frame.spacing = 12
+        frame.width = width
+        frame.children.append(makeHeader())
+        sections.orientation = .horizontal
+        sections.spacing = 4
+        try? AutomationProperties.setName(sections, L10n.string("Harness settings sections"))
+        frame.children.append(sections)
+        question.visibility = .collapsed
+        frame.children.append(question)
+        page.spacing = 12
+        scroller.content = page
+        scroller.height = min(Self.height, max(160, Double(window?.height ?? 0) - 330))
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        frame.children.append(scroller)
+        messages.spacing = 5
+        frame.children.append(messages)
+
+        _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
+        dialog.title = L10n.string("Harness settings")
+        dialog.content = frame
+        dialog.closeButtonText = L10n.string("Done")
+        dialog.xamlRoot = owner.xamlRoot
+        dialog.requestedTheme = owner.actualTheme
+        follow()
+        log.write("harness settings: shown")
+        let isLoaded = model.hasLoadedHarnessSettings(for: task)
+        Task { await actions.open(source, sourceIsLoaded: isLoaded) }
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            isOpen = false
+            generation += 1
+        }
+    }
+
+    private func makeHeader() -> Grid {
+        let header = Grid()
+        header.columnSpacing = 12
+        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        if let mark = HarnessIcon.element(for: task.harness, size: 20) {
+            mark.verticalAlignment = .center
+            header.children.append(mark)
+        }
+        let words = StackPanel()
+        words.spacing = 2
+        words.verticalAlignment = .center
+        words.children.append(SettingsGroup.text(task.harness.displayName, isTitle: true))
+        let place = SettingsGroup.text("\(task.title) · \(task.workspaceURL.lastPathComponent)")
+        place.textWrapping = .noWrap
+        place.textTrimming = .characterEllipsis
+        words.children.append(place)
+        try? Grid.setColumn(words, 1)
+        header.children.append(words)
+        progress.child = ConversationStyle.spinner(size: 14)
+        progress.verticalAlignment = .center
+        try? Grid.setColumn(progress, 2)
+        header.children.append(progress)
+        refresh.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            Task { await self.actions.refresh(self.source) }
+        }
+        try? Grid.setColumn(refresh, 3)
+        header.children.append(refresh)
+        return header
+    }
+
+    private func follow() {
+        guard isOpen else { return }
+        generation += 1
+        let current = generation
+        content = withObservationTracking { model.harnessSettings(for: task) } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        draw()
+    }
+
+    private func draw() {
+        let visible = content.section(named: section.rawValue)
+        progress.visibility = content.isLoading ? .visible : .collapsed
+        drawSections(Sections(all: content.sections, shown: visible))
+        drawPage(visible)
+        drawMessages()
+    }
+
+    private func drawSections(_ shown: Sections) {
+        guard shown != drawnSections else { return }
+        let takesFocus = drawnSections != nil && drawnSections?.shown != shown.shown
+        drawnSections = shown
+        sections.visibility = shown.all.count > 1 ? .visible : .collapsed
+        sections.children.clear()
+        for option in shown.all {
+            let button = SidePanelParts.segment(option.title, isOn: option == shown.shown) { [weak self] in
+                self?.open(option)
+            }
+            sections.children.append(button)
+            if takesFocus, option == shown.shown { _ = try? button.focus(.programmatic) }
+        }
+    }
+
+    private func open(_ option: HarnessSettingsSection) {
+        guard option != section else { return }
+        section = option
+        ask(nil)
+        draw()
+    }
+
+    private func drawPage(_ visible: HarnessSettingsSection) {
+        var next = Page(section: visible)
+        let items = visible == .skills ? content.skills ?? [] : visible == .plugins ? content.plugins ?? [] : []
+        if visible == .controls {
+            next.controls = content.controls.map(\.withoutCurrentChoice)
+            next.notes = content.notes
+        } else {
+            next.items = items.map(\.withoutSwitchPosition)
+            next.switchNote = content.switchNote
+        }
+        next.isLoading = content.isLoading && next.controls.isEmpty && next.items.isEmpty
+        if next != drawn {
+            let isNewSection = drawn?.section != visible
+            drawn = next
+            page.children.clear()
+            labels = [:]
+            switches = []
+            if visible == .controls { addControls(next) } else { addItems(items, in: next) }
+            if isNewSection { _ = try? scroller.changeView(nil, 0, nil, true) }
+            write(visible, items: items)
+        }
+        for control in content.controls {
+            guard case let .selector(currentTitle, _) = control.kind, let label = labels[control.id] else { continue }
+            label.text = currentTitle
+        }
+        for (row, item) in zip(switches, items.filter { $0.switchState != nil }) { row.show(item.switchState?.isOn == true) }
+    }
+
+    private func addControls(_ shown: Page) {
+        if shown.controls.isEmpty, !shown.isLoading {
+            page.children.append(Self.empty(L10n.string("No live controls exposed"), glyph: "\u{E9E9}"))
+        }
+        if !shown.controls.isEmpty {
+            page.children.append(SettingsGroup(content.controls.map(row)).view)
+        }
+        for note in shown.notes { page.children.append(Self.note(note, glyph: ConversationStyle.Glyph.info)) }
+    }
+
+    private func row(_ control: HarnessSettingsControl) -> UIElement {
+        let button: Button
+        switch control.kind {
+        case let .selector(currentTitle, _):
+            button = selector(control, currentTitle: currentTitle)
+        case let .action(buttonTitle, command):
+            button = ConversationStyle.grayButton(buttonTitle) { [weak self] in self?.perform(command) }
+            button.fontSize = SettingsStyle.detailFontSize
+            button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
+            try? AutomationProperties.setName(button, control.title)
+            try? AutomationProperties.setHelpText(button, control.description ?? "")
+        }
+        return SettingsGroup.row(title: control.title, description: control.description, control: button).row
+    }
+
+    private func selector(_ control: HarnessSettingsControl, currentTitle: String) -> Button {
+        var label: ComposerParts.ControlLabel?
+        let button = ComposerParts.control(title: currentTitle, chevron: true, tint: WindowsTheme.text, name: control.title) {
+            label = $0
+        }
+        button.background = WindowsTheme.subtleFill.brush
+        _ = button.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
+        label?.title.maxWidth = 220
+        labels[control.id] = label?.title
+        let menu = MenuFlyout()
+        fill(menu, for: control.id)
+        menu.opening.addHandler { [weak self] sender, _ in
+            guard let menu = sender as? MenuFlyout else { return }
+            self?.fill(menu, for: control.id)
+        }
+        button.flyout = menu
+        return button
+    }
+
+    private func fill(_ menu: MenuFlyout, for id: String) {
+        menu.items.clear()
+        guard case let .selector(currentTitle, choices)? = content.controls.first(where: { $0.id == id })?.kind else { return }
+        for choice in choices {
+            if choice.startsGroup { menu.items.append(MenuFlyoutSeparator()) }
+            let item = RadioMenuFlyoutItem()
+            item.text = choice.title
+            item.groupName = id
+            item.isChecked = choice.title == currentTitle
+            item.click.addHandler { [weak self] _, _ in
+                if choice.confirmation == nil { self?.perform(choice.command) } else { self?.ask(choice) }
+            }
+            menu.items.append(item)
+        }
+    }
+
+    private func ask(_ choice: HarnessSettingsChoice?) {
+        guard let choice, let confirmation = choice.confirmation else {
+            question.child = nil
+            question.visibility = .collapsed
+            return
+        }
+        let words = StackPanel()
+        words.spacing = 6
+        words.children.append(SettingsGroup.text(confirmation.title, isTitle: true))
+        words.children.append(SettingsGroup.text(confirmation.message))
+        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.ask(nil) }
+        let confirm = ConversationStyle.grayButton(confirmation.confirm) { [weak self] in
+            self?.ask(nil)
+            self?.perform(choice.command)
+        }
+        let buttons = ConversationStyle.row([cancel, confirm], spacing: 8)
+        buttons.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        words.children.append(buttons)
+        question.padding = Thickness(left: 14, top: 12, right: 14, bottom: 12)
+        question.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        question.background = ConversationStyle.orange.opacity(0.04).brush
+        question.borderBrush = ConversationStyle.orange.opacity(0.2).brush
+        question.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        question.child = words
+        question.visibility = .visible
+        try? AutomationProperties.setName(question, confirmation.title)
+        cancel.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+        log.write("harness settings: asks before \(choice.id)")
+    }
+
+    private func perform(_ command: HarnessSettingsCommand) {
+        log.write("harness settings: \(command)")
+        actions.perform(command)
+    }
+
+    private func addItems(_ items: [HarnessSettingsListItem], in shown: Page) {
+        guard !items.isEmpty else {
+            if !shown.isLoading {
+                page.children.append(shown.section == .skills
+                    ? Self.empty(L10n.string("No skills found"), glyph: "\u{E945}")
+                    : Self.empty(L10n.string("No plugins found"), glyph: "\u{EA86}"))
+            }
+            return
+        }
+        if let note = shown.switchNote, items.contains(where: { $0.switchState != nil }) {
+            page.children.append(Self.note(note, glyph: ConversationStyle.Glyph.info))
+        }
+        page.children.append(SettingsGroup(items.map(row)).view)
+    }
+
+    private func row(_ item: HarnessSettingsListItem) -> UIElement {
+        let row = Grid()
+        row.columnSpacing = 12
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        let words = StackPanel()
+        words.spacing = 2
+        words.verticalAlignment = .center
+        let title = SettingsGroup.text(item.title, isTitle: true)
+        words.children.append(item.badges.isEmpty ? title
+            : ConversationStyle.row([title as UIElement] + item.badges.map(Self.badge), spacing: 7))
+        if let description = item.description { words.children.append(SettingsGroup.text(description)) }
+        words.children.append(SettingsGroup.text(item.detail))
+        row.children.append(words)
+        if let state = item.switchState {
+            let control = HarnessSwitchRow(name: item.title, isOn: state.isOn, hint: content.switchNote) { [weak self] isOn in
+                self?.perform(.setSwitch(state.target, enabled: isOn))
+            }
+            switches.append(control)
+            try? Grid.setColumn(control.toggle, 1)
+            row.children.append(control.toggle)
+        }
+        return row
+    }
+
+    private static func badge(_ badge: HarnessSettingsListItem.Badge) -> UIElement {
+        let tint = switch badge.tone {
+        case .positive: ConversationStyle.green
+        case .neutral: ConversationStyle.gray
+        case .warning: ConversationStyle.orange
+        }
+        let words = SettingsGroup.text(badge.text)
+        words.fontSize = 10
+        words.fontWeight = UWP.FontWeight(weight: 600)
+        words.foreground = tint.solid.brush
+        let pill = Border()
+        pill.padding = Thickness(left: 6, top: 1, right: 6, bottom: 2)
+        pill.cornerRadius = ConversationStyle.corners(8)
+        pill.background = tint.opacity(0.1).brush
+        pill.verticalAlignment = .center
+        pill.child = words
+        return pill
+    }
+
+    private func drawMessages() {
+        messages.children.clear()
+        for error in content.errors {
+            messages.children.append(Self.note(error, glyph: ConversationStyle.Glyph.warning, isWarning: true))
+        }
+        if let message = content.actionMessage {
+            messages.children.append(Self.note(message, glyph: ConversationStyle.Glyph.info))
+        }
+        messages.visibility = messages.children.size == 0 ? .collapsed : .visible
+    }
+
+    private static func note(_ words: String, glyph: String, isWarning: Bool = false) -> Grid {
+        let color = isWarning ? ComposerParts.orange : WindowsTheme.secondaryText
+        let line = Grid()
+        line.columnSpacing = 6
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
+        let mark = ConversationStyle.icon(glyph, size: 12, brush: color.brush)
+        mark.verticalAlignment = .top
+        mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        line.children.append(mark)
+        let block = SettingsGroup.text(words)
+        block.foreground = color.brush
+        block.isTextSelectionEnabled = isWarning
+        try? Grid.setColumn(block, 1)
+        line.children.append(block)
+        return line
+    }
+
+    private static func empty(_ title: String, glyph: String) -> StackPanel {
+        let empty = SidePanelParts.emptyState(title: title, detail: nil, glyph: glyph)
+        empty.margin = Thickness(left: 16, top: 80, right: 16, bottom: 0)
+        return empty
+    }
+
+    private func write(_ section: HarnessSettingsSection, items: [HarnessSettingsListItem]) {
+        log.write("harness settings \(section.rawValue): " + (section == .controls
+            ? content.controls.map(\.id).joined(separator: ", ")
+            : "\(items.count) items, \(switches.count) switches"))
+    }
+}
+
+@MainActor
+private final class HarnessSwitchRow {
+    let toggle: ToggleSwitch
+    private var isOn: Bool
+
+    init(name: String, isOn: Bool, hint: String?, change: @escaping @MainActor (Bool) -> Void) {
+        self.isOn = isOn
+        toggle = SettingsGroup.toggle(named: name)
+        toggle.isOn = isOn
+        toggle.verticalAlignment = .center
+        if let hint { try? AutomationProperties.setHelpText(toggle, hint) }
+        toggle.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.toggle.isOn != self.isOn else { return }
+            self.isOn = self.toggle.isOn
+            change(self.isOn)
+        }
+    }
+
+    func show(_ isOn: Bool) {
+        self.isOn = isOn
+        if toggle.isOn != isOn { toggle.isOn = isOn }
+    }
+}
+
+private extension HarnessSettingsControl {
+    var withoutCurrentChoice: HarnessSettingsControl {
+        guard case .selector = kind else { return self }
+        return HarnessSettingsControl(id: id, title: title, description: description, systemImage: systemImage,
+                                      kind: .selector(currentTitle: "", choices: []))
+    }
+}
+
+private extension HarnessSettingsListItem {
+    var withoutSwitchPosition: HarnessSettingsListItem {
+        var item = self
+        item.switchState = switchState.map { SwitchState(target: $0.target, isOn: false) }
+        return item
+    }
+}
