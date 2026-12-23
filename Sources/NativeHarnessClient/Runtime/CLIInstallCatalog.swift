@@ -4,6 +4,8 @@ enum CLIInstallRecipe: Equatable, Sendable {
     case homebrewCask(String)
     case homebrewFormula(String)
     case script(URL, shell: Shell)
+    case powerShell(URL)
+    case winget(String)
 
     enum Shell: String, Sendable {
         case bash, sh
@@ -13,6 +15,8 @@ enum CLIInstallRecipe: Equatable, Sendable {
         switch self {
         case .homebrewCask, .homebrewFormula: "brew"
         case .script: "curl"
+        case .powerShell: "powershell"
+        case .winget: "winget"
         }
     }
 
@@ -21,12 +25,19 @@ enum CLIInstallRecipe: Equatable, Sendable {
         case let .homebrewCask(token): ["install", "--cask", token]
         case let .homebrewFormula(name): ["install", name]
         case let .script(url, shell): ["-c", "set -o pipefail; curl -fsSL \(url.absoluteString) | \(shell.rawValue)"]
+        case .powerShell: Self.powerShellArguments(commandText)
+        case let .winget(id): ["install", "--exact", "--id", id, "--source", "winget"]
         }
+    }
+
+    static func powerShellArguments(_ command: String) -> [String] {
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]
     }
 
     var commandText: String {
         switch self {
         case let .script(url, shell): "curl -fsSL \(url.absoluteString) | \(shell.rawValue)"
+        case let .powerShell(url): "irm \(url.absoluteString) | iex"
         default: ([tool] + arguments).joined(separator: " ")
         }
     }
@@ -34,7 +45,8 @@ enum CLIInstallRecipe: Equatable, Sendable {
     var title: String {
         switch self {
         case .homebrewCask, .homebrewFormula: "Homebrew"
-        case .script: L10n.string("Official installer")
+        case .script, .powerShell: L10n.string("Official installer")
+        case .winget: "WinGet"
         }
     }
 }
@@ -57,9 +69,28 @@ struct CLIInstallOption: Identifiable, Equatable, Sendable {
 }
 
 enum CLIInstallCatalog {
-    static func recipes(for harness: HarnessKind) -> [CLIInstallRecipe] {
+    static func recipes(for harness: HarnessKind, lookup: ExecutableLookup = .current) -> [CLIInstallRecipe] {
         guard let descriptor = HarnessCatalog.descriptor(for: harness), !descriptor.isLegacy else { return [] }
-        return switch harness {
+        return lookup.isWindows ? windowsRecipes(for: harness) : posixRecipes(for: harness)
+    }
+
+    private static func windowsRecipes(for harness: HarnessKind) -> [CLIInstallRecipe] {
+        switch harness {
+        case .codex: [powerShell("https://chatgpt.com/codex/install.ps1")]
+        case .claudeCode: [powerShell("https://claude.ai/install.ps1"), .winget("Anthropic.ClaudeCode")]
+        case .museCode: [powerShell("https://dev.meta.ai/install.ps1")]
+        case .antigravityCLI: [powerShell("https://antigravity.google/cli/install.ps1")]
+        case .kimiCode: [powerShell("https://code.kimi.ai/kimi-code/install.ps1")]
+        case .grokBuild: [powerShell("https://x.ai/cli/unified/install.ps1")]
+        case .hermes: [powerShell("https://hermes-agent.nousresearch.com/install.ps1")]
+        case .kiroCLI: [powerShell("https://cli.kiro.dev/install.ps1")]
+        case .pi: [powerShell("https://pi.dev/install.ps1")]
+        default: []
+        }
+    }
+
+    private static func posixRecipes(for harness: HarnessKind) -> [CLIInstallRecipe] {
+        switch harness {
         case .codex: [script("https://chatgpt.com/codex/install.sh", .sh), .homebrewCask("codex")]
         case .claudeCode: [script("https://claude.ai/install.sh"), .homebrewCask("claude-code")]
         case .museCode: [script("https://dev.meta.ai/install.sh")]
@@ -78,11 +109,16 @@ enum CLIInstallCatalog {
         .script(URL(string: address)!, shell: shell)
     }
 
+    private static func powerShell(_ address: String) -> CLIInstallRecipe {
+        .powerShell(URL(string: address)!)
+    }
+
     static func options(
         for harness: HarnessKind,
+        lookup: ExecutableLookup = .current,
         tool: (String) -> URL? = { localTool(named: $0) }
     ) -> [CLIInstallOption] {
-        let available = recipes(for: harness).compactMap { recipe -> CLIInstallOption? in
+        let available = recipes(for: harness, lookup: lookup).compactMap { recipe -> CLIInstallOption? in
             guard let program = tool(recipe.tool) else { return nil }
             if case .script = recipe {
                 guard let bash = systemBash ?? tool("bash") else { return nil }
@@ -100,10 +136,31 @@ enum CLIInstallCatalog {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         lookup: ExecutableLookup = .current
     ) -> URL? {
-        guard !lookup.isWindows else { return nil }
+        guard !lookup.isWindows else {
+            return windowsTool(named: name, environment: ProcessInfo.processInfo.environment, lookup: lookup)
+        }
         return RuntimeProcessEnvironment.searchDirectories(home: home, lookup: lookup).lazy
             .compactMap { lookup.program(at: $0.appending(path: name)) }
             .first
+    }
+
+    static func windowsTool(named name: String, environment: [String: String], lookup: ExecutableLookup,
+                            fileManager: FileManager = .default) -> URL? {
+        func folder(_ variable: String, _ path: String) -> URL? {
+            lookup.value(of: variable, in: environment).flatMap { $0.isEmpty ? nil : URL(filePath: $0).appending(path: path) }
+        }
+        switch name {
+        case "powershell":
+            return folder("SystemRoot", "System32/WindowsPowerShell/v1.0/powershell")
+                .flatMap { lookup.program(at: $0, fileManager: fileManager) }
+        case "winget":
+            guard let aliases = folder("LOCALAPPDATA", "Microsoft/WindowsApps"),
+                  let names = try? fileManager.contentsOfDirectory(atPath: aliases.path(percentEncoded: false))
+            else { return nil }
+            return names.first { $0.lowercased() == "winget.exe" }.map { aliases.appending(path: $0) }
+        default:
+            return nil
+        }
     }
 }
 

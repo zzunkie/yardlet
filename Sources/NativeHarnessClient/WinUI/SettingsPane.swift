@@ -21,6 +21,7 @@ final class SettingsPane {
     private let general: GeneralSettings
     private let appearance = AppearanceSettings()
     private let accounts: HarnessAccountSettings
+    private let harnesses: HarnessSettings
     private let connectors: ConnectorSettings?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
@@ -45,6 +46,7 @@ final class SettingsPane {
         general = GeneralSettings(updater: updater, log: log, context: context)
         accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
                                           windowHandle: windowHandle)
+        harnesses = HarnessSettings(model: model, log: log, windowHandle: windowHandle)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
@@ -56,6 +58,7 @@ final class SettingsPane {
 
         SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
         navigation.onOpen = { [weak self] in self?.open($0) }
+        harnesses.onShowAccounts = { [weak self] in self?.revealAccounts(of: $0, adding: false) }
         view.children.append(navigation.view)
 
         let column = StackPanel()
@@ -81,7 +84,7 @@ final class SettingsPane {
 
     static func sections(model: AppModel) -> [SettingsSection] {
         [.general, .appearance] + (model.yardletInstructions == nil ? [] : [.instructions])
-            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote]) + [.accounts]
+            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote]) + [.accounts, .harnesses]
     }
 
     private var places: [String: FrameworkElement] {
@@ -176,6 +179,8 @@ final class SettingsPane {
             panel.children.append(appearance.view)
         case .accounts:
             panel.children.append(accounts.view)
+        case .harnesses:
+            panel.children.append(harnesses.view)
         case .connectors:
             if let connectors { panel.children.append(connectors.view) }
         case .instructions:

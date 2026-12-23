@@ -2,7 +2,23 @@ import Foundation
 
 enum RuntimeProcessEnvironment {
     static var app: [String: String] {
-        withLoginShellPath(LoginShellPath.value, base: ProcessInfo.processInfo.environment)
+        let base = ProcessInfo.processInfo.environment
+        #if os(Windows)
+        return withFoldersAddedSinceLaunch(SystemSearchPath.folders, base: base, lookup: .current)
+        #else
+        return withLoginShellPath(LoginShellPath.value, base: base)
+        #endif
+    }
+
+    static func withFoldersAddedSinceLaunch(_ folders: [String], base: [String: String],
+                                            lookup: ExecutableLookup) -> [String: String] {
+        let current = lookup.folders(in: lookup.searchPath(in: base))
+        var seen = Set(current.map { normalizedPath($0, lookup: lookup).lowercased() })
+        let added = folders.filter { !$0.isEmpty && seen.insert(normalizedPath($0, lookup: lookup).lowercased()).inserted }
+        guard !added.isEmpty else { return base }
+        var values = base
+        lookup.set("PATH", to: (current + added).joined(separator: lookup.separator), in: &values)
+        return values
     }
 
     static func withLoginShellPath(_ loginPath: String?, base: [String: String]) -> [String: String] {

@@ -19,16 +19,27 @@ final class HarnessInstallTests: XCTestCase {
 
     func testEachCurrentHarnessHasAnOfficialStaticInstallCommand() throws {
         let safe = try NSRegularExpression(pattern: #"^[A-Za-z0-9@/._:~-]+$"#)
-        for descriptor in HarnessCatalog.builtIns {
-            let recipes = CLIInstallCatalog.recipes(for: descriptor.id)
-            if descriptor.isLegacy {
+        let windows = ExecutableLookup.windows()
+        for (descriptor, lookup) in HarnessCatalog.builtIns.flatMap({ [($0, ExecutableLookup.posix), ($0, windows)] }) {
+            let recipes = CLIInstallCatalog.recipes(for: descriptor.id, lookup: lookup)
+            if descriptor.isLegacy || (lookup.isWindows && descriptor.id == .openCode) {
                 XCTAssertEqual(recipes, [], descriptor.displayName)
                 continue
             }
             XCTAssertFalse(recipes.isEmpty, descriptor.displayName)
             for recipe in recipes {
                 let words: [String]
+                XCTAssertEqual(["powershell", "winget"].contains(recipe.tool), lookup.isWindows, descriptor.displayName)
                 switch recipe {
+                case let .powerShell(url):
+                    XCTAssertEqual(url.scheme, "https", descriptor.displayName)
+                    XCTAssertEqual(url.pathExtension, "ps1", descriptor.displayName)
+                    XCTAssertEqual(recipe.commandText, "irm \(url.absoluteString) | iex")
+                    XCTAssertEqual(recipe.arguments.last, recipe.commandText)
+                    words = [url.absoluteString]
+                case let .winget(id):
+                    XCTAssertEqual(recipe.commandText, "winget install --exact --id \(id) --source winget")
+                    words = [id]
                 case let .script(url, shell):
                     XCTAssertEqual(url.scheme, "https", descriptor.displayName)
                     XCTAssertEqual(recipe.arguments, ["-c", "set -o pipefail; " + recipe.commandText])
@@ -67,6 +78,31 @@ final class HarnessInstallTests: XCTestCase {
         XCTAssertEqual(CLIInstallCatalog.options(for: .museCode, tool: all).map(\.title), [L10n.string("Official installer")])
         XCTAssertEqual(CLIInstallCatalog.options(for: .grokBuild, tool: { $0 == "brew" ? brew : nil }), [])
         XCTAssertEqual(CLIInstallCatalog.options(for: .cursorAgent, tool: all), [])
+    }
+
+    func testInstallOptionsFollowTheToolsOnAWindowsPC() throws {
+        let windows = ExecutableLookup.windows(pathExtensions: ".COM;.EXE;.BAT;.CMD")
+        let system = root.appending(path: "Windows"), local = root.appending(path: "Local")
+        let environment = ["SystemRoot": system.path(percentEncoded: false), "LocalAppData": local.path(percentEncoded: false)]
+        let tool: (String) -> URL? = {
+            CLIInstallCatalog.windowsTool(named: $0, environment: environment, lookup: windows)
+        }
+        XCTAssertEqual(CLIInstallCatalog.options(for: .claudeCode, lookup: windows, tool: tool), [])
+
+        let powerShell = system.appending(path: "System32/WindowsPowerShell/v1.0/powershell.exe")
+        let winget = local.appending(path: "Microsoft/WindowsApps/winget.exe")
+        for program in [powerShell, winget] {
+            try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: program)
+        }
+        let claude = CLIInstallCatalog.options(for: .claudeCode, lookup: windows, tool: tool)
+        XCTAssertEqual(claude.map(\.commandText), ["irm https://claude.ai/install.ps1 | iex",
+                                                   "winget install --exact --id Anthropic.ClaudeCode --source winget"])
+        XCTAssertEqual(claude.map(\.executableURL.lastPathComponent), ["powershell.exe", "winget.exe"])
+        XCTAssertEqual(claude.map(\.title), [L10n.string("Official installer"), "WinGet"])
+        XCTAssertEqual(CLIInstallCatalog.options(for: .codex, lookup: windows, tool: tool).map(\.commandText),
+                       ["irm https://chatgpt.com/codex/install.ps1 | iex"])
+        XCTAssertEqual(CLIInstallCatalog.options(for: .openCode, lookup: windows, tool: tool), [])
     }
 
     func testTheHarnessListAndDetailOfferInstallOnlyWhereItCan() async throws {

@@ -4648,3 +4648,5 @@
 "This account has more than one copy of the Codex conversation." = "이 계정에 같은 Codex 대화가 여러 개 있습니다.";
 "Codex can't safely copy the conversation between these folders." = "Codex가 이 폴더들 사이에서 대화를 안전하게 복사할 수 없습니다.";
 "Another process is using this Codex conversation. Try again when it finishes." = "다른 프로세스가 이 Codex 대화를 사용하고 있습니다. 끝난 뒤 다시 시도하세요.";
+"Press Enter to close this window" = "Enter 키를 누르면 창을 닫습니다";
+"Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet이 이 공식 명령을 터미널 창에서 실행합니다. 설치 프로그램의 질문에는 그 창에서 답하고, 창을 닫으면 설치가 멈춥니다.";

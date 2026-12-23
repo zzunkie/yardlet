@@ -368,13 +368,20 @@ final class RuntimeSelectionStore {
         } else if harness == .claudeCode {
             return claudeDesktopCandidates(home: home) + installedPrograms(named: "claude", home: home)
         } else if harness == .museCode {
-            return [home.appending(path: ".local/bin/muse")]
+            return [home.appending(path: ".local/bin/muse")] + museInstallerFolders().map { $0.appending(path: "muse") }
         } else if let descriptor = HarnessCatalog.descriptor(for: harness) {
             return descriptor.relativeExecutablePaths.map {
                 append(relativePath: $0, to: home)
             } + installedPrograms(named: descriptor.executableName, home: home)
         }
         return []
+    }
+
+    nonisolated static func museInstallerFolders(
+        environment: [String: String] = ProcessInfo.processInfo.environment, lookup: ExecutableLookup = .current
+    ) -> [URL] {
+        guard lookup.isWindows, let local = lookup.value(of: "LOCALAPPDATA", in: environment), !local.isEmpty else { return [] }
+        return [URL(filePath: local).appending(path: "Programs/muse")]
     }
 
     nonisolated static func installs(_ urls: [URL], for harness: HarnessKind) -> [URL] {

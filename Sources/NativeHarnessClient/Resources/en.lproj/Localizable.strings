@@ -4861,3 +4861,5 @@
 "This account has more than one copy of the Codex conversation." = "This account has more than one copy of the Codex conversation.";
 "Codex can't safely copy the conversation between these folders." = "Codex can't safely copy the conversation between these folders.";
 "Another process is using this Codex conversation. Try again when it finishes." = "Another process is using this Codex conversation. Try again when it finishes.";
+"Press Enter to close this window" = "Press Enter to close this window";
+"Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it.";

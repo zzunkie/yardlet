@@ -384,6 +384,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/AccountMoveLine.swift`). Signing out asks first and runs the harness's sign-out command
   (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does. How a Claude folder is linked and
   deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").
+- **Harnesses.** Settings › Harnesses (`WinUI/HarnessSettings.swift`) lists the harnesses the Mac's page would
+  (`HarnessCenterListingProjection.installs`), with search, the Installed and Not installed filters, and a page for each
+  with its accounts, runtime, version and **Choose…**. **Install…** (`WinUI/HarnessInstaller.swift`) runs the vendor's
+  Windows installer in a terminal window, as described in PROVIDER_CONNECTIONS.md ("Installing on Windows"). A program
+  that extends `Path` changes only what Windows keeps in the registry, not the environment of apps that are open, so the
+  app adds the folders kept there to its own `Path` whenever it looks for a harness or starts one
+  (`Platform/Windows/WindowsSearchPath.swift`): a harness installed while Yardlet runs is found without a restart.
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
@@ -550,7 +557,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
   Updates), Appearance (Theme), Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
-  Remote and Harness Accounts, in the Mac's order, with the section's title over its page. It opens on the
+  Remote, Harness Accounts and Harnesses, in the Mac's order, with the section's title over its page. It opens on the
   section shown last. Each page draws related settings together in one box with a divider between rows.
   Yardlet Instructions keeps its text in `instructions.md` under `.yardlet/instructions` in the home folder, as the
   Mac does, saved with `\n` line endings although the text box ends its lines with `\r`. The page follows changes made

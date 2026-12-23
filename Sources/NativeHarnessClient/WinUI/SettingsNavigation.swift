@@ -30,6 +30,7 @@ enum SettingsStyle {
         switch section {
         case .appearance: "\u{E790}"
         case .accounts: "\u{E77B}"
+        case .harnesses: "\u{E81E}"
         case .connectors: "\u{E71B}"
         case .instructions: "\u{E8A5}"
         case .remote: "\u{E703}"

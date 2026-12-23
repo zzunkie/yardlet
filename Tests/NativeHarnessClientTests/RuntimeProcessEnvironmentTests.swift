@@ -125,6 +125,17 @@ final class RuntimeProcessEnvironmentTests: XCTestCase {
         XCTAssertNil(NPMCommandShim.parse(shim.replacingOccurrences(of: #"SET "_prog=node""#, with: #"SET "_prog=sh""#)))
     }
 
+    func testFoldersAddedToTheWindowsPathSinceLaunchComeLast() {
+        let windows = ExecutableLookup.windows()
+        let base = ["Path": "C:\\Windows\\system32;C:\\Program Files\\nodejs\\", "USERPROFILE": "C:\\Users\\test"]
+        XCTAssertEqual(RuntimeProcessEnvironment.withFoldersAddedSinceLaunch(
+            ["c:\\windows\\System32\\", "C:\\Program Files\\nodejs", "C:\\Users\\test\\AppData\\Local\\agy\\bin", ""],
+            base: base, lookup: windows)["Path"],
+            "C:\\Windows\\system32;C:\\Program Files\\nodejs\\;C:\\Users\\test\\AppData\\Local\\agy\\bin")
+        XCTAssertEqual(RuntimeProcessEnvironment.withFoldersAddedSinceLaunch(["C:\\WINDOWS\\system32"], base: base,
+                                                                             lookup: windows), base)
+    }
+
     func testLoginShellPathLeadsTheAppsOwn() {
         let base = ["HOME": "/Users/test", "PATH": "/usr/bin:/bin:/app/only"]
         XCTAssertEqual(RuntimeProcessEnvironment.withLoginShellPath("/opt/homebrew/bin:/usr/bin:/bin", base: base),

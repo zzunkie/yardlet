@@ -444,17 +444,8 @@ struct ConnectionCenterContent: View {
     }
 
     private var filteredHarnesses: [HarnessDescriptor] {
-        let withAccounts = Set(connections.connections.map(\.harness))
-            .union(connections.defaultSnapshots.values.filter { $0.state == .signedIn }.map(\.harness))
-        let withTasks = harnessUsage?.withTasks ?? []
-        return HarnessCatalog.builtIns.filter { descriptor in
-            HarnessCenterListingProjection.isListed(descriptor,
-                installed: runtimeSelections.knownURL(for: descriptor.id) != nil,
-                hasAccounts: withAccounts.contains(descriptor.id), hasTasks: withTasks.contains(descriptor.id))
-                && HarnessCenterListingProjection.matches(descriptor, snapshot: connections.defaultSnapshots[descriptor.id],
-                    query: searchText, filter: .all)
-                && (filter == .all || (filter == .connected) == (runtimeSelections.knownURL(for: descriptor.id) != nil))
-        }
+        HarnessCenterListingProjection.installs(query: searchText, filter: filter, withTasks: harnessUsage?.withTasks ?? [],
+                                                store: connections, runtimeSelections: runtimeSelections)
     }
 
     private func recheckAccounts(of harness: HarnessKind, activeConnection: ProviderConnection?, didCompleteSignIn: Bool) async {
@@ -511,7 +502,7 @@ struct ConnectionCenterContent: View {
                 HStack(spacing: ParitySpace.s12) {
                     Picker(L10n.string("Connection status"), selection: $filter) {
                         ForEach(HarnessCenterFilter.allCases) { item in
-                            Text(L10n.string(item == .all ? "All" : item == .connected ? "Installed" : "Not installed")).tag(item)
+                            Text(item.installTitle).tag(item)
                         }
                     }
                     .pickerStyle(.segmented)

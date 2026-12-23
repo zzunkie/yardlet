@@ -1,0 +1,126 @@
+import Foundation
+import Observation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+@Observable
+final class HarnessInstaller {
+    enum Phase: Equatable {
+        case installing
+        case failed
+    }
+
+    private(set) var phases: [HarnessKind: Phase] = [:]
+    @ObservationIgnored private let model: AppModel
+    @ObservationIgnored private let log: QAEventLog
+
+    init(model: AppModel, log: QAEventLog) {
+        self.model = model
+        self.log = log
+    }
+
+    func install(_ option: CLIInstallOption) {
+        let harness = option.harness
+        guard phases[harness] != .installing else { return }
+        phases[harness] = .installing
+        log.write("install: \(harness.rawValue) with \(option.recipe.tool)")
+        Task {
+            let isInstalled = await run(option)
+            phases[harness] = isInstalled ? nil : .failed
+            log.write("install \(isInstalled ? "finished" : "failed"): \(harness.rawValue)")
+            guard isInstalled else { return }
+            await model.connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
+                                          runtimeSelections: model.runtimeSelections)
+        }
+    }
+
+    private func run(_ option: CLIInstallOption) async -> Bool {
+        let console: WindowsSignInConsole
+        do {
+            console = try WindowsInstallConsole.open(option)
+        } catch {
+            log.write("install window failed: \(error.localizedDescription)")
+            return false
+        }
+        while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }
+        let runtimes = model.runtimeSelections
+        if runtimes.selectedURL(for: option.harness) == nil { runtimes.selectAutomatic(for: option.harness) }
+        await runtimes.findNewest()
+        return runtimes.selectedURL(for: option.harness) != nil
+    }
+}
+
+@MainActor
+enum HarnessInstallDialog {
+    private static let width: Double = 440
+
+    static func show(_ descriptor: HarnessDescriptor, options: [CLIInstallOption], in owner: FrameworkElement,
+                     install: @escaping @MainActor (CLIInstallOption) -> Void) {
+        let dialog = AccountDialogs.dialog(title: L10n.format("Install %@", descriptor.displayName), in: owner)
+        let content = StackPanel()
+        content.spacing = 14
+        content.width = width
+        content.children.append(AccountDialogs.words(options.isEmpty
+            ? L10n.format("Install %@ by following its official guide.", descriptor.displayName)
+            : L10n.string("Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it.")))
+        var chosen = options.first
+        if let first = options.first {
+            let (box, command) = commandBox(first)
+            if options.count > 1 {
+                content.children.append(choices(options) { option in
+                    chosen = option
+                    show(option, in: command)
+                })
+            }
+            content.children.append(box)
+            dialog.primaryButtonText = L10n.string("Install")
+            dialog.defaultButton = .primary
+        }
+        let guide = SettingsGroup.button(L10n.string("Installation guide")) { _ = WindowsBrowser.open(descriptor.websiteURL) }
+        content.children.append(guide)
+        dialog.content = content
+        dialog.closeButtonText = L10n.string("Cancel")
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary, let chosen else { return }
+            install(chosen)
+        }
+    }
+
+    private static func choices(_ options: [CLIInstallOption],
+                                choose: @escaping @MainActor (CLIInstallOption) -> Void) -> StackPanel {
+        let panel = StackPanel()
+        panel.children.append(SettingsGroup.text(L10n.string("Install with")))
+        let buttons = options.enumerated().map { index, option in
+            let button = RadioButton()
+            button.content = option.title
+            button.groupName = "harness-install"
+            button.isChecked = index == 0
+            button.checked.addHandler { _, _ in choose(option) }
+            return button
+        }
+        panel.children.append(ConversationStyle.row(buttons, spacing: 16))
+        return panel
+    }
+
+    private static func commandBox(_ option: CLIInstallOption) -> (box: Border, command: TextBlock) {
+        let command = SettingsGroup.text("")
+        command.fontFamily = ConversationStyle.codeFont()
+        command.isTextSelectionEnabled = true
+        show(option, in: command)
+        let box = Border()
+        box.background = WindowsTheme.input.brush
+        box.borderBrush = WindowsTheme.separator.brush
+        box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        box.cornerRadius = ConversationStyle.corners(SettingsStyle.rowCornerRadius)
+        box.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+        box.child = command
+        return (box, command)
+    }
+
+    private static func show(_ option: CLIInstallOption, in command: TextBlock) {
+        command.text = option.commandText
+        try? AutomationProperties.setName(command, L10n.string("Command") + ": " + option.commandText)
+    }
+}

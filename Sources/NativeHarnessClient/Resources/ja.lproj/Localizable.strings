@@ -4648,3 +4648,5 @@
 "This account has more than one copy of the Codex conversation." = "このアカウントには同じ Codex の会話が複数あります。";
 "Codex can't safely copy the conversation between these folders." = "Codex はこれらのフォルダ間で会話を安全にコピーできません。";
 "Another process is using this Codex conversation. Try again when it finishes." = "別のプロセスがこの Codex の会話を使用しています。終了してからもう一度お試しください。";
+"Press Enter to close this window" = "Enter キーを押すとウインドウを閉じます";
+"Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet はこの公式コマンドをターミナルウインドウで実行します。インストーラーの質問にはそのウインドウで答えられ、ウインドウを閉じると停止します。";

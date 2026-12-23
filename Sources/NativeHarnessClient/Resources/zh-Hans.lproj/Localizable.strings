@@ -4648,3 +4648,5 @@
 "This account has more than one copy of the Codex conversation." = "此账号中有多份相同的 Codex 对话。";
 "Codex can't safely copy the conversation between these folders." = "Codex 无法在这些文件夹之间安全地复制对话。";
 "Another process is using this Codex conversation. Try again when it finishes." = "另一个进程正在使用此 Codex 对话。请在其完成后重试。";
+"Press Enter to close this window" = "按 Enter 键关闭此窗口";
+"Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet 会在终端窗口中运行这条官方命令。你可以在该窗口中回答安装程序的问题，关闭窗口即可停止。";

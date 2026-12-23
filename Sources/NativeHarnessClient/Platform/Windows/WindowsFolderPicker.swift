@@ -8,6 +8,11 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
+    static func chooseFile(window: UInt64, title: String) -> URL? {
+        choose(window: window, title: title, folders: false, multiple: false)?.first
+    }
+
+    @MainActor
     static func chooseItems(window: UInt64, title: String, folders: Bool) -> [URL]? {
         choose(window: window, title: title, folders: folders, multiple: true)
     }
