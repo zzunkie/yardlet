@@ -30,11 +30,13 @@ final class SidePanelStrip {
     var perform: @MainActor (Action, String) -> Void = { _, _ in }
     var addTab: @MainActor () -> Void = {}
     var closePanel: @MainActor () -> Void = {}
+    var toggleExpansion: @MainActor () -> Void = {}
     private let bar = Grid()
     private let row = StackPanel()
     private let scroller = ScrollViewer()
     private let add: Button
     private let trailing = StackPanel()
+    private let expand = SidePanelStrip.button("\u{E740}", name: L10n.string("Expand panel"))
     private var items: [Item] = []
     private var tabs: [SidePanelTabView] = []
     private static let height: Double = 40
@@ -47,7 +49,8 @@ final class SidePanelStrip {
         view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         view.child = bar
         bar.columnSpacing = 4
-        SidebarStyle.columns(bar, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(bar, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto,
+                                   SidebarStyle.auto])
         row.orientation = .horizontal
         row.spacing = Double(PanelTabMetrics.spacing)
         row.verticalAlignment = .center
@@ -67,7 +70,9 @@ final class SidePanelStrip {
         trailing.verticalAlignment = .center
         let close = Self.button("\u{E711}", name: L10n.string("Close panel"))
         close.click.addHandler { [weak self] _, _ in self?.closePanel() }
-        for (column, part) in [(1, add), (3, trailing), (4, close)] as [(Int32, FrameworkElement)] {
+        expand.click.addHandler { [weak self] _, _ in self?.toggleExpansion() }
+        expand.visibility = .collapsed
+        for (column, part) in [(1, add), (3, trailing), (4, expand), (5, close)] as [(Int32, FrameworkElement)] {
             try? Grid.setColumn(part, column)
             bar.children.append(part)
         }
@@ -81,6 +86,16 @@ final class SidePanelStrip {
 
     func offer(_ menu: MenuFlyout) {
         add.flyout = menu
+    }
+
+    func show(isExpanded: Bool) {
+        let name = L10n.string(isExpanded ? "Restore split view" : "Expand panel")
+        expand.content = ComposerParts.glyph(isExpanded ? "\u{E73F}" : "\u{E740}", size: 11)
+        try? AutomationProperties.setName(expand, name)
+        try? ToolTipService.setToolTip(expand, name)
+        guard expand.visibility != .visible else { return }
+        expand.visibility = .visible
+        fit()
     }
 
     func describeAdd(_ help: String) {
@@ -128,7 +143,8 @@ final class SidePanelStrip {
     }
 
     private func fit() {
-        let around = view.padding.left + view.padding.right + 2 * 26 + 4 * bar.columnSpacing + trailing.actualWidth
+        let buttons = expand.visibility == .visible ? 3.0 : 2.0
+        let around = view.padding.left + view.padding.right + buttons * 26 + 5 * bar.columnSpacing + trailing.actualWidth
         let room = max(0, view.actualWidth - around)
         scroller.maxWidth = room
         guard room > 0, !tabs.isEmpty else { return }

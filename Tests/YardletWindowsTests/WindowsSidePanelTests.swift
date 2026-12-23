@@ -26,6 +26,14 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertFalse(layout(600).conversationShown)
     }
 
+    func testAnExpandedPanelTakesTheConversationsRoom() {
+        var expanded = TaskWorkspacePreferences()
+        expanded.isExpanded = true
+        XCTAssertEqual(layout(1271, expanded).panel, 1271)
+        XCTAssertFalse(layout(1271, expanded).conversationShown)
+        XCTAssertFalse(layout(1271, expanded).isResizable)
+    }
+
     private typealias Tabs = TaskSurfaceNavigationProjection
 
     func testEveryTabTheTaskKeepsHasItsPlaceInThePanel() {

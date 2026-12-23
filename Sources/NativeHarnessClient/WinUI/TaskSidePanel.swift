@@ -111,6 +111,7 @@ final class TaskSidePanel {
     private var stripReads = 0
     private var isBrowserElsewhere = false
     private var placedElsewhere = false
+    private var shownExpansion: Bool?
     private(set) var state = State()
 
     @MainActor private enum Content {
@@ -177,6 +178,7 @@ final class TaskSidePanel {
         try? Grid.setRow(slot, 1)
         body.children.append(slot)
         strip.closePanel = { [weak self] in self?.closeAll() }
+        strip.toggleExpansion = { [weak self] in self?.toggleExpansion() }
         strip.perform = { [weak self] action, id in self?.perform(action, on: id) }
         addMenu.opening.addHandler { [weak self] _, _ in self?.fillAddMenu() }
         strip.offer(addMenu)
@@ -451,6 +453,8 @@ final class TaskSidePanel {
         let movesKeyboard = changedContent && next.mode != nil && placedTarget == target && hasKeyboard
         state = next
         if changedContent { place(next.mode) }
+        if next.mode == nil, preferences.isExpanded { preferences.isExpanded = false }
+        showExpansion()
         followStrip()
         if movesKeyboard { strip.focusShown() }
         if opens { findRepository() }
@@ -460,6 +464,20 @@ final class TaskSidePanel {
     private var hasKeyboard: Bool {
         if case let .browser(panel) = content, panel.hasPageKeyboard || panel.hasControlKeyboard { return true }
         return frame.hasKeyboard
+    }
+
+    private func toggleExpansion() {
+        preferences.isExpanded.toggle()
+        log.write("side panel: \(preferences.isExpanded ? "expanded" : "beside the conversation")")
+        showExpansion()
+    }
+
+    private func showExpansion() {
+        let isExpanded = preferences.isExpanded
+        guard state.mode != nil, isExpanded != shownExpansion else { return }
+        shownExpansion = isExpanded
+        strip.show(isExpanded: isExpanded)
+        frame.fit()
     }
 
     private func findRepository() {
@@ -717,8 +735,8 @@ struct TaskSidePanelLayout: Equatable {
     let conversationShown: Bool
 
     init(area: Double, height: Double, preferences: TaskWorkspacePreferences, keepsRail: Bool) {
-        isResizable = area >= SidePanelWidth.besideConversation
-        conversationShown = area >= SidePanelWidth.conversationInView
+        isResizable = area >= SidePanelWidth.besideConversation && !preferences.isExpanded
+        conversationShown = area >= SidePanelWidth.conversationInView && !preferences.isExpanded
         panel = if isResizable {
             Double(SidePanelWidth.resolve(preferences, areaWidth: area, windowHeight: height, keepsRail: keepsRail))
         } else if conversationShown {
