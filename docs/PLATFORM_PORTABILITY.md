@@ -395,8 +395,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   outputs open in the side panel in place of Review or Files, which come back when they close
   (`WinUI/TaskDetailPanes.swift`, `ChildConversationPane`, `TaskOutputPane`). What is being stopped is kept per task
   (`TaskAgentControls`), so the rail and the conversation show the same. In a paired computer's task, the card opens
-  and stops a subagent if that computer offers it. Approval requests of a waiting agent aren't in the rail yet; they
-  are in the agent's own conversation.
+  and stops a subagent if that computer offers it.
+- **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
+  in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
+  waits, so an answer being typed stays when the rail redraws.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,

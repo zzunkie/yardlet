@@ -23,6 +23,7 @@ final class RailPane {
     private var order: [SessionRailCardKind] = []
     private var reading: RailFeed.Reading?
     private var showsAll: Set<SessionRailCardKind> = []
+    private let requestCards = RailRequestCards()
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
 
     init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
@@ -49,6 +50,7 @@ final class RailPane {
         }
         let isNew = reading?.session.id != next.session.id
         reading = next
+        requestCards.keep(next.content.agents?.agents ?? [])
         draw()
         if isNew { log.write("session rail cards: \(order.map(\.rawValue).joined(separator: " "))") }
     }
@@ -76,7 +78,10 @@ final class RailPane {
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
             body.showAll = { [weak self] in self?.showAll(kind, $0) }
+            body.requestCards = requestCards
+            let held = kind == .agents ? requestCards.heldFocus : []
             card.put(body.element(kind), drawing: reading)
+            for focus in held { focus.restore() }
         }
         if kinds != order {
             order = kinds

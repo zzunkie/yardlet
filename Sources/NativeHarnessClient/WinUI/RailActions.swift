@@ -16,6 +16,7 @@ struct RailActions {
     var suggestions: TaskSuggestionActions?
     var openTask: @MainActor (UUID) -> Void = { _ in }
     var openDetail: (@MainActor (TaskSideDetail) -> Void)?
+    var answers: RailAnswers?
     var stopAgent: (@MainActor (SessionRailAgents.Agent) -> Void)?
     var stopTask: (@MainActor (HarnessActivity) -> Void)?
     var stopTerminal: (@MainActor (CodexBackgroundTerminal) -> Void)?

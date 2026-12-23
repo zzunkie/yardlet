@@ -89,7 +89,12 @@ extension RailCards {
             try? Grid.setColumn(button, 2)
             line.children.append(button)
         }
-        return line
+        guard !agent.requests.isEmpty || !agent.questions.isEmpty, let answers = actions.answers, let requestCards else {
+            return line
+        }
+        let stack = Self.stack([line], spacing: 8)
+        requestCards.place(agent, in: stack, answers: answers, workspaceURL: reading.session.workspaceURL)
+        return stack
     }
 
     private func opening(_ agent: SessionRailAgents.Agent) -> (@MainActor () -> Void)? {

@@ -34,6 +34,7 @@ struct RailCards {
     let ticks: RailTicks
     let showsAll: Bool
     var showAll: @MainActor (Bool) -> Void = { _ in }
+    var requestCards: RailRequestCards?
 
     static func isSame(_ kind: SessionRailCardKind, _ a: RailFeed.Reading, _ b: RailFeed.Reading) -> Bool {
         let (left, right) = (a.content, b.content)

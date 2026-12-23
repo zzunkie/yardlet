@@ -736,10 +736,31 @@ final class MainWindow {
         actions.suggestions = timeline.suggestions
         actions.openTask = { [weak self] in self?.show(.task($0)) }
         actions.openDetail = { [weak self] in self?.localPanel.open($0) }
+        actions.answers = railAnswers(session)
         actions.openSchedule = { [weak self] in self?.showSchedule($0) }
         actions.pullRequest = pullRequestActions(session)
         connectStops(reading, to: &actions)
         return actions
+    }
+
+    private func railAnswers(_ session: SessionRecord) -> RailAnswers {
+        let model = model
+        let answering: @MainActor (SessionRailAgents.Agent) -> SessionRecord? = { agent in
+            guard case let .childTask(id) = agent.kind else { return session }
+            return model.store.sessions.first { $0.id == id }
+        }
+        return RailAnswers(
+            respond: { [weak self] agent, request, response in
+                if let task = answering(agent) { self?.answer(request, response, in: task) }
+            },
+            question: { [weak self] agent in
+                guard let task = answering(agent) else { return nil }
+                let isWorking = task.status == .running || task.status == .waitingForApproval
+                    || model.codexPresentationBySessionID[task.id]?.activeTurnID != nil
+                guard isWorking || (model.composerDrafts.tasks.draft(for: task.id).editState == nil
+                    && model.followUps.queue(for: task.id).isEmpty) else { return nil }
+                return { self?.answerQuestion($0, whileWorking: isWorking, in: task) }
+            })
     }
 
     private func pullRequestActions(_ session: SessionRecord) -> RailPullRequestActions {
@@ -897,6 +918,10 @@ final class MainWindow {
 
     private func answerQuestion(_ answer: String, whileWorking: Bool) {
         guard let session = selectedSession else { return }
+        answerQuestion(answer, whileWorking: whileWorking, in: session)
+    }
+
+    private func answerQuestion(_ answer: String, whileWorking: Bool, in session: SessionRecord) {
         log.write("answered codex question")
         Task {
             await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]),
