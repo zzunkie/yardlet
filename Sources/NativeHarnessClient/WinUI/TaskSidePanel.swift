@@ -173,7 +173,15 @@ final class TaskSidePanel {
     }
 
     func openPage(_ url: URL) {
-        guard let workspace = browserWorkspace, workspace.openBrowserPage(url) else {
+        showPage(url) { $0.openBrowserPage(url) }
+    }
+
+    func openServer(_ server: TaskServerPort) {
+        showPage(server.url) { $0.showServer(server) }
+    }
+
+    private func showPage(_ url: URL, in open: (TaskWorkspaceState) -> Bool) {
+        guard let workspace = browserWorkspace, open(workspace) else {
             WindowsBrowser.openLink(url)
             return
         }

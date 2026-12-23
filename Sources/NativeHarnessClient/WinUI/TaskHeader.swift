@@ -27,6 +27,7 @@ final class TaskHeader {
     private let harnessMark = Border()
     private let harnessName = TextBlock()
     private let activity = Grid()
+    private var servers: HeaderServers?
     private let hostBadge = StackPanel()
     private let hostName = TextBlock()
     private let hostDot = Ellipse()
@@ -50,14 +51,14 @@ final class TaskHeader {
         let host: Host?
     }
 
-    init(actions: TaskActions) {
+    init(actions: TaskActions, servers: (@MainActor (UUID) -> [TaskServerPort])? = nil) {
         self.actions = actions
         view.height = WindowChrome.titleBarHeight
         view.padding = Thickness(left: 4, top: 0, right: 12, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.columnSpacing = 8
         line.horizontalAlignment = .left
-        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         line.columnSpacing = 8
         view.children.append(line)
         let plusMinus = ComposerParts.label("\u{00B1}", size: 14, color: WindowsTheme.secondaryText, weight: 400)
@@ -117,7 +118,7 @@ final class TaskHeader {
         activity.width = 16
         activity.height = 16
         activity.verticalAlignment = .center
-        try? Grid.setColumn(activity, 2)
+        try? Grid.setColumn(activity, 3)
         activity.visibility = .collapsed
         line.children.append(activity)
 
@@ -136,26 +137,47 @@ final class TaskHeader {
         hostDot.verticalAlignment = .center
         hostBadge.children.append(hostDot)
         hostBadge.visibility = .collapsed
-        try? Grid.setColumn(hostBadge, 3)
+        try? Grid.setColumn(hostBadge, 4)
         line.children.append(hostBadge)
         view.visibility = .collapsed
+        if let servers { add(servers) }
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let next: Visibility = self.view.actualWidth < Self.foldedWidth ? .collapsed : .visible
             if self.harnessName.visibility != next { self.harnessName.visibility = next }
+            self.fitServers()
         }
+        panelButtons.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
+    }
+
+    private func add(_ read: @escaping @MainActor (UUID) -> [TaskServerPort]) {
+        let servers = HeaderServers(read: read) { [weak self] server in
+            guard let panel = self?.panel else {
+                _ = WindowsBrowser.openLink(server.url)
+                return
+            }
+            panel.openServer(server)
+        }
+        try? Grid.setColumn(servers.view, 2)
+        line.children.append(servers.view)
+        self.servers = servers
+    }
+
+    private func fitServers() {
+        servers?.fit(view.actualWidth - (panelButtons.visibility == .visible ? panelButtons.actualWidth : 0))
     }
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
         let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton].filter { $0.visibility == .visible }
-        return (activity.visibility == .visible ? [title, activity] : [title]) + buttons
+        return (activity.visibility == .visible ? [title, activity] : [title]) + (servers?.interactive ?? []) + buttons
     }
 
     func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil,
               rail: RailFrame? = nil) {
         bind(session == nil ? nil : panel)
         bind(session == nil ? nil : rail)
+        servers?.show(host == nil ? session?.id : nil)
         let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
         let swapped = actions.map { $0 !== self.actions } ?? false
         if let actions { self.actions = actions }

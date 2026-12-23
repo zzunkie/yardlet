@@ -220,8 +220,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
   menu (`SidebarAccountMenu`, without the lines for what only the Mac has), and a gear that opens Settings. With no
   task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
-  (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, and a progress ring
-  while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
+  (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, the address of a server
+  the task runs, with a menu of the others where there is room (`WinUI/HeaderServers.swift`; a click shows it in the
+  task's browser), and a progress ring while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
   panel at the conversation's right (`WinUI/TaskSidePanel.swift`), one at a time; pressing the open one, or the panel's
   close button, closes it. The panel is as wide as the Mac's (`SidePanelWidth`): it leaves the session
   rail its room where there is any, is dragged by the line beside it, closes when dragged past half its least width,

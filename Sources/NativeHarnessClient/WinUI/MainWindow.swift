@@ -34,7 +34,7 @@ final class MainWindow {
                                                  keepsPosition: true)
     private let conversations: TaskConversations
     private lazy var panes = SplitTaskPanes(makeSurface: { [unowned self] in self.makeSurface() },
-                                            makeHeader: { [unowned self] in TaskHeader(actions: self.actions) })
+                                            makeHeader: { [unowned self] in self.makeHeader() })
     private var surface: TaskSurfacePane { panes.current }
     private lazy var splitTitle = SplitTitle(menu: actions.splitMenu { [weak self] in self?.model.splits.activeSplit })
     private var pullRequestSession: SessionRecord?
@@ -137,7 +137,7 @@ final class MainWindow {
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
         self.sidebar = sidebar
         makeHostFrame()
-        let header = TaskHeader(actions: actions)
+        let header = makeHeader()
         self.header = header
         let titles = Grid()
         titles.children.append(header.view)
@@ -914,6 +914,10 @@ final class MainWindow {
             self.surfaceShowed(session, on: surface)
         }
         return surface
+    }
+
+    private func makeHeader() -> TaskHeader {
+        TaskHeader(actions: actions) { [model] in model.resourceMonitor.servers(of: $0) }
     }
 
     private func surfaceShowed(_ session: SessionRecord?, on surface: TaskSurfacePane) {

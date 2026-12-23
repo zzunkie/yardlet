@@ -201,17 +201,17 @@ struct TaskServersLink: View {
                 .buttonStyle(.plain)
                 .onHover { isHovered = $0 }
                 .parityPointer()
-                .help(help)
-                .accessibilityLabel(L10n.format("Open %@ in this task's browser", first.address))
+                .help(TaskServerWords.help(servers))
+                .accessibilityLabel(TaskServerWords.opening(first))
                 .accessibilityAddTraits(.isLink)
-            if listsOthers, servers.count > 1 {
+            if listsOthers, let others = TaskServerWords.others(than: servers) {
                 Menu {
                     ForEach(servers, id: \.port) { server in
-                        Button(Self.line(server)) { onOpen(server) }
+                        Button(TaskServerWords.line(server)) { onOpen(server) }
                     }
                 } label: {
                     HStack(spacing: ParitySpace.s4) {
-                        Text(L10n.format("and %lld more", servers.count - 1))
+                        Text(others)
                             .font(.parity(.caption, scale: interfaceScale))
                         Image(systemName: "chevron.down")
                             .font(.system(size: (compact ? 8 : 8.5) * interfaceScale, weight: .semibold))
@@ -223,7 +223,7 @@ struct TaskServersLink: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .parityPointer()
-                .help(help)
+                .help(TaskServerWords.help(servers))
                 .accessibilityLabel(L10n.string("This task's servers"))
             }
         }
@@ -241,15 +241,6 @@ struct TaskServersLink: View {
         }
         .foregroundStyle(isHovered ? .primary : .secondary)
         .contentShape(Rectangle())
-    }
-
-    private var help: String {
-        let lines = servers.map { "\(Self.line($0)) (PID \($0.processID))" }
-        return (lines + [L10n.string("Opens in this task's browser")]).joined(separator: "\n")
-    }
-
-    static func line(_ server: TaskServerPort) -> String {
-        server.processName.isEmpty ? server.address : "\(server.address) · \(server.processName)"
     }
 }
 
