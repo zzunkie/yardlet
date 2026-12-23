@@ -450,12 +450,19 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and has Foundation read it again from `TZ`, which names it only for that read, so no program the app starts inherits
   it (`Platform/Windows/WindowsTimeZone.swift`). A `TZ` already set is left as it is. The QA event log's `time zone:`
   line says what Foundation reads; the window check sets Windows to Seoul's zone and needs `Asia/Seoul`.
+- **Staying awake.** While a task works, or waits for an approval a paired phone can give, `WindowsWorkActivity` holds a
+  power request for the system (`PowerRequestSystemRequired`), so the computer does not go to sleep on its own; the
+  display can still turn off. Settings › General › Tasks › Keep the screen unlocked while tasks work, off by default as
+  on the Mac, adds one for the display. On battery under 20% that one is let go, with a notification, until the computer
+  is on power again. Both show in `powercfg /requests` and end with the app. The notification area's menu says that the
+  screen is kept on and can turn it off. They cannot stop a lock an organization's inactivity limit asks for, a closed
+  lid, or the sleep Windows starts on battery on computers with Modern Standby.
 - **Task settings.** Settings › General › Tasks draws its rows from `YardletSettingCatalog`, as the Mac's does
   (`WinUI/CatalogSettingRows.swift`): messages sent while a task works, the context limit for Claude Code tasks, idle
-  compaction, and continuing after a restart. `YardletSettingCatalog.withoutEffectHere` names the settings nothing in the
-  Windows app follows yet; they have no value there, so Settings, the agents' `list_settings` and a paired phone leave
-  them out. A setting leaves that list with the feature it belongs to. Next message suggestions is followed, since a phone
-  shows them, but has no row while the Windows message box does not.
+  compaction, continuing after a restart, and keeping the screen unlocked. `YardletSettingCatalog.withoutEffectHere`
+  names the settings nothing in the Windows app follows yet; they have no value there, so Settings, the agents'
+  `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to. Next
+  message suggestions is followed, since a phone shows them, but has no row while the Windows message box does not.
 - **No console windows.** The release app is a windowed program with no console, and Foundation's `Process` passes
   `CreateProcessW` no `CREATE_NO_WINDOW` (confirmed in its source), so each console program the app started, a
   harness's node or Git, opened a console window of its own, in Windows Terminal where that is the default terminal

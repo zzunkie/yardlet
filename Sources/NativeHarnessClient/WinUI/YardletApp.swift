@@ -11,6 +11,7 @@ final class YardletApp: XamlApplication {
     private var closeToTray: WindowsCloseToTray?
     private var links: WindowsLinkReceiver?
     private var activeCounter: ActiveCounter?
+    private var workActivity: WindowsWorkActivity?
 
     required init() {
         super.init()
@@ -41,6 +42,7 @@ final class YardletApp: XamlApplication {
         self.activeCounter = nil
         MainActor.assumeIsolated { WindowsAgentToolService.shared.shutDown() }
         self.updater = nil
+        workActivity = nil
         self.tray = nil
         closeToTray = nil
         mainWindow = nil
@@ -48,7 +50,7 @@ final class YardletApp: XamlApplication {
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater, tray, closeToTray, links, activeCounter) = MainActor.assumeIsolated {
+        let (window, updater, tray, closeToTray, links, activeCounter, workActivity) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention)
             WindowsAgentToolService.shared.attach(to: model)
@@ -80,6 +82,8 @@ final class YardletApp: XamlApplication {
             updater?.start()
             let activeCounter = ActiveCounter.release(version: updater?.currentVersion, isRelease: updater != nil)
             activeCounter?.start()
+            let workActivity = WindowsWorkActivity()
+            workActivity.follow(model)
             let closeToTray = handle.map { handle in
                 WindowsCloseToTray(
                     window: handle,
@@ -92,9 +96,10 @@ final class YardletApp: XamlApplication {
                     },
                     onSleep: { asleep in
                         if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
-                    })
+                    },
+                    onPowerChange: { [weak workActivity] in workActivity?.refresh() })
             }
-            return (window, updater, tray, closeToTray, links, activeCounter)
+            return (window, updater, tray, closeToTray, links, activeCounter, workActivity)
         }
         mainWindow = window
         self.updater = updater
@@ -102,5 +107,6 @@ final class YardletApp: XamlApplication {
         self.closeToTray = closeToTray
         self.links = links
         self.activeCounter = activeCounter
+        self.workActivity = workActivity
     }
 }

@@ -5,6 +5,7 @@ enum WindowsTrayMenu {
     enum Command: Equatable {
         case openApp
         case newTask
+        case letScreenLock
         case quit
         case openTask(Foundation.UUID)
         case openRemoteTask(RemoteTaskReveal)
@@ -25,6 +26,11 @@ enum WindowsTrayMenu {
         if !menu.usage.isEmpty || menu.usageToday != nil {
             groups.append([.label(L10n.string("Usage"))] + (menu.usageToday.map { [.label($0)] } ?? [])
                           + menu.usage.map { .label(line($0.line, $0.detail)) })
+        }
+        if menu.keepsScreenAwake || menu.screenAwakePausedForBattery {
+            let state = menu.keepsScreenAwake ? "Keeping the screen unlocked"
+                : "Not keeping the screen unlocked: battery under 20%"
+            groups.insert([.label(L10n.string(state)), .command(L10n.string("Turn Off"), .letScreenLock)], at: 0)
         }
         var entries = groups.enumerated().flatMap { index, group in index == 0 ? group : [.separator] + group }
         if !entries.isEmpty { entries.append(.separator) }
@@ -242,6 +248,9 @@ final class WindowsTrayIcon {
             actions.openTask(id)
         case let .openRemoteTask(remote):
             actions.openRemoteTask(remote)
+        case .letScreenLock:
+            log.write("tray: let the screen lock")
+            defaults.set(false, forKey: KeepScreenAwakePreference.key)
         case .quit:
             log.write("tray: quit")
             isQuitting = true
@@ -275,7 +284,7 @@ final class WindowsTrayIcon {
                 case .openApp: id = Self.openCommand
                 case .newTask: id = Self.newTaskCommand
                 case .quit: id = Self.quitCommand
-                case .openTask, .openRemoteTask:
+                case .openTask, .openRemoteTask, .letScreenLock:
                     id = next
                     next += 1
                     commands[id] = command
@@ -354,14 +363,17 @@ final class WindowsCloseToTray {
     private let onHide: @MainActor () -> Void
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
+    private let onPowerChange: @MainActor () -> Void
 
     init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
-         onSessionEnd: @escaping @MainActor () -> Void, onSleep: @escaping @MainActor (Bool) -> Void = { _ in }) {
+         onSessionEnd: @escaping @MainActor () -> Void, onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
+         onPowerChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.keepsRunning = keepsRunning
         self.onHide = onHide
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
+        self.onPowerChange = onPowerChange
         Self.current = self
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
@@ -381,6 +393,8 @@ final class WindowsCloseToTray {
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
             QAEventLog.shared.write("power: resume")
             onSleep(false)
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
+            onPowerChange()
         case UINT(WM_NCDESTROY):
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             if Self.current === self { Self.current = nil }

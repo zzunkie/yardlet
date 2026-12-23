@@ -35,4 +35,16 @@ final class WindowsTrayMenuTests: XCTestCase {
         ])
         XCTAssertEqual(WindowsTrayMenu.entries(for: .empty).first, .command(L10n.string("New task"), .newTask))
     }
+
+    func testTheScreenBeingKeptOnIsSaidFirstWithAWayToTurnItOff() {
+        var menu = MenuBarMenu.empty
+        menu.keepsScreenAwake = true
+        XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).prefix(3)), [
+            .label(L10n.string("Keeping the screen unlocked")), .command(L10n.string("Turn Off"), .letScreenLock), .separator
+        ])
+        menu.keepsScreenAwake = false
+        menu.screenAwakePausedForBattery = true
+        XCTAssertEqual(WindowsTrayMenu.entries(for: menu).first,
+                       .label(L10n.string("Not keeping the screen unlocked: battery under 20%")))
+    }
 }

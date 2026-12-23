@@ -401,10 +401,16 @@ extension YardletSetting {
         values: .onOff, storage: .flag(key: RestartResumePreference.key, defaultValue: true),
         keywords: "resume, restart, quit, update")
 
+#if os(Windows)
+    private static let keepScreenUnlockedDetail = "Yardlet already keeps this computer from sleeping while a task works. Turn this on to keep the display on and unlocked too."
+#else
+    private static let keepScreenUnlockedDetail = "Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working."
+#endif
+
     static let keepScreenUnlocked = YardletSetting(
         id: "keep_screen_unlocked", section: .general, generalGroup: .tasks, symbol: "lock.open.display",
         title: L10n.string("Keep the screen unlocked while tasks work"),
-        detail: L10n.string("Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working."),
+        detail: L10n.string(keepScreenUnlockedDetail),
         values: .onOff, storage: .flag(key: KeepScreenAwakePreference.key, defaultValue: false), asksEveryTime: true,
         keywords: "lock screen, sleep, display, awake")
 
@@ -768,7 +774,7 @@ enum YardletSettingCatalog {
 #if os(Windows)
     static let withoutEffectHere = Set([
         YardletSetting.mailbox, .calendar,
-        .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers, .keepScreenUnlocked,
+        .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers,
         .shareTerminal, .terminalLocation,
         .interfaceSize, .codeFontSize,
         .personalAgentMessages, .notificationSound,

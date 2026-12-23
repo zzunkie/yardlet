@@ -4287,6 +4287,8 @@
 "Lists running, unread and recent tasks and your usage from the menu bar." = "메뉴 막대에서 실행 중인 작업, 읽지 않은 작업, 최근 작업과 사용량을 보여 줍니다.";
 "Lets agents open and use pages in the task's browser panel. Tasks follow a change from their next start or resume." = "에이전트가 작업의 브라우저 패널에서 페이지를 열고 다룹니다. 바꾼 값은 작업을 다음에 시작하거나 다시 열 때부터 적용됩니다.";
 "Yardlet already keeps your Mac from sleeping while a task works. Turn this on to keep the display awake and unlocked too, so computer use keeps working." = "Yardlet은 작업이 진행되는 동안 Mac이 잠자기에 들지 않게 이미 막아 둡니다. 이 설정을 켜면 디스플레이도 켜져 있고 화면이 잠기지 않아 컴퓨터 사용이 계속 동작합니다.";
+"Yardlet already keeps this computer from sleeping while a task works. Turn this on to keep the display on and unlocked too." = "Yardlet은 작업이 진행되는 동안 이 컴퓨터가 잠자기에 들지 않게 이미 막아 둡니다. 이 설정을 켜면 디스플레이도 켜져 있고 화면이 잠기지 않습니다.";
+"A Yardlet task is running" = "Yardlet 작업이 진행 중입니다";
 "Agents sign in with what is saved here in the browser panel, without seeing the passwords." = "에이전트가 여기 저장된 로그인 정보로 브라우저 패널에서 로그인합니다. 비밀번호는 에이전트에게 보이지 않습니다.";
 "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card." = "브라우저 패널에서 보낸 양식의 주소와 카드를 저장할지 묻고, 다음에 그곳에서 대신 채워 줍니다. 에이전트는 카드를 채우지 못합니다.";
 "Macs on your account" = "내 계정의 Mac";

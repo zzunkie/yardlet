@@ -18,7 +18,8 @@ final class WindowsSettingsTests: XCTestCase {
     func testGeneralShowsTheTaskSettingsWindowsFollows() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(GeneralSettings.taskSettings(in: context).map(\.id), [
-            "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "continue_after_restart"
+            "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "continue_after_restart",
+            "keep_screen_unlocked"
         ])
     }
 
