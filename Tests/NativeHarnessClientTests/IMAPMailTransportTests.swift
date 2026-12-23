@@ -196,7 +196,14 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertFalse(smtp.message.contains("Bcc:"), "The Bcc goes in the envelope only")
         XCTAssertTrue(smtp.message.contains("To: Haneul <haneul@example.com>"))
         XCTAssertEqual(state.appended.count, 3, "Two saves and the Sent copy")
-        XCTAssertEqual(state.appended.last, state.appended[1], "Sent keeps the message as saved, its Bcc with it")
+        let draftMessageID = try XCTUnwrap(MIMEMessage.parse(state.appended[1]).header("Message-ID"))
+        let sentCopy = try XCTUnwrap(state.appended.last)
+        let sentMessageID = try XCTUnwrap(MIMEMessage.parse(sentCopy).header("Message-ID"))
+        let smtpMessageID = try XCTUnwrap(MIMEMessage.parse(Data(smtp.message.utf8)).header("Message-ID"))
+        XCTAssertNotEqual(sentMessageID, draftMessageID, "Sending issues a fresh Message-ID distinct from the draft")
+        XCTAssertEqual(sentMessageID, smtpMessageID, "Sent copy keeps the Message-ID sent over SMTP")
+        XCTAssertEqual(sentCopy, IMAPMailSession.replacingMessageID(in: state.appended[1], with: sentMessageID),
+                       "Sent keeps the message as saved, its Bcc with it, with the fresh Message-ID")
 
         let server = try XCTUnwrap(opener.imapServers.first)
         let date = "\"02-Nov-2026 12:00:00 +0000\""
@@ -267,6 +274,9 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertFalse(kept)
         XCTAssertEqual(opener.smtpServers.count, 1)
         XCTAssertEqual(opener.smtpServers.first?.commands.filter { $0 == "DATA" }.count, 1, "Sent once")
+        let draftMessageID = try XCTUnwrap(MIMEMessage.parse(try XCTUnwrap(state.appended.last)).header("Message-ID"))
+        let smtpMessageID = try XCTUnwrap(MIMEMessage.parse(Data((opener.smtpServers.first?.message ?? "").utf8)).header("Message-ID"))
+        XCTAssertNotEqual(smtpMessageID, draftMessageID, "Gmail SMTP receives a fresh Message-ID so deleting the draft cannot remove Sent")
         XCTAssertTrue(state.folder(Self.sent).isEmpty, "Gmail's SMTP files the Sent copy itself")
         XCTAssertEqual(opener.imapServers.count, 2)
         XCTAssertEqual(opener.imapServers.last?.commands.dropFirst(), [
@@ -290,6 +300,202 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertEqual(reply["draftKept"], .bool(true), answer.text)
         XCTAssertTrue(reply["warning"]?.stringValue?.contains("Do not send it again") == true, answer.text)
         XCTAssertEqual(opener.smtpServers.count, 2, "Each send went out once")
+    }
+
+    func testGmailSendDraftUsesAFreshMessageIDSoDeletingTheDraftKeepsTheSentCopy() async throws {
+        let gmailDrafts = "[Gmail]/Drafts"
+        let gmailSent = "[Gmail]/Sent Mail"
+        let gmailTrash = "[Gmail]/Trash"
+
+        final class DeduplicatingGmailStore: @unchecked Sendable {
+            private let lock = NSLock()
+            struct Stored {
+                var id: Int
+                var data: Data
+                var messageID: String?
+                var labels: Set<String>
+                var uids: [String: UInt32]
+            }
+            private var nextID = 1
+            private var nextUID: [String: UInt32] = [:]
+            private var selected = ""
+            private var items: [Stored] = []
+
+            func append(to folder: String, data: Data) -> UInt32 {
+                lock.withLock {
+                    let messageID = MIMEMessage.parse(data).header("Message-ID")?.trimmingCharacters(in: .whitespaces)
+                    let uid = allocateUID(in: folder)
+                    if let messageID, let index = items.firstIndex(where: { $0.messageID == messageID }) {
+                        items[index].labels.insert(folder)
+                        items[index].uids[folder] = uid
+                        return uid
+                    }
+                    let id = nextID
+                    nextID += 1
+                    items.append(Stored(id: id, data: data, messageID: messageID, labels: [folder], uids: [folder: uid]))
+                    return uid
+                }
+            }
+
+            func deliverViaGmailSMTP(_ data: Data, sentFolder: String) {
+                _ = append(to: sentFolder, data: data)
+            }
+
+            func messages(in folder: String) -> [Data] {
+                lock.withLock { items.filter { $0.labels.contains(folder) }.map(\.data) }
+            }
+
+            func answer(_ command: String, _ literal: Data?, drafts: String, sent: String, trash: String) -> (String, String) {
+                lock.withLock {
+                    switch command {
+                    case let auth where auth.hasPrefix("AUTHENTICATE PLAIN"):
+                        return ("", "OK [CAPABILITY IMAP4rev1 UIDPLUS MOVE SPECIAL-USE X-GM-EXT-1] Signed in")
+                    case let list where list.hasPrefix(#"LIST "" "*""#):
+                        let boxes = [
+                            #"* LIST (\HasNoChildren) "/" "INBOX""#,
+                            #"* LIST (\HasNoChildren \Drafts) "/" "\#(drafts)""#,
+                            #"* LIST (\HasNoChildren \Sent) "/" "\#(sent)""#,
+                            #"* LIST (\HasNoChildren \Trash) "/" "\#(trash)""#,
+                        ]
+                        return (boxes.joined(separator: "\r\n") + "\r\n", "OK List completed")
+                    case let select where select.hasPrefix("SELECT"):
+                        selected = String(select.split(separator: "\"")[1])
+                        let count = items.filter { $0.labels.contains(selected) }.count
+                        return ("* \(count) EXISTS\r\n* OK [UIDVALIDITY 9] UIDs valid\r\n", "OK [READ-WRITE] Select completed")
+                    case let append where append.hasPrefix("APPEND"):
+                        let folder = String(append.split(separator: "\"")[1])
+                        let uid = allocateUID(in: folder)
+                        let data = literal ?? Data()
+                        let messageID = MIMEMessage.parse(data).header("Message-ID")?.trimmingCharacters(in: .whitespaces)
+                        if let messageID, let index = items.firstIndex(where: { $0.messageID == messageID }) {
+                            items[index].labels.insert(folder)
+                            items[index].uids[folder] = uid
+                        } else {
+                            let id = nextID
+                            nextID += 1
+                            items.append(Stored(id: id, data: data, messageID: messageID, labels: [folder], uids: [folder: uid]))
+                        }
+                        return ("", "OK [APPENDUID 9 \(uid)] Append completed")
+                    case let fetch where fetch.hasPrefix("UID FETCH") && fetch.hasSuffix("(BODY.PEEK[])"):
+                        let uid = UInt32(fetch.split(separator: " ")[2]) ?? 0
+                        guard let item = items.first(where: { $0.labels.contains(selected) && $0.uids[selected] == uid }) else {
+                            return ("", "OK Fetch completed")
+                        }
+                        let text = String(decoding: item.data, as: UTF8.self)
+                        return ("* 1 FETCH (UID \(uid) BODY[] {\(text.utf8.count)}\r\n\(text))\r\n", "OK Fetch completed")
+                    case let move where move.hasPrefix("UID MOVE "):
+                        let parts = move.split(separator: " ", maxSplits: 3)
+                        let uid = UInt32(parts[2]) ?? 0
+                        let target = String(parts[3].trimmingCharacters(in: CharacterSet(charactersIn: "\"")))
+                        guard let index = items.firstIndex(where: { $0.labels.contains(selected) && $0.uids[selected] == uid }) else {
+                            return ("", "OK Move completed")
+                        }
+                        let movedUID = allocateUID(in: target)
+                        if target == trash {
+                            items[index].labels = [trash]
+                            items[index].uids = [trash: movedUID]
+                        } else {
+                            items[index].labels.remove(selected)
+                            items[index].uids.removeValue(forKey: selected)
+                            items[index].labels.insert(target)
+                            items[index].uids[target] = movedUID
+                        }
+                        return ("* OK [COPYUID 9 \(uid) \(movedUID)]\r\n* 1 EXPUNGE\r\n", "OK Move completed")
+                    case let expunge where expunge.hasPrefix("UID EXPUNGE "):
+                        let uid = UInt32(expunge.split(separator: " ")[2]) ?? 0
+                        if selected == trash {
+                            items.removeAll { $0.labels.contains(trash) && $0.uids[trash] == uid }
+                        } else if let index = items.firstIndex(where: { $0.labels.contains(selected) && $0.uids[selected] == uid }) {
+                            items[index].labels.remove(selected)
+                            items[index].uids.removeValue(forKey: selected)
+                        }
+                        return ("", "OK Expunge completed")
+                    default:
+                        return ("", "OK Done")
+                    }
+                }
+            }
+
+            private func allocateUID(in folder: String) -> UInt32 {
+                let uid = (nextUID[folder] ?? 0) + 1
+                nextUID[folder] = uid
+                return uid
+            }
+        }
+
+        let store = DeduplicatingGmailStore()
+        let opener = FakeMailOpener(imap: {
+            FakeIMAPServer { command, literal in
+                store.answer(command, literal, drafts: gmailDrafts, sent: gmailSent, trash: gmailTrash)
+            }
+        }, sent: { data in
+            store.deliverViaGmailSMTP(data, sentFolder: gmailSent)
+        })
+        var settings = Self.settings
+        settings.imapHost = "imap.gmail.com"
+        settings.smtpHost = "smtp.gmail.com"
+        let session = makeSession(opener, settings: settings)
+        let transport = IMAPMailTransport(session: session, account: MailAccount(id: session.id, address: "dana@example.com",
+                                                                                 provider: .imap))
+
+        let composition = MailComposition(accountID: session.id, to: "haneul@example.com", bcc: "min@example.com",
+                                          subject: "Follow up", body: "Ready to ship.", inReplyTo: "<parent@example.com>",
+                                          references: "<root@example.com> <parent@example.com>")
+        let draftID = try await transport.saveDraft(composition)
+        let draftRaw = try XCTUnwrap(store.messages(in: gmailDrafts).first)
+        let draftMessageID = try XCTUnwrap(MIMEMessage.parse(draftRaw).header("Message-ID"))
+
+        let result = try await transport.sendDraft(draftID)
+        XCTAssertFalse(result.draftKept)
+        XCTAssertTrue(store.messages(in: gmailDrafts).isEmpty, "Draft was removed from Drafts")
+        XCTAssertTrue(store.messages(in: gmailTrash).isEmpty, "Draft was expunged from Trash")
+        let sentMessages = store.messages(in: gmailSent)
+        XCTAssertEqual(sentMessages.count, 1, "Sent copy must survive deleting the draft on Gmail")
+        let sentPart = MIMEMessage.parse(try XCTUnwrap(sentMessages.first))
+        let sentMessageID = try XCTUnwrap(sentPart.header("Message-ID"))
+        XCTAssertNotEqual(sentMessageID, draftMessageID)
+        XCTAssertEqual(sentPart.header("In-Reply-To"), "<parent@example.com>")
+        XCTAssertEqual(sentPart.header("References"), "<root@example.com> <parent@example.com>")
+        XCTAssertNil(sentPart.header("Bcc"))
+
+        let externalDraft = Data("From: dana@example.com\r\nTo: haneul@example.com\r\nSubject: Web draft\r\n\r\nNo message ID yet.\r\n".utf8)
+        let externalUID = store.append(to: gmailDrafts, data: externalDraft)
+        let externalResult = try await transport.sendDraft("9:\(externalUID):\(gmailDrafts)")
+        XCTAssertFalse(externalResult.draftKept)
+        XCTAssertTrue(store.messages(in: gmailDrafts).isEmpty)
+        XCTAssertEqual(store.messages(in: gmailSent).count, 2)
+        let externalSentID = MIMEMessage.parse(try XCTUnwrap(store.messages(in: gmailSent).last)).header("Message-ID")
+        XCTAssertNotNil(externalSentID?.range(of: #"^<[0-9a-f-]+@example\.com>$"#, options: .regularExpression))
+    }
+
+    func testReplacingMessageIDHandlesFoldedDuplicateMissingAndBodyHeaders() {
+        let foldedAndDuplicate = Data([
+            "From: dana@example.com",
+            "message-id:",
+            " <old-1@example.com>",
+            "Subject: Test",
+            "Message-ID : <old-2@example.com>",
+            "\t(comment)",
+            "Content-Type: text/plain",
+            "",
+            "Message-ID: <body-must-stay@example.com>",
+            "Hello",
+        ].joined(separator: "\r\n").utf8)
+        let replaced = String(decoding: IMAPMailSession.replacingMessageID(in: foldedAndDuplicate, with: "<fresh@example.com>"),
+                              as: UTF8.self)
+        XCTAssertEqual(replaced, [
+            "From: dana@example.com",
+            "Message-ID: <fresh@example.com>",
+            "Subject: Test",
+            "Content-Type: text/plain",
+            "",
+            "Message-ID: <body-must-stay@example.com>",
+            "Hello",
+        ].joined(separator: "\r\n"))
+
+        let missingLF = Data("From: dana@example.com\nTo: haneul@example.com\n\nBody\n".utf8)
+        let inserted = String(decoding: IMAPMailSession.replacingMessageID(in: missingLF, with: "<fresh@example.com>"), as: UTF8.self)
+        XCTAssertEqual(inserted, "From: dana@example.com\nTo: haneul@example.com\nMessage-ID: <fresh@example.com>\n\nBody\n")
     }
 
     func testAFolderWhoseUIDValidityIsZeroListsReadsWritesAndWatches() async throws {

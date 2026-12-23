@@ -138,7 +138,9 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   services have no web address for one message.
 - **Writing and sending.** A draft is a message saved in the account's Drafts (`APPEND`, `\Draft`), with
   its own `From`, `Date` and `Message-ID`; saving again saves a new one and deletes the one before.
-  Sending reads the draft as saved, sends it over SMTP to its To, Cc and Bcc with the Bcc line left out of
+  Sending reads the draft as saved, assigns a fresh `Message-ID` (replacing any on the draft so servers
+  that deduplicate by `Message-ID`, such as Gmail, keep the Sent copy distinct from the draft being
+  deleted), sends it over SMTP to its To, Cc and Bcc with the Bcc line left out of
   the message, keeps a copy in Sent unless the server already put one there (its `Message-ID` among the
   envelopes of Sent's newest 20 messages, or always on Gmail sending through `smtp.gmail.com`), and
   deletes the draft. Once the SMTP server took the message, the message is never sent again: the Sent
