@@ -1,0 +1,183 @@
+import Foundation
+import Observation
+
+@MainActor
+final class RailFeed {
+    struct Reading {
+        let session: SessionRecord
+        let options: ComposerSessionOptions
+        let content: SessionRailContent
+        let preferences: SessionRailPreferences
+        let isAttached: Bool
+        let suggestionProgress: [String: TaskSuggestionStore.Progress]
+        let stopping: Set<String>
+    }
+
+    var onRead: (Reading) -> Void = { _ in }
+    var suggestions: TaskSuggestionActions?
+
+    private static let pause = Duration.milliseconds(500)
+    private let model: AppModel
+    private var id: SessionRecord.ID?
+    private var generation = 0
+    private var readAt: ContinuousClock.Instant?
+    private var waiting: Task<Void, Never>?
+    private var git: SessionRailGitInfo?
+    private var sources = TaskInstructionSources(origin: .detected, paths: [])
+    private var gitKey: String?
+    private var gitRead: Task<Void, Never>?
+    private var terminals: [CodexBackgroundTerminal] = []
+    private var subagents: [AntigravityConversationStore.Subagent] = []
+    private var workKey: String?
+    private var work: Task<Void, Never>?
+    private var agentCalls = SessionRailAgents.Calls()
+    private var stopping: Set<String> = []
+
+    init(model: AppModel) {
+        self.model = model
+    }
+
+    func follow(_ id: SessionRecord.ID?) {
+        guard id != self.id else { return }
+        self.id = id
+        generation += 1
+        for task in [waiting, gitRead, work] { task?.cancel() }
+        (waiting, gitRead, work) = (nil, nil, nil)
+        (git, gitKey, workKey, readAt) = (nil, nil, nil, nil)
+        sources = TaskInstructionSources(origin: .detected, paths: [])
+        terminals = []
+        subagents = []
+        agentCalls = SessionRailAgents.Calls()
+        stopping = []
+        if id != nil { read() }
+    }
+
+    func refresh() {
+        guard id != nil else { return }
+        gitKey = nil
+        read()
+    }
+
+    func stop(_ key: String, _ work: @escaping @MainActor () async throws -> Void) {
+        guard let id, stopping.insert(key).inserted else { return }
+        read()
+        Task {
+            do { try await work() } catch {
+                guard self.id == id else { return }
+                stopping.remove(key)
+                read()
+            }
+        }
+    }
+
+    func read() {
+        waiting?.cancel()
+        waiting = nil
+        guard let id else { return }
+        generation += 1
+        let current = generation
+        readAt = .now
+        let reading = withObservationTracking { make(id) } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.readSoon()
+            }
+        }
+        guard let reading else { return }
+        followFolder(of: reading.session)
+        followWork(of: reading.session)
+        onRead(reading)
+    }
+
+    private func readSoon() {
+        guard waiting == nil else { return }
+        let left = readAt.map { Self.pause - (ContinuousClock.now - $0) } ?? .zero
+        guard left > .zero else { return read() }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: left)
+            guard !Task.isCancelled else { return }
+            self?.waiting = nil
+            self?.read()
+        }
+    }
+
+    private func make(_ id: SessionRecord.ID) -> Reading? {
+        guard let session = model.store.sessions.first(where: { $0.id == id }) else { return nil }
+        let entries = model.transcript(for: id).railEntries
+        let codex = model.codexRailStateBySessionID[id]
+        let usage = codex?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
+            ?? model.restoredCodexTokenUsageBySessionID[id]
+        let options = ComposerSessionOptionsProjection.make(
+            harness: session.harness, session: session, codexCapabilities: model.composerCodexCapabilities(for: session),
+            providerCapabilities: model.composerProviderCapabilities(for: session),
+            providerUsage: model.providerUsageBySessionID[id], codexTokenUsage: usage, entries: entries,
+            isAttached: model.isAttached(id))
+        let isRunning = session.status == .running || session.status == .waitingForApproval
+        let frame = isRunning ? SessionRailComputerFrame.latest(in: codex) : nil
+        let resolution = suggestions?.resolution
+        let content = SessionRailContent.make(
+            session: session, projectName: model.projects.displayName(for: session), instructionSources: sources,
+            git: git, options: options,
+            connectors: model.composerConnectorList(for: session, slot: options.connectors),
+            account: SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection)),
+            entries: entries, codexPlan: codex?.thread?.turns.last(where: { $0.plan != nil })?.plan,
+            pullRequest: model.pullRequests.pullRequest(for: id), pullRequestState: nil,
+            codexChanges: codex.map { CodexWorkSurfaceProjection.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
+            codexState: codex, antigravitySubagents: subagents,
+            generatedFiles: model.generatedFilesBySessionID[id] ?? [],
+            agentRuns: model.railAgentRuns(hostedBy: id), agentCalls: agentCalls,
+            childTasks: model.railChildTasks(of: id), backgroundTerminals: terminals,
+            sessionJobs: model.sessionJobs(of: id),
+            schedules: model.scheduledTasks.schedules(continuing: id),
+            preview: frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
+            suggestionResolution: resolution.map { read in { id in MainActor.assumeIsolated { read(id) } } })
+        var progress: [String: TaskSuggestionStore.Progress] = [:]
+        for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
+        return Reading(session: session, options: options, content: content,
+                       preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
+                       suggestionProgress: progress, stopping: stopping)
+    }
+
+    private func followFolder(of session: SessionRecord) {
+        let key = "\(session.workspaceURL.path(percentEncoded: false))|\(session.status)|\(session.completionState)"
+        guard key != gitKey else { return }
+        gitKey = key
+        gitRead?.cancel()
+        gitRead = Task { [weak self] in
+            guard let sources = self?.model.instructionSources(for: session) else { return }
+            let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
+            guard !Task.isCancelled, let self, git != self.git || sources != self.sources else { return }
+            self.git = git
+            self.sources = sources
+            self.read()
+        }
+    }
+
+    private func followWork(of session: SessionRecord) {
+        let key = "\(session.status)|\(session.providerSessionID ?? "")|\(model.isAttached(session.id))"
+        guard key != workKey else { return }
+        workKey = key
+        work?.cancel()
+        work = nil
+        guard model.hasRailWorkToRead(session) else { return }
+        let isRunning = session.status == .running || session.status == .waitingForApproval
+        work = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let hasWork = await self?.readWork(of: session) else { return }
+                try? await Task.sleep(for: isRunning || hasWork ? .seconds(5) : .seconds(30))
+            }
+        }
+    }
+
+    private func readWork(of session: SessionRecord) async -> Bool? {
+        let terminals = await model.codexBackgroundTerminals(of: session) ?? []
+        let subagents = await model.antigravitySubagents(of: session)
+        guard !Task.isCancelled else { return nil }
+        if terminals != self.terminals || subagents != self.subagents {
+            self.terminals = terminals
+            self.subagents = subagents
+            read()
+        }
+        return !terminals.isEmpty || subagents.contains { $0.status == .running }
+    }
+}

@@ -84,6 +84,10 @@ extension AppModel {
         }.value
     }
 
+    func hasRailWorkToRead(_ session: SessionRecord) -> Bool {
+        session.providerSessionID != nil && (session.harness == .codex || session.harness == .antigravityCLI)
+    }
+
     func codexBackgroundTerminals(of session: SessionRecord) async -> [CodexBackgroundTerminal]? {
         guard session.harness == .codex, let runtime = attachedRuntime(for: session.id),
               let controller = runtime.adapter as? any CodexBackgroundTerminalControlling else { return nil }

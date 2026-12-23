@@ -381,11 +381,20 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   hovered or selected option has a fill. Plans take a change request and MCP forms show their fields and validation.
   An answer follows the route the engine makes from the form input. Its result stays in the turn as a muted line,
   with the answers to a question or form underneath. A streaming update preserves the draft in the current card.
+- **Session rail.** A local task's rail stands beside its conversation with the Mac's cards: environment, settings,
+  context, usage, connectors, progress, outputs, changes, suggested tasks, agents and background tasks
+  (`SessionRailContent`). `WinUI/RailFeed.swift` reads them at most twice a second, and only while the rail is on
+  screen; `RailPane` redraws a card when what it shows changed. The rail is 280 px wide and keeps the Mac's rules for
+  when it fits (`SessionRailPlacement`); where it doesn't, it opens over the conversation, and Escape or a click
+  outside closes it. The header's button, Ctrl+Alt+I and the command palette show and hide it. A card's menu moves,
+  hides and shows cards, and Alt+click folds or opens them all. The Changes card names the pull request and opens it,
+  without its checks and merging; an agent's own conversation, a background command's output, dragging cards and a
+  paired computer's rail are missing.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
   settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`): Review and
-  Files stand where the Mac has its side panel, and splits, the session rail, the terminal, the activity view, forking
+  Files stand where the Mac has its side panel, and splits, the terminal, the activity view, forking
   and importing from other apps aren't listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
   it and gives the focus back.
 - **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's

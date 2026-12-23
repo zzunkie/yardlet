@@ -1,0 +1,232 @@
+import Foundation
+import UWP
+import WinUI
+
+extension RailCards {
+    func suggestions(_ suggestions: [ConversationTaskSuggestion]) -> UIElement {
+        limited(suggestions, to: 5) { suggestion($0) }
+    }
+
+    private func suggestion(_ suggestion: ConversationTaskSuggestion) -> UIElement {
+        let title = TaskSuggestionCard.title(suggestion)
+        let progress = reading.suggestionProgress[suggestion.id]
+        let open = Self.button(Self.row("\u{E8F2}", title), name: title, help: title) {}
+        open.flyout = TaskSuggestionCard.prompt(suggestion)
+        let line = Grid()
+        line.columnSpacing = 6
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        line.children.append(open)
+        if progress == .starting {
+            let words = Self.words(L10n.string("taskSuggestion.starting"), color: WindowsTheme.secondaryText)
+            try? Grid.setColumn(words, 1)
+            line.children.append(words)
+        } else if let offered = actions.suggestions {
+            let start = ConversationStyle.grayButton(L10n.string("Start")) { offered.start(suggestion) }
+            Self.shrink(start)
+            start.isEnabled = progress != .sending
+            try? AutomationProperties.setHelpText(start, title)
+            try? Grid.setColumn(start, 1)
+            line.children.append(start)
+            let dismiss = Self.iconButton(ComposerParts.Glyph.remove, name: L10n.format("Dismiss suggestion %@", title)) {
+                offered.dismiss(suggestion.id)
+            }
+            try? Grid.setColumn(dismiss, 2)
+            line.children.append(dismiss)
+        }
+        let stack = Self.stack([line], spacing: 4)
+        func add(_ words: String, color: ThemeColor, lines: Int32) {
+            let block = Self.words(words, color: color)
+            block.textWrapping = .wrap
+            block.maxLines = lines
+            block.margin = Thickness(left: Self.iconWidth + 8, top: 0, right: 0, bottom: 0)
+            stack.children.append(block)
+        }
+        let place = actions.suggestions?.startPlace(suggestion)
+            ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
+        let summary = place.summary(tldr: suggestion.tldr)
+        if !summary.isEmpty { add(summary, color: WindowsTheme.secondaryText, lines: 2) }
+        if case let .failed(reason)? = progress { add(reason, color: SidebarStyle.red, lines: 3) }
+        return stack
+    }
+
+    func agents(_ agents: SessionRailAgents) -> UIElement {
+        limited(agents.agents, to: 5) { agent($0) }
+    }
+
+    private func agent(_ agent: SessionRailAgents.Agent) -> UIElement {
+        let isUnderWay = agent.status.isUnderWay
+        let isStopping = reading.stopping.contains(agent.id)
+        var childID: UUID?
+        if case let .childTask(id) = agent.kind { childID = id }
+        let name = Self.words(agent.title, color: isUnderWay || agent.status == .idle ? WindowsTheme.text : WindowsTheme.secondaryText)
+        let glyph = agent.depth > 0 ? "\u{E72A}" : childID == nil ? "\u{E77B}" : ConversationStyle.Glyph.message
+        let detail = (agent.harnessLabel ?? agent.model).map { words in
+            let label = Self.words(words, color: WindowsTheme.tertiaryText)
+            label.maxWidth = 72
+            return label
+        }
+        let title = Self.row(glyph, name, trailing: detail.map { [$0] } ?? [])
+        let line = Grid()
+        line.minHeight = 24
+        line.columnSpacing = 8
+        line.margin = Thickness(left: Double(agent.depth) * 16, top: 0, right: 0, bottom: 0)
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        if let childID {
+            let open = actions.openTask
+            let button = Self.button(title, name: agent.title, help: agent.title) { open(childID) }
+            try? AutomationProperties.setHelpText(button, L10n.string("Open task"))
+            line.children.append(button)
+        } else {
+            try? ToolTipService.setToolTip(title, agent.title)
+            line.children.append(title)
+        }
+        if let status = status(of: agent, isStopping: isStopping) {
+            try? Grid.setColumn(status, 1)
+            line.children.append(status)
+        }
+        if agent.canStop, isUnderWay, let stop = actions.stopAgent {
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) { stop(agent) }
+            button.isEnabled = !isStopping
+            try? Grid.setColumn(button, 2)
+            line.children.append(button)
+        }
+        return line
+    }
+
+    private func status(of agent: SessionRailAgents.Agent, isStopping: Bool) -> TextBlock? {
+        switch agent.status {
+        case .pending: return Self.words(L10n.string("Pending"), color: WindowsTheme.secondaryText)
+        case .running:
+            guard !isStopping else { return Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText) }
+            guard let startedAt = agent.startedAt else {
+                return Self.words(L10n.string("Working"), color: WindowsTheme.secondaryText)
+            }
+            return elapsed(since: startedAt)
+        case .waiting:
+            return Self.words(L10n.string(agent.waitingFor == .input ? "Needs input" : "Needs approval"), color: ComposerParts.orange)
+        case .completed: return Self.words(L10n.string("Completed"), color: WindowsTheme.tertiaryText)
+        case .failed: return Self.words(L10n.string("Failed"), color: SidebarStyle.red)
+        case .stopped: return Self.words(L10n.string("Stopped"), color: WindowsTheme.tertiaryText)
+        case .idle: return nil
+        }
+    }
+
+    private func elapsed(since start: Date) -> TextBlock {
+        let label = Self.words("", color: WindowsTheme.secondaryText)
+        let update = { label.text = BackgroundTasksProjection.elapsedText(since: start, now: Date()) }
+        update()
+        ticks.add(eachSecond: true, update)
+        return label
+    }
+
+    func background(_ content: SessionRailContent) -> UIElement {
+        let now = Date()
+        let calendar = Calendar.autoupdatingCurrent
+        let timed: [(date: Date?, row: UIElement)] = content.sessionJobs.map { ($0.nextRun(after: now)?.date, job($0)) }
+            + content.schedules.map { (ScheduleRunPolicy.nextRun(of: $0, now: now, calendar: calendar), schedule($0)) }
+        let soonest = timed.enumerated().sorted { a, b in
+            let x = a.element.date ?? .distantFuture, y = b.element.date ?? .distantFuture
+            return x != y ? x < y : a.offset < b.offset
+        }
+        let tasks = content.backgroundTasks?.rows ?? []
+        let rows = soonest.map(\.element.row) + tasks.map { task($0) } + content.backgroundTerminals.map { terminal($0) }
+        let list = limited(rows, to: 4) { $0 }
+        let stoppable = (actions.stopTask == nil ? 0 : tasks.filter { $0.canStop && !reading.stopping.contains($0.id) }.count)
+            + (actions.stopTerminal == nil ? 0
+                : content.backgroundTerminals.filter { !reading.stopping.contains($0.id) }.count)
+        if stoppable > 1, let stopAll = actions.stopEverything {
+            let button = Self.textButton(L10n.string("Stop all"), action: stopAll)
+            try? ToolTipService.setToolTip(button, L10n.string("Stop all running tasks?"))
+            list.children.append(button)
+        }
+        return list
+    }
+
+    private func twoLines(_ glyph: String, _ title: String, color: ThemeColor = WindowsTheme.text, mark: FrameworkElement? = nil,
+                          detail: @escaping () -> String) -> Grid {
+        let below = Self.words(detail(), color: WindowsTheme.secondaryText)
+        below.textWrapping = .wrap
+        below.maxLines = 2
+        ticks.add(eachSecond: false) { below.text = detail() }
+        let line = ConversationStyle.row(mark.map { [$0, below] } ?? [below], spacing: 4)
+        let row = Self.row(glyph, Self.stack([Self.words(title, color: color), mark == nil ? below : line], spacing: 1))
+        if let icon = row.children.first as? FontIcon {
+            icon.verticalAlignment = .top
+            icon.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        }
+        row.margin = Thickness(left: 0, top: 3, right: 0, bottom: 3)
+        return row
+    }
+
+    private func job(_ job: ClaudeSessionJob) -> UIElement {
+        let title = SessionJobText.title(job)
+        let row = twoLines(job.kind == .once ? ConversationStyle.Glyph.clock : ComposerParts.Glyph.retry, title) {
+            SessionJobText.detail(job, now: Date())
+        }
+        try? ToolTipService.setToolTip(row, job.prompt)
+        try? AutomationProperties.setName(row, "\(title), \(SessionJobText.detail(job, now: Date()))")
+        return row
+    }
+
+    private func schedule(_ schedule: ScheduledTask) -> UIElement {
+        let detail = {
+            let now = Date()
+            return ScheduleText.railDetail(schedule, nextRun: ScheduleRunPolicy.nextRun(
+                of: schedule, now: now, calendar: .autoupdatingCurrent), now: now)
+        }
+        let row = twoLines(schedule.trigger.isRecurring ? ComposerParts.Glyph.retry : ConversationStyle.Glyph.clock,
+                           schedule.name, color: schedule.isEnabled ? WindowsTheme.text : WindowsTheme.secondaryText,
+                           mark: SchedulesPane.stateMark(schedule), detail: detail)
+        guard let open = actions.openSchedule else { return row }
+        let button = Self.button(row, name: schedule.name, help: L10n.format("Open %@ in Scheduled tasks", schedule.name)) {
+            open(schedule.id)
+        }
+        try? AutomationProperties.setItemStatus(button, detail())
+        return button
+    }
+
+    private func task(_ row: BackgroundTasksProjection.Row) -> UIElement {
+        let isStopping = reading.stopping.contains(row.id)
+        let state = isStopping ? Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText) : elapsed(since: row.startedAt)
+        var trailing: [FrameworkElement] = [state]
+        if row.canStop, let stop = actions.stopTask {
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(row.activity) }
+            button.isEnabled = !isStopping
+            trailing.append(button)
+        }
+        let line = Self.row("\u{E9F5}", row.title, trailing: trailing)
+        line.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
+        try? ToolTipService.setToolTip(line, row.title)
+        return line
+    }
+
+    private func terminal(_ terminal: CodexBackgroundTerminal) -> UIElement {
+        let title = Self.words(terminal.command.isEmpty ? L10n.string("Background terminal") : terminal.command)
+        title.fontFamily = ConversationStyle.codeFont()
+        var trailing: [FrameworkElement] = []
+        let isStopping = reading.stopping.contains(terminal.id)
+        if isStopping { trailing.append(Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText)) }
+        if let stop = actions.stopTerminal {
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(terminal) }
+            button.isEnabled = !isStopping
+            trailing.append(button)
+        }
+        let line = Self.row("\u{E756}", title, trailing: trailing)
+        try? ToolTipService.setToolTip(line, terminal.command)
+        return line
+    }
+
+    func preview(_ preview: SessionRailPreview) -> UIElement? {
+        guard case let .computer(frame) = preview.source else { return nil }
+        let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
+        let image = Border()
+        image.child = ConversationImages.tile(picture, isOneOfSeveral: true)
+        image.maxHeight = 156
+        let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
+                                                                    brush: SidebarStyle.green.brush),
+                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)], spacing: 8)
+        let stack = Self.stack([image, caption], spacing: 8)
+        try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
+        return stack
+    }
+}

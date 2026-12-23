@@ -1,0 +1,179 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class RailPane {
+    let view = ScrollViewer()
+    var isRaised = false {
+        didSet { if isRaised != oldValue { inset() } }
+    }
+
+    static let drawnKinds: Set<SessionRailCardKind> = [
+        .environment, .settings, .context, .usage, .connectors, .progress, .outputs, .changes, .suggestions, .agents,
+        .backgroundTasks, .preview
+    ]
+
+    private let preferences: SessionRailPreferenceStore
+    private let workspaces: TaskWorkspaceStore
+    private let log: QAEventLog
+    private let makeActions: @MainActor (RailFeed.Reading) -> RailActions
+    private let stack = StackPanel()
+    private var cards: [SessionRailCardKind: RailCard] = [:]
+    private var order: [SessionRailCardKind] = []
+    private var reading: RailFeed.Reading?
+    private var showsAll: Set<SessionRailCardKind> = []
+    private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
+
+    init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
+         actions: @escaping @MainActor (RailFeed.Reading) -> RailActions) {
+        self.preferences = preferences
+        self.workspaces = workspaces
+        self.log = log
+        makeActions = actions
+        stack.spacing = Double(SessionRailPlacement.cardSpacing)
+        view.content = stack
+        view.verticalScrollBarVisibility = .auto
+        view.horizontalScrollBarVisibility = .disabled
+        view.unloaded.addHandler { [weak self] _, _ in self?.stopClock() }
+        view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
+        try? AutomationProperties.setName(view, L10n.string("Session details"))
+        inset()
+    }
+
+    func show(_ next: RailFeed.Reading) {
+        if next.session.id != reading?.session.id {
+            showsAll = []
+            for card in cards.values { card.put(nil, drawing: nil) }
+            _ = try? view.changeView(nil, 0, nil, true)
+        }
+        let isNew = reading?.session.id != next.session.id
+        reading = next
+        draw()
+        if isNew { log.write("session rail cards: \(order.map(\.rawValue).joined(separator: " "))") }
+    }
+
+    private func inset() {
+        stack.margin = Thickness(left: isRaised ? 12 : 4, top: 12, right: 12, bottom: 16)
+    }
+
+    private var folds: SessionRailFolds {
+        get { reading.map { workspaces.state(for: $0.session.id).railFolds } ?? SessionRailFolds() }
+        set { if let reading { workspaces.state(for: reading.session.id).railFolds = newValue } }
+    }
+
+    private func draw() {
+        guard let reading else { return }
+        let content = reading.content
+        let kinds = content.cards(preferences.preferences).filter(Self.drawnKinds.contains)
+        let folds = folds
+        let actions = makeActions(reading)
+        for kind in kinds {
+            let card = cards[kind] ?? make(kind)
+            let isFolded = folds.isFolded(kind)
+            card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
+            guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
+            card.ticks.clear()
+            var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
+            body.showAll = { [weak self] in self?.showAll(kind) }
+            card.put(body.element(kind), drawing: reading)
+        }
+        if kinds != order {
+            order = kinds
+            stack.children.clear()
+            for kind in kinds { if let card = cards[kind] { stack.children.append(card.view) } }
+        }
+        runClock()
+    }
+
+    func redraw(_ kind: SessionRailCardKind) {
+        cards[kind]?.put(nil, drawing: nil)
+        draw()
+    }
+
+    private func showAll(_ kind: SessionRailCardKind) {
+        showsAll.insert(kind)
+        redraw(kind)
+    }
+
+    private func make(_ kind: SessionRailCardKind) -> RailCard {
+        let card = RailCard(kind)
+        card.onToggle = { [weak self] all in self?.toggle(kind, all: all) }
+        card.fillMenu = { [weak self] menu in self?.fill(menu, for: kind) }
+        cards[kind] = card
+        return card
+    }
+
+    private func toggle(_ kind: SessionRailCardKind, all: Bool) {
+        let folding = !folds.isFolded(kind)
+        var next = folds
+        if all { next.setAll(folded: folding) } else { next.setFolded(kind, folding) }
+        folds = next
+        log.write("session rail card: \(kind.rawValue) \(folding ? "folded" : "opened")")
+        draw()
+    }
+
+    private func fill(_ menu: MenuFlyout, for kind: SessionRailCardKind) {
+        let shown = order
+        if let index = shown.firstIndex(of: kind) {
+            for (title, offset) in [(L10n.string("Move up"), -1), (L10n.string("Move down"), 1)] {
+                let item = ComposerParts.menuItem(title) { [weak self] in
+                    self?.change { $0.move(kind, by: offset, among: shown) }
+                }
+                item.isEnabled = shown.indices.contains(index + offset)
+                menu.items.append(item)
+            }
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        let show = MenuFlyoutSubItem()
+        show.text = L10n.string("Show")
+        for other in SessionRailCardKind.allCases where other.canHide && Self.drawnKinds.contains(other) {
+            let item = ToggleMenuFlyoutItem()
+            item.text = other.title
+            let isHidden = preferences.preferences.isHidden(other)
+            item.isChecked = !isHidden
+            item.click.addHandler { [weak self] _, _ in self?.change { $0.setHidden(other, !isHidden) } }
+            show.items.append(item)
+        }
+        menu.items.append(show)
+        menu.items.append(ComposerParts.menuItem(L10n.string("Reset to defaults")) { [weak self] in
+            self?.folds = SessionRailFolds()
+            self?.change { $0.reset() }
+        })
+    }
+
+    private func change(_ change: (inout SessionRailPreferences) -> Void) {
+        preferences.update(change)
+        draw()
+    }
+
+    private func runClock() {
+        let ticks = order.compactMap { cards[$0]?.ticks }
+        let eachSecond = ticks.contains { !$0.everySecond.isEmpty }
+        guard view.isLoaded, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
+        guard clock?.eachSecond != eachSecond else { return }
+        stopClock()
+        clock = (eachSecond, Task { [weak self] in
+            var seconds = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(eachSecond ? 1 : 30))
+                guard !Task.isCancelled, let self else { return }
+                seconds += eachSecond ? 1 : 30
+                self.tick(halfMinute: seconds % 30 == 0)
+            }
+        })
+    }
+
+    private func stopClock() {
+        clock?.task.cancel()
+        clock = nil
+    }
+
+    private func tick(halfMinute: Bool) {
+        for kind in order {
+            guard let ticks = cards[kind]?.ticks else { continue }
+            for update in ticks.everySecond { update() }
+            if halfMinute { for update in ticks.everyHalfMinute { update() } }
+        }
+    }
+}

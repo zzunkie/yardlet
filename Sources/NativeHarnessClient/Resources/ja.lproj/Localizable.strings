@@ -2374,6 +2374,7 @@
 "Reset to defaults" = "デフォルトに戻す";
 "Reorder %@" = "%@ の順序を変更";
 "Option-click folds or opens every card" = "Option キーを押しながらクリックするとすべてのカードを一括で開閉します";
+"Alt+click folds or opens every card" = "Alt キーを押しながらクリックするとすべてのカードを一括で開閉します";
 "Move %@ up" = "%@ を上に移動";
 "Move %@ down" = "%@ を下に移動";
 "Copy path" = "パスをコピー";

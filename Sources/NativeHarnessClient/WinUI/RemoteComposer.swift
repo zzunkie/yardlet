@@ -284,7 +284,9 @@ final class RemoteComposer {
             }
             if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                          reportsContextWindow: options.reportsContextWindow) {
-                card.trailing.children.append(ComposerParts.contextRing(summary, compact: compact(shown, taskID: taskID)))
+                card.trailing.children.append(ComposerParts.contextRing(ContextUsageDetails(
+                    summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
+                    compact: compact(shown, taskID: taskID))))
             }
             for control in chips.trailing(options) {
                 (control as? Control)?.isEnabled = shown.isConnected
@@ -317,13 +319,12 @@ final class RemoteComposer {
         showSendable()
     }
 
-    private func compact(_ shown: Shown, taskID: String)
-        -> (title: String, isAvailable: Bool, reason: String, run: () -> Void)? {
+    private func compact(_ shown: Shown, taskID: String) -> ContextUsageDetails.Compact? {
         guard let offer = shown.compact else { return nil }
-        return (L10n.string("Compact session"), offer.isAvailable, offer.reason, { [weak self] in
+        return .init(title: L10n.string("Compact session"), isAvailable: offer.isAvailable, reason: offer.reason) { [weak self] in
             self?.log.write("remote compact")
             self?.model.compact(taskID)
-        })
+        }
     }
 
     private var hasMessage: Bool {

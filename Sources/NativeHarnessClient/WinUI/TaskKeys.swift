@@ -10,6 +10,7 @@ final class TaskKeys {
     var newTask: () -> Void = {}
     var openModelMenu: (() -> Void)?
     var openSettings: (() -> Void)?
+    var toggleRail: (() -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
     var isCovered: () -> Bool = { false }
     var findOnPage: () -> Bool = { false }
@@ -71,6 +72,9 @@ final class TaskKeys {
         case (UWP.VirtualKey.m.rawValue, true, true, false):
             guard openModelMenu != nil else { return nil }
             return { [weak self] in self?.openModelMenu?() }
+        case (UWP.VirtualKey.i.rawValue, true, false, true):
+            guard toggleRail != nil else { return nil }
+            return { [weak self] in self?.toggleRail?() }
         case (UWP.VirtualKey.k.rawValue, true, false, false):
             return { [weak self] in self?.openPalette(focused) }
         case (UWP.VirtualKey.b.rawValue, true, false, false), (220, true, false, false):

@@ -93,7 +93,9 @@ enum DesktopSurfaceRegistry {
                 windowsRemote: .parallelLegacy(files: ["WinUI/RemoteComposer.swift"]))
         case .sidePanelFiles, .sidePanelReview:
             Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .capabilityGated)
-        case .sessionRail, .sidePanelTerminal, .mail, .calendar:
+        case .sessionRail:
+            Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .pendingWinUI)
+        case .sidePanelTerminal, .mail, .calendar:
             Row(macOSRemote: .capabilityGated, windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
         case .sidePanelBrowser:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteBrowserPanel.swift"]),

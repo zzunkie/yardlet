@@ -150,8 +150,8 @@ enum ComposerParts {
             = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
     }
 
-    static func contextRing(_ summary: ComposerContextSummary, compact: (title: String, isAvailable: Bool,
-                                                                         reason: String, run: () -> Void)?) -> Button {
+    static func contextRing(_ details: ContextUsageDetails) -> Button {
+        let summary = details.summary
         let button = Button()
         styleFlat(button, radius: 12)
         button.width = 24
@@ -173,41 +173,13 @@ enum ComposerParts {
         try? AutomationProperties.setName(button, L10n.string("Context window"))
         try? ToolTipService.setToolTip(button, summary.help)
 
-        let details = StackPanel()
-        details.spacing = 6
-        details.minWidth = 220
-        details.maxWidth = 300
-        let heading = label(L10n.string("Context window"), size: 13, color: WindowsTheme.text, weight: 600)
-        details.children.append(heading)
-        let numbers = label(summary.summaryText ?? L10n.string("Unavailable"), size: 12)
-        numbers.textWrapping = .wrap
-        numbers.maxLines = 0
-        details.children.append(numbers)
-        for row in summary.legend {
-            let line = label("\(row.name)  \(row.tokensText) · \(row.shareText)", size: 12,
-                             color: WindowsTheme.tertiaryText, weight: 400)
-            details.children.append(line)
-        }
-        if let hint = summary.autoCompactHint {
-            details.children.append(label(hint, size: 12, color: WindowsTheme.tertiaryText, weight: 400))
-        }
         let flyout = Flyout()
-        if let compact {
-            let action = Button()
-            action.content = compact.title
-            action.isEnabled = compact.isAvailable
-            try? AutomationProperties.setName(action, compact.title)
-            if !compact.isAvailable { try? ToolTipService.setToolTip(action, compact.reason) }
-            var shown: Flyout?
-            flyout.opened.addHandler { sender, _ in shown = sender as? Flyout }
-            flyout.closed.addHandler { _, _ in shown = nil }
-            action.click.addHandler { _, _ in
-                try? shown?.hide()
-                compact.run()
-            }
-            details.children.append(action)
-        }
-        flyout.content = details
+        var shown: Flyout?
+        flyout.opened.addHandler { sender, _ in shown = sender as? Flyout }
+        flyout.closed.addHandler { _, _ in shown = nil }
+        let content = details.element { try? shown?.hide() }
+        content.width = 292
+        flyout.content = content
         button.flyout = flyout
         return button
     }

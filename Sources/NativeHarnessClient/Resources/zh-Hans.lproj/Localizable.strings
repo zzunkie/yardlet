@@ -2374,6 +2374,7 @@
 "Reset to defaults" = "恢复默认设置";
 "Reorder %@" = "重新排序 %@";
 "Option-click folds or opens every card" = "按住 Option 键点按可折叠或展开所有卡片";
+"Alt+click folds or opens every card" = "按住 Alt 键点按可折叠或展开所有卡片";
 "Move %@ up" = "将 %@ 上移";
 "Move %@ down" = "将 %@ 下移";
 "Copy path" = "拷贝路径";

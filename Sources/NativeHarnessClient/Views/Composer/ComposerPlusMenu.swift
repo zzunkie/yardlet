@@ -340,16 +340,7 @@ struct ComposerConnectorsMenu: View {
     }
 
     static func footnotes(list: ComposerConnectorList, switches: Bool) -> [String] {
-        var notes: [String] = []
-        if switches, list.rows.contains(where: { $0.state == .offInTask }) {
-            notes.append(list.toolListFollowsNextTurn
-                ? L10n.string("A connector turned off here stops at once; the task's tool list follows from its next turn.")
-                : L10n.string("A connector turned off here stops at once; the task's tool list follows when it next starts or resumes."))
-        }
-        if list.rows.isEmpty {
-            notes.append(L10n.string("No connectors yet."))
-        }
-        return notes
+        list.footnotes(switches: switches)
     }
 
     static func entries(list: ComposerConnectorList, onManage: (() -> Void)?, onAdd: (() -> Void)? = nil,

@@ -150,11 +150,8 @@ final class TaskComposer {
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
-        chips.prepareModels = { [weak self] hasChoices in
-            guard let self, let session = self.session else { return }
-            await self.model.prepareModelPicker(for: session, hasChoices: hasChoices)
-        }
-        chips.prepare = { [weak self] in await self?.prepare() }
+        chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
+        chips.prepare = { [weak self] in await self?.prepareSettings() }
     }
 
     func focus() {
@@ -176,6 +173,11 @@ final class TaskComposer {
 
     func openModelMenu() {
         chips.openModelMenu()
+    }
+
+    func prepareModels(hasChoices: Bool) async {
+        guard let session else { return }
+        await model.prepareModelPicker(for: session, hasChoices: hasChoices)
     }
 
     func refreshFolder() {
@@ -293,7 +295,7 @@ final class TaskComposer {
         log.write("account move: \(shown?.accountMove ?? "none")")
     }
 
-    private func signInConnector(_ id: UUID) {
+    func signInConnector(_ id: UUID) {
         guard let center = model.connectorCenter, let record = center.record(id) else { return }
         if center.needsAccountApp(for: record) || record.needsSetupBeforeConnecting
             || (record.authorization == .token && record.status == .signInRequired) {
@@ -345,7 +347,9 @@ final class TaskComposer {
         card.trailing.children.clear()
         if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                      reportsContextWindow: options.reportsContextWindow) {
-            card.trailing.children.append(ComposerParts.contextRing(summary, compact: compact(options, shown)))
+            card.trailing.children.append(ComposerParts.contextRing(ContextUsageDetails(
+                summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns, compact: compact(options),
+                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) })))
         }
         for control in chips.trailing(options) { card.trailing.children.append(control) }
         if let running = runningFollowUp {
@@ -364,12 +368,17 @@ final class TaskComposer {
         card.fitTaskControls(modelLabel: chips.modelLabel)
     }
 
-    private func compact(_ options: ComposerSessionOptions, _ shown: Shown)
-        -> (title: String, isAvailable: Bool, reason: String, run: () -> Void)? {
-        guard let path = options.compact else { return nil }
+    func chooseContextLimit(_ value: String, _ options: ComposerSessionOptions) {
+        guard let id = options.contextLimit?.selector.id else { return }
+        choose(id, value, .providerOption)
+    }
+
+    func compact(_ options: ComposerSessionOptions) -> ContextUsageDetails.Compact? {
+        guard let path = options.compact, let shown else { return nil }
         let reason = shown.isRunning ? L10n.format("Available when %@ finishes this turn", options.harnessName)
             : L10n.string("Available when reconnected")
-        return (L10n.string("Compact session"), !shown.isRunning && shown.isAttached, reason, { [weak self] in
+        return .init(title: L10n.string("Compact session"), isAvailable: !shown.isRunning && shown.isAttached,
+                     reason: reason) { [weak self] in
             guard let self, let session = self.session else { return }
             switch path {
             case let .providerCommand(command):
@@ -377,7 +386,7 @@ final class TaskComposer {
             case .codexCommand:
                 self.runCodexCommand(.compact)
             }
-        })
+        }
     }
 
     private func showSendable() {
@@ -518,7 +527,7 @@ final class TaskComposer {
             isPreparingCommands = true
             showCommands()
             Task {
-                await prepare()
+                await prepareSettings()
                 guard sessionID == session.id else { return }
                 isPreparingCommands = false
                 showCommands()
@@ -651,7 +660,7 @@ final class TaskComposer {
         Task { await model.interrupt(session) }
     }
 
-    private func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {
+    func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {
         guard let session, let choice = apply.choice(id: id, value: value) else { return }
         log.write("composer \(id): \(value)")
         Task {
@@ -663,7 +672,7 @@ final class TaskComposer {
         }
     }
 
-    private func prepare() async {
+    func prepareSettings() async {
         guard let session else { return }
         switch ComposerSessionOptionsProjection.wiring(for: session.harness).settings {
         case .codexModels: await model.loadCodexModels(for: session)
@@ -671,7 +680,7 @@ final class TaskComposer {
         }
     }
 
-    private func runCodexCommand(_ command: CodexComposerCommand) {
+    func runCodexCommand(_ command: CodexComposerCommand) {
         guard let session else { return }
         Task { await model.runCodexComposerCommand(command, in: session) }
     }

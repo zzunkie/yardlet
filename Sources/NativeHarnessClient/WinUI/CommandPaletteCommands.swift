@@ -8,6 +8,7 @@ struct CommandPaletteCommands {
     let splitter: SidebarSplitter
     var shown: SessionRecord?
     var panel: TaskSidePanel?
+    var rail: RailFrame?
     var newTask: (@MainActor () -> Void)?
     var showTask: @MainActor (UUID) -> Void
     var showArchived: (@MainActor () -> Void)?
@@ -25,6 +26,12 @@ struct CommandPaletteCommands {
                                         title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),
                                         subtitle: L10n.string("Change the task navigation layout."),
                                         systemName: "sidebar.left", keys: "Ctrl+B", action: { splitter.toggle() }))
+        if let rail, shown != nil {
+            items.append(CommandPaletteItem(
+                id: "toggle-session-rail", title: rail.toggleTitle,
+                subtitle: L10n.string("The task's environment, settings, context, changes and progress beside the conversation."),
+                systemName: "list.bullet.rectangle", keys: "Ctrl+Alt+I", action: { rail.toggle() }))
+        }
         if let panel, shown != nil { items += panelItems(panel) }
         if let showArchived {
             items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),

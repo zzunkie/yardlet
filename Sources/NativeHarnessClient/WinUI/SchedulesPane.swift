@@ -286,7 +286,7 @@ final class SchedulesPane {
         return button
     }
 
-    private static func stateMark(_ schedule: ScheduledTask) -> FrameworkElement? {
+    static func stateMark(_ schedule: ScheduledTask) -> FrameworkElement? {
         if schedule.state.stopReason == .repeatedFailures {
             return SidebarStyle.glyph("\u{E7BA}", size: 9, color: SidebarStyle.orange)
         }

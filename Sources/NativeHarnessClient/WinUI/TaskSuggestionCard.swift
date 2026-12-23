@@ -128,7 +128,7 @@ final class TaskSuggestionCard {
         }
     }
 
-    private static func title(_ suggestion: ConversationTaskSuggestion) -> String {
+    static func title(_ suggestion: ConversationTaskSuggestion) -> String {
         suggestion.title ?? L10n.string("Untitled task")
     }
 
@@ -281,7 +281,7 @@ final class TaskSuggestionCard {
         return run
     }
 
-    private static func prompt(_ suggestion: ConversationTaskSuggestion) -> Flyout {
+    static func prompt(_ suggestion: ConversationTaskSuggestion) -> Flyout {
         let words = StackPanel()
         words.spacing = 6
         words.width = popoverWidth

@@ -33,7 +33,14 @@ final class MainWindow {
     private var shownSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
     private let taskPane = Grid()
-    private lazy var localPanel = TaskSidePanel(conversation: taskPane, log: log)
+    private let railChips = ComposerOptionChips()
+    private lazy var railFeed = RailFeed(model: model)
+    private lazy var railPane = RailPane(
+        preferences: model.sessionRailPreferences, workspaces: model.taskWorkspaces, log: log
+    ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
+    private lazy var rail = RailFrame(conversation: taskPane, pane: railPane, feed: railFeed,
+                                      workspaces: model.taskWorkspaces, log: log)
+    private lazy var localPanel = TaskSidePanel(conversation: rail.view, log: log)
     private var newTask: NewTaskPane?
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
@@ -56,7 +63,10 @@ final class MainWindow {
     private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
-        didSet { model.setShowsTasks(shown == .task, inWindow: windowID) }
+        didSet {
+            model.setShowsTasks(shown == .task, inWindow: windowID)
+            rail.setPaused(shown != .task)
+        }
     }
     private let windowID = UUID()
     var onTrayPreferenceChange: () -> Void = {}
@@ -163,6 +173,7 @@ final class MainWindow {
         self.header = header
         let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
         self.chrome = chrome
+        connectRail()
         chrome.body.child = localPanel.view
         chrome.footer.child = notices.view
         WindowChrome.styleContent(content)
@@ -191,6 +202,10 @@ final class MainWindow {
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
+        keys.toggleRail = { [weak self] in
+            guard let self, self.shown == .task else { return }
+            self.rail.toggle()
+        }
         keys.openPalette = { [weak self] focused in self?.showPalette(from: focused) }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in
@@ -235,6 +250,7 @@ final class MainWindow {
             guard let self else { return }
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
             self.composer.refreshFolder()
+            if args?.windowActivationState != .deactivated { self.railFeed.refresh() }
             SidebarBlink.shared.refresh()
         }
         QABackground.open(window)
@@ -383,6 +399,7 @@ final class MainWindow {
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = shown == .task ? selectedSession : nil
         commands.panel = localPanel
+        commands.rail = shown == .task ? rail : nil
         commands.newTask = { [weak self] in self?.showHome() }
         commands.showArchived = { [weak self] in self?.showArchived() }
         commands.importConversation = { [weak self] in
@@ -640,7 +657,7 @@ final class MainWindow {
             .local(id: $0.id, workspace: $0.workspaceURL, additionalRoots: $0.additionalRootURLs)
         })
         if shown == .task {
-            header?.show(session, actions: actions, panel: localPanel)
+            header?.show(session, actions: actions, panel: localPanel, rail: rail)
         } else if shown != .remote {
             header?.show(nil)
         }
@@ -652,6 +669,8 @@ final class MainWindow {
                 model.taskSuggestionActions(for: session, askForFolder: { [weak self] in self?.askForTaskFolder() },
                                             openTask: { [weak self] in self?.model.revealTask($0) })
             }
+            railFeed.suggestions = timeline.suggestions
+            rail.show(session?.id)
         }
         let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
         timeline.workspaceURL = session?.workspaceURL
@@ -663,6 +682,90 @@ final class MainWindow {
                 loggedAnswer = line
                 log.write(line)
             }
+        }
+    }
+
+    private func connectRail() {
+        rail.isPanelOpen = { [weak self] in self?.localPanel.state.mode != nil }
+        railFeed.onRead = { [weak self] in self?.railPane.show($0) }
+        railChips.host = { [weak self] in self?.root }
+        railChips.choose = { [weak self] id, value, apply in self?.composer.choose(id, value, apply) }
+        railChips.prepareModels = { [weak self] in await self?.composer.prepareModels(hasChoices: $0) }
+        railChips.prepare = { [weak self] in await self?.composer.prepareSettings() }
+        railChips.redraw = { [weak self] in
+            self?.railFeed.read()
+            self?.railPane.redraw(.settings)
+        }
+    }
+
+    private func railActions(_ reading: RailFeed.Reading) -> RailActions {
+        let session = reading.session
+        var actions = RailActions(chips: railChips)
+        actions.openURL = { WindowsBrowser.openLink($0) }
+        actions.reveal = { WindowsFileExplorer.reveal($0) }
+        actions.openFile = { url in
+            let opens = SessionRailContent.documentExtensions.contains(url.pathExtension.lowercased())
+            if opens { WindowsFileExplorer.open(url) } else { WindowsFileExplorer.reveal(url) }
+        }
+        actions.openChanges = { [weak self] in
+            guard let self, self.localPanel.state.mode != .review else { return }
+            self.localPanel.toggle(.review)
+        }
+        if TaskAccountSwitch.supports(session.harness) {
+            actions.chooseAccount = { [weak self] in self?.actions?.chooseAccount(session.id) }
+        }
+        actions.chooseOption = { [weak self] id, value, apply in self?.composer.choose(id, value, apply) }
+        actions.compact = composer.compact(reading.options)
+        actions.setConnector = { [weak self] id, on in self?.model.connectorCenter?.setConnector(id, on: on, inTask: session.id) }
+        actions.signInConnector = { [weak self] in self?.composer.signInConnector($0) }
+        actions.manageConnectors = { [weak self] in self?.composer.onManageConnectors?($0) }
+        actions.suggestions = timeline.suggestions
+        actions.openTask = { [weak self] in self?.show(.task($0)) }
+        actions.openSchedule = { [weak self] in self?.showSchedule($0) }
+        connectStops(reading, to: &actions)
+        return actions
+    }
+
+    private func connectStops(_ reading: RailFeed.Reading, to actions: inout RailActions) {
+        let session = reading.session, model = model, feed = railFeed
+        let stopSubtask: @MainActor (_ key: String, _ activity: HarnessActivity) -> Void = { key, activity in
+            feed.stop(key) { try await model.stopClaudeSubtask(activityID: activity.id, from: session) }
+        }
+        actions.stopAgent = { agent in
+            switch agent.kind {
+            case let .harnessSubtask(activity): stopSubtask(agent.id, activity)
+            case let .yardletAgent(id?, _):
+                guard let run = model.sessionTools.run(id) else { return }
+                feed.stop(agent.id) { await model.stopAgentRun(run) }
+            default: break
+            }
+        }
+        guard reading.isAttached else { return }
+        actions.stopTask = { stopSubtask($0.id, $0) }
+        actions.stopTerminal = { terminal in
+            feed.stop(terminal.id) { try await model.stopCodexBackgroundTerminal(terminal.processID, of: session) }
+        }
+        let rows = (reading.content.backgroundTasks?.rows ?? []).filter(\.canStop)
+        let hasTerminals = !reading.content.backgroundTerminals.isEmpty
+        actions.stopEverything = { [weak self] in
+            self?.confirmStopAll {
+                for row in rows { stopSubtask(row.id, row.activity) }
+                if hasTerminals { Task { try? await model.stopAllCodexBackgroundTerminals(of: session) } }
+            }
+        }
+    }
+
+    private func confirmStopAll(_ stop: @escaping @MainActor () -> Void) {
+        let dialog = ContentDialog()
+        dialog.title = L10n.string("Stop all running tasks?")
+        dialog.primaryButtonText = L10n.string("Stop all")
+        dialog.closeButtonText = L10n.string("Keep running")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root.xamlRoot
+        dialog.requestedTheme = root.actualTheme
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            stop()
         }
     }
 
@@ -755,6 +858,7 @@ final class MainWindow {
 
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
+        rail.setPaused(true)
         saveWindowState()
     }
 
@@ -796,6 +900,7 @@ final class MainWindow {
             }
         }
         model.setShowsTasks(shown == .task, inWindow: windowID)
+        rail.setPaused(shown != .task)
     }
 
     private func followPairedHosts() {

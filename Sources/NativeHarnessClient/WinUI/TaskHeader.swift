@@ -11,6 +11,10 @@ final class TaskHeader {
                                                         foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 12,
                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let railButton = ComposerParts.iconButton("\u{E8FD}", name: L10n.string("Show session rail"), size: 12,
+                                                      foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private weak var rail: RailFrame?
+    private var railIsShown: Bool?
     private weak var panel: TaskSidePanel?
     private var shownPanel: TaskSidePanel.State?
     private var actions: TaskActions
@@ -53,6 +57,9 @@ final class TaskHeader {
         panelButtons.orientation = .horizontal
         panelButtons.spacing = 4
         panelButtons.verticalAlignment = .center
+        railButton.visibility = .collapsed
+        railButton.click.addHandler { [weak self] _, _ in self?.rail?.toggle() }
+        panelButtons.children.append(railButton)
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
             button.visibility = .collapsed
             button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
@@ -120,12 +127,14 @@ final class TaskHeader {
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
-        let buttons = [reviewButton, filesButton].filter { $0.visibility == .visible }
+        let buttons = [railButton, reviewButton, filesButton].filter { $0.visibility == .visible }
         return (activity.visibility == .visible ? [title, activity] : [title]) + buttons
     }
 
-    func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil) {
+    func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil,
+              rail: RailFrame? = nil) {
         bind(session == nil ? nil : panel)
+        bind(session == nil ? nil : rail)
         let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
         let swapped = actions.map { $0 !== self.actions } ?? false
         if let actions { self.actions = actions }
@@ -164,6 +173,32 @@ final class TaskHeader {
         showPanel(panel?.state)
     }
 
+    private func bind(_ rail: RailFrame?) {
+        if self.rail !== rail {
+            self.rail?.onState = {}
+            self.rail = rail
+            rail?.onState = { [weak self] in self?.showRail() }
+        }
+        showRail()
+    }
+
+    private func showRail() {
+        let isShown = rail?.state.isOnScreen
+        guard isShown != railIsShown else { return }
+        railIsShown = isShown
+        railButton.visibility = isShown == nil ? .collapsed : .visible
+        ComposerParts.styleFlat(railButton, rest: isShown == true ? WindowsTheme.selectedFill.brush : nil)
+        if let title = rail?.toggleTitle {
+            try? AutomationProperties.setName(railButton, title)
+            try? ToolTipService.setToolTip(railButton, title + " (Ctrl+Alt+I)")
+        }
+        showButtons()
+    }
+
+    private func showButtons() {
+        panelButtons.visibility = railIsShown == nil && shownPanel?.offered.isEmpty != false ? .collapsed : .visible
+    }
+
     private func showPanel(_ state: TaskSidePanel.State?) {
         guard state != shownPanel else { return }
         shownPanel = state
@@ -173,7 +208,7 @@ final class TaskHeader {
             let isOn = state?.mode == mode
             ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)
         }
-        panelButtons.visibility = offered.isEmpty ? .collapsed : .visible
+        showButtons()
     }
 
     private func showHost(_ host: Host?) {

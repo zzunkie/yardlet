@@ -84,6 +84,19 @@ struct ComposerConnectorList: Equatable, Sendable {
         }
     }
 
+    func footnotes(switches: Bool) -> [String] {
+        var notes: [String] = []
+        if switches, rows.contains(where: { $0.state == .offInTask }) {
+            notes.append(toolListFollowsNextTurn
+                ? L10n.string("A connector turned off here stops at once; the task's tool list follows from its next turn.")
+                : L10n.string("A connector turned off here stops at once; the task's tool list follows when it next starts or resumes."))
+        }
+        if rows.isEmpty {
+            notes.append(L10n.string("No connectors yet."))
+        }
+        return notes
+    }
+
     static func make(
         _ slot: ComposerConnectorsSlot?,
         connectors: [ConnectorRecord],

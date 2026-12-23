@@ -221,7 +221,8 @@ enum CommandPaletteGlyphs {
         "doc.text.magnifyingglass": "\u{E8A5}", "folder": "\u{E8B7}", "folder.badge.plus": "\u{E8F4}",
         "slider.horizontal.3": "\u{E9E9}", "stop.circle": "\u{E71A}", "play.circle": "\u{E768}",
         "checkmark.circle": "\u{E930}", "circlebadge": "\u{EA3A}", "arrow.uturn.backward": "\u{E7A7}",
-        "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}"
+        "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}",
+        "list.bullet.rectangle": "\u{E8FD}"
     ]
 
     static func glyph(_ systemName: String) -> String {

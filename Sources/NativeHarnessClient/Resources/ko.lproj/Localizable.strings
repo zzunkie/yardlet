@@ -2374,6 +2374,7 @@
 "Reset to defaults" = "기본값으로 재설정";
 "Reorder %@" = "%@ 순서 변경";
 "Option-click folds or opens every card" = "Option-클릭하면 모든 카드를 접거나 펼칩니다";
+"Alt+click folds or opens every card" = "Alt+클릭하면 모든 카드를 접거나 펼칩니다";
 "Move %@ up" = "%@ 위로 이동";
 "Move %@ down" = "%@ 아래로 이동";
 "Copy path" = "경로 복사";

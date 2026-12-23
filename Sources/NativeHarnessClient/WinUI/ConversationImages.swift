@@ -95,7 +95,7 @@ enum ConversationImages {
 
     private static var isPreviewing = false
 
-    private static func preview(_ picture: ConversationPicture, over root: XamlRoot?) {
+    static func preview(_ picture: ConversationPicture, over root: XamlRoot?) {
         guard !isPreviewing, let root, let bitmap = bitmap(for: picture, decodeHeight: nil) else { return }
         isPreviewing = true
         let width = Double(root.size.width), height = Double(root.size.height)

@@ -2478,6 +2478,7 @@
 "Reset to defaults" = "Reset to defaults";
 "Reorder %@" = "Reorder %@";
 "Option-click folds or opens every card" = "Option-click folds or opens every card";
+"Alt+click folds or opens every card" = "Alt+click folds or opens every card";
 "Move %@ up" = "Move %@ up";
 "Move %@ down" = "Move %@ down";
 "Copy path" = "Copy path";

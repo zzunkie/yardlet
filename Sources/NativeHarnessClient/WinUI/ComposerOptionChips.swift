@@ -19,54 +19,7 @@ final class ComposerOptionChips {
     private(set) var modelLabel: ComposerParts.ControlLabel?
 
     func leading(_ options: ComposerSessionOptions) -> [UIElement] {
-        var controls: [UIElement] = []
-        switch options.mode {
-        case .planIndicator?:
-            if let turnOffPlanMode {
-                let indicator = ComposerParts.control(title: L10n.string("Plan mode indicator"),
-                                                      glyph: ComposerParts.Glyph.plan)
-                try? ToolTipService.setToolTip(indicator, L10n.string("Turn plan mode off"))
-                indicator.click.addHandler { _, _ in turnOffPlanMode() }
-                controls.append(indicator)
-            }
-        case let .selector(selector, canChoose, apply)?:
-            let title = ProviderCapabilityAccessibility.selectedChoiceName(for: selector)
-            let control = ComposerParts.control(title: title, chevron: true, name: selector.name)
-            try? ToolTipService.setToolTip(control, selector.name)
-            attach(key: "mode", to: control, canChoose: canChoose) { [weak self] in
-                self?.menu(selector, apply: apply, confirmations: [:])
-            }
-            controls.append(control)
-        case nil:
-            break
-        }
-        if let permission = options.permission {
-            let tint = permission.isElevated ? ComposerParts.orange : WindowsTheme.secondaryText
-            let control = ComposerParts.control(title: permission.title,
-                                                glyph: ComposerParts.Glyph.shield,
-                                                chevron: true, tint: tint, name: L10n.string("Permissions"))
-            try? ToolTipService.setToolTip(control, permission.help ?? permission.accessibilityHint)
-            let canChoose = permission.canChoose && !permission.preparesBeforeOpening
-            attach(key: "permission", to: control, canChoose: canChoose || permission.explanation != nil) { [weak self] in
-                guard let self else { return nil }
-                if let selector = permission.selector, permission.showsChoices, permission.canChoose {
-                    return self.menu(selector, apply: permission.apply, confirmations: permission.confirmations)
-                }
-                let menu = MenuFlyout()
-                let current = MenuFlyoutItem()
-                current.text = permission.title
-                current.isEnabled = false
-                menu.items.append(current)
-                if let explanation = permission.explanation {
-                    let line = MenuFlyoutItem()
-                    line.text = explanation.text
-                    line.isEnabled = false
-                    menu.items.append(line)
-                }
-                return menu
-            }
-            controls.append(control)
-        }
+        var controls: [UIElement] = [modeControl(options), permissionControl(options)].compactMap { $0 }
         if options.isLoadingSettings || isPreparing {
             let ring = ProgressRing()
             ring.isActive = true
@@ -86,6 +39,57 @@ final class ComposerOptionChips {
             controls.append(mark)
         }
         return controls
+    }
+
+    func modeControl(_ options: ComposerSessionOptions) -> Button? {
+        switch options.mode {
+        case .planIndicator?:
+            guard let turnOffPlanMode else { return nil }
+            let indicator = ComposerParts.control(title: L10n.string("Plan mode indicator"),
+                                                  glyph: ComposerParts.Glyph.plan)
+            try? ToolTipService.setToolTip(indicator, L10n.string("Turn plan mode off"))
+            indicator.click.addHandler { _, _ in turnOffPlanMode() }
+            return indicator
+        case let .selector(selector, canChoose, apply)?:
+            let title = ProviderCapabilityAccessibility.selectedChoiceName(for: selector)
+            let control = ComposerParts.control(title: title, chevron: true, name: selector.name)
+            try? ToolTipService.setToolTip(control, selector.name)
+            attach(key: "mode", to: control, canChoose: canChoose) { [weak self] in
+                self?.menu(selector, apply: apply, confirmations: [:])
+            }
+            return control
+        case nil:
+            return nil
+        }
+    }
+
+    func permissionControl(_ options: ComposerSessionOptions) -> Button? {
+        guard let permission = options.permission else { return nil }
+        let tint = permission.isElevated ? ComposerParts.orange : WindowsTheme.secondaryText
+        let control = ComposerParts.control(title: permission.title,
+                                            glyph: ComposerParts.Glyph.shield,
+                                            chevron: true, tint: tint, name: L10n.string("Permissions"))
+        try? ToolTipService.setToolTip(control, permission.help ?? permission.accessibilityHint)
+        let canChoose = permission.canChoose && !permission.preparesBeforeOpening
+        attach(key: "permission", to: control, canChoose: canChoose || permission.explanation != nil) { [weak self] in
+            guard let self else { return nil }
+            if let selector = permission.selector, permission.showsChoices, permission.canChoose {
+                return self.menu(selector, apply: permission.apply, confirmations: permission.confirmations)
+            }
+            let menu = MenuFlyout()
+            let current = MenuFlyoutItem()
+            current.text = permission.title
+            current.isEnabled = false
+            menu.items.append(current)
+            if let explanation = permission.explanation {
+                let line = MenuFlyoutItem()
+                line.text = explanation.text
+                line.isEnabled = false
+                menu.items.append(line)
+            }
+            return menu
+        }
+        return control
     }
 
     func trailing(_ options: ComposerSessionOptions) -> [UIElement] {
