@@ -1,0 +1,110 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsHomeTests: XCTestCase {
+    private let folder = URL(filePath: "C:/work/shop", directoryHint: .isDirectory)
+    private let now = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private func task(_ title: String, minutesAgo: Double, status: SessionStatus = .completed, unread: Bool = false,
+                      parent: SessionRecord? = nil) -> SessionRecord {
+        var session = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "C:/claude.exe"),
+                                    title: title, titleOrigin: .provider, status: status,
+                                    updatedAt: now.addingTimeInterval(-minutesAgo * 60), hasUnreadUpdate: unread)
+        session.parentTaskID = parent?.id
+        return session
+    }
+
+    private func pullRequest(_ checks: TaskPullRequest.Checks) throws -> TaskPullRequest {
+        TaskPullRequest(number: 7, url: try XCTUnwrap(URL(string: "https://github.com/example/shop/pull/7")),
+                        repository: "example/shop", source: .transcriptLink, state: .open, checks: checks, review: nil)
+    }
+
+    private func activity(_ sessions: [SessionRecord], configure: (inout NewTaskHomeActivity) -> Void = { _ in }) -> NewTaskHomeActivity {
+        var activity = NewTaskHomeActivity()
+        activity.sessions = sessions
+        activity.placeName = { _ in "shop" }
+        activity.now = now
+        configure(&activity)
+        return activity
+    }
+
+    private func read(_ activity: NewTaskHomeActivity, layout: DeskLayout = .two, replyTaskID: UUID? = nil) -> DeskReading {
+        DeskReading(activity.desk { _ in nil }, of: activity, layout: layout, replyTaskID: replyTaskID)
+    }
+
+    func testWhatWaitsIsNamedByWhatItAsks() throws {
+        let approve = task("Migrate", minutesAgo: 2, status: .waitingForApproval)
+        let failed = task("Upload", minutesAgo: 5, status: .failed, unread: true)
+        let checks = task("Badges", minutesAgo: 9)
+        let failing = try pullRequest(.failing)
+        let reading = read(activity([checks, failed, approve]) {
+            $0.requestLine = { _ in NewTaskHomeRequestLine(text: "npm test", kind: .command) }
+            $0.details = [failed.id: TaskAttentionDetail(errorMessage: "Overloaded")]
+            $0.pullRequest = { $0 == checks.id ? failing : nil }
+        }, replyTaskID: failed.id)
+        let section = try XCTUnwrap(reading.sections[.waiting])
+        let rows = section.rows.compactMap { if case let .waiting(row) = $0 { row } else { nil } }
+        XCTAssertEqual(section.count, "3")
+        XCTAssertEqual(rows.map(\.title), ["Migrate", "Upload", "Badges"])
+        XCTAssertEqual(rows.map(\.tone), [.approval, .failure, .failure])
+        XCTAssertEqual(rows.map(\.detail), [
+            DeskWaitingDetail(text: "npm test", isCommand: true), DeskWaitingDetail(text: "Overloaded"),
+            DeskWaitingDetail(text: L10n.format("Pull request #%lld: checks failed", 7)),
+        ])
+        XCTAssertEqual(rows.map(\.canMarkRead), [false, true, false])
+        XCTAssertEqual(rows.map(\.isAnswering), [false, true, false])
+        XCTAssertNil(rows[2].status)
+    }
+
+    func testARunningFamilyShowsItsSubtasksOnlyWhereThereIsRoom() throws {
+        let root = task("Refactor", minutesAgo: 1, status: .running)
+        let children = (0..<6).map { task("Part \($0)", minutesAgo: Double($0 + 2), status: .running, parent: root) }
+        let activity = activity([root] + children) {
+            $0.latestTurn = { [now] _ in TaskLatestTurn(startedAt: now.addingTimeInterval(-600)) }
+        }
+        func family(_ layout: DeskLayout) throws -> DeskReading.FamilyRow {
+            let section = try XCTUnwrap(read(activity, layout: layout).sections[.running])
+            XCTAssertEqual(section.rows.count, 1)
+            guard case let .family(row) = section.rows[0] else { throw XCTSkip("no family") }
+            return row
+        }
+        let wide = try family(.two)
+        XCTAssertEqual(wide.members.map(\.title), ["Part 0", "Part 1", "Part 2", "Part 3"])
+        XCTAssertNil(wide.elapsed)
+        XCTAssertEqual(wide.facts, "shop · " + L10n.format("%lld running in the family", 7))
+        XCTAssertNotNil(wide.members[0].note)
+        XCTAssertEqual(try family(.one).members, [])
+    }
+
+    func testFinishedTasksFoldAfterFive() throws {
+        let sessions = (0..<7).map { task("Done \($0)", minutesAgo: Double($0), unread: true) }
+        let reading = read(activity(sessions) { $0.answerLine = { _ in "Fixed." } })
+        let rows = try XCTUnwrap(reading.sections[.finished]).rows
+        XCTAssertEqual(rows.count, 6)
+        XCTAssertEqual(rows.last, .fold(.finished, words: L10n.format("Show %lld more", 2)))
+        guard case let .finished(first) = rows[0] else { return XCTFail("no finished row") }
+        XCTAssertEqual(first.title, "Done 0")
+        XCTAssertEqual(first.facts, "shop · Fixed.")
+        XCTAssertEqual(try XCTUnwrap(reading.sections[.waiting]).rows, [.nothingWaiting])
+        XCTAssertNil(reading.sections[.running])
+    }
+
+    func testWithNothingToShowOnlyTheHeaderAndTodayStay() {
+        let reading = read(activity([task("Old", minutesAgo: 90)]))
+        XCTAssertEqual(reading.placement, .quiet)
+        XCTAssertEqual(reading.sections.keys.count, 0)
+        XCTAssertEqual(reading.summary, L10n.string("Nothing waiting"))
+    }
+
+    func testRowsKeepTheirPlacesWhileTheyAreShown() {
+        let first = task("First", minutesAgo: 1, unread: true), second = task("Second", minutesAgo: 2, unread: true)
+        var later = second
+        later.updatedAt = now
+        let places = Desk.places([:], listing: activity([first, second]).desk { _ in nil }.listed)
+        let desk = activity([first, later]).desk { _ in nil }
+        XCTAssertEqual(desk.finished.map(\.title), ["Second", "First"])
+        XCTAssertEqual(desk.keeping(places).finished.map(\.title), ["First", "Second"])
+    }
+}

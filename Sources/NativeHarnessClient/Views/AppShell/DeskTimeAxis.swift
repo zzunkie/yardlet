@@ -120,7 +120,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                 }
                 .offset(x: Self.labelWidth - 5, y: nowY - 3.5)
                 .accessibilityElement()
-                .accessibilityLabel(L10n.format("Time axis now %@", DeskTodayZone.time(minute)))
+                .accessibilityLabel(L10n.format("Time axis now %@", DeskDay.time(minute)))
             }
         }
         .frame(width: width, height: Self.inset + hourHeight * CGFloat(hours.count - 1), alignment: .topLeading)
@@ -178,7 +178,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             }
             .buttonStyle(.plain)
             .parityPointer()
-            .accessibilityLabel(CalendarText.title(event) + ", " + DeskTodayZone.time(event.start))
+            .accessibilityLabel(CalendarText.title(event) + ", " + DeskDay.time(event.start))
             .accessibilityValue(event.awaitsAnswer ? L10n.string("Not replied") : "")
         case let .line(.run(run)):
             Button { onOpenSchedule(run.schedule.id) } label: {
@@ -187,8 +187,8 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             }
             .buttonStyle(.plain)
             .parityPointer()
-            .accessibilityLabel(run.schedule.name + ", " + DeskTodayZone.time(run.at))
-            .accessibilityValue(DeskTodayZone.note(run.kind))
+            .accessibilityLabel(run.schedule.name + ", " + DeskDay.time(run.at))
+            .accessibilityValue(run.kind.note)
         case let .ran(start, _, count):
             let title = L10n.format("%lld of today's runs already ran", count)
             Button(action: onShowRan) {
@@ -196,7 +196,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             }
             .buttonStyle(.plain)
             .parityPointer()
-            .accessibilityLabel(title + ", " + DeskTodayZone.time(start))
+            .accessibilityLabel(title + ", " + DeskDay.time(start))
         }
     }
 

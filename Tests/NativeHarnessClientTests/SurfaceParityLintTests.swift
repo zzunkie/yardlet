@@ -66,7 +66,6 @@ final class SurfaceParityLintTests: XCTestCase {
     ]).union(windowsPendingProjections)
 
     private static let windowsPendingProjections: Set<String> = [
-        "DeskProjection",
         "NewTaskModelProjection",
         "RemoteHostSettingsProjection",
         "RemoteRailProjection",

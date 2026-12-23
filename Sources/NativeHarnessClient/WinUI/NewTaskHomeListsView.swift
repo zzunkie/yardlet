@@ -408,7 +408,7 @@ final class NewTaskHomeListsView {
     }
 
     private func header(_ panel: ProjectPanel) -> FrameworkElement {
-        let button = Self.rowButton()
+        let button = HomeRows.button()
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
@@ -455,7 +455,7 @@ final class NewTaskHomeListsView {
     }
 
     private func taskRow(_ task: TaskLine) -> FrameworkElement {
-        let button = Self.rowButton()
+        let button = HomeRows.button()
         if task.isAnswering { button.background = WindowsTheme.selectedFill.brush }
         let row = Grid()
         row.columnSpacing = 7
@@ -512,8 +512,7 @@ final class NewTaskHomeListsView {
         try? Grid.setColumn(words, 1)
         row.children.append(words)
 
-        let chevron = ComposerParts.glyph(task.answersInPlace ? Self.replyGlyph : Self.chevronGlyph, size: 10,
-                                          color: task.isAnswering ? WindowsTheme.accent : WindowsTheme.tertiaryText)
+        let chevron = HomeRows.chevron(replies: task.answersInPlace, isAnswering: task.isAnswering)
         try? Grid.setColumn(chevron, 2)
         row.children.append(chevron)
         button.content = row
@@ -533,18 +532,17 @@ final class NewTaskHomeListsView {
         }
         if reply { button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) } }
         guard task.canMarkRead else { return button }
-        return Self.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
             self?.markRead([id])
         }
     }
 
     private func suggestionRow(_ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {
-        let button = Self.rowButton()
+        let button = HomeRows.button()
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let mark = ComposerParts.glyph(Self.lightbulbGlyph, size: 10.5)
-        mark.horizontalAlignment = .center
+        let mark = HomeRows.smallGlyph(HomeRows.Glyph.lightbulb)
         row.children.append(mark)
         let name = ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 400)
         name.maxWidth = 260
@@ -553,7 +551,7 @@ final class NewTaskHomeListsView {
         let source = ComposerParts.label(task, size: 12, color: WindowsTheme.tertiaryText, weight: 400)
         try? Grid.setColumn(source, 2)
         row.children.append(source)
-        let chevron = ComposerParts.glyph(Self.chevronGlyph, size: 10, color: WindowsTheme.tertiaryText)
+        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
         try? Grid.setColumn(chevron, 3)
         row.children.append(chevron)
         button.content = row
@@ -563,7 +561,7 @@ final class NewTaskHomeListsView {
     }
 
     private func toggleRow(_ words: String, section: NewTaskHomeSection) -> FrameworkElement {
-        let button = Self.rowButton()
+        let button = HomeRows.button()
         let label = ComposerParts.label(words, size: 12, weight: 400)
         label.margin = Thickness(left: 23, top: 0, right: 0, bottom: 0)
         button.content = label
@@ -592,8 +590,7 @@ final class NewTaskHomeListsView {
     }
 
     private func idleRow(_ project: IdleLine) -> FrameworkElement {
-        let button = Self.rowButton()
-        button.padding = Thickness(left: 10, top: 5, right: 10, bottom: 5)
+        let button = HomeRows.button(vertical: 5)
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
@@ -615,7 +612,7 @@ final class NewTaskHomeListsView {
         words.children.append(ComposerParts.label(project.workLeft, size: 12, weight: 400))
         try? Grid.setColumn(words, 1)
         row.children.append(words)
-        let chevron = ComposerParts.glyph(Self.chevronGlyph, size: 10, color: WindowsTheme.tertiaryText)
+        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
         try? Grid.setColumn(chevron, 2)
         row.children.append(chevron)
         button.content = row
@@ -634,57 +631,10 @@ final class NewTaskHomeListsView {
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(open) }
         let id = project.id
         let lastActive = project.lastActive
-        return Self.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
+        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
             [weak self] in
             self?.setAside(id, lastActive)
         }
-    }
-
-    private static let chevronGlyph = "\u{E76C}"
-    private static let replyGlyph = "\u{E97A}"
-    private static let lightbulbGlyph = "\u{E82F}"
-    private static let dismissGlyph = "\u{E711}"
-
-    private static func rowButton() -> Button {
-        let button = Button()
-        ComposerParts.styleFlat(button, radius: 8)
-        button.horizontalAlignment = .stretch
-        button.horizontalContentAlignment = .stretch
-        button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-        button.minHeight = 32
-        return button
-    }
-
-    private static func withDismiss(_ row: Button, chevron: FrameworkElement, label: String,
-                                    action: @escaping @MainActor () -> Void) -> FrameworkElement {
-        let container = Grid()
-        container.children.append(row)
-        let dismiss = Button()
-        ComposerParts.styleFlat(dismiss, radius: 4)
-        dismiss.width = 20
-        dismiss.height = 20
-        dismiss.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        dismiss.horizontalAlignment = .right
-        dismiss.verticalAlignment = .center
-        dismiss.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
-        dismiss.content = ComposerParts.glyph(dismissGlyph, size: 9)
-        dismiss.opacity = 0
-        dismiss.isHitTestVisible = false
-        try? AutomationProperties.setName(dismiss, label)
-        try? ToolTipService.setToolTip(dismiss, label)
-        dismiss.click.addHandler { _, _ in action() }
-        container.children.append(dismiss)
-        container.pointerEntered.addHandler { _, _ in
-            dismiss.opacity = 1
-            dismiss.isHitTestVisible = true
-            chevron.opacity = 0
-        }
-        container.pointerExited.addHandler { _, _ in
-            dismiss.opacity = 0
-            dismiss.isHitTestVisible = false
-            chevron.opacity = 1
-        }
-        return container
     }
 
     private static func pill(_ pill: Pill) -> FrameworkElement {

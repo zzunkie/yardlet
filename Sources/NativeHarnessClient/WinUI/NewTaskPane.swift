@@ -26,11 +26,9 @@ final class NewTaskPane {
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
-    private let over = StackPanel()
     private let recent = StackPanel()
-    private let lists: NewTaskHomeListsView
-    private let listScroll = ScrollViewer()
-    private let bottom = StackPanel()
+    private let home: NewTaskHomeFrame
+    private var bottom: StackPanel { home.bottom }
     private let hero = StackPanel()
     private let heroTitle = NewTaskTitle()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
@@ -46,7 +44,6 @@ final class NewTaskPane {
     private var repositoryFolder: URL?
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
-    private var listsSize: (columns: Int, rowLimit: Int) = (1, 3)
     private var ticking: Task<Void, Never>?
     private var replyTaskID: SessionRecord.ID?
     private var answeredTaskID: SessionRecord.ID?
@@ -80,7 +77,7 @@ final class NewTaskPane {
         signInRow = SignInRow(signIn: signIn, inline: true)
         self.windowHandle = windowHandle
         attachments = ComposerAttachments(log: log)
-        lists = NewTaskHomeListsView(pullRequests: model.pullRequests, log: log)
+        home = NewTaskHomeFrame(pullRequests: model.pullRequests, log: log)
         make()
     }
 
@@ -99,44 +96,21 @@ final class NewTaskPane {
     }
 
     private func make() {
-        let listsRow = RowDefinition()
-        listsRow.height = GridLength(value: 1, gridUnitType: .star)
-        let bottomRow = RowDefinition()
-        bottomRow.height = GridLength(value: 0, gridUnitType: .auto)
-        view.rowDefinitions.append(listsRow)
-        view.rowDefinitions.append(bottomRow)
-
-        over.maxWidth = Double(NewTaskHomeLayout.composerWidth)
-        over.horizontalAlignment = .center
-        over.margin = Thickness(left: 28, top: 28, right: 28, bottom: 16)
         recent.spacing = 2
-        over.children.append(recent)
-        lists.view.visibility = .collapsed
-        over.children.append(lists.view)
-        lists.onAction = { [weak self] action in self?.perform(action) }
-        lists.onRedraw = { [weak self] in self?.redrawLists() }
-        listScroll.content = over
-        listScroll.sizeChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.over.width = max(0, self.listScroll.actualWidth - 56)
-        }
-        view.children.append(listScroll)
+        home.projects.children.insertAt(0, recent)
+        home.onAction = { [weak self] action in self?.perform(action) }
+        home.onRedraw = { [weak self] in self?.redrawLists() }
+        view.children.append(home.view)
 
-        bottom.maxWidth = 760 + 2 * 28
-        bottom.horizontalAlignment = .stretch
-        bottom.padding = Thickness(left: 28, top: 14, right: 28, bottom: 20)
         hero.children.append(heroTitle.view)
         let composer = card.view
         composer.margin = Thickness(left: 0, top: 20, right: 0, bottom: 0)
         hero.children.append(composer)
         bottom.children.append(hero)
-        try? Grid.setRow(bottom, 1)
-        view.children.append(bottom)
+        bottom.sizeChanged.addHandler { [weak self] _, _ in self?.fitTitle() }
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.fitTitle()
             self.reply?.setHeight(self.replyHeight)
-            if self.measureLists() { self.redrawLists() }
         }
 
         let field = card.field
@@ -224,8 +198,7 @@ final class NewTaskPane {
         shownRecentRows = nil
         shownTitle = nil
         shownControls = nil
-        lists.reset()
-        _ = measureLists()
+        home.reset()
         follow()
         tick()
         refreshSettings()
@@ -241,7 +214,7 @@ final class NewTaskPane {
         followGeneration += 1
         ticking?.cancel()
         ticking = nil
-        lists.hide()
+        home.hide()
         if replyTaskID != nil { placeReply(nil) }
     }
 
@@ -260,20 +233,11 @@ final class NewTaskPane {
         follow()
     }
 
-    private func measureLists() -> Bool {
-        let height = view.xamlRoot.map { Double($0.size.height) / InterfaceScale.shared.value } ?? view.actualHeight
-        let size = (columns: NewTaskHomeLayout.columns(width: CGFloat(view.actualWidth)),
-                    rowLimit: NewTaskHomeListsProjection.rowLimit(windowHeight: CGFloat(height)))
-        guard size != listsSize else { return false }
-        listsSize = size
-        return true
-    }
-
     private func follow() {
         followGeneration += 1
         let current = followGeneration
-        let (recent, heading, controls, text, carried, (projects, sessions)) = withObservationTracking {
-            (recentShown(), titleShown(), controlsShown(), draft.text, draft.attachments, listsShown())
+        let (recent, heading, controls, text, carried, (reading, sessions)) = withObservationTracking {
+            (recentShown(), titleShown(), controlsShown(), draft.text, draft.attachments, homeShown())
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.followGeneration == current else { return }
@@ -284,19 +248,16 @@ final class NewTaskPane {
             textInDraft = text
             if card.field.text != text { card.field.text = text }
         }
-        lists.show(projects)
+        home.show(reading)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
         }
-        let showsRecent = projects.isEmpty
+        let showsRecent = reading.showsRecentTasks
         if recent != shownRecent || showsRecent != shownRecentRows {
             shownRecent = recent
             shownRecentRows = showsRecent
             showRecent(withRows: showsRecent)
-            lists.view.visibility = showsRecent ? .collapsed : .visible
         }
-        let width = Double(listsSize.columns > 1 ? NewTaskHomeLayout.gridWidth : NewTaskHomeLayout.composerWidth)
-        if over.maxWidth != width { over.maxWidth = width }
         if heading != shownTitle {
             shownTitle = heading
             showTitle()
@@ -313,11 +274,11 @@ final class NewTaskPane {
         }
     }
 
-    private func listsShown() -> (NewTaskHomeListsView.Reading, [SessionRecord]) {
+    private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord]) {
         let activity = model.newTaskHomeActivity()
-        let reading = lists.read(activity: activity, selectedProjectID: draft.startsChat ? nil : selectedProjectID,
-                                 startsChat: draft.startsChat, replyTaskID: replyTaskID, columns: listsSize.columns,
-                                 rowLimit: listsSize.rowLimit)
+        let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty,
+                                selectedProjectID: draft.startsChat ? nil : selectedProjectID,
+                                startsChat: draft.startsChat, replyTaskID: replyTaskID)
         return (reading, activity.sessions)
     }
 
@@ -469,7 +430,7 @@ final class NewTaskPane {
     }
 
     private func fitTitle() {
-        heroTitle.fit(width: view.actualWidth)
+        heroTitle.fit(width: home.composerWidth)
     }
 
     private func destinationMenu() -> MenuFlyout {

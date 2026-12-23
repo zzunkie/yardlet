@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum NewTaskHomeView: String, CaseIterable, Sendable {
-    case now
-    case projects
-
-    static let key = "YardletHomeView"
-}
-
 struct DeskHeaderPlacement: ViewModifier {
     let width: CGFloat
 
@@ -50,9 +43,9 @@ struct DeskHeader<Trailing: View>: View {
         HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 ViewThatFits(in: .horizontal) {
-                    dateText(.dateTime.month(.wide).day().weekday(.wide))
-                    dateText(.dateTime.month(.abbreviated).day().weekday(.abbreviated))
-                    dateText(.dateTime.month(.abbreviated).day())
+                    dateText(DeskDay.titles[0])
+                    dateText(DeskDay.titles[1])
+                    dateText(DeskDay.titles[2])
                 }
                 .layoutPriority(1)
                 if let summary {
@@ -137,9 +130,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         .onChange(of: calendarOn ? today : nil, initial: true) { _, today in
             if let today { calendarCenter?.show(today, for: calendarViewer) } else { calendarCenter?.stopShowing(for: calendarViewer) }
         }
-        .onChange(of: DeskPlaces(desk), initial: true) { _, listed in
-            for (zone, ids) in listed.zones { places[zone] = NewTaskHomeListsProjection.places(places[zone] ?? [], listing: ids) }
-        }
+        .onChange(of: desk.listed, initial: true) { _, listed in places = Desk.places(places, listing: listed) }
         .task(id: pullRequestTargets) { pullRequests?.showHome(pullRequestTargets, screen: screenID) }
         .onDisappear {
             pullRequests?.showHome([], screen: screenID)
@@ -152,17 +143,13 @@ struct DeskHome<Switch: View, Bottom: View>: View {
     private var columnsWidth: CGFloat { min(size.width, DeskColumnsPlacement.maxWidth) }
 
     private func projected(today: DateInterval) -> Desk {
-        var desk = kept(DeskProjection.desk(
-            sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
-            archivedParents: activity.archivedParents, agents: activity.agents,
-            pullRequest: activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) }, schedules: activity.schedules,
-            now: activity.now))
+        var desk = activity.desk { pullRequests?.pullRequest(for: $0) }.keeping(places)
         if calendarOn, let calendarCenter { desk.setEvents(calendarCenter.events(in: today), now: activity.now) }
         return desk
     }
 
     private func header(_ desk: Desk) -> some View {
-        DeskHeader(date: activity.now, summary: Self.summary(desk), trailing: viewSwitch)
+        DeskHeader(date: activity.now, summary: desk.summary, trailing: viewSwitch)
     }
 
     private func two(_ desk: Desk) -> some View {
@@ -296,7 +283,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
             ForEach(desk.waiting) { item in
                 let entry = NewTaskHomeListKeyboard.Entry.row(.desk(.waiting), item.id.uuidString)
                 DeskWaitingRow(
-                    item: item, place: place(of: item.session), detailLines: detailLines,
+                    item: item, place: activity.deskPlace(of: item.session), detailLines: detailLines,
                     isHighlighted: isHighlighted(entry), isAnswering: replyTaskID == item.id,
                     answerLine: activity.answerLine, requestLine: activity.requestLine,
                     onChoose: { opens in onAction(Self.action(item.session, opens: opens || replyTaskID == item.id)) },
@@ -326,7 +313,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 ForEach(desk.families) { family in
                     let entry = NewTaskHomeListKeyboard.Entry.row(.desk(.running), family.id.uuidString)
                     DeskFamilyView(
-                        family: family, place: place(of: family.root), showsMembers: showsMembers,
+                        family: family, place: activity.deskPlace(of: family.root), showsMembers: showsMembers,
                         isHighlighted: isHighlighted(entry), latestTurn: activity.latestTurn,
                         onOpen: { onAction(.openTask($0)) })
                         .equatable()
@@ -343,7 +330,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 ForEach(shownFinished(desk)) { session in
                     let entry = NewTaskHomeListKeyboard.Entry.row(.desk(.finished), session.id.uuidString)
                     DeskFinishedRow(
-                        session: session, place: place(of: session), isHighlighted: isHighlighted(entry),
+                        session: session, place: activity.deskPlace(of: session), isHighlighted: isHighlighted(entry),
                         isAnswering: replyTaskID == session.id, answerLine: activity.answerLine,
                         onChoose: { opens in onAction(Self.action(session, opens: opens || replyTaskID == session.id)) },
                         onMarkRead: { activity.onMarkRead([session.id]) })
@@ -378,11 +365,6 @@ struct DeskHome<Switch: View, Bottom: View>: View {
 
     private func standsInZones(_ desk: Desk) -> Bool {
         !desk.isQuiet && DeskLayout.choose(width: size.width, calendarOn: calendarOn) == .zones
-    }
-
-    private func place(of session: SessionRecord) -> String {
-        let name = activity.placeName(session)
-        return session.parentTaskID == nil ? name : name + " · " + L10n.string("Subtask")
     }
 
     static func action(_ session: SessionRecord, opens: Bool) -> NewTaskHomeAction {
@@ -462,27 +444,9 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         }
     }
 
-    private func kept(_ desk: Desk) -> Desk {
-        var desk = desk
-        desk.waiting = NewTaskHomeListsProjection.keepingPlaces(places[.waiting] ?? [], of: desk.waiting) { $0.id.uuidString }
-        desk.families = NewTaskHomeListsProjection.keepingPlaces(places[.running] ?? [], of: desk.families) { $0.id.uuidString }
-        desk.finished = NewTaskHomeListsProjection.keepingPlaces(places[.finished] ?? [], of: desk.finished) { $0.id.uuidString }
-        return desk
-    }
-
     private var pullRequestTargets: [TaskPullRequestTarget] {
         NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: activity.sessions)
             .map { TaskPullRequestTarget(session: $0) }
-    }
-
-    static func summary(_ desk: Desk) -> String {
-        var parts = [desk.waiting.isEmpty ? L10n.string("Nothing waiting") : L10n.format("%lld waiting", desk.waiting.count)]
-        if desk.running > 0 { parts.append(L10n.format("%lld running now", desk.running)) }
-        if desk.remainingToday > 0 {
-            parts.append(desk.showsEvents ? L10n.format("%lld left today with the calendar", desk.remainingToday)
-                         : L10n.format("%lld left today", desk.remainingToday))
-        }
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -522,24 +486,6 @@ struct DeskWaitingOverFinished: Layout {
         waiting.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: waitingHeight))
         finished.place(at: CGPoint(x: bounds.minX, y: bounds.minY + waitingHeight),
                        proposal: ProposedViewSize(width: bounds.width, height: finishedHeight))
-    }
-}
-
-enum DeskLines {
-    static let members = 4
-    static let mail = 3
-    static let finished = 5
-}
-
-private struct DeskPlaces: Equatable {
-    let zones: [DeskZone: [String]]
-
-    init(_ desk: Desk) {
-        zones = [
-            .waiting: desk.waiting.map(\.id.uuidString),
-            .running: desk.families.map(\.id.uuidString),
-            .finished: desk.finished.map(\.id.uuidString),
-        ]
     }
 }
 
@@ -605,7 +551,7 @@ struct DeskWaitingRow: View, @MainActor Equatable {
                         firstLine(showsPlace: true, request: request)
                         firstLine(showsPlace: false, request: request)
                     }
-                    if let detail = detail(request) {
+                    if let detail = item.detail(asking: request, answerLine: answerLine) {
                         detailText(detail)
                             .padding(.leading, 21)
                     }
@@ -617,10 +563,10 @@ struct DeskWaitingRow: View, @MainActor Equatable {
     }
 
     private func statusBarColor(_ request: NewTaskHomeRequestLine?) -> Color {
-        switch item.kind {
-        case let .request(status): status.asking(request) == .awaitingApproval ? .green : .orange
-        case .stopped(.failed), .checksFailed: .red
-        case .stopped: .orange
+        switch item.tone(asking: request) {
+        case .approval: .green
+        case .attention: .orange
+        case .failure: .red
         case .report: ParityTheme.accent
         }
     }
@@ -637,7 +583,7 @@ struct DeskWaitingRow: View, @MainActor Equatable {
     private func firstLine(showsPlace: Bool, request: NewTaskHomeRequestLine?) -> some View {
         HStack(spacing: 7) {
             mark(request).accessibilityHidden(true)
-            Text(label(request))
+            Text(item.label(asking: request))
                 .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
                 .foregroundStyle(readableLabelColor(request))
                 .lineLimit(1)
@@ -672,30 +618,8 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         }
     }
 
-    private func label(_ request: NewTaskHomeRequestLine?) -> String {
-        switch item.kind {
-        case let .request(status): status.asking(request).homeName
-        case let .stopped(status): status.homeName
-        case .checksFailed: L10n.string("Checks failed")
-        case .report: L10n.string("Coordinator report")
-        }
-    }
-
-    private func detail(_ request: NewTaskHomeRequestLine?) -> (text: String, isCommand: Bool)? {
-        switch item.kind {
-        case .request:
-            return request.map { ($0.text, $0.kind == .command) }
-        case let .stopped(status):
-            return status.homeDetail.map { ($0, false) }
-        case let .checksFailed(pullRequest):
-            return (L10n.format("Pull request #%lld: checks failed", pullRequest.number), false)
-        case .report:
-            return answerLine(item.session.id).map { ($0, false) }
-        }
-    }
-
     @ViewBuilder
-    private func detailText(_ detail: (text: String, isCommand: Bool)) -> some View {
+    private func detailText(_ detail: DeskWaitingDetail) -> some View {
         if detail.isCommand {
             Text(detail.text)
                 .font(.system(size: ParityType.caption.size * interfaceScale, design: .monospaced)).fontDesign(nil)
@@ -756,7 +680,7 @@ struct DeskFamilyView: View, @MainActor Equatable {
                             NewTaskHomeElapsed(since: since)
                         }
                     }
-                    Text(([place] + Self.facts(family)).joined(separator: " · "))
+                    Text(([place] + family.facts).joined(separator: " · "))
                         .font(.system(size: 12 * interfaceScale))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -812,22 +736,6 @@ struct DeskFamilyView: View, @MainActor Equatable {
         .buttonStyle(.borderless)
         .parityPointer()
         .accessibilityLabel(member.session.title + ", " + member.status.accessibilityName)
-    }
-
-    static func facts(_ family: DeskFamily) -> [String] {
-        var facts: [String] = []
-        func count(_ value: Int, _ key: String) { if value > 0 { facts.append(L10n.format(key, value)) } }
-        if family.members.isEmpty {
-            if let status = family.status, !DeskProjection.runs(status) { facts.append(status.homeName) }
-        } else {
-            let statuses = family.members.map(\.status) + [family.status].compactMap { $0 }
-            count(family.running, "%lld running in the family")
-            count(statuses.filter { $0 == .awaitingApproval }.count, "%lld to approve")
-            count(statuses.filter { $0 == .needsInput }.count, "%lld to answer")
-            count(statuses.filter { $0 == .waitingInBrowser }.count, "%lld in the browser")
-        }
-        if family.agents == 1 { facts.append(L10n.string("1 agent")) } else { count(family.agents, "%lld agents") }
-        return facts
     }
 }
 
@@ -986,14 +894,14 @@ struct DeskTodayZone: View {
         let isPast = run.kind != .upcoming
         return NewTaskHomeRow(isHighlighted: highlightedID == run.id, showsChevron: false,
                               action: { onOpenSchedule(run.schedule.id) }) {
-            timeText(Self.time(run.at))
+            timeText(DeskDay.time(run.at))
             Image(systemName: "clock")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 14)
             titleText(run.schedule.name, isPast: isPast)
             Spacer(minLength: 6)
-            Text(Self.note(run.kind))
+            Text(run.kind.note)
                 .font(.system(size: 12 * interfaceScale))
                 .foregroundStyle(run.kind == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                 .fixedSize()
@@ -1005,7 +913,7 @@ struct DeskTodayZone: View {
         let start = max(event.start, DeskProjection.today(of: now).start)
         return NewTaskHomeRow(isHighlighted: highlightedID == DeskTodayItem.eventID(event.id), showsChevron: false,
                               action: { onOpenEvent(event) }) {
-            timeText(event.isAllDay ? L10n.string("All day") : Self.time(start))
+            timeText(event.isAllDay ? L10n.string("All day") : DeskDay.time(start))
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(color.opacity(isPast ? 0.45 : 1))
                 .frame(width: 3, height: 14)
@@ -1077,19 +985,6 @@ struct DeskTodayZone: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-        }
-    }
-
-    static func time(_ date: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-    }
-
-    static func note(_ kind: DeskScheduledRun.Kind) -> String {
-        switch kind {
-        case .ran: L10n.string("Ran")
-        case .failed: L10n.string("Failed")
-        case .upcoming: L10n.string("Scheduled")
         }
     }
 

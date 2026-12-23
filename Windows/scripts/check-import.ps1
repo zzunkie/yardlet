@@ -224,6 +224,10 @@ $main = $UIA::FromHandle($process.MainWindowHandle)
 $homeItem = Wait-For { Find-Named $main 'Home' $Types::ListItem } 15
 if (-not $homeItem) { Finish 'no Home item' }
 $homeItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+# Home opens on what waits for the person; the import link stands above the tasks in its list of projects.
+$views = Wait-For { Find-Named $main 'Home view' $Types::Group } 10
+if (-not $views) { Finish 'no choice of Home views' }
+Invoke-Element (Find-Named $views 'Projects' $Types::Button)
 $chooseName = 'Choose folder' + [char]0x2026
 $summary.importTries = 0
 $opened = $false

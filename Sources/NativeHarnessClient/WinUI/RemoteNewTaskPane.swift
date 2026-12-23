@@ -21,11 +21,8 @@ final class RemoteNewTaskPane {
     private let mentionIndex = RemoteComposerMentionIndex()
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
-    private let over = StackPanel()
     private let recent = StackPanel()
-    private let lists: NewTaskHomeListsView
-    private let listScroll = ScrollViewer()
-    private let bottom = StackPanel()
+    private let home: NewTaskHomeFrame
     private let heroTitle = NewTaskTitle()
     private let accountLine = TextBlock()
     private let refusal = TextBlock()
@@ -41,7 +38,6 @@ final class RemoteNewTaskPane {
     private var readKey: RemoteNewTaskForm.OptionsKey?
     private var asking: String?
     private var loggedReady = false
-    private var listsSize: (columns: Int, rowLimit: Int) = (1, 3)
     private var ticking: Task<Void, Never>?
     private var autosave: Task<Void, Never>?
 
@@ -87,7 +83,7 @@ final class RemoteNewTaskPane {
         var text: String
         var carried: [CodexUserInput]
         var mentions: [WorkspaceFileMatch]
-        var lists: NewTaskHomeListsView.Reading
+        var home: NewTaskHomeFrame.Reading
         var recent: [SessionRecord]
         var refusal: String?
         var canStart: Bool
@@ -100,37 +96,19 @@ final class RemoteNewTaskPane {
         self.drafts = drafts
         self.log = log
         attachments = ComposerAttachments(log: log)
-        lists = NewTaskHomeListsView(pullRequests: nil, readsFolders: false, log: log)
+        home = NewTaskHomeFrame(pullRequests: nil, readsFolders: false, log: log)
         make()
     }
 
     private func make() {
-        let listsRow = RowDefinition()
-        listsRow.height = GridLength(value: 1, gridUnitType: .star)
-        let bottomRow = RowDefinition()
-        bottomRow.height = GridLength(value: 0, gridUnitType: .auto)
-        view.rowDefinitions.append(listsRow)
-        view.rowDefinitions.append(bottomRow)
-
-        over.maxWidth = Double(NewTaskHomeLayout.composerWidth)
-        over.horizontalAlignment = .center
-        over.margin = Thickness(left: 28, top: 28, right: 28, bottom: 16)
         recent.spacing = 2
         recent.visibility = .collapsed
-        over.children.append(recent)
-        over.children.append(lists.view)
-        lists.onAction = { [weak self] action in self?.perform(action) }
-        lists.onRedraw = { [weak self] in self?.follow() }
-        listScroll.content = over
-        listScroll.sizeChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.over.width = max(0, self.listScroll.actualWidth - 56)
-        }
-        view.children.append(listScroll)
+        home.projects.children.insertAt(0, recent)
+        home.onAction = { [weak self] action in self?.perform(action) }
+        home.onRedraw = { [weak self] in self?.follow() }
+        view.children.append(home.view)
 
-        bottom.maxWidth = 760 + 2 * 28
-        bottom.horizontalAlignment = .stretch
-        bottom.padding = Thickness(left: 28, top: 14, right: 28, bottom: 20)
+        let bottom = home.bottom
         bottom.children.append(heroTitle.view)
         let composer = card.view
         composer.margin = Thickness(left: 0, top: 20, right: 0, bottom: 0)
@@ -142,12 +120,9 @@ final class RemoteNewTaskPane {
         refusal.margin = Thickness(left: 0, top: 10, right: 0, bottom: 0)
         refusal.visibility = .collapsed
         bottom.children.append(refusal)
-        try? Grid.setRow(bottom, 1)
-        view.children.append(bottom)
-        view.sizeChanged.addHandler { [weak self] _, _ in
+        bottom.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.heroTitle.fit(width: self.view.actualWidth)
-            if self.measureLists() { self.follow() }
+            self.heroTitle.fit(width: self.home.composerWidth)
         }
 
         let field = card.field
@@ -245,8 +220,7 @@ final class RemoteNewTaskPane {
         readKey = nil
         asking = nil
         loggedReady = false
-        lists.reset()
-        _ = measureLists()
+        home.reset()
         log.write("remote new task")
         follow()
         tick()
@@ -257,7 +231,7 @@ final class RemoteNewTaskPane {
         generation += 1
         ticking?.cancel()
         ticking = nil
-        lists.hide()
+        home.hide()
         form = nil
         autosave?.cancel()
         autosave = nil
@@ -273,15 +247,6 @@ final class RemoteNewTaskPane {
                 self?.follow()
             }
         }
-    }
-
-    private func measureLists() -> Bool {
-        let height = view.xamlRoot.map { Double($0.size.height) / InterfaceScale.shared.value } ?? view.actualHeight
-        let size = (columns: NewTaskHomeLayout.columns(width: CGFloat(view.actualWidth)),
-                    rowLimit: NewTaskHomeListsProjection.rowLimit(windowHeight: CGFloat(height)))
-        guard size != listsSize else { return false }
-        listsSize = size
-        return true
     }
 
     private func follow() {
@@ -300,10 +265,8 @@ final class RemoteNewTaskPane {
             textInDraft = reading.text
             if card.field.text != reading.text { card.field.text = reading.text }
         }
-        lists.show(reading.lists)
-        let width = Double(listsSize.columns > 1 ? NewTaskHomeLayout.gridWidth : NewTaskHomeLayout.composerWidth)
-        if over.maxWidth != width { over.maxWidth = width }
-        showRecent(reading.lists.isEmpty ? reading.recent : [])
+        home.show(reading.home)
+        showRecent(reading.home.showsRecentTasks ? reading.recent : [])
         if reading.title != shownTitle {
             shownTitle = reading.title
             showTitle(reading.title)
@@ -339,12 +302,11 @@ final class RemoteNewTaskPane {
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
         let activity = model.newTaskHomeActivity()
-        let listed = lists.read(activity: activity,
+        let listed = home.read(activity, hasProjects: projects.contains { $0.kind != .chats },
                                selectedProjectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
-                               startsChat: form.isChat, replyTaskID: nil, columns: listsSize.columns,
-                               rowLimit: listsSize.rowLimit)
+                               startsChat: form.isChat, replyTaskID: nil)
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
-                       mentions: form.draft.hostMentions, lists: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
+                       mentions: form.draft.hostMentions, home: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
                        refusal: model.commandError, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
     }
@@ -405,7 +367,7 @@ final class RemoteNewTaskPane {
     private func showTitle(_ title: Title) {
         let chip: (title: String, glyph: String)? = title.isChat ? (L10n.string("Chat (no project)"), "\u{E8BD}") : nil
         heroTitle.show(title.kind, chip: chip) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
-        heroTitle.fit(width: view.actualWidth)
+        heroTitle.fit(width: home.composerWidth)
     }
 
     private func projectMenu() -> MenuFlyout {

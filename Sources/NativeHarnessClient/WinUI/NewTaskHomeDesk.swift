@@ -1,0 +1,403 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class NewTaskHomeDesk {
+    let main = StackPanel()
+    let side = StackPanel()
+    var onAction: (NewTaskHomeAction) -> Void = { _ in }
+    var onRedraw: () -> Void = {}
+
+    private let pullRequests: TaskPullRequestMonitor?
+    private let log: QAEventLog
+    private let screenID = UUID()
+    private let sections: [DeskZone: DeskSection] = [
+        .waiting: DeskSection(), .running: DeskSection(), .finished: DeskSection(), .today: DeskSection(),
+    ]
+    private let work = StackPanel()
+    private var places: [DeskZone: [String]] = [:]
+    private var unfolded: Set<DeskReading.Fold> = []
+    private var targets: [TaskPullRequestTarget] = []
+    private var markRead: ([UUID]) -> Void = { _ in }
+    private var placement: DeskReading.Placement?
+    private var loggedSummary: String?
+
+    init(pullRequests: TaskPullRequestMonitor?, log: QAEventLog) {
+        self.pullRequests = pullRequests
+        self.log = log
+        main.spacing = 18
+        side.spacing = 20
+        work.spacing = 14
+        for zone in [DeskZone.running, .finished] {
+            if let view = sections[zone]?.view { work.children.append(view) }
+        }
+    }
+
+    func reset() {
+        places = [:]
+        unfolded = []
+        loggedSummary = nil
+    }
+
+    func hide() {
+        guard !targets.isEmpty else { return }
+        targets = []
+        pullRequests?.showHome([], screen: screenID)
+    }
+
+    func read(_ activity: NewTaskHomeActivity, layout: DeskLayout, replyTaskID: UUID?) -> DeskReading {
+        markRead = activity.onMarkRead
+        let pullRequests = pullRequests
+        return DeskReading(activity.desk { pullRequests?.pullRequest(for: $0) }.keeping(places), of: activity, layout: layout,
+                           unfolded: unfolded, replyTaskID: replyTaskID)
+    }
+
+    func show(_ reading: DeskReading) {
+        places = Desk.places(places, listing: reading.listed)
+        if reading.targets != targets {
+            targets = reading.targets
+            pullRequests?.showHome(reading.targets, screen: screenID)
+        }
+        if reading.summary != loggedSummary {
+            loggedSummary = reading.summary
+            log.write("home desk: \(reading.summary)")
+        }
+        for (zone, section) in sections { section.show(reading.sections[zone]) { [weak self] in self?.make($0) ?? Grid() } }
+        work.visibility = reading.sections[.running] == nil && reading.sections[.finished] == nil ? .collapsed : .visible
+        place(reading.placement)
+    }
+
+    private func place(_ placement: DeskReading.Placement) {
+        guard placement != self.placement else { return }
+        self.placement = placement
+        main.children.clear()
+        side.children.clear()
+        guard let waiting = sections[.waiting]?.view, let today = sections[.today]?.view else { return }
+        switch placement {
+        case .quiet:
+            main.children.append(today)
+        case .one:
+            main.children.append(waiting)
+            main.children.append(work)
+            main.children.append(today)
+        case .two:
+            main.children.append(waiting)
+            side.children.append(today)
+            side.children.append(work)
+        }
+    }
+
+    private func make(_ row: DeskReading.Row) -> FrameworkElement {
+        switch row {
+        case .nothingWaiting: Self.nothingWaiting()
+        case let .waiting(row): waitingRow(row)
+        case let .family(row): familyRow(row)
+        case let .finished(row): finishedRow(row)
+        case let .run(row): runRow(row)
+        case let .fold(fold, words): foldRow(fold, words)
+        }
+    }
+
+    private static func nothingWaiting() -> FrameworkElement {
+        let row = ConversationStyle.row([
+            HomeRows.mark(HomeRows.smallGlyph(HomeRows.Glyph.checkmark)),
+            ComposerParts.label(L10n.string("Nothing is waiting on you"), size: 13, weight: 400),
+        ], spacing: HomeRows.markSpacing)
+        row.height = 32
+        row.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 0)
+        return row
+    }
+
+    private static func color(_ tone: DeskWaitingTone) -> ThemeColor {
+        switch tone {
+        case .approval: SidebarStyle.green
+        case .attention: SidebarStyle.orange
+        case .failure: SidebarStyle.red
+        case .report: WindowsTheme.accent
+        }
+    }
+
+    private static func time(_ words: String) -> TextBlock { ComposerParts.label(words, size: 12, weight: 400) }
+
+    private static func icon(_ harness: HarnessKind) -> [FrameworkElement] {
+        HarnessIcon.element(for: harness, size: 14).map { [$0] } ?? []
+    }
+
+    private func waitingRow(_ row: DeskReading.WaitingRow) -> FrameworkElement {
+        let button = HomeRows.button(vertical: 6)
+        let color = Self.color(row.tone)
+        let content = Grid()
+        content.columnSpacing = 9
+        SidebarStyle.columns(content, [SidebarStyle.pixels(3), SidebarStyle.star, SidebarStyle.auto])
+        let bar = Border()
+        bar.background = color.brush
+        bar.cornerRadius = ComposerParts.corners(1.5)
+        bar.margin = Thickness(left: 0, top: 2, right: 0, bottom: 2)
+        content.children.append(bar)
+
+        let words = StackPanel()
+        words.spacing = 3
+        words.verticalAlignment = .center
+        let mark = HomeRows.mark(row.status.map(SidebarStatusMark.view)
+            ?? HomeRows.smallGlyph(HomeRows.Glyph.checksFailed, color: SidebarStyle.red))
+        words.children.append(HomeRows.line(
+            leading: [mark, ComposerParts.label(row.label, size: 12, color: color, weight: 600)] + Self.icon(row.harness),
+            title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text),
+            place: ComposerParts.label(row.place, size: 12, weight: 400), trailing: Self.time(row.time)))
+        if let detail = row.detail { words.children.append(Self.detail(detail, lines: row.detailLines)) }
+        try? Grid.setColumn(words, 1)
+        content.children.append(words)
+        let chevron = HomeRows.chevron(replies: true, isAnswering: row.isAnswering)
+        try? Grid.setColumn(chevron, 2)
+        content.children.append(chevron)
+        button.content = content
+        try? AutomationProperties.setName(button, "\(row.label) \(row.title), \(row.place)")
+        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title, chevron: chevron,
+                        canMarkRead: row.canMarkRead)
+    }
+
+    private static func detail(_ detail: DeskWaitingDetail, lines: Int) -> FrameworkElement {
+        let text = ComposerParts.label(detail.text, size: 12, weight: 400)
+        guard detail.isCommand else {
+            text.maxLines = Int32(lines)
+            text.textWrapping = .wrap
+            text.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)
+            return text
+        }
+        text.fontFamily = ConversationStyle.codeFont()
+        text.foreground = WindowsTheme.text.brush
+        let chip = Border()
+        chip.background = WindowsTheme.subtleFill.brush
+        chip.borderBrush = WindowsTheme.separator.brush
+        chip.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        chip.cornerRadius = ComposerParts.corners(5)
+        chip.padding = Thickness(left: 6, top: 2, right: 6, bottom: 2)
+        chip.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)
+        chip.horizontalAlignment = .left
+        chip.child = text
+        return chip
+    }
+
+    private func answered(_ button: Button, id: UUID, isAnswering: Bool, title: String, chevron: FrameworkElement,
+                          canMarkRead: Bool) -> FrameworkElement {
+        if isAnswering {
+            button.background = WindowsTheme.selectedFill.brush
+            try? AutomationProperties.setItemStatus(button, L10n.string("Selected"))
+        }
+        try? ToolTipService.setToolTip(button, title)
+        button.click.addHandler { [weak self] _, _ in self?.onAction(isAnswering ? .openTask(id) : .reply(id)) }
+        button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
+        guard canMarkRead else { return button }
+        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+            self?.markRead([id])
+        }
+    }
+
+    private func familyRow(_ row: DeskReading.FamilyRow) -> FrameworkElement {
+        let button = HomeRows.button(vertical: 4)
+        let content = Grid()
+        content.columnSpacing = HomeRows.markSpacing
+        SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
+        let words = StackPanel()
+        words.spacing = 1
+        words.verticalAlignment = .center
+        words.children.append(HomeRows.line(
+            leading: [HomeRows.mark(row.status.map(SidebarStatusMark.view) ?? Self.hollowDot())] + Self.icon(row.harness),
+            title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text), place: nil,
+            trailing: Self.time(row.elapsed ?? "")))
+        words.children.append(Self.secondLine(row.facts))
+        content.children.append(words)
+        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        try? Grid.setColumn(chevron, 1)
+        content.children.append(chevron)
+        button.content = content
+        try? AutomationProperties.setName(button, "\(row.title), \(row.facts)")
+        try? ToolTipService.setToolTip(button, row.title)
+        let id = row.id
+        button.click.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
+        guard !row.members.isEmpty else { return button }
+
+        let members = StackPanel()
+        for member in row.members { members.children.append(memberRow(member)) }
+        let guide = Border()
+        guide.width = 1
+        guide.horizontalAlignment = .left
+        guide.background = WindowsTheme.separator.brush
+        guide.margin = Thickness(left: 17, top: 0, right: 0, bottom: 12)
+        guide.isHitTestVisible = false
+        let below = Grid()
+        below.children.append(members)
+        below.children.append(guide)
+        let family = StackPanel()
+        family.children.append(button)
+        family.children.append(below)
+        return family
+    }
+
+    private func memberRow(_ member: DeskReading.FamilyRow.Member) -> FrameworkElement {
+        let button = HomeRows.button()
+        button.minHeight = 0
+        button.height = 24
+        button.padding = Thickness(left: 31, top: 0, right: HomeRows.padding, bottom: 0)
+        let note = Self.time(member.note ?? "")
+        note.maxWidth = 120
+        button.content = HomeRows.line(
+            leading: [HomeRows.mark(SidebarStatusMark.view(member.status))],
+            title: ComposerParts.label(member.title, size: 12, color: WindowsTheme.text, weight: 400), place: nil, trailing: note)
+        try? AutomationProperties.setName(button, "\(member.title), \(member.status.accessibilityName)")
+        try? ToolTipService.setToolTip(button, member.title)
+        let id = member.id
+        button.click.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
+        return button
+    }
+
+    private static func hollowDot() -> FrameworkElement {
+        let dot = Ellipse()
+        dot.width = 7
+        dot.height = 7
+        dot.stroke = WindowsTheme.tertiaryText.brush
+        dot.strokeThickness = 1
+        dot.horizontalAlignment = .center
+        dot.verticalAlignment = .center
+        return dot
+    }
+
+    private static func secondLine(_ words: String) -> TextBlock {
+        let text = ComposerParts.label(words, size: 12, weight: 400)
+        text.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)
+        return text
+    }
+
+    private func finishedRow(_ row: DeskReading.FinishedRow) -> FrameworkElement {
+        let button = HomeRows.button(vertical: 4)
+        let content = Grid()
+        content.columnSpacing = HomeRows.markSpacing
+        SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
+        let words = StackPanel()
+        words.spacing = 1
+        words.verticalAlignment = .center
+        words.children.append(HomeRows.line(
+            leading: [HomeRows.mark(SidebarStatusMark.view(.unread))] + Self.icon(row.harness),
+            title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text, weight: 600), place: nil,
+            trailing: Self.time(row.time)))
+        words.children.append(Self.secondLine(row.facts))
+        content.children.append(words)
+        let chevron = HomeRows.chevron(replies: true, isAnswering: row.isAnswering)
+        try? Grid.setColumn(chevron, 1)
+        content.children.append(chevron)
+        button.content = content
+        try? AutomationProperties.setName(button, "\(row.title), \(row.facts)")
+        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title, chevron: chevron,
+                        canMarkRead: true)
+    }
+
+    private func runRow(_ row: DeskReading.RunRow) -> FrameworkElement {
+        let button = HomeRows.button()
+        let note = ComposerParts.label(row.note, size: 12, color: row.failed ? SidebarStyle.red : WindowsTheme.secondaryText,
+                                       weight: 400)
+        button.content = HomeRows.line(
+            leading: [Self.clockTime(row.time), HomeRows.mark(HomeRows.smallGlyph(ComposerParts.Glyph.clock))],
+            title: ComposerParts.label(row.name, size: 13, color: row.isPast ? WindowsTheme.secondaryText : WindowsTheme.text,
+                                       weight: 400),
+            place: nil, trailing: note)
+        try? AutomationProperties.setName(button, "\(row.time) \(row.name), \(row.note)")
+        try? ToolTipService.setToolTip(button, row.name)
+        let schedule = row.schedule
+        button.click.addHandler { [weak self] _, _ in self?.onAction(.openSchedule(schedule)) }
+        return button
+    }
+
+    private static func clockTime(_ words: String) -> TextBlock {
+        let time = ComposerParts.label(words, size: 12, weight: 400)
+        time.width = 44
+        return time
+    }
+
+    private func foldRow(_ fold: DeskReading.Fold, _ words: String) -> FrameworkElement {
+        let button = HomeRows.button()
+        let label = ComposerParts.label(words, size: 12, weight: 400)
+        switch fold {
+        case .finished:
+            label.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)
+            button.content = label
+        case .ran, .recurring:
+            let glyph = fold == .ran ? ComposerParts.Glyph.clock : HomeRows.Glyph.recurring
+            button.content = ConversationStyle.row(
+                [Self.clockTime(""), HomeRows.mark(HomeRows.smallGlyph(glyph)), label], spacing: HomeRows.markSpacing)
+        }
+        try? AutomationProperties.setName(button, words)
+        button.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if self.unfolded.contains(fold) { self.unfolded.remove(fold) } else { self.unfolded.insert(fold) }
+            self.onRedraw()
+        }
+        return button
+    }
+}
+
+@MainActor
+private final class DeskSection {
+    let view = StackPanel()
+    private let title = StackPanel()
+    private let rows = StackPanel()
+    private var shown: DeskReading.Section?
+    private var views: [String: (row: DeskReading.Row, view: FrameworkElement)] = [:]
+
+    init() {
+        title.orientation = .horizontal
+        title.spacing = 7
+        title.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 7)
+        rows.spacing = 2
+        view.children.append(title)
+        view.children.append(rows)
+        view.visibility = .collapsed
+    }
+
+    func show(_ section: DeskReading.Section?, make: (DeskReading.Row) -> FrameworkElement) {
+        guard section != shown else { return }
+        let old = shown
+        shown = section
+        view.visibility = section == nil ? .collapsed : .visible
+        if section?.title != old?.title || section?.count != old?.count || section?.dot != old?.dot { showTitle(section) }
+        let wanted = section?.rows ?? []
+        var kept: [String: (row: DeskReading.Row, view: FrameworkElement)] = [:]
+        var changed: [Int] = []
+        for (index, row) in wanted.enumerated() {
+            if let view = views[row.id], view.row == row {
+                kept[row.id] = view
+            } else {
+                kept[row.id] = (row, make(row))
+                changed.append(index)
+            }
+        }
+        views = kept
+        if wanted.map(\.id) == old?.rows.map(\.id) {
+            for index in changed {
+                if let view = kept[wanted[index].id]?.view { rows.children.setAt(UInt32(index), view) }
+            }
+        } else {
+            rows.children.clear()
+            for row in wanted { if let view = kept[row.id]?.view { rows.children.append(view) } }
+        }
+    }
+
+    private func showTitle(_ section: DeskReading.Section?) {
+        title.children.clear()
+        guard let section else { return }
+        let dot = Ellipse()
+        dot.width = 7
+        dot.height = 7
+        dot.verticalAlignment = .center
+        switch section.dot {
+        case .orange: dot.fill = SidebarStyle.orange.brush
+        case .accent: dot.fill = WindowsTheme.accent.brush
+        case nil: dot.fill = ComposerParts.clear
+        }
+        title.children.append(dot)
+        let words = ComposerParts.label(section.title, size: 14, color: WindowsTheme.text, weight: 600)
+        try? AutomationProperties.setHeadingLevel(words, .level2)
+        title.children.append(words)
+        if let count = section.count { title.children.append(ComposerParts.label(count, size: 12)) }
+    }
+}
