@@ -24,6 +24,7 @@ struct ConversationTurnContext {
     var agents: ConversationAgentActions? = nil
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
+    var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
 }
 
@@ -80,7 +81,8 @@ final class ConversationTurnElement {
     }
 
     private var lineContext: ConversationLineContext {
-        ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices)
+        ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices, links: context.links,
+                                connectorViews: context.connectorViews)
     }
 
     private func draw() {

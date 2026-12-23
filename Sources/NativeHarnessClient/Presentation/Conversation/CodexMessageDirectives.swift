@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 extension TranscriptMarkdownDialect {
     init(messagesOf harness: HarnessKind) {
@@ -386,7 +387,7 @@ struct CodexVisualization: Equatable, Sendable {
     static func title(_ title: String?, file: String) -> String {
         let written = title?.trimmingCharacters(in: .whitespaces) ?? ""
         if !written.isEmpty { return written }
-        let name = file.split(separator: "/").last.map(String.init) ?? file
+        let name = PathRules.current.names(file).last { !$0.isEmpty } ?? file
         return name.hasSuffix(".html") ? String(name.dropLast(5)) : name
     }
 

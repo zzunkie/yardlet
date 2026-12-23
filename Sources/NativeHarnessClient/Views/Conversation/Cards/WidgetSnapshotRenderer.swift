@@ -74,11 +74,9 @@ final class WidgetSnapshotRenderer: NSObject {
     }
 
     private func load(_ html: String, isDark: Bool) {
-        let outer = "host-" + UUID().uuidString.lowercased()
-        let inner = "view-" + UUID().uuidString.lowercased()
-        let handler = MCPAppSchemeHandler(outerHost: outer, viewHost: inner, html: html,
-                                          policy: CodexVisualizationPage.policy)
-        let world = WKContentWorld.world(name: "yardlet-widget-snapshot-" + inner)
+        let pages = MCPAppPages(scheme: MCPAppViewController.scheme, html: html, policy: CodexVisualizationPage.policy)
+        let handler = MCPAppSchemeHandler(pages)
+        let world = WKContentWorld.world(name: "yardlet-widget-snapshot-" + UUID().uuidString.lowercased())
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(handler, forURLScheme: MCPAppViewController.scheme)
@@ -87,8 +85,8 @@ final class WidgetSnapshotRenderer: NSObject {
         configuration.preferences.inactiveSchedulingPolicy = .none
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         let controller = configuration.userContentController
-        controller.addUserScript(WKUserScript(source: CodexVisualizationBridge.outerScript(handler: Self.handlerName),
-                                              injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
+        let script = CodexVisualizationBridge.outerScript(receiver: "window.webkit.messageHandlers." + Self.handlerName)
+        controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         controller.addUserScript(WKUserScript(source: Self.errorScript, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: .page))
         controller.add(WidgetSnapshotMessageHandler(self), contentWorld: world, name: Self.handlerName)
@@ -103,12 +101,12 @@ final class WidgetSnapshotRenderer: NSObject {
         window.isReleasedWhenClosed = false
         window.appearance = webView.appearance
         window.contentView = webView
-        allowedHosts = [outer, inner]
+        allowedHosts = pages.hosts
         schemeHandler = handler
         self.world = world
         self.webView = webView
         self.window = window
-        webView.load(URLRequest(url: URL(string: "\(MCPAppViewController.scheme)://\(outer)/")!))
+        webView.load(URLRequest(url: pages.outerURL))
     }
 
     private func settled() async -> Bool {

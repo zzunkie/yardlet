@@ -7,6 +7,8 @@ struct ConversationLineContext {
     let harness: HarnessKind
     let workspaceURL: URL?
     let choices: ConversationDisclosureChoices
+    let links: ConversationLinks
+    let connectorViews: ConnectorViewHost?
 }
 
 @MainActor
@@ -379,9 +381,18 @@ enum ConversationWorkLines {
                 return stack
             }
         }
+        if tool.drawsView { detail = viewDetail(item, tool, context: context, otherwise: detail) }
         return statusLine(words: words, phase: item.phase, name: tool.name.isEmpty ? tool.kind.label : tool.name,
                           startsOpen: startsOpen, trailing: trailing, actions: actions, pictures: pictures,
                           detail: detail, onToggle: record)
+    }
+
+    private static func viewDetail(_ item: ConversationItem, _ tool: ConversationTool, context: ConversationLineContext,
+                                   otherwise detail: (@MainActor () -> UIElement)?) -> (@MainActor () -> UIElement)? {
+        let links = context.links
+        if let widget = tool.widget { return { EmbeddedPageBlock.widget(widget, id: item.id, links: links) } }
+        guard let view = tool.view, let host = context.connectorViews, host.result(for: view) != nil else { return detail }
+        return { EmbeddedPageBlock.connector(view, host: host, links: links) { detail?() ?? StackPanel() } }
     }
 
     static func outputBox(_ text: String) -> UIElement {

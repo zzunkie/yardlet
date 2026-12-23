@@ -112,6 +112,7 @@ final class TaskSurfacePane {
         let beside = TaskConversationPane(model: model, conversations: conversations, signIn: signIn, log: log,
                                           window: window, place: .sideChat)
         beside.timeline.links = timeline.links
+        beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
         return SideChatPane(model: model, conversation: beside, log: log)
     }
 
@@ -139,7 +140,8 @@ final class TaskSurfacePane {
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
                                            openTask: { [weak self] in self?.openTask($0, in: $1) },
                                            openFile: { [weak self] in self?.sidePanel.openFile($0) },
-                                           openInPanel: { [weak self] in self?.sidePanel.openPage($0) })
+                                           openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+                                           pages: EmbeddedPageActions(draft: { [weak self] in self?.composer.add($0) }))
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
 
@@ -216,10 +218,7 @@ final class TaskSurfacePane {
         var actions = RailActions(chips: railChips)
         actions.openURL = { WindowsBrowser.openLink($0) }
         actions.reveal = { WindowsFileExplorer.reveal($0) }
-        actions.openFile = { url in
-            let opens = SessionRailContent.documentExtensions.contains(url.pathExtension.lowercased())
-            if opens { WindowsFileExplorer.open(url) } else { WindowsFileExplorer.reveal(url) }
-        }
+        actions.openFile = { WindowsFileExplorer.openOrReveal($0) }
         actions.openChanges = { [weak self] in
             guard let self, self.sidePanel.state.mode != .review else { return }
             self.sidePanel.toggle(.review)

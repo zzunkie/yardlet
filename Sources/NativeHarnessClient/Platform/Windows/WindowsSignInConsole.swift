@@ -69,6 +69,7 @@ enum WindowsBrowser {
     }
 
     private static func shellOpen(_ url: URL) -> Bool {
+        guard !QABackground.holds("opening a page of \(url.host() ?? "?")") else { return true }
         let result = url.absoluteString.withCString(encodedAs: UTF16.self) { address in
             "open".withCString(encodedAs: UTF16.self) { verb in
                 ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)

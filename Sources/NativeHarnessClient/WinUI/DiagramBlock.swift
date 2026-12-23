@@ -8,6 +8,7 @@ final class DiagramBlock {
     private static let padding = 16.0
 
     private let source: String
+    private let pages: EmbeddedPageActions
     private let code = Border()
     private let frame = Border()
     private let image = Image()
@@ -22,9 +23,9 @@ final class DiagramBlock {
     private var showsSource = false
     private var findIsHere = false
 
-    static func view(_ source: String,
+    static func view(_ source: String, pages: EmbeddedPageActions,
                      code: (_ back: Button, _ findIsHere: @escaping @MainActor (Bool) -> Void) -> UIElement) -> UIElement {
-        let block = DiagramBlock(source)
+        let block = DiagramBlock(source, pages: pages)
         let back = ConversationStyle.actionButton(L10n.string("Show diagram"), glyph: ConversationStyle.Glyph.picture) { [weak block] in
             block?.showsSource = false
             block?.update()
@@ -53,8 +54,9 @@ final class DiagramBlock {
         return view
     }
 
-    private init(_ source: String) {
+    private init(_ source: String, pages: EmbeddedPageActions) {
         self.source = source
+        self.pages = pages
         key = MermaidDiagrams.Key(source: source, isDark: WindowsTheme.isDark)
         frame.background = WindowsTheme.subtleFill.brush
         frame.borderBrush = WindowsTheme.separator.brush
@@ -175,7 +177,8 @@ final class DiagramBlock {
             let result = await MermaidDiagrams.shared.result(for: key)
             guard let self, !Task.isCancelled, self.key == key else { return }
             self.drawing = nil
-            if let result { self.take(result) }
+            guard let result else { return }
+            self.pages.change(self.frame.visibility == .visible ? self.frame : self.code) { self.take(result) }
         }
     }
 

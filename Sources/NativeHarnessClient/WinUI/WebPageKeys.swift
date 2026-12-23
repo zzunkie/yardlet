@@ -2,6 +2,11 @@ import UWP
 import WinSDK
 
 @MainActor
+protocol PageInDialog: AnyObject {
+    var closeDialog: (@MainActor () -> Void)? { get }
+}
+
+@MainActor
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
     static var window: (@MainActor (TerminalKeys.Press) -> Bool)?
@@ -9,13 +14,26 @@ enum WebPageKeys {
     static var opensBehind: Bool { TaskKeys.isControlDown && !TaskKeys.isShiftDown }
 
     static func take(_ message: MSG) -> Bool {
-        guard let panel, panel.hasPageKeyboard, isPage(message.hwnd),
+        guard isPage(message.hwnd) else { return false }
+        if EmbeddedPages.shared.hasKeyboard { return takeInView(message) }
+        guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
         if panel.take(press, inPage: true) { return true }
         if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), window?(press) == true { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
         return false
+    }
+
+    private static func takeInView(_ message: MSG) -> Bool {
+        guard let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)), !BrowserPanelCommand.staysInPage(press)
+        else { return false }
+        if let close = EmbeddedPages.shared.closeDialog {
+            guard BrowserPanelCommand.isEscape(press) else { return false }
+            close()
+            return true
+        }
+        return window?(press) == true
     }
 
     static func takeInPanel(_ press: TerminalKeys.Press) -> Bool {

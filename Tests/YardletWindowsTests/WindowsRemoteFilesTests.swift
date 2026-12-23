@@ -298,6 +298,17 @@ final class WindowsRemoteFilesTests: XCTestCase {
         return Data(buffer.prefix(Int(count)))
     }
 
+    func testAFileOfAnotherComputerIsMarkedAsDownloaded() throws {
+        let file = workspace.appending(path: "notes.txt")
+        func isMarked() -> Bool {
+            (file.nativePath + ":Zone.Identifier").withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } != INVALID_FILE_ATTRIBUTES
+        }
+        XCTAssertFalse(isMarked())
+        WindowsFileExplorer.markAsDownloaded(file)
+        XCTAssertTrue(isMarked())
+        XCTAssertEqual(try Data(contentsOf: file), Data("notes\n".utf8))
+    }
+
     private func makeJunction(_ link: URL, to target: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)

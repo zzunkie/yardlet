@@ -44,11 +44,17 @@ final class ConversationTimeline {
     private var placedLinks: ConversationLinks {
         var links = links
         links.workspace = workspaceURL
+        links.pages.scroll = { [weak self] in self?.turnWheel($0) }
+        links.pages.keepPlace = { [weak self] block, change in
+            if let self { self.keepPlace(around: block, change) } else { change() }
+        }
         return links
     }
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
+    var connectorViews: ConnectorViewHost?
     private var actionsChanged = false
+    private var wheel: (target: Double, turned: ContinuousClock.Instant)?
     var notices: TaskProviderNotices?
     var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
@@ -265,6 +271,7 @@ final class ConversationTimeline {
         context.agents = agents
         context.loadMoreItems = loadMoreItems
         context.links = placedLinks
+        context.connectorViews = connectorViews
         context.surface = surface
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
@@ -314,6 +321,29 @@ final class ConversationTimeline {
             try? view.updateLayout()
             scroll(to: max(0, history.scrollableHeight - belowTop), animated: false)
         }
+    }
+
+    private func turnWheel(_ distance: Double) {
+        let now = ContinuousClock.now
+        let start = wheel.flatMap { now - $0.turned < .milliseconds(250) ? $0.target : nil } ?? history.verticalOffset
+        let target = min(max(start + distance, 0), history.scrollableHeight)
+        wheel = (target, now)
+        _ = try? history.changeView(nil, target, nil, false)
+    }
+
+    private func keepPlace(around block: FrameworkElement, _ change: @MainActor () -> Void) {
+        let followsEnd = isAtEnd, belowTop = history.scrollableHeight - history.verticalOffset
+        let bottom = try? block.transformToVisual(history)?.transformPoint(Point(x: 0, y: Float(block.actualHeight))).y
+        change()
+        if followsEnd {
+            scrollToEnd()
+        } else if let bottom, bottom <= 0 {
+            try? view.updateLayout()
+            scroll(to: max(0, history.scrollableHeight - belowTop), animated: false)
+        } else {
+            return
+        }
+        try? view.updateLayout()
     }
 
     private func scrollToEnd() {

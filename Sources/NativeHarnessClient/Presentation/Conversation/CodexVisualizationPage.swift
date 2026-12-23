@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct CodexVisualizationPage: Equatable, Sendable {
     static let maximumLength = 5 * 1024 * 1024
@@ -37,21 +38,23 @@ struct CodexVisualizationPage: Equatable, Sendable {
         }.value
     }
 
-    static func allowedFile(_ file: String, workspace: URL?, home: URL) throws -> URL {
-        let path = file.trimmingCharacters(in: .whitespacesAndNewlines)
-        let url: URL
-        if path.hasPrefix("/") {
-            url = URL(filePath: path)
-        } else if path.hasPrefix("~/") {
-            url = home.appending(path: String(path.dropFirst(2)))
-        } else if let workspace, !path.isEmpty {
-            url = workspace.appending(path: path)
-        } else {
-            throw Problem.notAllowed
+    static func fileURL(_ file: String, workspace: URL?,
+                        home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let path = file.trimmingCharacters(in: .whitespacesAndNewlines), rules = PathRules.current
+        if rules.isAbsolute(path) { return URL(filePath: path) }
+        if path.hasPrefix("~/") || (rules.isWindows && path.hasPrefix("~\\")) {
+            return rules.url(for: String(path.dropFirst(2)), in: home)
         }
-        let standardized = url.standardizedFileURL
-        guard standardized.pathExtension.lowercased() == "html" else { throw Problem.notAllowed }
-        if let workspace, isInside(standardized, workspace.standardizedFileURL) { return standardized }
+        guard !path.isEmpty, let workspace else { return nil }
+        return rules.url(for: path, in: workspace)
+    }
+
+    static func allowedFile(_ file: String, workspace: URL?, home: URL) throws -> URL {
+        guard let standardized = fileURL(file, workspace: workspace, home: home)?.standardizedFileURL,
+              standardized.pathExtension.lowercased() == "html" else { throw Problem.notAllowed }
+        let rules = PathRules.current
+        if let workspace, rules.isInside(standardized, folder: workspace.standardizedFileURL) { return standardized }
+        guard !rules.isNetworkOrDevice(rules.path(of: standardized)) else { throw Problem.notAllowed }
         let components = standardized.pathComponents
         let manager = FileManager.default
         for index in components.indices where components[index] == "visualizations" && index + 5 < components.count {
@@ -59,19 +62,13 @@ struct CodexVisualizationPage: Equatable, Sendable {
             guard zip(date, [4, 2, 2]).allSatisfy({ part, length in
                 part.count == length && part.allSatisfy { $0.isASCII && $0.isNumber }
             }) else { continue }
-            let codexHome = URL(filePath: "/" + components[1..<index].joined(separator: "/"), directoryHint: .isDirectory)
-            if manager.fileExists(atPath: codexHome.appending(path: "config.toml").path(percentEncoded: false))
-                || manager.fileExists(atPath: codexHome.appending(path: "sessions").path(percentEncoded: false)) {
+            let codexHome = (index..<components.count).reduce(standardized) { url, _ in url.deletingLastPathComponent() }
+            if manager.fileExists(atPath: codexHome.appending(path: "config.toml").nativePath)
+                || manager.fileExists(atPath: codexHome.appending(path: "sessions").nativePath) {
                 return standardized
             }
         }
         throw Problem.notAllowed
-    }
-
-    private static func isInside(_ url: URL, _ folder: URL) -> Bool {
-        let folderPath = folder.path(percentEncoded: false)
-        let prefix = folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
-        return url.path(percentEncoded: false).hasPrefix(prefix)
     }
 
     private static func read(_ url: URL) throws -> String {
@@ -187,7 +184,7 @@ struct CodexVisualizationKit: Equatable, Sendable {
                 let skill = marketplace.appending(path: "visualize")
                 for version in (try? manager.contentsOfDirectory(at: skill, includingPropertiesForKeys: nil)) ?? [] {
                     let assets = version.appending(path: "skills/visualize/assets")
-                    guard manager.fileExists(atPath: assets.appending(path: "visualize.css").path(percentEncoded: false))
+                    guard manager.fileExists(atPath: assets.appending(path: "visualize.css").nativePath)
                     else { continue }
                     found.append((version.lastPathComponent.split(separator: ".").map { Int($0) ?? 0 }, assets))
                 }
@@ -308,7 +305,7 @@ final class CodexVisualizationBridge {
         openLink(url)
     }
 
-    static func outerScript(handler: String) -> String {
+    static func outerScript(receiver: String) -> String {
         """
         (() => {
           const connect = () => {
@@ -321,7 +318,7 @@ final class CodexVisualizationBridge {
                 let text;
                 try { text = JSON.stringify(event.data); } catch (error) { return; }
                 if (typeof text !== 'string' || text.length > \(MCPAppBridge.maximumMessageLength)) { return; }
-                window.webkit.messageHandlers.\(handler).postMessage(text);
+                \(receiver).postMessage(text);
               };
               window.yardletVisualizationPort = channel.port1;
               frame.contentWindow.postMessage({ type: 'codex-visualization-initialize' }, '*', [channel.port2]);

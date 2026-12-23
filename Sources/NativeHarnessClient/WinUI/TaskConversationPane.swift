@@ -142,6 +142,7 @@ final class TaskConversationPane {
         }
         let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
         timeline.workspaceURL = session?.workspaceURL
+        timeline.connectorViews = session.flatMap { model.connectorViewHost(for: $0.id) }
         if forks != (timeline.fork != nil) {
             let fork: @MainActor (ConversationTurn) -> Void = { [weak self] turn in self?.fork(turn) }
             timeline.fork = forks ? fork : nil

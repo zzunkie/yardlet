@@ -19,8 +19,8 @@ struct MCPAppHostContext: Equatable, Sendable {
         "--color-border-primary": "light-dark(#d2d2d7, #48484b)",
         "--color-border-secondary": "light-dark(#e3e3e8, #3a3a3c)",
         "--color-ring-primary": "light-dark(#0a66d8, #4c9aff)",
-        "--font-sans": "-apple-system, BlinkMacSystemFont, \"Helvetica Neue\", sans-serif",
-        "--font-mono": "ui-monospace, \"SF Mono\", Menlo, monospace",
+        "--font-sans": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Helvetica Neue\", sans-serif",
+        "--font-mono": "ui-monospace, \"SF Mono\", Menlo, \"Cascadia Mono\", Consolas, monospace",
         "--border-radius-sm": "4px",
         "--border-radius-md": "6px",
         "--border-radius-lg": "8px"
@@ -54,6 +54,7 @@ final class MCPAppBridge {
         var callTool: @MainActor (_ name: String, _ arguments: ToolJSON) async throws -> ToolJSON
         var readResource: @MainActor (_ uri: String) async throws -> ToolJSON
         var openLink: @MainActor (URL) -> Void
+        var mayOpenLink: @MainActor () -> Bool = { true }
     }
 
     enum Phase: Equatable {
@@ -197,6 +198,9 @@ final class MCPAppBridge {
             guard let text = params["url"]?.stringValue, let url = URL(string: text),
                   ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
                 return fail(id, code: -32000, "Yardlet opens only http and https links.")
+            }
+            guard host.mayOpenLink() else {
+                return fail(id, code: -32000, "Yardlet opens a link only after a click in the view.")
             }
             let now = ContinuousClock.now
             if let lastLink, now - lastLink < .seconds(1) {

@@ -112,7 +112,7 @@ enum MarkdownView {
         case let .code(language, code):
             return codeBlock(language: language, code: code, at: place)
         case let .mermaid(code):
-            return DiagramBlock.view(code) { back, findIsHere in
+            return DiagramBlock.view(code, pages: place.links.pages) { back, findIsHere in
                 codeBlock(language: "mermaid", code: code, at: place, action: back, findIsHere: findIsHere)
             }
         case let .table(headers, rows, alignments):
@@ -132,7 +132,9 @@ enum MarkdownView {
             return panel
         case let .pictures(pictures):
             return AnswerPictures.view(pictures, links: place.links)
-        case .suggestedTask, .reviewComments, .visualization:
+        case let .visualization(visualization):
+            return EmbeddedPageBlock.visualization(visualization, links: place.links)
+        case .suggestedTask, .reviewComments:
             return nil
         }
     }

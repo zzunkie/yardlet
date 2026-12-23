@@ -144,8 +144,12 @@ teaches; the Codex app reads that into `::codex-inline-vis{path=…}`, and Yardl
   chose in the page stays; "Done" or Esc puts it back in its row. The pool does not park a view while it is expanded.
   The message column is already about as wide as the skill's regular layout, so `"mode": "wide"` draws the same.
 - **When it cannot be drawn.** A file that is not allowed or not readable, or a page that does not report its height
-  within ten seconds, leaves a card with the title, "Show view again" and "Open file". The Windows app leaves the
-  visualization out.
+  within ten seconds, leaves a card with the title, "Show view again" and "Open file".
+- **On Windows** the page, its policy, bridge, sizes, card and expanding are the same (`EmbeddedPageBlock`), drawn by a
+  WebView2 control in its row (`EmbeddedPage`) with what [CONNECTORS](CONNECTORS.md), "19. MCP Apps", says of hosting
+  there. A file is named with either separator, and one on another computer is refused unless the task's folder is there
+  too. "Expand visualization" moves the same page into a dialog. A page that has been out of sight for two minutes is
+  taken down even when fewer than four are live, since each keeps a browser process.
 - **Leaving nothing behind.** There is no setting. The page, its state and its height are in memory only; the
   folders Yardlet made keep what the model wrote until the thread is deleted.
 

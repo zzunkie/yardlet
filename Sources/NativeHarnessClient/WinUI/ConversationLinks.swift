@@ -9,6 +9,7 @@ struct ConversationLinks {
     var openTask: (@MainActor (TaskLink, TaskLinkPlace?) -> Void)?
     var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
+    var pages = EmbeddedPageActions()
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 

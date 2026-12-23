@@ -106,12 +106,14 @@ final class WindowsConversationLinkTests: XCTestCase {
     }
 
     func testAFileThatRunsIsNotOpenedInItsApp() {
-        for name in ["a.exe", "a.bat", "a.cmd", "a.vbs", "a.msi"] {
+        for name in ["a.exe", "a.bat", "a.cmd", "a.vbs", "a.msi", "a.py", "a.pyw", "a.sh", "a.jar", "a.docm", "a.xll", "a.application",
+                     "a.diagcab", "a.exe.", "a.exe ", "a.txt.", "a.unknown", "a"] {
             XCTAssertTrue(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
-        for name in ["a.swift", "a.txt", "a.png", "a"] {
+        for name in ["a.swift", "a.txt", "a.PNG", "a.pdf", "a.docx", "a.json", "a.mp4"] {
             XCTAssertFalse(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
+        XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
     }
 
     func testWhatALinksMenuOffers() {

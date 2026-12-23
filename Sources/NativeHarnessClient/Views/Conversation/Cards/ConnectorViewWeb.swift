@@ -24,6 +24,7 @@ final class MCPAppViewController: NSObject {
 
     static let scheme = "yardlet-mcp-view"
     private static let handlerName = "yardletMCPApp"
+    private static let receiver = "window.webkit.messageHandlers." + handlerName
     static let initializeLimit: Duration = .seconds(10)
 
     let display = MCPAppViewDisplay()
@@ -186,10 +187,9 @@ final class MCPAppViewController: NSObject {
     }
 
     private func show(html: String, policy: String, prefersBorder: Bool?, bridge kind: PageBridge) {
-        let outer = "host-" + UUID().uuidString.lowercased()
-        let inner = "view-" + UUID().uuidString.lowercased()
-        let handler = MCPAppSchemeHandler(outerHost: outer, viewHost: inner, html: html, policy: policy)
-        let world = WKContentWorld.world(name: "yardlet-mcp-app-" + inner)
+        let pages = MCPAppPages(scheme: Self.scheme, html: html, policy: policy)
+        let handler = MCPAppSchemeHandler(pages)
+        let world = WKContentWorld.world(name: "yardlet-mcp-app-" + UUID().uuidString.lowercased())
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(handler, forURLScheme: Self.scheme)
@@ -199,10 +199,10 @@ final class MCPAppViewController: NSObject {
         let controller = configuration.userContentController
         switch kind {
         case .mcp:
-            controller.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentEnd,
-                                                  forMainFrameOnly: true, in: world))
+            controller.addUserScript(WKUserScript(source: MCPAppBridge.outerScript(receiver: Self.receiver),
+                                                  injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
         case .visualization:
-            controller.addUserScript(WKUserScript(source: CodexVisualizationBridge.outerScript(handler: Self.handlerName),
+            controller.addUserScript(WKUserScript(source: CodexVisualizationBridge.outerScript(receiver: Self.receiver),
                                                   injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world))
         }
         controller.add(MCPAppMessageHandler(self), contentWorld: world, name: Self.handlerName)
@@ -214,7 +214,7 @@ final class MCPAppViewController: NSObject {
         webView.underPageBackgroundColor = .clear
         webView.setValue(false, forKey: "drawsBackground")
         webView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
-        webView.allowedHosts = [outer, inner]
+        webView.allowedHosts = pages.hosts
         webView.controller = self
         display.prefersBorder = prefersBorder
         self.schemeHandler = handler
@@ -248,7 +248,7 @@ final class MCPAppViewController: NSObject {
         }
         state = .live
         attach()
-        webView.load(URLRequest(url: URL(string: "\(Self.scheme)://\(outer)/")!))
+        webView.load(URLRequest(url: pages.outerURL))
         Task { [weak self] in
             try? await Task.sleep(for: Self.initializeLimit)
             guard let self, isWaiting() else { return }
@@ -309,20 +309,6 @@ final class MCPAppViewController: NSObject {
         }
         menu.addItem(ActionMenuItem(L10n.string("Reload")) { [weak self] in self?.reload() })
     }
-
-    private static let bridgeScript = """
-    (() => {
-      const frame = document.getElementById('view');
-      if (!frame) { return; }
-      window.addEventListener('message', (event) => {
-        if (event.source !== frame.contentWindow) { return; }
-        let text;
-        try { text = JSON.stringify(event.data); } catch (error) { return; }
-        if (typeof text !== 'string' || text.length > \(MCPAppBridge.maximumMessageLength)) { return; }
-        window.webkit.messageHandlers.\(handlerName).postMessage(text);
-      });
-    })();
-    """
 }
 
 extension MCPAppViewController: WKNavigationDelegate, WKUIDelegate {
@@ -392,53 +378,19 @@ private final class MCPAppMessageHandler: NSObject, WKScriptMessageHandler {
 }
 
 final class MCPAppSchemeHandler: NSObject, WKURLSchemeHandler {
-    let outerHost: String
-    let viewHost: String
-    private let html: Data
-    private let policy: String
+    private let pages: MCPAppPages
 
-    init(outerHost: String, viewHost: String, html: String, policy: String) {
-        self.outerHost = outerHost
-        self.viewHost = viewHost
-        self.html = Data(html.utf8)
-        self.policy = policy
-    }
-
-    var outerDocument: String {
-        """
-        <!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:light dark}\
-        html,body{margin:0;padding:0;height:100%;background:transparent;overflow:hidden}iframe{display:block;border:0;\
-        width:100%;height:100%;background:transparent;color-scheme:light dark}</style></head><body><iframe id="view" \
-        sandbox="allow-scripts allow-same-origin" src="\(MCPAppViewController.scheme)://\(viewHost)/"></iframe>\
-        </body></html>
-        """
+    init(_ pages: MCPAppPages) {
+        self.pages = pages
     }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let url = task.request.url, url.path.isEmpty || url.path == "/" else {
+        guard let url = task.request.url, let answer = pages.answer(to: url) else {
             return task.didFailWithError(URLError(.fileDoesNotExist))
         }
-        let body: Data
-        let policy: String
-        switch url.host {
-        case outerHost?:
-            body = Data(outerDocument.utf8)
-            policy = "default-src 'none'; style-src 'unsafe-inline'; frame-src \(MCPAppViewController.scheme):; "
-                + "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-        case viewHost?:
-            body = html
-            policy = self.policy
-        default:
-            return task.didFailWithError(URLError(.fileDoesNotExist))
-        }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
-            "Content-Type": "text/html; charset=utf-8",
-            "Content-Security-Policy": policy,
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff"
-        ])!
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
         task.didReceive(response)
-        task.didReceive(body)
+        task.didReceive(answer.body)
         task.didFinish()
     }
 

@@ -63,7 +63,7 @@ enum ImageActions {
         })
     }
 
-    private static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream? {
+    static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream? {
         let stream = InMemoryRandomAccessStream()
         let writer = DataWriter(try stream.getOutputStreamAt(0))
         try writer.writeBytes([UInt8](data))

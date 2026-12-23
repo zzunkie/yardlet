@@ -1228,7 +1228,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Connectors/SlackAppManifest.swift` | The Slack app manifest and its create link | engine |
 | `Sources/NativeHarnessClient/Connectors/GitHubDeviceSignIn.swift` | GitHub device code sign-in, the client ID in Info.plist | engine |
 | `Sources/NativeHarnessClient/Connectors/ConnectorIcons.swift` | `MCPServerIcon` (`serverInfo.icons`), icon source order (`ConnectorIconSources`), own-site check (`ConnectorIconSite`), directory icon addresses | engine |
-| `Sources/NativeHarnessClient/Connectors/MCPAppViews.swift`, `MCPAppBridge.swift`, `ConnectorViewHost.swift` | MCP Apps: a tool's view and who may call it (`MCPAppTool`), the checked view (`MCPAppView`) and its policy (`MCPAppCSP`), the kept results (`ConnectorAppCalls`), a row's view (`ConversationConnectorView`), the JSON-RPC a view speaks (`MCPAppBridge`, `MCPAppHostContext`), one task's views (`ConnectorViewHost`) | engine |
+| `Sources/NativeHarnessClient/Connectors/MCPAppViews.swift`, `MCPAppBridge.swift`, `MCPAppPages.swift`, `ConnectorViewHost.swift` | MCP Apps: a tool's view and who may call it (`MCPAppTool`), the checked view (`MCPAppView`) and its policy (`MCPAppCSP`), the outer page and the view's own (`MCPAppPages`), the kept results (`ConnectorAppCalls`), a row's view (`ConversationConnectorView`), the JSON-RPC a view speaks (`MCPAppBridge`, `MCPAppHostContext`), one task's views (`ConnectorViewHost`) | engine |
 | `Sources/NativeHarnessClient/AgentTools/AgentToolBroker.swift` | `tools/list` and the connector call path, per-task scope, injection conditions, `tools/watch` | engine |
 | `Sources/NativeHarnessClient/AgentTools/LocalConnectorApproval.swift`, `MicrosoftToolApproval.swift`, `AppleToolApproval.swift`, `MailDraftApproval.swift` | Approval cards for local connector actions, including Microsoft and Apple tools and draft previews for Outlook and IMAP | engine |
 | `Sources/NativeHarnessClient/AgentTools/AgentToolInjection.swift` | Injection documents, the `deniedMcpServers` setting, `ClaudeAIConnectorPreference` | engine |
@@ -1246,7 +1246,8 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Views/AppShell/AppStoreConnectSetupPage.swift` | The App Store Connect page (steps, key type, choosing the `.p8`, ID fields, key list, the Trash question) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerPlusMenu.swift` | Rows and keys of the composer "+" menu (`ComposerMenuList`), the "+" order (`ComposerPlusMenu`), the connector list (`ComposerConnectorsMenu`) | views |
-| `Sources/NativeHarnessClient/Views/Conversation/Cards/ConnectorViewCard.swift`, `ConnectorViewWeb.swift`, `AppModel+ConnectorViews.swift` | A row's view (`ConnectorViewCard`), its web view, documents, bridge script and policy (`MCPAppViewController`, `MCPAppSchemeHandler`), the views live at once (`MCPAppViewPool`), the request card for a view's write | views |
+| `Sources/NativeHarnessClient/Views/Conversation/Cards/ConnectorViewCard.swift`, `ConnectorViewWeb.swift`, `AppModel+ConnectorViews.swift` | A row's view (`ConnectorViewCard`), its web view, bridge script and policy (`MCPAppViewController`, `MCPAppSchemeHandler`), the views live at once (`MCPAppViewPool`), the request card for a view's write | views |
+| `Sources/NativeHarnessClient/WinUI/EmbeddedPageBlock.swift`, `EmbeddedPage.swift`, `EmbeddedPageScript.swift` | The same on Windows: a row's view, its WebView2 page and the outer page's script (`EmbeddedPage`), the pages live at once (`EmbeddedPages`) | Windows |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerConnectorsMenu.swift`, `Presentation/Composer/ComposerConnectorList.swift` | The connector environment, `ConnectorIcon`, session rail rows, list state | views |
 
 Tests:
@@ -1537,7 +1538,7 @@ not part of this. The design record is [MCP_APPS_CONNECTORS](design/MCP_APPS_CON
   have a view opens on it. It joins no group of calls, and a folded turn keeps it in view. A running or failed call is an
   ordinary row. The view is as tall as it reports (`ui/notifications/size-changed`), up to 600 points, then scrolls
   inside; scrolling over a view that fits scrolls the conversation. `prefersBorder` true or absent draws a hairline
-  frame. The Windows app and the phone remote show the row's text.
+  frame. The phone remote shows the row's text.
 - **Hosting** (`MCPAppViewController`). One `WKWebView` per drawn view, in its own non-persistent data store, so it
   shares no cookies or storage with the browser, other views or tasks, and Yardlet's files are not reachable. Two
   documents come from Yardlet's scheme `yardlet-mcp-view` at two random hosts, so two origins: the outer page holds
@@ -1552,6 +1553,16 @@ not part of this. The design record is [MCP_APPS_CONNECTORS](design/MCP_APPS_CON
   is cancelled; `window.open` makes nothing, downloads are cancelled, camera and microphone are refused, and dialogs
   answer at once. A link the person clicks in a view opens as the view's `ui/open-link` does. A web process that ends,
   or a view that does not send `ui/initialize` within ten seconds, leaves the row's text with "Show view again".
+- **Hosting on Windows** (`EmbeddedPage`). One WebView2 control per drawn view, in an InPrivate profile of its own
+  ("Views"), so it shares nothing with the browser panel's pages, and what it stores goes when the last view closes. The
+  same two documents come from `https://host-<random>.invalid` and `https://view-<random>.invalid`, answered inside the
+  app (`webResourceRequested`); a request for any other `.invalid` name gets 404, and none reaches the network. WebView2
+  has no isolated content world, so the outer page's script is part of that page, let in by a nonce, and the app takes
+  messages from the outer page only; the view cannot reach it, being another origin in a sandboxed frame. With each
+  message goes whether the person is clicking in the page (`navigator.userActivation`), which following up, opening a
+  link and copying need. Every other navigation, window, download, permission, dialog and app link is refused, host
+  objects and DevTools are off, and the right-click menu holds only editing and the row's own commands. Since the wheel
+  goes to the page under the pointer, a page that fits hands its distance to the conversation.
 - **The bridge** (`MCPAppBridge`). `ui/initialize` answers with the supported protocol version, `hostInfo` Yardlet, the capabilities
   `openLinks`, `serverTools`, `serverResources` and `logging`, and `hostContext`: the tool as its server listed it,
   `theme`, style variables as `light-dark()` pairs, `displayMode` `inline`, `maxHeight` 600, locale, time zone and
