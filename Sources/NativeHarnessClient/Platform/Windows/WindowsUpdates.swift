@@ -1,6 +1,18 @@
 import Foundation
 import WinSDK
 
+enum UpdateCheckPreference {
+    static let key = "YardletChecksForUpdates"
+
+    static func isOn(in defaults: UserDefaults = .yardlet) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func setOn(_ isOn: Bool, in defaults: UserDefaults = .yardlet) {
+        defaults.set(isOn, forKey: key)
+    }
+}
+
 @MainActor
 final class WindowsUpdater {
     static let checkInterval: Duration = .seconds(4 * 60 * 60)
@@ -25,9 +37,25 @@ final class WindowsUpdater {
         self.log = log
     }
 
+    var checksAutomatically: Bool {
+        get { UpdateCheckPreference.isOn() }
+        set {
+            guard newValue != UpdateCheckPreference.isOn() else { return }
+            UpdateCheckPreference.setOn(newValue)
+            log("update: automatic checks \(newValue ? "on" : "off")")
+            checks?.cancel()
+            checks = nil
+            checkFromTimeToTime()
+        }
+    }
+
     func start() {
-        guard checks == nil else { return }
         log("update: current \(manager.currentVersion)")
+        checkFromTimeToTime()
+    }
+
+    private func checkFromTimeToTime() {
+        guard checks == nil, downloaded == nil, !isApplied, checksAutomatically else { return }
         checks = Task { [weak self] in
             while !Task.isCancelled {
                 guard let outcome = await self?.checkOnce() else { return }

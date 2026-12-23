@@ -64,6 +64,10 @@ final class YardletApp: XamlApplication {
             Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
+            if let updater {
+                model.settingsUpdateChecks = YardletSettingSwitch(get: { [weak updater] in updater?.checksAutomatically == true },
+                                                                  set: { [weak updater] in updater?.checksAutomatically = $0 })
+            }
             let window = MainWindow(model: model, directory: directory, updater: updater)
             window.open()
             let executable = Bundle.main.executableURL

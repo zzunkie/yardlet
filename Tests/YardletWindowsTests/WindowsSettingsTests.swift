@@ -72,6 +72,16 @@ final class WindowsSettingsTests: XCTestCase {
         for query in ["mailbox", "notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
     }
 
+    func testUpdatesAreCheckedUntilThePersonSaysNo() throws {
+        XCTAssertTrue(UpdateCheckPreference.isOn(in: defaults))
+        UpdateCheckPreference.setOn(false, in: defaults)
+        XCTAssertFalse(UpdateCheckPreference.isOn(in: defaults))
+        var context = YardletSettingsContext(defaults: defaults)
+        XCTAssertFalse(YardletSetting.checkForUpdates.isShown(in: context))
+        context.updateChecks = YardletSettingSwitch(get: { false }, set: { _ in })
+        XCTAssertEqual(YardletSetting.checkForUpdates.value(in: context), YardletSetting.off)
+    }
+
     func testTheCatalogNamesThisComputerRatherThanAMac() {
         for setting in [YardletSetting.showInMenuBar, .remoteConnections, .keepAwakeOnPower, .keepScreenUnlocked] {
             for words in [setting.title, setting.detail ?? "", setting.controlLabel ?? ""] {

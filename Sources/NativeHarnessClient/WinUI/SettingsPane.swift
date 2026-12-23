@@ -247,6 +247,7 @@ final class GeneralSettings {
     var onTrayPreferenceChange: () -> Void = {}
     private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
     private let activeCountToggle = SettingsGroup.toggle(named: YardletSetting.anonymousActiveCounts.title)
+    private let updateToggle = SettingsGroup.toggle(named: YardletSetting.checkForUpdates.title)
     private let updater: WindowsUpdater?
     private let log: QAEventLog
     private let tasks: CatalogSettingRows
@@ -289,10 +290,20 @@ final class GeneralSettings {
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
         let app = SettingsGroup()
-        for (id, content) in [(YardletSetting.showInMenuBar.id, tray), (YardletSetting.language.id, language),
-                              (WindowsSettingsSearch.appVersion, row), (YardletSetting.anonymousActiveCounts.id, activeCounts)] {
-            appPlaces[id] = app.append(content)
+        var contents = [(YardletSetting.showInMenuBar.id, tray), (YardletSetting.language.id, language),
+                        (WindowsSettingsSearch.appVersion, row)]
+        if let updater {
+            updateToggle.isOn = updater.checksAutomatically
+            updateToggle.toggled.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                self.updater?.checksAutomatically = self.updateToggle.isOn
+                self.describeUpdates()
+            }
+            contents.append((YardletSetting.checkForUpdates.id,
+                             SettingsGroup.row(title: YardletSetting.checkForUpdates.title, control: updateToggle).row))
         }
+        contents.append((YardletSetting.anonymousActiveCounts.id, activeCounts))
+        for (id, content) in contents { appPlaces[id] = app.append(content) }
         view.children.append(app.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
         view.children.append(tasks.view)
@@ -320,7 +331,15 @@ final class GeneralSettings {
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         tasks.refresh()
         terminal.refresh()
-        if !isChecking, updater?.downloaded != nil { updateLine.text = Self.updateText(updater) }
+        if let updater, updateToggle.isOn != updater.checksAutomatically {
+            updateToggle.isOn = updater.checksAutomatically
+        } else if updater?.downloaded != nil {
+            describeUpdates()
+        }
+    }
+
+    private func describeUpdates() {
+        if !isChecking { updateLine.text = Self.updateText(updater) }
     }
 
     private static func updateText(_ updater: WindowsUpdater?) -> String {
@@ -328,7 +347,8 @@ final class GeneralSettings {
         if let downloaded = updater.downloaded {
             return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
-        return L10n.string("Yardlet checks for updates every four hours.")
+        return updater.checksAutomatically ? L10n.string("Yardlet checks for updates every four hours.")
+            : L10n.string("Yardlet checks for updates only when you ask.")
     }
 
     func check() {

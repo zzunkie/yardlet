@@ -913,8 +913,8 @@ alone, which must fail and so show what the fixes are for, and with the fixes, w
 bindings; fork it and keep only the fixes the app needs; as a last resort, write the screens in C# with WinUI 3 and
 keep the engine in Swift, which needs a layer that carries the engine's state and events to the C# screens.
 
-**What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned. Settings has no
-switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
+**What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned.
+Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its browser, session, schedule, task suggestion and connector tools, and `read_terminal`, but no vault, code mode or widget tools,
 since the Windows app has no vault or widget card yet. Its connectors keep their credentials sealed with
@@ -967,7 +967,8 @@ install and update hooks have put the Windows App Runtime's packages in place wi
 notifications (45 of its 60 seconds); it
 puts in an update downloaded earlier that is not yet in place and opens the app again; and it gives the process the
 AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed app whose package names a feed then does
-what Sparkle does on the Mac: it looks for an update when it opens and every four hours, downloads one in the background,
+what Sparkle does on the Mac: it looks for an update when it opens and every four hours, unless Settings › General ›
+"Automatically check for updates" is off (`YardletChecksForUpdates`), downloads one in the background,
 and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
 the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub

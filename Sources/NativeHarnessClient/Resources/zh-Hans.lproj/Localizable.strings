@@ -4651,6 +4651,7 @@
 "This copy of Yardlet was not installed, so it does not update itself." = "此 Yardlet 副本未经安装，因此不会自动更新。";
 "Version %@ is ready and installs when Yardlet quits." = "版本 %@ 已就绪，将在退出 Yardlet 时安装。";
 "Yardlet checks for updates every four hours." = "Yardlet 每 4 小时检查一次更新。";
+"Yardlet checks for updates only when you ask." = "Yardlet 仅在你要求时检查更新。";
 "Couldn't check for updates: %@" = "无法检查更新：%@";
 "Find your computers and connect to them from here." = "在此查找你的电脑并连接。";
 "Computers signed in to this account can connect to this one." = "登录到此账号的电脑可以连接到这台电脑。";
