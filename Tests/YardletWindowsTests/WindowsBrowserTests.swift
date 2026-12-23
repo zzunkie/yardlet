@@ -81,6 +81,16 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 0).code, -2)
     }
 
+    func testOnlyAProcessThatShowsThePageEndsIt() {
+        for kind in [CoreWebView2ProcessFailedKind.browserProcessExited, .renderProcessExited, .frameRenderProcessExited] {
+            XCTAssertTrue(WebPageRules.endsPage(kind))
+        }
+        for kind in [CoreWebView2ProcessFailedKind.gpuProcessExited, .utilityProcessExited, .renderProcessUnresponsive] {
+            XCTAssertFalse(WebPageRules.endsPage(kind))
+        }
+        XCTAssertFalse(WebPageRules.endsPage(nil))
+    }
+
     func testDevToolsMessagesAreTheProtocolsOwn() async throws {
         var sent: [String] = []
         let client = BrowserDevToolsClient { sent.append($0); return true }

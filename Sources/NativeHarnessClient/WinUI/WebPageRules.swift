@@ -87,6 +87,13 @@ enum WebPageRules {
         }
     }
 
+    static func endsPage(_ kind: CoreWebView2ProcessFailedKind?) -> Bool {
+        switch kind {
+        case .browserProcessExited?, .renderProcessExited?, .frameRenderProcessExited?: true
+        default: false
+        }
+    }
+
     static func crash(_ reason: CoreWebView2ProcessFailedReason) -> (status: String, name: String) {
         switch reason {
         case .outOfMemory: ("oom", "OUT_OF_MEMORY")

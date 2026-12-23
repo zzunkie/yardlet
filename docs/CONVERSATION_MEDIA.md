@@ -61,7 +61,7 @@ draw one (the `.mermaid` block of `TranscriptMarkdownDocument`, `TranscriptMerma
   one.
 - **Drawing** (`MermaidDiagrams`). Yardlet ships Mermaid 11.17.2 unchanged
   (`Sources/NativeHarnessClient/Resources/Mermaid/mermaid.min.js`, 3,572,661 bytes; its notices are in
-  THIRD_PARTY_NOTICES.md); only the Mac app carries it. It runs in one offscreen web view with nothing of Yardlet's:
+  THIRD_PARTY_NOTICES.md); the Mac and Windows apps carry it. It runs in one offscreen web view with nothing of Yardlet's:
   its own non-persistent data store, one document from Yardlet's scheme under the policy `default-src 'none';
   script-src 'none'; style-src 'unsafe-inline'; img-src data:`, so nothing is fetched and the page runs no script of
   its own, and Mermaid in an isolated content world, read from the app's resources as text. It navigates nowhere else
@@ -84,8 +84,13 @@ draw one (the `.mermaid` block of `TranscriptMarkdownDocument`, `TranscriptMerma
   diagram" in its header to go back. The context menu adds Copy Image. Find searches the source; while find's
   current match is in a diagram, the block shows its code with the match marked.
 - **When it is not drawn.** Until its diagram is drawn, and when Mermaid cannot draw it (a syntax error, a source
-  past 50,000 characters, a diagram it does not finish), the block is the code block it was, without an error. The
-  Windows app shows the code block.
+  past 50,000 characters, a diagram it does not finish), the block is the code block it was, without an error.
+- **On Windows** the same queue (`MermaidDiagrams`) draws with a WebView2 page (`DiagramPage`) in the window that
+  holds pages no panel shows, off every screen. It shares the browser's WebView2 processes but has an InPrivate profile
+  of its own. The document states its policy itself, Mermaid runs in an isolated world made through DevTools, and
+  Chromium's own screenshot gives the picture. `DiagramBlock` asks for a diagram a little before it comes into view and
+  lets go of the bitmap once it is out of it. Without the WebView2 Runtime the code block stays. Copy Image is not there
+  yet.
 - **Leaving nothing behind.** There is no setting. The pictures are in memory only, and the web view is gone once
   no diagram is being drawn.
 

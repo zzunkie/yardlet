@@ -27,7 +27,7 @@ final class WebPageHost: BrowserHostConnection {
     let choices: WebPageSiteChoices
     let downloadFolder: String?
     private(set) var isDark = WindowsTheme.isDark
-    private let folder: String
+    private let folder: URL
     private let parking = WebPageParking()
     private var environment: CoreWebView2Environment?
     private var environmentFailure: String?
@@ -42,7 +42,7 @@ final class WebPageHost: BrowserHostConnection {
     init(folder: URL, choices: WebPageSiteChoices, downloads: URL? = nil) throws {
         guard Self.installedRuntime != nil else { throw WebPageHostError.noRuntime }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        self.folder = folder.nativePath
+        self.folder = folder
         self.choices = choices
         downloadFolder = downloads?.nativePath
         WindowsTheme.onChange = { [weak self] in self?.themeChanged() }
@@ -107,15 +107,22 @@ final class WebPageHost: BrowserHostConnection {
         eventHandler?(.terminated(reason: reason))
     }
 
+    static func environment(in folder: URL) async throws -> CoreWebView2Environment {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let options = CoreWebView2EnvironmentOptions()
+        options.language = L10n.cefBrowserLocale().locale
+        options.enableTrackingPrevention = false
+        guard let environment = try await CoreWebView2Environment.createWithOptionsAsync("", folder.nativePath, options)?.get() else {
+            throw WebPageHostError.noPage
+        }
+        return environment
+    }
+
     private func makeEnvironment() async {
         do {
-            let options = CoreWebView2EnvironmentOptions()
-            options.language = L10n.cefBrowserLocale().locale
-            options.enableTrackingPrevention = false
-            environment = try await CoreWebView2Environment.createWithOptionsAsync("", folder, options)?.get()
-            if environment == nil { environmentFailure = "\(WebPageHostError.noPage.localizedDescription)" }
+            environment = try await Self.environment(in: folder)
         } catch {
-            environmentFailure = "\(error)"
+            environmentFailure = (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
         }
         guard !hasEnded else { return }
         let waiting = opening

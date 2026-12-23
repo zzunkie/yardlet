@@ -40,8 +40,8 @@ enum MarkdownView {
         func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index], links: links) }
 
         @MainActor
-        func mark(_ block: TextBlock, _ text: String, byLine: Bool = false) {
-            texts?.add(block, at: .block(path), showing: text, byLine: byLine)
+        func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, here: (@MainActor (Bool) -> Void)? = nil) {
+            texts?.add(block, at: .block(path), showing: text, byLine: byLine, here: here)
         }
     }
 
@@ -112,7 +112,9 @@ enum MarkdownView {
         case let .code(language, code):
             return codeBlock(language: language, code: code, at: place)
         case let .mermaid(code):
-            return codeBlock(language: "mermaid", code: code, at: place)
+            return DiagramBlock.view(code) { back, findIsHere in
+                codeBlock(language: "mermaid", code: code, at: place, action: back, findIsHere: findIsHere)
+            }
         case let .table(headers, rows, alignments):
             return table(headers: headers, rows: rows, alignments: alignments, tone: tone, at: place)
         case .divider:
@@ -309,7 +311,8 @@ enum MarkdownView {
         codeBlock(language: language, code: code, at: Place())
     }
 
-    private static func codeBlock(language: String?, code: String, at place: Place) -> UIElement {
+    private static func codeBlock(language: String?, code: String, at place: Place, action: UIElement? = nil,
+                                  findIsHere: (@MainActor (Bool) -> Void)? = nil) -> UIElement {
         let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.codeTitleSize,
                                            tone: .secondary, selectable: false, wraps: false)
         title.fontFamily = ConversationStyle.codeFont()
@@ -327,6 +330,7 @@ enum MarkdownView {
         let actions = StackPanel()
         actions.orientation = .horizontal
         actions.spacing = 6
+        if let action { actions.children.append(action) }
         if let run = place.links.runInTerminal, let command = TerminalCodeBlockCommand.command(language: language, code: code) {
             actions.children.append(ConversationStyle.runInTerminalButton { run(command) })
         }
@@ -336,7 +340,7 @@ enum MarkdownView {
 
         let window = TranscriptCodeWindow(code)
         let body = highlighted(window.text, language: language)
-        place.mark(body, window.text, byLine: true)
+        place.mark(body, window.text, byLine: true, here: findIsHere)
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
@@ -356,7 +360,7 @@ enum MarkdownView {
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
                 let whole = highlighted(code, language: language)
-                place.mark(whole, window.text, byLine: true)
+                place.mark(whole, window.text, byLine: true, here: findIsHere)
                 scroller.content = whole
                 (sender as? HyperlinkButton)?.visibility = .collapsed
             }

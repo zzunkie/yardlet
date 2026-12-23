@@ -12,6 +12,7 @@ final class FindableTexts {
         let shown: @MainActor () -> String
         let unfold: (@MainActor () -> Void)?
         let byLine: Bool
+        let here: (@MainActor (Bool) -> Void)?
     }
 
     private var entries: [ConversationFindSegmentKey: Entry] = [:]
@@ -20,8 +21,9 @@ final class FindableTexts {
     private var active: ConversationFindLocation?
 
     func add(_ block: TextBlock, at key: ConversationFindSegmentKey, showing shown: @autoclosure @escaping @MainActor () -> String,
-             byLine: Bool = false, unfold: (@MainActor () -> Void)? = nil) {
-        entries[key] = Entry(block: block, shown: shown, unfold: unfold, byLine: byLine)
+             byLine: Bool = false, unfold: (@MainActor () -> Void)? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
+        entries[key] = Entry(block: block, shown: shown, unfold: unfold, byLine: byLine, here: here)
+        here?(Self.isHere(key, query: query, active: active))
         marked.remove(key)
         draw(key)
     }
@@ -38,7 +40,14 @@ final class FindableTexts {
         let changed = query == self.query ? [self.active?.key, active?.key].compactMap { $0 } : Array(entries.keys)
         self.query = query
         self.active = active
-        for key in Set(changed) { draw(key) }
+        for key in Set(changed) {
+            entries[key]?.here?(Self.isHere(key, query: query, active: active))
+            draw(key)
+        }
+    }
+
+    static func isHere(_ key: ConversationFindSegmentKey, query: String?, active: ConversationFindLocation?) -> Bool {
+        query?.isEmpty == false && active?.key == key
     }
 
     func redraw() {

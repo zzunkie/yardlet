@@ -1,0 +1,187 @@
+import Foundation
+@preconcurrency import WebView2Core
+@preconcurrency import WindowsFoundation
+import WinUI
+
+extension MermaidDiagrams {
+    static let shared = MermaidDiagrams { DiagramRenderer() }
+}
+
+@MainActor
+private final class DiagramRenderer: MermaidRendering {
+    private var page: DiagramPage?
+
+    func draw(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result {
+        let page = page.flatMap { $0.isClosed ? nil : $0 } ?? DiagramPage()
+        self.page = page
+        let started = ContinuousClock.now
+        do {
+            let diagram = try await page.draw(source, isDark: isDark)
+            let size = diagram.map {
+                "\(Int(saturating: $0.size.width))x\(Int(saturating: $0.size.height)), \($0.png.count) bytes"
+            } ?? "not one"
+            QAEventLog.shared.write("diagram: \(size) after \((ContinuousClock.now - started) / .milliseconds(1)) ms")
+            return diagram.map { .diagram($0) } ?? .failed
+        } catch {
+            QAEventLog.shared.write("diagram: no page: \(error)")
+            page.close()
+            return .failed
+        }
+    }
+
+    func tearDown() {
+        guard let page else { return }
+        page.close()
+        self.page = nil
+        QAEventLog.shared.write("diagram: page closed")
+    }
+}
+
+@MainActor
+private final class DiagramPage {
+    private static let profileName = "Diagrams"
+    private static let longestSide: CGFloat = 16_000
+
+    private let view = WebView2()
+    private let parking = WebPageParking()
+    private var core: CoreWebView2?
+    private var world: Int?
+    private var loaded: CheckedContinuation<Bool, Never>?
+    private(set) var isClosed = false
+
+    func draw(_ source: String, isDark: Bool) async throws -> MermaidDiagram? {
+        if world == nil { try await open() }
+        guard let core, let world else { throw WebPageHostError.noPage }
+        let layout = MermaidPage.layoutSize
+        try await setSize(layout, scale: MermaidPage.pictureScale, of: core)
+        let reply = try await call(core, "Runtime.callFunctionOn", [
+            "functionDeclaration": "async function(source, dark) {\(MermaidPage.renderScript)}",
+            "arguments": [["value": source], ["value": isDark]],
+            "executionContextId": world, "awaitPromise": true, "returnByValue": true
+        ])
+        let result = Self.fields(reply)["result"] as? [String: Any]
+        guard let measured = MermaidPage.Measured(result?["value"] as? [String: Any]),
+              let scale = measured.pictureScale(longestSide: Self.longestSide) else { return nil }
+        let size = measured.size
+        try await setSize(CGSize(width: max(layout.width, size.width), height: max(layout.height, size.height)), scale: scale, of: core)
+        let shot = try await call(core, "Page.captureScreenshot", [
+            "format": "png", "captureBeyondViewport": true,
+            "clip": ["x": 0, "y": 0, "width": Double(size.width), "height": Double(size.height), "scale": 1]
+        ])
+        return await Self.picture(in: shot).map { MermaidDiagram(png: $0, size: size) }
+    }
+
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        world = nil
+        core = nil
+        finishLoading(false)
+        try? view.close()
+        parking.close()
+    }
+
+    private func open() async throws {
+        guard WebPageHost.installedRuntime != nil else { throw WebPageHostError.noRuntime }
+        let environment = try await WebPageHost.environment(in: AppBrowser.shared.root)
+        guard !isClosed, let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
+        options.profileName = Self.profileName
+        options.isInPrivateModeEnabled = true
+        view.width = Double(MermaidPage.layoutSize.width)
+        view.height = Double(MermaidPage.layoutSize.height)
+        view.horizontalAlignment = .left
+        view.verticalAlignment = .top
+        parking.opened().children.append(view)
+        try await view.ensureCoreWebView2Async(environment, options)?.get()
+        guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }
+        self.core = core
+        restrict(core)
+        let isLoaded = await withCheckedContinuation { continuation in
+            loaded = continuation
+            do {
+                try core.navigateToString(MermaidPage.document(statesPolicy: true))
+            } catch {
+                finishLoading(false)
+            }
+        }
+        guard isLoaded, !isClosed else { throw WebPageHostError.noPage }
+        try await readScript(into: core)
+    }
+
+    private func readScript(into core: CoreWebView2) async throws {
+        let tree = Self.fields(try await call(core, "Page.getFrameTree", [:]))["frameTree"] as? [String: Any]
+        guard let frame = (tree?["frame"] as? [String: Any])?["id"] as? String else { throw WebPageHostError.noPage }
+        let made = try await call(core, "Page.createIsolatedWorld", ["frameId": frame, "worldName": MermaidPage.worldName])
+        guard let world = Self.fields(made)["executionContextId"] as? Int,
+              let reading = await Self.reading(in: world) else { throw WebPageHostError.noPage }
+        _ = try await call(core, "Runtime.evaluate", reading)
+        _ = try await call(core, "Emulation.setDefaultBackgroundColorOverride", ["color": ["r": 0, "g": 0, "b": 0, "a": 0]])
+        guard !isClosed else { throw WebPageHostError.noPage }
+        self.world = world
+    }
+
+    private func restrict(_ core: CoreWebView2) {
+        if let settings = core.settings {
+            settings.areBrowserAcceleratorKeysEnabled = false
+            settings.areDefaultContextMenusEnabled = false
+            settings.areDefaultScriptDialogsEnabled = false
+            settings.areDevToolsEnabled = false
+            settings.areHostObjectsAllowed = false
+            settings.isStatusBarEnabled = false
+            settings.isWebMessageEnabled = false
+            settings.isZoomControlEnabled = false
+        }
+        core.navigationStarting.addHandler { [weak self] _, args in
+            if self?.loaded == nil { args?.cancel = true }
+        }
+        core.navigationCompleted.addHandler { [weak self] _, args in self?.finishLoading(args?.isSuccess == true) }
+        core.newWindowRequested.addHandler { _, args in args?.handled = true }
+        core.downloadStarting.addHandler { _, args in args?.cancel = true }
+        core.launchingExternalUriScheme.addHandler { _, args in args?.cancel = true }
+        core.permissionRequested.addHandler { _, args in args?.state = .deny }
+        core.processFailed.addHandler { [weak self] _, args in
+            if WebPageRules.endsPage(args?.processFailedKind) { self?.close() }
+        }
+    }
+
+    private func finishLoading(_ isLoaded: Bool) {
+        loaded?.resume(returning: isLoaded)
+        loaded = nil
+    }
+
+    private func setSize(_ size: CGSize, scale: CGFloat, of core: CoreWebView2) async throws {
+        _ = try await call(core, "Emulation.setDeviceMetricsOverride", [
+            "width": Int(saturating: size.width), "height": Int(saturating: size.height),
+            "deviceScaleFactor": Double(scale), "mobile": false
+        ])
+    }
+
+    private func call(_ core: CoreWebView2, _ method: String, _ parameters: [String: Any]) async throws -> String {
+        try await call(core, method, Self.text(parameters))
+    }
+
+    private func call(_ core: CoreWebView2, _ method: String, _ parameters: String) async throws -> String {
+        guard !isClosed else { throw WebPageHostError.noPage }
+        return try await core.callDevToolsProtocolMethodAsync(method, parameters)?.get() ?? ""
+    }
+
+    private nonisolated static func text(_ fields: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: fields)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
+    private static func fields(_ reply: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] ?? [:]
+    }
+
+    @concurrent private nonisolated static func reading(in world: Int) async -> String? {
+        await MermaidPage.script().map { text(["expression": $0 + "\n;0", "contextId": world, "returnByValue": true]) }
+    }
+
+    private struct Shot: Decodable {
+        let data: Data
+    }
+
+    @concurrent private nonisolated static func picture(in reply: String) async -> Data? {
+        try? JSONDecoder().decode(Shot.self, from: Data(reply.utf8)).data
+    }
+}

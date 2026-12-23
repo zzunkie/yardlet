@@ -43,7 +43,8 @@ let simulatorHost = true
 #else
 let simulatorHost = false
 #endif
-let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift", "Resources/Mermaid"]
+let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift"]
+let appOnlyResources = ["Resources/Mermaid"]
 let windowsLayers = ["WinUI", "Platform/Windows", "Resources/Fonts"]
 let linuxLayers = ["Platform/Linux"]
 let terminalLayers = ["Platform/Terminal"]
@@ -119,7 +120,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + terminalLayers + portableFilesLinuxReplaces,
+        exclude: macOSLayers + windowsLayers + terminalLayers + portableFilesLinuxReplaces + appOnlyResources,
         resources: [
             .process("Resources")
         ]
@@ -135,7 +136,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers + terminalLayers,
+        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers + terminalLayers + appOnlyResources,
         resources: [
             .process("Resources")
         ]

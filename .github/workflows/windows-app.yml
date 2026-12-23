@@ -20,7 +20,6 @@ on:
       - '!Sources/NativeHarnessClient/Platform/Linux/**'
       - '!Sources/NativeHarnessClient/Platform/POSIX/**'
       - '!Sources/NativeHarnessClient/NativeHarnessClientApp.swift'
-      - '!Sources/NativeHarnessClient/Resources/Mermaid/**'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableProcesses.swift'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableRemoteHost.swift'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableNotifications.swift'

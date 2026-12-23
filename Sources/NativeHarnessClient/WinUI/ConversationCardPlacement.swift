@@ -23,6 +23,16 @@ enum ConversationCardPlacement {
 }
 
 @MainActor
+extension FrameworkElement {
+    func onLeavingPage(_ rest: @escaping @MainActor () -> Void) {
+        unloaded.addHandler { sender, _ in
+            guard (sender as? FrameworkElement)?.isLoaded != true else { return }
+            rest()
+        }
+    }
+}
+
+@MainActor
 struct HeldFocus {
     private let field: Control
     private let selection: (start: Int32, length: Int32)?

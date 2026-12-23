@@ -404,8 +404,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   or Esc. An answer's own pictures stand in the Mac's rows (`WinUI/AnswerPictures.swift`, `TranscriptPicturePlacement`),
   each at the size its file's head gives (`ImagePixelSize`) before it is read; a file that is no picture, a page's
   picture and one that cannot be read are a small line that opens what it names, and another computer's answer never
-  shows a file of this one. A compaction is the Mac's marker between two
-  rules, and a plan limit's card (`WinUI/ConversationNotices.swift`) lists the limit's windows and offers what the
+  shows a file of this one. A finished Mermaid block is drawn as its diagram (`WinUI/DiagramBlock.swift`,
+  [CONVERSATION_MEDIA](CONVERSATION_MEDIA.md)) and stays code until it is, and where the drawing fails. A compaction is
+  the Mac's marker between two rules, and a plan limit's card (`WinUI/ConversationNotices.swift`) lists the limit's windows and offers what the
   Mac's does from the same actions (`AppModel.providerNotices`): a banked reset (`WinUI/UsageResetButton.swift`, which
   Settings › Harness Accounts shows too), continuing under another account, continuing on its own when the limit
   resets, or Resume. A turn's sent message

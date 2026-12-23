@@ -85,7 +85,7 @@ you can obtain one at https://mozilla.org/MPL/2.0/.
 
 Source: https://github.com/mermaid-js/mermaid (the npm package `mermaid@11.17.2`, `dist/mermaid.min.js`)
 
-The Mac app draws the Mermaid diagrams in a conversation with this release, bundled unchanged as
+The Mac and Windows apps draw the Mermaid diagrams in a conversation with this release, bundled unchanged as
 `Sources/NativeHarnessClient/Resources/Mermaid/mermaid.min.js`. The file bundles the libraries Mermaid depends
 on, whose own notices it keeps at its end: D3 (ISC) and d3-sankey (BSD 3-Clause), reproduced below; Chevrotain
 (Apache License 2.0, reproduced in the Swift Markdown section below); DOMPurify (Apache License 2.0 or Mozilla

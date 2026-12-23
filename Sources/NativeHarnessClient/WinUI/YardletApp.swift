@@ -49,6 +49,7 @@ final class YardletApp: XamlApplication {
         self.activeCounter = nil
         MainActor.assumeIsolated {
             WindowsAgentToolService.shared.shutDown()
+            MermaidDiagrams.shared.stop()
             AppBrowser.shared.shutDown()
         }
         self.updater = nil
