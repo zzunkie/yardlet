@@ -539,6 +539,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Work at launch.** Once the task index is read, the Windows app starts the same background work the Mac app does
   (`Platform/Windows/AppModel+WindowsStartup.swift`):
   - continuing work cut off by a quit or update
+  - watching whether the computer has a network (`Platform/Windows/WindowsNetworkWatch.swift`: a route out, as Windows tells of
+    route and interface changes), so a task whose connection was cut continues once it is back instead of spending its tries
   - the memory saver
   - the Claude context limit preference
   - the daily routing evaluation, off unless turned on, kept in `evaluation` under the storage folder

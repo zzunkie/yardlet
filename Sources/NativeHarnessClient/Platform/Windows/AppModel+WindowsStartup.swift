@@ -3,6 +3,7 @@ import Foundation
 extension AppModel {
     func startBackgroundWork(afterFinding newestRuntimes: Task<Void, Never>) {
         guard hasRestoredIndex, !usesVisualFixture else { return }
+        NetworkWatch.shared.start(reporting: self)
         Task {
             await newestRuntimes.value
             await continueWorkInterruptedByRestart()
