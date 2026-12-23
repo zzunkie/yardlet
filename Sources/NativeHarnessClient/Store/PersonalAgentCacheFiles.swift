@@ -1,11 +1,10 @@
-import CryptoKit
-import Darwin
+import Crypto
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
-    static let live = PersonalAgentCacheFiles(directory: FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "Library/Caches/Yardlet/personal-agents", directoryHint: .isDirectory))
-
     static let avatarLimit = 4 * 1024 * 1024
     static let sheetLimit = 20 * 1024 * 1024
 
@@ -107,9 +106,19 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
     }
 
     private func removeEmptyRoot() {
-        rmdir(directory.path)
-        rmdir(directory.deletingLastPathComponent().path)
+        Self.removeIfEmpty(directory)
+        Self.removeIfEmpty(directory.deletingLastPathComponent())
     }
+
+#if os(Windows)
+    private static func removeIfEmpty(_ folder: URL) {
+        _ = folder.nativePath.withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+    }
+#else
+    private static func removeIfEmpty(_ folder: URL) {
+        rmdir(folder.path)
+    }
+#endif
 
     static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -150,7 +159,7 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
         for (name, kept) in [("rooms", rooms), ("pictures", pictures)] {
             let child = folder.appending(path: name, directoryHint: .isDirectory)
             for file in (try? FileManager.default.contentsOfDirectory(atPath: child.path)) ?? [] where !kept.contains(file) {
-                unlink(child.appending(path: file).path)
+                remove(child.appending(path: file))
             }
         }
     }
@@ -196,14 +205,6 @@ actor PersonalAgentCacheFiles: PersonalAgentReadingCache {
     }
 
     private func writeFile(_ data: Data, to file: URL) {
-        let temporary = file.deletingLastPathComponent().appending(path: "." + UUID().uuidString + ".tmp")
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { return }
-        let written = data.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
-        close(descriptor)
-        guard written == data.count, rename(temporary.path, file.path) == 0 else {
-            unlink(temporary.path)
-            return
-        }
+        try? StateFile.write(data, to: file, isPrivate: true)
     }
 }

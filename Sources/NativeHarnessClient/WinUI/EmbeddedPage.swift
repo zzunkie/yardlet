@@ -397,7 +397,7 @@ private final class LivePage: PageInDialog {
         guard let deferral = try? args.getDeferral() else { return }
         Task {
             let headers = answer.headers.map { "\($0.key): \($0.value)" }.joined(separator: "\r\n")
-            let stream = try? await ImageActions.stream(answer.body)
+            let stream = try? await WindowsStreams.stream(answer.body)
             args.response = try? environment.createWebResourceResponse(stream, 200, "OK", headers)
             try? deferral.complete()
         }

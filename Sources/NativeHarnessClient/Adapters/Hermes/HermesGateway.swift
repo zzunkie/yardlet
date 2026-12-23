@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if os(Windows)
+import YardletRemote
+#endif
 
 struct HermesGatewayEndpoint: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     static let protocolName = "hermes-gateway-v1"
@@ -184,6 +187,16 @@ protocol HermesGatewayDialing: Sendable {
 }
 
 struct HermesGatewayURLSessionDialer: HermesGatewayDialing {
+    static let maximumMessageBytes = 16 * 1024 * 1024
+
+#if os(Windows)
+    func dial(_ endpoint: HermesGatewayEndpoint) async throws -> any HermesGatewaySocket {
+        let socket = RemoteRequestWebSocket(URLRequest(url: endpoint.url), protocols: endpoint.protocols,
+                                            maximumMessageSize: Self.maximumMessageBytes)
+        socket.resume()
+        return HermesWindowsSocket(socket: socket)
+    }
+#else
     func dial(_ endpoint: HermesGatewayEndpoint) async throws -> any HermesGatewaySocket {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -192,11 +205,34 @@ struct HermesGatewayURLSessionDialer: HermesGatewayDialing {
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: HermesRedirectPolicy(), delegateQueue: nil)
         let task = session.webSocketTask(with: endpoint.url, protocols: endpoint.protocols)
-        task.maximumMessageSize = 16 * 1024 * 1024
+        task.maximumMessageSize = Self.maximumMessageBytes
         task.resume()
         return HermesURLSessionSocket(session: session, task: task)
     }
+#endif
 }
+
+#if os(Windows)
+private final class HermesWindowsSocket: HermesGatewaySocket {
+    private let socket: RemoteRequestWebSocket
+
+    init(socket: RemoteRequestWebSocket) { self.socket = socket }
+
+    var selectedProtocol: String? { socket.selectedProtocol }
+
+    func send(_ text: String) async throws { try await socket.send(.string(text)) }
+
+    func receive() async throws -> String {
+        switch try await socket.receive() {
+        case let .string(text): return text
+        case let .data(data): return String(decoding: data, as: UTF8.self)
+        @unknown default: throw HermesGatewayError.closed
+        }
+    }
+
+    func close() { socket.cancel(with: .normalClosure, reason: nil) }
+}
+#else
 
 private final class HermesRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -233,6 +269,7 @@ final class HermesURLSessionSocket: HermesGatewaySocket, @unchecked Sendable {
         session.invalidateAndCancel()
     }
 }
+#endif
 
 enum HermesGatewayError: Error, Equatable, Sendable {
     case closed

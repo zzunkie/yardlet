@@ -81,21 +81,11 @@ final class PDFPages {
     }
 
     private static func document(_ url: URL) async -> PdfDocument? {
-        if let data = await bytes(of: url), let stream = try? await stream(data) {
+        if let data = await bytes(of: url), let stream = try? await WindowsStreams.stream(data) {
             return try? await PdfDocument.loadFromStreamAsync(stream)?.get()
         }
         guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get() else { return nil }
         return try? await PdfDocument.loadFromFileAsync(file)?.get()
-    }
-
-    private static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream {
-        let stream = InMemoryRandomAccessStream()
-        let writer = DataWriter(try stream.getOutputStreamAt(0))
-        try writer.writeBytes([UInt8](data))
-        _ = try await writer.storeAsync()?.get()
-        _ = try writer.detachStream()
-        try stream.seek(0)
-        return stream
     }
 
     @concurrent private nonisolated static func bytes(of url: URL) async -> Data? {

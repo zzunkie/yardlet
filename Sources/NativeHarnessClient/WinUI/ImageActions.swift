@@ -10,9 +10,8 @@ enum ImageActions {
         do {
             let package = DataPackage()
             package.requestedOperation = .copy
-            guard let picture = try await stream(data) else { return nil }
-            try package.setBitmap(RandomAccessStreamReference.createFromStream(picture))
-            if ImageFileKind(head: data) == .png, let original = try await stream(data) { try package.setData("PNG", original) }
+            try package.setBitmap(RandomAccessStreamReference.createFromStream(try await WindowsStreams.stream(data)))
+            if ImageFileKind(head: data) == .png { try package.setData("PNG", try await WindowsStreams.stream(data)) }
             return package
         } catch {
             QAEventLog.shared.write("image not copied: \(error)")
@@ -61,16 +60,6 @@ enum ImageActions {
                 tell(error, over: root())
             }
         })
-    }
-
-    static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream? {
-        let stream = InMemoryRandomAccessStream()
-        let writer = DataWriter(try stream.getOutputStreamAt(0))
-        try writer.writeBytes([UInt8](data))
-        _ = try await writer.storeAsync()?.get()
-        _ = try writer.detachStream()
-        try stream.seek(0)
-        return stream
     }
 
     private static func tell(_ error: any Swift.Error, over root: XamlRoot?) {

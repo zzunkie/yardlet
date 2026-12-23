@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if os(Windows)
+import YardletRemote
+#endif
 
 struct DotsLiveTiming: Sendable {
     var watchdog: Duration = .seconds(30)
@@ -18,7 +21,11 @@ protocol DotsEventSocket: AnyObject, Sendable {
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
 }
 
+#if os(Windows)
+extension RemoteRequestWebSocket: DotsEventSocket {}
+#else
 extension URLSessionWebSocketTask: DotsEventSocket {}
+#endif
 
 final class DotsRoomLive {
     let id = UUID()

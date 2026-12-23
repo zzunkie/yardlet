@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if os(Windows)
+import YardletRemote
+#endif
 
 private final class DotsRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -69,14 +72,22 @@ actor DotsService: PersonalAgentClient {
         streamSession = URLSession(configuration: stream, delegate: redirectPolicy, delegateQueue: nil)
         self.liveTiming = liveTiming
         makeSocket = socket ?? { url, session in
+#if os(Windows)
+            RemoteRequestWebSocket(URLRequest(url: url), maximumMessageSize: 512 * 1024)
+#else
             let task = session.webSocketTask(with: url)
             task.maximumMessageSize = 512 * 1024
             return task
+#endif
         }
         makeDurableSocket = durableSocket ?? { request, session in
+#if os(Windows)
+            RemoteRequestWebSocket(request, maximumMessageSize: DotsDurableFiles.maximumMessageBytes)
+#else
             let task = session.webSocketTask(with: request)
             task.maximumMessageSize = DotsDurableFiles.maximumMessageBytes
             return task
+#endif
         }
     }
 

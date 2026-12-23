@@ -39,6 +39,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private static let pieceSize = 64 * 1024
 
     private let url: URL
+    private let headers: [String: String]
     private let maximumMessageSize: Int
     private let timeout: TimeInterval
     private let queue = DispatchQueue(label: "yardlet.remote.websocket")
@@ -46,6 +47,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private let lock = NSLock()
     private var code = CloseCode.invalid
     private var reason: Data?
+    private var chosenProtocol: String?
 
     private var phase = Phase.idle
     private var connection: HINTERNET?
@@ -65,12 +67,14 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private var messages: [Message] = []
     private var receivers: [@Sendable (Result<Message, Error>) -> Void] = []
 
-    static func connecting(to url: URL, maximumMessageSize: Int, timeout: TimeInterval = 60) -> RemoteClientWebSocket {
-        RemoteClientWebSocket(url: url, maximumMessageSize: maximumMessageSize, timeout: timeout)
+    static func connecting(to url: URL, headers: [String: String] = [:], maximumMessageSize: Int,
+                           timeout: TimeInterval = 60) -> RemoteClientWebSocket {
+        RemoteClientWebSocket(url: url, headers: headers, maximumMessageSize: maximumMessageSize, timeout: timeout)
     }
 
-    private init(url: URL, maximumMessageSize: Int, timeout: TimeInterval) {
+    private init(url: URL, headers: [String: String], maximumMessageSize: Int, timeout: TimeInterval) {
         self.url = url
+        self.headers = headers
         self.maximumMessageSize = maximumMessageSize
         self.timeout = timeout
     }
@@ -84,6 +88,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
 
     var closeCode: CloseCode { lock.withLock { code } }
     var closeReason: Data? { lock.withLock { reason } }
+    var selectedProtocol: String? { lock.withLock { chosenProtocol } }
 
     func resume() {
         queue.async { [self] in
@@ -146,6 +151,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private func connect() {
         guard let http = WinHTTP.shared else { return finish("WinHTTP could not be opened") }
         guard let address = Address(url) else { return finish("Not a WebSocket address: \(url)") }
+        guard let head = Self.head(headers) else { return finish("A header of the request holds a line break") }
         phase = .connecting
         connection = address.host.withCString(encodedAs: UTF16.self) { http.connect(http.session, $0, address.port, 0) }
         guard let connection else { return finish(http.describe(GetLastError())) }
@@ -163,7 +169,10 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         guard http.set(request, WinHTTP.disableFeature, WinHTTP.cookiesRedirectsAndSignIn),
               http.setTimeouts(request, 0, 0, 0, 0) != 0,
               http.setOption(request, WinHTTP.upgradeToWebSocket, nil, 0) != 0,
-              http.sendRequest(request, nil, 0, nil, 0, 0, UInt(bitPattern: context.toOpaque())) != 0
+              head.withCString(encodedAs: UTF16.self, {
+                  http.sendRequest(request, head.isEmpty ? nil : $0, head.isEmpty ? 0 : .max, nil, 0, 0,
+                                   UInt(bitPattern: context.toOpaque()))
+              }) != 0
         else { return finish(http.describe(GetLastError())) }
         queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, self.phase == .connecting else { return }
@@ -208,6 +217,8 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             return finish(http.describe(GetLastError()))
         }
         guard status == 101 else { return finish("The server answered \(status) rather than switching to a WebSocket") }
+        let selected = http.header("Sec-WebSocket-Protocol", of: request)
+        lock.withLock { chosenProtocol = selected }
         let context = Unmanaged.passRetained(self)
         socket = http.completeUpgrade(request, UInt(bitPattern: context.toOpaque()))
         guard socket != nil else {
@@ -314,6 +325,12 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         if !unsent.isEmpty { callbacks.async { for sent in unsent { sent(ended) } } }
     }
 
+    static func head(_ headers: [String: String]) -> String? {
+        let lines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+        guard !lines.contains(where: { $0.contains(where: \.isNewline) }) else { return nil }
+        return lines.joined(separator: "\r\n")
+    }
+
     struct Address: Equatable {
         var host: String
         var port: UInt16
@@ -387,6 +404,7 @@ struct WinHTTP: @unchecked Sendable {
     static let cookiesRedirectsAndSignIn: DWORD = 0x7
     static let upgradeToWebSocket: DWORD = 114
     static let statusNumber: DWORD = 19 | 0x2000_0000
+    static let namedHeader: DWORD = 65535
     static let everyNotification: DWORD = 0xFFFF_FFFF
     static let handleClosing: DWORD = 0x0000_0800
     static let headersAvailable: DWORD = 0x0002_0000
@@ -454,6 +472,15 @@ struct WinHTTP: @unchecked Sendable {
         withUnsafePointer(to: value) {
             setOption(handle, option, UnsafeMutableRawPointer(mutating: $0), DWORD(MemoryLayout<Value>.size)) != 0
         }
+    }
+
+    func header(_ name: String, of request: HINTERNET?) -> String? {
+        var text = [UInt16](repeating: 0, count: 2_048)
+        var size = DWORD(text.count * MemoryLayout<UInt16>.size)
+        let found = name.withCString(encodedAs: UTF16.self) {
+            queryHeaders(request, Self.namedHeader, $0, &text, &size, nil) != 0
+        }
+        return found ? String(decoding: text.prefix(Int(size) / MemoryLayout<UInt16>.size), as: UTF16.self) : nil
     }
 
     func describe(_ error: DWORD) -> String {

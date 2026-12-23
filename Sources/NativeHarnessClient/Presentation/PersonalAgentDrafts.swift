@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 import Observation
 
@@ -379,6 +380,13 @@ final class PersonalAgentDrafts {
     private var optionReplies: [String: PersonalAgentOptionReply] = [:]
 
     init(fileURL: @escaping ([String]) -> URL? = { _ in nil }) { self.fileURL = fileURL }
+
+    convenience init(directory: URL) {
+        self.init { binding in
+            let key = SHA256.hash(data: try! JSONEncoder().encode(binding)).map { String(format: "%02x", $0) }.joined()
+            return directory.appending(path: key + ".json")
+        }
+    }
 
     func draft(source: String, identity: PersonalAgentIdentity) -> PersonalAgentDraft {
         let binding = [identity.provider.scoped(source), identity.accountID, identity.userID, identity.agentID, identity.roomID]

@@ -48,7 +48,7 @@ enum PackagedImage {
     @discardableResult
     static func read(_ data: Data, into bitmap: BitmapImage) async -> Bool {
         do {
-            try await bitmap.setSourceAsync(stream(data))?.get()
+            try await bitmap.setSourceAsync(WindowsStreams.stream(data))?.get()
             return true
         } catch {
             QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
@@ -64,19 +64,9 @@ enum PackagedImage {
         let drawing = SvgImageSource()
         drawing.rasterizePixelWidth = 96
         drawing.rasterizePixelHeight = 96
-        guard let stream = try? await stream(data),
+        guard let stream = try? await WindowsStreams.stream(data),
               let status = try? await drawing.setSourceAsync(stream)?.get(), status == .success else { return nil }
         return drawing
-    }
-
-    private static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream {
-        let stream = InMemoryRandomAccessStream()
-        let writer = DataWriter(try stream.getOutputStreamAt(0))
-        try writer.writeBytes([UInt8](data))
-        _ = try await writer.storeAsync()?.get()
-        _ = try writer.detachStream()
-        try stream.seek(0)
-        return stream
     }
 
     private static func file(named name: String, subdirectory: String?) -> URL? {

@@ -192,7 +192,7 @@ private final class LiveMailPage {
             guard let deferral = try? args.getDeferral() else { return }
             let document = document, headers = headers
             Task {
-                let stream = try? await ImageActions.stream(document)
+                let stream = try? await WindowsStreams.stream(document)
                 args.response = try? environment.createWebResourceResponse(stream, 200, "OK", headers)
                 try? deferral.complete()
             }
