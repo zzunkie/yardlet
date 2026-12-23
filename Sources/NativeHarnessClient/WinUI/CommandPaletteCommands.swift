@@ -90,7 +90,12 @@ struct CommandPaletteCommands {
     ]
 
     private func panelItems(_ panel: TaskSidePanel) -> [CommandPaletteItem] {
-        panel.state.offered.map { mode in
+        let terminal = panel.terminal.map { terminal in
+            CommandPaletteItem(id: "panel-terminal", title: L10n.string(terminal.isShown ? "Hide terminal" : "Show terminal"),
+                               subtitle: L10n.string("Terminal"), systemName: "terminal", keys: "Ctrl+J",
+                               action: { terminal.toggle() })
+        }
+        return (terminal.map { [$0] } ?? []) + panel.state.offered.map { mode in
             let name = L10n.string(mode == .review ? "Review" : "Files")
             let isOpen = panel.state.mode == mode
             return CommandPaletteItem(id: mode == .review ? "toggle-review" : "toggle-files",

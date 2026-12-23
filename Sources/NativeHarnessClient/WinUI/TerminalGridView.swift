@@ -1,0 +1,614 @@
+import Foundation
+@preconcurrency import SwiftTerm
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class TerminalGridView {
+    private struct Cell: Equatable {
+        var width: Double
+        var height: Double
+        var hangulSpacing: Int32
+    }
+
+    private struct Row {
+        let view: Grid
+        var content = TerminalRowContent()
+    }
+
+    private static let padding = Thickness(left: 12, top: 6, right: 12, bottom: 8)
+    private static let frame: Duration = .milliseconds(16)
+    private static let wheelLines = 3.0
+
+    let view = Grid()
+    let session: NativeTerminalSession
+    var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var openLink: @MainActor (URL) -> Void = { _ in }
+    var attachSelection: (@MainActor (String) -> Void)?
+    private let screen = Grid()
+    private let lines = StackPanel()
+    private let marks = Grid()
+    private let cursor = Border()
+    private let cursorText = TextBlock()
+    private let composing = Border()
+    private let composingText = TextBlock()
+    private let input = TextBox()
+    private let thumb = Border()
+    private let fontSize: Double
+    private var cell: Cell?
+    private var rows: [Row] = []
+    private var top = 0
+    private var followsEnd = true
+    private var isDrawPending = false
+    private var isFocused = false
+    private var typing = TerminalTyping()
+    private var selection: TerminalSelection?
+    private var isSelecting = false
+    private var pressedButton: Int?
+    private var wheel = 0.0
+    private var thumbDrag: (y: Double, top: Int)?
+
+    init(session: NativeTerminalSession, fontSize: Double = 12) {
+        self.session = session
+        self.fontSize = fontSize
+        view.background = TerminalColors.background.brush
+        screen.margin = Self.padding
+        screen.isHitTestVisible = false
+        for layer in [lines, marks] as [FrameworkElement] {
+            layer.horizontalAlignment = .stretch
+            layer.verticalAlignment = .top
+            screen.children.append(layer)
+        }
+        makeCursor()
+        makeInput()
+        makeThumb()
+        view.children.append(screen)
+        view.children.append(thumb)
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        view.loaded.addHandler { [weak self] _, _ in self?.fit() }
+        handlePointer()
+        view.contextFlyout = menu()
+    }
+
+    func attach() {
+        session.onScreenChange = { [weak self] in self?.setNeedsDraw() }
+        session.onCopy = { _ = ConversationStyle.copy($0) }
+        fit()
+        setNeedsDraw()
+    }
+
+    func detach() {
+        session.onScreenChange = nil
+        session.onCopy = nil
+    }
+
+    func focus() { _ = try? input.focus(.programmatic) }
+
+    static func isInput(_ element: Control?) -> Bool {
+        (element as? TextBox).flatMap { try? AutomationProperties.getAutomationId($0) } == inputID
+    }
+
+    private static let inputID = "YardletTerminalInput"
+
+    private var terminal: Terminal { session.screen.terminal }
+
+    private var firstRow: Int { terminal.buffer.totalLinesTrimmed }
+
+    private var endTop: Int { firstRow + terminal.getTopVisibleRow() }
+
+    private func makeText(_ size: Double) -> TextBlock {
+        let block = TextBlock()
+        block.fontFamily = ConversationStyle.codeFont()
+        block.fontSize = size
+        block.textWrapping = .noWrap
+        block.isTextSelectionEnabled = false
+        block.horizontalAlignment = .left
+        block.verticalAlignment = .top
+        return block
+    }
+
+    private func place(_ element: FrameworkElement, column: Int, row: Int, cell: Cell) {
+        element.margin = Thickness(left: Double(column) * cell.width, top: Double(row) * cell.height, right: 0, bottom: 0)
+    }
+
+    private func makeCursor() {
+        for (frame, text) in [(cursor, cursorText), (composing, composingText)] {
+            text.fontFamily = ConversationStyle.codeFont()
+            text.fontSize = fontSize
+            text.lineStackingStrategy = .blockLineHeight
+            frame.child = text
+            frame.horizontalAlignment = .left
+            frame.verticalAlignment = .top
+            frame.visibility = .collapsed
+            screen.children.append(frame)
+        }
+        cursor.borderBrush = WindowsTheme.accent.brush
+        cursorText.foreground = TerminalColors.background.brush
+        composing.background = TerminalColors.background.brush
+        composing.borderBrush = WindowsTheme.accent.brush
+        composing.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        composingText.foreground = TerminalColors.text.brush
+    }
+
+    private func makeInput() {
+        try? AutomationProperties.setAutomationId(input, Self.inputID)
+        try? AutomationProperties.setName(input, L10n.string("Terminal"))
+        input.fontFamily = ConversationStyle.codeFont()
+        input.fontSize = fontSize
+        input.width = 320
+        input.minHeight = 0
+        input.minWidth = 0
+        input.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        input.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        input.horizontalAlignment = .left
+        input.verticalAlignment = .top
+        input.opacity = 0
+        input.isHitTestVisible = false
+        input.isSpellCheckEnabled = false
+        input.isTextPredictionEnabled = false
+        input.contextFlyout = nil
+        screen.children.append(input)
+        input.gotFocus.addHandler { [weak self] _, _ in self?.focusChanged(true) }
+        input.lostFocus.addHandler { [weak self] _, _ in self?.focusChanged(false) }
+        input.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, self.press(args.key.rawValue) else { return }
+            args.handled = true
+        }
+        input.textCompositionStarted.addHandler { [weak self] _, args in
+            guard let args else { return }
+            self?.composed(at: args.startIndex, count: args.length)
+        }
+        input.textCompositionChanged.addHandler { [weak self] _, args in
+            guard let args else { return }
+            self?.composed(at: args.startIndex, count: args.length)
+        }
+        input.textCompositionEnded.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.typing.endComposition()
+            self.sendTyped()
+        }
+        input.textChanged.addHandler { [weak self] _, _ in self?.sendTyped() }
+    }
+
+    private func focusChanged(_ isFocused: Bool) {
+        self.isFocused = isFocused
+        terminal.setTerminalFocus(isFocused)
+        if !isFocused { typing.endComposition() }
+        setNeedsDraw()
+    }
+
+    private func composed(at start: Int32, count: Int32) {
+        typing.compose(at: Int(start), count: Int(count))
+        sendTyped()
+    }
+
+    private func sendTyped() {
+        let words = typing.take(from: input.text)
+        if !words.isEmpty { send(Array(words.replacingOccurrences(of: "\n", with: "\r").utf8)) }
+        setNeedsDraw()
+        guard typing.composition == nil, !input.text.isEmpty else { return }
+        Task { [weak self] in
+            guard let self, self.typing.composition == nil, !self.input.text.isEmpty else { return }
+            let rest = self.typing.take(from: self.input.text)
+            if !rest.isEmpty { self.send(Array(rest.utf8)) }
+            self.typing.reset()
+            self.input.text = ""
+        }
+    }
+
+    private func send(_ bytes: [UInt8]) {
+        selection = nil
+        followsEnd = true
+        session.send(bytes)
+        setNeedsDraw()
+    }
+
+    private func press(_ key: Int32) -> Bool {
+        guard let press = TaskKeys.terminalPress(key),
+              let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
+                                               applicationCursor: terminal.applicationCursor) else { return false }
+        if case .send = action { sendTyped() }
+        perform(action)
+        return true
+    }
+
+    private func perform(_ action: TerminalKeys.Action) {
+        switch action {
+        case let .send(bytes): send(bytes)
+        case .copy: copy()
+        case .paste: paste()
+        case .selectAll: selectAll()
+        case .attachSelection: attachSelected()
+        case let .scrollPages(pages): scroll(by: pages * max(1, rows.count - 1))
+        case let .scrollLines(lines): scroll(by: lines)
+        case let .scrollToEnd(isTop): scroll(by: isTop ? firstRow - endTop : endTop - top)
+        }
+    }
+
+    private var selectedText: String? {
+        guard let selection, !selection.isEmpty else { return nil }
+        let text = selection.text { terminal.getScrollInvariantLine(row: $0) }
+        return text.isEmpty ? nil : text
+    }
+
+    private func copy() {
+        guard let selectedText else { return }
+        _ = ConversationStyle.copy(selectedText)
+        selection = nil
+        setNeedsDraw()
+    }
+
+    private var canAttach: Bool { attachSelection != nil && TerminalSharingPreference.isOn() }
+
+    private func attachSelected() {
+        guard canAttach, let selectedText else { return }
+        attachSelection?(selectedText)
+    }
+
+    private func paste() {
+        guard let text = WindowsClipboard.text(window: windowHandle()) else { return }
+        send(Array(NativeTerminalSession.pasted(text, bracketed: terminal.bracketedPasteMode).utf8))
+    }
+
+    private func selectAll() {
+        let end = endTop + terminal.rows - 1
+        selection = TerminalSelection(TerminalSelection.Place(row: firstRow, column: 0)
+            ..< TerminalSelection.Place(row: end, column: terminal.cols))
+        setNeedsDraw()
+    }
+
+    private func clear() {
+        if !terminal.isCurrentBufferAlternate {
+            let row = terminal.getCursorLocation().y
+            if row > 0 { terminal.feed(text: "\u{1b}[\(row)S\u{1b}[\(row)A") }
+        }
+        terminal.clearScrollback()
+        selection = nil
+        followsEnd = true
+        setNeedsDraw()
+    }
+
+    private func scroll(by lines: Int) {
+        top = min(max(top + lines, firstRow), endTop)
+        followsEnd = top == endTop
+        setNeedsDraw()
+    }
+
+    private func menu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        menu.opening.addHandler { [weak self] sender, _ in
+            guard let self, let menu = sender as? MenuFlyout else { return }
+            menu.items.clear()
+            self.fill(menu)
+        }
+        return menu
+    }
+
+    private func fill(_ menu: MenuFlyout) {
+        func add(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) {
+            let entry = TaskActions.item(L10n.string(title), action: action)
+            entry.isEnabled = enabled
+            menu.items.append(entry)
+        }
+        let selected = selectedText
+        if canAttach {
+            add("Attach Selection to Message", enabled: selected != nil) { [weak self] in self?.attachSelected() }
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        add("Copy", enabled: selected != nil) { [weak self] in self?.copy() }
+        add("Paste") { [weak self] in self?.paste() }
+        add("Select All") { [weak self] in self?.selectAll() }
+        menu.items.append(MenuFlyoutSeparator())
+        add("Clear") { [weak self] in self?.clear() }
+    }
+
+    private func measure() -> Cell? {
+        func width(_ text: String) -> Double {
+            let block = makeText(fontSize)
+            block.text = text
+            try? block.measure(.init(width: .infinity, height: .infinity))
+            return Double(block.desiredSize.width) / Double(text.count)
+        }
+        let width = width(String(repeating: "0", count: 80)), hangul = self.hangulWidth(width)
+        guard width > 0 else { return nil }
+        return Cell(width: width, height: (fontSize * 1.34).rounded(), hangulSpacing: hangul)
+    }
+
+    private func hangulWidth(_ cellWidth: Double) -> Int32 {
+        let block = makeText(fontSize)
+        block.text = String(repeating: "가", count: 80)
+        try? block.measure(.init(width: .infinity, height: .infinity))
+        let advance = Double(block.desiredSize.width) / 80
+        return Int32(((cellWidth * 2 - advance) / fontSize * 1_000).rounded())
+    }
+
+    private func fit() {
+        if cell == nil { cell = measure() }
+        guard let cell, view.actualWidth > 0, view.actualHeight > 0 else { return }
+        let width = view.actualWidth - Self.padding.left - Self.padding.right
+        let height = view.actualHeight - Self.padding.top - Self.padding.bottom
+        session.resize(columns: Int(width / cell.width), rows: Int(height / cell.height))
+        setNeedsDraw()
+    }
+
+    private func setNeedsDraw() {
+        guard !isDrawPending else { return }
+        isDrawPending = true
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.frame)
+            self?.isDrawPending = false
+            self?.draw()
+        }
+    }
+
+    private func draw() {
+        guard let cell else { return }
+        let terminal = terminal
+        if followsEnd { top = endTop } else { top = min(max(top, firstRow), endTop) }
+        while rows.count < terminal.rows {
+            let row = Grid()
+            row.height = cell.height
+            lines.children.append(row)
+            rows.append(Row(view: row))
+        }
+        while rows.count > terminal.rows {
+            rows.removeLast()
+            lines.children.removeAtEnd()
+        }
+        for index in rows.indices {
+            let content = TerminalRowContent(line: terminal.getScrollInvariantLine(row: top + index), columns: terminal.cols,
+                                             character: terminal.getCharacter(for:))
+            guard content != rows[index].content else { continue }
+            rows[index].content = content
+            fill(rows[index].view, with: content, cell: cell)
+        }
+        drawSelection(cell)
+        drawCursor(cell)
+        drawThumb()
+    }
+
+    private func fill(_ row: Grid, with content: TerminalRowContent, cell: Cell) {
+        row.children.clear()
+        for fill in content.fills {
+            let block = Border()
+            block.horizontalAlignment = .left
+            block.width = Double(fill.count) * cell.width
+            block.background = TerminalColors.brush(fill.ink)
+            place(block, column: fill.column, row: 0, cell: cell)
+            row.children.append(block)
+        }
+        for segment in content.segments {
+            let block = makeText(fontSize)
+            block.lineHeight = cell.height
+            block.lineStackingStrategy = .blockLineHeight
+            if segment.kind == .hangul { block.characterSpacing = cell.hangulSpacing }
+            if segment.pieces.count == 1, let piece = segment.pieces.first, !piece.style.drawsBlanks {
+                block.text = piece.text
+                block.foreground = TerminalColors.brush(piece.style.ink, isDim: piece.style.isDim)
+                if piece.style.isBold { block.fontWeight = UWP.FontWeight(weight: 700) }
+                if piece.style.isItalic { block.fontStyle = .italic }
+            } else {
+                for piece in segment.pieces { block.inlines.append(run(piece)) }
+            }
+            place(block, column: segment.column, row: 0, cell: cell)
+            row.children.append(block)
+        }
+    }
+
+    private func run(_ piece: TerminalRowContent.Piece) -> Run {
+        let run = Run()
+        run.text = piece.text
+        run.foreground = TerminalColors.brush(piece.style.ink, isDim: piece.style.isDim)
+        if piece.style.isBold { run.fontWeight = UWP.FontWeight(weight: 700) }
+        if piece.style.isItalic { run.fontStyle = .italic }
+        let marks = (piece.style.isUnderlined ? UWP.TextDecorations.underline.rawValue : 0)
+            | (piece.style.isStruck ? UWP.TextDecorations.strikethrough.rawValue : 0)
+        if marks != 0 { run.textDecorations = UWP.TextDecorations(rawValue: marks) }
+        return run
+    }
+
+    private func drawSelection(_ cell: Cell) {
+        marks.children.clear()
+        guard let selection, !selection.isEmpty else { return }
+        for index in rows.indices {
+            guard let columns = selection.columns(in: top + index, width: terminal.cols) else { continue }
+            let mark = Border()
+            mark.background = TerminalColors.selection.brush
+            mark.horizontalAlignment = .left
+            mark.verticalAlignment = .top
+            mark.width = Double(columns.count) * cell.width
+            mark.height = cell.height
+            place(mark, column: columns.lowerBound, row: index, cell: cell)
+            marks.children.append(mark)
+        }
+    }
+
+    private func drawCursor(_ cell: Cell) {
+        let place = terminal.getCursorLocation()
+        let column = min(place.x, terminal.cols - 1), row = place.y + endTop - top
+        let isInView = rows.indices.contains(row)
+        let words = typing.composing(in: input.text)
+        composing.visibility = isInView && !words.isEmpty ? .visible : .collapsed
+        if isInView {
+            for element in [cursor, composing, input] as [FrameworkElement] { self.place(element, column: column, row: row, cell: cell) }
+        }
+        guard isInView, session.isRunning, !session.screen.isCursorHidden, words.isEmpty else {
+            composingText.text = words
+            composingText.lineHeight = cell.height
+            cursor.visibility = .collapsed
+            return
+        }
+        let data = terminal.getCharData(col: column, row: place.y)
+        cursor.visibility = .visible
+        cursor.width = cell.width * Double(max(1, data?.width ?? 1))
+        cursor.height = cell.height
+        cursor.background = isFocused ? WindowsTheme.accent.brush : SidebarStyle.clear
+        let line = isFocused ? 0.0 : 1.0
+        cursor.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
+        cursorText.lineHeight = cell.height
+        let character = data.map(terminal.getCharacter(for:)) ?? " "
+        cursorText.text = isFocused && character != "\0" ? String(character) : ""
+    }
+
+    private func makeThumb() {
+        thumb.width = 6
+        thumb.cornerRadius = ComposerParts.corners(3)
+        thumb.background = WindowsTheme.strongSeparator.brush
+        thumb.horizontalAlignment = .right
+        thumb.verticalAlignment = .top
+        thumb.visibility = .collapsed
+        thumb.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.view), point.properties.isLeftButtonPressed,
+                  (try? self.thumb.capturePointer(args.pointer)) == true else { return }
+            self.thumbDrag = (Double(point.position.y), self.top)
+            args.handled = true
+        }
+        thumb.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let args, let drag = self.thumbDrag, let point = try? args.getCurrentPoint(self.view) else { return }
+            let total = self.endTop - self.firstRow + self.rows.count
+            let moved = (Double(point.position.y) - drag.y) / max(1, self.view.actualHeight) * Double(total)
+            self.scroll(by: drag.top + Int(moved.rounded()) - self.top)
+            args.handled = true
+        }
+        thumb.pointerReleased.addHandler { [weak self] _, args in
+            guard let self, let args, self.thumbDrag != nil else { return }
+            _ = try? self.thumb.releasePointerCapture(args.pointer)
+            self.thumbDrag = nil
+            args.handled = true
+        }
+        thumb.pointerCaptureLost.addHandler { [weak self] _, _ in self?.thumbDrag = nil }
+    }
+
+    private func drawThumb() {
+        let hidden = endTop - firstRow, total = hidden + rows.count
+        guard hidden > 0, view.actualHeight > 0 else {
+            thumb.visibility = .collapsed
+            return
+        }
+        let height = max(24, view.actualHeight * Double(rows.count) / Double(total))
+        thumb.height = height
+        let offset = (view.actualHeight - height) * Double(top - firstRow) / Double(hidden)
+        thumb.margin = Thickness(left: 0, top: offset, right: 2, bottom: 0)
+        thumb.visibility = .visible
+    }
+
+    private func handlePointer() {
+        view.pointerPressed.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
+            self.focus()
+            let properties = point.properties
+            guard properties?.isLeftButtonPressed == true || properties?.isMiddleButtonPressed == true else { return }
+            args.handled = true
+            _ = try? self.view.capturePointer(args.pointer)
+            self.pointerPressed(at: point.position, isLeft: properties?.isLeftButtonPressed == true)
+        }
+        view.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let args, self.isSelecting || self.pressedButton != nil,
+                  let point = try? args.getCurrentPoint(self.screen) else { return }
+            self.pointerDragged(to: point.position)
+            args.handled = true
+        }
+        view.pointerReleased.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
+            _ = try? self.view.releasePointerCapture(args.pointer)
+            self.pointerReleased(at: point.position)
+        }
+        view.pointerCaptureLost.addHandler { [weak self] _, _ in
+            self?.isSelecting = false
+            self?.pressedButton = nil
+        }
+        view.doubleTapped.addHandler { [weak self] _, args in
+            guard let self, let args, !self.reportsMouse, let point = try? args.getPosition(self.screen) else { return }
+            self.selectWord(at: point)
+            args.handled = true
+        }
+        view.pointerWheelChanged.addHandler { [weak self] _, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.screen), !TaskKeys.isControlDown else { return }
+            self.wheelTurned(Double(point.properties.mouseWheelDelta), at: point.position)
+            args.handled = true
+        }
+    }
+
+    private var reportsMouse: Bool { terminal.mouseMode != .off && !TaskKeys.isShiftDown }
+
+    private func cell(at point: WindowsFoundation.Point, roundsColumn: Bool = false) -> TerminalSelection.Place? {
+        guard let cell else { return nil }
+        let column = Double(point.x) / cell.width, row = Int((Double(point.y) / cell.height).rounded(.down))
+        return .init(row: top + min(max(row, 0), rows.count - 1),
+                     column: min(max(Int(column.rounded(roundsColumn ? .toNearestOrAwayFromZero : .down)), 0),
+                                 terminal.cols - (roundsColumn ? 0 : 1)))
+    }
+
+    private func report(_ button: Int, release: Bool = false, moved: Bool = false, at place: TerminalSelection.Place) {
+        let flags = terminal.encodeButton(button: button, release: release, shift: TaskKeys.isShiftDown, meta: TaskKeys.isAltDown,
+                                          control: TaskKeys.isControlDown)
+        terminal.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: place.row - endTop)
+    }
+
+    private func pointerPressed(at point: WindowsFoundation.Point, isLeft: Bool) {
+        guard let place = cell(at: point) else { return }
+        if isLeft, TaskKeys.isControlDown, let url = link(at: place) { return openLink(url) }
+        if reportsMouse {
+            pressedButton = isLeft ? 0 : 1
+            return report(isLeft ? 0 : 1, at: place)
+        }
+        guard isLeft, let edge = cell(at: point, roundsColumn: true) else { return }
+        isSelecting = true
+        if TaskKeys.isShiftDown, var selection {
+            selection.extend(to: edge)
+            self.selection = selection
+        } else {
+            selection = TerminalSelection(at: edge)
+        }
+        setNeedsDraw()
+    }
+
+    private func pointerDragged(to point: WindowsFoundation.Point) {
+        if let pressedButton {
+            guard terminal.mouseMode == .buttonEventTracking || terminal.mouseMode == .anyEvent, let place = cell(at: point)
+            else { return }
+            return report(pressedButton, moved: true, at: place)
+        }
+        guard let cell, let edge = self.cell(at: point, roundsColumn: true) else { return }
+        if point.y < 0 { scroll(by: -1) } else if Double(point.y) > Double(rows.count) * cell.height { scroll(by: 1) }
+        selection?.extend(to: edge)
+        setNeedsDraw()
+    }
+
+    private func pointerReleased(at point: WindowsFoundation.Point) {
+        if let pressedButton, let place = cell(at: point) { report(pressedButton, release: true, at: place) }
+        pressedButton = nil
+        isSelecting = false
+        if selection?.isEmpty == true { selection = nil }
+    }
+
+    private func selectWord(at point: WindowsFoundation.Point) {
+        guard let place = cell(at: point) else { return }
+        selection = TerminalSelection.word(at: place, in: terminal.getScrollInvariantLine(row: place.row),
+                                           character: terminal.getCharacter(for:))
+        setNeedsDraw()
+    }
+
+    private func wheelTurned(_ delta: Double, at point: WindowsFoundation.Point) {
+        wheel += delta / 120
+        let steps = Int(wheel.rounded(.towardZero))
+        guard steps != 0, let place = cell(at: point) else { return }
+        wheel -= Double(steps)
+        if reportsMouse {
+            for _ in 0..<abs(steps) { report(steps > 0 ? 4 : 5, at: place) }
+        } else if terminal.isCurrentBufferAlternate {
+            let key = TerminalKeys.Press(key: steps > 0 ? 0x26 : 0x28)
+            guard case let .send(bytes)? = TerminalKeys.action(for: key, hasSelection: false,
+                                                               applicationCursor: terminal.applicationCursor) else { return }
+            for _ in 0..<(abs(steps) * Int(Self.wheelLines)) { session.send(bytes) }
+        } else {
+            scroll(by: -Int((Double(steps) * Self.wheelLines).rounded()))
+        }
+    }
+
+    private func link(at place: TerminalSelection.Place) -> URL? {
+        let position = Position(col: place.column, row: place.row - firstRow)
+        return terminal.link(at: .buffer(position), mode: .explicitAndImplicit).flatMap(URL.init(string:))
+    }
+}

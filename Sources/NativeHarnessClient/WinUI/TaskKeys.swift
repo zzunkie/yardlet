@@ -48,6 +48,8 @@ final class TaskKeys {
         element.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, !self.isCovered() else { return }
             let focused = args.originalSource as? Control
+            if TerminalGridView.isInput(focused), let press = Self.terminalPress(args.key.rawValue),
+               TerminalKeys.keepsFromWindow(press) { return }
             guard let action = self.action(for: args.key, typing: focused is TextBox || focused is PasswordBox,
                                            focused: focused) else { return }
             args.handled = true
@@ -145,6 +147,9 @@ final class TaskKeys {
             return panelAction { $0.toggle(.review) }
         case (UWP.VirtualKey.b.rawValue, true, false, true):
             return panelAction { $0.toggle() }
+        case (UWP.VirtualKey.j.rawValue, true, false, false), (192, true, false, false):
+            guard let terminal = panel()?.terminal else { return nil }
+            return { terminal.toggle() }
         case (188, true, false, false):
             guard openSettings != nil else { return nil }
             return { [weak self] in self?.openSettings?() }
@@ -203,6 +208,13 @@ final class TaskKeys {
     }
 
     static var isControlDown: Bool { isDown(VK_CONTROL) }
+    static var isShiftDown: Bool { isDown(VK_SHIFT) }
+    static var isAltDown: Bool { isDown(VK_MENU) }
+
+    static func terminalPress(_ key: Int32) -> TerminalKeys.Press? {
+        guard !isDown(VK_RMENU) else { return nil }
+        return TerminalKeys.Press(key: key, control: isControlDown, shift: isShiftDown, alt: isAltDown)
+    }
 
     private static func isDown(_ key: Int32) -> Bool {
         GetKeyState(key) < 0

@@ -21,6 +21,7 @@ final class TaskSurfacePane {
     private(set) lazy var rail = RailFrame(conversation: conversation, pane: railPane, feed: railFeed,
                                            workspaces: model.taskWorkspaces, log: log)
     private(set) lazy var sidePanel = TaskSidePanel(conversation: rail.view, log: log)
+    private(set) lazy var terminal = TaskTerminalPanel(above: sidePanel.view, workspaces: model.taskWorkspaces, log: log)
     private(set) var sessionID: SessionRecord.ID?
     var onShow: @MainActor (SessionRecord?) -> Void = { _ in }
     private let model: AppModel
@@ -51,9 +52,10 @@ final class TaskSurfacePane {
         connectTimeline(signIn)
         connectComposer()
         connectRail()
+        connectTerminal()
     }
 
-    var view: Grid { sidePanel.view }
+    var view: Grid { terminal.view }
 
     func show(_ id: SessionRecord.ID) {
         sessionID = id
@@ -67,6 +69,7 @@ final class TaskSurfacePane {
         guard !isResting else { return }
         isResting = true
         reads += 1
+        terminal.show(nil)
         rail.setPaused(true)
     }
 
@@ -163,6 +166,9 @@ final class TaskSurfacePane {
         sidePanel.show(session.map {
             .local(id: $0.id, workspace: $0.workspaceURL, additionalRoots: $0.additionalRootURLs)
         })
+        terminal.show(session.map {
+            TaskTerminalPanel.Target(id: $0.id, folder: $0.workspaceURL, additionalFolders: $0.additionalRootURLs)
+        })
         onShow(session)
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
@@ -187,6 +193,13 @@ final class TaskSurfacePane {
                 log.write(line)
             }
         }
+    }
+
+    private func connectTerminal() {
+        sidePanel.terminal = terminal
+        terminal.windowHandle = window.handle
+        terminal.onLeave = { [weak self] in self?.composer.focus() }
+        terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
 
     private func connectRail() {

@@ -390,28 +390,6 @@ struct TerminalPane: View {
 }
 
 @MainActor
-enum TerminalCloseQuestion {
-    static func title(closing count: Int) -> String {
-        count > 1 ? L10n.format("Close %d terminals?", count) : L10n.string("Close terminal?")
-    }
-
-    static func message(closing shells: [NativeTerminalSession], titles: [ObjectIdentifier: String]) -> String {
-        if shells.contains(where: \.foregroundIsUnknown) {
-            return L10n.string(shells.count == 1
-                ? "Closing this terminal stops any commands that are running."
-                : "Closing these terminals stops any commands that are running.")
-        }
-        let running = shells.filter(\.isRunningProgram)
-        guard running.count == 1, let shell = running.first else {
-            return L10n.format("Commands are still running in %d terminals. Closing them stops them.", running.count)
-        }
-        let name = titles[ObjectIdentifier(shell)] ?? TerminalTabTitle.defaultTitle(of: shell)
-        return L10n.format(shells.count > 1 ? "A command is still running in %@. Closing the terminals stops it."
-                                            : "A command is still running in %@. Closing the terminal stops it.", name)
-    }
-}
-
-@MainActor
 enum TerminalAppearance {
     static func background(isDark: Bool) -> NSColor {
         isDark ? NativeTerminalSession.backgroundColor : NSColor(calibratedWhite: 0.985, alpha: 1)
@@ -422,12 +400,7 @@ enum TerminalAppearance {
     }
 
     static func palette(isDark: Bool) -> [SwiftTerm.Color] {
-        let hex: [UInt32] = isDark
-            ? [0x202124, 0xf07178, 0x9ccc65, 0xffcb6b, 0x82aaff, 0xc792ea, 0x89ddff, 0xdadce0,
-               0x73777f, 0xff8b92, 0xb5d98a, 0xffdf91, 0xa5c2ff, 0xdbaff5, 0xb0eaff, 0xffffff]
-            : [0x202124, 0xb3261e, 0x216e39, 0x805600, 0x174ea6, 0x7839a5, 0x006778, 0x5f6368,
-               0x6c7075, 0xc0342b, 0x2b7741, 0x916200, 0x285db0, 0x8645ad, 0x147180, 0x3c4043]
-        return hex.map { value in
+        return (isDark ? TerminalPalette.dark : TerminalPalette.light).map { value in
             SwiftTerm.Color(red: UInt16((value >> 16) & 255) * 257,
                             green: UInt16((value >> 8) & 255) * 257,
                             blue: UInt16(value & 255) * 257)
@@ -1150,24 +1123,5 @@ final class NativeTerminalView: TerminalView {
     @objc func attachSelectionToMessage(_ sender: Any?) {
         guard let text = getSelection(), !text.isEmpty else { return NSSound.beep() }
         attachSelection?(text)
-    }
-}
-
-@MainActor
-enum TerminalSelectionText {
-    static func attach(_ selection: String, from title: String, to draft: some ComposerDraftEditing) {
-        let text = appending(selection, from: title, to: draft.text)
-        draft.text = text
-        draft.rememberSelection(NSRange(location: text.utf16.count, length: 0), in: text)
-    }
-
-    static func appending(_ selection: String, from title: String, to text: String) -> String {
-        let body = selection.trimmingCharacters(in: .newlines)
-        var fence = "```"
-        while body.contains(fence) { fence += "`" }
-        let block = L10n.format("Terminal (%@):", title) + "\n" + fence + "\n" + body + "\n" + fence + "\n"
-        let kept = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
-        guard !kept.isEmpty else { return block }
-        return kept + (kept.hasSuffix("\n\n") ? "" : kept.hasSuffix("\n") ? "\n" : "\n\n") + block
     }
 }

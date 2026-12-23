@@ -16,6 +16,7 @@ final class NativeTerminalSession {
     var onEnd: (() -> Void)?
     let isRunningProgram = false
     let isAtPrompt = false
+    let foregroundIsUnknown = false
 
     init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil) {
         self.workspaceURL = workspaceURL

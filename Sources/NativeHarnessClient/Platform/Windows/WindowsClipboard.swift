@@ -43,6 +43,17 @@ enum WindowsClipboard {
         return nil
     }
 
+    @MainActor
+    static func text(window: UInt64) -> String? {
+        guard OpenClipboard(HWND(bitPattern: UInt(window))) else { return nil }
+        defer { CloseClipboard() }
+        guard let handle = GetClipboardData(UINT(CF_UNICODETEXT)), let locked = GlobalLock(handle) else { return nil }
+        defer { GlobalUnlock(handle) }
+        let units = UnsafeBufferPointer(start: locked.assumingMemoryBound(to: WCHAR.self),
+                                        count: Int(GlobalSize(handle)) / MemoryLayout<WCHAR>.size)
+        return String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
+    }
+
     private static func bytes(of handle: HANDLE?) -> Data? {
         guard let handle, let locked = GlobalLock(handle) else { return nil }
         defer { GlobalUnlock(handle) }

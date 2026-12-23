@@ -8,6 +8,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     let workspaceURL: URL
     let launch: ShellLaunchEnvironment
     let terminationSignal: Int32? = nil
+    let foregroundIsUnknown = false
     var name: String?
     var number = 1
     var dismissedFolderNotice: URL?

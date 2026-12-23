@@ -945,6 +945,7 @@ final class MainWindow {
     func saveBeforeQuit() {
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         saveWindowState()
+        NativeSurfaceResourceRegistry.shared.stopAll()
     }
 
     func saveWindowState() {

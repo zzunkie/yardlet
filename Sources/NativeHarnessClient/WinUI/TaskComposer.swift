@@ -162,6 +162,12 @@ final class TaskComposer {
         focus()
     }
 
+    func attach(_ selection: String, from title: String) {
+        guard let sessionID else { return }
+        TerminalSelectionText.attach(selection, from: title, to: model.composerDrafts.tasks.draft(for: sessionID))
+        focus()
+    }
+
     func focus() {
         _ = try? card.field.focus(.programmatic)
     }

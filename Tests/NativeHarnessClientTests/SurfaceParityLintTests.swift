@@ -61,6 +61,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "SidebarTaskIndicatorProjection",
         "TaskAttentionProjection",
         "TaskNavigationProjection",
+        "TaskSurfaceNavigationProjection",
         "TranscriptRecoveryProjection"
     ]).union(windowsPendingProjections)
 
@@ -71,8 +72,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "RemoteRailProjection",
         "RemoteTaskSettingsProjection",
         "SessionTitleProjection",
-        "SidebarWorktreeProjection",
-        "TaskSurfaceNavigationProjection"
+        "SidebarWorktreeProjection"
     ]
 
     func testNoNewParallelRemoteScreens() throws {

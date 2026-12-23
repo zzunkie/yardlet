@@ -27,6 +27,7 @@ struct TaskWorkspaceSizes: Codable, Equatable {
     static let defaultTerminalHeight: Double = 280
     static let earlierDefaultTerminalHeight: Double = 240
     static let minimumTerminalHeight: Double = 160
+    static let terminalClosingHeight: Double = 80
     static let minimumConversationWidth: Double = 560
 
     var panelWidth: Double = defaultPanelWidth
@@ -38,6 +39,13 @@ struct TaskWorkspaceSizes: Codable, Equatable {
              terminalHeight: terminalHeight.isFinite
                 ? min(max(Self.minimumTerminalHeight, terminalHeight), 1000) : Self.defaultTerminalHeight,
              panelWidthRatio: panelWidthRatio.flatMap { $0.isFinite ? min(max(0, $0), 1) : nil })
+    }
+
+    static func terminalHeight(_ preferred: Double, available: Double, isBesidePanel: Bool, interfaceScale: Double = 1) -> Double {
+        let room = max(0, available - 6)
+        let readingHeight = (isBesidePanel ? 320 : 280) * interfaceScale
+        let upperMinimum = min(readingHeight, max(0, room - minimumTerminalHeight))
+        return min(max(minimumTerminalHeight, preferred), room - upperMinimum)
     }
 
     init(carriedBy layout: TaskWorkspacePreferences) {

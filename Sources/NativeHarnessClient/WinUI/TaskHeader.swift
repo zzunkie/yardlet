@@ -13,6 +13,8 @@ final class TaskHeader {
                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let railButton = ComposerParts.iconButton("\u{E8FD}", name: L10n.string("Show session rail"), size: 12,
                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let terminalButton = ComposerParts.iconButton("\u{E756}", name: L10n.string("Terminal"), size: 12,
+                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private weak var rail: RailFrame?
     private var railIsShown: Bool?
     private weak var panel: TaskSidePanel?
@@ -65,6 +67,10 @@ final class TaskHeader {
         railButton.visibility = .collapsed
         railButton.click.addHandler { [weak self] _, _ in self?.rail?.toggle() }
         panelButtons.children.append(railButton)
+        terminalButton.visibility = .collapsed
+        try? ToolTipService.setToolTip(terminalButton, L10n.string("Terminal") + " (Ctrl+J)")
+        terminalButton.click.addHandler { [weak self] _, _ in self?.panel?.terminal?.toggle() }
+        panelButtons.children.append(terminalButton)
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
             button.visibility = .collapsed
             if mode == .review { try? ToolTipService.setToolTip(button, L10n.string("Review") + " (Ctrl+2)") }
@@ -138,7 +144,7 @@ final class TaskHeader {
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
-        let buttons = [railButton, reviewButton, filesButton].filter { $0.visibility == .visible }
+        let buttons = [railButton, terminalButton, reviewButton, filesButton].filter { $0.visibility == .visible }
         return (activity.visibility == .visible ? [title, activity] : [title]) + buttons
     }
 
@@ -214,6 +220,8 @@ final class TaskHeader {
         guard state != shownPanel else { return }
         shownPanel = state
         let offered = state?.offered ?? []
+        terminalButton.visibility = state?.isTerminalShown == nil ? .collapsed : .visible
+        ComposerParts.styleFlat(terminalButton, rest: state?.isTerminalShown == true ? WindowsTheme.selectedFill.brush : nil)
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
             button.visibility = offered.contains(mode) ? .visible : .collapsed
             let isOn = state?.mode == mode

@@ -425,12 +425,24 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
   (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
   (`WinUI/InterfaceScale.swift`); menus, flyouts and dialogs keep their size.
+- **Terminal.** Ctrl+J, Ctrl+` or the title bar's button opens a task's terminal below its conversation and side panel
+  (`WinUI/TaskTerminalPanel.swift`), with the Mac's tabs, split, saved tabs, notice about another folder and questions
+  before a running program is closed (`TaskWorkspaceState`). The shell is PowerShell 7 when it is installed and Windows
+  PowerShell otherwise (`Platform/Windows/WindowsShell.swift`), in a ConPTY
+  (`Platform/Windows/WindowsPseudoConsole.swift`), and SwiftTerm's parser keeps the screen (`WindowsTerminalScreen`).
+  SwiftTerm has no view for Windows, so `WinUI/TerminalGridView.swift` draws each row's text at the columns the parser
+  gives it, in the Mac's colors (`TerminalPalette`), and a text box with no look of its own takes the typing, so an
+  input method composes there. While the terminal has the keyboard, Ctrl with a letter and the function keys go to the
+  shell instead of the window, except Ctrl+J. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
+  something is selected, Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message
+  (Ctrl+Shift+L) puts the selection in the message box. Not there yet: `read_terminal` for agents, Run in Terminal on a
+  code block, the terminal's settings, its place beside the conversation, and a host's terminals.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
   settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`): Review and
-  Files stand where the Mac has its side panel, and the terminal, the activity view, forking
-  and importing from other apps aren't listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
+  Files stand where the Mac has its side panel, and the activity view, forking and importing from other apps aren't
+  listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
   it and gives the focus back.
 - **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's
   conversation, a host's task included, with the Mac's count of matches and its order (`ConversationFindModel`).
@@ -875,10 +887,10 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault, code mode or widget tools,
-since the Windows app has no terminal, browser host, vault or widget card yet. Its connectors keep their credentials sealed with
+since the Windows app has no browser host, vault or widget card yet and does not share its terminal with agents. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
-the ConPTY terminal for the terminal panel, credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
+credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); a new task's account, attachments and worktree; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
@@ -1079,7 +1091,7 @@ Code Windows runs reads and writes `UserDefaults.yardlet`, never `.standard`.
 | --- | --- | --- | --- | --- |
 | swift-markdown 0.8.0 (swift-cmark 0.8.0) | `Transcript/TranscriptInlineContent`, `Transcript/TranscriptMarkdownDocument`, `Diff/MarkdownReviewDiff`, `Domain/TaskAttention` | The manifest has Windows-specific settings. Builds on Linux (confirmed); Windows not confirmed | `CMARK_GFM_STATIC_DEFINE` `.when(platforms: [.windows])` in swift-markdown's `Package.swift`, `#if os(Windows)` in swift-cmark's `Package.swift` | Keep it in the engine |
 | swift-crypto 5.0.3 (in place of CryptoKit) | `CodexEnvironmentManager`, `ClaudeSubagentTranscriptReader`, `YardletRemote` | Windows builds in its own CI; its README names ARM64 Windows. Not confirmed with Yardlet's build | Builds on Linux (confirmed) | Keep |
-| SwiftTerm 1.18.0 | None; the macOS layer and screens only | Only the terminal parser builds. No PTY or view (confirmed) | The manifest's `os(Windows)` branch leaves out the `Apple`, `Mac` and `iOS` sources, and `LocalProcess.swift`, `Pty.swift` and `HeadlessTerminal.swift` are under `#if !os(iOS) && !os(Windows)` | The Windows terminal uses ConPTY and a Windows view |
+| SwiftTerm 1.18.0 | None; the macOS layer and screens only | Only the terminal parser builds. No PTY or view (confirmed) | The manifest's `os(Windows)` branch leaves out the `Apple`, `Mac` and `iOS` sources, and `LocalProcess.swift`, `Pty.swift` and `HeadlessTerminal.swift` are under `#if !os(iOS) && !os(Windows)` | The Windows app builds the parser and gives it ConPTY's output; the view is its own (`WinUI/TerminalGridView.swift`) |
 | Sparkle 2.10.1 | None; only the macOS layer imports it (`Platform/macOS/YardletSparkle.swift`), and it is linked only on macOS (`.when(platforms: [.macOS])`) | Not used | `Package.swift` | Windows updates through Velopack |
 | Velopack 1.2.161 (`vpk` and its C library `velopack_libc`) | None; the Windows layer loads the library at run time (`Platform/Windows/WindowsUpdates.swift`) and links nothing of it | Packs, installs and updates the Windows app ("Installing and updating the Windows app" above) | `Windows/scripts/pack.ps1` pins the version and the library's SHA-256; `windows-app.yml` installs, updates and removes the app | Keep the packer and the library at one version |
 | CSQLite (`systemLibrary`, `link "sqlite3"`; on Windows a C target linking `winsqlite3`) | `Store/SessionRepository`, `Domain/ProviderSessionTitleResolver` | Windows ships SQLite as `winsqlite3.dll` with the header in the Windows SDK. Builds on Linux with the system's libsqlite3 (confirmed) | `Package.swift`, `Sources/CSQLite/module.modulemap`, `Sources/CSQLiteWindows` | Keep the system's SQLite on each platform |

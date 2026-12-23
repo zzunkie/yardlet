@@ -15,8 +15,6 @@ struct TaskWorkspaceMetrics: Equatable {
 
     var showsRail: Bool { railWidth > 0 }
 
-    static let terminalClosingHeight: CGFloat = 80
-
     enum DragOutcome: Equatable {
         case close
         case size(CGFloat)
@@ -31,7 +29,7 @@ struct TaskWorkspaceMetrics: Equatable {
     static func terminalDrag(from start: CGFloat, by translation: CGFloat, availableHeight: CGFloat,
                              trailing: Bool, interfaceScale: CGFloat = 1) -> DragOutcome {
         let proposed = start - translation
-        if proposed < terminalClosingHeight { return .close }
+        if proposed < TaskWorkspaceSizes.terminalClosingHeight { return .close }
         return .size(constrainedTerminalHeight(proposed, availableHeight: availableHeight, trailing: trailing,
                                                interfaceScale: interfaceScale))
     }
@@ -77,11 +75,8 @@ struct TaskWorkspaceMetrics: Equatable {
     static func constrainedTerminalHeight(
         _ preferred: CGFloat, availableHeight: CGFloat, trailing: Bool, interfaceScale: CGFloat = 1
     ) -> CGFloat {
-        let available = max(0, availableHeight - 6)
-        let readingHeight = (trailing ? 320.0 : 280.0) * interfaceScale
-        let minimum = TaskWorkspaceSizes.minimumTerminalHeight
-        let upperMinimum = min(readingHeight, max(0, available - minimum))
-        return min(max(minimum, preferred), available - upperMinimum)
+        TaskWorkspaceSizes.terminalHeight(preferred, available: availableHeight, isBesidePanel: trailing,
+                                          interfaceScale: interfaceScale)
     }
 }
 

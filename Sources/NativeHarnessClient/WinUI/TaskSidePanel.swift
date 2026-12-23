@@ -40,10 +40,17 @@ final class TaskSidePanel {
     struct State: Equatable {
         var offered: [Mode] = []
         var mode: Mode?
+        var isTerminalShown: Bool?
     }
 
     let view = Grid()
     var onState: @MainActor () -> Void = {}
+    var terminal: TaskTerminalPanel? {
+        didSet {
+            terminal?.onState = { [weak self] in self?.apply() }
+            terminal?.isBesidePanel = { [weak self] in self?.state.mode != nil }
+        }
+    }
     var makeDetail: (@MainActor (TaskSideDetail, Target, _ onClose: @escaping @MainActor () -> Void) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
     private let log: QAEventLog
@@ -175,7 +182,7 @@ final class TaskSidePanel {
         case nil: []
         }
         let wanted = target.flatMap { modes[$0.key] }.flatMap { $0.isDetail || offered.contains($0) ? $0 : nil }
-        let next = State(offered: offered, mode: wanted)
+        let next = State(offered: offered, mode: wanted, isTerminalShown: target == nil ? nil : terminal?.isShown)
         let changedContent = next.mode != state.mode || placedTarget != target
         if changedContent { place(next.mode) }
         if let target, let mode = next.mode, !mode.isDetail { lastModes[target.key] = mode }
