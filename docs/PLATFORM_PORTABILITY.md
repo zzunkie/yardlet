@@ -418,6 +418,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
+- **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
+  (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
+  (`WinUI/InterfaceScale.swift`); menus, flyouts and dialogs keep their size.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
@@ -865,8 +868,7 @@ bindings; fork it and keep only the fixes the app needs; as a last resort, write
 keep the engine in Swift, which needs a layer that carries the engine's state and events to the C# screens.
 
 **What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned. Settings has no
-switch for checking for updates, and Appearance has no interface size, color preset or code font size, as the Mac's
-has: the Windows screens draw at fixed sizes. Connectors: a Windows task gets Yardlet's MCP server
+switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault, code mode or widget tools,
 since the Windows app has no terminal, browser host, vault or widget card yet. Its connectors keep their credentials sealed with

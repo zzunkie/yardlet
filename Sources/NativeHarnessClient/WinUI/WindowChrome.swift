@@ -33,6 +33,8 @@ final class WindowChrome {
     private var isPlacing = false
     private var isClosed = false
     private var brand: Grid?
+    private var scaled: ScaledWindowRoot?
+    private var zoom = 1.0
     private static let brandLeading: Double = 16
     private static let brandTrailing: Double = 12
 
@@ -86,7 +88,9 @@ final class WindowChrome {
         self.brand = brand
         brand.width = Self.brandWidth(sidebar.width)
         root.children.append(bar)
-        window.content = root
+        let scaled = ScaledWindowRoot(root: root) { [weak self] in self?.follow(zoom: $0) }
+        self.scaled = scaled
+        window.content = scaled.view
         try? window.setTitleBar(bar)
         pointerSource = try? InputNonClientPointerSource.getForWindowId(window.appWindow.id)
         window.closed.addHandler { [weak self] _, _ in self?.isClosed = true }
@@ -97,6 +101,12 @@ final class WindowChrome {
         WindowsTheme.follow(root)
         followTheme(of: root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
+    }
+
+    private func follow(zoom: Double) {
+        self.zoom = zoom
+        window?.appWindow.titleBar.preferredHeightOption = zoom < 0.92 ? .standard : .tall
+        placeRegions()
     }
 
     private func followTheme(of root: Grid) {
@@ -141,7 +151,7 @@ final class WindowChrome {
         defer { isPlacing = false }
         let rawScale = Double(xamlRoot.rasterizationScale)
         let rightInset = window.appWindow.titleBar.rightInset
-        if layout.take(rightInset: rightInset, scale: rawScale) {
+        if layout.take(rightInset: rightInset, scale: rawScale, zoom: zoom) {
             ignoredInset = nil
         } else if rightInset != ignoredInset {
             ignoredInset = rightInset

@@ -31,8 +31,10 @@ struct TitleBarLayout: Equatable {
     }
 
     @discardableResult
-    mutating func take(rightInset: Int32, scale: Double) -> Bool {
-        guard let inset = Self.trailing(rightInset: rightInset, scale: scale) else { return false }
+    mutating func take(rightInset: Int32, scale: Double, zoom: Double = 1) -> Bool {
+        guard let zoom = DisplayScale.usable(zoom),
+              let inset = Self.trailing(rightInset: rightInset, scale: scale).flatMap({ Self.edge($0 / zoom) })
+        else { return false }
         trailing = inset
         return true
     }

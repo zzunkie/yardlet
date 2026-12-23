@@ -84,6 +84,14 @@ enum YardletInterfaceSizePreference: String, CaseIterable, Identifiable {
         case .large: L10n.string("Large")
         }
     }
+
+    var scale: CGFloat {
+        switch self {
+        case .compact: 0.94
+        case .standard: 1
+        case .large: 1.08
+        }
+    }
 }
 
 enum InterfaceZoom {

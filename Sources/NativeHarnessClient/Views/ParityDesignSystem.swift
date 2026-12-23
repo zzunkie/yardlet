@@ -12,14 +12,6 @@ extension YardletAppearancePreference {
 }
 
 extension YardletInterfaceSizePreference {
-    var scale: CGFloat {
-        switch self {
-        case .compact: 0.94
-        case .standard: 1
-        case .large: 1.08
-        }
-    }
-
     var dynamicTypeSize: DynamicTypeSize {
         switch self {
         case .compact: .medium

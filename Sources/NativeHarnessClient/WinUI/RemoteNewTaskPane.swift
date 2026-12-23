@@ -276,7 +276,7 @@ final class RemoteNewTaskPane {
     }
 
     private func measureLists() -> Bool {
-        let height = view.xamlRoot.map { Double($0.size.height) } ?? view.actualHeight
+        let height = view.xamlRoot.map { Double($0.size.height) / InterfaceScale.shared.value } ?? view.actualHeight
         let size = (columns: NewTaskHomeLayout.columns(width: CGFloat(view.actualWidth)),
                     rowLimit: NewTaskHomeListsProjection.rowLimit(windowHeight: CGFloat(height)))
         guard size != listsSize else { return false }

@@ -804,7 +804,7 @@ enum YardletSettingCatalog {
         YardletSetting.mailbox, .calendar,
         .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers,
         .shareTerminal, .terminalLocation,
-        .interfaceSize, .codeFontSize,
+        .codeFontSize,
         .personalAgentMessages, .notificationSound,
         .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs
     ].map(\.id))

@@ -133,6 +133,12 @@ final class TaskKeys {
             return { [weak self] in _ = self?.findNext(shift) }
         case (UWP.VirtualKey.f1.rawValue, false, false, false):
             return { _ = WindowsBrowser.open(YardletProduct.helpURL) }
+        case (187, true, _, false), (UWP.VirtualKey.add.rawValue, true, false, false):
+            return { InterfaceScale.shared.zoomIn() }
+        case (189, true, false, false), (UWP.VirtualKey.subtract.rawValue, true, false, false):
+            return { InterfaceScale.shared.zoomOut() }
+        case (UWP.VirtualKey.number0.rawValue, true, false, false), (UWP.VirtualKey.numberPad0.rawValue, true, false, false):
+            return { InterfaceScale.shared.actualSize() }
         case (UWP.VirtualKey.number1.rawValue, true, false, false):
             return panelAction { $0.closeAll() }
         case (UWP.VirtualKey.number2.rawValue, true, false, false):

@@ -340,8 +340,17 @@ final class AppearanceSettings {
                                          selected: WindowsTheme.preference.rawValue) { value in
             if let preference = YardletAppearancePreference(rawValue: value) { WindowsTheme.choose(preference) }
         }
+        let setting = YardletSetting.interfaceSize
+        let size = SettingsGroup.choice(named: setting.title,
+                                        options: YardletInterfaceSizePreference.allCases.map { ($0.rawValue, $0.title) },
+                                        selected: InterfaceScale.size.rawValue) { value in
+            if let size = YardletInterfaceSizePreference(rawValue: value) { InterfaceScale.shared.choose(size) }
+        }
         let group = SettingsGroup()
-        places = [YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme).row)]
+        places = [
+            YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme).row),
+            setting.id: group.append(SettingsGroup.row(title: setting.title, control: size).row)
+        ]
         view = group.view
     }
 }

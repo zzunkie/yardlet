@@ -21,6 +21,23 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertNil(TitleBarLayout.edge(-0.5))
     }
 
+    func testAZoomedWindowLeavesTheCaptionButtonsTheirRoom() {
+        var layout = TitleBarLayout()
+        XCTAssertTrue(layout.take(rightInset: 180, scale: 1.5, zoom: 1.25))
+        XCTAssertEqual(layout.trailing, 96)
+        XCTAssertFalse(layout.take(rightInset: 180, scale: 1.5, zoom: 0))
+        XCTAssertEqual(layout.trailing, 96)
+    }
+
+    func testAZoomedWindowIsLaidOutInWhatItsScaleLeaves() {
+        XCTAssertEqual(ScaledLength.margin(1000, at: 1), 0)
+        XCTAssertEqual(ScaledLength.margin(1000, at: 1.25), 200, "laid out 800 wide and drawn 1000 wide")
+        XCTAssertEqual(ScaledLength.margin(1000, at: 0.8), -250, "laid out 1250 wide and drawn 1000 wide")
+        XCTAssertEqual(ScaledLength.margin(1000, at: 1.1), 90, "rounded so that no gap is left at the edge")
+        XCTAssertEqual(ScaledLength.margin(0, at: 1.5), 0)
+        XCTAssertEqual(ScaledLength.margin(.nan, at: 1.5), 0)
+    }
+
     func testAnInvalidReadingKeepsTheLastValidLayout() {
         var layout = TitleBarLayout()
         XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))

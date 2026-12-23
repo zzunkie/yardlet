@@ -59,6 +59,10 @@ struct CommandPaletteCommands {
                                             subtitle: L10n.string("Change appearance, notifications, and app preferences."),
                                             systemName: "gearshape.2", keys: "Ctrl+,", action: { showSettings(nil) }))
         }
+        for (id, name, symbol, keys, act) in Self.zoom {
+            items.append(CommandPaletteItem(id: id, title: L10n.string(name), subtitle: YardletSetting.interfaceSize.title,
+                                            systemName: symbol, keys: keys, action: { act(InterfaceScale.shared) }))
+        }
         items.append(CommandPaletteItem(id: "help", title: L10n.string("Yardlet Help"), subtitle: YardletProduct.name,
                                         systemName: "questionmark.circle", keys: "F1",
                                         action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }))
@@ -78,6 +82,12 @@ struct CommandPaletteCommands {
                                                    action: { showTask(session.id) }))
         }
     }
+
+    private static let zoom: [(String, String, String, String, @MainActor (InterfaceScale) -> Void)] = [
+        ("zoom-in", "Zoom In", "plus.magnifyingglass", "Ctrl++", { $0.zoomIn() }),
+        ("zoom-out", "Zoom Out", "minus.magnifyingglass", "Ctrl+-", { $0.zoomOut() }),
+        ("actual-size", "Actual Size", "1.magnifyingglass", "Ctrl+0", { $0.actualSize() })
+    ]
 
     private func panelItems(_ panel: TaskSidePanel) -> [CommandPaletteItem] {
         panel.state.offered.map { mode in
