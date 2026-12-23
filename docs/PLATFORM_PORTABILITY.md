@@ -348,8 +348,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   toggle, which tells assistive apps whether it is open. A conversation opens at its latest turn and follows its end
   while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
   request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. As on the Mac,
-  only the latest turns are drawn (`ConversationTurnWindow`, 10 at first) and Load more history draws 10 more, so what
-  an update compares and draws in the window is bounded by those turns however long the history. Answers draw their
+  only the latest turns are drawn (`ConversationTurnWindow`, 10 at first), so what an update compares and draws in the window is bounded by those
+  turns however long the history. Scrolling to the top draws 10 more (`TranscriptTopLoading`), and Load more history
+  above them does the same. Past the turns already read, both read earlier ones from the harness
+  (`AppModel.readEarlierConversation`), and what is being read stays in place as they arrive. A Codex turn with more
+  items has Load more items. Answers draw their
   Markdown from the engine's reading of it (`WinUI/MarkdownView.swift`, `TranscriptMarkdownDocument`): bold,
   italic, code, struck and linked words (a web or mail link opens in the default browser or mail app, and any other
   address, such as a file or script, stays plain words, `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors

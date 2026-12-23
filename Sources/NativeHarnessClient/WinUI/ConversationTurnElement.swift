@@ -19,6 +19,7 @@ struct ConversationTurnContext {
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
     var suggestions: TaskSuggestionActions? = nil
+    var loadMoreItems: (@MainActor (String) -> Void)? = nil
 }
 
 private extension ConversationTurnContext {
@@ -113,6 +114,9 @@ final class ConversationTurnElement {
             liveShown = nil
             if workShows { put("progress", from: turn.progress) { statusLine(turn.progress) } }
         }
+        if workShows, turn.hasMoreItems, let loadMoreItems = context.loadMoreItems {
+            put("more", from: turn.id) { Self.moreItems(turn.id, load: loadMoreItems) }
+        }
         if let outcome = turn.outcome { put(outcomeCard(outcome, isTurnOutcome: true)) }
         if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
            !waiting.isEmpty, let make = context.questionCard {
@@ -130,6 +134,19 @@ final class ConversationTurnElement {
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         markFound()
         followTime()
+    }
+
+    private static func moreItems(_ turnID: String, load: @escaping @MainActor (String) -> Void) -> UIElement {
+        let words = ConversationStyle.text(L10n.string("Load more items"), size: ConversationStyle.captionSize,
+                                           selectable: false, wraps: false)
+        words.foreground = WindowsTheme.accent.brush
+        let more = HyperlinkButton()
+        more.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        more.content = words
+        try? AutomationProperties.setName(more, L10n.string("Load more items"))
+        try? AutomationProperties.setHelpText(more, L10n.string("Load the next page of items for this turn."))
+        more.click.addHandler { _, _ in load(turnID) }
+        return more
     }
 
     func mark(_ query: String?, active: ConversationFindMatch?) {

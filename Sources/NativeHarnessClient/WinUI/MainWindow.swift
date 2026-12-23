@@ -115,6 +115,14 @@ final class MainWindow {
         timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
         timeline.signIn = signIn
+        timeline.loadEarlier = { [weak self] in
+            guard let self, let session = self.selectedSession else { return }
+            Task { await self.model.readEarlierConversation(of: session) }
+        }
+        timeline.loadMoreItems = { [weak self] turnID in
+            guard let self, let session = self.selectedSession else { return }
+            Task { await self.model.loadMoreCodexItems(for: session, turnID: turnID) }
+        }
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
         self.importPane = importPane
@@ -635,6 +643,7 @@ final class MainWindow {
                              status: session.status, latestTurnIsComplete: session.completionState == .completed,
                              latestTurnWasCutOff: session.completionState == .interrupted)
         }
+        if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         return presentation
     }

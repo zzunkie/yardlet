@@ -3819,6 +3819,15 @@ final class AppModel {
         setClaudeTranscriptTail(ClaudeTranscriptTail(providerSessionID: providerID, window: read.window), for: session.id)
     }
 
+    func readEarlierConversation(of session: SessionRecord) async {
+        if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
+           codexPresentationBySessionID[session.id]?.thread?.turnsNextCursor != nil {
+            await loadMoreCodexTurns(for: session)
+        } else if hasEarlierClaudeHistory(session) {
+            await readEarlierClaudeHistory(for: session)
+        }
+    }
+
     func hasEarlierClaudeHistory(_ session: SessionRecord) -> Bool {
         guard session.harness == .claudeCode, let providerID = session.providerSessionID,
               let tail = claudeTranscriptTailBySessionID[session.id] else { return false }

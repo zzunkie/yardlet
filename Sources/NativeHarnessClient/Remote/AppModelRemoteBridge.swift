@@ -416,12 +416,7 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     func loadEarlierConversation(of taskID: String) async {
         guard let model, let id = UUID(uuidString: taskID), let session = listedSession(id) else { return }
-        if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
-           model.codexPresentationBySessionID[session.id]?.thread?.turnsNextCursor != nil {
-            await model.loadMoreCodexTurns(for: session)
-        } else if model.hasEarlierClaudeHistory(session) {
-            await model.readEarlierClaudeHistory(for: session)
-        }
+        await model.readEarlierConversation(of: session)
     }
 
     private func full(_ turn: ConversationTurn, of session: SessionRecord,

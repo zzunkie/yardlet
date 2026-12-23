@@ -25,6 +25,11 @@ final class ConversationTimeline {
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     var loadEarlier: (() -> Void)?
+    var loadMoreItems: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
+    private var topLoading = TranscriptTopLoading()
+    private var earlierKey: String?
+    private var lastSeen: (offset: Double, height: Double, viewport: Double)?
+    private var scrollsItself = false
     var retry: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var signIn: HarnessSignIn?
     var workspaceURL: URL?
@@ -73,6 +78,8 @@ final class ConversationTimeline {
         stack.children.append(loadMore)
         stack.children.append(turnsPanel)
         history.content = stack
+        history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
+        stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
         followFind()
     }
 
@@ -131,7 +138,7 @@ final class ConversationTimeline {
         let target: FrameworkElement = place?.block ?? element.view
         let inside = Point(x: 0, y: Float(target.actualHeight * (place?.fraction ?? 0)))
         guard let top = try? target.transformToVisual(stack)?.transformPoint(inside).y else { return }
-        _ = try? history.changeView(nil, max(0, Double(top) - history.viewportHeight / 2), nil, false)
+        scroll(to: max(0, Double(top) - history.viewportHeight / 2), animated: true)
     }
 
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
@@ -148,6 +155,8 @@ final class ConversationTimeline {
             cards = [:]
             questionCards = [:]
             useFind(of: conversationID)
+            topLoading = TranscriptTopLoading()
+            lastSeen = nil
         }
         guard let presentation, !presentation.turns.isEmpty else {
             shown = nil
@@ -174,7 +183,9 @@ final class ConversationTimeline {
         }
         shown = (presentation, requestNote)
         let windowed = window.apply(to: presentation)
-        loadMore.visibility = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal) ? .visible : .collapsed
+        let loadsMore = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal)
+        loadMore.visibility = loadsMore ? .visible : .collapsed
+        earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
         draw(windowed, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(presentation)) }
     }
@@ -189,13 +200,38 @@ final class ConversationTimeline {
             window = window.widened()
             show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
         } else {
+            window = ConversationTurnWindow(turnCount: max(window.turnCount, shown.presentation.turns.count)
+                                                + ConversationTurnWindow.step)
             loadEarlier?()
         }
+    }
+
+    private func scrolled(isMoving: Bool) {
+        let now = (offset: history.verticalOffset, height: history.extentHeight, viewport: history.viewportHeight)
+        let moved = lastSeen.map {
+            $0.height == now.height && $0.viewport == now.viewport && abs($0.offset - now.offset) > 1
+        } ?? false
+        lastSeen = now
+        let byReader = moved && !scrollsItself
+        if !isMoving { scrollsItself = false }
+        guard now.viewport >= 60, topLoading.shouldLoad(offset: now.offset, userDriven: byReader, key: earlierKey)
+        else { return }
+        Task { @MainActor [weak self] in self?.showMore() }
+    }
+
+    private func scroll(to offset: Double, animated: Bool) {
+        let target = min(offset, history.scrollableHeight)
+        guard abs(target - history.verticalOffset) > 0.5 else { return }
+        scrollsItself = true
+        if (try? history.changeView(nil, target, nil, !animated)) != true { scrollsItself = false }
     }
 
     private func draw(_ presentation: ConversationPresentation, requestNote: String?) {
         let followsEnd = opensAtEnd || isAtEnd
         opensAtEnd = false
+        let belowTop = history.scrollableHeight - history.verticalOffset
+        let ids = presentation.turns.map(\.id)
+        let earlierArrived = ids.first != order.first && !Set(ids).isDisjoint(with: order)
         let redrawsAll = requestNote != self.requestNote || actionsChanged
         self.requestNote = requestNote
         actionsChanged = false
@@ -203,6 +239,7 @@ final class ConversationTimeline {
         context.notices = notices
         context.limitCardEntryID = presentation.limitCardEntryID
         context.suggestions = suggestions
+        context.loadMoreItems = loadMoreItems
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit
@@ -235,7 +272,6 @@ final class ConversationTimeline {
             }
         }
         questionCards = questionCards.filter { activeQuestionKeys.contains($0.key) }
-        let ids = presentation.turns.map(\.id)
         if ids.starts(with: order) {
             for id in ids.dropFirst(order.count) {
                 if let element = next[id] { turnsPanel.children.append(element.view) }
@@ -246,12 +282,17 @@ final class ConversationTimeline {
         drawn = next
         order = ids
         dock.show(front, count: pendingCount)
-        if followsEnd { scrollToEnd() }
+        if followsEnd {
+            scrollToEnd()
+        } else if earlierArrived {
+            try? view.updateLayout()
+            scroll(to: max(0, history.scrollableHeight - belowTop), animated: false)
+        }
     }
 
     private func scrollToEnd() {
         try? view.updateLayout()
-        _ = try? history.changeView(nil, history.scrollableHeight, nil, true)
+        scroll(to: history.scrollableHeight, animated: false)
     }
 
     private var isAtEnd: Bool {
