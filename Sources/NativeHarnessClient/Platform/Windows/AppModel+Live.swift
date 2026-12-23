@@ -52,6 +52,7 @@ extension AppModel {
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.routingEvaluation = RoutingEvaluationStore(
                 directory: storageRootURL.appending(path: "evaluation", directoryHint: .isDirectory), defaults: defaults)
+            model.tokenUsage = TokenUsageCenter(directory: storageRootURL.appending(path: "usage", directoryHint: .isDirectory))
             model.followRuntimeChoices()
             Task { await model.refreshNotificationPermission() }
             return model

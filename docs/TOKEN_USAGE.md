@@ -3,7 +3,8 @@
 Yardlet counts the tokens Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build record in their own files on this Mac and shows them
 with each account's plan limits: on Home's Projects view over the projects, in Settings › Usage, and on one line under Usage in
 the menu bar menu and the sidebar's account menu. Scheduled tasks says what each schedule's runs used. Nothing is sent
-anywhere and no model is asked anything.
+anywhere and no model is asked anything. The Windows app counts the same way and has Settings › Usage, the menu lines and a schedule's;
+what differs there is in PLATFORM_PORTABILITY.md ("Token usage").
 
 ## Where it shows
 

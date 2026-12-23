@@ -746,7 +746,7 @@ enum AccountLimits {
         })
     }
 
-    static func bars(_ windows: [(window: AccountLimitWindow, value: String)]) -> Grid {
+    static func bars(_ windows: [(window: AccountLimitWindow, value: String)], runsOut: [String: String] = [:]) -> Grid {
         let grid = Grid()
         grid.columnSpacing = 10
         grid.rowSpacing = 4
@@ -775,7 +775,9 @@ enum AccountLimits {
                 place(level, 1)
             }
             place(words(entry.value, tint), 2)
-            if let date = window.resetsAt {
+            if let warning = runsOut[window.id] {
+                place(words(warning, ComposerParts.orange), 3)
+            } else if let date = window.resetsAt {
                 place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
             }
         }

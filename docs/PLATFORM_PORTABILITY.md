@@ -391,6 +391,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that extends `Path` changes only what Windows keeps in the registry, not the environment of apps that are open, so the
   app adds the folders kept there to its own `Path` whenever it looks for a harness or starts one
   (`Platform/Windows/WindowsSearchPath.swift`): a harness installed while Yardlet runs is found without a restart.
+- **Token usage.** Settings › Usage (`WinUI/TokenUsageSettings.swift`) is the Mac's page (docs/TOKEN_USAGE.md), its
+  texts, scales and colors shared in `Presentation/TokenUsagePresentation.swift`, and today's line stands in the
+  sidebar's account menu and the notification area menu. Counting starts with the app, reads the same transcripts and
+  keeps its counts in the app's data folder. For FSEvents there is `Platform/Windows/WindowsFolderWatcher.swift`: one
+  thread waits on `ReadDirectoryChangesW` for every folder and reports the changed files two seconds later. Windows
+  records a change to a file only once the program writing it closes it (seen on a PC), and Codex keeps its rollout
+  files open, so once a minute the thread also compares the sizes of the `.jsonl` and `-wal` files changed within two
+  days, asking for each file itself (`GetFileAttributesExW`), whose size is current while the folder's listing is not.
 - **CLI updates.** Settings › CLI Updates (`WinUI/CLIUpdateSettings.swift`) and the updates themselves are the Mac's
   (`CLIUpdateCenter`). `CLIInstallDetector` tells the Windows installs apart by where the program is. A `.cmd` that is
   npm's shim is a global package: npm installs its newest version with `--prefix` set to the shim's folder, so the copy
@@ -569,7 +577,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
   Updates), Appearance (Theme), Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
-  Remote, Harness Accounts, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
+  Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
   opens on the section shown last. Each page draws related settings together in one box with a divider between rows.
   Yardlet Instructions keeps its text in `instructions.md` under `.yardlet/instructions` in the home folder, as the
   Mac does, saved with `\n` line endings although the text box ends its lines with `\r`. The page follows changes made

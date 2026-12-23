@@ -3876,8 +3876,10 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "等效 API 费用是按公开 API 价格（%@）估算的金额，而非订阅实际支付的费用。";
 "Last 14 days, API equivalent" = "最近 14 天，等效 API 费用";
 "No price" = "暂无定价";
+"Counting this computer's transcripts…" = "正在统计此电脑的对话记录…";
 "Counting this Mac's transcripts…" = "正在统计此 Mac 的对话记录…";
 "Count token usage" = "统计 Token 用量";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts." = "统计此电脑上 Claude Code、Codex、Antigravity CLI、OpenCode 和 Grok Build 记录中的 Token 用量。关闭此项将删除统计数据。";
 "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "统计此 Mac 上 Claude Code、Codex、Antigravity CLI、OpenCode 和 Grok Build 记录中的 Token 用量。关闭此项将删除统计数据。";
 "Not started in Yardlet" = "未在 Yardlet 中启动";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "权限目前已关闭，但未能保存恢复状态；请在重启 Yardlet 前重试。";

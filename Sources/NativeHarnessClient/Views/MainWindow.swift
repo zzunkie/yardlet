@@ -2031,11 +2031,7 @@ struct MainWindow: View {
         let model = model
         return SettingsUsageContext(
             overview: { model.tokenUsageOverview() }, isCounting: { model.tokenUsage.isEnabled },
-            limitsCheckedAt: {
-                MenuBarMenuProjection.limitAccounts(
-                    choices: model.connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
-                    .compactMap(\.checkedAt).max()
-            })
+            limitsCheckedAt: { model.tokenUsageLimitsCheckedAt })
     }
 
     private func homeReplyContent(_ session: SessionRecord, hooks: NewTaskHomeReplyHooks) -> some View {

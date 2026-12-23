@@ -25,7 +25,7 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["mailbox", "send_shortcut", "agent_code_mode", "share_terminal", "agent_browser_tools", "token_usage"] {
+        for id in ["mailbox", "send_shortcut", "agent_code_mode", "share_terminal", "agent_browser_tools"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)

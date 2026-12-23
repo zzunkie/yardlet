@@ -4045,8 +4045,10 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API equivalent is an estimate at public API prices (%@), not what a subscription pays.";
 "Last 14 days, API equivalent" = "Last 14 days, API equivalent";
 "No price" = "No price";
+"Counting this computer's transcripts…" = "Counting this computer's transcripts…";
 "Counting this Mac's transcripts…" = "Counting this Mac's transcripts…";
 "Count token usage" = "Count token usage";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts." = "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts.";
 "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts.";
 "Not started in Yardlet" = "Not started in Yardlet";
 

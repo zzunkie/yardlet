@@ -3876,8 +3876,10 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API 換算は公開 API 価格（%@）に基づく概算であり、サブスクリプションの実際の支払額とは異なります。";
 "Last 14 days, API equivalent" = "過去 14 日間（API 換算）";
 "No price" = "価格なし";
+"Counting this computer's transcripts…" = "このコンピュータの履歴を集計中…";
 "Counting this Mac's transcripts…" = "この Mac の履歴を集計中…";
 "Count token usage" = "トークン使用量を集計";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts." = "このコンピュータ上の Claude Code、Codex、Antigravity CLI、OpenCode、Grok Build の記録からトークン数を集計します。オフにすると集計データは削除されます。";
 "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "この Mac 上の Claude Code、Codex、Antigravity CLI、OpenCode、Grok Build の記録からトークン数を集計します。オフにすると集計データは削除されます。";
 "Not started in Yardlet" = "Yardlet 外で開始";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "権限は一時的にオフになっています。復旧用の設定を保存できなかったため、Yardlet を再起動する前にやり直してください。";

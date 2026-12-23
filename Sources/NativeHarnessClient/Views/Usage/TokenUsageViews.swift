@@ -5,16 +5,7 @@ enum TokenUsageColors {
     static func kind(_ kind: TokenUsageKind) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex: Int = switch (kind, dark) {
-            case (.cacheRead, false): 0x86B6EF
-            case (.freshInput, false): 0x3987E5
-            case (.cacheWrite, false): 0x1C5CAB
-            case (.output, false): 0x0D366B
-            case (.cacheRead, true): 0x184F95
-            case (.freshInput, true): 0x2A78D6
-            case (.cacheWrite, true): 0x6DA7EC
-            case (.output, true): 0xB7D3F6
-            }
+            let hex = kind.color(dark: dark)
             return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         })
@@ -29,21 +20,11 @@ struct TokenUsageDayBars: View {
     var caption: String? = nil
     var scale: CGFloat = 1
 
-    private var usesCost: Bool { days.contains { $0.amount.cost != nil } }
-
-    private func value(_ day: TokenUsageDay) -> Double {
-        usesCost ? day.amount.cost ?? 0 : Double(day.amount.total)
-    }
-
-    private func amountText(_ value: Double) -> String {
-        usesCost ? TokenUsageFormat.cost(value) : TokenUsageFormat.tokens(Int64(value))
-    }
-
     var body: some View {
-        let peak = max(days.map(value).max() ?? 0, 1)
+        let scaled = TokenUsageDayScale(days)
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             if showsAxis {
-                Text(amountText(peak))
+                Text(scaled.peakText)
                     .font(.parity(.caption, scale: scale).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -55,14 +36,14 @@ struct TokenUsageDayBars: View {
                 HStack(alignment: .bottom, spacing: gap) {
                     ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                         let isHighlighted = index >= days.count - highlighted
-                        let barHeight = max(2, CGFloat(value(day) / peak) * geometry.size.height)
+                        let barHeight = max(2, CGFloat(scaled.share(day)) * geometry.size.height)
                         UnevenRoundedRectangle(topLeadingRadius: min(3, width / 2), topTrailingRadius: min(3, width / 2))
                             .fill(isHighlighted ? AnyShapeStyle(ParityTheme.accent)
                                                 : AnyShapeStyle(ParityTheme.accent.opacity(0.28)))
                             .frame(width: width, height: barHeight)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                             .contentShape(Rectangle())
-                            .help(tooltip(day))
+                            .help(day.line)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -82,14 +63,7 @@ struct TokenUsageDayBars: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.string("Daily usage"))
-        .accessibilityValue(days.suffix(highlighted).map(tooltip).joined(separator: "; "))
-    }
-
-    private func tooltip(_ day: TokenUsageDay) -> String {
-        let date = day.start.formatted(.dateTime.month(.abbreviated).day().weekday(.abbreviated))
-        var parts = [date, L10n.format("%@ tokens", TokenUsageFormat.tokens(day.amount.total))]
-        if let cost = day.amount.cost { parts.append(L10n.format("%@ API equivalent", TokenUsageFormat.cost(cost))) }
-        return parts.joined(separator: " · ")
+        .accessibilityValue(days.suffix(highlighted).map(\.line).joined(separator: "; "))
     }
 }
 
@@ -478,31 +452,9 @@ struct TokenUsagePage: View {
     }
 
     private var footnote: some View {
-        let tables = TokenUsagePrices.tables.map { table in
-            let copied = (try? Date(table.copied, strategy: .iso8601.year().month().day()))
-                .map { $0.formatted(date: .numeric, time: .omitted) } ?? table.copied
-            return "\(table.provider) \(copied)"
-        }.joined(separator: ", ")
-        return Text(L10n.format("API equivalent is an estimate at public API prices (%@), not what a subscription pays.", tables))
+        Text(TokenUsagePrices.footnote)
             .font(.parity(.caption, scale: 1))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-struct TokenUsageBreakdownBars {
-    private let usesCost: Bool
-    private let peak: Double
-
-    init(_ rows: [TokenUsageRow]) {
-        let usesCost = rows.contains { $0.amount.cost != nil }
-        self.usesCost = usesCost
-        let values = rows.map { usesCost ? $0.amount.cost ?? 0 : Double($0.amount.total) }
-        peak = max(values.max() ?? 0, 0.000_001)
-    }
-
-    func share(_ row: TokenUsageRow) -> Double? {
-        if usesCost { return row.amount.cost.map { $0 / peak } }
-        return Double(row.amount.total) / peak
     }
 }

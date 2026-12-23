@@ -675,9 +675,15 @@ extension YardletSetting {
 }
 
 extension YardletSetting {
+#if os(Windows)
+    private static let tokenUsageDetail = "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts."
+#else
+    private static let tokenUsageDetail = "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts."
+#endif
+
     static let tokenUsage = YardletSetting(
         id: "token_usage", section: .usage, symbol: "chart.bar.xaxis", title: L10n.string("Count token usage"),
-        detail: L10n.string("Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts."),
+        detail: L10n.string(tokenUsageDetail),
         values: .onOff, storage: .flag(key: TokenUsagePreference.key, defaultValue: true),
         offered: { $0.hasUsage },
         keywords: "tokens, cost, statistics")
@@ -800,8 +806,7 @@ enum YardletSettingCatalog {
         .shareTerminal, .terminalLocation,
         .interfaceSize, .codeFontSize,
         .personalAgentMessages, .notificationSound,
-        .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs,
-        .tokenUsage
+        .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs
     ].map(\.id))
 #else
     static let withoutEffectHere: Set<String> = []

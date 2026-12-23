@@ -3876,8 +3876,10 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API 환산은 공개 API 단가(%@)로 셈한 추정이며, 구독 요금과는 다릅니다.";
 "Last 14 days, API equivalent" = "최근 14일 API 환산";
 "No price" = "단가 없음";
+"Counting this computer's transcripts…" = "이 컴퓨터의 대화 기록을 세는 중…";
 "Counting this Mac's transcripts…" = "이 Mac의 대화 기록을 세는 중…";
 "Count token usage" = "토큰 사용량 세기";
+"Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this computer. Turning it off deletes the counts." = "이 컴퓨터에 Claude Code, Codex, Antigravity CLI, OpenCode, Grok Build가 남긴 기록에서 토큰을 셉니다. 끄면 센 값을 지웁니다.";
 "Counts tokens from the records Claude Code, Codex, Antigravity CLI, OpenCode and Grok Build keep on this Mac. Turning it off deletes the counts." = "이 Mac에 Claude Code, Codex, Antigravity CLI, OpenCode, Grok Build가 남긴 기록에서 토큰을 셉니다. 끄면 센 값을 지웁니다.";
 "Not started in Yardlet" = "Yardlet 밖에서 시작함";
 "Permission is off for now. Recovery could not be saved; retry before restarting Yardlet." = "현재 권한은 꺼졌지만 복구 기록을 저장하지 못했습니다. Yardlet을 다시 시작하기 전에 다시 시도해 주세요.";

@@ -1,0 +1,201 @@
+import Foundation
+import WinSDK
+
+final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
+    typealias Change = @Sendable (_ paths: [String], _ rescan: Bool) -> Void
+
+    private static let bufferSize = 64 * 1024
+    private static let changes = DWORD(FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
+        | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE)
+    private static let handleLimit = Int(MAXIMUM_WAIT_OBJECTS)
+    private let stopEvent: HANDLE
+    private let folders: [Folder]
+    private let latency: TimeInterval
+    private let recheck: TimeInterval
+    private let onChange: Change
+    private var held: [String: (size: UInt64, changed: Date)] = [:]
+    private static let heldFor: TimeInterval = 2 * 86_400
+
+    private final class Folder {
+        let path: String
+        let handle: HANDLE
+        let event: HANDLE
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: WindowsFolderWatcher.bufferSize,
+                                                      alignment: MemoryLayout<DWORD>.alignment)
+        let request = UnsafeMutablePointer<OVERLAPPED>.allocate(capacity: 1)
+        var isReading = false
+
+        init?(_ url: URL) {
+            path = ExecutableLookup.current.nativePath(url)
+            let opened = path.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                            DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS) | DWORD(FILE_FLAG_OVERLAPPED), nil)
+            }
+            guard let opened, opened != INVALID_HANDLE_VALUE else { return nil }
+            guard let event = CreateEventW(nil, true, false, nil) else {
+                CloseHandle(opened)
+                return nil
+            }
+            handle = opened
+            self.event = event
+            request.initialize(to: OVERLAPPED())
+        }
+
+        func read() {
+            request.pointee = OVERLAPPED()
+            request.pointee.hEvent = event
+            ResetEvent(event)
+            isReading = ReadDirectoryChangesW(handle, buffer, DWORD(WindowsFolderWatcher.bufferSize), true,
+                                              WindowsFolderWatcher.changes, nil, request, nil)
+        }
+
+        func finishReading() -> (names: [String], isComplete: Bool) {
+            isReading = false
+            var count: DWORD = 0
+            guard GetOverlappedResult(handle, request, &count, false), count > 0 else { return ([], false) }
+            var names: [String] = []
+            var offset = 0
+            let header = 3 * MemoryLayout<DWORD>.size
+            while offset + header <= Int(count) {
+                let entry = buffer + offset
+                let next = Int(entry.load(as: DWORD.self))
+                let length = Int(entry.load(fromByteOffset: 8, as: DWORD.self))
+                guard offset + header + length <= Int(count) else { return (names, false) }
+                names.append(String(decoding: UnsafeRawBufferPointer(start: entry + header, count: length)
+                    .bindMemory(to: UInt16.self), as: UTF16.self))
+                guard next > 0 else { break }
+                offset += next
+            }
+            return (names, true)
+        }
+
+        deinit {
+            if isReading {
+                CancelIoEx(handle, request)
+                var count: DWORD = 0
+                GetOverlappedResult(handle, request, &count, true)
+            }
+            CloseHandle(handle)
+            CloseHandle(event)
+            request.deallocate()
+            buffer.deallocate()
+        }
+    }
+
+    init?(roots: [URL], latency: TimeInterval = 2, recheck: TimeInterval = 60, onChange: @escaping Change) {
+        let folders = roots.compactMap(Folder.init).prefix(Self.handleLimit - 1)
+        guard !folders.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
+        self.folders = Array(folders)
+        self.stopEvent = stopEvent
+        self.latency = latency
+        self.recheck = recheck
+        self.onChange = onChange
+        let thread = Thread { [self] in run() }
+        thread.name = "Yardlet.WindowsFolderWatcher"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+
+    static func watch(_ roots: [URL], onChange: @escaping Change) -> (any TokenUsageWatching)? {
+        WindowsFolderWatcher(roots: roots, onChange: onChange)
+    }
+
+    func stop() {
+        SetEvent(stopEvent)
+    }
+
+    private func run() {
+        var changed: Set<String> = []
+        var needsRescan = false
+        var sendsAt: Date?
+        folders.forEach { $0.read() }
+        _ = grownFiles()
+        var checksAt = Date().addingTimeInterval(recheck)
+        while true {
+            let watched = folders.filter(\.isReading)
+            let handles: [HANDLE?] = [stopEvent] + watched.map(\.event)
+            let wait = DWORD((max(0, min(sendsAt ?? checksAt, checksAt).timeIntervalSinceNow) * 1000).rounded(.up))
+            let answer = handles.withUnsafeBufferPointer {
+                WaitForMultipleObjects(DWORD($0.count), $0.baseAddress, false, wait)
+            }
+            if answer == DWORD(WAIT_TIMEOUT) {
+                let now = Date()
+                if now >= checksAt {
+                    changed.formUnion(grownFiles())
+                    checksAt = now.addingTimeInterval(recheck)
+                    if !changed.isEmpty, sendsAt == nil { sendsAt = now }
+                }
+                if let due = sendsAt, now >= due {
+                    onChange(Array(changed), needsRescan)
+                    (changed, needsRescan, sendsAt) = ([], false, nil)
+                }
+                continue
+            }
+            let index = Int(answer) - Int(WAIT_OBJECT_0)
+            guard index > 0, index < handles.count else { return }
+            let folder = watched[index - 1]
+            let (names, isComplete) = folder.finishReading()
+            folder.read()
+            changed.formUnion(names.map { folder.path + "\\" + $0 })
+            if !isComplete { needsRescan = true }
+            if sendsAt == nil { sendsAt = Date().addingTimeInterval(latency) }
+        }
+    }
+
+    private func grownFiles() -> [String] {
+        let now = Date()
+        var grown: [String] = []
+        for folder in folders {
+            Self.eachFile(in: folder.path) { path, written in
+                guard path.hasSuffix(".jsonl") || path.hasSuffix("-wal") else { return }
+                let before = held[path]
+                guard now.timeIntervalSince(max(written, before?.changed ?? written)) < Self.heldFor else {
+                    held[path] = nil
+                    return
+                }
+                guard let size = Self.size(of: path), size != before?.size else { return }
+                held[path] = (size, before == nil ? written : now)
+                if before != nil { grown.append(path) }
+            }
+        }
+        return grown
+    }
+
+    private static func eachFile(in folder: String, _ visit: (_ path: String, _ written: Date) -> Void) {
+        var found = WIN32_FIND_DATAW()
+        let search = (folder + "\\*").withCString(encodedAs: UTF16.self) {
+            FindFirstFileExW($0, FindExInfoBasic, &found, FindExSearchNameMatch, nil, DWORD(FIND_FIRST_EX_LARGE_FETCH))
+        }
+        guard let search, search != INVALID_HANDLE_VALUE else { return }
+        defer { FindClose(search) }
+        repeat {
+            let name = withUnsafeBytes(of: found.cFileName) {
+                String(decodingCString: $0.bindMemory(to: UInt16.self).baseAddress!, as: UTF16.self)
+            }
+            guard name != ".", name != ".." else { continue }
+            let path = folder + "\\" + name
+            if found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) == 0 {
+                visit(path, date(found.ftLastWriteTime))
+            } else if found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+                eachFile(in: path, visit)
+            }
+        } while FindNextFileW(search, &found)
+    }
+
+    private static func date(_ time: FILETIME) -> Date {
+        let ticks = UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime)
+        return Date(timeIntervalSince1970: Double(ticks) / 10_000_000 - 11_644_473_600)
+    }
+
+    private static func size(of path: String) -> UInt64? {
+        var data = WIN32_FILE_ATTRIBUTE_DATA()
+        guard path.withCString(encodedAs: UTF16.self, { GetFileAttributesExW($0, GetFileExInfoStandard, &data) }) else {
+            return nil
+        }
+        return UInt64(data.nFileSizeHigh) << 32 | UInt64(data.nFileSizeLow)
+    }
+
+    deinit {
+        CloseHandle(stopEvent)
+    }
+}

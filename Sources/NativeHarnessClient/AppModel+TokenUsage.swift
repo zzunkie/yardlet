@@ -79,6 +79,11 @@ extension AppModel {
         }
     }
 
+    var tokenUsageLimitsCheckedAt: Date? {
+        MenuBarMenuProjection.limitAccounts(choices: connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
+            .compactMap(\.checkedAt).max()
+    }
+
     func tokenUsage(ofSchedule id: UUID) -> TokenUsageAmount? {
         guard tokenUsage.isEnabled, let summary = tokenUsage.summary else { return nil }
         if let counted = summary.schedules[.week]?[id.uuidString] { return counted }

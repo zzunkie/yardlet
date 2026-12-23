@@ -1,0 +1,408 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class TokenUsageSettings {
+    let view = StackPanel()
+    private static let shortList = 6
+    private static let barWidth: Double = 96
+    private static let dayBarHeight: Double = 92
+    private let model: AppModel
+    private let log: QAEventLog
+    private let setting: CatalogSettingRows
+    private let limits = StackPanel()
+    private let divider = Border()
+    private let counting = SettingsGroup.text(L10n.string("Counting this computer's transcripts…"))
+    private let tokens = StackPanel()
+    private let ranges = StackPanel()
+    private let stats = StackPanel()
+    private let days = StackPanel()
+    private let kinds = StackPanel()
+    private let groupings = StackPanel()
+    private let breakdown = StackPanel()
+    private var range = TokenUsageRange.week
+    private var grouping = TokenUsageGrouping.project
+    private var showsAllRows = false
+    private var shown: State?
+    private var shownRows: [TokenUsageRow]?
+    private var isShown = false
+    private var generation = 0
+
+    private struct State: Equatable {
+        var isCounting: Bool
+        var days: [TokenUsageDay]
+        var limits: [TokenUsageLimitLine]
+        var limitsCheckedAt: Date?
+        var updatedAt: Date?
+    }
+
+    init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
+        self.model = model
+        self.log = log
+        setting = CatalogSettingRows([.tokenUsage], log: log, context: context)
+        view.spacing = SettingsStyle.groupSpacing
+        limits.spacing = 12
+        divider.height = 1
+        divider.background = WindowsTheme.separator.brush
+        tokens.spacing = 20
+        tokens.children.append(Self.heading(L10n.string("Token usage"), trailing: ranges))
+        stats.orientation = .horizontal
+        stats.spacing = 32
+        for part in [days, kinds, breakdown] { part.spacing = 8 }
+        for choices in [ranges, groupings] {
+            choices.orientation = .horizontal
+            choices.spacing = 4
+        }
+        for part in [stats, days, kinds] { tokens.children.append(part) }
+        let places = StackPanel()
+        places.spacing = 8
+        places.children.append(Self.heading(L10n.string("Where it went"), trailing: groupings, isCaption: true))
+        places.children.append(breakdown)
+        tokens.children.append(places)
+        tokens.children.append(SettingsGroup.text(TokenUsagePrices.footnote))
+        for part in [limits, divider, counting, tokens, setting.view] { view.children.append(part) }
+        drawChoices()
+        view.loaded.addHandler { [weak self] _, _ in self?.appear() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
+    }
+
+    var places: [String: FrameworkElement] { setting.places }
+
+    private func appear() {
+        guard !isShown else { return }
+        isShown = true
+        shown = nil
+        shownRows = nil
+        follow()
+    }
+
+    private func disappear() {
+        isShown = false
+        generation += 1
+    }
+
+    private func follow() {
+        guard isShown else { return }
+        generation += 1
+        let current = generation
+        let state = withObservationTracking { self.state() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        guard state != shown else { return }
+        let before = shown
+        shown = state
+        setting.refresh()
+        if before?.limits != state.limits || before?.limitsCheckedAt != state.limitsCheckedAt { drawLimits(state) }
+        divider.visibility = state.limits.isEmpty || !state.isCounting ? .collapsed : .visible
+        counting.visibility = state.isCounting && state.days.isEmpty ? .visible : .collapsed
+        tokens.visibility = state.isCounting && !state.days.isEmpty ? .visible : .collapsed
+        drawTokens()
+        log.write("settings usage: counting \(state.isCounting), \(state.days.count) days, \(state.limits.count) accounts")
+    }
+
+    private func state() -> State {
+        let summary = model.tokenUsage.isEnabled ? model.tokenUsage.summary : nil
+        return State(isCounting: model.tokenUsage.isEnabled, days: summary?.days ?? [], limits: model.tokenUsageLimitLines(),
+                     limitsCheckedAt: model.tokenUsageLimitsCheckedAt, updatedAt: summary?.updatedAt)
+    }
+
+    private func drawChoices() {
+        ranges.children.clear()
+        for option in TokenUsageRange.allCases {
+            ranges.children.append(AccountChip.button(option.title, harness: nil, showsTitle: true,
+                                                      isChosen: option == range) { [weak self] in
+                guard let self, self.range != option else { return }
+                self.range = option
+                self.drawChoices()
+                self.drawTokens()
+            })
+        }
+        groupings.children.clear()
+        for option in TokenUsageGrouping.allCases {
+            groupings.children.append(AccountChip.button(option.title, harness: nil, showsTitle: true,
+                                                         isChosen: option == grouping) { [weak self] in
+                guard let self, self.grouping != option else { return }
+                self.grouping = option
+                self.drawChoices()
+                self.drawTokens()
+            })
+        }
+    }
+
+    private func drawLimits(_ state: State) {
+        limits.children.clear()
+        limits.visibility = state.limits.isEmpty ? .collapsed : .visible
+        guard !state.limits.isEmpty else { return }
+        let checked = SettingsGroup.text(state.limitsCheckedAt.map {
+            L10n.format("Updated %@", $0.formatted(.relative(presentation: .named)))
+        } ?? "")
+        limits.children.append(Self.heading(L10n.string("Plan limits"), trailing: checked))
+        let now = Date()
+        for line in state.limits {
+            let account = StackPanel()
+            account.spacing = 6
+            let name = SettingsGroup.text(line.account, isTitle: true)
+            name.textWrapping = .noWrap
+            var title: [UIElement] = [name, SettingsGroup.text(line.harness.displayName)]
+            if let logo = HarnessIcon.element(for: line.harness, size: 14) { title.insert(logo, at: 0) }
+            account.children.append(ConversationStyle.row(title, spacing: 8))
+            let windows = line.windows.map { AccountLimitWindow(metric: $0) }
+            account.children.append(AccountLimits.bars(
+                windows.map { ($0, $0.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—") },
+                runsOut: line.runsOutAt.mapValues {
+                    L10n.format("runs out in %@ at this pace", TokenUsageFormat.duration($0.timeIntervalSince(now)))
+                }))
+            limits.children.append(account)
+        }
+    }
+
+    private func drawTokens() {
+        guard let state = shown, state.isCounting, !state.days.isEmpty else { return }
+        let overview = model.tokenUsageOverview()
+        let amount = overview.amount(over: range)
+        drawStats(amount)
+        drawDays(state.days)
+        drawKinds(amount)
+        drawBreakdown(overview.rows(range, grouping))
+    }
+
+    private func drawStats(_ amount: TokenUsageAmount) {
+        stats.children.clear()
+        var values = [(L10n.string("Tokens"), TokenUsageFormat.tokens(amount.total)),
+                      (L10n.string("API equivalent"), TokenUsageFormat.cost(amount.cost)),
+                      (L10n.string("Requests"), TokenUsageFormat.tokens(Int64(amount.requests)))]
+        if let share = amount.cacheReadShare { values.append((L10n.string("Read from cache"), TokenUsageFormat.percent(share))) }
+        for (label, value) in values {
+            let stat = StackPanel()
+            stat.spacing = 2
+            stat.children.append(SettingsGroup.text(label))
+            let number = SettingsGroup.text(value)
+            number.fontSize = 17
+            number.fontWeight = UWP.FontWeight(weight: 600)
+            number.foreground = WindowsTheme.text.brush
+            stat.children.append(number)
+            try? AutomationProperties.setName(stat, "\(label), \(value)")
+            stats.children.append(stat)
+        }
+    }
+
+    private func drawDays(_ list: [TokenUsageDay]) {
+        days.children.clear()
+        days.children.append(Self.caption(L10n.string("API equivalent by day")))
+        let scale = TokenUsageDayScale(list)
+        days.children.append(SettingsGroup.text(scale.peakText))
+        let bars = Grid()
+        bars.height = Self.dayBarHeight
+        bars.borderBrush = WindowsTheme.separator.brush
+        bars.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        SidebarStyle.columns(bars, list.map { _ in SidebarStyle.star })
+        for (index, day) in list.enumerated() {
+            let slot = Border()
+            slot.background = SidebarStyle.clear
+            let bar = Border()
+            bar.height = max(2, scale.share(day) * (Self.dayBarHeight - 1))
+            bar.verticalAlignment = .bottom
+            bar.margin = Thickness(left: 1.5, top: 0, right: 1.5, bottom: 0)
+            bar.cornerRadius = CornerRadius(topLeft: 3, topRight: 3, bottomRight: 0, bottomLeft: 0)
+            bar.background = WindowsTheme.accent.brush
+            bar.opacity = index >= list.count - range.days ? 1 : 0.28
+            slot.child = bar
+            try? ToolTipService.setToolTip(slot, day.line)
+            try? Grid.setColumn(slot, Int32(index))
+            bars.children.append(slot)
+        }
+        try? AutomationProperties.setName(bars, L10n.string("Daily usage") + ": "
+            + list.suffix(range.days).map(\.line).joined(separator: "; "))
+        days.children.append(bars)
+        let ends = Grid()
+        SidebarStyle.columns(ends, [SidebarStyle.star, SidebarStyle.auto])
+        ends.children.append(SettingsGroup.text(
+            list.first?.start.formatted(.dateTime.month(.abbreviated).day()) ?? ""))
+        let today = SettingsGroup.text(L10n.string("Today"))
+        try? Grid.setColumn(today, 1)
+        ends.children.append(today)
+        days.children.append(ends)
+    }
+
+    private func drawKinds(_ amount: TokenUsageAmount) {
+        kinds.children.clear()
+        kinds.children.append(Self.caption(L10n.string("By kind")))
+        let total = Double(max(amount.total, 1)), cost = max(amount.cost ?? 0, 0.000_001)
+        let shares = Grid()
+        shares.columnSpacing = 12
+        shares.rowSpacing = 8
+        SidebarStyle.columns(shares, [SidebarStyle.auto, SidebarStyle.star])
+        var lines = [(L10n.string("Tokens"), TokenUsageKind.allCases.map { Double($0.tokens(in: amount)) / total })]
+        if amount.cost != nil {
+            lines.append((L10n.string("API equivalent"), TokenUsageKind.allCases.map { (amount.kindCost[$0] ?? 0) / cost }))
+        }
+        for (row, line) in lines.enumerated() {
+            Self.place(SettingsGroup.text(line.0), row: row, column: 0, in: shares)
+            Self.place(Self.shareBar(line.1), row: row, column: 1, in: shares)
+        }
+        kinds.children.append(shares)
+
+        let table = Grid()
+        table.columnSpacing = 16
+        table.rowSpacing = 4
+        table.horizontalAlignment = .left
+        SidebarStyle.columns(table, Array(repeating: SidebarStyle.auto, count: amount.cost == nil ? 3 : 5))
+        for (row, kind) in TokenUsageKind.allCases.enumerated() {
+            let mark = Border()
+            mark.width = 9
+            mark.height = 9
+            mark.cornerRadius = ConversationStyle.corners(2)
+            mark.background = Self.color(kind).brush
+            mark.verticalAlignment = .center
+            Self.place(ConversationStyle.row([mark, Self.value(kind.title)], spacing: 8), row: row, column: 0, in: table)
+            let tokens = kind.tokens(in: amount)
+            var values = [Self.value(TokenUsageFormat.tokens(tokens)),
+                          SettingsGroup.text(TokenUsageFormat.percent(Double(tokens) / total))]
+            if amount.cost != nil {
+                let part = amount.kindCost[kind] ?? 0
+                values += [Self.value(TokenUsageFormat.cost(part)), SettingsGroup.text(TokenUsageFormat.percent(part / cost))]
+            }
+            for (column, words) in values.enumerated() {
+                words.horizontalAlignment = .right
+                Self.place(words, row: row, column: column + 1, in: table)
+            }
+        }
+        kinds.children.append(table)
+    }
+
+    private func drawBreakdown(_ rows: [TokenUsageRow]) {
+        guard rows != shownRows || breakdown.children.size == 0 else { return }
+        shownRows = rows
+        breakdown.children.clear()
+        let bars = TokenUsageBreakdownBars(rows)
+        let table = Grid()
+        table.columnSpacing = 12
+        table.rowSpacing = 8
+        SidebarStyle.columns(table, [SidebarStyle.star, SidebarStyle.pixels(Self.barWidth), SidebarStyle.auto, SidebarStyle.auto])
+        for (index, row) in rows.prefix(showsAllRows ? rows.count : Self.shortList).enumerated() {
+            Self.place(Self.name(row), row: index, column: 0, in: table)
+            if let share = bars.share(row) {
+                let bar = Border()
+                bar.height = 5
+                bar.width = max(2, Self.barWidth * share)
+                bar.horizontalAlignment = .left
+                bar.cornerRadius = ConversationStyle.corners(2.5)
+                bar.background = WindowsTheme.accent.brush
+                Self.place(bar, row: index, column: 1, in: table)
+            }
+            for (column, words) in [TokenUsageFormat.tokens(row.amount.total), TokenUsageFormat.cost(row.amount.cost)].enumerated() {
+                let value = Self.value(words)
+                value.horizontalAlignment = .right
+                Self.place(value, row: index, column: column + 2, in: table)
+            }
+        }
+        breakdown.children.append(table)
+        guard rows.count > Self.shortList else { return }
+        let title = showsAllRows ? L10n.string("Show less") : L10n.format("Show %lld more", rows.count - Self.shortList)
+        let more = ConversationStyle.plainButton(SettingsGroup.text(title), name: title) { [weak self] in
+            guard let self else { return }
+            self.showsAllRows.toggle()
+            self.shownRows = nil
+            self.drawTokens()
+        }
+        more.horizontalAlignment = .left
+        breakdown.children.append(more)
+    }
+
+    private static func name(_ row: TokenUsageRow) -> UIElement {
+        let line = Grid()
+        line.columnSpacing = 8
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        if let logo = row.harness.flatMap({ HarnessIcon.element(for: $0, size: 13) }) {
+            logo.verticalAlignment = .center
+            line.children.append(logo)
+        }
+        let title = SettingsGroup.text(row.title, isTitle: true)
+        title.fontWeight = UWP.FontWeight(weight: 400)
+        title.textWrapping = .noWrap
+        title.textTrimming = .characterEllipsis
+        title.maxWidth = 280
+        try? ToolTipService.setToolTip(title, row.title)
+        try? Grid.setColumn(title, 1)
+        line.children.append(title)
+        if let words = row.detail {
+            let detail = SettingsGroup.text(words)
+            detail.textWrapping = .noWrap
+            detail.textTrimming = .characterEllipsis
+            detail.verticalAlignment = .center
+            try? Grid.setColumn(detail, 2)
+            line.children.append(detail)
+        }
+        return line
+    }
+
+    private static func shareBar(_ shares: [Double]) -> Grid {
+        let bar = Grid()
+        bar.height = 10
+        bar.columnSpacing = 2
+        bar.cornerRadius = ConversationStyle.corners(3)
+        bar.verticalAlignment = .center
+        let parts = zip(TokenUsageKind.allCases, shares).filter { $0.1 >= 0.001 }
+        SidebarStyle.columns(bar, parts.map { GridLength(value: $0.1, gridUnitType: .star) })
+        for (index, part) in parts.enumerated() {
+            let fill = Border()
+            fill.minWidth = 2
+            fill.background = color(part.0).brush
+            try? Grid.setColumn(fill, Int32(index))
+            bar.children.append(fill)
+        }
+        return bar
+    }
+
+    private static func color(_ kind: TokenUsageKind) -> ThemeColor {
+        func made(_ hex: Int) -> UWP.Color {
+            UWP.Color(a: 255, r: UInt8(hex >> 16 & 0xFF), g: UInt8(hex >> 8 & 0xFF), b: UInt8(hex & 0xFF))
+        }
+        return ThemeColor(light: made(kind.color(dark: false)), dark: made(kind.color(dark: true)))
+    }
+
+    private static func heading(_ words: String, trailing: FrameworkElement, isCaption: Bool = false) -> Grid {
+        let row = Grid()
+        row.columnSpacing = 12
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        let title = isCaption ? caption(words) : SettingsGroup.groupTitle(words, isFirst: true)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        title.verticalAlignment = .center
+        row.children.append(title)
+        trailing.verticalAlignment = .center
+        try? Grid.setColumn(trailing, 1)
+        row.children.append(trailing)
+        return row
+    }
+
+    private static func caption(_ words: String) -> TextBlock {
+        let block = SettingsGroup.text(words)
+        block.fontWeight = UWP.FontWeight(weight: 500)
+        return block
+    }
+
+    private static func value(_ words: String) -> TextBlock {
+        let block = SettingsGroup.text(words)
+        block.foreground = WindowsTheme.text.brush
+        block.textWrapping = .noWrap
+        return block
+    }
+
+    private static func place(_ element: UIElement, row: Int, column: Int, in grid: Grid) {
+        while grid.rowDefinitions.size <= UInt32(row) {
+            let height = RowDefinition()
+            height.height = SidebarStyle.auto
+            grid.rowDefinitions.append(height)
+        }
+        guard let element = element as? FrameworkElement else { return }
+        element.verticalAlignment = .center
+        try? Grid.setRow(element, Int32(row))
+        try? Grid.setColumn(element, Int32(column))
+        grid.children.append(element)
+    }
+}

@@ -287,6 +287,7 @@ final class MainWindow {
         SidebarAccountSource(menu: { [model, updater] in
             SidebarAccountMenu.make(
                 settingsSections: SettingsPane.sections(model: model), usage: model.connections.usageLines(),
+                usageToday: model.tokenUsage.todayLine,
                 checksForUpdates: true, refreshing: model.isFollowingSessionLists
             ).offering { destination in
                 switch destination {
