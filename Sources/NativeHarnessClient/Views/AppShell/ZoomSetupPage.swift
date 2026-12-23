@@ -114,6 +114,8 @@ struct ZoomSetupPage: View {
                     if case .error(let reason) = state {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
                     }
+                    Spacer(minLength: 6)
+                    if !busy { ConnectorManageButtons(center: center, record: record) }
                 }
             }
             HStack {

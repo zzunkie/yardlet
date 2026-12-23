@@ -1016,6 +1016,7 @@ public enum RemoteRequest: Equatable, Sendable {
                         settingID: String? = nil, enabled: Bool? = nil)
     case setHostHarnessRuntime(harness: String, choiceID: String)
     case setHostConnector(id: String, enabled: Bool)
+    case hostConnectorAction(id: String, action: RemoteConnectorAction, confirmed: Bool = false)
     case connectorSetup(RemoteConnectorSetupRequest)
     case mailCalendarState(watching: Bool = true)
     case calendar(action: String, data: Data?)
@@ -1029,6 +1030,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .setHostAccount: "setHostAccount"
         case .setHostHarnessRuntime: "setHostHarnessRuntime"
         case .setHostConnector: "setHostConnector"
+        case .hostConnectorAction: "hostConnectorAction"
         case .connectorSetup: "connectorSetup"
         case .mailCalendarState: "mailCalendarState"
         case .calendar: "calendar"
@@ -1126,7 +1128,7 @@ public enum RemoteRequest: Equatable, Sendable {
         switch self {
         case let .answerApproval(_, _, answer, _): answer == .allowForSession ? .terminal : nil
         case .hostAccounts: nil
-        case .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .connectorSetup: .settings
+        case .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .hostConnectorAction, .connectorSetup: .settings
         case .taskRail, .railAction: nil
         case .nextStep: nil
         case .usageReset, .useUsageReset: nil
@@ -1179,7 +1181,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .projectWorkspaceFiles, .snapshot, .ping, .createTask, .newTaskOptions, .registerPush, .unregisterPush, .forgetDevice,
              .answerLink, .uploadFile, .revealLink, .scheduledTasks, .runScheduledTask, .setScheduledTaskEnabled,
              .presence, .hostSettings, .setHostSetting, .saveHostInstructions, .hostCLIUpdate,
-             .hostAccounts, .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .connectorSetup,
+             .hostAccounts, .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .hostConnectorAction, .connectorSetup,
              .mailCalendarState, .calendar, .mail, .mailCalendarV2State, .mailCalendarV2: nil
         }
     }
@@ -1198,6 +1200,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case let .setHostAccount(harness, accountID, _, settingID, _): settingID ?? accountID ?? harness
         case let .setHostHarnessRuntime(harness, choiceID): "\(harness):\(choiceID)"
         case let .setHostConnector(id, _): id
+        case let .hostConnectorAction(id, action, _): "\(action.rawValue):\(id)"
         case let .connectorSetup(setup): setup.operationID
         case let .calendar(action, _), let .mail(action, _, _): action
         case let .mailCalendarV2(v2): v2.action.rawValue
@@ -1226,7 +1229,7 @@ public enum RemoteRequest: Equatable, Sendable {
 
     public var isCommand: Bool {
         switch self {
-        case .setHostAccount, .setHostHarnessRuntime, .setHostConnector: true
+        case .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .hostConnectorAction: true
         case let .connectorSetup(setup): setup.action != .poll
         case let .calendar(action, _): RemoteProtocol.calendarCommands.contains(action)
         case let .mail(action, _, _): RemoteProtocol.mailCommands.contains(action)
@@ -1876,6 +1879,12 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                 return fail(.badRequest, "Missing targetId or enabled")
             }
             request = .setHostConnector(id: connectorID, enabled: enabled)
+        case "hostConnectorAction":
+            guard let connectorID = required(wire.targetId),
+                  let action = required(wire.action).flatMap(RemoteConnectorAction.init(rawValue:)) else {
+                return fail(.badRequest, "Missing targetId or action")
+            }
+            request = .hostConnectorAction(id: connectorID, action: action, confirmed: wire.confirmed == true)
         case "connectorSetup":
             guard let setup = wire.connectorSetup else { return fail(.badRequest, "Missing connector setup") }
             if let error = setup.validationError { return fail(error.code, error.message) }
@@ -2195,6 +2204,10 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         case let .setHostConnector(connectorID, enabled):
             wire.targetId = connectorID
             wire.enabled = enabled
+        case let .hostConnectorAction(connectorID, action, confirmed):
+            wire.targetId = connectorID
+            wire.action = action.rawValue
+            wire.confirmed = confirmed ? true : nil
         case let .connectorSetup(setup):
             wire.connectorSetup = setup
         case let .mailCalendarState(watching):

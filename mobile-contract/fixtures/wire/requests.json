@@ -681,6 +681,17 @@
     },
     {
       "json": {
+        "action": "remove",
+        "confirmed": true,
+        "id": "hostConnectorAction",
+        "targetId": "connector-1",
+        "type": "hostConnectorAction"
+      },
+      "name": "hostConnectorAction",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
         "connectorSetup": {
           "action": "poll",
           "operationID": "3F2A9C1E-7B6D-4E5F-8A9B-0C1D2E3F4A5B"

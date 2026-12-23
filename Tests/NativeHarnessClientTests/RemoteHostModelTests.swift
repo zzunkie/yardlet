@@ -1740,6 +1740,28 @@ final class RemoteHostModelTests: XCTestCase {
         client.remoteConnectorCenter.setConnector(githubID, on: false)
         try await waitUntil { !hostConnectors.isOn(githubID) && !client.remoteConnectorCenter.isOn(githubID) }
 
+        func offered(canReconnect: Bool = true) throws -> [ConnectorSettingsProjection.MenuItem] {
+            let record = try XCTUnwrap(client.remoteConnectorCenter.record(githubID))
+            return ConnectorSettingsProjection.remoteMenu(record, in: client.remoteConnectorCenter, canReconnect: canReconnect)
+        }
+        XCTAssertEqual(try offered(), [.reconnect, .disconnect, .remove])
+        client.remoteConnectorCenter.disconnect(githubID)
+        try await waitUntil {
+            hostConnectors.record(githubID)?.status == .notConnected
+                && client.remoteConnectorCenter.record(githubID)?.status == .notConnected
+        }
+        XCTAssertEqual(try offered(), [.remove])
+
+        var olderHost = try XCTUnwrap(client.hostAccountsState)
+        olderHost.connectors[0].status = "connected"
+        olderHost.connectors[0].actions = nil
+        client.applyHostAccountsState(olderHost)
+        XCTAssertEqual(try offered(), [.reconnect])
+        XCTAssertEqual(try offered(canReconnect: false), [])
+
+        client.remoteConnectorCenter.remove(githubID)
+        try await waitUntil { hostConnectors.connectors.isEmpty && client.remoteConnectorCenter.connectors.isEmpty }
+
         client.unwatchHostAccounts()
         await host.shutdown()
     }

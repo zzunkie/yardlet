@@ -70,6 +70,8 @@
       "tracking": "The iPhone app shows the agent's mark and hold on a browser tab, keeps the page's input out while the agent holds it and offers Take Control (docs/REMOTE_PROTOCOL.md §15.25, agentHolding); Android does not yet." },
     { "id": "host.settings", "area": "host", "requests": ["hostSettings", "setHostSetting", "saveHostInstructions", "hostCLIUpdate"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "host.accounts_connectors", "area": "host", "requests": ["hostAccounts", "setHostAccount", "setHostConnector", "connectorSetup"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "host.connector_actions", "area": "host", "requests": ["hostConnectorAction"], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "The iPhone app disconnects and removes a connector from its row's menu when the host lists the action (docs/REMOTE_PROTOCOL.md §15.37, actions); Android does not yet." },
     { "id": "mail_calendar.v2", "area": "mail_calendar", "requests": ["mailCalendarState", "mailCalendarV2State", "mailCalendarV2"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
       "note": "What a tab says before it can show mail or events: fixtures/projection/mail-calendar-availability.json." },
     { "id": "connection.keepalive", "area": "connection", "requests": ["ping"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,

@@ -36,6 +36,10 @@
           "connectorSetup": true,
           "connectors": [
             {
+              "actions": [
+                "disconnect",
+                "remove"
+              ],
               "authorization": "oauth",
               "enabled": true,
               "id": "connector-1",

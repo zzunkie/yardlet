@@ -179,6 +179,30 @@ extension AppModelRemoteBridge {
         return .success(readAndWatchHostAccounts(in: model))
     }
 
+    func hostConnectorAction(
+        id: String,
+        action: RemoteConnectorAction,
+        confirmed: Bool
+    ) async -> Result<RemoteAccountsState, RemoteError> {
+        guard let model else { return .failure(RemoteError(.unavailable)) }
+        guard let center = model.connectorCenter,
+              let uuid = UUID(uuidString: id),
+              let record = center.record(uuid), record.googleAgentDisabled != true else {
+            return .failure(RemoteError(.notFound))
+        }
+        guard ConnectorSettingsProjection.remoteActions(record, in: center).contains(action) else {
+            return .failure(RemoteError(.notAllowed))
+        }
+        switch action {
+        case .disconnect:
+            center.disconnect(uuid)
+        case .remove:
+            guard confirmed else { return .failure(RemoteError(.notAllowed, "Confirm this change first")) }
+            center.remove(uuid)
+        }
+        return .success(readAndWatchHostAccounts(in: model))
+    }
+
     func readAndWatchHostAccounts(in model: AppModel) -> RemoteAccountsState {
         let state = observeHostAccountsIfNeeded(in: model)
         if watchesHostAccounts {
@@ -465,7 +489,11 @@ extension AppModelRemoteBridge {
             usesRegisteredClient: record.usesRegisteredClient ? true : nil,
             activity: activity,
             failure: failure.map { scheduleText($0, root: nil) },
-            enabled: enabled
+            enabled: enabled,
+            actions: center.map { center in
+                ConnectorSettingsProjection.remoteActions(record, in: center).map(\.rawValue)
+            },
+            removalKeepsSignIn: center?.removalKeepsSignIn(record.id) == true ? true : nil
         )
     }
 }

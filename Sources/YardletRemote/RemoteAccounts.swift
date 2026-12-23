@@ -40,6 +40,11 @@ public struct RemoteHarnessRuntime: Codable, Equatable, Sendable {
     }
 }
 
+public enum RemoteConnectorAction: String, Codable, Equatable, Sendable {
+    case disconnect
+    case remove
+}
+
 public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
@@ -56,6 +61,8 @@ public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
     public var activity: String?
     public var failure: String?
     public var enabled: Bool?
+    public var actions: [String]?
+    public var removalKeepsSignIn: Bool?
 
     public init(
         id: String,
@@ -72,7 +79,9 @@ public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
         usesRegisteredClient: Bool? = nil,
         activity: String? = nil,
         failure: String? = nil,
-        enabled: Bool? = nil
+        enabled: Bool? = nil,
+        actions: [String]? = nil,
+        removalKeepsSignIn: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -89,6 +98,12 @@ public struct RemoteConnectorInfo: Codable, Equatable, Sendable {
         self.activity = activity
         self.failure = failure
         self.enabled = enabled
+        self.actions = actions
+        self.removalKeepsSignIn = removalKeepsSignIn
+    }
+
+    public func offers(_ action: RemoteConnectorAction) -> Bool {
+        actions?.contains(action.rawValue) == true
     }
 }
 

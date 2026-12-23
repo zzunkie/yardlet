@@ -640,6 +640,20 @@ final class HostSession: Identifiable {
         return false
     }
 
+    @discardableResult
+    func performHostConnectorAction(_ action: RemoteConnectorAction, id: String) async -> Bool {
+        guard isConnected, capabilities.hostAccounts else { return false }
+        let answer = await response(to: .hostConnectorAction(id: id, action: action, confirmed: action == .remove))
+        if answer.ok {
+            if let state = answer.hostAccountsState { hostAccounts = state }
+            return true
+        }
+        commandError = Self.message(for: answer.error, host: name, otherwise: [
+            .notAllowed: String(localized: "Allow Change settings for this device on \(name) to change connectors.")
+        ])
+        return false
+    }
+
     func sendConnectorSetup(_ setup: RemoteConnectorSetupRequest) async -> RemoteResponse {
         guard isConnected, capabilities.hostAccounts else {
             return .failure(setup.operationID, RemoteError(.unavailable, "Not connected"))

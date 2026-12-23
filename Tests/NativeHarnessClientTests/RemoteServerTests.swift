@@ -2366,9 +2366,10 @@ final class RemoteServerTests: XCTestCase {
             .hostAccounts(watching: true, refreshHarnesses: ["claude-code"]),
             .setHostAccount(harness: "claude-code", accountID: "acc-1", automaticAssignment: nil, settingID: nil, enabled: nil),
             .setHostHarnessRuntime(harness: "claude-code", choiceID: "automatic"),
-            .setHostConnector(id: "00000000-0000-4000-8000-000000000001", enabled: false)
+            .setHostConnector(id: "00000000-0000-4000-8000-000000000001", enabled: false),
+            .hostConnectorAction(id: "00000000-0000-4000-8000-000000000001", action: .remove, confirmed: true)
         ]
-        XCTAssertEqual(requests.map(\.requiredPermission), [nil, .settings, .settings, .settings])
+        XCTAssertEqual(requests.map(\.requiredPermission), [nil, .settings, .settings, .settings, .settings])
         for (index, item) in requests.enumerated() {
             let decoded = try RemoteRequestEnvelope.decode(RemoteRequestEnvelope(id: "rt-\(index)", request: item).encoded()).get()
             XCTAssertEqual(decoded.request, item)
@@ -2402,7 +2403,8 @@ final class RemoteServerTests: XCTestCase {
         let accountChangesBefore = await harness.bridge.hostAccountChanges.count
         let runtimeChangesBefore = await harness.bridge.hostRuntimeChanges.count
         let connectorChangesBefore = await harness.bridge.hostConnectorChanges.count
-        XCTAssertEqual([accountChangesBefore, runtimeChangesBefore, connectorChangesBefore], [0, 0, 0])
+        let connectorActionsBefore = await harness.bridge.hostConnectorActions.count
+        XCTAssertEqual([accountChangesBefore, runtimeChangesBefore, connectorChangesBefore, connectorActionsBefore], [0, 0, 0, 0])
 
         try await harness.server.setPermission(.settings, allowed: true, for: device.id)
         _ = try await client.event(.hostAccountsChanged)
@@ -2419,7 +2421,10 @@ final class RemoteServerTests: XCTestCase {
         let accountChangesAfter = await harness.bridge.hostAccountChanges.count
         let runtimeChangesAfter = await harness.bridge.hostRuntimeChanges.count
         let connectorChangesAfter = await harness.bridge.hostConnectorChanges.count
-        XCTAssertEqual([accountChangesAfter, runtimeChangesAfter, connectorChangesAfter], [1, 1, 1])
+        let connectorActionsAfter = await harness.bridge.hostConnectorActions
+        XCTAssertEqual([accountChangesAfter, runtimeChangesAfter, connectorChangesAfter, connectorActionsAfter.count], [1, 1, 1, 1])
+        XCTAssertEqual(connectorActionsAfter.first?.action, .remove)
+        XCTAssertEqual(connectorActionsAfter.first?.confirmed, true)
 
         let eventsBefore = client.events(.hostAccountsChanged).last?.seq ?? 0
         await harness.bridge.signal(.hostAccounts)
@@ -2431,10 +2436,11 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertFalse(watchingAfterStop)
 
         let entries = harness.audit.entries().filter {
-            ["setHostAccount", "setHostHarnessRuntime", "setHostConnector"].contains($0.type)
+            ["setHostAccount", "setHostHarnessRuntime", "setHostConnector", "hostConnectorAction"].contains($0.type)
         }
-        XCTAssertEqual(entries.map(\.result), ["notAllowed", "notAllowed", "notAllowed", "ok", "ok", "ok"])
-        XCTAssertEqual(entries.suffix(3).map(\.input), ["acc-1", "claude-code:automatic", "00000000-0000-4000-8000-000000000001"])
+        XCTAssertEqual(entries.map(\.result), Array(repeating: "notAllowed", count: 4) + Array(repeating: "ok", count: 4))
+        XCTAssertEqual(entries.suffix(4).map(\.input), ["acc-1", "claude-code:automatic", "00000000-0000-4000-8000-000000000001",
+                                                        "remove:00000000-0000-4000-8000-000000000001"])
         let log = try String(contentsOf: harness.auditURL, encoding: .utf8)
         XCTAssertFalse(log.contains("secret-account@example.com"))
     }
@@ -2966,6 +2972,7 @@ actor FakeBridge: RemoteBridge {
     private(set) var hostAccountChanges: [(harness: String?, accountID: String?, automaticAssignment: Bool?, settingID: String?, enabled: Bool?)] = []
     private(set) var hostRuntimeChanges: [(harness: String, choiceID: String)] = []
     private(set) var hostConnectorChanges: [(id: String, enabled: Bool)] = []
+    private(set) var hostConnectorActions: [(id: String, action: RemoteConnectorAction, confirmed: Bool)] = []
     private(set) var connectorSetupRequests: [(request: RemoteConnectorSetupRequest, owner: String)] = []
     private(set) var cancelledConnectorSetupOwners: [String] = []
     private var connectorSetupOwners: [String: String] = [:]
@@ -3007,6 +3014,10 @@ actor FakeBridge: RemoteBridge {
     }
     func setHostConnector(id: String, enabled: Bool) -> Result<RemoteAccountsState, RemoteError> {
         hostConnectorChanges.append((id, enabled))
+        return .success(accountsState)
+    }
+    func hostConnectorAction(id: String, action: RemoteConnectorAction, confirmed: Bool) -> Result<RemoteAccountsState, RemoteError> {
+        hostConnectorActions.append((id, action, confirmed))
         return .success(accountsState)
     }
     func connectorSetup(_ request: RemoteConnectorSetupRequest, owner: String) async -> Result<RemoteConnectorSetupState, RemoteError> {

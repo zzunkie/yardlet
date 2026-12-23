@@ -16,6 +16,7 @@ struct ConnectorsView: View {
     @State private var presentedSafariID: String?
     @State private var copiedDeviceCode = false
     @State private var copiedSafariDeviceCode = false
+    @State private var removing: RemoteConnectorInfo?
 
     private enum ActiveSheet: Identifiable, Equatable {
         case addConnector
@@ -145,6 +146,22 @@ struct ConnectorsView: View {
             }
         } message: { confirmation in
             Text("\(confirmation.connector) (\(confirmation.serverHost)) wants to open \(confirmation.signInHost) to sign in.")
+        }
+        .alert(
+            removing.map { Text("Remove \(Self.displayName($0))?") } ?? Text(verbatim: ""),
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing
+        ) { connector in
+            Button("Remove", role: .destructive) {
+                Task { _ = await session.performHostConnectorAction(.remove, id: connector.id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { connector in
+            if connector.removalKeepsSignIn == true {
+                Text("Tasks stop using it. The account stays signed in for its other services.")
+            } else {
+                Text("Tasks stop using it, and the sign-in and settings Yardlet saved for it are deleted.")
+            }
         }
         .onChange(of: setupController.activeSignIn) { _, next in
             if let next {
@@ -497,6 +514,9 @@ struct ConnectorsView: View {
                     ))
                     .labelsHidden()
                     .disabled(!canToggle)
+                    if connector.offers(.disconnect) || connector.offers(.remove) {
+                        connectorMenu(connector)
+                    }
                 }
             }
 
@@ -528,6 +548,38 @@ struct ConnectorsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+    }
+
+    private func connectorMenu(_ connector: RemoteConnectorInfo) -> some View {
+        Menu {
+            if connector.offers(.disconnect) {
+                Button {
+                    Task { _ = await session.performHostConnectorAction(.disconnect, id: connector.id) }
+                } label: {
+                    Label("Disconnect", systemImage: "powerplug")
+                }
+            }
+            if connector.offers(.remove) {
+                Button(role: .destructive) {
+                    removing = connector
+                } label: {
+                    Label("Remove…", systemImage: "trash")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.medium))
+                .foregroundStyle(YardletPalette.onSurfaceVariant)
+                .frame(width: 32, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(setupController.isRunning)
+        .accessibilityLabel("More for \(Self.displayName(connector))")
+    }
+
+    private static func displayName(_ connector: RemoteConnectorInfo) -> String {
+        guard let account = connector.account, !account.isEmpty else { return connector.name }
+        return "\(connector.name) · \(account)"
     }
 
     private func claudeAISection(_ accounts: RemoteAccountsState) -> some View {

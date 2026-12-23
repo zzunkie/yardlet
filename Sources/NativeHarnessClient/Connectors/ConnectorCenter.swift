@@ -388,6 +388,9 @@ final class ConnectorCenter: ConnectorToolProviding {
     private(set) var deviceCodes: [UUID: String] = [:]
     var remoteXcodeDescription: String?
     @ObservationIgnored var onRemoteSetConnectorEnabled: ((UUID, Bool) -> Void)?
+    @ObservationIgnored var onRemoteConnectorAction: ((UUID, RemoteConnectorAction) -> Void)?
+    private(set) var remoteConnectorActions: [UUID: Set<RemoteConnectorAction>] = [:]
+    private var remoteRemovalsKeepingSignIn: Set<UUID> = []
 
     var canSignInToGitHub: Bool { environment.gitHubClientID != nil }
 
@@ -875,6 +878,10 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     func disconnect(_ id: UUID) {
+        if let onRemoteConnectorAction {
+            onRemoteConnectorAction(id, .disconnect)
+            return
+        }
         let key = taskKey(id)
         cancelConnect(id)
         forgetCredential(key, keepingClient: true)
@@ -896,12 +903,17 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     func removalKeepsSignIn(_ id: UUID) -> Bool {
+        if onRemoteConnectorAction != nil { return remoteRemovalsKeepingSignIn.contains(id) }
         let key = taskKey(id)
         return record(id)?.signsInPerAccount == true
             && connectors.contains { $0.id != id && $0.signsInPerAccount && $0.credentialID == key }
     }
 
     func remove(_ id: UUID) {
+        if let onRemoteConnectorAction {
+            onRemoteConnectorAction(id, .remove)
+            return
+        }
         let key = taskKey(id)
         if !removalKeepsSignIn(id) {
             cancelConnect(id)
@@ -1818,6 +1830,8 @@ final class ConnectorCenter: ConnectorToolProviding {
         var nextActivity: [UUID: Activity] = [:]
         var nextFailures: [UUID: String] = [:]
         var disabled: Set<UUID> = []
+        var nextActions: [UUID: Set<RemoteConnectorAction>] = [:]
+        var keepingSignIn: Set<UUID> = []
 
         for info in remoteConnectors {
             guard let id = UUID(uuidString: info.id) else { continue }
@@ -1851,6 +1865,8 @@ final class ConnectorCenter: ConnectorToolProviding {
             else if info.activity == "waitingForBrowser" { nextActivity[id] = .waitingForBrowser }
             if let failure = info.failure, !failure.isEmpty { nextFailures[id] = failure }
             if info.enabled == false { disabled.insert(id) }
+            nextActions[id] = Set((info.actions ?? []).compactMap(RemoteConnectorAction.init(rawValue:)))
+            if info.removalKeepsSignIn == true { keepingSignIn.insert(id) }
         }
 
         connectors = records
@@ -1859,6 +1875,8 @@ final class ConnectorCenter: ConnectorToolProviding {
         failures = nextFailures
         offInTasks = disabled.isEmpty ? [:] : [Self.hostScopeID: disabled]
         remoteXcodeDescription = xcodeDescription
+        remoteConnectorActions = nextActions
+        remoteRemovalsKeepingSignIn = keepingSignIn
     }
 
     func setConnector(_ connectorID: UUID, on: Bool, inTask taskID: UUID) {

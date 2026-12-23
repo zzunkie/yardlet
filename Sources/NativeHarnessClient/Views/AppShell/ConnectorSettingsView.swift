@@ -342,11 +342,13 @@ private struct ConnectorRow: View {
             if !isRemote {
                 primaryAction
                 moreMenu
-            } else if let onRemoteConnect, record.status != .connected, record.program == nil,
-                      record.localService == nil || record.localService?.accountProvider != nil {
-                Button(L10n.string("Reconnect")) { onRemoteConnect(record) }
-                    .controlSize(.small)
-                    .disabled(!canEditSettings || center.activity[record.id] != nil)
+            } else {
+                if let onRemoteConnect, record.status != .connected, ConnectorSettingsProjection.signsInRemotely(record) {
+                    Button(L10n.string("Reconnect")) { onRemoteConnect(record) }
+                        .controlSize(.small)
+                        .disabled(!canEditSettings || center.activity[record.id] != nil)
+                }
+                if !menuItems.isEmpty { moreMenu.disabled(!canEditSettings) }
             }
         }
         .padding(.vertical, 12)
@@ -485,9 +487,15 @@ private struct ConnectorRow: View {
         }
     }
 
+    private var menuItems: [ConnectorSettingsProjection.MenuItem] {
+        isRemote ? ConnectorSettingsProjection.remoteMenu(record, in: center, canReconnect: onRemoteConnect != nil)
+            : ConnectorSettingsProjection.menu(record, in: center)
+    }
+
     private var moreMenu: some View {
         Menu {
-            ForEach(Array(ConnectorSettingsProjection.menu(record, in: center).enumerated()), id: \.offset) { _, item in
+            ForEach(Array(menuItems.enumerated()), id: \.offset) { index, item in
+                if item == .remove, index > 0 { Divider() }
                 menuButton(item)
             }
         } label: {
@@ -497,19 +505,16 @@ private struct ConnectorRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(L10n.format("More for %@", record.displayName))
-        .confirmationDialog(L10n.format("Remove %@?", record.displayName), isPresented: $confirmsRemoval) {
-            Button(L10n.string("Remove"), role: .destructive) { center.remove(record.id) }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: {
-            Text(ConnectorSettingsProjection.removalMessage(record, in: center))
-        }
+        .confirmsConnectorRemoval(record, in: center, isPresented: $confirmsRemoval)
     }
 
     @ViewBuilder
     private func menuButton(_ item: ConnectorSettingsProjection.MenuItem) -> some View {
         switch item {
         case .reloadTools: Button(item.title) { center.connect(record.id) }
-        case .reconnect: Button(item.title) { center.reconnect(record.id) }
+        case .reconnect:
+            Button(item.title) { if isRemote { onRemoteConnect?(record) } else { center.reconnect(record.id) } }
+                .disabled(isRemote && center.activity[record.id] != nil)
         case .disconnect: Button(item.title) { center.disconnect(record.id) }
         case .accounts: Button(item.title) { if let preset = record.preset { onSetUp(preset) } }
         case let .privacySettings(kind): Button(item.title) { NSWorkspace.shared.open(kind.privacySettingsURL) }
@@ -523,9 +528,7 @@ private struct ConnectorRow: View {
             Button(item.title) { center.addAccount(services: [.outlookMail, .outlookCalendar, .oneDrive]) }
                 .disabled(!enabled)
         case let .setupPage(url): Button(item.title) { NSWorkspace.shared.open(url) }
-        case .remove:
-            Divider()
-            Button(item.title, role: .destructive) { confirmsRemoval = true }
+        case .remove: Button(item.title, role: .destructive) { confirmsRemoval = true }
         }
     }
 }

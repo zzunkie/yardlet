@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 @MainActor
 enum ConnectorSettingsProjection {
@@ -120,6 +121,32 @@ enum ConnectorSettingsProjection {
         if let setup = record.preset?.setupURL { items.append(.setupPage(setup)) }
         items.append(.remove)
         return items
+    }
+
+    static func remoteActions(_ record: ConnectorRecord, in center: ConnectorCenter) -> [RemoteConnectorAction] {
+        menu(record, in: center).compactMap { item in
+            switch item {
+            case .disconnect: .disconnect
+            case .remove: .remove
+            default: nil
+            }
+        }
+    }
+
+    static func remoteMenu(_ record: ConnectorRecord, in center: ConnectorCenter, canReconnect: Bool) -> [MenuItem] {
+        let offered = center.remoteConnectorActions[record.id] ?? []
+        return menu(record, in: center).filter { item in
+            switch item {
+            case .reconnect: canReconnect && signsInRemotely(record)
+            case .disconnect: offered.contains(.disconnect)
+            case .remove: offered.contains(.remove)
+            default: false
+            }
+        }
+    }
+
+    static func signsInRemotely(_ record: ConnectorRecord) -> Bool {
+        record.program == nil && (record.localService == nil || record.localService?.accountProvider != nil)
     }
 
     static func removalMessage(_ record: ConnectorRecord, in center: ConnectorCenter) -> String {

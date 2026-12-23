@@ -3241,6 +3241,23 @@ final class RemoteBridgeTests: XCTestCase {
         guard case let .failure(connectorError) = disconnectedToggle else { return XCTFail("Disconnected connector toggled") }
         XCTAssertEqual(connectorError.code, RemoteErrorCode.notAllowed)
 
+        XCTAssertEqual(connectorOff.connectors.map(\.actions), [["disconnect", "remove"], ["remove"], ["disconnect", "remove"]])
+        let disconnected = try await bridge.hostConnectorAction(id: githubID.uuidString, action: .disconnect, confirmed: false).get()
+        XCTAssertEqual(connectorCenter.record(githubID)?.status, .notConnected)
+        XCTAssertEqual(disconnected.connectors.first { $0.id == githubID.uuidString }?.actions, ["remove"])
+        let refused = [
+            await bridge.hostConnectorAction(id: githubID.uuidString, action: .disconnect, confirmed: false),
+            await bridge.hostConnectorAction(id: githubID.uuidString, action: .remove, confirmed: false),
+            await bridge.hostConnectorAction(id: UUID().uuidString, action: .remove, confirmed: true)
+        ].map { result -> RemoteErrorCode? in
+            if case let .failure(error) = result { error.code } else { nil }
+        }
+        XCTAssertEqual(refused, [.notAllowed, .notAllowed, .notFound])
+        XCTAssertNotNil(connectorCenter.record(githubID))
+        let removed = try await bridge.hostConnectorAction(id: githubID.uuidString, action: .remove, confirmed: true).get()
+        XCTAssertEqual(removed.connectors.map(\.name), ["Linear", "Local server"])
+        XCTAssertNil(connectorCenter.record(githubID))
+
         let claudeAIOff = try await bridge.setHostConnector(id: YardletSetting.claudeAIConnectors.id, enabled: false).get()
         XCTAssertFalse(ClaudeAIConnectorPreference.isEnabled(in: defaults))
         XCTAssertFalse(claudeAIOff.claudeAIConnectors)
