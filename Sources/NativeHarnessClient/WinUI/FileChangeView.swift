@@ -5,7 +5,7 @@ import WinUI
 @MainActor
 enum FileChangeView {
     static let visibleLineLimit = 14
-    private static let lineHeight: Double = 18
+    private static var lineHeight: Double { CodeFont.shared.size(18).rounded() }
 
     static func diffBox(_ row: CodexFileChangeCardProjection.Row, title: String) -> UIElement {
         var content: [UIElement] = []
@@ -65,7 +65,7 @@ enum FileChangeView {
 
     static func lines(_ lines: [CodexFileChangeCardProjection.Preview.Line]) -> UIElement {
         let largest = lines.compactMap(\.number).max()
-        let gutter = largest.map { Double(max(String($0).count, 2)) * 7.5 + 10 } ?? 6
+        let gutter = largest.map { Double(max(String($0).count, 2)) * CodeFont.shared.size(7.5) + 10 } ?? 6
         let stack = StackPanel()
         for line in lines { stack.children.append(lineView(line, gutter: gutter)) }
         let scroller = ScrollViewer()

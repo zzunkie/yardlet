@@ -20,14 +20,14 @@ enum ConversationStyle {
     static let captionSize: Double = 12
     static let calloutSize: Double = 13
     static let bodySize: Double = 14
-    static let codeSize: Double = 12.5
-    static let smallCodeSize: Double = 12
+    static var codeSize: Double { CodeFont.shared.size(12.5) }
+    static var smallCodeSize: Double { CodeFont.shared.size(12) }
     static let codeTitleSize: Double = 10
 
     static func lineHeight(_ size: Double) -> Double { (size * 4 / 3).rounded() }
     static func proseLineHeight(_ size: Double) -> Double { lineHeight(size) + proseLineSpacing }
 
-    static func codeFont() -> FontFamily { FontFamily(WindowsCodeFont.standardFamilies) }
+    static func codeFont() -> FontFamily { CodeFont.shared.family() }
 
     static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039))
     static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227))

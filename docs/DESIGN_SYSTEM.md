@@ -40,8 +40,10 @@ their system size. SF system text provides Korean fallback. Code (code blocks, d
 files and the terminal) uses the code font Settings › Appearance chooses, `yardletCodeFont`: a view
 keeps its size for the standard code font, the system monospaced face at 12 points, and takes its
 font and size from it (`YardletCodeFont.size(_:scale:)`), so the default draws as before. That function
-multiplies the code font's chosen size by the same scale, so code follows the zoom once too. The Connect to
-Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
+multiplies the code font's chosen size by the same scale, so code follows the zoom once too. On Windows the
+standard code font is the Cascadia Mono file the app brings along, then Consolas, at 12 pixels; `CodeFont` holds the choice there, gives each view
+its size (`CodeFont.shared.size(_:)`) and tells open conversations, diffs, files, output and terminals
+when it changes. The Connect to Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
 
 | Type token | Size / weight | Current mapping and consolidation |
 | --- | --- | --- |

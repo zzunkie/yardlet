@@ -448,7 +448,7 @@ final class WorkspaceFilesPane {
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = stack
         try? AutomationProperties.setName(scroller, document.path)
-        shown = ShownFile(scroller: scroller, text: text, mark: mark, lines: excerpt.lineCount)
+        shown = ShownFile(scroller: scroller, text: text, numbers: numbers, mark: mark, lines: excerpt.lineCount)
         return fileFrame(path: document.path, notice: notice, body: scroller)
     }
 }
@@ -458,17 +458,25 @@ private final class ShownFile {
     static let top = 4.0
     let scroller: ScrollViewer
     let text: TextBlock
+    let numbers: TextBlock
     let mark: Border
     let lines: Int
     var wanted: Int?
 
-    init(scroller: ScrollViewer, text: TextBlock, mark: Border, lines: Int) {
+    init(scroller: ScrollViewer, text: TextBlock, numbers: TextBlock, mark: Border, lines: Int) {
         self.scroller = scroller
         self.text = text
+        self.numbers = numbers
         self.mark = mark
         self.lines = lines
         text.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+        CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
+    }
+
+    private func followFont() {
+        mark.visibility = .collapsed
+        for block in [numbers, text] { CodeFont.shared.apply(to: block, size: 12) }
     }
 
     func place() {

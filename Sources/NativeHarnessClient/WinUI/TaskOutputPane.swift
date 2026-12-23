@@ -38,6 +38,10 @@ final class TaskOutputPane {
         copyButton.visibility = .collapsed
         copyButton.click.addHandler { [weak self] _, _ in self?.shown.map { ConversationStyle.copy($0.text) } }
         slot.child = SidePanelParts.loading(L10n.string("Loading…"))
+        CodeFont.shared.follow(self) { [weak self] in
+            guard let self else { return }
+            CodeFont.shared.apply(to: self.words, size: 12)
+        }
         work = Task { [weak self] in
             while !Task.isCancelled {
                 let next = await read()

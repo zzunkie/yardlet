@@ -379,7 +379,7 @@ enum MarkdownView {
         return frame
     }
 
-    private static func highlighted(_ code: String, language: String?) -> TextBlock {
+    static func highlighted(_ code: String, language: String?) -> TextBlock {
         let block = ConversationStyle.text("", size: ConversationStyle.codeSize, wraps: false)
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()

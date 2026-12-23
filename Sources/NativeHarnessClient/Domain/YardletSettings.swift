@@ -810,7 +810,6 @@ enum YardletSettingCatalog {
         YardletSetting.mailbox, .calendar,
         .agentCodeMode, .autoFixFailingCI,
         .terminalLocation,
-        .codeFontSize,
         .personalAgentMessages
     ].map(\.id))
 #else

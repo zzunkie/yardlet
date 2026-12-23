@@ -408,6 +408,7 @@ final class GeneralSettings {
 @MainActor
 final class AppearanceSettings {
     private let colors: ColorThemeEditor
+    private let code: CodeFontSettings
     let view: UIElement
     let places: [String: FrameworkElement]
 
@@ -433,8 +434,15 @@ final class AppearanceSettings {
         ]
         group.append(colors.view)
         places.merge(colors.places) { first, _ in first }
+        let code = CodeFontSettings()
+        self.code = code
+        places[YardletSetting.codeFontSize.id] = code.place
         self.places = places
-        view = group.view
+        let page = StackPanel()
+        page.spacing = SettingsStyle.groupSpacing
+        page.children.append(group.view)
+        page.children.append(code.view)
+        view = page
     }
 }
 

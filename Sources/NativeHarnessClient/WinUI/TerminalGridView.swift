@@ -35,7 +35,7 @@ final class TerminalGridView {
     private let composingText = TextBlock()
     private let input = TextBox()
     private let thumb = Border()
-    private let fontSize: Double
+    private var fontSize: Double { CodeFont.shared.size(12) }
     private var cell: Cell?
     private var rows: [Row] = []
     private var top = 0
@@ -49,9 +49,8 @@ final class TerminalGridView {
     private var wheel = 0.0
     private var thumbDrag: (y: Double, top: Int)?
 
-    init(session: NativeTerminalSession, fontSize: Double = 12) {
+    init(session: NativeTerminalSession) {
         self.session = session
-        self.fontSize = fontSize
         view.background = TerminalColors.background.brush
         screen.margin = Self.padding
         screen.isHitTestVisible = false
@@ -69,6 +68,18 @@ final class TerminalGridView {
         view.loaded.addHandler { [weak self] _, _ in self?.fit() }
         handlePointer()
         view.contextFlyout = menu()
+        CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
+    }
+
+    private func followFont() {
+        for block in [cursorText, composingText] { CodeFont.shared.apply(to: block, size: 12) }
+        input.fontFamily = CodeFont.shared.family()
+        input.fontSize = fontSize
+        lines.children.clear()
+        rows = []
+        cell = nil
+        fit()
+        setNeedsDraw()
     }
 
     func attach() {

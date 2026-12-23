@@ -960,7 +960,7 @@ bindings; fork it and keep only the fixes the app needs; as a last resort, write
 keep the engine in Swift, which needs a layer that carries the engine's state and events to the C# screens.
 
 **What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned.
-Appearance has no interface font or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
+Appearance has no interface font, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its browser, session, schedule, task suggestion and connector tools, and `read_terminal`, but no vault, code mode or widget tools,
 since the Windows app has no vault or widget card yet. Its connectors keep their credentials sealed with

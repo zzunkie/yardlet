@@ -26,15 +26,19 @@ struct ConversationTurnContext {
     var links = ConversationLinks()
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
+    var codeFont = CodeFont.shared.value
 }
 
 private extension ConversationTurnContext {
     struct Surroundings: Equatable {
         let harness: HarnessKind
         let workspaceURL: URL?
+        let codeFont: WindowsCodeFont
     }
 
-    var surroundings: Surroundings { Surroundings(harness: harness, workspaceURL: workspaceURL) }
+    var surroundings: Surroundings {
+        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont)
+    }
 }
 
 @MainActor
@@ -74,6 +78,7 @@ final class ConversationTurnElement {
         if context.surroundings != self.context.surroundings {
             pieces.forget()
             liveShown = nil
+            agentCards = [:]
         }
         self.turn = turn
         self.context = context

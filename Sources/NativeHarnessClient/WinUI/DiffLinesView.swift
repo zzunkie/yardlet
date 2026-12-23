@@ -77,8 +77,6 @@ final class DiffLinesView {
         let block: Int?
     }
 
-    static let lineHeight: Double = 20
-    private static let characterWidth: Double = 7.04
     private static let clear = ConversationStyle.clear.brush
 
     let view = ScrollViewer()
@@ -141,6 +139,10 @@ final class DiffLinesView {
         menu.items.append(MenuFlyoutItem())
         view.contextFlyout = menu
         follow()
+        CodeFont.shared.follow(self) { [weak self] in
+            self?.measureGutter()
+            self?.layOut()
+        }
     }
 
     func stop() { reads += 1 }
@@ -166,9 +168,13 @@ final class DiffLinesView {
         lines = next.shownLines
         guard step == nil else { return }
         try? AutomationProperties.setName(view, next.path)
-        let numbers = lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) }
-        gutter = max(38, Double(String(numbers).count) * 7.5 + 12)
+        measureGutter()
         layOut()
+    }
+
+    private func measureGutter() {
+        let numbers = lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) }
+        gutter = max(38, Double(String(numbers).count) * CodeFont.shared.size(7.5) + 12)
     }
 
     private func follow() {
@@ -231,7 +237,7 @@ final class DiffLinesView {
     private func fitWidths() {
         let viewport = Double(view.viewportWidth)
         let longest = lines.reduce(0) { max($0, DiffLineRows.columns(of: $1.text)) }
-        stack.minWidth = max(viewport, 2 * gutter + 24 + Double(longest) * Self.characterWidth)
+        stack.minWidth = max(viewport, 2 * gutter + 24 + Double(longest + 1) * CodeFont.shared.characterWidth(12))
         let width = max(240, min(640, viewport - 2 * gutter - 24))
         for place in placed where place.block == nil {
             place.element.width = width
@@ -406,6 +412,8 @@ final class DiffLinesView {
         block.text = text
         drawChosen(block)
     }
+
+    private static var lineHeight: Double { CodeFont.shared.size(20).rounded() }
 
     private static func words(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {
         let block = SidePanelParts.code(string, tone: tone)

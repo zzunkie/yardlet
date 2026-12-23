@@ -99,6 +99,11 @@ final class ConversationTimeline {
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
         stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
         followFind()
+        CodeFont.shared.follow(self) { [weak self] in
+            guard let self, let shown = self.shown else { return }
+            self.actionsChanged = true
+            self.show(shown.presentation, conversationID: self.conversationID, requestNote: shown.requestNote)
+        }
     }
 
     func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {

@@ -195,7 +195,7 @@ struct RailPullRequest {
         case let .loaded(text):
             let words = wrapped(text.isEmpty ? L10n.string("No failed steps were logged.") : text, color: WindowsTheme.text)
             words.fontFamily = ConversationStyle.codeFont()
-            words.fontSize = 11
+            words.fontSize = CodeFont.shared.size(11)
             words.isTextSelectionEnabled = true
             words.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
             let scroller = ScrollViewer()
