@@ -16,6 +16,8 @@ final class ConnectorSettings {
     private var entries: [UUID: ConnectorSettingsProjection.Entry] = [:]
     private var typed: [String: String] = [:]
     private var adding: ConnectorAddDialog?
+    private let imports: ConnectorImportList
+    private var tiles: ConnectorSetupTiles?
     private(set) var places: [String: FrameworkElement] = [:]
 
     private struct Row: Equatable {
@@ -44,22 +46,36 @@ final class ConnectorSettings {
         self.center = center
         self.windowHandle = windowHandle
         self.externalAgents = externalAgents.map { ExternalAgentSettings(bridge: $0) }
+        imports = ConnectorImportList(center: center)
         view.spacing = 8
+        imports.onSetUp = { [weak self] in self?.setUp($0) }
+        imports.onReview = { [weak self] in self?.add(start: .program($0)) }
+        let tiles = ConnectorSetupTiles(tiles: ConnectorSetupTile.all(in: center)) { [weak self] in
+            self?.add(start: .preset($0))
+        }
+        self.tiles = tiles
+        places.merge(tiles.places) { first, _ in first }
         follow()
+        view.loaded.addHandler { _, _ in
+            Task { await center.loadNativeInventory() }
+        }
     }
 
     private func follow() {
         generation += 1
         let current = generation
-        let state = withObservationTracking {
-            Drawn(rows: ConnectorSettingsState.ordered(center).map(row), cannotRead: center.cannotReadSavedSettings,
-                  entries: entries)
+        let (state, offered, services) = withObservationTracking {
+            (Drawn(rows: ConnectorSettingsState.ordered(center).map(row), cannotRead: center.cannotReadSavedSettings,
+                   entries: entries),
+             ConnectorImportList.offered(in: center), ConnectorSetupTile.all(in: center))
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
+        imports.show(offered)
+        tiles?.show(services)
         guard state != drawn else { return }
         drawn = state
         draw(state)
@@ -128,6 +144,9 @@ final class ConnectorSettings {
             view.children.append(SettingsGroup.text(
                 L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
         }
+
+        view.children.append(imports.view)
+        if let tiles { view.children.append(tiles.view) }
 
         let setting = YardletSetting.claudeAIConnectors
         let toggle = SettingsGroup.toggle(named: setting.title)
@@ -416,12 +435,18 @@ final class ConnectorSettings {
 
     private func setUp(_ id: UUID) {
         guard let preset = center.connectors.first(where: { $0.id == id })?.preset else { return }
-        if ConnectorAddDialog.hasPage(preset) {
-            add(start: preset)
-        } else if let url = preset.setupURL {
+        if !ConnectorAddDialog.hasPage(preset), let url = preset.setupURL {
             WindowsBrowser.openLink(url)
         } else {
-            add(query: preset.name)
+            setUp(preset)
+        }
+    }
+
+    private func setUp(_ preset: ConnectorPreset) {
+        if ConnectorAddDialog.hasPage(preset) {
+            add(start: .preset(preset))
+        } else {
+            add(query: preset.name, expanded: preset.id)
         }
     }
 
@@ -444,8 +469,9 @@ final class ConnectorSettings {
         }
     }
 
-    func add(query: String = "", start: ConnectorPreset? = nil) {
-        let dialog = ConnectorAddDialog(center: center, start: start, query: query, windowHandle: windowHandle)
+    func add(query: String = "", expanded: String? = nil, start: ConnectorAddDialog.Start? = nil) {
+        let dialog = ConnectorAddDialog(center: center, start: start, query: query, expanded: expanded,
+                                        windowHandle: windowHandle)
         adding = dialog
         dialog.show(in: view) { [weak self] in
             self?.adding = nil

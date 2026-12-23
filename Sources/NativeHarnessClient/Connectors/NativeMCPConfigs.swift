@@ -159,7 +159,7 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
     var apps: [App] = []
 
     static func parse(_ text: String) -> CodexNativeMCPConfig {
-        struct Entry { var url: String?; var command: String?; var package: String?; var enabled = true }
+        struct Entry { var url: String?; var command: String?; var arguments: [String] = []; var enabled = true }
         var servers: [(String, Entry)] = []
         var plugins: [(String, Bool)] = []
         var apps: [App] = []
@@ -195,7 +195,7 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
                 switch key {
                 case "url": servers[index].1.url = string(value)
                 case "command": servers[index].1.command = string(value)
-                case "args": servers[index].1.package = firstPackage(in: value)
+                case "args": servers[index].1.arguments = TOMLValue.strings(value) ?? []
                 case "enabled": servers[index].1.enabled = !value.hasPrefix("false")
                 default: break
                 }
@@ -209,10 +209,8 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
             if let text = entry.url {
                 guard let url = MCPServerAddress.shown(text) else { return nil }
                 server = NativeMCPServer(name: name, url: url, scope: .codex)
-            } else if let command = entry.command {
-                server = NativeMCPServer(name: name, command: NativeMCPConfigFiles.programName(command),
-                                         package: entry.package, scope: .codex)
-                server.launchPath = command
+            } else if let given = entry.command {
+                server = NativeMCPConfigFiles.program(named: name, command: given, arguments: entry.arguments, scope: .codex)
             } else {
                 return nil
             }
@@ -249,13 +247,6 @@ struct CodexNativeMCPConfig: Equatable, Sendable {
         let body = value.dropFirst()
         guard let close = body.firstIndex(of: quote) else { return nil }
         return String(body[..<close])
-    }
-
-    private static func firstPackage(in value: String) -> String? {
-        guard value.hasPrefix("[") else { return nil }
-        let pieces = value.split(separator: "\"", omittingEmptySubsequences: false).enumerated()
-            .filter { $0.offset % 2 == 1 }.map { String($0.element) }
-        return NativeMCPConfigFiles.packageName(in: pieces)
     }
 }
 
@@ -336,9 +327,8 @@ enum NativeMCPConfigFiles {
             guard let url = MCPServerAddress.shown(address) else { return nil }
             server = NativeMCPServer(name: name, url: url, scope: scope)
         } else if let command = entry["command"]?.stringValue {
-            let package = packageName(in: (entry["args"]?.arrayValue ?? []).compactMap(\.stringValue))
-            server = NativeMCPServer(name: name, command: programName(command), package: package, scope: scope)
-            server.launchPath = command
+            server = program(named: name, command: command,
+                             arguments: (entry["args"]?.arrayValue ?? []).compactMap(\.stringValue), scope: scope)
         } else {
             return nil
         }
@@ -355,8 +345,14 @@ enum NativeMCPConfigFiles {
         return packages.first { $0.contains("mcp") } ?? packages.first
     }
 
-    static func programName(_ command: String) -> String {
-        URL(filePath: command).lastPathComponent
+    static func program(named name: String, command: String, arguments: [String],
+                        scope: NativeMCPServer.Scope) -> NativeMCPServer {
+        let lookup = ExecutableLookup.current
+        let started = lookup.withoutCommandPrompt(command, arguments)
+        var server = NativeMCPServer(name: name, command: lookup.programName(of: started.command),
+                                     package: packageName(in: started.arguments), scope: scope)
+        server.launchPath = started.command
+        return server
     }
 
     private static let cache = Cache()
@@ -694,10 +690,11 @@ struct NativeMCPLaunch: Equatable, Sendable {
     var unresolved: [String] = []
 
     static func from(_ entry: JSONValue) -> NativeMCPLaunch? {
-        guard let command = entry["command"]?.stringValue, !command.isEmpty, entry["url"] == nil, entry["serverUrl"] == nil else {
+        guard let given = entry["command"]?.stringValue, !given.isEmpty, entry["url"] == nil, entry["serverUrl"] == nil else {
             return nil
         }
-        let arguments = (entry["args"]?.arrayValue ?? []).compactMap(\.stringValue)
+        let (command, arguments) = ExecutableLookup.current.withoutCommandPrompt(
+            given, (entry["args"]?.arrayValue ?? []).compactMap(\.stringValue))
         var environment: [String: String] = [:]
         var unresolved: [String] = []
         for (name, value) in entry["env"]?.objectValue ?? [:] where MCPRegistryCheck.isEnvironmentName(name) {
@@ -766,9 +763,10 @@ extension CodexNativeMCPConfig {
             if TOMLValue.isComplete(value) { assign(key, value) } else { pending = (key, value) }
         }
         guard let command, !command.isEmpty else { return nil }
+        let started = ExecutableLookup.current.withoutCommandPrompt(command, arguments)
         let unresolved = environment.filter { $0.value.contains("${") }.map(\.key).sorted()
         for name in unresolved { environment[name] = nil }
-        return NativeMCPLaunch(command: command, arguments: arguments,
+        return NativeMCPLaunch(command: started.command, arguments: started.arguments,
                                environment: environment.filter { MCPRegistryCheck.isEnvironmentName($0.key) }, unresolved: unresolved)
     }
 }

@@ -970,9 +970,7 @@ DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage")
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A
-connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
-one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
+executable's name. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no connectors in "+".
 
 ## Installing and updating the Windows app

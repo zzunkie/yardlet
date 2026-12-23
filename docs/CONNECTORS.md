@@ -325,6 +325,17 @@ own server found on this Mac (below).
   locale, `TMPDIR`, `SHELL`, `TERM`, a `PATH` that reaches its runtime, npm's and uv's caches in that folder, and the
   person's values; nothing else of Yardlet's environment. A first `npx` or `uvx` downloads the package, so connecting
   waits up to 3 minutes. A missing runtime says what to install (Node.js, uv or Docker Desktop).
+- On Windows: `ConnectorPrograms.locate` looks for a program with Windows' endings (`uvx.exe`, `npx.cmd`) in the package
+  managers' folders and the machine's current `Path`. npm's own `npx.cmd` and `npm.cmd` start as what they run, Node.js on
+  the `npx-cli.js` beside them (`NPMCommandShim`); a newer npm installed globally has an `npx.cmd` of its own in
+  `%APPDATA%\npm`, which is found first. Any other batch file is refused. The folder is
+  `%LOCALAPPDATA%\Yardlet\ConnectorPrograms\<connector ID>\`, and the environment is the one Windows programs expect
+  (`SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP`, `USERPROFILE`, `APPDATA`, `ProgramFiles` and the like,
+  `ConnectorPrograms.windowsNames`), `Path`, the caches and the person's values. The arguments and values are sealed with
+  DPAPI. Other apps' settings on Windows often start a server as `cmd /c npx …`: Yardlet reads that as `npx …`
+  (`ExecutableLookup.withoutCommandPrompt`), so the page shows the program itself, and the same package counts as the same
+  server. It leaves a command the prompt has to expand (`%APPDATA%`, `&`) as it is. Windows keeps the folder of a program
+  that still runs, so Remove tries again until the program has ended (`ConnectorPrograms.removeFolder`).
 - Lifetime: it runs while Yardlet runs and stops when Yardlet quits (its standard input closes), on Disconnect or on
   Remove. Disconnect and Remove close its standard input too, and if it is still running a second later, end it with
   everything it started, such as the server that `npx` or `uvx` runs. Removing the connector deletes what npx and uv
@@ -723,10 +734,14 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   that page too. Two questions the Mac asks in a sheet or a dialog are asked in the page, because Windows shows one dialog
   at a time: an account's OAuth client and its removal. The steps, their progress, the account rows' rules and what
   the pages do are shared (`Presentation/ConnectorSetupAssistant.swift`, `ConnectorSetupProgress`, `ServiceAccountRow`,
-  `ConnectorSetupActions`). The composer's
+  `ConnectorSetupActions`). "You use these elsewhere" and "Set up in one go" are on the page (`WinUI/ConnectorOffers.swift`),
+  "Agents on this PC" and "From MCP registries" in the dialog (`WinUI/ConnectorRegistryList.swift`: 30 rows at a time, more
+  as the person scrolls, and the registry's next page at the end), and a program opens a page of its own there
+  (`WinUI/ConnectorProgramPage.swift`), with the Mac's rules and texts (`ConnectorRegistryRules`, `ConnectorProgramWords`,
+  `ConnectorSetupTile`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
   harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
-  yet: "You use these elsewhere", the Google page's Yardlet Calendar and Mailbox part, registries, program pages and icons.
+  yet: the Google page's Yardlet Calendar and Mailbox part, and icons.
 
 What the person does (per service):
 
@@ -1246,7 +1261,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/YardletAgentTools/MCPServer.swift` | `listChanged: true`, the list the client got (`MCPToolListing`), watching the list and `notifications/tools/list_changed` (`watchToolList`) | engine |
 | `Sources/NativeHarnessClient/Adapters/Claude/ClaudeProcessTransport.swift` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | engine |
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
-| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`), which setup steps were opened (`ConnectorSetupProgress`), an account's row (`ServiceAccountRow`), and what the Slack, Zoom and App Store Connect pages do (`ConnectorSetupActions`) | engine |
+| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`), which setup steps were opened (`ConnectorSetupProgress`), an account's row (`ServiceAccountRow`), what the Slack, Zoom and App Store Connect pages do (`ConnectorSetupActions`), what a registry server asks and adding it (`ConnectorRegistryRules`), a program page's texts (`ConnectorProgramWords`), and the "Set up in one go" rows (`ConnectorSetupTile`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
 | `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings) | macOS |
 | `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |

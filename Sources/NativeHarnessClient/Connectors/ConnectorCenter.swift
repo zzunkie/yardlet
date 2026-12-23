@@ -925,7 +925,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         closeLocalServer(id)
         if record(id)?.program != nil {
             let folder = programFolder(id)
-            Task.detached { try? FileManager.default.removeItem(at: folder) }
+            Task.detached { await ConnectorPrograms.removeFolder(folder) }
         }
         toolRefreshes.removeValue(forKey: id)?.cancel()
         sessions[id] = nil

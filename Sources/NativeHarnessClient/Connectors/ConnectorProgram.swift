@@ -25,10 +25,10 @@ struct ConnectorProgram: Codable, Equatable, Sendable {
 
     var missingRuntimeAdvice: String {
         switch runtime {
-        case .npx: L10n.string("npx isn't on this Mac. Install Node.js (nodejs.org), then try again.")
-        case .uvx: L10n.string("uvx isn't on this Mac. Install uv (docs.astral.sh/uv), then try again.")
-        case .docker: L10n.string("docker isn't on this Mac. Install Docker Desktop and start it, then try again.")
-        case .command: L10n.format("%@ isn't on this Mac anymore.", program)
+        case .npx: ConnectorProgramWords.npxMissing
+        case .uvx: ConnectorProgramWords.uvxMissing
+        case .docker: ConnectorProgramWords.dockerMissing
+        case .command: ConnectorProgramWords.missing(program)
         }
     }
 }
@@ -97,19 +97,20 @@ enum ConnectorPrograms {
                 ConnectorProgramSpec(arguments: all, environment: environment))
     }
 
-    static func key(program: String, package: String) -> String {
+    static func key(program: String, package: String, lookup: ExecutableLookup = .current) -> String {
         var name = package.lowercased()
         if let equals = name.range(of: "==") { name = String(name[..<equals.lowerBound]) }
         if let at = name.dropFirst().lastIndex(of: "@") { name = String(name[..<at]) }
-        return URL(filePath: program).lastPathComponent.lowercased() + "|" + name
+        return lookup.programName(of: program).lowercased() + "|" + name
     }
 
-    static func commandLine(_ program: String, _ arguments: [String], hiding secrets: [String] = []) -> String {
+    static func commandLine(_ program: String, _ arguments: [String], hiding secrets: [String] = [],
+                            lookup: ExecutableLookup = .current) -> String {
         let hidden = secrets.filter { $0.count >= 4 }
         return ([program] + arguments).map { argument in
             var shown = argument
             for secret in hidden { shown = shown.replacingOccurrences(of: secret, with: "•••") }
-            return quoted(shown)
+            return lookup.isWindows ? windowsQuoted(shown) : quoted(shown)
         }.joined(separator: " ")
     }
 
@@ -119,35 +120,76 @@ enum ConnectorPrograms {
         return plain ? argument : "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    static func locate(_ program: String, home: URL, fileManager: FileManager = .default) -> URL? {
-        if PathRules.current.isAbsolute(program) {
-            return fileManager.isExecutableFile(atPath: program) ? URL(filePath: program) : nil
+    private static func windowsQuoted(_ argument: String) -> String {
+        guard argument.isEmpty || argument.contains(where: { $0.isWhitespace || "\"&|<>^()%!".contains($0) }) else { return argument }
+        return "\"" + argument.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    static func locate(_ program: String, home: URL, fileManager: FileManager = .default,
+                       lookup: ExecutableLookup = .current) -> URL? {
+        let rules = lookup.isWindows ? PathRules.windows : PathRules.posix
+        if rules.isAbsolute(program) { return lookup.program(at: URL(filePath: program), fileManager: fileManager) }
+        let separators: Set<Character> = lookup.isWindows ? ["/", "\\"] : ["/"]
+        if program.hasPrefix("~"), program.dropFirst().first.map(separators.contains) == true {
+            return lookup.program(at: home.appending(path: String(program.dropFirst(2))), fileManager: fileManager)
         }
-        if program.hasPrefix("~/") {
-            let path = home.appending(path: String(program.dropFirst(2))).path(percentEncoded: false)
-            return fileManager.isExecutableFile(atPath: path) ? URL(filePath: path) : nil
+        guard !program.contains(where: separators.contains), !program.isEmpty else { return nil }
+        return RuntimeProcessEnvironment.searchDirectories(home: home, fileManager: fileManager, lookup: lookup).lazy
+            .compactMap { lookup.program(at: $0.appending(path: program), fileManager: fileManager) }.first
+    }
+
+    static func removeFolder(_ folder: URL, attempts: Int = 12, wait: Duration = .milliseconds(500)) async {
+        let path = folder.path(percentEncoded: false)
+        for attempt in 0..<attempts where FileManager.default.fileExists(atPath: path) {
+            if attempt > 0 { try? await Task.sleep(for: wait) }
+            try? FileManager.default.removeItem(at: folder)
         }
-        guard !program.contains("/"), !program.isEmpty else { return nil }
-        return RuntimeProcessEnvironment.searchDirectories(home: home, fileManager: fileManager).lazy
-            .map { $0.appending(path: program) }
-            .first { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
     }
 
     static func environment(executable: URL, folder: URL, values: [String: String],
-                            base: [String: String] = ProcessInfo.processInfo.environment, home: URL) -> [String: String] {
+                            base: [String: String] = RuntimeProcessEnvironment.app, home: URL,
+                            lookup: ExecutableLookup = .current) -> [String: String] {
+        var environment = lookup.isWindows
+            ? windowsEnvironment(executable: executable, base: base, home: home, lookup: lookup)
+            : posixEnvironment(executable: executable, base: base, home: home)
+        environment["npm_config_update_notifier"] = "false"
+        for (name, place) in ["npm_config_cache": "npm", "UV_CACHE_DIR": "uv", "UV_PYTHON_INSTALL_DIR": "uv-python",
+                              "UV_TOOL_DIR": "uv-tools"] {
+            environment[name] = lookup.nativePath(folder.appending(path: place))
+        }
+        for (name, value) in values { lookup.set(name, to: value, in: &environment) }
+        return environment
+    }
+
+    private static func posixEnvironment(executable: URL, base: [String: String], home: URL) -> [String: String] {
         var environment: [String: String] = ["HOME": home.path(percentEncoded: false)]
         for name in ["USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL", "TERM"] {
             if let value = base[name], !value.isEmpty { environment[name] = value }
         }
-        let path = RuntimeProcessEnvironment.values(executableURL: executable, base: ["HOME": home.path(percentEncoded: false)])["PATH"] ?? "/usr/bin:/bin"
-        environment["PATH"] = path
-        let cache = folder.path(percentEncoded: false)
-        environment["npm_config_cache"] = cache + "/npm"
-        environment["npm_config_update_notifier"] = "false"
-        environment["UV_CACHE_DIR"] = cache + "/uv"
-        environment["UV_PYTHON_INSTALL_DIR"] = cache + "/uv-python"
-        environment["UV_TOOL_DIR"] = cache + "/uv-tools"
-        return environment.merging(values) { _, given in given }
+        environment["PATH"] = RuntimeProcessEnvironment.values(
+            executableURL: executable, base: ["HOME": home.path(percentEncoded: false)])["PATH"] ?? "/usr/bin:/bin"
+        return environment
+    }
+
+    private static let windowsNames = [
+        "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "TEMP", "TMP", "OS", "USERNAME", "USERDOMAIN",
+        "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "ALLUSERSPROFILE", "PUBLIC",
+        "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)",
+        "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "LANG"
+    ]
+
+    private static func windowsEnvironment(executable: URL, base: [String: String], home: URL,
+                                           lookup: ExecutableLookup) -> [String: String] {
+        var environment: [String: String] = [:]
+        for name in windowsNames {
+            if let value = lookup.value(of: name, in: base), !value.isEmpty { environment[name] = value }
+        }
+        if environment["USERPROFILE"] == nil { environment["USERPROFILE"] = lookup.nativePath(home) }
+        var search = environment
+        search[lookup.pathName] = lookup.searchPath(in: base)
+        environment[lookup.pathName] = lookup.searchPath(
+            in: RuntimeProcessEnvironment.values(executableURL: executable, base: search, lookup: lookup))
+        return environment
     }
 }
 
@@ -194,7 +236,7 @@ struct ConnectorProgramDraft: Identifiable, Equatable, Sendable {
             case .oci: .docker
             }
         case .imported(_, let launch):
-            ConnectorProgram.Runtime(rawValue: URL(filePath: launch.command).lastPathComponent) ?? .command
+            ConnectorProgram.Runtime(rawValue: ExecutableLookup.current.programName(of: launch.command)) ?? .command
         }
     }
 

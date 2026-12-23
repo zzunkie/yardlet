@@ -6,6 +6,11 @@ import WinUI
 
 @MainActor
 final class ConnectorAddDialog {
+    enum Start {
+        case preset(ConnectorPreset)
+        case program(ConnectorProgramDraft)
+    }
+
     private let center: ConnectorCenter
     private let log = QAEventLog.shared
     private let dialog = ContentDialog()
@@ -17,22 +22,26 @@ final class ConnectorAddDialog {
     private var typed: [String: String] = [:]
     private var onClose: () -> Void = {}
     private let windowHandle: @MainActor () -> UInt64
-    private let start: ConnectorPreset?
+    private let start: Start?
     private let stage = Border()
     private let directory = StackPanel()
     private var page: (any ConnectorServicePage)?
     private var generation = 0
     private var showsOwnApps = false
+    private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
+    private var registry: ConnectorRegistryList?
 
     private static let customID = "custom"
     private static let width = 540.0
     private static let height = 460.0
 
-    init(center: ConnectorCenter, start: ConnectorPreset? = nil, query: String = "",
+    init(center: ConnectorCenter, start: Start? = nil, query: String = "", expanded: String? = nil,
          windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
         self.start = start
+        self.expanded = expanded
         self.windowHandle = windowHandle
+        bridges = center.installedLocalBridges
         search.text = query
     }
 
@@ -43,9 +52,19 @@ final class ConnectorAddDialog {
             L10n.string("Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.")))
         search.placeholderText = L10n.string("Search services")
         try? AutomationProperties.setName(search, L10n.string("Search services"))
+        let registry = ConnectorRegistryList(center: center, onProgram: { [weak self] in self?.open($0) },
+                                             onAdded: { [weak self] in self?.hide() })
+        self.registry = registry
+        let scroller = Self.scroller(list)
+        registry.isNearEnd = { scroller.verticalOffset > scroller.scrollableHeight - 400 }
+        scroller.viewChanged.addHandler { [weak self] sender, _ in
+            guard let sender = sender as? ScrollViewer,
+                  sender.verticalOffset > sender.scrollableHeight - 400 else { return }
+            self?.registry?.showMore()
+        }
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
         directory.children.append(search)
-        directory.children.append(Self.scroller(list))
+        directory.children.append(scroller)
         list.spacing = 4
         stage.width = Self.width
         stage.keyDown.addHandler { [weak self] _, args in
@@ -58,13 +77,24 @@ final class ConnectorAddDialog {
         dialog.closeButtonText = L10n.string("Done")
         dialog.xamlRoot = owner.xamlRoot
         dialog.requestedTheme = owner.actualTheme
-        if let start, Self.hasPage(start) { open(start) } else { showDirectory() }
+        switch start {
+        case .preset(let preset)? where Self.hasPage(preset): open(preset)
+        case .program(let draft)?: open(draft)
+        default:
+            showDirectory()
+            registry.start(query: query)
+        }
         log.write("connector add: shown")
         Task {
             _ = try? await dialog.showAsync()?.get()
+            registry.close()
             self.leavePage()
             self.onClose()
         }
+    }
+
+    private func hide() {
+        try? dialog.hide()
     }
 
     private static func scroller(_ content: FrameworkElement) -> ScrollViewer {
@@ -117,21 +147,40 @@ final class ConnectorAddDialog {
     }
 
     private func open(_ preset: ConnectorPreset) {
-        leavePage()
-        let page = makePage(preset)
-        self.page = page
-        let title = SettingsGroup.groupTitle(Self.title(of: preset), isFirst: true)
-        title.fontSize = 18
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let subtitle = SettingsGroup.text(subtitle(of: preset))
         if preset.signIn == .registeredClient { subtitle.foreground = ComposerParts.orange.brush }
-        let back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak self] in self?.showDirectory() }
+        show(makePage(preset), title: Self.title(of: preset), subtitle: subtitle)
+        log.write("connector add: page \(preset.id)")
+    }
+
+    private func open(_ draft: ConnectorProgramDraft) {
+        let page = ConnectorProgramPage(center: center, draft: draft, onCancel: { [weak self] in self?.leaveProgram() },
+                                        onAdded: { [weak self] in self?.hide() })
+        show(page, title: ConnectorProgramWords.question(draft.name), subtitle: ConnectorProgramPage.subtitle(draft))
+        log.write("connector add: program")
+    }
+
+    private func leaveProgram() {
+        if start == nil { showDirectory() } else { hide() }
+    }
+
+    private func show(_ page: any ConnectorServicePage, title words: String, subtitle: FrameworkElement) {
+        leavePage()
+        self.page = page
+        let title = SettingsGroup.groupTitle(words, isFirst: true)
+        title.fontSize = 18
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        let back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak self] in self?.openDirectory() }
         try? AutomationProperties.setName(back, L10n.string("All services"))
         stage.child = ConnectorSetupParts.column(spacing: 10, [
             back, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), Self.scroller(page.view)
         ])
-        log.write("connector add: page \(preset.id)")
         follow()
+    }
+
+    private func openDirectory() {
+        showDirectory()
+        if start != nil { registry?.start(query: query) }
     }
 
     private func follow() {
@@ -182,13 +231,23 @@ final class ConnectorAddDialog {
             if microsoftSignsIn { list.children.append(microsoftRow()) }
             for preset in oneClick { list.children.append(presetRow(preset, kind: .oneClick)) }
         }
+        let agents = bridges.filter { query.isEmpty || $0.bridge.name.localizedCaseInsensitiveContains(query) }
+        if !agents.isEmpty {
+            list.children.append(heading(ConnectorProgramWords.agents))
+            list.children.append(SettingsGroup.text(ConnectorProgramWords.agentsCaption))
+            for agent in agents { list.children.append(bridgeRow(agent.bridge, draft: agent.draft)) }
+        }
         if !keys.isEmpty {
             list.children.append(heading(L10n.string("Paste a key or token")))
             for preset in keys { list.children.append(presetRow(preset, kind: .key)) }
         }
         if !ownApps.isEmpty { list.children.append(ownAppSection(ownApps)) }
-        if oneClick.isEmpty, keys.isEmpty, ownApps.isEmpty, !microsoftSignsIn {
+        if oneClick.isEmpty, keys.isEmpty, ownApps.isEmpty, agents.isEmpty, !microsoftSignsIn {
             list.children.append(SettingsGroup.text(L10n.string("No service in the directory has that name. Add it by its address below.")))
+        }
+        if let registry {
+            registry.show(query: query)
+            list.children.append(registry.view)
         }
         list.children.append(heading(L10n.string("Another MCP server")))
         list.children.append(customRow())
@@ -205,6 +264,15 @@ final class ConnectorAddDialog {
         }
         try? AutomationProperties.setName(button, title + ", " + words)
         let row = SettingsGroup.row(title: title, description: summary, control: button).row
+        row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
+        return row
+    }
+
+    private func bridgeRow(_ bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft) -> UIElement {
+        let words = L10n.string("Review…")
+        let button = SettingsGroup.button(words) { [weak self] in self?.open(draft) }
+        try? AutomationProperties.setName(button, "\(bridge.name), \(words)")
+        let row = SettingsGroup.row(title: bridge.name, description: bridge.summary, control: button).row
         row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
         return row
     }
@@ -446,7 +514,7 @@ final class ConnectorAddDialog {
                                                   preset: preset)
                 center.connect(record.id)
                 busy = nil
-                try? dialog.hide()
+                hide()
             } catch {
                 busy = nil
                 failure = (row, error.localizedDescription)

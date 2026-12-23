@@ -28,7 +28,7 @@ enum PreferenceKeyCarryOver {
         "Yardlet.movesTasksToAccountsWithRoom": AccountMovePreference.key,
         "Yardlet.tokenUsage": TokenUsagePreference.key,
         "Yardlet.claudeAIConnectors": ClaudeAIConnectorPreference.key,
-        "Yardlet.connectorImportDismissed": ConnectorSettingsView.importDismissedKey,
+        "Yardlet.connectorImportDismissed": ConnectorImportSuggestion.dismissedKey,
         "Yardlet.connectorSetup.opened": ConnectorSetupProgress.key,
     ]
 

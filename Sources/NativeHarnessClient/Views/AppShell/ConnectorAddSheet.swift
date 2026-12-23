@@ -251,8 +251,7 @@ struct ConnectorAddSheet: View {
                 }
             }
             if !shownBridges.isEmpty {
-                section(L10n.string("Agents on this Mac"),
-                        caption: L10n.string("Found on this Mac and off until you add one. Yardlet shows what runs before it starts.")) {
+                section(ConnectorProgramWords.agents, caption: ConnectorProgramWords.agentsCaption) {
                     ForEach(Array(shownBridges.enumerated()), id: \.element.bridge.id) { index, item in
                         if index > 0 { Divider().padding(.leading, 34) }
                         bridgeRow(item.bridge, draft: item.draft)

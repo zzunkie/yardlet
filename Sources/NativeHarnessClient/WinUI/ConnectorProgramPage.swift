@@ -1,0 +1,104 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class ConnectorProgramPage: ConnectorServicePage {
+    let view = StackPanel()
+    private let center: ConnectorCenter
+    private let draft: ConnectorProgramDraft
+    private let onAdded: @MainActor () -> Void
+    private let command = ConnectorSetupParts.code("")
+    private let work = ConnectorWork()
+    private var runs: Button?
+    private var values: [String: String]
+    private var fields: [ConnectorField] = []
+
+    init(center: ConnectorCenter, draft: ConnectorProgramDraft, onCancel: @escaping @MainActor () -> Void,
+         onAdded: @escaping @MainActor () -> Void) {
+        self.center = center
+        self.draft = draft
+        self.onAdded = onAdded
+        values = draft.initialValues
+        view.spacing = 14
+        let trust = SettingsGroup.text(ConnectorProgramWords.trust)
+        trust.fontSize = 13
+        trust.foreground = WindowsTheme.text.brush
+        view.children.append(trust)
+
+        let card = Border()
+        card.background = WindowsTheme.subtleFill.brush
+        card.cornerRadius = ConversationStyle.corners(8)
+        card.padding = Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        command.fontSize = 13
+        command.foreground = WindowsTheme.text.brush
+        card.child = command
+        view.children.append(ConnectorSetupParts.column(spacing: 6, [label(L10n.string("What runs")), card]))
+
+        if !draft.inputs.isEmpty {
+            let entries = draft.inputs.map(entry)
+            view.children.append(ConnectorSetupParts.column(spacing: 10, [label(L10n.string("Values it needs"))] + entries
+                + [SettingsGroup.text(ConnectorProgramWords.valuesKept)]))
+        }
+        view.children.append(SettingsGroup.text(ConnectorProgramWords.lifetime(draft.runtime)))
+
+        let run = SettingsGroup.button(ConnectorProgramWords.run) { [weak self] in self?.run() }
+        runs = run
+        work.onChange = { [weak self] in self?.update() }
+        view.children.append(ConnectorSetupParts.ending(work.problem, [
+            work.ring, SettingsGroup.button(L10n.string("Cancel"), action: onCancel), run
+        ]))
+        update()
+    }
+
+    static func subtitle(_ draft: ConnectorProgramDraft) -> FrameworkElement {
+        let origin = SettingsGroup.text(L10n.format("From %@", draft.origin))
+        origin.maxWidth = 400
+        origin.textWrapping = .noWrap
+        origin.textTrimming = .characterEllipsis
+        try? ToolTipService.setToolTip(origin, draft.origin)
+        guard let repository = draft.repository else { return origin }
+        return ConnectorSetupParts.line(spacing: 8, [origin, ConnectorSetupParts.link(L10n.string("Source"), url: repository)])
+    }
+
+    func refresh() {}
+
+    private func label(_ words: String) -> TextBlock {
+        let block = SettingsGroup.text(words)
+        block.fontWeight = UWP.FontWeight(weight: 600)
+        return block
+    }
+
+    private func entry(_ input: MCPRegistryEntry.Input) -> UIElement {
+        let field = ConnectorField(input.isRequired ? input.name : L10n.format("%@ (optional)", input.name),
+                                   isSecret: input.isSecret) { $0.isEmpty ? .empty : .valid }
+        field.text = values[input.name] ?? ""
+        let index = fields.count
+        field.onChange = { [weak self] in
+            guard let self else { return }
+            self.values[input.name] = self.fields[index].text
+            self.update()
+        }
+        if !input.summary.isEmpty { field.view.children.append(SettingsGroup.text(input.summary)) }
+        fields.append(field)
+        return field.view
+    }
+
+    private func update() {
+        command.text = draft.commandLine(values)
+        if let runs { ConnectorSetupParts.enable(runs, draft.isReady(values) && !work.isBusy) }
+    }
+
+    private func run() {
+        for field in fields { field.onChange() }
+        guard draft.isReady(values) else { return }
+        let (program, spec) = draft.plan(values)
+        QAEventLog.shared.write("connector program: \(program.runtime.rawValue)")
+        work.run { [weak self] in
+            guard let self else { return }
+            _ = try await self.center.addProgram(name: self.draft.name, program: program, spec: spec)
+            self.onAdded()
+        }
+    }
+}

@@ -1,0 +1,137 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class ConnectorSetupTiles {
+    let view = StackPanel()
+    private(set) var places: [String: FrameworkElement] = [:]
+    private var rows: [String: Row] = [:]
+
+    private struct Row {
+        let dot: Ellipse
+        let word: TextBlock
+        let button: Button
+    }
+
+    init(tiles: [ConnectorSetupTile], onOpen: @escaping @MainActor (ConnectorPreset) -> Void) {
+        view.spacing = 4
+        let title = SettingsGroup.groupTitle(L10n.string("Set up in one go"))
+        title.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        view.children.append(title)
+        view.children.append(SettingsGroup.text(L10n.string("For services that need an app of your own.")))
+        let group = SettingsGroup()
+        for tile in tiles {
+            let row = Row(dot: ConnectorSetupParts.dot(.notConnected), word: SettingsGroup.text(""),
+                          button: SettingsGroup.button("") {
+                              if let preset = ConnectorPreset.preset(id: tile.id) { onOpen(preset) }
+                          })
+            row.word.textWrapping = .noWrap
+            rows[tile.id] = row
+            places[SettingsSearch.Anchor.setUp(tile.id)] = group.append(SettingsGroup.row(
+                title: tile.name, description: tile.detail,
+                control: ConnectorSetupParts.line(spacing: 6, [row.dot, row.word, row.button])).row)
+        }
+        group.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        view.children.append(group.view)
+        show(tiles)
+    }
+
+    func show(_ tiles: [ConnectorSetupTile]) {
+        for tile in tiles {
+            guard let row = rows[tile.id] else { continue }
+            row.dot.fill = (tile.isDone ? SidebarStyle.green : WindowsTheme.tertiaryText).brush
+            row.word.text = tile.status
+            row.button.content = tile.action
+            try? AutomationProperties.setName(row.button, "\(tile.name), \(tile.action)")
+        }
+    }
+}
+
+@MainActor
+final class ConnectorImportList {
+    let view = StackPanel()
+    var onSetUp: @MainActor (ConnectorPreset) -> Void = { _ in }
+    var onReview: @MainActor (ConnectorProgramDraft) -> Void = { _ in }
+    private let center: ConnectorCenter
+    private let rows = Border()
+    private let problem = ConnectorSetupParts.problem()
+    private var shown: [ConnectorImportSuggestion]?
+
+    init(center: ConnectorCenter) {
+        self.center = center
+        view.spacing = 4
+        view.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        let title = SettingsGroup.groupTitle(L10n.string("You use these elsewhere"), isFirst: true)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        title.verticalAlignment = .center
+        let hide = ConnectorSetupParts.link(L10n.string("Hide")) { [weak self] in
+            UserDefaults.yardlet.set(true, forKey: ConnectorImportSuggestion.dismissedKey)
+            self?.show([])
+        }
+        view.children.append(ConnectorSetupParts.ending(title, [hide]))
+        view.children.append(SettingsGroup.text(
+            L10n.string("Found in your other apps' and harnesses' settings. Connecting one here leaves those settings as they are.")))
+        rows.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        view.children.append(rows)
+        view.children.append(problem)
+    }
+
+    static func offered(in center: ConnectorCenter) -> [ConnectorImportSuggestion] {
+        guard !UserDefaults.yardlet.bool(forKey: ConnectorImportSuggestion.dismissedKey) else { return [] }
+        return center.importSuggestions.filter { suggestion in
+            suggestion.preset.map { $0.signIn != .mailPassword && ConnectorAddDialog.offered($0, in: center) } ?? true
+        }
+    }
+
+    func show(_ suggestions: [ConnectorImportSuggestion]) {
+        guard suggestions != shown else { return }
+        shown = suggestions
+        ConnectorSetupParts.show(view, when: !suggestions.isEmpty)
+        ConnectorSetupParts.show(nil, in: problem)
+        let group = SettingsGroup()
+        for suggestion in suggestions { group.append(row(suggestion), padding: 8) }
+        rows.child = group.view
+        QAEventLog.shared.write("connectors used elsewhere: \(suggestions.count)")
+    }
+
+    private func row(_ suggestion: ConnectorImportSuggestion) -> UIElement {
+        let title: String
+        let action: @MainActor () -> Void
+        if case .program(let name, let server, let home) = suggestion.target {
+            title = L10n.string("Review…")
+            action = { [weak self] in self?.review(suggestion, name: name, server: server, home: home) }
+        } else {
+            title = L10n.string("Connect in Yardlet")
+            action = { [weak self] in self?.connect(suggestion) }
+        }
+        let button = SettingsGroup.button(title, action: action)
+        try? AutomationProperties.setName(button, "\(suggestion.name), \(title)")
+        let (row, places) = SettingsGroup.row(title: suggestion.name, description: suggestion.places, control: button)
+        places.textWrapping = .noWrap
+        places.textTrimming = .characterEllipsis
+        try? ToolTipService.setToolTip(places, suggestion.places)
+        return row
+    }
+
+    private func connect(_ suggestion: ConnectorImportSuggestion) {
+        if center.connectsAtOnce(suggestion) {
+            Task { await center.connect(suggestion) }
+        } else if let preset = suggestion.preset {
+            onSetUp(preset)
+        }
+    }
+
+    private func review(_ suggestion: ConnectorImportSuggestion, name: String, server: NativeMCPServer, home: NativeMCPHome) {
+        ConnectorSetupParts.show(nil, in: problem)
+        let place = suggestion.foundIn.first ?? ""
+        Task {
+            if let launch = await Task.detached(operation: { NativeMCPLaunch.read(server, in: home) }).value {
+                onReview(.imported(name: name, place: place, launch: launch))
+            } else {
+                ConnectorSetupParts.show(suggestion.gone(from: place), in: problem)
+            }
+        }
+    }
+}

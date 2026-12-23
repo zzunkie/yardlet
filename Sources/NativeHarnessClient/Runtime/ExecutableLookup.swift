@@ -100,6 +100,24 @@ struct ExecutableLookup: Equatable, Sendable {
             .first
     }
 
+    func programName(of command: String) -> String {
+        guard isWindows else { return URL(filePath: command).lastPathComponent }
+        let name = command.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? command
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return name }
+        let ending = name[dot...].lowercased()
+        return Self.programExtensions.contains(ending) || Self.batchExtensions.contains(ending) ? String(name[..<dot]) : name
+    }
+
+    func withoutCommandPrompt(_ command: String, _ arguments: [String]) -> (command: String, arguments: [String]) {
+        guard isWindows, programName(of: command).lowercased() == "cmd" else { return (command, arguments) }
+        let options = arguments.prefix { ["/d", "/s", "/q", "/c"].contains($0.lowercased()) }
+        let rest = Array(arguments.dropFirst(options.count))
+        guard options.last?.lowercased() == "/c", let program = rest.first, !program.isEmpty,
+              PathRules.windows.isAbsolute(program) || !program.contains(where: \.isWhitespace),
+              !rest.contains(where: { $0.contains { "%!\"^&|<>()".contains($0) } }) else { return (command, arguments) }
+        return (program, Array(rest.dropFirst()))
+    }
+
     func isBatchFile(_ url: URL) -> Bool {
         isWindows && Self.batchExtensions.contains("." + url.pathExtension.lowercased())
     }

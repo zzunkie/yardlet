@@ -51,7 +51,7 @@ enum NPMCommandShim {
         guard let line = lines.last(where: { $0.hasSuffix("%*") }) else { return nil }
         let command = line.split(separator: "&", omittingEmptySubsequences: false).last.map(String.init) ?? line
         var tokens = Self.tokens(of: command)
-        guard tokens.count >= 2, tokens.removeLast() == "%*", let script = scriptComponents(tokens.removeLast()) else {
+        guard tokens.count >= 2, tokens.removeLast() == "%*", let script = scriptComponents(tokens.removeLast(), in: lines) else {
             return nil
         }
         guard !tokens.isEmpty else {
@@ -85,7 +85,8 @@ enum NPMCommandShim {
         return tokens.filter { !$0.isEmpty }
     }
 
-    private static func scriptComponents(_ token: String) -> [String]? {
+    private static func scriptComponents(_ word: String, in lines: [String]) -> [String]? {
+        let token = npmScript(word, in: lines) ?? word
         let lowered = token.lowercased()
         guard let prefix = ["%dp0%\\", "%~dp0\\"].first(where: { lowered.hasPrefix($0) }) else { return nil }
         let relative = token.dropFirst(prefix.count)
@@ -97,12 +98,26 @@ enum NPMCommandShim {
 
     private static func startsNode(_ program: String, in lines: [String]) -> Bool {
         let nodeNames: Set<String> = ["node", "%dp0%\\node.exe", "%~dp0\\node.exe"]
-        guard program.lowercased() == "%_prog%" else { return nodeNames.contains(program.lowercased()) }
-        let assigned = lines.compactMap { line -> String? in
-            guard let range = line.range(of: "SET \"_prog=", options: .caseInsensitive) else { return nil }
-            return String(line[range.upperBound...].prefix { $0 != "\"" }).lowercased()
+        guard let variable = ["_prog", "node_exe"].first(where: { program.lowercased() == "%\($0)%" }) else {
+            return nodeNames.contains(program.lowercased())
         }
+        let assigned = values(of: variable, in: lines).map { $0.lowercased() }
         return !assigned.isEmpty && assigned.allSatisfy(nodeNames.contains)
+    }
+
+    private static func npmScript(_ word: String, in lines: [String]) -> String? {
+        guard let variable = ["npm_cli_js", "npx_cli_js"].first(where: { word.lowercased() == "%\($0)%" }) else { return nil }
+        let assigned = values(of: variable, in: lines)
+        guard let own = assigned.first,
+              assigned.dropFirst().allSatisfy({ $0.lowercased() == "%npm_prefix_\(variable)%" }) else { return nil }
+        return own
+    }
+
+    private static func values(of variable: String, in lines: [String]) -> [String] {
+        lines.compactMap { line in
+            guard let range = line.range(of: "SET \"\(variable)=", options: .caseInsensitive) else { return nil }
+            return String(line[range.upperBound...].prefix { $0 != "\"" })
+        }
     }
 
     private static func isPlain(_ word: String) -> Bool {
