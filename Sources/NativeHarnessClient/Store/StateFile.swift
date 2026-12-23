@@ -42,13 +42,26 @@ enum StateFile {
         if isPrivate {
             try writePrivately(contents, to: file)
         } else {
-            try contents.write(to: file, options: .atomic)
+            try replace(file, with: contents)
         }
     }
 
+    private static func replace(_ file: URL, with contents: Data) throws {
+        #if os(Windows)
+        for wait in retryWaits {
+            do { return try contents.write(to: file, options: .atomic) } catch { Thread.sleep(forTimeInterval: wait) }
+        }
+        #endif
+        try contents.write(to: file, options: .atomic)
+    }
+
+    #if os(Windows)
+    private static let retryWaits: [TimeInterval] = [0.02, 0.05, 0.1, 0.2]
+    #endif
+
     private static func writePrivately(_ contents: Data, to file: URL) throws {
         #if os(Windows)
-        try contents.write(to: file, options: .atomic)
+        try replace(file, with: contents)
         #else
         let temporary = file.deletingLastPathComponent()
             .appending(path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp").path(percentEncoded: false)
