@@ -255,7 +255,7 @@ final class RemoteTaskPane {
         if let error = shown?.error, !error.isEmpty {
             notices.children.append(ConversationMessages.errorCard(
                 ConversationTurnError(title: nil, message: error, isRecoverable: true), harness: harness, retry: nil,
-                signIn: nil))
+                signIn: nil, surface: .remoteTask))
         }
         if let path = shown?.missingFolder {
             let line = FolderMissingLine(TaskFolderMissingNotice(

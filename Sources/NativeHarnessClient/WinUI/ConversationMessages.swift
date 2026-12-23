@@ -187,7 +187,8 @@ enum ConversationMessages {
 
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
-                          signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
+                          signIn: SignInRow?, notices: TaskProviderNotices? = nil,
+                          surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
             size: ConversationStyle.calloutSize, semibold: true
@@ -229,7 +230,16 @@ enum ConversationMessages {
         if let showHarnessSettings, signIn == nil {
             buttons.append(ConversationStyle.grayButton(L10n.string("Harness settings"), action: showHarnessSettings))
         }
-        if !buttons.isEmpty { card.children.append(ConversationStyle.row(buttons, spacing: 8)) }
+        let report = ConversationStyle.grayButton(L10n.string("Send problem report")) {}
+        report.click.addHandler { sender, _ in
+            guard let button = sender as? Button else { return }
+            let kind = PrivateFeedbackContext.failureKind(of: error.message, isRecoverable: error.isRecoverable, harness: harness)
+            FeedbackDialog.open(.problem(surface: surface, harness: harness, failure: .init(kind: kind), message: error.message),
+                                from: button)
+        }
+        try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
+        buttons.append(report)
+        card.children.append(ConversationStyle.row(buttons, spacing: 8))
         card.children.append(errorDetails(error))
 
         let frame = Border()

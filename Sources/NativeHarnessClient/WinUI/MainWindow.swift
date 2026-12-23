@@ -607,6 +607,16 @@ final class MainWindow {
                 }
             }
         }, checkUsage: { [model] in await model.checkUsageAccounts() },
+        sendFeedback: { [weak self] in
+            guard let self else { return }
+            let surface: PrivateFeedbackContext.Surface = switch self.shown {
+            case .task: .localTask
+            case .newTask: .home
+            case .remote: .remoteTask
+            case .other: .settings
+            }
+            FeedbackDialog.open(.feedback(surface: surface), from: self.root)
+        },
         onSelect: { [weak self] in self?.open($0) })
     }
 

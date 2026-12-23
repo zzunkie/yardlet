@@ -218,6 +218,9 @@ final class ComposerCard {
     let trailing = StackPanel()
     let extras = StackPanel()
     private let notice = TextBlock()
+    private let noticePanel = StackPanel()
+    private let reportButton = HyperlinkButton()
+    private var report: PrivateFeedbackContext?
     private let limitPanel = StackPanel()
     private static let haloWidth: Double = 2.5
     private let shadow = CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.input)
@@ -283,10 +286,20 @@ final class ComposerCard {
         notice.isTextSelectionEnabled = true
         notice.fontSize = 12
         notice.foreground = ComposerParts.orange.brush
-        notice.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 8)
-        notice.visibility = .collapsed
-        try? Grid.setRow(notice, 4)
-        grid.children.append(notice)
+        noticePanel.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 8)
+        noticePanel.visibility = .collapsed
+        noticePanel.spacing = 4
+        noticePanel.children.append(notice)
+        reportButton.content = L10n.string("Send problem report")
+        reportButton.fontSize = 12
+        reportButton.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        try? ToolTipService.setToolTip(reportButton, L10n.string("Tell the Yardlet team privately what happened"))
+        reportButton.click.addHandler { [weak self] _, _ in
+            if let self, let report = self.report { FeedbackDialog.open(report, from: self.view) }
+        }
+        noticePanel.children.append(reportButton)
+        try? Grid.setRow(noticePanel, 4)
+        grid.children.append(noticePanel)
 
         extras.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 0)
         limitPanel.spacing = 6
@@ -410,10 +423,12 @@ final class ComposerCard {
         action(L10n.string("Send anyway"), send)
     }
 
-    func showNotice(_ text: String?) {
+    func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil) {
         let text = text ?? ""
         notice.text = text
-        notice.visibility = text.isEmpty ? .collapsed : .visible
+        self.report = report
+        reportButton.visibility = report == nil ? .collapsed : .visible
+        noticePanel.visibility = text.isEmpty ? .collapsed : .visible
     }
 
     func placed(top: Double = 6, bottom: Double = 16) -> FrameworkElement {

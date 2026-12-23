@@ -50,6 +50,7 @@ final class ConversationTimeline {
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
     private var actionsChanged = false
     var notices: TaskProviderNotices?
+    var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
     private let findBar = ConversationFindBar()
     private var finds: [String: ConversationFindModel] = [:]
@@ -251,6 +252,7 @@ final class ConversationTimeline {
         context.agents = agents
         context.loadMoreItems = loadMoreItems
         context.links = placedLinks
+        context.surface = surface
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit

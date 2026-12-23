@@ -192,7 +192,7 @@ remove its line. Each capability appears once, under the area that owns it.
 - **Notifications**: turn completion, permission requests, questions, mail and personal agent messages ([code](../Sources/NativeHarnessClient/AppModel+SystemNotifications.swift))
 - **Language, menu bar and launch at login** ([code](../Sources/NativeHarnessClient/Domain/YardletSettings.swift))
 - **App updates** and uninstalling ([README](../README.md#updates), [uninstall](../README.md#uninstall))
-- **Private feedback** from the app ([code](../Sources/NativeHarnessClient/Platform/macOS/PrivateFeedback.swift))
+- **Private feedback** from the app ([code](../Sources/NativeHarnessClient/Presentation/PrivateFeedback.swift))
 - **Privacy and macOS permissions** ([privacy](../README.md#privacy), [permissions](../README.md#permissions))
 
 ## Architecture, security and performance

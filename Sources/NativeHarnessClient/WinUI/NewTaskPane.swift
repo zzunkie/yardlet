@@ -589,8 +589,11 @@ final class NewTaskPane {
         } else {
             card.showLimit(nil)
         }
+        let reportsFailure = draft.notice == nil && draft.creationFailed
         card.showNotice(draft.notice ?? (draft.creationFailed
-            ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil))
+            ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil),
+                        report: reportsFailure ? .problem(surface: .home, harness: draft.harness, failure: .init(kind: "taskStart"),
+                                                          message: draft.creationError) : nil)
         if harness != nil, runtimeURL == nil {
             showGuidance(L10n.string("The selected harness is unavailable. Choose another harness or manage harnesses."))
         } else if harnesses.isEmpty {

@@ -43,6 +43,7 @@ final class NewTaskHomeReplyPane {
         self.askForFolder = askForFolder
         composer = TaskComposer(model: model, log: log, place: .home)
         timeline.signIn = signIn
+        timeline.surface = .home
         make()
     }
 

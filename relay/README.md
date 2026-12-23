@@ -39,7 +39,7 @@ Body at most 16 KiB                 (larger, by Content-Length or as read: 413)
   "replyTo": optional, an email address of at most 254 characters,
   "context": {
     "app": string ≤ 80, "surface": string ≤ 40,
-    "macOS": optional string ≤ 80, "harness": optional string ≤ 40,
+    "macOS": optional string ≤ 80 (the system and its version; "Windows 11 (26300)" from Windows), "harness": optional string ≤ 40,
     "error": optional { "kind": string ≤ 60, "code": optional string ≤ 60 }
   }
 }

@@ -7,6 +7,7 @@ struct SidebarAccountSource {
     var identity = SidebarAccountIdentity(fullName: NSFullUserName(), userName: NSUserName())
     var menu: () -> SidebarAccountMenu
     var checkUsage: () async -> Void = {}
+    var sendFeedback: (() -> Void)?
     var onSelect: (SidebarAccountMenu.Destination) -> Void
 }
 
@@ -19,6 +20,7 @@ final class SidebarAccountFooter {
     let view = Grid()
     private let source: SidebarAccountSource
     private let account = Button()
+    private let feedback = Button()
     private let settings = Button()
     private var generation = 0
 
@@ -26,9 +28,15 @@ final class SidebarAccountFooter {
         self.source = source
         view.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
         view.columnSpacing = 2
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         makeAccount()
-        makeSettings()
+        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 1) { [weak self] in
+            self?.source.sendFeedback?()
+        }
+        feedback.visibility = source.sendFeedback == nil ? .collapsed : .visible
+        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"), column: 2) { [weak self] in
+            self?.source.onSelect(.settings)
+        }
     }
 
     func choose(_ place: SidebarPlace?) {
@@ -81,20 +89,20 @@ final class SidebarAccountFooter {
         return mark
     }
 
-    private func makeSettings() {
-        SidebarStyle.stylePlain(settings)
-        settings.width = 30
-        settings.height = Self.height
-        settings.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        settings.horizontalContentAlignment = .center
-        let gear = SidebarStyle.glyph(SettingsStyle.glyph(.general), size: 13, color: WindowsTheme.secondaryText)
-        settings.content = gear
-        Self.brighten(settings) { gear.foreground = $0.brush }
-        try? ToolTipService.setToolTip(settings, L10n.string("Settings"))
-        try? AutomationProperties.setName(settings, L10n.string("Settings"))
-        settings.click.addHandler { [weak self] _, _ in self?.source.onSelect(.settings) }
-        try? Grid.setColumn(settings, 1)
-        view.children.append(settings)
+    private func make(_ button: Button, glyph: String, name: String, column: Int32, _ action: @escaping @MainActor () -> Void) {
+        SidebarStyle.stylePlain(button)
+        button.width = 30
+        button.height = Self.height
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.horizontalContentAlignment = .center
+        let mark = SidebarStyle.glyph(glyph, size: 13, color: WindowsTheme.secondaryText)
+        button.content = mark
+        Self.brighten(button) { mark.foreground = $0.brush }
+        try? ToolTipService.setToolTip(button, name)
+        try? AutomationProperties.setName(button, name)
+        button.click.addHandler { _, _ in action() }
+        try? Grid.setColumn(button, column)
+        view.children.append(button)
     }
 
     private static func brighten(_ button: Button, _ paint: @escaping @MainActor (ThemeColor) -> Void) {

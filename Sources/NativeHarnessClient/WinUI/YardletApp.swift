@@ -71,6 +71,7 @@ final class YardletApp: XamlApplication {
             Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
+            PrivateFeedbackContext.installedVersion = updater?.currentVersion
             model.launchAtLogin = .live()
             if let updater {
                 model.settingsUpdateChecks = YardletSettingSwitch(get: { [weak updater] in updater?.checksAutomatically == true },

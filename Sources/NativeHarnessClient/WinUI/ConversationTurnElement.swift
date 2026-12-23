@@ -24,6 +24,7 @@ struct ConversationTurnContext {
     var agents: ConversationAgentActions? = nil
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
+    var surface = PrivateFeedbackContext.Surface.localTask
 }
 
 private extension ConversationTurnContext {
@@ -441,7 +442,8 @@ final class ConversationTurnElement {
             }
             return ConversationMessages.errorCard(error, harness: context.harness, retry: retry, editRequest: editRequest,
                                                   showHarnessSettings: error.entryID == nil ? nil : context.showHarnessSettings,
-                                                  signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil)
+                                                  signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil,
+                                                  surface: context.surface)
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices)
