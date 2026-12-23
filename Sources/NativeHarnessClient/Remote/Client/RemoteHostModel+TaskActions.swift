@@ -17,6 +17,15 @@ extension RemoteHostModel {
         send(.taskAction(taskID: session.id.uuidString, action: action))
     }
 
+    func openOriginalConversation(of session: SessionRecord) async {
+        let answer = await response(to: .openOriginalConversation(taskID: session.id.uuidString))
+        if answer.ok, let id = answer.taskId {
+            select(.task(id))
+        } else {
+            commandError = Self.message(for: answer.error, host: name)
+        }
+    }
+
     func projectMoveOptions(_ session: SessionRecord) -> TaskProjectMove.Options {
         return .init(destinations: sidebar.projects.filter { $0.id != session.projectID },
                      removableFrom: tasks.first { $0.id == session.id.uuidString }?.canReturnToChats == true

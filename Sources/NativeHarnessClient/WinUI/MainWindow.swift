@@ -126,6 +126,13 @@ final class MainWindow {
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
         let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
+        actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
+        actions.onBackToConversation = { [weak self] id in
+            guard let self else { return }
+            self.show(.task(id))
+            self.localPanel.close()
+            self.composer.focus()
+        }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         sidebar.onAddProject = { [weak self] in self?.addProject() }
         sidebar.hostEvents = SidebarHostEvents(

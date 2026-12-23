@@ -23,13 +23,7 @@ extension RemoteHostModel {
             onMoveToProject: { self.taskAction($0, .init(.move, value: $1?.id.uuidString)) },
             onChooseAccount: chooseTaskAccount,
             canOpenOriginalConversation: { session in self.tasks.first { $0.id == session.id.uuidString }?.canOpenOriginalConversation == true },
-            onOpenOriginalConversation: { session in
-                Task {
-                    let answer = await self.response(to: .openOriginalConversation(taskID: session.id.uuidString))
-                    if answer.ok, let id = answer.taskId { self.select(.task(id)) }
-                    else { self.commandError = Self.message(for: answer.error, host: self.name) }
-                }
-            },
+            onOpenOriginalConversation: { session in Task { await self.openOriginalConversation(of: session) } },
             pullRequest: { session in
                 RemoteSidebarMirror.pullRequest(self.tasks.first { $0.id == session.id.uuidString }?.pullRequest)
             })

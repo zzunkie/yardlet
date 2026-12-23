@@ -3911,6 +3911,10 @@ final class AppModel {
         CodexTaskReducer().endRuntime(in: &state)
     }
 
+    func offersOriginalConversation(of session: SessionRecord) -> Bool {
+        session.harness == .claudeCode && session.inheritedContext?.nativeConversationOrigin != nil
+    }
+
     func canOpenOriginalConversation(in session: SessionRecord) -> Bool {
         session.harness == .claudeCode && session.inheritedContext?.nativeConversationOrigin?.harness == .claudeCode
             && session.inheritedContext?.nativeConversationOrigin?.providerSessionID != session.providerSessionID

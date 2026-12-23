@@ -10,6 +10,8 @@ final class TaskActions {
     private let log: QAEventLog
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
+    var onMovedToProject: (Project) -> Void = { _ in }
+    var onBackToConversation: (UUID) -> Void = { _ in }
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
@@ -41,6 +43,7 @@ final class TaskActions {
             })
             let manages = self.source.managesTasks
             if manages { menu.items.append(Self.item(L10n.string("Rename…")) { [weak self] in self?.rename(id) }) }
+            self.appendRenameFromConversation(of: session, to: menu)
             if self.canChooseAccount(of: session) { menu.items.append(self.accountItem(for: id)) }
             if session.hasUnreadUpdate {
                 menu.items.append(Self.item(L10n.string("Mark task as read")) { [weak self] in self?.markRead(id) })
@@ -51,6 +54,10 @@ final class TaskActions {
                 if !manages { family.nesting = .none }
                 self.appendFamily(family, of: id, to: menu)
             }
+            if let mark = self.source.pullRequest(of: session).flatMap(TaskPullRequestRowMark.init) {
+                menu.items.append(Self.item(mark.openTitle) { _ = WindowsBrowser.open(mark.url) })
+            }
+            self.appendProjectMoves(of: session, to: menu)
             menu.items.append(MenuFlyoutSeparator())
             menu.items.append(Self.item(L10n.string("Archive")) { [weak self] in self?.archive(id) })
             if manages {
@@ -103,15 +110,117 @@ final class TaskActions {
             if self.source.managesTasks {
                 menu.items.append(Self.item(L10n.string("Rename task")) { [weak self] in self?.rename(id) })
             }
+            self.appendRenameFromConversation(of: session, to: menu)
             menu.items.append(Self.item(L10n.string(session.isPinned ? "Unpin" : "Pin")) { [weak self] in
                 self?.togglePinned(id)
             })
+            self.appendProjectMoves(of: session, to: menu)
             menu.items.append(Self.item(L10n.string("Archive")) { [weak self] in self?.archive(id) })
+            let original = self.source.originalConversation(of: session)
+            if original.isKept {
+                let open = Self.item(L10n.string("Open original conversation")) { [weak self] in self?.openOriginal(id) }
+                open.isEnabled = original.canOpen
+                menu.items.append(open)
+            }
+            menu.items.append(MenuFlyoutSeparator())
             if self.source.managesProjects {
-                menu.items.append(MenuFlyoutSeparator())
                 let folder = session.workspaceURL
                 menu.items.append(Self.item(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(folder) })
             }
+            menu.items.append(Self.item(L10n.string("Back to conversation")) { [weak self] in self?.returnToConversation(id) })
+            if let title = self.source.resumeTitle(of: session) {
+                menu.items.append(MenuFlyoutSeparator())
+                menu.items.append(Self.item(title) { [weak self] in self?.resume(id) })
+            }
+        }
+    }
+
+    private func appendRenameFromConversation(of session: SessionRecord, to menu: MenuFlyout) {
+        guard let model, RecentConversationTitle.isOffered(for: session.harness) else { return }
+        let id = session.id
+        let item = Self.item(L10n.string("Rename from Recent Conversation")) { [weak self] in
+            guard let self, let session = self.session(id) else { return }
+            self.log.write("rename from conversation: \(session.title)")
+            Task { await model.renameFromRecentConversation(session) }
+        }
+        item.isEnabled = !model.renamingFromConversationIDs.contains(id)
+        menu.items.append(item)
+    }
+
+    private func appendProjectMoves(of session: SessionRecord, to menu: MenuFlyout) {
+        guard source.managesTasks else { return }
+        let id = session.id
+        let options = source.projectMoves(of: session)
+        let makesProject = options.canMakeProject && model != nil
+        if !options.destinations.isEmpty || makesProject {
+            let places = MenuFlyoutSubItem()
+            places.text = TaskProjectMove.moveTitle
+            for project in options.destinations {
+                places.items.append(Self.item(project.name) { [weak self] in self?.move(id, to: project) })
+            }
+            if makesProject {
+                if !options.destinations.isEmpty { places.items.append(MenuFlyoutSeparator()) }
+                places.items.append(Self.item(TaskProjectMove.newProjectTitle) { [weak self] in self?.makeProject(from: id) })
+            }
+            menu.items.append(places)
+        }
+        if options.removableFrom != nil {
+            menu.items.append(Self.item(TaskProjectMove.chatsTitle) { [weak self] in self?.move(id, to: nil) })
+        }
+    }
+
+    func move(_ id: UUID, to project: Project?) {
+        guard let session = session(id) else { return }
+        log.write("moved: \(session.title) to \(project?.name ?? "chats")")
+        switch source {
+        case let .local(model):
+            Task {
+                guard await model.moveTask(session, to: project) != nil, let project else { return }
+                onMovedToProject(project)
+            }
+        case let .remote(model): model.taskAction(session, .init(.move, value: project?.id.uuidString))
+        }
+    }
+
+    func makeProject(from id: UUID) {
+        guard let model, let session = session(id), let owner = host() as? FrameworkElement else { return }
+        NewProjectDialog(request: model.newProjectRequest(for: session), windowHandle: windowHandle).show(in: owner) {
+            [weak self] name, folders in
+            self?.log.write("made project: \(name)")
+            Task {
+                guard let project = await model.makeProject(from: session, name: name, additionalRoots: folders) else { return }
+                self?.onMovedToProject(project)
+            }
+        }
+    }
+
+    private func returnToConversation(_ id: UUID) {
+        switch source {
+        case .local: onBackToConversation(id)
+        case let .remote(model): model.select(.task(id.uuidString))
+        }
+    }
+
+    func resume(_ id: UUID) {
+        guard let session = session(id) else { return }
+        log.write("resumed: \(session.title)")
+        switch source {
+        case let .local(model): Task { await model.resume(session) }
+        case let .remote(model): model.taskAction(session, .init(.resume))
+        }
+    }
+
+    func openOriginal(_ id: UUID) {
+        guard let session = session(id) else { return }
+        log.write("original conversation: \(session.title)")
+        switch source {
+        case let .local(model):
+            Task {
+                guard let original = await model.openOriginalClaudeConversation(from: session),
+                      model.store.selectedSessionID == original.id else { return }
+                model.revealTask(original.id)
+            }
+        case let .remote(model): Task { await model.openOriginalConversation(of: session) }
         }
     }
 
@@ -275,6 +384,13 @@ final class TaskActions {
             let archive = Self.item(L10n.string("Archive chats")) { [weak self] in self?.archiveChats(group) }
             archive.isEnabled = !group.sessions.isEmpty && self.source.managesTasks
             menu.items.append(archive)
+            if self.model != nil {
+                let missing = Self.item(L10n.string("Archive tasks with missing folders…")) { [weak self] in
+                    self?.archiveMissingFolderTasks(group)
+                }
+                missing.isEnabled = !group.sessions.isEmpty
+                menu.items.append(missing)
+            }
             menu.items.append(MenuFlyoutSeparator())
             let remove = Self.item(L10n.string("Remove project")) { [weak self] in self?.remove(group) }
             remove.isEnabled = group.project != nil && ownsProjects
@@ -309,6 +425,26 @@ final class TaskActions {
             case let .remote(model):
                 guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
                 model.send(.projectAction(projectID: id, pinned: nil, archive: true))
+            }
+        }
+    }
+
+    func archiveMissingFolderTasks(_ group: WorkspaceGroup) {
+        guard let model else { return }
+        Task {
+            let plan = await model.missingFolderArchivePlan(in: group.sessions)
+            log.write("missing folders: \(plan.tasks.count) tasks, \(plan.skipped) skipped")
+            let content = StackPanel()
+            content.spacing = 8
+            content.children.append(Self.text(L10n.format("Missing folder archive confirmation", Int64(plan.tasks.count),
+                                                          Int64(plan.skipped))))
+            if model.containsAttachedCodexTask(plan.tasks) {
+                content.children.append(Self.text(L10n.string("Archive attached Codex tasks confirmation")))
+            }
+            let hasTasks = !plan.tasks.isEmpty
+            ask(title: L10n.string("Archive tasks with missing folders?"), content: content,
+                confirm: L10n.string(hasTasks ? "Archive tasks" : "OK"), isDefault: !hasTasks, cancels: hasTasks) {
+                if hasTasks { await model.archiveMissingFolderTasks(plan) }
             }
         }
     }

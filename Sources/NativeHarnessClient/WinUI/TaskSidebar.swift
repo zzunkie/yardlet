@@ -72,6 +72,11 @@ final class TaskSidebar {
         self.footer = footer
     }
 
+    func expand(_ project: Project) {
+        disclosure.expand(SidebarProjection.disclosureKey(
+            for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
+    }
+
     func choose(_ place: SidebarPlace?) {
         let isNew = place != chosen
         chosen = place

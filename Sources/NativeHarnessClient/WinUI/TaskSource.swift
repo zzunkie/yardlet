@@ -67,6 +67,45 @@ enum TaskSource {
         }
     }
 
+    func projectMoves(of session: SessionRecord) -> TaskProjectMove.Options {
+        switch self {
+        case let .local(model):
+            model.projectMoveOptions(
+                for: session,
+                visibleProjects: model.projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project))
+        case let .remote(model): model.projectMoveOptions(session)
+        }
+    }
+
+    func resumeTitle(of session: SessionRecord) -> String? {
+        guard managesTasks, session.status != .running, session.status != .waitingForApproval else { return nil }
+        let (isAttached, hasConversation) = switch self {
+        case let .local(model): (model.isAttached(session.id), session.providerSessionID != nil)
+        case let .remote(model):
+            model.tasks.first { $0.id == session.id.uuidString }
+                .map { ($0.attached == true, $0.hasProviderSession == true) } ?? (true, false)
+        }
+        return isAttached ? nil : L10n.string(hasConversation ? "Resume" : "Retry")
+    }
+
+    func originalConversation(of session: SessionRecord) -> (isKept: Bool, canOpen: Bool) {
+        switch self {
+        case let .local(model):
+            (model.offersOriginalConversation(of: session), model.canOpenOriginalConversation(in: session))
+        case let .remote(model):
+            model.tasks.first { $0.id == session.id.uuidString }
+                .map { ($0.originalConversation == true, $0.canOpenOriginalConversation == true) } ?? (false, false)
+        }
+    }
+
+    func pullRequest(of session: SessionRecord) -> TaskPullRequest? {
+        switch self {
+        case let .local(model): model.pullRequests.pullRequest(for: session.id)
+        case let .remote(model):
+            RemoteSidebarMirror.pullRequest(model.tasks.first { $0.id == session.id.uuidString }?.pullRequest)
+        }
+    }
+
     func accountName(of session: SessionRecord) -> String? {
         switch self {
         case .local: session.connection?.name
