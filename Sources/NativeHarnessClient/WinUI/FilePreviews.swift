@@ -36,6 +36,35 @@ enum FilePreviews {
         }
     }
 
+    static func film(_ url: URL, name: String, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+        let place = Border()
+        place.child = SidePanelParts.loading(L10n.string("Loading…"))
+        Task {
+            guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get(),
+                  let source = try? MediaSource.createFromStorageFile(file) else {
+                place.child = unavailable()
+                return
+            }
+            let player = MediaPlayerElement()
+            player.autoPlay = false
+            player.areTransportControlsEnabled = true
+            player.source = source
+            player.margin = Thickness(left: 16, top: 16, right: 16, bottom: 16)
+            player.loaded.addHandler { sender, _ in
+                guard let player = sender as? MediaPlayerElement, player.source == nil else { return }
+                player.source = try? MediaSource.createFromStorageFile(file)
+            }
+            player.unloaded.addHandler { sender, _ in
+                guard let player = sender as? MediaPlayerElement, !player.isLoaded else { return }
+                player.source = nil
+            }
+            try? AutomationProperties.setName(player, name)
+            place.child = player
+            QAEventLog.shared.write("files film: \(name)")
+        }
+        return place
+    }
+
     static func markdown(_ file: WorkspaceMarkdownFile, name: String, links: ConversationLinks) -> ScrollViewer {
         let page = StackPanel()
         page.maxWidth = 760

@@ -12,7 +12,9 @@ enum FileTypes {
         "xls": "application/vnd.ms-excel", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "ppt": "application/vnd.ms-powerpoint",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "mp3": "audio/mpeg", "wav": "audio/wav", "mp4": "video/mp4", "mov": "video/quicktime"
+        "mp3": "audio/mpeg", "wav": "audio/wav", "m4a": "audio/mp4", "aac": "audio/aac", "flac": "audio/flac",
+        "ogg": "audio/ogg", "mp4": "video/mp4", "mov": "video/quicktime", "m4v": "video/x-m4v", "webm": "video/webm",
+        "avi": "video/x-msvideo", "mkv": "video/x-matroska", "avif": "image/avif", "heif": "image/heif"
     ]
 
     static func mimeType(forExtension pathExtension: String) -> String? {
@@ -21,7 +23,11 @@ enum FileTypes {
 
     static func mediaKind(forExtension pathExtension: String) -> WorkspaceFileMedia.Kind? {
         guard let type = mimeType(forExtension: pathExtension) else { return nil }
-        if type == "application/pdf" { return .pdf }
-        return type.hasPrefix("image/") ? .image : nil
+        switch type.prefix(while: { $0 != "/" }) {
+        case "image": return .image
+        case "audio": return .audio
+        case "video": return .movie
+        default: return type == "application/pdf" ? .pdf : nil
+        }
     }
 }

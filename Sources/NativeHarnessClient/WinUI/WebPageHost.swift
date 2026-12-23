@@ -51,7 +51,7 @@ final class WebPageHost: BrowserHostConnection {
 
     func view(of tab: BrowserTabID) -> WebView2? { pages[tab]?.view }
 
-    func show(_ tab: BrowserTabID, in panel: Panel, use: @escaping (WebPage.Use) -> Void) {
+    func show(_ tab: BrowserTabID, in panel: WinUI.Panel, use: @escaping (WebPage.Use) -> Void) {
         pages[tab]?.show(in: panel, use: use)
     }
 
@@ -59,7 +59,7 @@ final class WebPageHost: BrowserHostConnection {
         pages.values.first { WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
     }
 
-    func park(_ tab: BrowserTabID, from panel: Panel) {
+    func park(_ tab: BrowserTabID, from panel: WinUI.Panel) {
         guard let page = pages[tab], page.holder === panel else { return }
         page.park(in: parking.opened())
     }

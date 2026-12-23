@@ -228,12 +228,14 @@ final class WorkspaceFilesPane {
     }
 
     private func media(_ path: String) -> UIElement {
-        guard let media = state.media, media.kind == .image else {
-            return noPreview(L10n.string("Preview unavailable for this file"), of: path)
-        }
+        let words = L10n.string("Preview unavailable for this file")
+        guard let media = state.media else { return noPreview(words, of: path) }
         let name = path.split(separator: "/").last.map(String.init) ?? path
-        return FilePreviews.image(media.url, in: workspace, name: name) { [weak self] in
-            self?.noPreview(L10n.string("Preview unavailable for this file"), of: path) ?? Border()
+        let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
+        return switch media.kind {
+        case .image: FilePreviews.image(media.url, in: workspace, name: name, unavailable: unavailable)
+        case .pdf: PDFPages.view(media.url, name: name, unavailable: unavailable)
+        case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
         }
     }
 

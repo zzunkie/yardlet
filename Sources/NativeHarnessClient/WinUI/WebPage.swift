@@ -32,7 +32,7 @@ final class WebPage {
     private weak var owner: (any WebPageOwner)?
     private(set) var core: CoreWebView2?
     private(set) var isClosed = false
-    private(set) var holder: Panel?
+    private(set) var holder: WinUI.Panel?
     private var isParked = false
     private var parkedSize: (width: Double, height: Double)
     private var waiting: [BrowserHostCommand] = []
@@ -114,7 +114,7 @@ final class WebPage {
         applyParkedSize()
     }
 
-    func show(in panel: Panel, use: @escaping (Use) -> Void) {
+    func show(in panel: WinUI.Panel, use: @escaping (Use) -> Void) {
         onUse = use
         guard holder !== panel else { return }
         move(to: panel)
@@ -126,7 +126,7 @@ final class WebPage {
         view.visibility = .visible
     }
 
-    private func move(to panel: Panel) {
+    private func move(to panel: WinUI.Panel) {
         leaveHolder()
         panel.children.append(view)
         holder = panel
