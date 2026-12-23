@@ -1,86 +1,45 @@
 import SwiftUI
 
 struct CodexPromptAttachmentRow: View {
-    let attachments: CodexPromptAttachments
-    var imagePaths: [String] = []
+    let chips: [CodexPromptChipContent]
 
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         SentAttachmentFlow(spacing: 6) {
-            if attachments.referencesPriorConversation {
-                CodexPromptChip(symbol: "clock.arrow.circlepath", title: L10n.string("Previous context"))
-            }
-            ForEach(Array(attachments.shownFiles(imagePaths: imagePaths).enumerated()), id: \.offset) { _, file in
-                Button { openURL(file.link) } label: {
-                    CodexPromptChip(symbol: Self.symbol(for: file), title: file.name, detail: file.lineInfo)
+            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                if let link = chip.link {
+                    Button { openURL(link) } label: { label(chip) }
+                        .buttonStyle(.plain)
+                        .parityPointer()
+                        .help(chip.help ?? "")
+                        .accessibilityLabel(chip.detail.map { "\(chip.title) \($0)" } ?? chip.title)
+                        .conversationLinkMenu(link)
+                } else {
+                    label(chip).help(chip.help ?? "")
                 }
-                .buttonStyle(.plain)
-                .parityPointer()
-                .help(file.path)
-                .accessibilityLabel(file.lineInfo.map { "\(file.name) \($0)" } ?? file.name)
-                .conversationLinkMenu(file.link)
-            }
-            ForEach(Array(attachments.uploads.enumerated()), id: \.offset) { _, name in
-                CodexPromptChip(symbol: "doc", title: name)
-            }
-            if let number = attachments.mergeTaskPullRequest {
-                CodexPromptChip(symbol: "arrow.triangle.pull", title: L10n.format("PR #%@", String(number)))
-            }
-            if let first = attachments.failingChecks.first {
-                let more = attachments.failingChecks.count - 1
-                CodexPromptChip(symbol: "xmark.circle",
-                                title: more == 0 ? first : L10n.format("%@ +%lld more", first, more))
-            }
-            if let conflict = attachments.mergeConflict {
-                CodexPromptChip(symbol: "arrow.triangle.merge", title: conflict.pullRequest.map {
-                    L10n.format("Merge conflicts - PR #%@", String($0))
-                } ?? L10n.string("Merge conflicts"))
-            }
-            let annotations = attachments.annotations.count + attachments.responseAnnotationCount
-            if annotations > 0 {
-                CodexPromptChip(symbol: "pencil.tip.crop.circle",
-                                title: annotations == 1 ? L10n.string("1 annotation") : L10n.format("%lld annotations", annotations))
-                    .help(Self.tooltip(attachments.annotations))
-            }
-            if !attachments.comments.isEmpty {
-                let count = attachments.comments.count
-                CodexPromptChip(symbol: "text.bubble",
-                                title: count == 1 ? L10n.string("1 attached comment") : L10n.format("%lld attached comments", count))
-                    .help(Self.tooltip(attachments.comments))
-            }
-            if !attachments.selections.isEmpty {
-                let count = attachments.selections.count
-                CodexPromptChip(symbol: "text.quote",
-                                title: count == 1 ? L10n.string("1 selection") : L10n.format("%lld selections", count))
-                    .help(attachments.selections.map { "“\(Self.snippet($0))”" }.joined(separator: "\n"))
             }
         }
     }
 
-    static func drawsChips(_ attachments: CodexPromptAttachments, imagePaths: [String]) -> Bool {
-        var drawn = attachments
-        drawn.modes = []
-        drawn.files = attachments.shownFiles(imagePaths: imagePaths)
-        return !drawn.isEmpty
+    private func label(_ chip: CodexPromptChipContent) -> CodexPromptChip {
+        CodexPromptChip(symbol: Self.symbol(for: chip.kind), title: chip.title, detail: chip.detail)
     }
 
-    private static func symbol(for file: CodexPromptAttachments.File) -> String {
-        if file.path.hasSuffix("/") { return "folder" }
-        if file.isPasted { return "doc.plaintext" }
-        return file.isImage ? "photo" : "doc"
-    }
-
-    private static func tooltip(_ comments: [CodexPromptAttachments.Comment]) -> String {
-        comments.map { comment in
-            let place = [comment.path, comment.lines].compactMap { $0 }.joined(separator: ":")
-            return place.isEmpty ? snippet(comment.body) : "\(place) — \(snippet(comment.body))"
-        }.joined(separator: "\n")
-    }
-
-    private static func snippet(_ text: String) -> String {
-        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        return flat.count > 160 ? String(flat.prefix(159)) + "…" : flat
+    private static func symbol(for kind: CodexPromptChipContent.Kind) -> String {
+        switch kind {
+        case .priorConversation: "clock.arrow.circlepath"
+        case .folder: "folder"
+        case .pastedText: "doc.plaintext"
+        case .image: "photo"
+        case .file: "doc"
+        case .pullRequest: "arrow.triangle.pull"
+        case .failingChecks: "xmark.circle"
+        case .mergeConflict: "arrow.triangle.merge"
+        case .annotations: "pencil.tip.crop.circle"
+        case .comments: "text.bubble"
+        case .selections: "text.quote"
+        }
     }
 }
 
@@ -119,26 +78,18 @@ struct CodexPromptChip: View {
 }
 
 struct CodexPromptModes: View {
-    let modes: [CodexPromptAttachments.Mode]
+    let titles: [String]
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(modes, id: \.self) { mode in
-                Text(Self.title(mode))
+            ForEach(titles, id: \.self) { title in
+                Text(title)
             }
         }
         .font(.system(size: 11 * interfaceScale))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
-    }
-
-    static func title(_ mode: CodexPromptAttachments.Mode) -> String {
-        switch mode {
-        case .review: L10n.string("Review mode")
-        case .pullRequestFix: L10n.string("PR fix")
-        case .autoResolveConflicts: L10n.string("Auto resolve conflicts")
-        }
     }
 }

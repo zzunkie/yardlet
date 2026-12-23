@@ -37,8 +37,8 @@ enum ConversationMessages {
             try? AutomationProperties.setName(stack, message.senderLabel)
             return stack
         }
-        return bubble(text, images: images, clip: .sentMessage, label: nil, accessibleName: L10n.string("You"),
-                      edit: edit, texts: texts)
+        return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
+                      accessibleName: L10n.string("You"), edit: edit, texts: texts)
     }
 
     static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
@@ -57,7 +57,8 @@ enum ConversationMessages {
                       accessibleName: L10n.string("Scheduled task"), texts: texts)
     }
 
-    private static func bubble(_ text: String, images: [TranscriptImageAttachment], clip: ConversationMessageClip,
+    private static func bubble(_ text: String, images: [TranscriptImageAttachment],
+                               attachments: CodexPromptAttachments? = nil, clip: ConversationMessageClip,
                                label: UIElement?, accessibleName: String,
                                edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
         let column = StackPanel()
@@ -69,7 +70,11 @@ enum ConversationMessages {
             column.children.append(label)
         }
         if !images.isEmpty { column.children.append(ConversationImages.sent(images)) }
-        if !text.isEmpty || images.isEmpty {
+        let chips = attachments?.chips(imagePaths: images.compactMap { image in
+            image.url.flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
+        }) ?? []
+        if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips)) }
+        if !text.isEmpty || images.isEmpty && chips.isEmpty {
             let bubble = Border()
             bubble.background = WindowsTheme.userBubbleFill.brush
             bubble.borderBrush = WindowsTheme.separator.brush
@@ -81,6 +86,7 @@ enum ConversationMessages {
             bubble.child = clipped(text, clip: clip, texts: texts)
             column.children.append(bubble)
         }
+        if let modes = attachments?.modeTitles, !modes.isEmpty { column.children.append(SentAttachmentChips.modes(modes)) }
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(column)

@@ -121,7 +121,7 @@ struct ConversationSentMessage: View {
 
     private var sentByPerson: some View {
         let imagePaths = images.compactMap { $0.url?.isFileURL == true ? $0.url?.path(percentEncoded: false) : nil }
-        let drawsChips = attachments.map { CodexPromptAttachmentRow.drawsChips($0, imagePaths: imagePaths) } ?? false
+        let chips = attachments?.chips(imagePaths: imagePaths) ?? []
         return VStack(alignment: .trailing, spacing: 4) {
             if isSentByScheduledTask {
                 scheduledTaskLabel
@@ -129,10 +129,8 @@ struct ConversationSentMessage: View {
             SentUserMessage(copyText: text, images: images, minimumLeadingSpace: ConversationLayout.sentMessageLeadingSpace,
                             recordedAt: recordedAt) {
                 VStack(alignment: .trailing, spacing: 6) {
-                    if drawsChips, let attachments {
-                        CodexPromptAttachmentRow(attachments: attachments, imagePaths: imagePaths)
-                    }
-                    if isSentByScheduledTask ? !text.isEmpty : (!text.isEmpty || (images.isEmpty && !drawsChips)) {
+                    if !chips.isEmpty { CodexPromptAttachmentRow(chips: chips) }
+                    if isSentByScheduledTask ? !text.isEmpty : (!text.isEmpty || (images.isEmpty && chips.isEmpty)) {
                         ConversationClippedSentText(
                             itemID: itemID, text: text,
                             clip: isSentByScheduledTask ? .scheduledTaskMessage : .sentMessage
@@ -147,8 +145,8 @@ struct ConversationSentMessage: View {
                         }
                         .frame(maxWidth: ConversationLayout.sentBubbleMaximumWidth, alignment: .trailing)
                     }
-                    if let modes = attachments?.modes, !modes.isEmpty {
-                        CodexPromptModes(modes: modes)
+                    if let modes = attachments?.modeTitles, !modes.isEmpty {
+                        CodexPromptModes(titles: modes)
                     }
                 }
             }
