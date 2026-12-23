@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class WindowNotices {
+    let view = StackPanel()
+    private let model: AppModel
+    private let log: QAEventLog
+    private let error: NoticeLine
+    private let drafts: NoticeLine
+    private let worktree: NoticeLine
+    private let cliUpdate: NoticeLine
+
+    private struct Words: Equatable {
+        var error: String?
+        var drafts: String?
+        var worktree: String?
+        var cliUpdate: String?
+    }
+
+    init(model: AppModel, log: QAEventLog) {
+        self.model = model
+        self.log = log
+        error = NoticeLine(glyph: "\u{E7BA}", mark: SidebarStyle.red, words: SidebarStyle.red)
+        drafts = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .retry {
+            model.composerDrafts.retry()
+        })
+        worktree = NoticeLine(glyph: "\u{E946}", end: .close { model.dismissWorktreeNotice() })
+        cliUpdate = NoticeLine(glyph: "\u{E7A7}", end: .close { model.cliUpdates?.dismissNotice() })
+        for line in [worktree, cliUpdate, error, drafts] { view.children.append(line.view) }
+        follow()
+    }
+
+    private func follow() {
+        let words = withObservationTracking { read() } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        show(words.error, in: error, as: "error")
+        show(words.drafts, in: drafts, as: "drafts")
+        show(words.worktree, in: worktree, as: "worktree")
+        show(words.cliUpdate, in: cliUpdate, as: "cli update")
+    }
+
+    private func read() -> Words {
+        Words(error: model.bootstrapError ?? model.storageFailure ?? StateFileFailures.shared.notice,
+              drafts: model.composerDrafts.storageFailure.map {
+                  L10n.string($0 == .restore
+                      ? "Drafts could not be restored. Copy your current input before closing."
+                      : "Drafts could not be saved. Copy your input before closing.")
+              },
+              worktree: model.worktreeNotice, cliUpdate: model.cliUpdates?.notice?.message)
+    }
+
+    private func show(_ message: String?, in line: NoticeLine, as name: String) {
+        guard line.show(message), let message else { return }
+        log.write("window notice, \(name): \(message)")
+    }
+}
+
+@MainActor
+private final class NoticeLine {
+    enum End {
+        case none
+        case close(@MainActor () -> Void)
+        case retry(@MainActor () -> Void)
+    }
+
+    let view = Border()
+    private let words = SettingsGroup.text("")
+    private var message: String?
+
+    init(glyph: String, mark: ThemeColor = WindowsTheme.secondaryText, words color: ThemeColor = WindowsTheme.secondaryText,
+         end: End = .none) {
+        let row = Grid()
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let icon = SidebarStyle.glyph(glyph, size: 12, color: mark)
+        icon.verticalAlignment = .center
+        row.children.append(icon)
+        words.foreground = color.brush
+        words.isTextSelectionEnabled = true
+        words.verticalAlignment = .center
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        if let button = Self.button(end) {
+            try? Grid.setColumn(button, 2)
+            row.children.append(button)
+        }
+        view.child = row
+        view.padding = Thickness(left: 12, top: 4, right: 8, bottom: 4)
+        view.minHeight = 32
+        view.background = WindowsTheme.elevated.brush
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
+        view.visibility = .collapsed
+    }
+
+    func show(_ message: String?) -> Bool {
+        guard message != self.message else { return false }
+        self.message = message
+        view.visibility = message == nil ? .collapsed : .visible
+        if let message { words.text = message }
+        return true
+    }
+
+    private static func button(_ end: End) -> Button? {
+        switch end {
+        case .none:
+            return nil
+        case let .close(action):
+            let close = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Close"), size: 10,
+                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+            close.click.addHandler { _, _ in action() }
+            return close
+        case let .retry(action):
+            return SettingsGroup.button(L10n.string("Retry")) { action() }
+        }
+    }
+}

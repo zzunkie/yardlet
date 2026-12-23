@@ -426,7 +426,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   running program's file be replaced, and a harness can also run outside Yardlet, in a terminal for example, so an
   update waits while a program it would replace is running (`Platform/Windows/WindowsRunningPrograms.swift`). Claude
   Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. A notice below
-  the main window's content says when Yardlet went back to an earlier version (`WinUI/CLIUpdateNoticeBar.swift`). A
+  the main window's content says when Yardlet went back to an earlier version. The other notices there are the Mac's
+  (`WinUI/WindowNotices.swift`): an error from the last action or from a file Yardlet couldn't read or save, drafts that
+  couldn't be saved or restored, with Retry, and what an archive or worktree change did. A
   copy of the app that a check runs in the background (`QABackground`) does not start updates by itself.
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
