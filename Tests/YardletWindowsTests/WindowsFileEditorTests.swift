@@ -48,6 +48,125 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertEqual(EditableFileText.lineCount(of: "a\rb\r"), 3)
     }
 
+    private func tokens(_ text: String) -> [FileColors.Token] { TranscriptCodeSyntax.tokens(in: text, language: "swift") }
+
+    private func painted(_ steps: [(text: String, caret: Int)]) -> [TranscriptCodeSyntax.Kind?] {
+        var colors = FileColors(count: 0), kinds: [TranscriptCodeSyntax.Kind?] = [], shown: [UInt16] = []
+        for step in steps {
+            let next = Array(step.text.utf16), added = next.count - shown.count
+            colors.edited(from: shown, to: next, caret: step.caret)
+            if added >= 0 {
+                let place = step.caret - added
+                kinds.insert(contentsOf: Array(repeating: place > 0 ? kinds[place - 1] : nil, count: added), at: place)
+            } else {
+                kinds.removeSubrange(step.caret..<(step.caret - added))
+            }
+            shown = next
+            guard let change = colors.change(to: tokens(step.text), count: next.count) else { continue }
+            for index in change.range.location..<NSMaxRange(change.range) { kinds[index] = nil }
+            for token in change.tokens {
+                for index in token.range.location..<NSMaxRange(token.range) { kinds[index] = token.kind }
+            }
+        }
+        return kinds
+    }
+
+    private func expected(_ text: String) -> [TranscriptCodeSyntax.Kind?] {
+        var kinds: [TranscriptCodeSyntax.Kind?] = Array(repeating: nil, count: text.utf16.count)
+        for token in tokens(text) {
+            for index in token.range.location..<NSMaxRange(token.range) { kinds[index] = token.kind }
+        }
+        return kinds
+    }
+
+    func testAnEditColorsWhatItChanged() {
+        let line = "  let a = \"s\"\r"
+        for steps in [[("let", 3), ("let foo", 7)], [("foo(\"s\")", 8), ("foo(\"s\"))", 8)],
+                      [(line + "1", 15), (line + line + "1", 28)],
+                      [("a\rlet b\r1", 9), ("/*a\rlet b\r1", 2), ("a\rlet b\r1", 0)], [("let가 1", 6), ("let 1", 3)],
+                      [("\"a\" 2", 5), ("", 0), ("return", 6)]] as [[(text: String, caret: Int)]] {
+            XCTAssertEqual(painted(steps), expected(steps.last?.text ?? ""), steps.last?.text ?? "")
+        }
+    }
+
+    func testOnlyWhatAnEditTouchedIsColoredAgain() throws {
+        let start = (1...50).map { "let a\($0) = \($0)\r" }.joined()
+        let next = start.replacingOccurrences(of: "a25 = 25", with: "a25 = 257")
+        var colors = FileColors(count: start.utf16.count)
+        let first = try XCTUnwrap(colors.change(to: tokens(start), count: start.utf16.count))
+        XCTAssertEqual(first.range, NSRange(location: 0, length: start.utf16.count))
+        XCTAssertNil(colors.change(to: tokens(start), count: start.utf16.count))
+        let caret = (next as NSString).range(of: "257").upperBound
+        colors.edited(from: Array(start.utf16), to: Array(next.utf16), caret: caret)
+        let change = try XCTUnwrap(colors.change(to: tokens(next), count: next.utf16.count))
+        XCTAssertEqual(change.tokens.map { (next as NSString).substring(with: $0.range) }, ["257"])
+        colors.forget()
+        XCTAssertEqual(colors.change(to: tokens(next), count: next.utf16.count)?.tokens.count, 100)
+    }
+
+    func testAStepBackKeepsTheColorsItBroughtBack() {
+        let start = "let a = 1\rlet b = 2\r", next = start + "let c = 3\r"
+        var colors = FileColors(count: start.utf16.count)
+        _ = colors.change(to: tokens(start), count: start.utf16.count)
+        colors.edited(from: Array(start.utf16), to: Array(next.utf16), caret: next.utf16.count)
+        _ = colors.change(to: tokens(next), count: next.utf16.count)
+        colors.restored()
+        XCTAssertNil(colors.change(to: tokens(start), count: start.utf16.count))
+        colors.edited(from: Array(start.utf16), to: Array(next.utf16), caret: next.utf16.count)
+        let change = colors.change(to: tokens(next), count: next.utf16.count)
+        XCTAssertEqual(change?.tokens.map { (next as NSString).substring(with: $0.range) }, ["let", "3"])
+        colors.restored()
+        colors.edited(from: Array(next.utf16), to: Array(start.utf16), caret: start.utf16.count)
+        XCTAssertEqual(colors.change(to: tokens(start), count: start.utf16.count)?.tokens.count, 4)
+    }
+
+    func testTypingRightAfterAStepBackColorsOnlyWhatWasTyped() {
+        let start = (1...50).map { "let a\($0) = \($0)\r" }.joined(), next = start + "let c = 3\r"
+        var colors = FileColors(count: start.utf16.count)
+        colors.restored(to: .init(tokens: tokens(start), count: start.utf16.count))
+        XCTAssertNil(colors.change(to: tokens(start), count: start.utf16.count))
+        colors.restored(to: .init(tokens: tokens(start), count: start.utf16.count))
+        colors.edited(from: Array(start.utf16), to: Array(next.utf16), caret: next.utf16.count)
+        let change = colors.change(to: tokens(next), count: next.utf16.count)
+        XCTAssertEqual(change?.tokens.map { (next as NSString).substring(with: $0.range) }, ["let", "3"])
+    }
+
+    func testAWholeFileIsColoredInParts() {
+        let text = (1...50).map { "let a\($0) = \($0)\r" }.joined(), count = text.utf16.count, all = tokens(text)
+        var colors = FileColors(count: count), ranges: [NSRange] = [], found: [FileColors.Token] = []
+        while let change = colors.change(to: all, count: count, most: 30) {
+            XCTAssertEqual(change.range.location, ranges.last.map(NSMaxRange) ?? 0)
+            ranges.append(change.range)
+            found += change.tokens
+            XCTAssertEqual(colors.isPartlyColored, ranges.count < 4)
+        }
+        XCTAssertEqual(ranges.count, 4)
+        XCTAssertEqual(ranges.last.map(NSMaxRange), count)
+        XCTAssertEqual(found, all)
+        colors.forget()
+        let first = colors.change(to: all, count: count, most: 30)
+        let next = text + "let z = 1\r"
+        colors.edited(from: Array(text.utf16), to: Array(next.utf16), caret: next.utf16.count)
+        let rest = colors.change(to: tokens(next), count: next.utf16.count)
+        XCTAssertEqual(rest?.range.location, first.map { NSMaxRange($0.range) })
+        XCTAssertEqual(rest?.tokens.count, 72)
+    }
+
+    func testPlainTextStaysAsItIs() {
+        var colors = FileColors(count: 5)
+        XCTAssertNil(colors.change(to: [], count: 5))
+        colors.edited(from: Array("notes".utf16), to: Array("notes!".utf16), caret: 6)
+        XCTAssertNil(colors.change(to: [], count: 6))
+    }
+
+    func testColorsFindTheirPlaceBetweenWindowsLineEnds() {
+        let source = "let a\r\nlet b // c\r\nlet d"
+        let document = WorkspaceFileDocument(path: "a.swift", text: source)
+        let shown = (source.replacingOccurrences(of: "\r\n", with: "\r")) as NSString
+        let words = FileColors.shown(document).map { shown.substring(with: $0.range).trimmingCharacters(in: .newlines) }
+        XCTAssertEqual(words, ["let", "let", "// c", "let"])
+    }
+
     @MainActor
     func testAnEditIsKeptAsADraftUntilItIsSaved() async throws {
         let folder = URL.temporaryDirectory.appending(path: "yardlet-edit-\(UUID().uuidString)")

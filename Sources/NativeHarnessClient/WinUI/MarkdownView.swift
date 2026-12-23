@@ -384,7 +384,11 @@ enum MarkdownView {
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()
         block.lineHeight = (ConversationStyle.codeSize * 1.45).rounded()
-        let tokens = TranscriptCodeSyntax.tokens(in: code, language: language)
+        color(block, code, TranscriptCodeSyntax.tokens(in: code, language: language))
+        return block
+    }
+
+    static func color(_ block: TextBlock, _ code: String, _ tokens: [TranscriptCodeSyntax.Token]) {
         var cursor = code.startIndex
         func append(_ words: Substring, color: SolidColorBrush?) {
             guard !words.isEmpty else { return }
@@ -396,20 +400,10 @@ enum MarkdownView {
         for token in tokens {
             guard let range = Range(token.range, in: code), range.lowerBound >= cursor else { continue }
             append(code[cursor..<range.lowerBound], color: nil)
-            append(code[range], color: color(token.kind))
+            append(code[range], color: ConversationStyle.codeColor(token.kind).brush)
             cursor = range.upperBound
         }
         append(code[cursor...], color: nil)
-        return block
-    }
-
-    private static func color(_ kind: TranscriptCodeSyntax.Kind) -> SolidColorBrush {
-        switch kind {
-        case .comment: WindowsTheme.secondaryText.brush
-        case .string: ConversationStyle.codeString.brush
-        case .keyword: ConversationStyle.codeKeyword.brush
-        case .number: ConversationStyle.codeNumber.brush
-        }
     }
 
     private static func rule() -> Border {

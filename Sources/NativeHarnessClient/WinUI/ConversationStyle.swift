@@ -36,6 +36,14 @@ enum ConversationStyle {
     static let codeString = ThemeColor(light: .rgb(0.17, 0.39, 0.22), dark: .rgb(0.65, 0.84, 0.60))
     static let codeKeyword = ThemeColor(light: .rgb(0.45, 0.21, 0.64), dark: .rgb(0.83, 0.67, 0.96))
     static let codeNumber = ThemeColor(light: .rgb(0.12, 0.34, 0.62), dark: .rgb(0.58, 0.77, 0.96))
+    static func codeColor(_ kind: TranscriptCodeSyntax.Kind) -> ThemeColor {
+        switch kind {
+        case .comment: WindowsTheme.secondaryText
+        case .string: codeString
+        case .keyword: codeKeyword
+        case .number: codeNumber
+        }
+    }
     static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12))
     static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16))
     static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20))

@@ -1,0 +1,143 @@
+import Foundation
+import UWP
+import WinAppSDK
+import WinUI
+
+@MainActor
+final class FileEditorPaint {
+    private static let undoLimit: UInt32 = 1_000
+    private static let partsAtOnce = 50
+    private static let statesKept = 40
+
+    private let box: RichEditBox
+    private let read: @MainActor () -> String
+    private var colors: FileColors
+    private var wanted: (shown: String, tokens: [FileColors.Token])?
+    private var isLoaded = false
+    private var isWaiting = false
+    private var isComposing = false
+    private var keepsRedo = false
+    private var painted: Set<Int> = []
+    private var states: [(text: Int, colors: FileColors.Painted)] = []
+    private var stepped: String?
+    private var next: Task<Void, Never>?
+    private(set) var isPainting = false
+
+    init(_ box: RichEditBox, count: Int, read: @escaping @MainActor () -> String) {
+        self.box = box
+        self.read = read
+        colors = FileColors(count: count)
+        box.document.undoLimit = 0
+        box.loaded.addHandler { [weak self] _, _ in self?.appeared() }
+        box.textCompositionStarted.addHandler { [weak self] _, _ in self?.isComposing = true }
+        box.textCompositionEnded.addHandler { [weak self] _, _ in
+            self?.isComposing = false
+            self?.paint()
+        }
+        box.actualThemeChanged.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.repaint() }
+        }
+    }
+
+    func edited(from old: String, to new: String) {
+        keepsRedo = canStep(back: false)
+        let isStep = keepsRedo || new == stepped
+        stepped = nil
+        if isStep {
+            let text = new.hashValue
+            guard painted.contains(text) else { return colors.forget() }
+            return colors.restored(to: states.last { $0.text == text }?.colors)
+        }
+        colors.edited(from: Array(old.utf16), to: Array(new.utf16), caret: Int(box.document.selection.endPosition))
+    }
+
+    func show(_ tokens: [FileColors.Token], in shown: String) {
+        wanted = (shown, tokens)
+        isWaiting = true
+        paint()
+    }
+
+    func paint() {
+        guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
+              let document = box.document, read() == wanted.shown else { return }
+        next?.cancel()
+        let started = Date()
+        let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count,
+                                   most: document.undoLimit == 0 ? .max : Self.partsAtOnce)
+        isWaiting = colors.isPartlyColored
+        if !isWaiting { remember(wanted.shown, colored: wanted.tokens) }
+        guard let change else { return }
+        isPainting = true
+        defer { isPainting = false }
+        _ = try? document.batchDisplayUpdates()
+        try? document.beginUndoGroup()
+        color(change.range, solid(WindowsTheme.text))
+        let kinds = TranscriptCodeSyntax.Kind.allCases.map { solid(ConversationStyle.codeColor($0)) }
+        for token in change.tokens { color(token.range, kinds[token.kind.rawValue]) }
+        try? document.endUndoGroup()
+        _ = try? document.applyDisplayUpdates()
+        let spent = Int(Date().timeIntervalSince(started) * 1_000)
+        QAEventLog.shared.write("files: colored \(change.tokens.count) parts of \(change.range.length) characters in \(spent) ms")
+        guard isWaiting else { return }
+        next = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(20))
+            if !Task.isCancelled { self?.paint() }
+        }
+    }
+
+    func step(back: Bool) {
+        guard !box.isReadOnly else { return }
+        let before = read()
+        defer { if read() != before { stepped = read() } }
+        while canStep(back: back), read() == before { move(back: back) }
+        guard !back else { return }
+        let reached = read()
+        while reached != before, canStep(back: false) {
+            move(back: false)
+            if read() != reached { return move(back: true) }
+        }
+    }
+
+    private func remember(_ shown: String, colored tokens: [FileColors.Token]) {
+        let text = shown.hashValue
+        painted.insert(text)
+        states.removeAll { $0.text == text }
+        if states.count >= Self.statesKept { states.removeFirst() }
+        states.append((text, .init(tokens: tokens, count: shown.utf16.count)))
+    }
+
+    private func canStep(back: Bool) -> Bool {
+        (try? back ? box.document.canUndo() : box.document.canRedo()) ?? false
+    }
+
+    private func move(back: Bool) {
+        if back { try? box.document.undo() } else { try? box.document.redo() }
+    }
+
+    private func appeared() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        paint()
+        box.document.undoLimit = Self.undoLimit
+    }
+
+    private func repaint() {
+        colors.forget()
+        painted = []
+        states = []
+        isWaiting = true
+        keepsRedo = false
+        paint()
+    }
+
+    private func color(_ range: NSRange, _ color: UWP.Color) {
+        guard let text = try? box.document.getRange(Int32(range.location), Int32(NSMaxRange(range))) else { return }
+        text.characterFormat.foregroundColor = color
+    }
+
+    private func solid(_ color: ThemeColor) -> UWP.Color {
+        let base = WindowsThemeSurface.canvas.native(in: WindowsTheme.isDark ? .dark : .light)
+        let ground = ThemeTone(WindowsTheme.canvas.color).over(base)
+        return UWP.Color(ThemeTone(color.color).over(ground))
+    }
+}

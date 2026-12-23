@@ -249,6 +249,7 @@ final class WorkspaceFilesPane {
         if reconnected { load(force: true) }
         draw(Drawn(place: place))
         show(edits)
+        if let document = state.document { editor?.color(document) }
     }
 
     private func currentEdits() -> Edits {
@@ -526,14 +527,17 @@ final class WorkspaceFilesPane {
         log.write("files: at line \(line)")
     }
 
+    private func isLarge(_ document: WorkspaceFileDocument) -> Bool {
+        document.lineStarts.count > EditableFileText.lineLimit || document.text.utf8.count > EditableFileText.characterLimit
+    }
+
     private func heldBack(_ document: WorkspaceFileDocument) -> String? {
         if document.isPartial { return L10n.string("Large file: only its beginning is shown") }
         if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
         if WorkspaceFileLocation(relativePath: document.path).isOutsideWorkspace {
             return L10n.string("Outside the task's folder: not editable here")
         }
-        if !document.isEditable || document.lineStarts.count > EditableFileText.lineLimit
-            || document.text.utf8.count > EditableFileText.characterLimit {
+        if !document.isEditable || isLarge(document) {
             return L10n.string("Large file: shown without syntax highlighting or editing")
         }
         return L10n.string("Mixed line endings or unusual characters: not editable here")
@@ -555,6 +559,10 @@ final class WorkspaceFilesPane {
         let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
                                                   characterLimit: Self.previewCharacterLimit)
         let text = SidePanelParts.code(excerpt.text.isEmpty ? " " : excerpt.text, tone: .primary)
+        if !document.tokens.isEmpty, !isLarge(document) {
+            text.inlines.clear()
+            MarkdownView.color(text, excerpt.text, document.tokens)
+        }
         text.isTextSelectionEnabled = true
         text.verticalAlignment = .top
         return lines(of: document, count: excerpt.lineCount, element: text, notice: reason ?? heldBack(document),

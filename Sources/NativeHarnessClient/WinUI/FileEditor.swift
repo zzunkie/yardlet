@@ -12,6 +12,10 @@ final class FileEditor {
     var onLines: @MainActor (Int) -> Void = { _ in }
     private let text: EditableFileText
     private var current: String
+    private var colored: Foundation.UUID?
+    private var paint: FileEditorPaint?
+    private var hasNewWords = false
+    private var isCheckDue = false
 
     init?(_ document: WorkspaceFileDocument) {
         guard document.isEditable, document.sourceDigest != nil, let text = EditableFileText(document.text) else { return nil }
@@ -34,8 +38,13 @@ final class FileEditor {
         try? box.document.setText(.none, text.shown)
         spaceLines()
         guard read() == text.shown else { return nil }
-        try? box.document.clearUndoRedoHistory()
-        box.textChanged.addHandler { [weak self] _, _ in self?.edited() }
+        paint = FileEditorPaint(box, count: current.utf16.count) { [weak self] in self?.read() ?? "" }
+        color(document)
+        box.textChanging.addHandler { [weak self] _, args in
+            guard let self, args?.isContentChanging == true, self.paint?.isPainting != true else { return }
+            self.hasNewWords = true
+        }
+        box.textChanged.addHandler { [weak self] _, _ in self?.changed() }
         box.paste.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
             args.handled = true
@@ -45,6 +54,16 @@ final class FileEditor {
     }
 
     var lineCount: Int { EditableFileText.lineCount(of: current) }
+
+    func color(_ document: WorkspaceFileDocument) {
+        guard document.highlightID != colored else {
+            paint?.paint()
+            return
+        }
+        guard document.text == text.source(from: current) else { return }
+        colored = document.highlightID
+        paint?.show(FileColors.shown(document), in: current)
+    }
 
     func applyFont() {
         box.fontFamily = CodeFont.shared.family()
@@ -77,10 +96,24 @@ final class FileEditor {
         return text.shown(in: words)
     }
 
+    private func changed() {
+        guard !hasNewWords else {
+            hasNewWords = false
+            return edited()
+        }
+        guard !isCheckDue else { return }
+        isCheckDue = true
+        Task { [weak self] in
+            self?.isCheckDue = false
+            self?.edited()
+        }
+    }
+
     func edited() {
         let next = read()
         guard next != current else { return }
         let lines = lineCount
+        paint?.edited(from: current, to: next)
         current = next
         if lineCount != lines { onLines(lineCount) }
         onEdit(text.source(from: next))
@@ -92,6 +125,9 @@ final class FileEditor {
         case (0x53, true, false):
             args.handled = true
             onSave()
+        case (0x5A, true, _), (0x59, true, false):
+            args.handled = true
+            paint?.step(back: press.key == 0x5A && !press.shift)
         case (VK_TAB, false, false):
             args.handled = true
             try? box.document.selection.typeText("\t")

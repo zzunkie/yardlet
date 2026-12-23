@@ -39,7 +39,8 @@ struct EditableFileText: Equatable, Sendable {
 
     func shown(in box: String) -> String {
         let words = box.hasSuffix("\r") ? box.dropLast() : box[...]
-        guard words.unicodeScalars.contains(where: softBreaks.contains) else { return String(words) }
+        guard words.utf8.contains(where: { $0 == 0x0B || $0 == 0x0C || $0 == 0xE2 }),
+              words.unicodeScalars.contains(where: softBreaks.contains) else { return String(words) }
         return String(String.UnicodeScalarView(words.unicodeScalars.map { softBreaks.contains($0) ? "\r" : $0 }))
     }
 
