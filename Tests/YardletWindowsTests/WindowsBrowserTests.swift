@@ -172,6 +172,15 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertNil(BrowserPanelCommand.of(press(0x30), inPage: false))
     }
 
+    func testAPickedElementIsNamedByItsSite() {
+        let element = BrowserComment(pageURL: "https://example.com/a", target: "button \"Buy\"", selector: "#buy", html: "<b>",
+                                     x: 1, y: 2, viewportWidth: 3, viewportHeight: 4)
+        XCTAssertEqual(element.chipLabel, "button \"Buy\" · example.com")
+        XCTAssertEqual(element.chipHelp, "button \"Buy\"\n#buy\nhttps://example.com/a")
+        XCTAssertTrue(BrowserPanelCommand.isEscape(TerminalKeys.Press(key: 0x1B)))
+        XCTAssertFalse(BrowserPanelCommand.isEscape(TerminalKeys.Press(key: 0x1B, control: true)))
+    }
+
     func testMarksAreDrawnOnAScreenshot() throws {
         let white = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAMgAAAB4CAIAAAA48Cq8AAAA6ElEQVR42u3SMQ0AAAzDsPIn3XKYtM+GECWFB5EAY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsuBgnfDcpeVW71QAAAABJRU5ErkJggg=="))
         let marks = [BrowserAgentMark(label: "e1", box: BrowserAgentBox(x: 10, y: 30, width: 40, height: 20)),

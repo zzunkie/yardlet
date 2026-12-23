@@ -32,6 +32,8 @@ final class BrowserPanel {
     private let reload = BrowserPanel.button("\u{E72C}", "Reload")
     private let popups = BrowserPanel.button("\u{E78B}", "Pop-ups were blocked on this page.")
     private let more = BrowserPanel.button("\u{E712}", "Browser settings")
+    private let pick = BrowserPanel.button("\u{E8B0}", "Select an element")
+    private let pickFill = Border()
     private let zoom = Button()
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
@@ -69,12 +71,15 @@ final class BrowserPanel {
     private let profile = Border()
     private var drawnProfile: String?
     private var drawnStage: WebPageStage?
+    private var picker: BrowserElementPicker?
+    private let attach: @MainActor (BrowserComment) -> Void
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog,
-         onClose: @escaping @MainActor () -> Void) {
+         attach: @escaping @MainActor (BrowserComment) -> Void, onClose: @escaping @MainActor () -> Void) {
+        self.attach = attach
         self.session = session
         self.workspace = workspace
         self.client = client
@@ -225,6 +230,7 @@ final class BrowserPanel {
     }
 
     private func release(_ tab: BrowserTab) {
+        stopPicking()
         if tab.panel === self {
             client.setPanelKeyboard(false, on: tab)
             tab.panel = nil
@@ -359,6 +365,7 @@ final class BrowserPanel {
             errorMessage = failed == nil ? message : BrowserPanelText.message(for: BrowserTabOpenFailure(message: message, limit: limit))
             errorAddress = nil
         case .terminated(let reason):
+            picker = nil
             statusText = nil
             errorMessage = L10n.format("The browser process ended (%@).", reason)
         default:
@@ -378,6 +385,11 @@ final class BrowserPanel {
 
 extension BrowserPanel {
     func take(_ press: TerminalKeys.Press, inPage: Bool) -> Bool {
+        if picker != nil, BrowserPanelCommand.isEscape(press) {
+            stopPicking()
+            draw()
+            return true
+        }
         guard let command = BrowserPanelCommand.of(press, inPage: inPage) else { return false }
         perform(command)
         return true
@@ -657,6 +669,9 @@ extension BrowserPanel {
         trailing.verticalAlignment = .center
         popups.visibility = .collapsed
         trailing.children.append(popups)
+        pickFill.child = pick
+        pickFill.cornerRadius = ComposerParts.corners(7)
+        trailing.children.append(pickFill)
         trailing.children.append(profile)
         trailing.children.append(more)
         try? Grid.setColumn(trailing, 2)
@@ -670,6 +685,7 @@ extension BrowserPanel {
         forward.click.addHandler { [weak self] _, _ in self?.navigate(.forward) }
         reload.click.addHandler { [weak self] _, _ in self?.navigate(self?.tab?.isLoading == true ? .stop : .reload) }
         zoom.click.addHandler { [weak self] _, _ in self?.perform(.zoom(.reset)) }
+        pick.click.addHandler { [weak self] _, _ in self?.togglePicking() }
         more.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             try? self.menu().showAt(self.more)
@@ -823,6 +839,7 @@ extension BrowserPanel {
         back.isEnabled = tab?.canGoBack ?? false
         forward.isEnabled = tab?.canGoForward ?? false
         reload.isEnabled = tab != nil
+        drawPick()
         let word = L10n.string(isLoading ? "Stop" : "Reload")
         (reload.content as? FontIcon)?.glyph = isLoading ? "\u{E711}" : "\u{E72C}"
         try? AutomationProperties.setName(reload, word)
@@ -839,6 +856,74 @@ extension BrowserPanel {
         drawDownloads()
         drawDialog()
         if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+    }
+
+    private func drawPick() {
+        pick.isEnabled = tab != nil && tab?.openFailure == nil
+        pickFill.background = picker == nil ? nil : WindowsTheme.selectedFill.brush
+        try? ToolTipService.setToolTip(pick, L10n.string(picker == nil ? "Select an element to attach to your message"
+            : "Stop selecting (Esc)"))
+    }
+
+    private func togglePicking() {
+        defer { draw() }
+        if picker != nil { return stopPicking() }
+        guard let tab else { return }
+        let picker = BrowserElementPicker(devTools: tab.devTools)
+        self.picker = picker
+        picker.onPick = { [weak self, weak tab, weak picker] node in
+            guard let self, let tab, let picker, self.picker === picker else { return }
+            self.picked(node, on: tab)
+        }
+        picker.onCancel = { [weak self] in
+            self?.stopPicking()
+            self?.draw()
+        }
+        focusPage()
+        Task { [weak self] in
+            do {
+                try await picker.start()
+                self?.log.write("browser: picking an element")
+            } catch {
+                guard let self, self.picker === picker else { return }
+                self.picker = nil
+                self.showNotice(L10n.string("This page cannot pick an element."))
+                self.draw()
+            }
+        }
+    }
+
+    private func stopPicking() {
+        guard let picker else { return }
+        self.picker = nil
+        Task { await picker.stop() }
+    }
+
+    private func picked(_ node: Int64, on tab: BrowserTab) {
+        let picker = picker
+        self.picker = nil
+        draw()
+        let broker = WindowsAgentToolService.shared.broker
+        Task { [weak self, attach, log] in
+            await picker?.stop()
+            do {
+                let found = try await BrowserElementPicker.describe(
+                    node, pageURL: tab.currentURL ?? "", on: tab.devTools, scrub: broker.scrubPageText,
+                    hidesCredentials: broker.hidesCredentials)
+                var comment = found.comment
+                if let png = found.png {
+                    comment.image = await Task.detached(priority: .userInitiated) {
+                        try? ComposerAttachmentIntake.storePastedImage(png)
+                    }.value
+                }
+                attach(comment)
+                log.write("browser: picked \(comment.target) with\(comment.image == nil ? "out" : "") a picture")
+            } catch {
+                log.write("browser: element not attached: \(error)")
+                self?.showNotice(L10n.string("The element could not be attached."))
+                self?.draw()
+            }
+        }
     }
 
     private var profiles: BrowserTaskProfiles? {

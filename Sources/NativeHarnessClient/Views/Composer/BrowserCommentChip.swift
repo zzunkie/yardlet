@@ -9,33 +9,24 @@ struct BrowserCommentChip: View {
 
     static func title(count: Int) -> String { BrowserComment.countTitle(count) }
 
-    static func label(_ comment: BrowserComment) -> String {
-        guard let host = URL(string: comment.pageURL)?.host(), !host.isEmpty else { return comment.target }
-        return "\(comment.target) · \(host)"
-    }
-
-    static func tooltip(_ comment: BrowserComment) -> String {
-        [comment.target, comment.selector, comment.pageURL].joined(separator: "\n")
-    }
-
     var body: some View {
         if let image = comment.image {
             HStack(spacing: 6) {
                 ComposerImageChip(url: image, name: comment.target, onMarkup: markup(image), onRemove: onRemove)
-                Text(Self.label(comment))
+                Text(comment.chipLabel)
                     .font(.yardlet(.caption2, scale: interfaceScale))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .frame(maxWidth: 160, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .help(Self.tooltip(comment))
+            .help(comment.chipHelp)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("Picked element"))
-            .accessibilityValue(Self.label(comment))
+            .accessibilityValue(comment.chipLabel)
         } else {
-            ComposerLabelChip(symbol: "cursorarrow.rays", label: Self.label(comment), onRemove: onRemove)
-                .help(Self.tooltip(comment))
+            ComposerLabelChip(symbol: "cursorarrow.rays", label: comment.chipLabel, onRemove: onRemove)
+                .help(comment.chipHelp)
         }
     }
 

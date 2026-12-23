@@ -58,6 +58,7 @@ final class TaskSidePanel {
     private let workspaces: TaskWorkspaceStore?
     private let log: QAEventLog
     var keepsRail: @MainActor () -> Bool = { false }
+    var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
     private let grip: SidePanelGrip
     private var separator: Border { grip.view }
     private var remoteLayout = TaskWorkspacePreferences()
@@ -299,7 +300,10 @@ final class TaskSidePanel {
                                                 openPage: openPage, onClose: close))
         case let (.browser, .local(id, _, _)):
             content = browserWorkspace.flatMap { workspace in
-                workspace.browserClient.map { .browser(BrowserPanel(session: id, workspace: workspace, client: $0, log: log, onClose: close)) }
+                workspace.browserClient.map { client in
+                    .browser(BrowserPanel(session: id, workspace: workspace, client: client, log: log,
+                                          attach: { [weak self] in self?.attachElement(id, $0) }, onClose: close))
+                }
             }
         case (.browser, .remote):
             break

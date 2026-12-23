@@ -47,6 +47,9 @@ transparent under them.
 of the app's own thread, though, so the message loop (`XamlApplication.keyDown`) sees each key first: the browser's
 shortcuts are carried out, then the window's, and the rest goes to the page.
 
+**Picking an element.** The toolbar's button turns on DevTools' own picker (`BrowserElementPicker`, as on the Mac), and the
+element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page.
+
 **While an agent works in a page**, a cover lies over it, and the message loop takes the keys meant for the page, except
 Ctrl+C. A click on the cover or a key names the way to take the page back. A file chooser an agent's click opened waits in a bar:
 the agent answers it, or the person chooses.
@@ -136,6 +139,6 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 
 ## 7. Not built yet
 
-- In the panel: picking an element and a window of its own.
+- In the panel: a window of its own.
 - The memory saver.
 - Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

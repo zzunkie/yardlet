@@ -166,6 +166,13 @@ enum BrowserCommentPrompt {
 }
 
 extension BrowserComment {
+    var chipLabel: String {
+        guard let host = URL(string: pageURL)?.host(), !host.isEmpty else { return target }
+        return "\(target) · \(host)"
+    }
+
+    var chipHelp: String { [target, selector, pageURL].joined(separator: "\n") }
+
     static func countTitle(_ count: Int) -> String {
         count == 1 ? L10n.string("1 annotation") : L10n.format("%lld annotations", count)
     }

@@ -12,6 +12,7 @@ final class ComposerAttachments {
     var canStartCommand: () -> Bool? = { nil }
     var onStartCommand: () -> Void = {}
     var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
+    var removeComment: (BrowserComment.ID) -> Void = { _ in }
     var connectors: () -> ComposerConnectorList? = { nil }
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
     var onConnectorSignIn: (UUID) -> Void = { _ in }
@@ -21,6 +22,7 @@ final class ComposerAttachments {
     private let log: QAEventLog
     private var shown: [CodexUserInput]?
     private var shownMentions: [WorkspaceFileMatch] = []
+    private var shownComments: [BrowserComment] = []
     private var menuCarriesImages: Bool?
 
     private static let thumbnailSide: Double = 48
@@ -139,10 +141,11 @@ final class ComposerAttachments {
         return toggle
     }
 
-    func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = []) {
-        guard attachments != shown || mentions != shownMentions else { return }
+    func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = [], comments: [BrowserComment] = []) {
+        guard attachments != shown || mentions != shownMentions || comments != shownComments else { return }
         shown = attachments
         shownMentions = mentions
+        shownComments = comments
         chips.children.clear()
         for match in mentions {
             chips.children.append(chip(.mention(name: match.name, path: match.url)) { [weak self] in
@@ -152,7 +155,10 @@ final class ComposerAttachments {
         for (index, input) in attachments.enumerated() {
             chips.children.append(chip(input) { [weak self] in self?.remove(at: index) })
         }
-        chipRow.visibility = attachments.isEmpty && mentions.isEmpty ? .collapsed : .visible
+        for comment in comments {
+            chips.children.append(chip(comment) { [weak self] in self?.removeComment(comment.id) })
+        }
+        chipRow.visibility = chips.children.size == 0 ? .collapsed : .visible
     }
 
     func paste(_ args: TextControlPasteEventArgs?) {
@@ -189,15 +195,45 @@ final class ComposerAttachments {
         target.draft.removeAttachment(at: index)
     }
 
+    private func chip(_ comment: BrowserComment, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
+        let name = "\(L10n.string("Picked element")): \(comment.chipLabel)"
+        guard let image = comment.image else {
+            let chip = labelChip(comment.chipLabel, glyph: "\u{E8B0}", remove: remove)
+            try? AutomationProperties.setName(chip, name)
+            try? ToolTipService.setToolTip(chip, comment.chipHelp)
+            return chip
+        }
+        let words = ComposerParts.label(comment.chipLabel, size: 11, weight: 400)
+        words.textWrapping = .wrap
+        words.maxLines = 2
+        words.maxWidth = 160
+        words.verticalAlignment = .center
+        let row = StackPanel()
+        row.orientation = .horizontal
+        row.spacing = 6
+        row.children.append(thumbnail(image, name: comment.target, remove: remove))
+        row.children.append(words)
+        try? AutomationProperties.setName(row, name)
+        try? ToolTipService.setToolTip(row, comment.chipHelp)
+        return row
+    }
+
     private func chip(_ input: CodexUserInput, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = input.chipLabel
         if case let .localImage(url, _) = input, url.isFileURL {
             return thumbnail(url, name: name, remove: remove)
         }
+        let chip = labelChip(name, glyph: Self.glyph(for: input), remove: remove)
+        try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
+        try? ToolTipService.setToolTip(chip, name)
+        return chip
+    }
+
+    private func labelChip(_ name: String, glyph: String, remove: @escaping @MainActor () -> Void) -> Border {
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 4
-        row.children.append(ComposerParts.glyph(Self.glyph(for: input), size: 10))
+        row.children.append(ComposerParts.glyph(glyph, size: 10))
         let words = ComposerParts.label(name, size: 11, weight: 400)
         words.maxWidth = 220
         row.children.append(words)
@@ -208,8 +244,6 @@ final class ComposerAttachments {
         chip.cornerRadius = ComposerParts.corners(12)
         chip.background = WindowsTheme.subtleFill.brush
         chip.child = row
-        try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
-        try? ToolTipService.setToolTip(chip, name)
         return chip
     }
 

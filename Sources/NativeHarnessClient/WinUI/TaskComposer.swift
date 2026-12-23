@@ -112,6 +112,10 @@ final class TaskComposer {
             return ComposerMentionList.Source(draft: self.model.composerDrafts.tasks.draft(for: session.id),
                                               roots: [session.workspaceURL] + session.additionalRootURLs)
         }
+        attachments.removeComment = { [weak self] id in
+            guard let self, let task = self.sessionID else { return }
+            self.model.composerDrafts.tasks.draft(for: task).browserComments.removeAll { $0.id == id }
+        }
         attachments.canStartCommand = { [weak self] in
             guard let self, self.commandSource != nil else { return nil }
             return !ComposerKeys.canSend(self.card.field.text)
@@ -219,8 +223,8 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, edit, limit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.editState,
+        let (state, text, notice, carried, comments, edit, limit) = withObservationTracking {
+            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.editState,
              draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -248,7 +252,7 @@ final class TaskComposer {
             card.showNotice(notice)
             if let notice, !notice.isEmpty { log.write("notice: \(notice)") }
         }
-        attachments.redraw(carried)
+        attachments.redraw(carried, comments: comments)
         showEdit(edit)
         guard let state else { return }
         let previous = shown
@@ -405,7 +409,8 @@ final class TaskComposer {
 
     private func showSendable() {
         let held = shown?.isHeld ?? true
-        let carries = sessionID.map { !model.composerDrafts.tasks.draft(for: $0).attachments.isEmpty } ?? false
+        let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
+        let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held
             && (ComposerKeys.canSend(card.field.text) || carries))
     }

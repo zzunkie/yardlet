@@ -197,6 +197,9 @@ final class TaskSurfacePane {
 
     private func connectTerminal() {
         sidePanel.terminal = terminal
+        sidePanel.attachElement = { [model] task, element in
+            model.composerDrafts.tasks.draft(for: task).browserComments.append(element)
+        }
         terminal.windowHandle = window.handle
         sidePanel.windowHandle = window.handle
         terminal.onLeave = { [weak self] in self?.composer.focus() }
