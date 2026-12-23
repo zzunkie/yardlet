@@ -206,7 +206,10 @@ read nothing in it, whatever mode the files inside have.
   the answers of interrupted turns) are kept in `~/.yardlet/codex-timeline-items/<task UUID>.json` as
   `[CodexPersistedTimelineItem]` JSON, the latest 500 cards per task. At launch, a value still left under the older
   preference key (`NativeHarnessClient.codexTimelineItems.<task UUID>`) is moved to the file unchanged and the key is
-  deleted; if the file already exists, the file is kept. Archiving or deleting the task deletes the file.
+  deleted; if the file already exists, the file is kept. Archiving or deleting the task deletes the file. A streaming
+  task saves its file about once a second and whenever a card changes, so only the cards that changed since the last
+  save are encoded again and joined with the rest (`CodexEncodedCards`); what is kept for that goes a minute after a
+  task stops saving, with the next save of another.
 - **Messages that joined a running turn:** read cache entries of every harness have an optional field
   `joinsRunningTurn` (Bool). It is written as `true` only for a follow-up message that Claude Code, or Antigravity with
   "Send now in Antigravity tasks" on, read at the next step of a running turn; otherwise the key is absent. Older caches read it as nil, and older builds ignore the key. The

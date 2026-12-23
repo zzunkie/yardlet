@@ -512,6 +512,11 @@ struct UserDefaultsCodexTimelineItemRepository: CodexTimelineItemRepository {
 
 struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
     let directoryURL: URL
+    private let encoded = CodexEncodedCards()
+
+    init(directoryURL: URL) {
+        self.directoryURL = directoryURL
+    }
 
     static func live(
         homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -527,11 +532,12 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
     }
 
     func save(_ items: [CodexPersistedTimelineItem], for sessionID: UUID) {
-        guard let data = try? JSONEncoder().encode(items) else { return }
+        guard let data = try? encoded.file(of: items, for: sessionID) else { return }
         write(data, for: sessionID)
     }
 
     func remove(for sessionID: UUID) {
+        encoded.forget(sessionID)
         let url = fileURL(for: sessionID)
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
         try? FileManager.default.removeItem(at: url)
