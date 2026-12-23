@@ -4545,6 +4545,8 @@
 "Rename Browser Profile" = "브라우저 프로필 이름 변경";
 "Delete the profile “%@”?" = "“%@” 프로필을 삭제할까요?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "이 프로필의 로그인과 사이트 데이터가 이 Mac에서 삭제됩니다. 이 프로필을 쓰던 작업은 공유 프로필로 옮겨집니다.";
+"A new profile starts with no sign-ins. Sign in on its tabs." = "새 프로필은 로그인 없이 시작합니다. 이 프로필의 탭에서 로그인하세요.";
+"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "이 프로필의 로그인과 사이트 데이터가 이 PC에서 삭제됩니다. 이 프로필을 쓰던 작업은 공유 프로필로 옮겨집니다.";
 "Used by 1 task" = "작업 1개가 사용 중";
 "Used by %lld tasks" = "작업 %lld개가 사용 중";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "고른 사이트는 “%@” 프로필을 쓰는 작업에서 로그인된 상태로 열립니다. 그 프로필에 이미 있던 해당 사이트의 쿠키는 바뀝니다.";

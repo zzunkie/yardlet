@@ -38,6 +38,15 @@ enum WebPageRules {
         }
     }
 
+    static func leftProfileFolders(_ names: [String], keeping kept: Set<String>) -> [String] {
+        let prefix = "wv2profile_", kept = Set(kept.map { prefix + $0.lowercased() })
+        return names.filter { name in
+            let name = name.lowercased()
+            return name.hasPrefix(prefix + "temporary-")
+                || name.hasPrefix(prefix + BrowserTaskProfiles.namedFolderPrefix.lowercased()) && !kept.contains(name)
+        }
+    }
+
     static func loadError(_ status: CoreWebView2WebErrorStatus, httpStatus: Int) -> (code: Int, name: String) {
         if httpStatus >= 400 { return (-379, "ERR_HTTP_RESPONSE_CODE_FAILURE") }
         switch status {

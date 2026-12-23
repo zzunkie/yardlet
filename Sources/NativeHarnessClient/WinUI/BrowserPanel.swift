@@ -66,6 +66,8 @@ final class BrowserPanel {
     private var drawnDownloads: [BrowserDownload] = []
     private var drawnDialog: BrowserJavaScriptDialog?
     private var presentedChooser: Int?
+    private let profile = Border()
+    private var drawnProfile: String?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
@@ -113,7 +115,8 @@ final class BrowserPanel {
         reads += 1
         let read = reads
         let (shown, items) = withObservationTracking {
-            (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID), stripItems())
+            _ = profiles.map { ($0.choice(for: session), $0.namedProfiles) }
+            return (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID), stripItems())
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -644,7 +647,9 @@ extension BrowserPanel {
         trailing.orientation = .horizontal
         trailing.verticalAlignment = .center
         popups.visibility = .collapsed
-        for button in [popups, more] { trailing.children.append(button) }
+        trailing.children.append(popups)
+        trailing.children.append(profile)
+        trailing.children.append(more)
         try? Grid.setColumn(trailing, 2)
         toolbar.children.append(trailing)
     }
@@ -708,6 +713,12 @@ extension BrowserPanel {
         add("Actual Size", "Ctrl+0", enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
         menu.items.append(MenuFlyoutSeparator())
         add("Open Developer Tools", "F12", enabled: isOpen) { [weak self] in self?.perform(.devTools) }
+        if let profiles, !profiles.isPillShown(for: session) {
+            let choices = MenuFlyoutSubItem()
+            choices.text = L10n.string("Profile")
+            profileItems().forEach { choices.items.append($0) }
+            menu.items.append(choices)
+        }
         let address = key.flatMap(workspace.browserTabAddress)
         add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
             self?.openOutside(self?.key)
@@ -771,6 +782,7 @@ extension BrowserPanel {
         try? AutomationProperties.setName(reload, word)
         try? ToolTipService.setToolTip(reload, word)
         drawPopups()
+        drawProfile()
         drawZoom()
         drawBars()
         drawCover()
@@ -781,6 +793,41 @@ extension BrowserPanel {
         drawDownloads()
         drawDialog()
         if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+    }
+
+    private var profiles: BrowserTaskProfiles? {
+        BrowserTaskProfiles.isTaskless(session) ? nil : AppBrowser.shared.profiles
+    }
+
+    private func drawProfile() {
+        guard let profiles, profiles.isPillShown(for: session) else { return profile.child = nil }
+        let choice = profiles.choice(for: session), title = choice.title(in: profiles)
+        guard profile.child == nil || drawnProfile != title else { return }
+        drawnProfile = title
+        let pill = ComposerParts.control(title: title, glyph: BrowserProfileParts.glyph(of: choice), chevron: true,
+                                         name: L10n.format("Browser profile: %@", title))
+        try? ToolTipService.setToolTip(pill, choice.help(in: profiles))
+        pill.click.addHandler { [weak self] sender, _ in
+            guard let self, let button = sender as? Button else { return }
+            let menu = MenuFlyout()
+            self.profileItems().forEach { menu.items.append($0) }
+            try? menu.showAt(button)
+        }
+        profile.child = pill
+    }
+
+    private func profileItems() -> [MenuFlyoutItemBase] {
+        guard let profiles else { return [] }
+        let session = session
+        return BrowserProfileParts.items(profiles, session: session, choose: {
+            AppBrowser.shared.chooseProfile($0, for: session)
+        }, create: { [weak self] in
+            BrowserProfileParts.askName(L10n.string("New Browser Profile"), action: L10n.string("Create"), explains: true,
+                                        over: self?.view.xamlRoot) {
+                guard let made = profiles.addNamedProfile(name: $0) else { return }
+                AppBrowser.shared.chooseProfile(.named(made.id), for: session)
+            }
+        })
     }
 
     private func drawPopups() {

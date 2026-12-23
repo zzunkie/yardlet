@@ -4545,6 +4545,8 @@
 "Rename Browser Profile" = "ブラウザプロファイルの名前を変更";
 "Delete the profile “%@”?" = "プロファイル「%@」を削除しますか?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの Mac から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
+"A new profile starts with no sign-ins. Sign in on its tabs." = "新しいプロファイルはログインなしで始まります。このプロファイルのタブでログインしてください。";
+"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの PC から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
 "Used by 1 task" = "1 件のタスクが使用中";
 "Used by %lld tasks" = "%lld 件のタスクが使用中";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "選んだサイトは、プロファイル「%@」を使うタスクでログインした状態で開きます。そのプロファイルにあるそれらのサイトの Cookie は置き換えられます。";

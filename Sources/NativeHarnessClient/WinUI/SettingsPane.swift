@@ -26,6 +26,7 @@ final class SettingsPane {
     private let usage: TokenUsageSettings
     private let connectors: ConnectorSettings?
     private let browser: CatalogSettingRows?
+    private let browserProfiles: BrowserProfileSettings?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
@@ -57,6 +58,7 @@ final class SettingsPane {
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         browser = AppBrowser.isAvailable
             ? CatalogSettingRows(YardletSettingCatalog.rows(in: .browser, context: context()), log: log, context: context) : nil
+        browserProfiles = AppBrowser.isAvailable ? BrowserProfileSettings(browser: .shared, log: log) : nil
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
@@ -102,7 +104,7 @@ final class SettingsPane {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
         for more in [general.places, appearance.places, instructions?.places, connectors?.places,
-                     browser?.places, remote?.places,
+                     browser?.places, browserProfiles?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
@@ -206,6 +208,7 @@ final class SettingsPane {
             if let connectors { panel.children.append(connectors.view) }
         case .browser:
             if let browser { panel.children.append(browser.view) }
+            if let browserProfiles { panel.children.append(browserProfiles.view) }
         case .instructions:
             if let instructions { panel.children.append(instructions.view) }
         case .remote:

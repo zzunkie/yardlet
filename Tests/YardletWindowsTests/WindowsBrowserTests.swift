@@ -196,6 +196,14 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertThrowsError(try BrowserAgentWorkspaceFile.privateCopy(of: outside, roots: [task], in: folder))
     }
 
+    func testOnlyFoldersOfGoneProfilesAreRemoved() {
+        let kept = "Profile-0E2B1A9C-0000-4000-8000-000000000001"
+        XCTAssertEqual(WebPageRules.leftProfileFolders([
+            "Default", "WV2Profile_default", "WV2Profile_temporary-3ee4", "ShaderCache",
+            "WV2Profile_" + kept.lowercased(), "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002"
+        ], keeping: [kept]), ["WV2Profile_temporary-3ee4", "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002"])
+    }
+
     func testAPermissionIsKeptForItsSite() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

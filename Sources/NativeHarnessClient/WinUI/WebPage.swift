@@ -195,6 +195,10 @@ final class WebPage {
         }
     }
 
+    func deleteProfile() {
+        try? core?.profile?.delete()
+    }
+
     func setDark(_ isDark: Bool) {
         core?.profile?.preferredColorScheme = isDark ? .dark : .light
     }

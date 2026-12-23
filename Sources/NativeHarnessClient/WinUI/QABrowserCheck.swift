@@ -64,6 +64,7 @@ final class QABrowserCheck {
             await downloads(tab)
             await refuses(tab)
             await separatesProfiles()
+            await deletesAProfile()
             await closes(tab)
             await QABrowserAgentCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await recovers(tab)
@@ -264,6 +265,25 @@ final class QABrowserCheck {
         report("a task's own profile is separate", same == "shared" && apart == "null", "\(same), \(apart)")
         client.closeTabs(forSession: shared)
         client.closeTabs(forSession: other)
+    }
+
+    private func deletesAProfile() async {
+        let profiles = AppBrowser.shared.profiles, task = UUID()
+        guard let made = profiles.addNamedProfile(name: "검사") else { return report("a profile is made", false) }
+        profiles.choose(.named(made.id), for: task)
+        guard let old = try? client.openTab(forSession: task, url: folder.appending(path: "first.html").absoluteString,
+                                            viewport: BrowserViewport(width: 800, height: 600, scale: 1)) else {
+            return report("a page opens in a named profile", false)
+        }
+        _ = await wait { !old.title.isEmpty && !old.isLoading }
+        let apart = await value("localStorage.getItem('who')", in: old)
+        AppBrowser.shared.removeNamedProfile(made.id)
+        var now: BrowserTab? { client.tabs(forSession: task).first }
+        let moved = await wait(12) { now !== old && now?.title.isEmpty == false && now?.isLoading == false }
+        let who = if let now { await value("localStorage.getItem('who')", in: now) } else { "no tab" }
+        report("a deleted profile's tabs move to the shared one", apart == "null" && moved && who == "shared",
+               "\(apart), then \(who), \(now?.crash?.status ?? "no crash")")
+        client.closeTabs(forSession: task)
     }
 
     private func closes(_ tab: BrowserTab) async {

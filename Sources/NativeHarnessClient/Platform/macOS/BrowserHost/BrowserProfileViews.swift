@@ -1,32 +1,11 @@
 import SwiftUI
 
 extension BrowserTaskProfiles.Choice {
-    @MainActor
-    func title(in profiles: BrowserTaskProfiles) -> String {
-        switch self {
-        case .shared: L10n.string("Shared")
-        case .temporary: L10n.string("Private")
-        case .named(let id): profiles.namedProfile(id)?.name ?? L10n.string("Shared")
-        }
-    }
-
     var systemName: String {
         switch self {
         case .shared: "person.2"
         case .temporary: "hand.raised"
         case .named: "person.crop.circle"
-        }
-    }
-
-    @MainActor
-    func help(in profiles: BrowserTaskProfiles) -> String {
-        switch self {
-        case .shared:
-            L10n.string("This task uses the shared browser profile, with your sign-ins.")
-        case .temporary:
-            L10n.string("This task starts with no cookies or site data, and they are gone once its tabs close.")
-        case .named(let id):
-            L10n.format("This task uses the browser profile “%@”.", profiles.namedProfile(id)?.name ?? "")
         }
     }
 }
@@ -58,10 +37,6 @@ struct BrowserProfilePill: View {
     let session: UUID
     let choose: @MainActor @Sendable (BrowserTaskProfiles.Choice) -> Void
     let newProfile: () -> Void
-
-    static func isShown(_ profiles: BrowserTaskProfiles, session: UUID) -> Bool {
-        profiles.choice(for: session) != .shared || !profiles.namedProfiles.isEmpty
-    }
 
     var body: some View {
         let current = profiles.choice(for: session)
@@ -151,7 +126,7 @@ struct BrowserProfilesSettingsView: View {
             }
             ForEach(profiles.namedProfiles) { profile in
                 Divider()
-                SettingsRow(title: profile.name, detail: usage(of: profile)) {
+                SettingsRow(title: profile.name, detail: profiles.usage(of: profile)) {
                     Menu {
                         Button(L10n.string("Rename…")) { renaming = profile }
                         Button(L10n.string("Import from Another Browser…")) { importLogins(profile) }
@@ -188,15 +163,6 @@ struct BrowserProfilesSettingsView: View {
             Button(L10n.string("Cancel"), role: .cancel) {}
         } message: { _ in
             Text(L10n.string("Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared."))
-        }
-    }
-
-    private func usage(of profile: BrowserTaskProfiles.NamedProfile) -> String? {
-        let count = profiles.sessions(using: profile.id).count
-        return switch count {
-        case 0: nil
-        case 1: L10n.string("Used by 1 task")
-        default: L10n.format("Used by %lld tasks", Int64(count))
         }
     }
 }

@@ -29,6 +29,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
 | `BrowserTabStrip.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The panel's tabs, address field with its suggestions, start page, and its bars, dialog, find and download rows |
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
+| `BrowserProfileParts.swift` | The profile menu, its button in the panel and the profiles in Settings |
 | `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
 | `QABrowserCheck.swift`, `QABrowserAgentCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
 
@@ -105,7 +106,11 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 - The environment's folder is `Browser` in Yardlet's data folder (`%LOCALAPPDATA%\Yardlet\Browser`). WebView2 keeps
   its own folder `EBWebView` there and a folder for each profile in it, and seals cookies with DPAPI.
 - A task's profile ([BROWSER_SESSION_ISOLATION](../BROWSER_SESSION_ISOLATION.md)) is a WebView2 profile: the shared one
-  is `Default`, a named one `Profile-<id>`, and a temporary one an InPrivate profile that ends with its last page.
+  is `Default`, a named one `Profile-<id>`, and a temporary one an InPrivate profile that ends with its last page. The
+  person picks one in the panel, and makes, renames and deletes named ones in Settings › Browser
+  (`BrowserProfileParts.swift`). A task's tabs open again at their addresses when its profile changes.
+- A deleted profile is deleted by WebView2 with the pages that use it. WebView2 keeps a folder for each profile, also for
+  a temporary one, so the folders no profile is named for go when the browser starts (`AppBrowser.removeLeftProfiles`).
 - Tracking prevention is off, since the macOS browser has none and pages should behave the same on both.
 
 ## 5. The bindings and the library
@@ -126,6 +131,6 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 
 ## 7. Not built yet
 
-- In the panel: viewport sizes, picking an element, a window of its own and choosing a profile.
+- In the panel: viewport sizes, picking an element and a window of its own.
 - The memory saver.
-- Removing the folder of a named profile that was deleted, and turning passkeys off for one.
+- Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

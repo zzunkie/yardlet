@@ -21,6 +21,7 @@ final class AppBrowser {
 
     var client: BrowserHostClient {
         if let started { return started }
+        removeLeftProfiles()
         let client = BrowserHostClient { [unowned self] in
             let host = try WebPageHost(folder: self.root, choices: self.choices, downloads: QABrowserCheck.folder)
             self.host = host
@@ -40,6 +41,29 @@ final class AppBrowser {
         }
         started = client
         return client
+    }
+
+    func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {
+        guard profiles.choose(choice, for: session) else { return }
+        client.reopenTabs(forSession: session, cause: .profileChanged)
+    }
+
+    func removeNamedProfile(_ id: BrowserTaskProfiles.NamedProfile.ID) {
+        let name = BrowserTaskProfiles.namedFolderPrefix + id.uuidString
+        host?.deleteProfile(name)
+        for session in profiles.removeNamedProfile(id) { client.reopenTabs(forSession: session, cause: .profileChanged) }
+        choices.forget(profile: name)
+    }
+
+    private func removeLeftProfiles() {
+        let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
+        let folder = root.appending(path: "EBWebView", directoryHint: .isDirectory)
+        Task.detached(priority: .utility) {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+            for name in WebPageRules.leftProfileFolders(names, keeping: kept) {
+                try? FileManager.default.removeItem(at: folder.appending(path: name))
+            }
+        }
     }
 
     func shutDown() {

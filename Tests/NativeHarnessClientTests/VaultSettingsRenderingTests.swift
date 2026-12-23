@@ -92,7 +92,7 @@ final class VaultSettingsRenderingTests: XCTestCase {
                 Image(systemName: "globe").foregroundStyle(.secondary)
                 Text("Pull requests · GitHub").font(.system(size: 13)).lineLimit(1)
                 Spacer(minLength: 8)
-                if BrowserProfilePill.isShown(profiles, session: session) {
+                if profiles.isPillShown(for: session) {
                     BrowserProfilePill(profiles: profiles, session: session, choose: { _ in }, newProfile: {})
                 }
                 ParityHeaderSymbol(systemName: "ellipsis")
@@ -128,8 +128,8 @@ final class VaultSettingsRenderingTests: XCTestCase {
             }
             for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 4), name) }
         }
-        XCTAssertFalse(BrowserProfilePill.isShown(BrowserTaskProfiles(root: root.appending(path: "empty")),
-                                                  session: shared), "no control until the person uses a profile")
+        XCTAssertFalse(BrowserTaskProfiles(root: root.appending(path: "empty")).isPillShown(for: shared),
+                       "no control until the person uses a profile")
         try WindowlessRender.hostedInBothAppearances("settings-browser-profiles", in: directory,
                                                      size: NSSize(width: 600, height: 260)) { appearance in
             settings().environment(\.colorScheme, appearance.colorScheme).background(ParityTheme.canvas)

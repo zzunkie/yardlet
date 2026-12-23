@@ -4756,6 +4756,8 @@
 "Rename Browser Profile" = "Rename Browser Profile";
 "Delete the profile “%@”?" = "Delete the profile “%@”?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared.";
+"A new profile starts with no sign-ins. Sign in on its tabs." = "A new profile starts with no sign-ins. Sign in on its tabs.";
+"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared.";
 "Used by 1 task" = "Used by 1 task";
 "Used by %lld tasks" = "Used by %lld tasks";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced.";

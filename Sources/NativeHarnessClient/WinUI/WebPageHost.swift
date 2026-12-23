@@ -55,6 +55,10 @@ final class WebPageHost: BrowserHostConnection {
         pages[tab]?.show(in: panel, use: use)
     }
 
+    func deleteProfile(_ name: String) {
+        pages.values.first { WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
+    }
+
     func park(_ tab: BrowserTabID, from panel: Panel) {
         guard let page = pages[tab], page.holder === panel else { return }
         page.park(in: parking.opened())

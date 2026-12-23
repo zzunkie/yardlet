@@ -1164,7 +1164,7 @@ struct BrowserHostPane: View {
                         .help(L10n.string("The agent is using this browser"))
                         .accessibilityLabel(L10n.string("The agent is using this browser"))
                 }
-                if let profiles = controller.taskProfiles, BrowserProfilePill.isShown(profiles, session: controller.session) {
+                if let profiles = controller.taskProfiles, profiles.isPillShown(for: controller.session) {
                     BrowserProfilePill(profiles: profiles, session: controller.session,
                                        choose: { controller.chooseProfile($0) }, newProfile: { isCreatingProfile = true })
                 }
@@ -1333,7 +1333,7 @@ struct BrowserHostPane: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            if let profiles = controller.taskProfiles, !BrowserProfilePill.isShown(profiles, session: controller.session) {
+            if let profiles = controller.taskProfiles, !profiles.isPillShown(for: controller.session) {
                 Menu(L10n.string("Profile")) {
                     BrowserProfileMenuContent(profiles: profiles, session: controller.session,
                                               choose: { controller.chooseProfile($0) }, newProfile: { isCreatingProfile = true })
