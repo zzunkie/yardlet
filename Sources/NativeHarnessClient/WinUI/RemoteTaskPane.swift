@@ -93,6 +93,7 @@ final class RemoteTaskPane {
         try? Grid.setRow(composer.view, 2)
         view.children.append(composer.view)
 
+        timeline.docksPlan = true
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.confirmAnswer = { [weak self] _, response in await self?.confirm(response) ?? false }
         timeline.loadEarlier = { [weak self] in

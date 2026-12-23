@@ -20,6 +20,7 @@ struct ConversationTurnContext {
     var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
+    var dockedPlanTurnID: String? = nil
     var suggestions: TaskSuggestionActions? = nil
     var agents: ConversationAgentActions? = nil
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
@@ -102,15 +103,17 @@ final class ConversationTurnElement {
         let foldsWork = turn.foldsWork
         let workShows = !foldsWork || showsWorkDetails
         let live = ConversationLiveWork.make(turn, harness: context.harness, workspaceURL: context.workspaceURL)
+        let isDocked = turn.status == .running && turn.id == context.dockedPlanTurnID
+        let plan = isDocked ? nil : turn.plan
 
         for item in turn.prompt { add(item, offersEdit: true) }
         for item in turn.notices { add(item) }
         if turn.drawsHeader(foldsWork: foldsWork) { putHeader(foldsWork: foldsWork) }
         if workShows {
-            if let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
+            if let plan { put("plan", from: plan) { planCard(plan) } }
             for run in ConversationLiveWork.listedRuns(turn) { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
         } else {
-            if turn.status == .running, let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
+            if turn.status == .running, let plan { put("plan", from: plan) { planCard(plan) } }
             for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
         }
         for item in turn.answers { add(item) }

@@ -65,6 +65,13 @@ final class ConversationTimeline {
     private var find = ConversationFindModel()
     private var findGeneration = 0
     private var scrolledTo: ConversationFindScrollRequest?
+    private let marks = ConversationTurnMarks()
+    private let latest = ConversationLatestButton()
+    private let planDock = ConversationPlanDock()
+    private var chosenTurn: String?
+    private var returnsTo: ConversationPlaces.Place?
+    private var dockedPlanTurnID: String?
+    var docksPlan = false
 
     init(answersFromComposer: Bool = false) {
         self.answersFromComposer = answersFromComposer
@@ -77,6 +84,13 @@ final class ConversationTimeline {
         view.children.append(history)
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
+        try? Grid.setRow(planDock.view, 1)
+        view.children.append(planDock.view)
+        view.children.append(marks.view)
+        view.children.append(latest.view)
+        latest.onPress = { [weak self] in self?.showLatest() }
+        marks.onMore = { [weak self] in self?.showMore() }
+        marks.onChoose = { [weak self] in self?.show(turn: $0) }
         view.children.append(findBar.view)
         stack.spacing = ConversationStyle.turnSpacing
         stack.padding = Thickness(left: WindowsTheme.conversationInset, top: ConversationStyle.topPadding,
@@ -88,6 +102,7 @@ final class ConversationTimeline {
             self.dock.fit(height: self.view.actualHeight)
         }
         turnsPanel.spacing = ConversationStyle.turnSpacing
+        turnsPanel.sizeChanged.addHandler { [weak self] _, _ in self?.followPlace(byReader: false) }
         history.horizontalScrollBarVisibility = .disabled
         loadMore.content = L10n.string("Load more history")
         loadMore.visibility = .collapsed
@@ -160,6 +175,7 @@ final class ConversationTimeline {
 
     private func element(of turnID: String) -> ConversationTurnElement? {
         guard let shown else { return nil }
+        returnsTo = nil
         while window.hides(turnID, in: shown.presentation) { window = window.widened() }
         if drawn[turnID] == nil {
             show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
@@ -180,8 +196,12 @@ final class ConversationTimeline {
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
               requestNote: String? = nil) {
         if conversationID != self.conversationID {
+            rememberPlace()
             self.conversationID = conversationID
             opensAtEnd = true
+            chosenTurn = nil
+            returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
+            planDock.show(nil, of: nil)
             window = ConversationTurnWindow()
             dock.show(nil, count: 0)
             self.placeholder = nil
@@ -199,6 +219,9 @@ final class ConversationTimeline {
             shown = nil
             loadMore.visibility = .collapsed
             dock.show(nil, count: 0)
+            planDock.show(nil, of: nil)
+            marks.show([], hasMore: false)
+            latest.isShown = false
             let placeholder = placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
             guard self.placeholder != placeholder || !order.isEmpty else { return }
             turnsPanel.children.clear()
@@ -223,8 +246,74 @@ final class ConversationTimeline {
         let loadsMore = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal)
         loadMore.visibility = loadsMore ? .visible : .collapsed
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
+        marks.show(windowed.turns.map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         draw(windowed, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(presentation)) }
+        returnToPlace(in: presentation)
+        followPlace(byReader: false)
+    }
+
+    private func top(of turnID: String) -> Double? {
+        guard let element = drawn[turnID],
+              let top = try? element.view.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y else { return nil }
+        return Double(top)
+    }
+
+    private var turnInView: String? {
+        let line = history.verticalOffset + ConversationStyle.topPadding + 8
+        var low = 0, high = order.count
+        while low < high {
+            let middle = (low + high) / 2
+            guard let top = top(of: order[middle]) else { return nil }
+            if top <= line { low = middle + 1 } else { high = middle }
+        }
+        return order.isEmpty ? nil : order[max(0, low - 1)]
+    }
+
+    private func followPlace(byReader: Bool) {
+        let isAtEnd = isAtEnd
+        latest.isShown = shown != nil && !isAtEnd && history.viewportHeight >= 60
+        if byReader { chosenTurn = nil }
+        marks.focus(on: chosenTurn ?? (isAtEnd ? order.last : turnInView))
+    }
+
+    private func rememberPlace() {
+        guard let conversationID, shown != nil, !order.isEmpty, returnsTo == nil else { return }
+        guard !isAtEnd, let turn = turnInView, let top = top(of: turn) else {
+            ConversationPlaces.shared.forget(conversationID)
+            return
+        }
+        ConversationPlaces.shared.keep(.init(turnID: turn, offset: history.verticalOffset - top), of: conversationID)
+    }
+
+    private func returnToPlace(in presentation: ConversationPresentation) {
+        guard let place = returnsTo, presentation.turns.contains(where: { $0.id == place.turnID }) else { return }
+        returnsTo = nil
+        guard element(of: place.turnID) != nil else { return }
+        try? view.updateLayout()
+        guard let top = top(of: place.turnID) else { return }
+        scroll(to: max(0, top + place.offset), animated: false)
+        try? view.updateLayout()
+    }
+
+    private func show(turn turnID: String) {
+        returnsTo = nil
+        chosenTurn = turnID
+        guard element(of: turnID) != nil else { return }
+        try? view.updateLayout()
+        guard let top = top(of: turnID) else { return }
+        scroll(to: max(0, top - ConversationStyle.topPadding), animated: true)
+    }
+
+    private func showLatest() {
+        returnsTo = nil
+        chosenTurn = nil
+        if let shown, !find.isPresented, window != ConversationTurnWindow() {
+            window = ConversationTurnWindow()
+            show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+        }
+        try? view.updateLayout()
+        scroll(to: history.scrollableHeight, animated: true)
     }
 
     private func fitColumn() {
@@ -251,6 +340,8 @@ final class ConversationTimeline {
         lastSeen = now
         let byReader = moved && !scrollsItself
         if !isMoving { scrollsItself = false }
+        if byReader { returnsTo = nil }
+        followPlace(byReader: byReader)
         guard now.viewport >= 60, topLoading.shouldLoad(offset: now.offset, userDriven: byReader, key: earlierKey)
         else { return }
         Task { @MainActor [weak self] in self?.showMore() }
@@ -281,6 +372,12 @@ final class ConversationTimeline {
         context.links = placedLinks
         context.connectorViews = connectorViews
         context.surface = surface
+        let plan = docksPlan ? presentation.composerPlan(hasWaitingRequest: presentation.turns.contains { !$0.requests.isEmpty }) : nil
+        let planTurnID = plan == nil ? nil : presentation.turns.last?.id
+        let undocked = planTurnID == dockedPlanTurnID ? [] : [planTurnID, dockedPlanTurnID].compactMap(\.self)
+        dockedPlanTurnID = planTurnID
+        context.dockedPlanTurnID = planTurnID
+        planDock.show(plan, of: planTurnID)
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit
@@ -302,7 +399,8 @@ final class ConversationTimeline {
             pendingCount += turn.requests.count
             if let element = drawn[turn.id] {
                 let limitRedraws = limitChanged && turn.id == presentation.turns.last?.id
-                if redrawsAll || limitRedraws || !(turn.isUnchanged(from: element.turn) || turn == element.turn) {
+                let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
+                if redrawsAll || limitRedraws || undocked.contains(turn.id) || !isSame {
                     element.update(turn, context: context)
                 }
                 next[turn.id] = element

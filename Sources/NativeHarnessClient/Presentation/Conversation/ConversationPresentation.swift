@@ -249,6 +249,16 @@ enum ConversationTurnStatus: Equatable, Sendable {
         case .running, .unknown: false
         }
     }
+
+    var words: String {
+        switch self {
+        case .running: L10n.string("Running")
+        case .completed: L10n.string("Completed")
+        case .interrupted: L10n.string("Interrupted")
+        case .failed: L10n.string("Failed")
+        case .unknown: L10n.string("Unknown")
+        }
+    }
 }
 
 struct ConversationTurnTiming: Equatable, Sendable {
