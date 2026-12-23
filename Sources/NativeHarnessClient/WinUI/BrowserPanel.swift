@@ -1,0 +1,885 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class BrowserPanel {
+    private enum Cover: Equatable {
+        case start(pages: [BrowserStartPageView.Site], sites: [BrowserStartPageView.Site])
+        case failure(title: String, message: String, action: String)
+    }
+
+    private struct Bars: Equatable {
+        var isUnresponsive = false
+        var permission: BrowserPermissionPrompt?
+        var app: BrowserExternalAppQuestion?
+        var notice: String?
+    }
+
+    let view = Grid()
+    private let session: UUID
+    private let workspace: TaskWorkspaceState
+    private let client: BrowserHostClient
+    private let log: QAEventLog
+    private let strip = BrowserTabStrip()
+    private let address = BrowserAddressField()
+    private let toolbar = Grid()
+    private let back = BrowserPanel.button("\u{E72B}", "Back")
+    private let forward = BrowserPanel.button("\u{E72A}", "Forward")
+    private let reload = BrowserPanel.button("\u{E72C}", "Reload")
+    private let popups = BrowserPanel.button("\u{E78B}", "Pop-ups were blocked on this page.")
+    private let more = BrowserPanel.button("\u{E712}", "Browser settings")
+    private let zoom = Button()
+    private let findRow = BrowserFindRow()
+    private let barStack = StackPanel()
+    private let page = Grid()
+    private let stage = Grid()
+    private let cover = Border()
+    private let bubble = Border()
+    private let bubbleText = ComposerParts.label("", size: 11.5)
+    private let dialogCard = BrowserDialogCard()
+    private let downloadStack = StackPanel()
+    private var key: UUID?
+    private var tab: BrowserTab?
+    private var tabsObserver: UUID?
+    private var reads = 0
+    private var scaleReads = 0
+    private var isStopped = false
+    private var isCovered = false
+    private var errorMessage: String?
+    private var errorAddress: String?
+    private var pendingError: (address: String, message: String)?
+    private var isBlankPage = true
+    private var notice: String?
+    private var noticeTask: Task<Void, Never>?
+    private var alwaysAllowsApp = false
+    private var statusText: String?
+    private var findResult: BrowserFindResult?
+    private var downloads: [BrowserDownload] = []
+    private var drawnBars = Bars()
+    private var drawnCover: Cover?
+    private var drawnDownloads: [BrowserDownload] = []
+    private var drawnDialog: BrowserJavaScriptDialog?
+    private(set) var hasPageKeyboard = false
+    private(set) var hasControlKeyboard = false
+
+    init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog,
+         onClose: @escaping @MainActor () -> Void) {
+        self.session = session
+        self.workspace = workspace
+        self.client = client
+        self.log = log
+        strip.closePanel = onClose
+        place()
+        connect()
+        tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
+        followScale()
+    }
+
+    func start() {
+        follow()
+    }
+
+    func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        if let tabsObserver { client.removeTabsObserver(tabsObserver, forSession: session) }
+        tabsObserver = nil
+        noticeTask?.cancel()
+        if let tab { release(tab) }
+        if WebPageKeys.panel === self { WebPageKeys.panel = nil }
+    }
+
+    private func setCovered(_ covered: Bool) {
+        guard !isStopped, covered != isCovered else { return }
+        isCovered = covered
+        if let tab { client.setPanelOccluded(covered, on: tab) }
+    }
+
+    private func follow() {
+        guard !isStopped else { return }
+        reads += 1
+        let read = reads
+        let (shown, items) = withObservationTracking {
+            (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID), stripItems())
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.reads else { return }
+                self.follow()
+            }
+        }
+        strip.show(items)
+        if let shown, shown != key { show(shown) }
+        draw()
+    }
+
+    private func stripItems() -> [BrowserTabStrip.Item] {
+        let shown = TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID)
+        return TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels).map { key in
+            let tab = workspace.browserTabs.tab(key)
+            return BrowserTabStrip.Item(
+                key: key, title: BrowserTabTitle.make(pageTitle: tab?.title ?? "", address: tab?.address),
+                address: tab?.address, favicon: tab?.favicon, isLoading: tab?.isLoading ?? false, isShown: key == shown,
+                isOpen: workspace.isBrowserTabOpen(key), isMuted: tab?.isMuted ?? false,
+                isPlaying: tab?.audio == .playing, isWaiting: tab?.wait != nil)
+        }
+    }
+
+    private func show(_ key: UUID) {
+        self.key = key
+        if let tab { release(tab) }
+        clearError()
+        closeFind(focusingPage: false)
+        let saved = workspace.browserTabs.tab(key)?.address ?? ""
+        address.place(saved)
+        isBlankPage = BrowserTabAddress.isBlank(saved)
+        open()
+    }
+
+    private var viewport: BrowserViewport {
+        guard stage.actualWidth > 0, stage.actualHeight > 0 else { return .offscreenDefault }
+        return BrowserViewport(width: stage.actualWidth, height: stage.actualHeight, scale: 1)
+    }
+
+    private func open() {
+        guard let key else { return }
+        do {
+            let existed = client.tab(key: key, forSession: session) != nil
+            let opened = try workspace.openBrowserEngineTab(key, viewport: viewport)
+            if !existed, let opened, opened.lastPageURL == nil, isBlankPage {
+                Task { [weak self] in
+                    guard let self, !self.isStopped, self.key == key else { return }
+                    self.address.focus()
+                }
+            }
+        } catch is BrowserTabLimitError {
+            errorMessage = L10n.string("Tab limit reached. Close a tab to open a new one.")
+        } catch {
+            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+        }
+        tabsChanged()
+    }
+
+    private func tabsChanged() {
+        guard !isStopped, let key else { return }
+        let current = client.tab(key: key, forSession: session)
+        if current !== tab {
+            if let tab { release(tab) }
+            if let current { adopt(current) }
+        }
+        strip.show(stripItems())
+        draw()
+    }
+
+    private func adopt(_ tab: BrowserTab) {
+        self.tab = tab
+        clearError()
+        findResult = nil
+        alwaysAllowsApp = false
+        tab.panel = self
+        if let failure = tab.openFailure { errorMessage = BrowserPanelText.message(for: failure) }
+        tab.eventHandler = { [weak self, weak tab] event in
+            guard let self, let tab, self.tab === tab else { return }
+            self.handle(event)
+            self.draw()
+        }
+        client.attachPanel(to: tab, occluded: isCovered)
+        AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
+            guard let self, let tab, self.tab === tab else { return }
+            self.used(use, on: tab)
+        }
+        let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
+        address.show(shown)
+        isBlankPage = BrowserTabAddress.isBlank(shown)
+        log.write("browser: showing tab \(tab.id)")
+    }
+
+    private func release(_ tab: BrowserTab) {
+        if tab.panel === self {
+            client.setPanelKeyboard(false, on: tab)
+            tab.panel = nil
+            tab.eventHandler = nil
+        }
+        client.detachPanel(from: tab, occluded: isCovered)
+        AppBrowser.shared.host?.park(tab.id, from: stage)
+        self.tab = nil
+        hasPageKeyboard = false
+        statusText = nil
+        downloads = []
+    }
+
+    private func used(_ use: WebPage.Use, on tab: BrowserTab) {
+        switch use {
+        case .pressed:
+            tab.notePersonInput()
+        case .focus(let isFocused):
+            hasPageKeyboard = isFocused
+            if isFocused { WebPageKeys.panel = self }
+            client.setPanelKeyboard(isFocused, on: tab)
+        }
+    }
+
+    func typed() {
+        tab?.notePersonInput(edits: true)
+    }
+
+    private func clearError() {
+        errorMessage = nil
+        errorAddress = nil
+        pendingError = nil
+    }
+
+    private func showError(_ message: String, at address: String) {
+        errorMessage = message
+        errorAddress = address
+    }
+
+    private func showNotice(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.closeNotice()
+        }
+        draw()
+    }
+
+    private func closeNotice() {
+        noticeTask?.cancel()
+        notice = nil
+        draw()
+    }
+
+    private func handle(_ event: BrowserHostEvent) {
+        switch event {
+        case .statusText(_, let text):
+            statusText = BrowserPanelText.status(text, carriesFilledValue: client.carriesFilledValue)
+        case .address(_, let url):
+            statusText = nil
+            address.show(url)
+            isBlankPage = BrowserTabAddress.isBlank(url)
+            if let pending = pendingError, BrowserURLPolicy.sameAddress(url, pending.address) {
+                pendingError = nil
+                showError(pending.message, at: url)
+            } else if let errorAddress, !BrowserURLPolicy.sameAddress(url, errorAddress) {
+                clearError()
+            }
+        case .loading(_, let isLoading, _, _):
+            if !isLoading, let url = tab?.currentURL { isBlankPage = BrowserTabAddress.isBlank(url) }
+            if isLoading {
+                pendingError = nil
+            } else if let pending = pendingError {
+                pendingError = nil
+                showNotice(L10n.format("Could not open %@.", BrowserTabAddress.short(pending.address)))
+            }
+        case .loadError(_, let url, let code, let message) where code != -3 && !BrowserPanelText.isCertificateError(code):
+            let text = "\(message) (\(code))\n\(url)"
+            if BrowserURLPolicy.sameAddress(tab?.currentURL, url) {
+                showError(text, at: url)
+            } else if tab?.isLoading == true {
+                pendingError = (url, text)
+            }
+        case .loadEnd(_, let url, let status):
+            if status > 0 || errorAddress.map({ !BrowserURLPolicy.sameAddress(url, $0) }) ?? false { clearError() }
+        case .navigationBlocked(_, let url):
+            showNotice(L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url))
+        case .pageCrashed:
+            statusText = nil
+            clearError()
+        case .externalAppHandled, .newDocument:
+            alwaysAllowsApp = false
+        case .download(_, let download):
+            record(download)
+        case .remoteDownloadStopped(_, let name):
+            showNotice(L10n.format("%@ was not downloaded: it started after this tab was used from another device. Download it here to keep it.", name))
+        case .findResult(_, let result):
+            findResult = result
+        case .failed(let message, let failed, let limit):
+            errorMessage = failed == nil ? message : BrowserPanelText.message(for: BrowserTabOpenFailure(message: message, limit: limit))
+            errorAddress = nil
+        case .terminated(let reason):
+            statusText = nil
+            errorMessage = L10n.format("The browser process ended (%@).", reason)
+        default:
+            break
+        }
+    }
+
+    private func record(_ download: BrowserDownload) {
+        if let index = downloads.firstIndex(where: { $0.id == download.id }) {
+            downloads[index] = download
+        } else {
+            downloads.append(download)
+            if downloads.count > 3 { downloads.removeFirst(downloads.count - 3) }
+        }
+    }
+}
+
+extension BrowserPanel {
+    func take(_ press: TerminalKeys.Press, inPage: Bool) -> Bool {
+        guard let command = BrowserPanelCommand.of(press, inPage: inPage) else { return false }
+        perform(command)
+        return true
+    }
+
+    func perform(_ command: BrowserPanelCommand) {
+        switch command {
+        case .find: openFind()
+        case .findNext: findAgain(backward: false)
+        case .findPrevious: findAgain(backward: true)
+        case .focusAddress: address.focus()
+        case .reload: navigate(.reload)
+        case .reloadIgnoringCache: navigate(.reloadIgnoringCache)
+        case .back: navigate(.back)
+        case .forward: navigate(.forward)
+        case .print:
+            guard let tab else { return }
+            tab.notePersonInput()
+            tab.send(.print(tab: tab.id))
+        case .devTools:
+            guard let tab, tab.openFailure == nil, tab.pendingAddress == nil else { return }
+            tab.send(.showDevTools(tab: tab.id, inspect: nil, over: nil))
+        case .newTab: newTab(after: nil)
+        case .closeTab: if let key { close([key]) }
+        case .reopenClosedTab: reopenClosedTab()
+        case .nextTab: showAdjacentTab(1)
+        case .previousTab: showAdjacentTab(-1)
+        case .selectTab(let number):
+            let keys = keys
+            let index = number == 9 ? keys.count - 1 : number - 1
+            if keys.indices.contains(index) { choose(keys[index]) }
+        case .zoom(let action):
+            guard let tab else { return }
+            tab.send(.zoom(tab: tab.id, action: action))
+        }
+    }
+
+    private var keys: [UUID] { TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels) }
+
+    private func choose(_ key: UUID) {
+        workspace.setPanels(TaskSurfaceNavigationProjection.showing(TaskSurfaceNavigationProjection.browserTabID(key),
+                                                                    in: workspace.panels))
+        follow()
+    }
+
+    private func showAdjacentTab(_ offset: Int) {
+        let keys = keys
+        guard keys.count > 1, let key, let index = keys.firstIndex(of: key) else { return }
+        choose(keys[(index + offset + keys.count) % keys.count])
+    }
+
+    private func newTab(after key: UUID?) {
+        guard workspace.openBrowserTab(after: key.map(TaskSurfaceNavigationProjection.browserTabID)) != nil else {
+            return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+        }
+        follow()
+    }
+
+    private func close(_ keys: [UUID]) {
+        workspace.closeSidePanelTabs(keys.map(TaskSurfaceNavigationProjection.browserTabID))
+        follow()
+    }
+
+    private func reopenClosedTab() {
+        do {
+            try workspace.reopenClosedBrowserTab(viewport: viewport)
+        } catch is BrowserTabLimitError {
+            showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+        } catch {
+            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+            draw()
+        }
+    }
+
+    private func perform(_ action: BrowserTabStrip.Action, on key: UUID) {
+        let keys = keys
+        switch action {
+        case .show: choose(key)
+        case .close: close([key])
+        case .closeOthers: close(keys.filter { $0 != key })
+        case .closeToTheRight: close(keys.firstIndex(of: key).map { Array(keys[($0 + 1)...]) } ?? [])
+        case .newToTheRight: newTab(after: key)
+        case .reload: workspace.reloadBrowserTab(key)
+        case .duplicate:
+            guard workspace.duplicateBrowserTab(key) != nil else {
+                return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+            }
+        case .copyAddress:
+            if let address = BrowserTabAddress.copiable(workspace.browserTabAddress(key)) { _ = ConversationStyle.copy(address) }
+        case .openOutside: openOutside(key)
+        case .mute(let isMuted): workspace.setBrowserTabMuted(key, isMuted)
+        }
+    }
+
+    private func openOutside(_ key: UUID?) {
+        guard let url = BrowserTabAddress.external(key.flatMap(workspace.browserTabAddress)) else { return }
+        WindowsBrowser.openLink(url)
+    }
+
+    private func navigate(_ action: BrowserNavigationAction) {
+        guard let tab else { return retry() }
+        let reloads = action == .reload || action == .reloadIgnoringCache
+        if reloads, tab.openFailure != nil { return retry() }
+        tab.notePersonInput()
+        if reloads { errorMessage = nil }
+        tab.send(.navigation(tab: tab.id, action: action))
+        draw()
+    }
+
+    private func retry() {
+        clearError()
+        if let tab, tab.openFailure != nil || tab.crash != nil {
+            reopen(tab)
+        } else if let tab {
+            tab.send(.navigation(tab: tab.id, action: .reload))
+        } else {
+            open()
+        }
+        draw()
+    }
+
+    private func reopen(_ tab: BrowserTab, at url: String? = nil) {
+        let address = url ?? tab.lastPageURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? "about:blank"
+        do {
+            try client.replace(tab, url: address.isEmpty ? "about:blank" : address)
+        } catch {
+            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+        }
+    }
+
+    private func go(to destination: String?, typed text: String) {
+        do {
+            let url = try destination ?? BrowserURLPolicy.addressFieldURL(text)
+            load(url, typed: true)
+        } catch {
+            showNotice(BrowserPanelText.message(for: error))
+        }
+    }
+
+    private func load(_ url: String, typed: Bool) {
+        clearError()
+        isBlankPage = false
+        if !typed { address.place(url) }
+        if let tab, tab.openFailure != nil {
+            reopen(tab, at: url)
+        } else if let tab {
+            tab.notePersonInput()
+            if typed { tab.noteTypedNavigation() }
+            tab.send(.navigate(tab: tab.id, url: url))
+        } else if let key {
+            workspace.browserTabs.setAddress(url, for: key)
+            open()
+        }
+        draw()
+        focusPage()
+    }
+
+    private func focusPage() {
+        guard let tab else { return }
+        tab.send(.focus(tab: tab.id, isFocused: true))
+    }
+
+    private func openFind() {
+        guard tab != nil else { return }
+        findRow.open()
+    }
+
+    private func findAgain(backward: Bool) {
+        if findRow.view.visibility != .visible { return openFind() }
+        guard let tab, !findRow.text.isEmpty else { return }
+        tab.send(.find(tab: tab.id, text: findRow.text, forward: !backward, matchCase: findRow.matchesCase, findNext: findResult != nil))
+    }
+
+    private func find(_ text: String, matchCase: Bool) {
+        findResult = nil
+        guard let tab else { return }
+        if text.isEmpty {
+            tab.send(.stopFinding(tab: tab.id, clearSelection: true))
+        } else {
+            tab.send(.find(tab: tab.id, text: text, forward: true, matchCase: matchCase, findNext: false))
+        }
+        draw()
+    }
+
+    private func closeFind(focusingPage: Bool = true) {
+        guard findRow.view.visibility == .visible else { return }
+        findRow.hide()
+        findResult = nil
+        guard let tab else { return }
+        tab.send(.stopFinding(tab: tab.id, clearSelection: true))
+        if focusingPage { focusPage() }
+    }
+
+    private func answerDialog(_ accept: Bool, _ text: String?) {
+        guard let tab, let dialog = drawnDialog else { return }
+        let hadKeyboard = dialogCard.hasKeyboard
+        tab.send(.javaScriptDialogResult(tab: tab.id, dialog: dialog.id, accepted: accept,
+                                         text: dialog.kind == .prompt ? text : nil))
+        draw()
+        if hadKeyboard { focusPage() }
+    }
+}
+
+extension BrowserPanel {
+    private static func button(_ glyph: String, _ name: String) -> Button {
+        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
+                                 radius: 7)
+    }
+
+    private func place() {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
+            let row = RowDefinition()
+            row.height = height
+            view.rowDefinitions.append(row)
+        }
+        placeToolbar()
+        page.children.append(stage)
+        cover.visibility = .collapsed
+        page.children.append(cover)
+        bubble.child = bubbleText
+        bubble.padding = Thickness(left: 7, top: 3, right: 7, bottom: 3)
+        bubble.maxWidth = 480
+        bubble.horizontalAlignment = .left
+        bubble.verticalAlignment = .bottom
+        bubble.background = WindowsTheme.elevated.brush
+        bubble.borderBrush = WindowsTheme.separator.brush
+        bubble.borderThickness = Thickness(left: 0, top: 1, right: 1, bottom: 0)
+        bubble.cornerRadius = CornerRadius(topLeft: 0, topRight: 5, bottomRight: 0, bottomLeft: 0)
+        bubble.isHitTestVisible = false
+        bubble.visibility = .collapsed
+        page.children.append(bubble)
+        page.children.append(dialogCard.view)
+        address.list.margin = Thickness(left: 100, top: 0, right: 10, bottom: 0)
+        page.children.append(address.list)
+        downloadStack.borderBrush = WindowsTheme.separator.brush
+        downloadStack.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
+        downloadStack.visibility = .collapsed
+        let rows: [FrameworkElement] = [strip.view, toolbar, findRow.view, barStack, page, downloadStack]
+        for (index, element) in rows.enumerated() {
+            try? Grid.setRow(element, Int32(index))
+            view.children.append(element)
+        }
+        page.sizeChanged.addHandler { [weak self] _, _ in self?.fitStage() }
+        try? AutomationProperties.setName(view, L10n.string("Browser"))
+    }
+
+    private func placeToolbar() {
+        toolbar.height = 40
+        toolbar.columnSpacing = 6
+        toolbar.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        toolbar.borderBrush = WindowsTheme.separator.brush
+        toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        SidebarStyle.columns(toolbar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let arrows = StackPanel()
+        arrows.orientation = .horizontal
+        arrows.spacing = 2
+        arrows.verticalAlignment = .center
+        for button in [back, forward, reload] { arrows.children.append(button) }
+        toolbar.children.append(arrows)
+        let box = Grid()
+        box.children.append(address.field)
+        ComposerParts.styleFlat(zoom, rest: WindowsTheme.selectedFill.brush)
+        zoom.height = 22
+        zoom.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        zoom.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
+        zoom.horizontalAlignment = .right
+        zoom.verticalAlignment = .center
+        zoom.fontSize = 11.5
+        zoom.visibility = .collapsed
+        box.children.append(zoom)
+        try? Grid.setColumn(box, 1)
+        toolbar.children.append(box)
+        let trailing = StackPanel()
+        trailing.orientation = .horizontal
+        trailing.verticalAlignment = .center
+        popups.visibility = .collapsed
+        for button in [popups, more] { trailing.children.append(button) }
+        try? Grid.setColumn(trailing, 2)
+        toolbar.children.append(trailing)
+    }
+
+    private func connect() {
+        strip.addTab = { [weak self] in self?.newTab(after: nil) }
+        strip.perform = { [weak self] action, key in self?.perform(action, on: key) }
+        back.click.addHandler { [weak self] _, _ in self?.navigate(.back) }
+        forward.click.addHandler { [weak self] _, _ in self?.navigate(.forward) }
+        reload.click.addHandler { [weak self] _, _ in self?.navigate(self?.tab?.isLoading == true ? .stop : .reload) }
+        zoom.click.addHandler { [weak self] _, _ in self?.perform(.zoom(.reset)) }
+        more.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            try? self.menu().showAt(self.more)
+        }
+        popups.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            try? self.popupMenu().showAt(self.popups)
+        }
+        address.open = { [weak self] destination, text in self?.go(to: destination, typed: text) }
+        address.leave = { [weak self] in self?.focusPage() }
+        address.currentAddress = { [weak self] in
+            guard let self else { return "" }
+            return self.tab?.currentURL ?? self.key.flatMap { self.workspace.browserTabs.tab($0)?.address } ?? ""
+        }
+        findRow.search = { [weak self] text, matchCase in self?.find(text, matchCase: matchCase) }
+        findRow.step = { [weak self] backward in self?.findAgain(backward: backward) }
+        findRow.close = { [weak self] in self?.closeFind() }
+        dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
+        view.gotFocus.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.hasControlKeyboard = true
+            WebPageKeys.panel = self
+        }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.hasControlKeyboard = false }
+        view.loaded.addHandler { [weak self] _, _ in
+            self?.view.xamlRoot?.changed.addHandler { [weak self] root, _ in
+                if let root { self?.setCovered(!root.isHostVisible) }
+            }
+        }
+    }
+
+    private func menu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        func add(_ title: String, _ keys: String? = nil, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) {
+            let entry = ComposerParts.menuItem(L10n.string(title), keys: keys, action: action)
+            entry.isEnabled = enabled
+            menu.items.append(entry)
+        }
+        let isOpen = tab != nil && tab?.openFailure == nil
+        add("Find in page", "Ctrl+F", enabled: isOpen) { [weak self] in self?.perform(.find) }
+        add("Print", "Ctrl+P", enabled: isOpen) { [weak self] in self?.perform(.print) }
+        menu.items.append(MenuFlyoutSeparator())
+        add("Zoom In", "Ctrl++", enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomIn)) }
+        add("Zoom Out", "Ctrl+-", enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomOut)) }
+        add("Actual Size", "Ctrl+0", enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
+        menu.items.append(MenuFlyoutSeparator())
+        add("Open Developer Tools", "F12", enabled: isOpen) { [weak self] in self?.perform(.devTools) }
+        let address = key.flatMap(workspace.browserTabAddress)
+        add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
+            self?.openOutside(self?.key)
+        }
+        return menu
+    }
+
+    private func popupMenu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        guard let tab else { return menu }
+        for popup in tab.blockedPopupRequests {
+            menu.items.append(TaskActions.item(popup.url.isEmpty ? "about:blank" : popup.url) { [weak self] in
+                guard let self, let tab = self.tab else { return }
+                self.client.openBlockedPopup(popup, from: tab)
+                self.draw()
+            })
+        }
+        if !tab.blockedPopupRequests.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
+        let allowed = tab.popupsAllowed
+        let title = allowed ? "Stop allowing pop-ups from this site" : "Always allow pop-ups from this site"
+        menu.items.append(TaskActions.item(L10n.string(title)) { [weak self] in
+            guard let self, let tab = self.tab else { return }
+            self.client.setPopupsAllowed(!allowed, for: tab)
+        })
+        return menu
+    }
+
+    private func followScale() {
+        guard !isStopped else { return }
+        scaleReads += 1
+        let read = scaleReads
+        let scale = withObservationTracking {
+            InterfaceScale.shared.value
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.scaleReads else { return }
+                self.followScale()
+            }
+        }
+        let transform = ScaleTransform()
+        transform.scaleX = 1 / scale
+        transform.scaleY = 1 / scale
+        stage.renderTransform = scale == 1 ? nil : transform
+        fitStage()
+    }
+
+    private func fitStage() {
+        let scale = 1 / InterfaceScale.shared.value
+        stage.margin = Thickness(left: 0, top: 0, right: ScaledLength.margin(page.actualWidth, at: scale),
+                                 bottom: ScaledLength.margin(page.actualHeight, at: scale))
+    }
+
+    private func draw() {
+        guard !isStopped else { return }
+        let isLoading = tab?.isLoading ?? false
+        back.isEnabled = tab?.canGoBack ?? false
+        forward.isEnabled = tab?.canGoForward ?? false
+        reload.isEnabled = tab != nil
+        let word = L10n.string(isLoading ? "Stop" : "Reload")
+        (reload.content as? FontIcon)?.glyph = isLoading ? "\u{E711}" : "\u{E72C}"
+        try? AutomationProperties.setName(reload, word)
+        try? ToolTipService.setToolTip(reload, word)
+        drawPopups()
+        drawZoom()
+        drawBars()
+        drawCover()
+        findRow.show(findResult)
+        let status = drawnCover == nil ? statusText : nil
+        bubble.visibility = status == nil ? .collapsed : .visible
+        if let status { bubbleText.text = status }
+        drawDownloads()
+        drawDialog()
+    }
+
+    private func drawPopups() {
+        let isAllowed = tab?.popupsAllowed ?? false
+        popups.visibility = isAllowed || tab?.blockedPopupRequests.isEmpty == false ? .visible : .collapsed
+        let name = L10n.string(isAllowed ? "Pop-ups are allowed on this site." : "Pop-ups were blocked on this page.")
+        try? AutomationProperties.setName(popups, name)
+        try? ToolTipService.setToolTip(popups, name)
+    }
+
+    private func drawZoom() {
+        let percent = tab?.zoomPercent ?? 100
+        zoom.visibility = percent == 100 || isBlankPage ? .collapsed : .visible
+        zoom.content = "\(percent)%"
+        try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
+        try? ToolTipService.setToolTip(zoom, L10n.string("Reset zoom") + " (Ctrl+0)")
+    }
+
+    private func drawBars() {
+        let next = Bars(isUnresponsive: tab?.unresponsive != nil, permission: tab?.permissionPrompt,
+                        app: tab?.externalAppQuestion, notice: notice)
+        guard next != drawnBars else { return }
+        drawnBars = next
+        barStack.children.clear()
+        if next.isUnresponsive {
+            barStack.children.append(BrowserPanelParts.bar("\u{E823}", L10n.string("Page Unresponsive"), actions: [
+                ConversationStyle.grayButton(L10n.string("Wait")) { [weak self] in
+                    if let tab = self?.tab { self?.client.waitForPage(tab) }
+                },
+                ConversationStyle.grayButton(L10n.string("Reload")) { [weak self] in
+                    if let tab = self?.tab { self?.reopen(tab) }
+                }
+            ]))
+        }
+        if let prompt = next.permission {
+            let answer: @MainActor (BrowserPermissionResult) -> Void = { [weak self] result in
+                self?.tab?.answerPermission(result)
+                self?.draw()
+            }
+            barStack.children.append(BrowserPanelParts.bar("\u{E8D7}", BrowserPanelText.question(prompt), actions: [
+                ConversationStyle.grayButton(L10n.string("Block")) { answer(.block) },
+                ConversationStyle.grayButton(L10n.string("Allow")) { answer(.allow) },
+                BrowserPanelParts.closeButton { answer(.dismiss) }
+            ]))
+        }
+        if let question = next.app { barStack.children.append(appBar(question)) }
+        if let notice = next.notice {
+            barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, actions: [
+                BrowserPanelParts.closeButton { [weak self] in self?.closeNotice() }
+            ]))
+        }
+        log.write("browser bars: \([next.isUnresponsive ? "unresponsive" : nil, next.permission.map { _ in "permission" }, next.app.map { _ in "app" }, next.notice.map { _ in "notice" }].compactMap { $0 })")
+    }
+
+    private func appBar(_ question: BrowserExternalAppQuestion) -> UIElement {
+        let text = BrowserPanelText.externalApp(question)
+        var box: CheckBox?
+        if question.offersAlwaysAllow {
+            let check = CheckBox()
+            check.content = ConversationStyle.text(text.alwaysAllow, size: ConversationStyle.calloutSize)
+            check.isChecked = alwaysAllowsApp
+            check.click.addHandler { [weak self] sender, _ in self?.alwaysAllowsApp = (sender as? CheckBox)?.isChecked == true }
+            box = check
+        }
+        let answer: @MainActor (Bool) -> Void = { [weak self] open in
+            guard let self else { return }
+            self.tab?.answerExternalApp(open: open, alwaysAllow: open && self.alwaysAllowsApp)
+            self.alwaysAllowsApp = false
+            self.draw()
+        }
+        return BrowserPanelParts.bar("\u{E8A7}", title: text.title, text.message, below: box, actions: [
+            ConversationStyle.grayButton(L10n.string("Cancel")) { answer(false) },
+            ConversationStyle.grayButton(L10n.format("Open %@", question.app)) { answer(true) }
+        ])
+    }
+
+    private func nextCover() -> Cover? {
+        if tab?.unresponsive != nil { return nil }
+        if let crash = tab?.crash {
+            return .failure(title: L10n.string("This page crashed"),
+                            message: L10n.format("%@ ended unexpectedly. Error code: %@",
+                                                 BrowserTabAddress.short(tab?.currentURL ?? ""), crash.errorCode),
+                            action: L10n.string("Reload"))
+        }
+        if let errorMessage {
+            return .failure(title: L10n.string("Page unavailable"), message: errorMessage, action: L10n.string("Try again"))
+        }
+        guard isBlankPage else { return nil }
+        let history = client.addressHistory
+        let pages = workspace.browserTabs.suggestedPages(limit: BrowserStartPageView.pageCount).map { page in
+            BrowserStartPageView.Site(address: page.address, title: BrowserTabTitle.make(pageTitle: page.title, address: page.address),
+                                      icon: history?.icon(of: page.address))
+        }
+        let sites = BrowserPageSuggestionPreference.isOn() ? (history?.topSites(limit: BrowserStartPageView.siteCount) ?? []) : []
+        return .start(pages: pages, sites: sites.map { page in
+            BrowserStartPageView.Site(address: page.url, title: BrowserTabTitle.make(pageTitle: page.title, address: page.url),
+                                      icon: history?.icon(of: page.url))
+        })
+    }
+
+    private func drawCover() {
+        let next = nextCover()
+        guard next != drawnCover else { return }
+        drawnCover = next
+        switch next {
+        case let .start(pages, sites)?:
+            cover.child = BrowserStartPageView.make(pages: pages, sites: sites, BrowserStartPageView.Actions(
+                open: { [weak self] in self?.load($0, typed: false) },
+                removePage: { [weak self] in
+                    self?.workspace.browserTabs.removeVisited($0)
+                    self?.draw()
+                },
+                removeSite: { [weak self] in
+                    self?.client.addressHistory?.remove(site: $0)
+                    self?.draw()
+                }))
+            log.write("browser cover: start, \(pages.count) pages, \(sites.count) sites")
+        case let .failure(title, message, action)?:
+            cover.child = BrowserPanelParts.error(title: title, message: message, action: action) { [weak self] in self?.retry() }
+            log.write("browser cover: \(title)")
+        case nil:
+            cover.child = nil
+            log.write("browser cover: none")
+        }
+        cover.visibility = next == nil ? .collapsed : .visible
+        stage.opacity = next == nil ? 1 : 0
+        stage.isHitTestVisible = next == nil
+    }
+
+    private func drawDownloads() {
+        guard downloads != drawnDownloads else { return }
+        drawnDownloads = downloads
+        downloadStack.children.clear()
+        for download in downloads {
+            let id = download.id, file = URL(filePath: download.path)
+            downloadStack.children.append(BrowserPanelParts.download(
+                download,
+                cancel: { [weak self] in
+                    guard let tab = self?.tab else { return }
+                    tab.send(.cancelDownload(tab: tab.id, download: id))
+                },
+                reveal: { WindowsFileExplorer.reveal(file) },
+                dismiss: { [weak self] in
+                    self?.downloads.removeAll { $0.id == id }
+                    self?.draw()
+                }))
+        }
+        downloadStack.visibility = downloads.isEmpty ? .collapsed : .visible
+    }
+
+    private func drawDialog() {
+        let next = tab?.javaScriptDialog
+        guard next != drawnDialog else { return }
+        drawnDialog = next
+        dialogCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard)
+    }
+}

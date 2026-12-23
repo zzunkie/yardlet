@@ -225,6 +225,7 @@ final class MainWindow {
             }
         }
         keys.install(on: root)
+        WebPageKeys.window = { [weak keys] press in keys?.take(press) ?? false }
         self.keys = keys
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)

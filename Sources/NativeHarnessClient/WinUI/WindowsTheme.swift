@@ -42,6 +42,7 @@ enum WindowsTheme {
 
     fileprivate static var colors: [ThemeColor] = []
     private(set) static var isDark = false
+    static var onChange: (@MainActor () -> Void)?
 
     private static var systemColors: UWP.UISettings?
 
@@ -117,6 +118,7 @@ enum WindowsTheme {
     private static func apply(dark: Bool) {
         isDark = dark
         for color in colors { color.apply(dark: dark) }
+        onChange?()
         QAEventLog.shared.write("theme: \(dark ? "dark" : "light")")
     }
 }

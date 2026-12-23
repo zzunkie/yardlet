@@ -3186,10 +3186,13 @@
 "Download multiple files" = "Download multiple files";
 "Use cookies and site data from another site" = "Use cookies and site data from another site";
 "Use the fonts on this Mac" = "Use the fonts on this Mac";
+"Use the fonts on this PC" = "Use the fonts on this PC";
 "Manage windows on all your displays" = "Manage windows on all your displays";
 "Connect to devices on your local network" = "Connect to devices on your local network";
 "Connect to apps on this Mac" = "Connect to apps on this Mac";
+"Connect to apps on this PC" = "Connect to apps on this PC";
 "Edit files on this Mac" = "Edit files on this Mac";
+"Edit files on this PC" = "Edit files on this PC";
 "Use your camera" = "Use your camera";
 "Use your microphone" = "Use your microphone";
 "Open %@?" = "Open %@?";
@@ -3203,6 +3206,7 @@
 "Pop-ups were blocked on this page." = "Pop-ups were blocked on this page.";
 "Control and reprogram your MIDI devices" = "Control and reprogram your MIDI devices";
 "Know when you're using this Mac" = "Know when you're using this Mac";
+"Know when you're using this PC" = "Know when you're using this PC";
 "On %1$@, %2$@ wants to: %3$@" = "On %1$@, %2$@ wants to: %3$@";
 "Use its fonts" = "Use its fonts";
 "Connect to apps running on it" = "Connect to apps running on it";

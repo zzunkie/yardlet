@@ -894,13 +894,13 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its session, schedule, task suggestion and connector tools, and `read_terminal`, but no browser, vault, code mode or widget tools,
-since the Windows app has no browser panel, vault or widget card yet. Its connectors keep their credentials sealed with
+since the Windows app gives its browser to people only and has no vault or widget card yet. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
-in a message while it works (`request_user_input_async`); a new task's account, attachments and worktree; and a browser panel over the browser host it has. Until the app is installed with a Start menu shortcut, its notifications carry the
+in a message while it works (`request_user_input_async`); and a new task's account, attachments and worktree. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the

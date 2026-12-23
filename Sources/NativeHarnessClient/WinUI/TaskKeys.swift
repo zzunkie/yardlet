@@ -48,6 +48,10 @@ final class TaskKeys {
         element.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, !self.isCovered() else { return }
             let focused = args.originalSource as? Control
+            if let press = Self.terminalPress(args.key.rawValue), WebPageKeys.takeInPanel(press) {
+                args.handled = true
+                return
+            }
             if TerminalGridView.isInput(focused), let press = Self.terminalPress(args.key.rawValue),
                TerminalKeys.keepsFromWindow(press) { return }
             guard let action = self.action(for: args.key, typing: focused is TextBox || focused is PasswordBox,
@@ -55,6 +59,14 @@ final class TaskKeys {
             args.handled = true
             action()
         }
+    }
+
+    func take(_ press: TerminalKeys.Press) -> Bool {
+        guard !isCovered(), let action = action(for: UWP.VirtualKey(rawValue: press.key), typing: true, focused: nil) else {
+            return false
+        }
+        action()
+        return true
     }
 
     private func action(for key: UWP.VirtualKey, typing: Bool, focused: Control?) -> (@MainActor () -> Void)? {
@@ -145,6 +157,8 @@ final class TaskKeys {
             return panelAction { $0.closeAll() }
         case (UWP.VirtualKey.number2.rawValue, true, false, false):
             return panelAction { $0.toggle(.review) }
+        case (UWP.VirtualKey.number4.rawValue, true, false, false):
+            return panelAction { $0.toggle(.browser) }
         case (UWP.VirtualKey.b.rawValue, true, false, true):
             return panelAction { $0.toggle() }
         case (UWP.VirtualKey.j.rawValue, true, false, false), (192, true, false, false):

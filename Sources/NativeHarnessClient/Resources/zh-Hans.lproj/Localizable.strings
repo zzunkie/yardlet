@@ -3054,10 +3054,13 @@
 "Download multiple files" = "下载多个文件";
 "Use cookies and site data from another site" = "使用其他网站的 Cookie 和网站数据";
 "Use the fonts on this Mac" = "使用此 Mac 上的字体";
+"Use the fonts on this PC" = "使用此 PC 上的字体";
 "Manage windows on all your displays" = "管理所有显示器上的窗口";
 "Connect to devices on your local network" = "连接到本地网络上的设备";
 "Connect to apps on this Mac" = "连接到此 Mac 上的应用";
+"Connect to apps on this PC" = "连接到此 PC 上的应用";
 "Edit files on this Mac" = "编辑此 Mac 上的文件";
+"Edit files on this PC" = "编辑此 PC 上的文件";
 "Use your camera" = "使用你的摄像头";
 "Use your microphone" = "使用你的麦克风";
 "Open %@?" = "要打开 %@ 吗？";
@@ -3071,6 +3074,7 @@
 "Pop-ups were blocked on this page." = "此页面上的弹出式窗口已被阻止。";
 "Control and reprogram your MIDI devices" = "控制和重新编程你的 MIDI 设备";
 "Know when you're using this Mac" = "了解你何时在使用此 Mac";
+"Know when you're using this PC" = "了解你何时在使用此 PC";
 "On %1$@, %2$@ wants to: %3$@" = "在 %1$@ 上，%2$@ 想要：%3$@";
 "Use its fonts" = "使用其字体";
 "Connect to apps running on it" = "连接到其上运行的应用";

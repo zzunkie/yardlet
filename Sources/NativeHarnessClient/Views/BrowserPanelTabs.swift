@@ -1,17 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum BrowserTabTitle {
-    static func make(pageTitle: String, address: String?) -> String {
-        let trimmed = pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty, trimmed != "about:blank" { return trimmed }
-        if let address, address != "about:blank", !address.isEmpty {
-            return URL(string: address)?.host() ?? address
-        }
-        return L10n.string("New tab")
-    }
-}
-
 @MainActor
 enum BrowserFaviconImage {
     private static let cache = NSCache<NSData, NSImage>()
@@ -56,18 +45,6 @@ struct BrowserTabMenuActions: Sendable {
             setMuted: { [weak workspace] key, muted in workspace?.setBrowserTabMuted(key, muted) },
             canMute: { [weak workspace] key in workspace?.isBrowserTabOpen(key) ?? false })
     }
-
-    static func copiableAddress(_ address: String?) -> String? {
-        guard let address, !address.isEmpty, !address.hasPrefix("about:blank"), URL(string: address) != nil else { return nil }
-        return address
-    }
-
-    static func externalURL(_ address: String?) -> URL? {
-        guard let address, let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
-            return nil
-        }
-        return url
-    }
 }
 
 struct WorkSurfaceTabMenu: View {
@@ -87,10 +64,10 @@ struct WorkSurfaceTabMenu: View {
                 let muted = navigation.tabs.first(where: { $0.id == tabID })?.isMuted == true
                 Button(muted ? L10n.string("Unmute Tab") : L10n.string("Mute Tab")) { browser.setMuted(key, !muted) }
             }
-            if let copied = BrowserTabMenuActions.copiableAddress(address) {
+            if let copied = BrowserTabAddress.copiable(address) {
                 Button(L10n.string("Copy URL")) { TranscriptClipboard.copy(copied) }
             }
-            if let url = BrowserTabMenuActions.externalURL(address) {
+            if let url = BrowserTabAddress.external(address) {
                 Button(L10n.string("Open in External Browser")) { OutsideBrowser.open(url) }
             }
             Divider()

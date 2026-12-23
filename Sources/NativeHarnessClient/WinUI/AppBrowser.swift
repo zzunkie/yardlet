@@ -10,6 +10,7 @@ final class AppBrowser {
     private(set) lazy var addressHistory = BrowserAddressHistory(file: root.appending(path: "AddressHistory.json"))
     private(set) lazy var choices = WebPageSiteChoices(file: root.appending(path: "SiteChoices.json"))
     private(set) weak var host: WebPageHost?
+    let searchSuggest = BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
 

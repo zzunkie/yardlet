@@ -1,7 +1,7 @@
 # Windows browser host (WebView2)
 
-How the Windows app runs the browser. The host is built; the panel that shows its pages is not yet, so the app has no
-browser for people or agents ([PLATFORM_PORTABILITY](../PLATFORM_PORTABILITY.md), "The Windows app"). It rests on the
+How the Windows app runs the browser. The host and the panel for people are built; agents have no browser on Windows
+yet ([PLATFORM_PORTABILITY](../PLATFORM_PORTABILITY.md), "The Windows app"). It rests on the
 product decision (CEF on macOS, WebView2 on Windows). How the browser works on macOS is in
 [BROWSER_HOST](../BROWSER_HOST.md); where this document describes the macOS side, that document is right.
 
@@ -27,12 +27,27 @@ product decision (CEF on macOS, WebView2 on Windows). How the browser works on m
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | Which sites may open windows and other apps, by profile |
+| `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
+| `BrowserTabStrip.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The panel's tabs, address field with its suggestions, start page, and its bars, dialog, find and download rows |
+| `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
 | `QABrowserCheck.swift` | Opens real pages and checks what comes back (`Windows/scripts/check-browser.ps1`) |
 
 **Pages no panel shows** still have to run: an agent uses them, and a video goes on. A control that is in no window, or
 collapsed, tells its page that it is hidden, and frames stop. So such a page sits in a second window of the app that is
 off every screen, takes no focus and is in no window list. It is drawn there, DevTools captures it, and it keeps its
 state when it moves to a panel and back. When the client hides a tab, the control is collapsed.
+
+**The panel** is a mode of the task's side panel (`TaskSidePanel.swift`). Which tabs a task has and which one shows is the
+workspace's (`TaskWorkspaceState`), as on macOS, so the panel only follows it, and the words it shows are the Mac's too
+(`Presentation/BrowserPanelText.swift`). A dialog of the page, the start page and an error lie over the page, which is made
+transparent under them.
+
+**Keys.** WebView2's window takes the keyboard while a page has it, and WinUI hears none of those keys. It is a window
+of the app's own thread, though, so the message loop (`XamlApplication.keyDown`) sees each key first: the browser's
+shortcuts are carried out, then the window's, and the rest goes to the page.
+
+**Zoom.** A page is laid out at the size of the panel, not at the interface's zoom: the panel undoes that zoom around
+the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools, since WinUI's control has no zoom.
 
 ## 3. Protocol mapping
 
@@ -103,6 +118,7 @@ A file chooser is WebView2's own, which is Windows' dialog.
 
 ## 7. Not built yet
 
-- The panel, with its tabs, address field, bars, shortcuts and error pages.
+- In the panel: viewport sizes, picking an element, a window of its own and choosing a profile. Links in a conversation
+  still open in the default browser.
 - The agent's browser tools, with a file chooser the agent's click opened, and the memory saver.
 - Removing the folder of a named profile that was deleted, and turning passkeys off for one.

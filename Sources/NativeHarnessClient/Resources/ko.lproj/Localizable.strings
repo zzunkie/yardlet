@@ -3054,10 +3054,13 @@
 "Download multiple files" = "여러 파일 다운로드";
 "Use cookies and site data from another site" = "다른 사이트의 쿠키와 사이트 데이터 사용";
 "Use the fonts on this Mac" = "이 Mac에 설치된 글꼴 사용";
+"Use the fonts on this PC" = "이 PC에 설치된 글꼴 사용";
 "Manage windows on all your displays" = "모든 디스플레이에서 창 관리";
 "Connect to devices on your local network" = "로컬 네트워크의 기기에 연결";
 "Connect to apps on this Mac" = "이 Mac에서 실행 중인 앱에 연결";
+"Connect to apps on this PC" = "이 PC에서 실행 중인 앱에 연결";
 "Edit files on this Mac" = "이 Mac의 파일 수정";
+"Edit files on this PC" = "이 PC의 파일 수정";
 "Use your camera" = "카메라 사용";
 "Use your microphone" = "마이크 사용";
 "Open %@?" = "%@을(를) 여시겠습니까?";
@@ -3071,6 +3074,7 @@
 "Pop-ups were blocked on this page." = "이 페이지에서 팝업이 차단되었습니다.";
 "Control and reprogram your MIDI devices" = "MIDI 기기 제어 및 재프로그래밍";
 "Know when you're using this Mac" = "이 Mac을 사용 중인지 알기";
+"Know when you're using this PC" = "이 PC를 사용 중인지 알기";
 "On %1$@, %2$@ wants to: %3$@" = "%2$@에서 %1$@의 다음 권한을 요청합니다: %3$@";
 "Use its fonts" = "설치된 글꼴 사용";
 "Connect to apps running on it" = "실행 중인 앱에 연결";

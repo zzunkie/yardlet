@@ -119,6 +119,31 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertFalse(read.opensApp(for: "zoommtg://join", from: "https://example.com", profile: named))
     }
 
+    func testKeysInAPageAreTheBrowsers() {
+        func press(_ letter: Character, shift: Bool = false, alt: Bool = false) -> TerminalKeys.Press {
+            TerminalKeys.Press(key: Int32(letter.asciiValue ?? 0), control: true, shift: shift, alt: alt)
+        }
+        XCTAssertEqual(BrowserPanelCommand.of(press("L"), inPage: true), .focusAddress)
+        XCTAssertEqual(BrowserPanelCommand.of(press("R", shift: true), inPage: true), .reloadIgnoringCache)
+        XCTAssertEqual(BrowserPanelCommand.of(press("T", shift: true), inPage: true), .reopenClosedTab)
+        XCTAssertEqual(BrowserPanelCommand.of(press("4"), inPage: true), .selectTab(4))
+        XCTAssertEqual(BrowserPanelCommand.of(TerminalKeys.Press(key: 0x25, alt: true), inPage: true), .back)
+        for own in [press("C"), press("V"), press("A"), press("Z"), press("J"), press("K"), press("B"), press("L", alt: true)] {
+            XCTAssertNil(BrowserPanelCommand.of(own, inPage: true), "\(own)")
+        }
+        XCTAssertTrue(BrowserPanelCommand.staysInPage(press("B")))
+        XCTAssertFalse(BrowserPanelCommand.staysInPage(press("K")))
+    }
+
+    func testKeysBesideThePageLeaveTheWindowItsOwn() {
+        func press(_ key: Int32, control: Bool = true) -> TerminalKeys.Press { TerminalKeys.Press(key: key, control: control) }
+        XCTAssertEqual(BrowserPanelCommand.of(press(0x54), inPage: false), .newTab)
+        XCTAssertEqual(BrowserPanelCommand.of(press(0x74, control: false), inPage: false), .reload)
+        XCTAssertNil(BrowserPanelCommand.of(press(0x34), inPage: false))
+        XCTAssertNil(BrowserPanelCommand.of(press(0x09), inPage: false))
+        XCTAssertNil(BrowserPanelCommand.of(press(0x30), inPage: false))
+    }
+
     func testAnotherAppIsNamedAsWindowsNamesIt() {
         let apps = WindowsExternalApps()
         XCTAssertNotNil(apps.appName(for: URL(string: "https://example.com")!))

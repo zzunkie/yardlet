@@ -121,17 +121,12 @@ final class BrowserHostPaneController {
         self.workspace = workspace
         self.client = client
         placeAddress(workspace.browserTabs.tab(key)?.address ?? "")
-        isBlankPage = Self.isBlank(workspace.browserTabs.tab(key)?.address)
+        isBlankPage = BrowserTabAddress.isBlank(workspace.browserTabs.tab(key)?.address)
     }
 
     var hasTab: Bool { tab != nil }
 
     var showsStartPage: Bool { isBlankPage && errorMessage == nil && crash == nil && !isUnresponsive }
-
-    static func isBlank(_ address: String?) -> Bool {
-        guard let address, !address.isEmpty else { return true }
-        return address == "about:blank"
-    }
 
     var favicon: Data? { workspace.browserTabs.tab(key)?.favicon }
 
@@ -188,7 +183,7 @@ final class BrowserHostPaneController {
         isEditingAddress = false
         autocomplete.close()
         placeAddress(workspace.browserTabs.tab(key)?.address ?? "")
-        isBlankPage = Self.isBlank(workspace.browserTabs.tab(key)?.address)
+        isBlankPage = BrowserTabAddress.isBlank(workspace.browserTabs.tab(key)?.address)
         open()
     }
 
@@ -304,7 +299,7 @@ final class BrowserHostPaneController {
 
     private func present(_ tab: BrowserTab, in view: BrowserHostView) {
         tab.panel = self
-        if let failure = tab.openFailure { errorMessage = Self.message(for: failure) }
+        if let failure = tab.openFailure { errorMessage = BrowserPanelText.message(for: failure) }
         title = tab.title
         isLoading = tab.isLoading
         canGoBack = tab.canGoBack
@@ -363,7 +358,7 @@ final class BrowserHostPaneController {
         view.resendViewport()
         client.setPanelKeyboard(view.hasKeyboardFocus && view.window?.isKeyWindow == true, on: tab)
         showAddress(tab.currentURL ?? workspace.browserTabs.tab(key)?.address ?? "")
-        isBlankPage = Self.isBlank(tab.currentURL ?? workspace.browserTabs.tab(key)?.address)
+        isBlankPage = BrowserTabAddress.isBlank(tab.currentURL ?? workspace.browserTabs.tab(key)?.address)
         showJavaScriptDialog(tab.javaScriptDialog)
         showFileDialog(of: tab)
     }
@@ -506,7 +501,7 @@ final class BrowserHostPaneController {
             }
             if let view { view.window?.makeFirstResponder(view) }
         } catch {
-            showNotice(Self.message(for: error))
+            showNotice(BrowserPanelText.message(for: error))
         }
     }
 
@@ -664,15 +659,8 @@ final class BrowserHostPaneController {
     }
 
     func openExternally() {
-        guard let url = BrowserTabMenuActions.externalURL(tab?.currentURL ?? workspace.browserTabs.tab(key)?.address) else { return }
+        guard let url = BrowserTabAddress.external(tab?.currentURL ?? workspace.browserTabs.tab(key)?.address) else { return }
         OutsideBrowser.open(url)
-    }
-
-    static let statusTextLength = 2048
-
-    static func statusText(_ text: String?, carriesFilledValue: (String) -> Bool) -> String? {
-        guard let text, !text.isEmpty, !carriesFilledValue(text) else { return nil }
-        return String(text.prefix(statusTextLength))
     }
 
     func pageMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
@@ -844,7 +832,7 @@ final class BrowserHostPaneController {
         case .tooltip(_, let text):
             view?.setTooltip(text)
         case .statusText(_, let text):
-            statusText = Self.statusText(text, carriesFilledValue: client.carriesFilledValue)
+            statusText = BrowserPanelText.status(text, carriesFilledValue: client.carriesFilledValue)
         case .zoomLevel(_, let percent):
             zoomPercent = percent
         case .contextMenu(_, let menu):
@@ -858,7 +846,7 @@ final class BrowserHostPaneController {
         case .address(_, let url):
             statusText = nil
             showAddress(url)
-            isBlankPage = Self.isBlank(url)
+            isBlankPage = BrowserTabAddress.isBlank(url)
             vaultPageMoved(to: url)
             if let pending = pendingError, BrowserURLPolicy.sameAddress(url, pending.address) {
                 pendingError = nil
@@ -872,14 +860,14 @@ final class BrowserHostPaneController {
             self.isLoading = isLoading
             self.canGoBack = canGoBack
             self.canGoForward = canGoForward
-            if !isLoading, let url = tab?.currentURL { isBlankPage = Self.isBlank(url) }
+            if !isLoading, let url = tab?.currentURL { isBlankPage = BrowserTabAddress.isBlank(url) }
             if isLoading {
                 pendingError = nil
             } else if let pending = pendingError {
                 pendingError = nil
-                showNotice(L10n.format("Could not open %@.", Self.shortAddress(pending.address)))
+                showNotice(L10n.format("Could not open %@.", BrowserTabAddress.short(pending.address)))
             }
-        case .loadError(_, let url, let code, let message) where code != -3 && !Self.isCertificateError(code):
+        case .loadError(_, let url, let code, let message) where code != -3 && !BrowserPanelText.isCertificateError(code):
             let text = "\(message) (\(code))\n\(url)"
             if BrowserURLPolicy.sameAddress(tab?.currentURL, url) {
                 showError(text, at: url)
@@ -928,7 +916,7 @@ final class BrowserHostPaneController {
         case .accessibilityTree, .accessibilityLocations, .scrollOffset:
             accessibility?.handle(event)
         case .failed(let message, let failed, let limit):
-            errorMessage = failed == nil ? message : Self.message(for: BrowserTabOpenFailure(message: message, limit: limit))
+            errorMessage = failed == nil ? message : BrowserPanelText.message(for: BrowserTabOpenFailure(message: message, limit: limit))
             errorAddress = nil
         case .terminated(let reason):
             statusText = nil
@@ -986,12 +974,6 @@ final class BrowserHostPaneController {
         errorMessage = nil
         errorAddress = nil
         pendingError = nil
-    }
-
-    static func shortAddress(_ address: String) -> String {
-        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host(), !host.isEmpty else { return address }
-        return host
     }
 
     private func showAddress(_ url: String) {
@@ -1076,20 +1058,6 @@ final class BrowserHostPaneController {
         client.setPopupsAllowed(allowed, for: tab)
     }
 
-    static func externalAppText(_ question: BrowserExternalAppQuestion) -> (title: String, message: String, alwaysAllow: String) {
-        let site = URL(string: question.origin).map { url in
-            (url.scheme == "https" ? "" : (url.scheme ?? "") + "://") + (url.host() ?? question.origin) + (url.port.map { ":\($0)" } ?? "")
-        } ?? question.origin
-        return (L10n.format("Open %@?", question.app),
-                question.origin.isEmpty ? L10n.string("A website wants to open this application.")
-                    : L10n.format("%@ wants to open this application.", question.origin),
-                L10n.format("Always allow %@ to open links of this type in the associated app", site))
-    }
-
-    static func isCertificateError(_ code: Int) -> Bool {
-        (code <= -200 && code > -220) || code == -150
-    }
-
     private func showJavaScriptDialog(_ dialog: BrowserJavaScriptDialog?) {
         guard dialog != javaScriptDialog else { return }
         javaScriptDialog = dialog
@@ -1104,14 +1072,6 @@ final class BrowserHostPaneController {
                                          text: dialog.kind == .prompt ? dialogText : nil))
         showJavaScriptDialog(tab.javaScriptDialog)
         if hadKeyboard, let view { view.window?.makeFirstResponder(view) }
-    }
-
-    static func dialogTitle(_ dialog: BrowserJavaScriptDialog) -> String {
-        if dialog.kind == .beforeUnload {
-            return dialog.isReload ? L10n.string("Reload site?") : L10n.string("Leave site?")
-        }
-        let host = URL(string: dialog.origin)?.host() ?? ""
-        return host.isEmpty ? L10n.string("This page says") : L10n.format("%@ says", host)
     }
 
     private func showFileDialog(of tab: BrowserTab) {
@@ -1136,21 +1096,6 @@ final class BrowserHostPaneController {
     func cancelFileDialog() {
         guard let tab, let dialog = tab.fileDialog else { return }
         tab.send(.fileDialogResult(tab: tab.id, dialog: dialog.id, paths: nil))
-    }
-
-    static func message(for failure: BrowserTabOpenFailure) -> String {
-        failure.limit != nil
-            ? L10n.string("The browser has too many tabs open. Close a tab in this or another task, then try again.")
-            : L10n.format("This tab could not open: %@", failure.message)
-    }
-
-    private static func message(for error: Error) -> String {
-        switch error as? BrowserURLPolicy.AddressError {
-        case .blockedScheme(let scheme):
-            L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", scheme + ":")
-        case .empty, .invalid, .none:
-            L10n.string("Enter a valid address.")
-        }
     }
 }
 
@@ -1245,7 +1190,7 @@ struct BrowserHostPane: View {
                         if let handoff = controller.handoff { handoffBar(handoff) }
                         if controller.isUnresponsive { unresponsiveBar }
                         if let prompt = controller.permissionPrompt {
-                            BrowserPermissionBar(text: BrowserPermissionBar.text(prompt)) { controller.answerPermission($0) }
+                            BrowserPermissionBar(text: BrowserPanelText.question(prompt)) { controller.answerPermission($0) }
                         }
                         if let question = controller.externalAppQuestion { externalAppBar(question) }
                         if let chooser = controller.fileDialog, controller.fileDialogByAgent { fileChooserBar(chooser) }
@@ -1286,7 +1231,7 @@ struct BrowserHostPane: View {
                     } else if let crash = controller.crash {
                         errorState(title: L10n.string("This page crashed"),
                                    message: L10n.format("%@ ended unexpectedly. Error code: %@",
-                                                        BrowserHostPaneController.shortAddress(controller.tab?.currentURL ?? ""),
+                                                        BrowserTabAddress.short(controller.tab?.currentURL ?? ""),
                                                         crash.errorCode),
                                    action: L10n.string("Reload"))
                     } else if let errorMessage = controller.errorMessage {
@@ -1573,7 +1518,7 @@ struct BrowserHostPane: View {
     }
 
     private func externalAppBar(_ question: BrowserExternalAppQuestion) -> some View {
-        let text = BrowserHostPaneController.externalAppText(question)
+        let text = BrowserPanelText.externalApp(question)
         return HStack(alignment: .top, spacing: 10) {
             Image(systemName: "arrow.up.forward.app").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
@@ -1850,7 +1795,7 @@ struct BrowserHostPane: View {
                         .foregroundStyle(download.state == .completed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: download.fileName).font(.callout).lineLimit(1).truncationMode(.middle)
-                        Text(verbatim: downloadStatus(download)).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: BrowserPanelText.download(download)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
                     switch download.state {
@@ -1869,20 +1814,6 @@ struct BrowserHostPane: View {
         }
         .background(ParityTheme.canvas)
         .overlay(alignment: .top) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
-    }
-
-    private func downloadStatus(_ download: BrowserDownload) -> String {
-        switch download.state {
-        case .started, .inProgress:
-            guard download.totalBytes > 0 else {
-                return ByteCountFormatter.string(fromByteCount: download.receivedBytes, countStyle: .file)
-            }
-            return L10n.format("%@ of %@", ByteCountFormatter.string(fromByteCount: download.receivedBytes, countStyle: .file),
-                               ByteCountFormatter.string(fromByteCount: download.totalBytes, countStyle: .file))
-        case .completed: return L10n.string("Saved to Downloads")
-        case .cancelled: return L10n.string("Cancelled")
-        case .interrupted: return L10n.string("Download failed")
-        }
     }
 
     private var statusText: String? {

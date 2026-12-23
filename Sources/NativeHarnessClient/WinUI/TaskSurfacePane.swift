@@ -20,7 +20,7 @@ final class TaskSurfacePane {
     let composer: TaskComposer
     private(set) lazy var rail = RailFrame(conversation: conversation, pane: railPane, feed: railFeed,
                                            workspaces: model.taskWorkspaces, log: log)
-    private(set) lazy var sidePanel = TaskSidePanel(conversation: rail.view, log: log)
+    private(set) lazy var sidePanel = TaskSidePanel(conversation: rail.view, workspaces: model.taskWorkspaces, log: log)
     private(set) lazy var terminal = TaskTerminalPanel(above: sidePanel.view, workspaces: model.taskWorkspaces, log: log)
     private(set) var sessionID: SessionRecord.ID?
     var onShow: @MainActor (SessionRecord?) -> Void = { _ in }

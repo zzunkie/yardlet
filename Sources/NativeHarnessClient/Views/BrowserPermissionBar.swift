@@ -24,32 +24,4 @@ struct BrowserPermissionBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
-
-    static func text(_ prompt: BrowserPermissionPrompt, host: String? = nil) -> String {
-        var names: [String: String] = [
-            "notifications": "Show notifications", "geolocation": "Know your location",
-            "clipboard": "See text and images copied to the clipboard", "multipleDownloads": "Download multiple files",
-            "storageAccess": "Use cookies and site data from another site",
-            "topLevelStorageAccess": "Use cookies and site data from another site",
-            "localFonts": "Use the fonts on this Mac", "windowManagement": "Manage windows on all your displays",
-            "localNetworkAccess": "Connect to devices on your local network",
-            "localNetwork": "Connect to devices on your local network",
-            "loopbackNetwork": "Connect to apps on this Mac", "fileSystemAccess": "Edit files on this Mac",
-            "camera": "Use your camera", "microphone": "Use your microphone",
-            "midiSysex": "Control and reprogram your MIDI devices", "idleDetection": "Know when you're using this Mac"
-        ]
-        if host != nil {
-            names.merge([
-                "localFonts": "Use its fonts", "loopbackNetwork": "Connect to apps running on it",
-                "fileSystemAccess": "Edit its files", "idleDetection": "Know when it is in use"
-            ]) { $1 }
-        }
-        var seen = Set<String>()
-        let wants = prompt.permissions.map { names[$0].map(L10n.string) ?? $0 }.filter { seen.insert($0).inserted }
-        let origin = URL(string: prompt.origin).map { url in
-            (url.host() ?? prompt.origin) + (url.port.map { ":\($0)" } ?? "")
-        } ?? prompt.origin
-        guard let host else { return L10n.format("%@ wants to: %@", origin, wants.joined(separator: ", ")) }
-        return L10n.format("On %1$@, %2$@ wants to: %3$@", host, origin, wants.joined(separator: ", "))
-    }
 }

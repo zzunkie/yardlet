@@ -472,7 +472,7 @@ final class BrowserPanelTabsTests: XCTestCase {
         connection.eventHandler?(.statusText(tab: tab.id, text: "https://evil.test/?p=s3cret"))
         XCTAssertNil(controller.statusText, "a filled password showed at the lower left")
         connection.eventHandler?(.statusText(tab: tab.id, text: "https://a.test/" + String(repeating: "x", count: 5000)))
-        XCTAssertEqual(controller.statusText?.count, BrowserHostPaneController.statusTextLength)
+        XCTAssertEqual(controller.statusText?.count, BrowserPanelText.statusTextLength)
         connection.eventHandler?(.address(tab: tab.id, url: "https://a.test/other"))
         XCTAssertNil(controller.statusText, "the status outlived its page")
 

@@ -55,7 +55,9 @@ final class YardletApp: XamlApplication {
         let console = WindowsConsole.makeHidden()
         let (window, updater, tray, closeToTray, links, activeCounter, workActivity) = MainActor.assumeIsolated {
             let attention = WindowsApplicationAttention()
-            let model = AppModel.live(applicationAttention: attention)
+            let model = AppModel.live(applicationAttention: attention,
+                                      browserClient: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil })
+            XamlApplication.keyDown = { WebPageKeys.take($0) }
             WindowsAgentToolService.shared.attach(to: model)
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote

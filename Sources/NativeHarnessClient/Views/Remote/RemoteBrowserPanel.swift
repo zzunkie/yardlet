@@ -104,7 +104,7 @@ struct RemoteBrowserPanel: View {
         if let permission = browser.shownPermission {
             let prompt = BrowserPermissionPrompt(id: permission.prompt, origin: permission.origin,
                                                  permissions: permission.permissions)
-            BrowserPermissionBar(text: BrowserPermissionBar.text(prompt, host: model.name)) {
+            BrowserPermissionBar(text: BrowserPanelText.question(prompt, host: model.name)) {
                 browser.answerPermission(RemoteTabPermissionAnswer($0))
             }
         }

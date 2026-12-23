@@ -7,7 +7,7 @@ import YardletRemote
 @MainActor
 final class TaskSidePanel {
     enum Mode: Equatable {
-        case review, files
+        case review, browser, files
         case detail(TaskSideDetail)
 
         var isDetail: Bool {
@@ -17,6 +17,7 @@ final class TaskSidePanel {
         var word: String {
             switch self {
             case .review: "review"
+            case .browser: "browser"
             case .files: "files"
             case .detail(.subtask): "child conversation"
             case .detail(.panel(.claudeTaskOutput)), .detail(.panel(.codexTerminal)): "output"
@@ -53,6 +54,7 @@ final class TaskSidePanel {
     }
     var makeDetail: (@MainActor (TaskSideDetail, Target, _ onClose: @escaping @MainActor () -> Void) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
+    private let workspaces: TaskWorkspaceStore?
     private let log: QAEventLog
     private let separator = Border()
     private let slot = Border()
@@ -64,17 +66,21 @@ final class TaskSidePanel {
     private var offeredByHost: [Mode] = []
     private var content: Content?
     private var generation = 0
+    private var browserReads = 0
+    private var isBrowserShown = false
     private(set) var state = State()
 
     @MainActor private enum Content {
         case review(DiffReviewPane)
         case files(WorkspaceFilesPane)
+        case browser(BrowserPanel)
         case detail(any TaskSideDetailPane)
 
         func stop() {
             switch self {
             case let .review(pane): pane.stop()
             case let .files(pane): pane.stop()
+            case let .browser(panel): panel.stop()
             case let .detail(pane): pane.close()
             }
         }
@@ -83,13 +89,15 @@ final class TaskSidePanel {
             switch self {
             case let .review(pane): pane.view
             case let .files(pane): pane.view
+            case let .browser(panel): panel.view
             case let .detail(pane): pane.view
             }
         }
     }
 
-    init(conversation: UIElement, host: RemoteHostModel? = nil, log: QAEventLog) {
+    init(conversation: UIElement, host: RemoteHostModel? = nil, workspaces: TaskWorkspaceStore? = nil, log: QAEventLog) {
         self.host = host
+        self.workspaces = workspaces
         self.log = log
         conversationColumn.width = SidebarStyle.star
         view.columnDefinitions.append(conversationColumn)
@@ -110,11 +118,14 @@ final class TaskSidePanel {
         guard target != self.target else { return }
         self.target = target
         if case .remote = target { followHost() } else { generation += 1 }
+        isBrowserShown = false
+        followBrowser()
         apply()
     }
 
     func toggle(_ mode: Mode) {
         guard let target, state.offered.contains(mode) else { return }
+        showBrowser(mode == .browser && state.mode != .browser)
         behindDetail[target.key] = nil
         modes[target.key] = state.mode == mode ? nil : mode
         log.write("side panel: \(state.mode == mode ? "closed" : mode.word)")
@@ -131,6 +142,7 @@ final class TaskSidePanel {
 
     func closeAll() {
         guard let target, state.mode != nil else { return }
+        showBrowser(false)
         behindDetail[target.key] = nil
         modes[target.key] = nil
         log.write("side panel: closed")
@@ -147,6 +159,7 @@ final class TaskSidePanel {
 
     func close() {
         guard let target else { return }
+        if state.mode == .browser { showBrowser(false) }
         let behind = behindDetail.removeValue(forKey: target.key)
         modes[target.key] = state.mode?.isDetail == true ? behind : nil
         apply()
@@ -157,6 +170,47 @@ final class TaskSidePanel {
         lastModes = [:]
         behindDetail = [:]
         show(nil)
+    }
+
+    private var browserWorkspace: TaskWorkspaceState? {
+        guard case let .local(id, _, _) = target, let workspace = workspaces?.state(for: id), workspace.browserClient != nil else {
+            return nil
+        }
+        return workspace
+    }
+
+    private func showBrowser(_ shows: Bool) {
+        guard let workspace = browserWorkspace, shows || isBrowserShown else { return }
+        let panels = workspace.panels
+        let latest = TaskSurfaceNavigationProjection.latestBrowserTab(in: panels)
+        workspace.setPanels(shows
+            ? TaskSurfaceNavigationProjection.showing(latest ?? TaskSurfaceNavigationProjection.browserTabID(UUID()), in: panels)
+            : TaskSurfaceNavigationProjection.hidingTrailing(panels))
+        isBrowserShown = shows
+    }
+
+    private func followBrowser() {
+        browserReads += 1
+        let read = browserReads
+        guard let target, let workspace = browserWorkspace else { return }
+        let isShown = withObservationTracking {
+            TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID) != nil
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.browserReads == read else { return }
+                self.followBrowser()
+                self.apply()
+            }
+        }
+        isBrowserShown = isShown
+        let mode = modes[target.key]
+        if mode?.isDetail == true {
+            if isShown || behindDetail[target.key] == .browser { behindDetail[target.key] = isShown ? .browser : nil }
+        } else if isShown {
+            modes[target.key] = .browser
+        } else if mode == .browser {
+            modes[target.key] = nil
+        }
     }
 
     private func followHost() {
@@ -177,7 +231,7 @@ final class TaskSidePanel {
 
     private func apply() {
         let offered: [Mode] = switch target {
-        case .local: [.review, .files]
+        case .local: browserWorkspace == nil ? [.review, .files] : [.review, .browser, .files]
         case .remote: offeredByHost
         case nil: []
         }
@@ -193,6 +247,9 @@ final class TaskSidePanel {
     }
 
     private var placedTarget: Target?
+    private var showsBrowser: Bool {
+        if case .browser = content { true } else { false }
+    }
 
     private func place(_ mode: Mode?) {
         content?.stop()
@@ -212,6 +269,12 @@ final class TaskSidePanel {
                                              onClose: close))
         case let (.files, .local(_, workspace, _)):
             content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log, onClose: close))
+        case let (.browser, .local(id, _, _)):
+            content = browserWorkspace.flatMap { workspace in
+                workspace.browserClient.map { .browser(BrowserPanel(session: id, workspace: workspace, client: $0, log: log, onClose: close)) }
+            }
+        case (.browser, .remote):
+            break
         case let (.detail(detail), target):
             content = makeDetail?(detail, target, close).map { .detail($0) }
         case let (.review, .remote(taskID)):
@@ -223,6 +286,7 @@ final class TaskSidePanel {
         separator.visibility = .visible
         slot.visibility = .visible
         fit()
+        if case let .browser(panel) = content { panel.start() }
     }
 
     private func fit() {
@@ -232,7 +296,7 @@ final class TaskSidePanel {
         }
         let width = view.actualWidth
         guard width > 0 else { return }
-        let layout = TaskSidePanelLayout(width: width)
+        let layout = TaskSidePanelLayout(width: width, isBrowser: showsBrowser)
         slot.width = layout.panel
         conversationColumn.width = layout.conversationShown ? SidebarStyle.star : SidebarStyle.pixels(0)
         separator.visibility = layout.conversationShown ? .visible : .collapsed
@@ -243,13 +307,16 @@ private struct TaskSidePanelLayout: Equatable {
     static let preferredShare = 0.45
     static let minimumPanel: Double = 300
     static let maximumPanel: Double = 560
+    static let browserShare = 0.55
+    static let maximumBrowser: Double = 960
     static let minimumConversation: Double = 340
 
     let panel: Double
     let conversationShown: Bool
 
-    init(width: Double) {
-        let preferred = min(Self.maximumPanel, max(Self.minimumPanel, width * Self.preferredShare))
+    init(width: Double, isBrowser: Bool = false) {
+        let preferred = min(isBrowser ? Self.maximumBrowser : Self.maximumPanel,
+                            max(Self.minimumPanel, width * (isBrowser ? Self.browserShare : Self.preferredShare)))
         if width - preferred - 1 >= Self.minimumConversation {
             panel = preferred
             conversationShown = true

@@ -26,6 +26,7 @@ final class WebPageHost: BrowserHostConnection {
     var eventHandler: ((BrowserHostEvent) -> Void)?
     let choices: WebPageSiteChoices
     let downloadFolder: String?
+    private(set) var isDark = WindowsTheme.isDark
     private let folder: String
     private let parking = WebPageParking()
     private var environment: CoreWebView2Environment?
@@ -44,16 +45,25 @@ final class WebPageHost: BrowserHostConnection {
         self.folder = folder.nativePath
         self.choices = choices
         downloadFolder = downloads?.nativePath
+        WindowsTheme.onChange = { [weak self] in self?.themeChanged() }
         Task { await makeEnvironment() }
     }
 
     func view(of tab: BrowserTabID) -> WebView2? { pages[tab]?.view }
 
-    func show(_ tab: BrowserTabID, in panel: Panel) { pages[tab]?.show(in: panel) }
+    func show(_ tab: BrowserTabID, in panel: Panel, use: @escaping (WebPage.Use) -> Void) {
+        pages[tab]?.show(in: panel, use: use)
+    }
 
     func park(_ tab: BrowserTabID, from panel: Panel) {
         guard let page = pages[tab], page.holder === panel else { return }
         page.park(in: parking.opened())
+    }
+
+    private func themeChanged() {
+        guard isDark != WindowsTheme.isDark else { return }
+        isDark = WindowsTheme.isDark
+        pages.values.forEach { $0.setDark(isDark) }
     }
 
     func send(_ command: BrowserHostCommand) {

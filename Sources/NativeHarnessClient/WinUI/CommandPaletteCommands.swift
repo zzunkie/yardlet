@@ -96,13 +96,21 @@ struct CommandPaletteCommands {
                                action: { terminal.toggle() })
         }
         return (terminal.map { [$0] } ?? []) + panel.state.offered.map { mode in
-            let name = L10n.string(mode == .review ? "Review" : "Files")
+            let (id, title, systemName, keys) = Self.panelCommand(mode)
+            let name = L10n.string(title)
             let isOpen = panel.state.mode == mode
-            return CommandPaletteItem(id: mode == .review ? "toggle-review" : "toggle-files",
+            return CommandPaletteItem(id: id,
                                       title: isOpen ? L10n.string("Hide side panel") : name,
                                       subtitle: L10n.string("Review, browser, files and side chat beside the conversation."),
-                                      systemName: mode == .review ? "doc.text.magnifyingglass" : "folder",
-                                      keys: mode == .review ? "Ctrl+2" : nil, action: { panel.toggle(mode) })
+                                      systemName: systemName, keys: keys, action: { panel.toggle(mode) })
+        }
+    }
+
+    private static func panelCommand(_ mode: TaskSidePanel.Mode) -> (id: String, title: String, systemName: String, keys: String?) {
+        switch mode {
+        case .review: ("toggle-review", "Review", "doc.text.magnifyingglass", "Ctrl+2")
+        case .browser: ("toggle-browser", "Browser", "globe", "Ctrl+4")
+        case .files, .detail: ("toggle-files", "Files", "folder", nil)
         }
     }
 

@@ -14,9 +14,9 @@ struct BrowserJavaScriptDialogView: View {
                 .onTapGesture {}
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
-                Text(BrowserHostPaneController.dialogTitle(dialog))
+                Text(BrowserPanelText.dialogTitle(dialog))
                     .font(.headline)
-                Text(dialog.kind == .beforeUnload ? L10n.string("Changes you made may not be saved.") : dialog.message)
+                Text(BrowserPanelText.dialogMessage(dialog))
                     .font(.callout)
                     .lineLimit(16)
                     .fixedSize(horizontal: false, vertical: true)
@@ -33,7 +33,7 @@ struct BrowserJavaScriptDialogView: View {
                         Button(L10n.string("Cancel")) { controller.answerJavaScriptDialog(accept: false) }
                             .parityPointer()
                     }
-                    Button(acceptTitle) { controller.answerJavaScriptDialog(accept: true) }
+                    Button(BrowserPanelText.dialogAccept(dialog)) { controller.answerJavaScriptDialog(accept: true) }
                         .parityProminentButton()
                         .parityPointer()
                 }
@@ -58,13 +58,6 @@ struct BrowserJavaScriptDialogView: View {
         }
         .onAppear {
             if controller.dialogTakesKeyboard { focus = dialog.kind == .prompt ? .text : .buttons }
-        }
-    }
-
-    private var acceptTitle: String {
-        switch dialog.kind {
-        case .beforeUnload: dialog.isReload ? L10n.string("Reload") : L10n.string("Leave")
-        case .alert, .confirm, .prompt: L10n.string("OK")
         }
     }
 }

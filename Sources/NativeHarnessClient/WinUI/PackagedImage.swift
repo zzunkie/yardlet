@@ -6,6 +6,7 @@ import WinUI
 @MainActor
 enum PackagedImage {
     private static var bitmaps: [String: BitmapImage?] = [:]
+    private static var icons: [Data: BitmapImage] = [:]
 
     static func bitmap(named name: String, subdirectory: String? = nil) -> BitmapImage? {
         let key = (subdirectory.map { $0 + "/" } ?? "") + name
@@ -25,6 +26,37 @@ enum PackagedImage {
         bitmap.decodePixelHeight = height
         Task { await read(file, into: bitmap) }
         return bitmap
+    }
+
+    static func element(_ png: Data, size: Double) -> Image {
+        let image = Image()
+        image.width = size
+        image.height = size
+        image.source = bitmap(png)
+        return image
+    }
+
+    private static func bitmap(_ png: Data) -> BitmapImage {
+        if let known = icons[png] { return known }
+        if icons.count >= 200 { icons = [:] }
+        let bitmap = BitmapImage()
+        icons[png] = bitmap
+        Task { await read(png, into: bitmap) }
+        return bitmap
+    }
+
+    static func read(_ data: Data, into bitmap: BitmapImage) async {
+        do {
+            let stream = InMemoryRandomAccessStream()
+            let writer = DataWriter(try stream.getOutputStreamAt(0))
+            try writer.writeBytes([UInt8](data))
+            _ = try await writer.storeAsync()?.get()
+            _ = try writer.detachStream()
+            try stream.seek(0)
+            try await bitmap.setSourceAsync(stream)?.get()
+        } catch {
+            QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
+        }
     }
 
     private static func file(named name: String, subdirectory: String?) -> URL? {

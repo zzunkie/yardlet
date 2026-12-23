@@ -9,6 +9,7 @@ import YardletRemote
 protocol WebPageOwner: AnyObject {
     var choices: WebPageSiteChoices { get }
     var downloadFolder: String? { get }
+    var isDark: Bool { get }
     func received(_ event: BrowserHostEvent)
     func nextID() -> Int
     func nextPopupTab() -> BrowserTabID
@@ -20,6 +21,11 @@ protocol WebPageOwner: AnyObject {
 
 @MainActor
 final class WebPage {
+    enum Use {
+        case pressed
+        case focus(Bool)
+    }
+
     let tab: BrowserTabID
     let profile: BrowserTabProfile?
     let view = WebView2()
@@ -54,6 +60,8 @@ final class WebPage {
     private var zoomPercent = 100
     private var isEmulated = false
     private var isUnresponsive = false
+    private var isMiddlePress = false
+    private var onUse: (Use) -> Void = { _ in }
 
     init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
         self.tab = tab
@@ -61,6 +69,19 @@ final class WebPage {
         self.owner = owner
         parkedSize = (viewport.width, viewport.height)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.sizeChanged() }
+        view.gotFocus.addHandler { [weak self] _, _ in self?.onUse(.focus(true)) }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.onUse(.focus(false)) }
+        view.pointerPressed.addHandler { [weak self] _, args in
+            guard let self else { return }
+            self.isMiddlePress = (try? args?.getCurrentPoint(self.view))?.properties.isMiddleButtonPressed == true
+            self.onUse(.pressed)
+        }
+        view.pointerWheelChanged.addHandler { [weak self] _, args in
+            guard let self, let args, TaskKeys.isControlDown,
+                  let turn = (try? args.getCurrentPoint(self.view))?.properties.mouseWheelDelta, turn != 0 else { return }
+            args.handled = true
+            self.zoom(turn > 0 ? .zoomIn : .zoomOut)
+        }
     }
 
     var address: String { core?.source ?? "" }
@@ -73,6 +94,7 @@ final class WebPage {
     }
 
     func park(in grid: Grid) {
+        onUse = { _ in }
         if !isParked, holder != nil, view.actualWidth > 0, view.actualHeight > 0 {
             parkedSize = (view.actualWidth, view.actualHeight)
         }
@@ -83,7 +105,8 @@ final class WebPage {
         applyParkedSize()
     }
 
-    func show(in panel: Panel) {
+    func show(in panel: Panel, use: @escaping (Use) -> Void) {
+        onUse = use
         guard holder !== panel else { return }
         move(to: panel)
         isParked = false
@@ -167,6 +190,10 @@ final class WebPage {
         }
     }
 
+    func setDark(_ isDark: Bool) {
+        core?.profile?.preferredColorScheme = isDark ? .dark : .light
+    }
+
     func blockedAddress(_ popup: BrowserTabID) -> String? {
         blockedPopups.removeValue(forKey: popup)
     }
@@ -198,6 +225,7 @@ final class WebPage {
         settings.isStatusBarEnabled = false
         settings.isWebMessageEnabled = false
         settings.isZoomControlEnabled = false
+        core.profile?.preferredColorScheme = owner?.isDark == true ? .dark : .light
         if let folder = owner?.downloadFolder { core.profile?.defaultDownloadFolderPath = folder }
     }
 
@@ -393,7 +421,7 @@ extension WebPage {
         case .page:
             guard let owner else { return }
             if args.isUserInitiated || owner.choices.allowsPopups(from: self.address, profile: profile) {
-                owner.openWindow(for: args, from: self, background: WebPageKeys.opensBehind)
+                owner.openWindow(for: args, from: self, background: WebPageKeys.opensBehind || isMiddlePress)
             } else {
                 args.handled = true
                 guard blockedPopups.count < 25 else { return }

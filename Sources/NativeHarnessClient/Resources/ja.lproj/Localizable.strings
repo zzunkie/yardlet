@@ -3054,10 +3054,13 @@
 "Download multiple files" = "複数ファイルのダウンロード";
 "Use cookies and site data from another site" = "別サイトの Cookie とサイトデータの使用";
 "Use the fonts on this Mac" = "この Mac のフォントの使用";
+"Use the fonts on this PC" = "この PC のフォントの使用";
 "Manage windows on all your displays" = "すべてのディスプレイでのウィンドウ管理";
 "Connect to devices on your local network" = "ローカルネットワーク上のデバイスへの接続";
 "Connect to apps on this Mac" = "この Mac 上のアプリへの接続";
+"Connect to apps on this PC" = "この PC 上のアプリへの接続";
 "Edit files on this Mac" = "この Mac 上のファイルの編集";
+"Edit files on this PC" = "この PC 上のファイルの編集";
 "Use your camera" = "カメラの使用";
 "Use your microphone" = "マイクの使用";
 "Open %@?" = "%@ を開きますか？";
@@ -3071,6 +3074,7 @@
 "Pop-ups were blocked on this page." = "このページでポップアップがブロックされました。";
 "Control and reprogram your MIDI devices" = "MIDI デバイスの制御と再プログラミング";
 "Know when you're using this Mac" = "この Mac の使用状況の把握";
+"Know when you're using this PC" = "この PC の使用状況の把握";
 "On %1$@, %2$@ wants to: %3$@" = "%1$@ で %2$@ が次の権限を求めています: %3$@";
 "Use its fonts" = "その Mac のフォントの使用";
 "Connect to apps running on it" = "その Mac で実行中のアプリへの接続";

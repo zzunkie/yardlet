@@ -2728,7 +2728,7 @@ private final class BrowserHostQARunner {
             String(decoding: ((try? String(contentsOf: logPath, encoding: .utf8)) ?? "").utf8.dropFirst(logStart), as: UTF8.self)
         }
         func sheetText() -> String {
-            controller.javaScriptDialog.map { BrowserHostPaneController.dialogTitle($0) + " / " + $0.message } ?? ""
+            controller.javaScriptDialog.map { BrowserPanelText.dialogTitle($0) + " / " + $0.message } ?? ""
         }
         func isOpen() -> Bool { client.tab(key: closingKey, forSession: session) != nil }
         controller.onCloseTab?(closingKey)

@@ -206,7 +206,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         connection.eventHandler?(.failed(message: "The browser host could not start"))
         XCTAssertEqual(tab.openFailure, BrowserTabOpenFailure(message: reason, limit: 256))
         XCTAssertNil(other.openFailure, "a failure of the whole host opened no tab less")
-        XCTAssertEqual(BrowserHostPaneController.message(for: tab.openFailure!),
+        XCTAssertEqual(BrowserPanelText.message(for: tab.openFailure!),
                        L10n.string("The browser has too many tabs open. Close a tab in this or another task, then try again."))
 
         connection.sent = []

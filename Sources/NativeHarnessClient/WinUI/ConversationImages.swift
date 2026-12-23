@@ -172,7 +172,7 @@ enum ConversationImages {
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
         if let decodeHeight { bitmap.decodePixelHeight = decodeHeight }
-        Task { await read(data, into: bitmap) }
+        Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap
     }
 
@@ -183,20 +183,6 @@ enum ConversationImages {
             try await bitmap.setSourceAsync(stream)?.get()
         } catch {
             QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
-        }
-    }
-
-    private static func read(_ data: Data, into bitmap: BitmapImage) async {
-        do {
-            let stream = InMemoryRandomAccessStream()
-            let writer = DataWriter(try stream.getOutputStreamAt(0))
-            try writer.writeBytes([UInt8](data))
-            _ = try await writer.storeAsync()?.get()
-            _ = try writer.detachStream()
-            try stream.seek(0)
-            try await bitmap.setSourceAsync(stream)?.get()
-        } catch {
-            QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
         }
     }
 }

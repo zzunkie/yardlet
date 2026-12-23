@@ -1,7 +1,8 @@
 import Foundation
 
 extension AppModel {
-    static func live(applicationAttention: (any ApplicationAttention)? = nil) -> AppModel {
+    static func live(applicationAttention: (any ApplicationAttention)? = nil,
+                     browserClient: @escaping @MainActor () -> BrowserHostClient? = { nil }) -> AppModel {
         let codexEnvironmentManager = CodexEnvironmentManager(
             paths: CodexEnvironmentPaths.live()
         )
@@ -46,7 +47,8 @@ extension AppModel {
                     fileURL: storageRootURL.appending(path: "schedules.json")
                 ),
                 legacyProjectFolderPreferences: LegacyProjectFolderPreferences.stored(in: defaults),
-                applicationAttention: applicationAttention
+                applicationAttention: applicationAttention,
+                browserClient: browserClient
             )
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
@@ -58,7 +60,7 @@ extension AppModel {
             return model
         } catch {
             return storageUnavailable(error, codexEnvironmentManager: codexEnvironmentManager,
-                                      applicationAttention: applicationAttention)
+                                      applicationAttention: applicationAttention, browserClient: browserClient)
         }
     }
 

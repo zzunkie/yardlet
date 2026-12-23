@@ -1,0 +1,301 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+enum BrowserPanelParts {
+    static func bar(_ glyph: String, title: String? = nil, _ message: String, below: UIElement? = nil,
+                    actions: [UIElement]) -> Border {
+        let row = Grid()
+        row.columnSpacing = 10
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let icon = ComposerParts.glyph(glyph, size: 13)
+        icon.verticalAlignment = title == nil && below == nil ? .center : .top
+        row.children.append(icon)
+        let words = StackPanel()
+        words.spacing = 4
+        words.verticalAlignment = .center
+        if let title { words.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)) }
+        words.children.append(ConversationStyle.text(message, size: ConversationStyle.calloutSize))
+        if let below { words.children.append(below) }
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.spacing = 6
+        buttons.verticalAlignment = .center
+        for action in actions { buttons.children.append(action) }
+        try? Grid.setColumn(buttons, 2)
+        row.children.append(buttons)
+        let bar = Border()
+        bar.child = row
+        bar.padding = Thickness(left: 10, top: 7, right: 8, bottom: 7)
+        bar.background = WindowsTheme.subtleFill.brush
+        bar.borderBrush = WindowsTheme.separator.brush
+        bar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        try? AutomationProperties.setName(bar, [title, message].compactMap { $0 }.joined(separator: "\n"))
+        return bar
+    }
+
+    static func closeButton(_ action: @escaping @MainActor () -> Void) -> Button {
+        let button = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close"), size: 10,
+                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+        button.width = 24
+        button.height = 24
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func error(title: String, message: String, action: String, _ perform: @escaping @MainActor () -> Void) -> UIElement {
+        let stack = StackPanel()
+        stack.spacing = 9
+        stack.verticalAlignment = .center
+        stack.horizontalAlignment = .center
+        stack.padding = Thickness(left: 24, top: 24, right: 24, bottom: 24)
+        stack.maxWidth = 508
+        stack.children.append(ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 20, brush: ConversationStyle.orange.solid.brush))
+        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)
+        heading.textAlignment = .center
+        stack.children.append(heading)
+        let words = ConversationStyle.text(message, size: ConversationStyle.captionSize, tone: .secondary)
+        words.textAlignment = .center
+        stack.children.append(words)
+        let button = ConversationStyle.grayButton(action, action: perform)
+        button.horizontalAlignment = .center
+        stack.children.append(button)
+        return covering(stack)
+    }
+
+    static func covering(_ content: UIElement) -> Border {
+        let border = Border()
+        border.background = SidebarStyle.clear
+        border.child = content
+        return border
+    }
+
+    static func download(_ download: BrowserDownload, cancel: @escaping @MainActor () -> Void,
+                         reveal: @escaping @MainActor () -> Void, dismiss: @escaping @MainActor () -> Void) -> UIElement {
+        let row = Grid()
+        row.height = 40
+        row.columnSpacing = 8
+        row.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let isDone = download.state == .completed
+        row.children.append(ComposerParts.glyph("\u{E896}", size: 13, color: isDone ? WindowsTheme.accent : WindowsTheme.secondaryText))
+        let words = StackPanel()
+        words.verticalAlignment = .center
+        words.children.append(ComposerParts.label(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text))
+        words.children.append(ComposerParts.label(BrowserPanelText.download(download), size: ConversationStyle.captionSize))
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.verticalAlignment = .center
+        func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
+            let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+            button.click.addHandler { _, _ in action() }
+            buttons.children.append(button)
+        }
+        switch download.state {
+        case .started, .inProgress:
+            add("\u{E711}", L10n.string("Cancel"), cancel)
+        case .completed:
+            add(ComposerParts.Glyph.folder, L10n.string("Show in File Explorer"), reveal)
+            add("\u{E711}", L10n.string("Close"), dismiss)
+        case .cancelled, .interrupted:
+            add("\u{E711}", L10n.string("Close"), dismiss)
+        }
+        try? Grid.setColumn(buttons, 2)
+        row.children.append(buttons)
+        return row
+    }
+}
+
+@MainActor
+final class BrowserDialogCard {
+    let view = Grid()
+    var answer: (_ accept: Bool, _ text: String?) -> Void = { _, _ in }
+    private(set) var hasKeyboard = false
+    private var field: TextBox?
+    private var accept: Button?
+    private var kind = BrowserJavaScriptDialog.Kind.alert
+
+    init() {
+        view.background = SolidColorBrush(UWP.Color(a: 20, r: 0, g: 0, b: 0))
+        view.visibility = .collapsed
+        view.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
+        view.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            switch args.key {
+            case .escape: self.finish(self.kind == .alert)
+            case .enter where self.field?.focusState ?? .unfocused != .unfocused: self.finish(true)
+            default: return
+            }
+            args.handled = true
+        }
+    }
+
+    func show(_ dialog: BrowserJavaScriptDialog?, takesKeyboard: Bool) {
+        view.children.clear()
+        field = nil
+        accept = nil
+        hasKeyboard = false
+        view.visibility = dialog == nil ? .collapsed : .visible
+        guard let dialog else { return }
+        kind = dialog.kind
+        let card = StackPanel()
+        card.spacing = 10
+        card.children.append(ConversationStyle.text(BrowserPanelText.dialogTitle(dialog), size: 14, semibold: true))
+        let message = ConversationStyle.text(BrowserPanelText.dialogMessage(dialog), size: ConversationStyle.calloutSize)
+        message.maxLines = 16
+        message.textTrimming = .characterEllipsis
+        card.children.append(message)
+        if dialog.kind == .prompt {
+            let field = TextBox()
+            field.text = dialog.defaultPrompt
+            try? AutomationProperties.setName(field, BrowserPanelText.dialogTitle(dialog))
+            card.children.append(field)
+            self.field = field
+        }
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        buttons.horizontalAlignment = .right
+        if dialog.kind != .alert {
+            buttons.children.append(ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.finish(false) })
+        }
+        let accept = ConversationStyle.prominentButton(BrowserPanelText.dialogAccept(dialog)) { [weak self] in self?.finish(true) }
+        buttons.children.append(accept)
+        self.accept = accept
+        card.children.append(buttons)
+        let frame = Border()
+        frame.child = card
+        frame.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
+        frame.margin = Thickness(left: 16, top: 24, right: 16, bottom: 16)
+        frame.maxWidth = 420
+        frame.minWidth = 260
+        frame.verticalAlignment = .top
+        frame.horizontalAlignment = .center
+        frame.background = WindowsTheme.elevated.brush
+        frame.borderBrush = WindowsTheme.strongSeparator.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.cornerRadius = ComposerParts.corners(10)
+        view.children.append(frame)
+        guard takesKeyboard else { return }
+        try? view.updateLayout()
+        if let field {
+            _ = try? field.focus(.programmatic)
+            try? field.selectAll()
+        } else {
+            _ = try? accept.focus(.programmatic)
+        }
+    }
+
+    private func finish(_ accept: Bool) {
+        answer(accept, field?.text)
+    }
+}
+
+@MainActor
+final class BrowserFindRow {
+    let view = Grid()
+    var search: (_ text: String, _ matchCase: Bool) -> Void = { _, _ in }
+    var step: (_ backward: Bool) -> Void = { _ in }
+    var close: () -> Void = {}
+    private let field = TextBox()
+    private let result = ComposerParts.label("", size: ConversationStyle.captionSize)
+    private let matchCase = Button()
+    private(set) var matchesCase = false
+
+    init() {
+        view.height = 36
+        view.columnSpacing = 6
+        view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        view.visibility = .collapsed
+        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        view.children.append(ComposerParts.glyph("\u{E721}", size: 12))
+        SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
+        for state in ["", "PointerOver", "Focused"] {
+            _ = field.resources?.insert("TextControlBackground\(state)", ComposerParts.clear)
+            _ = field.resources?.insert("TextControlBorderBrush\(state)", ComposerParts.clear)
+        }
+        field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        field.fontSize = ConversationStyle.calloutSize
+        field.placeholderText = L10n.string("Find in page")
+        field.verticalAlignment = .center
+        try? AutomationProperties.setName(field, L10n.string("Find in page"))
+        field.textChanged.addHandler { [weak self] _, _ in
+            guard let self, self.view.visibility == .visible else { return }
+            self.search(self.field.text, self.matchesCase)
+        }
+        try? Grid.setColumn(field, 1)
+        view.children.append(field)
+        try? AutomationProperties.setLiveSetting(result, .polite)
+        try? Grid.setColumn(result, 2)
+        view.children.append(result)
+        let buttons = StackPanel()
+        buttons.orientation = .horizontal
+        buttons.verticalAlignment = .center
+        matchCase.content = ComposerParts.label("Aa", size: 12, weight: 600)
+        matchCase.width = 26
+        matchCase.height = 24
+        matchCase.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        try? AutomationProperties.setName(matchCase, L10n.string("Match Case"))
+        try? ToolTipService.setToolTip(matchCase, L10n.string("Match Case"))
+        matchCase.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.matchesCase.toggle()
+            self.drawMatchCase()
+            self.search(self.field.text, self.matchesCase)
+        }
+        drawMatchCase()
+        buttons.children.append(matchCase)
+        func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
+            let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+            button.width = 24
+            button.height = 24
+            button.click.addHandler { _, _ in action() }
+            buttons.children.append(button)
+        }
+        add("\u{E70E}", L10n.string("Previous")) { [weak self] in self?.step(true) }
+        add("\u{E70D}", L10n.string("Next")) { [weak self] in self?.step(false) }
+        add("\u{E711}", L10n.string("Close")) { [weak self] in self?.close() }
+        try? Grid.setColumn(buttons, 3)
+        view.children.append(buttons)
+        field.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            switch args.key {
+            case .escape: self.close()
+            case .enter: self.step(TaskKeys.isShiftDown)
+            default: return
+            }
+            args.handled = true
+        }
+    }
+
+    var text: String { field.text }
+
+    func open() {
+        view.visibility = .visible
+        try? view.updateLayout()
+        _ = try? field.focus(.programmatic)
+        try? field.selectAll()
+    }
+
+    func hide() {
+        view.visibility = .collapsed
+        show(nil)
+    }
+
+    func show(_ found: BrowserFindResult?) {
+        result.text = found.map { $0.matches == 0 ? L10n.string("No results") : "\($0.activeMatch)/\($0.matches)" } ?? ""
+    }
+
+    private func drawMatchCase() {
+        ComposerParts.styleFlat(matchCase, rest: matchesCase ? WindowsTheme.selectedFill.brush : nil)
+        try? AutomationProperties.setItemStatus(matchCase, matchesCase ? L10n.string("Selected") : "")
+    }
+}
