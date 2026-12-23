@@ -175,6 +175,17 @@ final class MainWindow {
             split: { [weak self] in self?.splitPane($0) }, close: { [weak self] in self?.closePane() },
             toggleMaximized: { [weak self] in self?.toggleMaximizedPane() },
             moveFocus: { [weak self] in self?.movePaneFocus($0) })
+        keys.panel = { [weak self] in
+            guard let self else { return nil }
+            return switch self.shown {
+            case .task: self.surface.sidePanel
+            case .remote: self.shownHost.flatMap { self.hostDetails[$0] }?.panel
+            case .newTask, .other: nil
+            }
+        }
+        keys.focusMessage = { [weak self] in
+            if self?.shown == .task { self?.surface.composer.focus() }
+        }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
         keys.newTask = { [weak self] in self?.showHome() }

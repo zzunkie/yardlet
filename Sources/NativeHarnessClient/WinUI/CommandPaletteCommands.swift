@@ -59,6 +59,9 @@ struct CommandPaletteCommands {
                                             subtitle: L10n.string("Change appearance, notifications, and app preferences."),
                                             systemName: "gearshape.2", keys: "Ctrl+,", action: { showSettings(nil) }))
         }
+        items.append(CommandPaletteItem(id: "help", title: L10n.string("Yardlet Help"), subtitle: YardletProduct.name,
+                                        systemName: "questionmark.circle", keys: "F1",
+                                        action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }))
         if let shown { items += taskItems(shown) }
         return items
     }
@@ -84,7 +87,7 @@ struct CommandPaletteCommands {
                                       title: isOpen ? L10n.string("Hide side panel") : name,
                                       subtitle: L10n.string("Review, browser, files and side chat beside the conversation."),
                                       systemName: mode == .review ? "doc.text.magnifyingglass" : "folder",
-                                      action: { panel.toggle(mode) })
+                                      keys: mode == .review ? "Ctrl+2" : nil, action: { panel.toggle(mode) })
         }
     }
 

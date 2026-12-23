@@ -226,7 +226,7 @@ enum CommandPaletteGlyphs {
         "rectangle.bottomhalf.inset.filled": "\u{E90E}", "rectangle.badge.xmark": "\u{E711}",
         "arrow.down.right.and.arrow.up.left": "\u{E73F}", "arrow.up.left.and.arrow.down.right": "\u{E740}",
         "arrow.left": "\u{E72B}", "arrow.right": "\u{E72A}", "arrow.up": "\u{E74A}", "arrow.down": "\u{E74B}",
-        "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "pin": "\u{E718}", "pin.slash": "\u{E77A}"
+        "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "questionmark.circle": "\u{E897}", "pin": "\u{E718}", "pin.slash": "\u{E77A}"
     ]
 
     static func glyph(_ systemName: String) -> String {

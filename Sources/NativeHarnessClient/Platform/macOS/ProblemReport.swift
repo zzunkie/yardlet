@@ -194,13 +194,12 @@ enum DiagnosticLogFolders {
 }
 
 struct YardletHelpCommands: Commands {
-    static let helpURL = URL(string: "https://github.com/zzunkie/yardlet#readme")!
     let report: YardletReportProblemAction
     var sendFeedback: YardletSendFeedbackAction?
 
     var body: some Commands {
         CommandGroup(replacing: .help) {
-            Button(L10n.string("Yardlet Help")) { NSWorkspace.shared.open(Self.helpURL) }
+            Button(L10n.string("Yardlet Help")) { NSWorkspace.shared.open(YardletProduct.helpURL) }
                 .keyboardShortcut(MacShortcut.help.menuBinding)
             Divider()
             if let sendFeedback {

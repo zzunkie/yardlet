@@ -115,6 +115,7 @@ final class RemoteHostWindow {
         }
         keys.newTask = { [weak self] in self?.show(.home) }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
+        keys.panel = { [weak self] in self?.detail?.panel }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
         keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }

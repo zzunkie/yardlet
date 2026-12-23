@@ -23,6 +23,8 @@ final class TaskKeys {
     }
 
     var panes: Panes?
+    var panel: @MainActor () -> TaskSidePanel? = { nil }
+    var focusMessage: (@MainActor () -> Void)?
     var goBack: (@MainActor () -> Void)?
     var goForward: (@MainActor () -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
@@ -57,6 +59,9 @@ final class TaskKeys {
         let control = Self.isDown(VK_CONTROL), shift = Self.isDown(VK_SHIFT), alt = Self.isDown(VK_MENU)
         if alt, Self.isDown(VK_RMENU) { return nil }
         if control, let panes, let action = paneAction(for: key, shift: shift, alt: alt, panes: panes) { return action }
+        if alt, !control, !shift, (49...57).contains(key.rawValue) {
+            return { [weak self] in self?.showPinned(Int(key.rawValue) - 49) }
+        }
         switch (key.rawValue, control, shift, alt) {
         case (UWP.VirtualKey.n.rawValue, true, false, false):
             return { [weak self] in self?.newTask() }
@@ -126,6 +131,14 @@ final class TaskKeys {
             }
         case (UWP.VirtualKey.f3.rawValue, false, _, false):
             return { [weak self] in _ = self?.findNext(shift) }
+        case (UWP.VirtualKey.f1.rawValue, false, false, false):
+            return { _ = WindowsBrowser.open(YardletProduct.helpURL) }
+        case (UWP.VirtualKey.number1.rawValue, true, false, false):
+            return panelAction { $0.closeAll() }
+        case (UWP.VirtualKey.number2.rawValue, true, false, false):
+            return panelAction { $0.toggle(.review) }
+        case (UWP.VirtualKey.b.rawValue, true, false, true):
+            return panelAction { $0.toggle() }
         case (188, true, false, false):
             guard openSettings != nil else { return nil }
             return { [weak self] in self?.openSettings?() }
@@ -150,6 +163,23 @@ final class TaskKeys {
         case (.down, false, true): { panes.moveFocus(.down) }
         default: nil
         }
+    }
+
+    private func panelAction(_ change: @escaping @MainActor (TaskSidePanel) -> Void) -> (@MainActor () -> Void)? {
+        guard let panel = panel() else { return nil }
+        return { [weak self] in
+            change(panel)
+            if panel.state.mode == nil { self?.focusMessage?() }
+        }
+    }
+
+    private func showPinned(_ index: Int) {
+        let lists = source.lists()
+        let rows = SidebarProjection.layout(
+            visibleGroups: lists.groups, allGroups: lists.groups, chats: lists.chats, splits: lists.splits,
+            isFiltering: false, archivedParents: lists.archivedParents).pinned.flatMap(\.rowsWithChildren)
+        guard rows.indices.contains(index) else { return }
+        activate(rows[index].id)
     }
 
     private func targets() -> TaskCommandTargets {

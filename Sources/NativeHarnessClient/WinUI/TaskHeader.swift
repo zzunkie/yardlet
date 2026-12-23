@@ -67,6 +67,7 @@ final class TaskHeader {
         panelButtons.children.append(railButton)
         for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (filesButton, .files)] {
             button.visibility = .collapsed
+            if mode == .review { try? ToolTipService.setToolTip(button, L10n.string("Review") + " (Ctrl+2)") }
             button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
             panelButtons.children.append(button)
         }

@@ -52,6 +52,7 @@ final class TaskSidePanel {
     private let conversationColumn = ColumnDefinition()
     private var target: Target?
     private var modes: [String: Mode] = [:]
+    private var lastModes: [String: Mode] = [:]
     private var behindDetail: [String: Mode] = [:]
     private var offeredByHost: [Mode] = []
     private var content: Content?
@@ -113,6 +114,22 @@ final class TaskSidePanel {
         apply()
     }
 
+    func toggle() {
+        guard let target else { return }
+        guard state.mode == nil else { return closeAll() }
+        guard let mode = lastModes[target.key].flatMap({ state.offered.contains($0) ? $0 : nil }) ?? state.offered.first
+        else { return }
+        toggle(mode)
+    }
+
+    func closeAll() {
+        guard let target, state.mode != nil else { return }
+        behindDetail[target.key] = nil
+        modes[target.key] = nil
+        log.write("side panel: closed")
+        apply()
+    }
+
     func open(_ detail: TaskSideDetail) {
         guard let target, makeDetail != nil else { return }
         if let shown = state.mode, !shown.isDetail { behindDetail[target.key] = shown }
@@ -130,6 +147,7 @@ final class TaskSidePanel {
 
     func forgetAll() {
         modes = [:]
+        lastModes = [:]
         behindDetail = [:]
         show(nil)
     }
@@ -160,6 +178,7 @@ final class TaskSidePanel {
         let next = State(offered: offered, mode: wanted)
         let changedContent = next.mode != state.mode || placedTarget != target
         if changedContent { place(next.mode) }
+        if let target, let mode = next.mode, !mode.isDetail { lastModes[target.key] = mode }
         if next != state {
             state = next
             onState()
