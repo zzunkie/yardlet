@@ -153,20 +153,10 @@ struct TokenUsageLimitRows: View {
     }
 
     static func closest(_ lines: [TokenUsageLimitLine], limit: Int) -> [Row] {
-        let all = lines.flatMap { line in
-            line.windows.map { metric in
-                Row(id: line.id + metric.id, name: "\(line.address) · \(metric.label)", harness: line.harness,
-                    window: AccountLimitWindow(metric: metric), runsOutAt: line.runsOutAt[metric.id])
-            }
+        TokenUsageClosestLimit.closest(lines, limit: limit).map {
+            Row(id: $0.line.id + $0.metric.id, name: $0.name, harness: $0.line.harness,
+                window: AccountLimitWindow(metric: $0.metric), runsOutAt: $0.runsOutAt)
         }
-        return Array(all.sorted { lhs, rhs in
-            switch (lhs.runsOutAt, rhs.runsOutAt) {
-            case let (l?, r?): return l < r
-            case (.some, nil): return true
-            case (nil, .some): return false
-            case (nil, nil): return (lhs.window?.remainingPercent ?? 100) < (rhs.window?.remainingPercent ?? 100)
-            }
-        }.prefix(limit))
     }
 }
 

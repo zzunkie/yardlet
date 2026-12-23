@@ -7,7 +7,8 @@ struct DeskReading {
     var listed: [DeskZone: [String]]
     var targets: [TaskPullRequestTarget]
 
-    init(_ desk: Desk, of activity: NewTaskHomeActivity, layout: DeskLayout, unfolded: Set<Fold> = [], replyTaskID: UUID? = nil) {
+    init(_ desk: Desk, of activity: NewTaskHomeActivity, folder: URL? = nil, layout: DeskLayout, unfolded: Set<Fold> = [],
+         replyTaskID: UUID? = nil) {
         let placement: Placement = desk.isQuiet ? .quiet : layout == .one ? .one : .two
         let words = Words(activity: activity, replyTaskID: replyTaskID)
         var sections: [DeskZone: Section] = [:]
@@ -38,7 +39,7 @@ struct DeskReading {
         self.sections = sections
         summary = desk.summary
         listed = desk.listed
-        targets = NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: activity.sessions)
+        targets = NewTaskHomeListsProjection.pullRequestCandidates(folder: folder, sessions: activity.sessions)
             .map { TaskPullRequestTarget(session: $0) }
     }
 

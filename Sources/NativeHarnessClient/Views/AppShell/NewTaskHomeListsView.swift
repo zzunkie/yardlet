@@ -70,12 +70,7 @@ struct NewTaskHomeLists: View {
             folder: folder, startsChat: startsChat, isInRepository: canUseWorktree,
             startsInNewWorktree: startsInNewWorktree, git: git, sessions: activity.sessions,
             details: activity.details, shellBusy: activity.shellBusy, pullRequest: pullRequest)
-        .filter { row in
-            switch row {
-            case .waiting, .resume: false
-            case .runningHere, .failingChecks, .continueBranch: true
-            }
-        }
+        .filter(\.isOfferedOnHome)
     }
 
     private var pullRequestTargets: [TaskPullRequestTarget] {

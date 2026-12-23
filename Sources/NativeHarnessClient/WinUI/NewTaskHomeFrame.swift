@@ -13,6 +13,9 @@ final class NewTaskHomeFrame {
     private let lists: NewTaskHomeListsView
     private let desk: NewTaskHomeDesk
     private let header = NewTaskHomeHeader()
+    private let notices: HomeNotices
+    private let usage = HomeUsageBand()
+    private let pullRequests: TaskPullRequestMonitor?
     private let log: QAEventLog
     private let page = Grid()
     private let mainScroll = ScrollViewer()
@@ -39,12 +42,17 @@ final class NewTaskHomeFrame {
         var lists: NewTaskHomeListsView.Reading?
         var desk: DeskReading?
         var header: NewTaskHomeHeader.Shown?
+        var notices = HomeNotices.Shown()
+        var usage: HomeUsageBand.Shown?
+        fileprivate var openUsage: () -> Void = {}
 
         var showsRecentTasks: Bool { lists?.isEmpty == true }
     }
 
     init(pullRequests: TaskPullRequestMonitor?, readsFolders: Bool = true, log: QAEventLog) {
         self.log = log
+        self.pullRequests = pullRequests
+        notices = HomeNotices(log: log)
         lists = NewTaskHomeListsView(pullRequests: pullRequests, readsFolders: readsFolders, log: log)
         desk = NewTaskHomeDesk(pullRequests: pullRequests, log: log)
         make()
@@ -66,6 +74,7 @@ final class NewTaskHomeFrame {
         page.children.append(header.view)
         header.onChoose = { [weak self] chosen in self?.choose(chosen) }
 
+        projects.children.append(usage.view)
         projects.children.append(lists.view)
         listed.horizontalAlignment = .center
         listed.children.append(projects)
@@ -76,6 +85,8 @@ final class NewTaskHomeFrame {
         page.children.append(mainScroll)
 
         bottom.horizontalAlignment = .stretch
+        bottom.children.append(notices.view)
+        notices.onAction = { [weak self] action in self?.onAction(action) }
         try? Grid.setRow(bottom, 2)
         page.children.append(bottom)
 
@@ -131,21 +142,48 @@ final class NewTaskHomeFrame {
         return true
     }
 
-    func read(_ activity: NewTaskHomeActivity, hasProjects: Bool, selectedProjectID: UUID?, startsChat: Bool,
-              replyTaskID: UUID?) -> Reading {
+    struct Place {
+        var folder: URL?
+        var git = NewTaskFolderGitState.none
+        var projectID: UUID?
+        var startsChat = false
+    }
+
+    func read(_ activity: NewTaskHomeActivity, hasProjects: Bool, place: Place, replyTaskID: UUID?,
+              conditions: [NewTaskHomeNotice] = []) -> Reading {
         let isFirstRun = !hasProjects && activity.sessions.isEmpty
-        if !isFirstRun, chosen == .now {
-            let reading = desk.read(activity, layout: size.desk, replyTaskID: replyTaskID)
-            return Reading(desk: reading, header: .init(date: activity.now, summary: reading.summary, chosen: .now))
+        let showsDesk = !isFirstRun && chosen == .now
+        var reading = Reading(openUsage: activity.onOpenUsage)
+        reading.notices.notices = activity.notices(besides: conditions, showsUsage: activity.usage == nil || showsDesk)
+        if replyTaskID == nil { reading.notices.folderRows = folderRows(activity, place) }
+        if showsDesk {
+            let read = desk.read(activity, folder: place.folder, layout: size.desk, replyTaskID: replyTaskID)
+            reading.desk = read
+            reading.header = .init(date: activity.now, summary: read.summary, chosen: .now)
+            return reading
         }
-        let reading = lists.read(activity: activity, selectedProjectID: selectedProjectID, startsChat: startsChat,
-                                 replyTaskID: replyTaskID, columns: size.columns, rowLimit: size.rowLimit)
-        return Reading(lists: reading, header: isFirstRun ? nil : .init(date: activity.now, summary: reading.facts.summary,
-                                                                        chosen: .projects))
+        let read = lists.read(activity: activity, folder: place.folder, selectedProjectID: place.projectID,
+                              startsChat: place.startsChat, replyTaskID: replyTaskID, columns: size.columns,
+                              rowLimit: size.rowLimit)
+        reading.lists = read
+        reading.usage = HomeUsageBand.read(activity, columns: size.columns)
+        if !isFirstRun { reading.header = .init(date: activity.now, summary: read.facts.summary, chosen: .projects) }
+        return reading
+    }
+
+    private func folderRows(_ activity: NewTaskHomeActivity, _ place: Place) -> [NewTaskFolderRow] {
+        let pullRequests = pullRequests
+        return NewTaskHomeListsProjection.folderRows(
+            folder: place.folder, startsChat: place.startsChat, isInRepository: false, startsInNewWorktree: false,
+            git: place.git, sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
+            pullRequest: activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) })
+            .filter(\.isOfferedOnHome).prefix(NewTaskHomeListsLayout.folderLines).map { $0 }
     }
 
     func show(_ reading: Reading) {
         header.show(reading.header)
+        notices.show(reading.notices)
+        if reading.lists != nil { usage.show(reading.usage, open: reading.openUsage) }
         if let read = reading.desk {
             if !form.isDesk { lists.hide() }
             desk.show(read)

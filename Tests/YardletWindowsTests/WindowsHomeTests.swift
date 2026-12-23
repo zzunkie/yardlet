@@ -108,3 +108,35 @@ final class WindowsHomeTests: XCTestCase {
         XCTAssertEqual(desk.keeping(places).finished.map(\.title), ["First", "Second"])
     }
 }
+
+extension WindowsHomeTests {
+    func testHomeSaysWhatRunsLowAndOffersTheFoldersUnfinishedWork() throws {
+        let failing = try pullRequest(.failing)
+        let shop = task("Badges", minutesAgo: 3, unread: true)
+        var home = activity([shop]) { $0.pullRequest = { _ in failing } }
+        home.notices = { [.usage(account: "you@example.com", window: "5h", remaining: "8%")] }
+        let low = NewTaskHomeNotice.lowDisk(availableBytes: 2_000_000_000)
+        XCTAssertEqual(home.notices(besides: [low], showsUsage: true).count, 2)
+        XCTAssertEqual(home.notices(besides: [low], showsUsage: false), [low])
+
+        let git = NewTaskFolderGitState(isRepository: true, branch: "feature/home", uncommittedFiles: 2)
+        let rows = NewTaskHomeListsProjection.folderRows(
+            folder: folder, startsChat: false, isInRepository: false, startsInNewWorktree: false, git: git,
+            sessions: home.sessions, pullRequest: { _ in failing })
+        XCTAssertEqual(rows.filter(\.isOfferedOnHome).map(\.title), [
+            L10n.format("Fix the failing checks on %@", "feature/home"), L10n.format("Continue on %@", "feature/home"),
+        ])
+    }
+
+    func testTheClosestLimitsComeFirst() {
+        func line(_ name: String, _ percents: [Double], runsOut: [String: Date] = [:]) -> TokenUsageLimitLine {
+            TokenUsageLimitLine(id: name, account: name, address: name, harness: .claudeCode, windows: percents.map {
+                AccountUsageMetric(id: "\($0)", label: "\($0)", usedFraction: 1 - $0 / 100, detail: "", resetsAt: nil,
+                                   evidence: .exactQuota)
+            }, runsOutAt: runsOut)
+        }
+        let closest = TokenUsageClosestLimit.closest(
+            [line("a", [60, 12]), line("b", [90, 40], runsOut: ["90.0": now])], limit: 3)
+        XCTAssertEqual(closest.map(\.name), ["b · 90.0", "a · 12.0", "b · 40.0"])
+    }
+}

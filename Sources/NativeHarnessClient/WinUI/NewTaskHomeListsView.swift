@@ -74,7 +74,7 @@ final class NewTaskHomeListsView {
         var isEmpty: Bool { drawing.panels.isEmpty }
     }
 
-    func read(activity: NewTaskHomeActivity, selectedProjectID: UUID?, startsChat: Bool, replyTaskID: UUID?,
+    func read(activity: NewTaskHomeActivity, folder: URL?, selectedProjectID: UUID?, startsChat: Bool, replyTaskID: UUID?,
               columns: Int, rowLimit: Int) -> Reading {
         markRead = activity.onMarkRead
         setAside = activity.onSetAside
@@ -114,7 +114,7 @@ final class NewTaskHomeListsView {
         }
         return Reading(
             drawing: drawing, facts: NewTaskHomeProjectFacts(summaries: summaries, idle: idle), summaryIDs: ids,
-            targets: NewTaskHomeListsProjection.pullRequestCandidates(folder: nil, sessions: activity.sessions,
+            targets: NewTaskHomeListsProjection.pullRequestCandidates(folder: folder, sessions: activity.sessions,
                                                                        idle: candidates.map(\.latest))
                 .map { TaskPullRequestTarget(session: $0) },
             gitRoots: summaries.compactMap(\.project).map { ($0.id, $0.primaryRoot) },

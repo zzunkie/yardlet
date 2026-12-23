@@ -86,6 +86,10 @@ final class MainWindow {
         newTask.onStarted = { [weak self] in self?.showSelectedTask() }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
+        newTask.onOpenUsage = { [weak self] in
+            self?.showSettings()
+            self?.settings?.show(.usage)
+        }
         newTask.onImportConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)

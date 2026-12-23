@@ -165,8 +165,9 @@ struct NewTaskHome: View {
 
     @ViewBuilder
     private func bottom(viewport: GeometryProxy) -> some View {
-        NewTaskHomeNoticeLine(accounts: activity.notices, showsUsage: activity.usage == nil || showsDesk,
-                              conditions: macConditions)
+        NewTaskHomeNoticeLine {
+            activity.notices(besides: macConditions, showsUsage: activity.usage == nil || showsDesk)
+        }
         if let session = replyingSession, let reply {
             replyPane(session, reply: reply, height: NewTaskHomeLayout.replyHeight(viewport.size.height))
         } else {
@@ -338,14 +339,10 @@ struct NewTaskHome: View {
 
 struct NewTaskHomeNoticeLine: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    let accounts: () -> [NewTaskHomeNotice]
-    let showsUsage: Bool
-    let conditions: [NewTaskHomeNotice]
+    let notices: () -> [NewTaskHomeNotice]
 
     var body: some View {
-        let notices = accounts().filter { notice in
-            if case .usage = notice { return showsUsage } else { return true }
-        } + conditions
+        let notices = notices()
         if !notices.isEmpty {
             HStack(spacing: 7) {
                 Image(systemName: "exclamationmark.triangle.fill")

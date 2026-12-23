@@ -119,7 +119,7 @@ struct RemoteNewTaskView: View {
     private var newTask: some View {
         VStack(spacing: 0) {
             let activity = activity
-            NewTaskHomeNoticeLine(accounts: activity.notices, showsUsage: activity.usage == nil || showsDesk, conditions: [])
+            NewTaskHomeNoticeLine { activity.notices(besides: [], showsUsage: activity.usage == nil || showsDesk) }
                 .padding(.bottom, 10)
             NewTaskHeroTitle(
                 kind: form.heroKind,

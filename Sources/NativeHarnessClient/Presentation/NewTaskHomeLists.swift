@@ -137,6 +137,13 @@ enum NewTaskFolderRow: Equatable, Identifiable, Sendable {
         }
     }
 
+    var isOfferedOnHome: Bool {
+        switch self {
+        case .waiting, .resume: false
+        case .runningHere, .failingChecks, .continueBranch: true
+        }
+    }
+
     var task: SessionRecord? {
         switch self {
         case let .waiting(task, _), let .runningHere(task), let .failingChecks(task, _), let .resume(task): task

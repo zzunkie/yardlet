@@ -12,6 +12,7 @@ final class NewTaskPane {
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
     var onImportConversation: (() -> Void)?
+    var onOpenUsage: (() -> Void)?
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
     }
@@ -45,6 +46,9 @@ final class NewTaskPane {
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
     private var ticking: Task<Void, Never>?
+    private var folderGit: (folder: URL?, state: NewTaskFolderGitState) = (nil, .none)
+    private var conditions: [NewTaskHomeNotice] = []
+    private var usageCheckedAt = Date.distantPast
     private var replyTaskID: SessionRecord.ID?
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
@@ -97,7 +101,7 @@ final class NewTaskPane {
 
     private func make() {
         recent.spacing = 2
-        home.projects.children.insertAt(0, recent)
+        home.projects.children.insertAt(1, recent)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
         view.children.append(home.view)
@@ -199,8 +203,11 @@ final class NewTaskPane {
         shownTitle = nil
         shownControls = nil
         home.reset()
+        folderGit = (nil, .none)
         follow()
         tick()
+        readConditions()
+        checkUsage(.ifStale)
         refreshSettings()
         guard descriptors.isEmpty, !lookedForRuntimes else { return }
         lookedForRuntimes = true
@@ -224,8 +231,39 @@ final class NewTaskPane {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled else { return }
-                self?.redrawLists()
+                guard let self else { return }
+                self.redrawLists()
+                self.readConditions()
+                if self.model.tokenUsage.isEnabled, Date().timeIntervalSince(self.usageCheckedAt) >= TokenUsagePace.span {
+                    self.checkUsage(.ifOlderThan(TokenUsagePace.span))
+                }
             }
+        }
+    }
+
+    private func checkUsage(_ policy: AccountCheckPolicy) {
+        usageCheckedAt = Date()
+        Task { [model] in await model.checkUsageAccounts(policy: policy) }
+    }
+
+    private func readConditions() {
+        Task { [weak self] in
+            let conditions = await MacConditionReader.notices()
+            guard let self, self.ticking != nil, conditions != self.conditions else { return }
+            self.conditions = conditions
+            self.redrawLists()
+        }
+    }
+
+    private func readFolderGit(_ folder: URL?) {
+        guard folder != folderGit.folder else { return }
+        folderGit = (folder, .none)
+        guard let folder else { return }
+        Task { [weak self] in
+            let state = await NewTaskFolderGitState.read(folder)
+            guard let self, self.ticking != nil, self.folderGit.folder == folder, self.folderGit.state != state else { return }
+            self.folderGit.state = state
+            self.redrawLists()
         }
     }
 
@@ -249,6 +287,7 @@ final class NewTaskPane {
             if card.field.text != text { card.field.text = text }
         }
         home.show(reading)
+        readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
         }
@@ -275,10 +314,20 @@ final class NewTaskPane {
     }
 
     private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord]) {
-        let activity = model.newTaskHomeActivity()
-        let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty,
-                                selectedProjectID: draft.startsChat ? nil : selectedProjectID,
-                                startsChat: draft.startsChat, replyTaskID: replyTaskID)
+        let model = model
+        var activity = model.newTaskHomeActivity()
+        activity.notices = {
+            NewTaskHomeListsProjection.usageNotices(
+                choices: model.connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
+        }
+        activity.usage = model.tokenUsage.isEnabled ? { model.tokenUsageOverview() } : nil
+        activity.onOpenUsage = { [weak self] in self?.onOpenUsage?() }
+        let folder = draft.startsChat ? nil : draft.workspaceURL
+        let place = NewTaskHomeFrame.Place(
+            folder: folder, git: folder == folderGit.folder ? folderGit.state : .none,
+            projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat)
+        let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
+                                conditions: conditions)
         return (reading, activity.sessions)
     }
 

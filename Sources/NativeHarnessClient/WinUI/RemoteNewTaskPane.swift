@@ -103,7 +103,7 @@ final class RemoteNewTaskPane {
     private func make() {
         recent.spacing = 2
         recent.visibility = .collapsed
-        home.projects.children.insertAt(0, recent)
+        home.projects.children.insertAt(1, recent)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.follow() }
         view.children.append(home.view)
@@ -303,8 +303,8 @@ final class RemoteNewTaskPane {
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
         let activity = model.newTaskHomeActivity()
         let listed = home.read(activity, hasProjects: projects.contains { $0.kind != .chats },
-                               selectedProjectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
-                               startsChat: form.isChat, replyTaskID: nil)
+                               place: .init(projectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
+                                            startsChat: form.isChat), replyTaskID: nil)
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
                        mentions: form.draft.hostMentions, home: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
                        refusal: model.commandError, canStart: form.canStart, key: form.optionsKey,

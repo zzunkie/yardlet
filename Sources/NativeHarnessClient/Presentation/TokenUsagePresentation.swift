@@ -36,6 +36,29 @@ struct TokenUsageDayScale {
     }
 }
 
+struct TokenUsageClosestLimit: Equatable, Sendable {
+    let line: TokenUsageLimitLine
+    let metric: AccountUsageMetric
+
+    var name: String { "\(line.address) · \(metric.label)" }
+    var runsOutAt: Date? { line.runsOutAt[metric.id] }
+
+    static func closest(_ lines: [TokenUsageLimitLine], limit: Int) -> [TokenUsageClosestLimit] {
+        let all = lines.flatMap { line in line.windows.map { TokenUsageClosestLimit(line: line, metric: $0) } }
+        func left(_ limit: TokenUsageClosestLimit) -> Double {
+            AccountLimitWindow(metric: limit.metric).remainingPercent ?? 100
+        }
+        return Array(all.sorted { lhs, rhs in
+            switch (lhs.runsOutAt, rhs.runsOutAt) {
+            case let (l?, r?): l < r
+            case (.some, nil): true
+            case (nil, .some): false
+            case (nil, nil): left(lhs) < left(rhs)
+            }
+        }.prefix(limit))
+    }
+}
+
 extension TokenUsageDay {
     var line: String {
         let date = start.formatted(.dateTime.month(.abbreviated).day().weekday(.abbreviated))

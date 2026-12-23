@@ -46,11 +46,11 @@ final class NewTaskHomeDesk {
         pullRequests?.showHome([], screen: screenID)
     }
 
-    func read(_ activity: NewTaskHomeActivity, layout: DeskLayout, replyTaskID: UUID?) -> DeskReading {
+    func read(_ activity: NewTaskHomeActivity, folder: URL?, layout: DeskLayout, replyTaskID: UUID?) -> DeskReading {
         markRead = activity.onMarkRead
         let pullRequests = pullRequests
-        return DeskReading(activity.desk { pullRequests?.pullRequest(for: $0) }.keeping(places), of: activity, layout: layout,
-                           unfolded: unfolded, replyTaskID: replyTaskID)
+        return DeskReading(activity.desk { pullRequests?.pullRequest(for: $0) }.keeping(places), of: activity, folder: folder,
+                           layout: layout, unfolded: unfolded, replyTaskID: replyTaskID)
     }
 
     func show(_ reading: DeskReading) {

@@ -51,6 +51,14 @@ extension AppModel {
     }
 }
 
+extension NewTaskHomeActivity {
+    func notices(besides conditions: [NewTaskHomeNotice], showsUsage: Bool) -> [NewTaskHomeNotice] {
+        notices().filter { notice in
+            if case .usage = notice { return showsUsage } else { return true }
+        } + conditions
+    }
+}
+
 struct NewTaskHomeRequestLine: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case command
