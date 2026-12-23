@@ -180,7 +180,7 @@ search, so it adds little to a turn's prompt.
   `y-kpi`, `y-badge`, `y-muted` and `y-num`. Every default is inside `:where(…)`, so the widget's own rules win, and
   the page stays transparent over the conversation. A whole document keeps its own head and gets none of it; a Codex
   visualization keeps the skill's kit, or the plain fallback without one.
-- **What the model sees.** On the Mac, before answering, Yardlet draws the view once off screen as the conversation
+- **What the model sees.** Before answering, Yardlet draws the view once off screen as the conversation
   draws it (`WidgetSnapshotRenderer`): the same page, theme, policy, sandbox and two documents, in the theme Settings ›
   Appearance chooses (the system's when it follows the system) and on its canvas color, at the conversation's column width (704 pt) in a window that is never ordered on screen. Once the page
   has loaded and its height has stayed put for 250 ms (or at the 3-second limit, as it is then), Yardlet pictures it at
@@ -192,7 +192,10 @@ search, so it adds little to a turn's prompt.
   is bounded before it is used. A view that does not load or tell its height in time gets
   the words alone with a line saying no preview was drawn, and the call still succeeds; arguments that cannot be drawn
   (empty, over 1 MB) are refused before anything is drawn. The conversation draws the view, not the picture, which is
-  for the model. Other platforms answer with the words alone.
+  for the model. On Windows `WinUI/WidgetSnapshot.swift` does the same with WebView2, in a page of a private profile
+  that never comes on screen: the 3 seconds start once the page's process is there, DevTools' screenshot makes the JPEG,
+  and one view is drawn at a time. The readings and limits are shared (`WidgetReadings`). Other platforms, and Windows
+  without the WebView2 runtime, have no such tool or answer with the words alone.
 - **Menu and clipboard.** The page's right-click menu replaces WebKit's (whose Back, Forward, Reload and downloads have
   nothing to do in the sandbox) with Copy, Paste and Select All, the row's Expand visualization, Copy HTML (the
   widget's code), Open file (a Codex visualization's file, in the Files panel as its card opens it) and a Reload that

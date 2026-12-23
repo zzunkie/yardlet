@@ -348,7 +348,7 @@ private final class LivePage: PageInDialog {
 
     private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) {
         core.webResourceRequested.addHandler { [weak self] _, args in
-            if let args { self?.answer(args, in: environment) }
+            if let args { self?.pages.answer(args, in: environment) }
         }
         core.webMessageReceived.addHandler { [weak self] _, args in
             guard let self, let args, self.pages.isOuter(URL(string: args.source)), let text = try? args.tryGetWebMessageAsString()
@@ -388,9 +388,12 @@ private final class LivePage: PageInDialog {
         guard let url = URL(string: address), page == pages.outerURL ? pages.isOuter(url) : pages.isView(url) else { return false }
         return opened.insert(page).inserted
     }
+}
 
-    private func answer(_ args: CoreWebView2WebResourceRequestedEventArgs, in environment: CoreWebView2Environment) {
-        guard let answer = pages.answer(to: args.request.flatMap { URL(string: $0.uri) }) else {
+extension MCPAppPages {
+    @MainActor
+    func answer(_ args: CoreWebView2WebResourceRequestedEventArgs, in environment: CoreWebView2Environment) {
+        guard let answer = answer(to: args.request.flatMap { URL(string: $0.uri) }) else {
             args.response = try? environment.createWebResourceResponse(nil, 404, "Not Found", "")
             return
         }

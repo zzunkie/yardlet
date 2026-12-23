@@ -21,7 +21,7 @@ final class EmbeddedPageBlock {
     private static let nearby = 400.0
     private static let firstHeight = 240.0
     private static let connectorHeight = 120.0
-    private static let maximumHeight = 1_200.0
+    static let maximumHeight = 1_200.0
     private static let connectorMaximumHeight = 600.0
 
     private let title: String

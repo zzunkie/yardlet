@@ -37,7 +37,8 @@ final class WindowsAgentToolService {
         tools.marksPicture = WindowsScreenshotMarks.marked
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
-        broker.showsWidgets = false
+        broker.showsWidgets = AppBrowser.isAvailable
+        broker.renderWidget = { await WidgetSnapshot.render($0) }
         connectors = ConnectorCenter(environment: Self.connectorEnvironment())
         broker.connectors = connectors
         connectors.onToolsChanged = { [weak broker, weak connectors] in

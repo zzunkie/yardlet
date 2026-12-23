@@ -65,7 +65,7 @@ final class MCPAppBridge {
     }
 
     static let protocolVersion = "2026-01-26"
-    static let maximumMessageLength = 1024 * 1024
+    nonisolated static let maximumMessageLength = 1024 * 1024
     static let maximumRequests = 4
     static let teardownWait: Duration = .seconds(1)
 
