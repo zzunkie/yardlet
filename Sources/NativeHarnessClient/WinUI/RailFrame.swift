@@ -14,6 +14,7 @@ final class RailFrame {
     var onState: @MainActor () -> Void = {}
     var isPanelOpen: @MainActor () -> Bool = { false }
     var onToggle: @MainActor () -> Void = {}
+    var onPlace: @MainActor () -> Void = {}
     private(set) var state = State()
 
     private enum Place { case hidden, beside, raised }
@@ -57,6 +58,7 @@ final class RailFrame {
 
     var toggleTitle: String { window.toggleTitle(for: taskID) }
     var isWanted: Bool { taskID.map(window.isShown) ?? false }
+    var isOnScreen: Bool { place != .hidden }
 
     func show(_ id: UUID?) {
         guard id != taskID else { return }
@@ -115,6 +117,7 @@ final class RailFrame {
         pane.isRaised = next == .raised
         column.width = SidebarStyle.pixels(next == .beside ? Double(SessionRailPlacement.width) : 0)
         raisedLayer.visibility = next == .raised ? .visible : .collapsed
+        onPlace()
     }
 
     private func makeRaisedLayer() {

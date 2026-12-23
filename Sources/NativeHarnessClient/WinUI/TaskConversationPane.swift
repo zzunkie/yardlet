@@ -16,6 +16,7 @@ final class TaskConversationPane {
     private let log: QAEventLog
     private let window: TaskSurfacePane.Window
     private let place: TaskComposer.Place
+    let backgroundTasks: BackgroundTasksTray
     private var reads = 0
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
@@ -23,6 +24,7 @@ final class TaskConversationPane {
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
          window: TaskSurfacePane.Window, place: TaskComposer.Place = .task) {
+        backgroundTasks = BackgroundTasksTray(model: model, log: log)
         self.model = model
         self.conversations = conversations
         self.log = log
@@ -37,11 +39,13 @@ final class TaskConversationPane {
     func show(_ id: SessionRecord.ID?) {
         sessionID = id
         if let session { conversations.prepare(session) }
+        backgroundTasks.show(id)
         read()
     }
 
     func rest() {
         reads += 1
+        backgroundTasks.show(nil)
     }
 
     var session: SessionRecord? {
@@ -61,6 +65,7 @@ final class TaskConversationPane {
         aboveComposer.children.append(composer.noticeView)
         aboveComposer.children.append(composer.accountMoveView)
         aboveComposer.children.append(composer.statusView)
+        aboveComposer.children.append(backgroundTasks.view)
         try? Grid.setRow(aboveComposer, 1)
         view.children.append(aboveComposer)
         try? Grid.setRow(composer.view, 2)

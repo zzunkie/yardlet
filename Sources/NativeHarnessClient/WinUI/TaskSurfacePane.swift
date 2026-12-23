@@ -50,6 +50,7 @@ final class TaskSurfacePane {
         conversation.onRead = { [weak self] in self?.showAround($0) }
         conversation.onDraw = { [weak self] in self?.drawAround($0) }
         connectRail()
+        connectBackgroundTasks()
         connectTerminal()
         connectSideChat()
     }
@@ -167,6 +168,25 @@ final class TaskSurfacePane {
             window.openTask(item.id)
         }
         Task { [model] in await model.revealCall(item.callID, in: item.id) }
+    }
+
+    private func connectBackgroundTasks() {
+        let tray = conversation.backgroundTasks
+        tray.railLists = { [weak self] card in
+            guard let self, self.rail.isOnScreen else { return false }
+            return !self.model.sessionRailPreferences.preferences.isHidden(card)
+        }
+        tray.controls = { [weak self] in
+            guard let self, let id = self.sessionID else { return HarnessActivityControlState() }
+            return self.agentControls.state(in: id.uuidString)
+        }
+        tray.open = { [weak self] in self?.sidePanel.open($0) }
+        tray.stop = { [weak self] activity in
+            guard let self, let id = self.sessionID else { return }
+            self.stopSubtask(activity, in: id)
+        }
+        tray.stopAll = { [weak self] in self?.confirmStopAll($0) }
+        rail.onPlace = { [weak tray] in tray?.read() }
     }
 
     private func connectRail() {

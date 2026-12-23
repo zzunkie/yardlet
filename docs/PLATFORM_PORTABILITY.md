@@ -434,7 +434,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   outside closes it. The header's button, Ctrl+Alt+I and the command palette show and hide it. A card's menu moves,
   hides and shows cards, and Alt+click folds or opens them all. The Changes card has the pull request's details from
   `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent opens its conversation beside the task and
-  a background command its output (see below). Dragging cards and a paired computer's rail are missing.
+  a background command its output (see below). While the rail is off screen, or a card of running work is hidden,
+  a bar above the message box says how many run and unfolds into their list (`WinUI/BackgroundTasksTray.swift`). Dragging cards and a paired computer's rail are missing.
 - **Subagents.** A subagent in a conversation has the Mac's card (`WinUI/ConversationAgentCard.swift`): its state,
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
