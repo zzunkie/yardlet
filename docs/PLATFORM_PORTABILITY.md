@@ -512,8 +512,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Home, Search and Pinned stay on top, a paired host's pinned rows and search results carry its name and are dimmed
   while it is offline, and a search lists every host's matches in one list. Below them come This PC, with this
   computer's name under it, then each paired host (`WinUI/SidebarHosts.swift`): its mark, name and a dot (green
-  connected, amber reconnecting, gray offline), what needs attention and what is unread while connected, and a
-  heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
+  connected, orange reconnecting, gray offline), while connected how many of its tasks need attention or else how many
+  are unread, and a heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
   a menu: This PC's opens Settings; a paired host's has Open in new window, which keeps the host's own window
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its

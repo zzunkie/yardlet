@@ -34,7 +34,9 @@ final class TaskSidebar {
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
     private let status = TextBlock()
-    private let pinnedTitle = SidebarStyle.label(L10n.string("Pinned"), semibold: true)
+    private let statusLine = StackPanel()
+    private let restoring = ProgressRing()
+    private let pinnedTitle = SidebarStyle.label(L10n.string("Pinned"), size: SidebarStyle.sectionFontSize, semibold: true)
     private let pinned = SidebarList()
     private let local: SidebarTaskBody
     private let footer = SidebarList()
@@ -138,11 +140,19 @@ final class TaskSidebar {
         view.children.append(searchRow)
 
         lists.padding = Thickness(left: 0, top: 0, right: 0, bottom: 12)
-        status.fontSize = SidebarStyle.titleFontSize
         status.foreground = WindowsTheme.secondaryText.brush
-        status.margin = Thickness(left: SidebarStyle.rowInset + SidebarStyle.gutterWidth, top: 8, right: 8, bottom: 8)
-        status.visibility = .collapsed
-        lists.children.append(status)
+        status.verticalAlignment = .center
+        restoring.minWidth = 0
+        restoring.minHeight = 0
+        restoring.width = 14
+        restoring.height = 14
+        restoring.isActive = false
+        statusLine.orientation = .horizontal
+        statusLine.spacing = 8
+        statusLine.visibility = .collapsed
+        statusLine.children.append(restoring)
+        statusLine.children.append(status)
+        lists.children.append(statusLine)
         pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         lists.children.append(pinnedTitle)
         lists.children.append(pinned.view)
@@ -192,19 +202,29 @@ final class TaskSidebar {
 
     private func makeConnectAnother() {
         SidebarStyle.stylePlain(connectAnother)
-        connectAnother.margin = Thickness(left: SidebarStyle.rowInset, top: 10, right: SidebarStyle.rowInset, bottom: 0)
-        connectAnother.height = SidebarStyle.rowHeight
+        connectAnother.margin = Thickness(left: SidebarStyle.rowInset, top: SidebarHostStyle.gap, right: SidebarStyle.rowInset, bottom: 0)
+        connectAnother.height = SidebarStyle.headerHeight
+        connectAnother.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let row = Grid()
-        SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
-        let plus = SidebarStyle.glyph("\u{E710}", size: 10, color: WindowsTheme.tertiaryText)
-        plus.horizontalAlignment = .center
+        SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarHostStyle.titleLeading), SidebarStyle.star])
+        let plus = SidebarStyle.glyph("\u{E710}", size: 10, color: WindowsTheme.secondaryText)
+        plus.width = SidebarHostStyle.markWidth
+        plus.horizontalAlignment = .left
         plus.verticalAlignment = .center
+        plus.margin = Thickness(left: SidebarHostStyle.markLeading, top: 0, right: 0, bottom: 0)
         row.children.append(plus)
         let title = L10n.string("Connect another computer…")
-        let words = SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: WindowsTheme.tertiaryText)
+        let words = SidebarStyle.label(title)
         try? Grid.setColumn(words, 1)
         row.children.append(words)
         connectAnother.content = row
+        for (event, color) in [(connectAnother.pointerEntered, WindowsTheme.text),
+                               (connectAnother.pointerExited, WindowsTheme.secondaryText)] {
+            event.addHandler { _, _ in
+                plus.foreground = color.brush
+                words.foreground = color.brush
+            }
+        }
         try? AutomationProperties.setName(connectAnother, title)
         connectAnother.click.addHandler { [weak self] _, _ in self?.hostEvents.connectAnother() }
         connectAnother.visibility = .collapsed
@@ -249,10 +269,14 @@ final class TaskSidebar {
     }
 
     static func showMore(in button: Button) {
-        let words = SidebarStyle.label(L10n.string("Show more"), size: SidebarStyle.titleFontSize,
-                                       color: WindowsTheme.tertiaryText)
-        words.margin = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 0, bottom: 0)
+        let words = SidebarStyle.label(L10n.string("Show more"), size: SidebarStyle.titleFontSize)
+        SidebarStyle.stylePlain(button)
+        _ = button.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
+        button.height = SidebarStyle.secondaryLineHeight
+        button.padding = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 0, bottom: 0)
         button.content = words
+        button.pointerEntered.addHandler { _, _ in words.foreground = WindowsTheme.text.brush }
+        button.pointerExited.addHandler { _, _ in words.foreground = WindowsTheme.secondaryText.brush }
         try? AutomationProperties.setName(button, L10n.string("Show more"))
     }
 
@@ -420,8 +444,8 @@ final class TaskSidebar {
 
         var listedPinned = Set<String>()
         var summarized = Set<UUID>()
-        var pinnedItems: [(key: String, item: ListViewItem)] = drawing.pinned.map {
-            entry -> (key: String, item: ListViewItem) in
+        var pinnedItems: [(key: String, item: SidebarItem)] = drawing.pinned.map {
+            entry -> (key: String, item: SidebarItem) in
             switch entry {
             case let .task(id, state):
                 let key = Self.key(id)
@@ -431,13 +455,13 @@ final class TaskSidebar {
                 }
                 pinnedRows[key] = row
                 row.show(state)
-                return (key: key, item: row.item)
+                return (key: key, item: row.entry)
             case let .familySummary(top, state):
                 summarized.insert(top)
                 let line = summaries[top] ?? SidebarFamilySummaryRow()
                 summaries[top] = line
                 line.show(state)
-                return (key: SidebarProjection.familyKey(for: top), item: line.item)
+                return (key: SidebarProjection.familyKey(for: top), item: line.entry)
             }
         }
         for remote in drawing.remotePinned {
@@ -446,7 +470,7 @@ final class TaskSidebar {
             pinnedRows[remote.key] = row
             row.offerMenu(hosts?.actions(remote.host), id: remote.id)
             row.show(remote.state)
-            pinnedItems.append((key: remote.key, item: row.item))
+            pinnedItems.append((key: remote.key, item: row.entry))
         }
         if searching { pinnedItems = [] }
         if pinned.differs(pinnedItems.map(\.key)) {
@@ -456,7 +480,7 @@ final class TaskSidebar {
         pinnedRows = pinnedRows.filter { listedPinned.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 
-        var searchItems: [(key: String, item: ListViewItem)] = []
+        var searchItems: [(key: String, item: SidebarItem)] = []
         var listedSearch = Set<String>()
         for found in drawing.search ?? [] {
             let rowActions: TaskActions? = if let host = found.host { hosts?.actions(host) } else { actions }
@@ -465,7 +489,7 @@ final class TaskSidebar {
             searchRows[found.key] = row
             row.offerMenu(rowActions, id: found.id)
             row.show(found.state)
-            searchItems.append((key: found.key, item: row.item))
+            searchItems.append((key: found.key, item: row.entry))
         }
         if searchList.differs(searchItems.map(\.key)) {
             searchList.empty()
@@ -473,6 +497,8 @@ final class TaskSidebar {
         }
         searchRows = searchRows.filter { listedSearch.contains($0.key) }
 
+        localHeader.isFirst = pinnedItems.isEmpty
+        local.followsHeader = drawing.showsHosts
         local.draw(drawing.local, filtering: query != nil)
         drawHosts(drawing)
 
@@ -487,9 +513,19 @@ final class TaskSidebar {
         let isEmpty = searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty
         let note = drawing.isRestoring && isEmpty && !searching ? L10n.string("Restoring tasks…")
             : query != nil && isEmpty ? L10n.string("No matching tasks.") : ""
-        status.text = note
-        status.visibility = note.isEmpty ? .collapsed : .visible
+        showStatus(note, isRestoring: drawing.isRestoring && !searching)
         markChosen()
+    }
+
+    private func showStatus(_ note: String, isRestoring: Bool) {
+        status.text = note
+        status.fontSize = isRestoring ? SidebarStyle.sectionFontSize : SidebarStyle.titleFontSize
+        statusLine.margin = Thickness(
+            left: isRestoring ? SidebarStyle.labelLeading : SidebarStyle.rowInset + SidebarStyle.gutterWidth,
+            top: isRestoring ? SidebarStyle.sectionGap : 8, right: 8, bottom: 8)
+        statusLine.visibility = note.isEmpty ? .collapsed : .visible
+        restoring.isActive = isRestoring && !note.isEmpty
+        restoring.visibility = restoring.isActive ? .visible : .collapsed
     }
 
     private func drawHosts(_ drawing: Drawing) {
@@ -604,7 +640,9 @@ final class SidebarTaskBody {
     private let managesProjects: Bool
     private var layout = SidebarProjection.Layout()
     private var chosen: UUID?
-    private let chatsTitle = SidebarStyle.label(L10n.string("Chats"), semibold: true)
+    private let isUnderHost: Bool
+    var followsHeader = false
+    private let chatsTitle: TextBlock
     private let chats = SidebarList()
     private let chatsMore = Button()
     private let projectsTitle = Grid()
@@ -614,15 +652,17 @@ final class SidebarTaskBody {
     private var rows: [UUID: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
 
-    init(actions: TaskActions?, disclosure: SidebarDisclosureStore, managesProjects: Bool) {
+    init(actions: TaskActions?, disclosure: SidebarDisclosureStore, managesProjects: Bool, isUnderHost: Bool = false) {
         self.actions = actions
         self.disclosure = disclosure
         self.managesProjects = managesProjects
-        chatsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
+        self.isUnderHost = isUnderHost
+        chatsTitle = isUnderHost ? SidebarStyle.label(L10n.string("Chats"))
+            : SidebarStyle.label(L10n.string("Chats"), size: SidebarStyle.sectionFontSize, semibold: true)
+        chatsTitle.margin = titleMargin(top: SidebarStyle.sectionGap)
         view.children.append(chatsTitle)
         view.children.append(chats.view)
         TaskSidebar.showMore(in: chatsMore)
-        SidebarStyle.stylePlain(chatsMore)
         chatsMore.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         chatsMore.click.addHandler { [weak self] _, _ in self?.disclosure.showMore(SidebarChats.disclosureKey) }
         view.children.append(chatsMore)
@@ -654,15 +694,32 @@ final class SidebarTaskBody {
             nesting: TaskNesting.options(for: id, in: layout))
     }
 
+    private func titleMargin(top: Double) -> Thickness {
+        isUnderHost ? Thickness(left: SidebarStyle.labelLeading, top: 6, right: 8, bottom: 6)
+            : Thickness(left: SidebarStyle.labelLeading, top: top, right: 8, bottom: 2)
+    }
+
+    private func spaceTitles(hasChats: Bool) {
+        let gap = SidebarStyle.sectionGap
+        chatsTitle.margin = titleMargin(top: followsHeader ? 0 : gap)
+        projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: followsHeader && !hasChats ? 0 : gap,
+                                         right: SidebarStyle.labelLeading, bottom: 0)
+    }
+
     private func makeProjectsTitle() {
-        projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: SidebarStyle.rowInset, bottom: 0)
+        projectsTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap,
+                                         right: SidebarStyle.labelLeading, bottom: 0)
         SidebarStyle.columns(projectsTitle, [SidebarStyle.star, SidebarStyle.auto])
-        projectsTitle.children.append(SidebarStyle.label(L10n.string("Projects"), semibold: true))
+        projectsTitle.minHeight = 22
+        projectsTitle.children.append(
+            SidebarStyle.label(L10n.string("Projects"), size: SidebarStyle.sectionFontSize, semibold: true))
         let add = Button()
         SidebarStyle.stylePlain(add)
+        _ = add.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
+        _ = add.resources?.insert("ButtonBackgroundPressed", SidebarStyle.clear)
         add.horizontalAlignment = .right
-        add.width = 24
-        add.height = 24
+        add.width = 22
+        add.height = 22
         add.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         add.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         let plus = SidebarStyle.glyph("\u{E710}", size: 10, color: WindowsTheme.secondaryText)
@@ -733,7 +790,7 @@ final class SidebarTaskBody {
         layout = drawing.layout
         var listed = Set<UUID>()
         var summarized = Set<UUID>()
-        func items(_ entries: [Entry]) -> [(key: String, item: ListViewItem)] {
+        func items(_ entries: [Entry]) -> [(key: String, item: SidebarItem)] {
             entries.map { entry in
                 switch entry {
                 case let .task(id, state):
@@ -743,18 +800,18 @@ final class SidebarTaskBody {
                     }
                     rows[id] = row
                     row.show(state)
-                    return (key: "task:" + id.uuidString, item: row.item)
+                    return (key: "task:" + id.uuidString, item: row.entry)
                 case let .familySummary(top, state):
                     summarized.insert(top)
                     let line = summaries[top] ?? SidebarFamilySummaryRow()
                     summaries[top] = line
                     line.show(state)
-                    return (key: SidebarProjection.familyKey(for: top), item: line.item)
+                    return (key: SidebarProjection.familyKey(for: top), item: line.entry)
                 }
             }
         }
 
-        var plans: [(list: SidebarList, rows: [(key: String, item: ListViewItem)])] = [(chats, items(drawing.chats))]
+        var plans: [(list: SidebarList, rows: [(key: String, item: SidebarItem)])] = [(chats, items(drawing.chats))]
         var sections: [SidebarProjectSection] = []
         var keptKeys = Set<String>()
         for project in drawing.projects {
@@ -786,12 +843,13 @@ final class SidebarTaskBody {
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chats.view.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chatsMore.visibility = drawing.chatsHidden > 0 ? .visible : .collapsed
-        projectsTitle.visibility = filtering && drawing.projects.isEmpty ? .collapsed : .visible
+        projectsTitle.visibility = isUnderHost || (filtering && drawing.projects.isEmpty) ? .collapsed : .visible
+        spaceTitles(hasChats: !drawing.chats.isEmpty)
         choose(chosen)
     }
 
     private func makeProject(_ key: String) -> SidebarProjectSection {
-        let section = SidebarProjectSection(key: key)
+        let section = SidebarProjectSection(key: key, isUnderHost: isUnderHost)
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
         section.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
         section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
@@ -827,7 +885,9 @@ final class SidebarProjectSection {
     var onNewTask: () -> Void = {}
     private let headerRow = Grid()
     private let hoverButtons = StackPanel()
-    private let name = SidebarStyle.label("", semibold: true)
+    private let name: TextBlock
+    private var isCollapsed = false
+    private var isHovering = false
     private let caret = SidebarStyle.glyph("\u{E76C}", size: 8, color: WindowsTheme.secondaryText)
     private let end = Grid()
     private let more = Button()
@@ -835,10 +895,11 @@ final class SidebarProjectSection {
                                            color: WindowsTheme.tertiaryText)
     private var drawn: String?
 
-    init(key: String) {
+    init(key: String, isUnderHost: Bool = false) {
         self.key = key
+        name = SidebarStyle.label("", semibold: !isUnderHost)
         let words = Grid()
-        words.height = 28
+        words.height = SidebarStyle.headerHeight
         SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         words.children.append(name)
         caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
@@ -884,7 +945,6 @@ final class SidebarProjectSection {
         view.children.append(headerRow)
         view.children.append(list.view)
         TaskSidebar.showMore(in: more)
-        SidebarStyle.stylePlain(more)
         more.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         more.click.addHandler { [weak self] _, _ in self?.onShowMore() }
         view.children.append(more)
@@ -894,8 +954,11 @@ final class SidebarProjectSection {
     }
 
     private func showHoverButtons(_ shown: Bool) {
+        isHovering = shown
         hoverButtons.opacity = shown ? 1 : 0
         end.opacity = shown ? 0 : 1
+        name.foreground = (shown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+        SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: shown)
     }
 
     func show(group: WorkspaceGroup, isCollapsed: Bool, hiddenRowCount: Int, showsEmptyState: Bool,
@@ -904,7 +967,8 @@ final class SidebarProjectSection {
         guard drawing != drawn else { return }
         drawn = drawing
         name.text = group.displayName
-        caret.visibility = isCollapsed ? .visible : .collapsed
+        self.isCollapsed = isCollapsed
+        SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: isHovering)
         list.view.visibility = isCollapsed ? .collapsed : .visible
         more.visibility = hiddenRowCount > 0 ? .visible : .collapsed
         empty.visibility = showsEmptyState ? .visible : .collapsed

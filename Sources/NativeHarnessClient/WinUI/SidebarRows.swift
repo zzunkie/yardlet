@@ -21,6 +21,9 @@ enum SidebarStyle {
     static let titleFontSize: Double = 13
     static let labelLeading: Double = 13
     static let labelFontSize: Double = 12
+    static let sectionFontSize: Double = 10
+    static let headerHeight: Double = 28
+    static let outlineThickness: Double = 0.5
     static let statusDotSize: Double = 6
 
     static let green = ThemeColor(light: UWP.Color(a: 255, r: 0x24, g: 0x8A, b: 0x3D), dark: .rgb(0.19, 0.82, 0.35))
@@ -28,15 +31,12 @@ enum SidebarStyle {
     static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
 
-    static func styleRows(of list: ListView, rest: ThemeColor? = nil) {
+    static func styleRows(of list: ListView) {
         let resources = list.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
-        set("ListViewItemBackground", rest?.brush ?? clear)
-        set("ListViewItemBackgroundPointerOver", (rest == nil ? WindowsTheme.hoverFill : WindowsTheme.selectedFill).brush)
-        set("ListViewItemBackgroundPressed", WindowsTheme.selectedFill.brush)
-        set("ListViewItemBackgroundSelected", WindowsTheme.selectedFill.brush)
-        set("ListViewItemBackgroundSelectedPointerOver", WindowsTheme.selectedFill.brush)
-        set("ListViewItemBackgroundSelectedPressed", WindowsTheme.selectedFill.brush)
+        for state in ["", "PointerOver", "Pressed", "Selected", "SelectedPointerOver", "SelectedPressed"] {
+            set("ListViewItemBackground" + state, clear)
+        }
         set("ListViewItemSelectionIndicatorVisualEnabled", false)
         set("ListViewItemSelectionIndicatorBrush", clear)
         set("ListViewItemSelectionIndicatorPointerOverBrush", clear)
@@ -84,6 +84,11 @@ enum SidebarStyle {
         return icon
     }
 
+    static func showCaret(_ caret: FontIcon, isCollapsed: Bool, isHovering: Bool) {
+        caret.glyph = isCollapsed ? "\u{E76C}" : "\u{E70D}"
+        caret.opacity = isCollapsed || isHovering ? 1 : 0
+    }
+
     static func columns(_ grid: Grid, _ widths: [GridLength]) {
         for width in widths {
             let column = ColumnDefinition()
@@ -101,10 +106,11 @@ enum SidebarStyle {
 final class SidebarList {
     let view = ListView()
     private(set) var keys: [String] = []
+    private var plates: [SidebarRowPlate] = []
     var onPick: (String) -> Void = { _ in }
     var isQuiet = false
 
-    init(rest: ThemeColor? = nil) {
+    init() {
         view.selectionMode = .single
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         try? ScrollViewer.setVerticalScrollMode(view, .disabled)
@@ -112,9 +118,11 @@ final class SidebarList {
         try? ScrollViewer.setHorizontalScrollMode(view, .disabled)
         try? ScrollViewer.setHorizontalScrollBarVisibility(view, .disabled)
         view.itemContainerTransitions?.clear()
-        SidebarStyle.styleRows(of: view, rest: rest)
+        SidebarStyle.styleRows(of: view)
         view.selectionChanged.addHandler { [weak self] _, _ in
-            guard let self, !self.isQuiet else { return }
+            guard let self else { return }
+            self.markPlates()
+            guard !self.isQuiet else { return }
             let index = Int(self.view.selectedIndex)
             guard self.keys.indices.contains(index) else { return }
             self.onPick(self.keys[index])
@@ -127,14 +135,23 @@ final class SidebarList {
         isQuiet = true
         view.items.clear()
         keys = []
+        for plate in plates { plate.isChosen = false }
+        plates = []
         isQuiet = false
     }
 
-    func fill(_ rows: [(key: String, item: ListViewItem)]) {
+    func fill(_ rows: [(key: String, item: SidebarItem)]) {
         isQuiet = true
-        for row in rows { view.items.append(row.item) }
+        for row in rows { view.items.append(row.item.view) }
         keys = rows.map(\.key)
+        plates = rows.map(\.item.plate)
+        markPlates()
         isQuiet = false
+    }
+
+    private func markPlates() {
+        let index = Int(view.selectedIndex)
+        for (place, plate) in plates.enumerated() { plate.isChosen = place == index }
     }
 
     func choose(_ key: String?) {
@@ -147,10 +164,12 @@ final class SidebarList {
 
     static func actionRow(glyph: String, title: String, height: Double = SidebarStyle.rowHeight,
                           weight: UInt16 = 400, glyphSize: Double = 14,
-                          glyphColor: ThemeColor = WindowsTheme.text) -> ListViewItem {
+                          glyphColor: ThemeColor = WindowsTheme.text) -> SidebarItem {
         let grid = Grid()
         grid.height = height
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
+        let item = ListViewItem()
+        let plate = SidebarList.shape(item, around: grid)
         let mark = SidebarStyle.glyph(glyph, size: glyphSize, color: glyphColor)
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center
@@ -159,14 +178,16 @@ final class SidebarList {
         words.fontWeight = UWP.FontWeight(weight: weight)
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
-        let item = ListViewItem()
-        SidebarList.shape(item)
         item.content = grid
         try? AutomationProperties.setName(item, title)
-        return item
+        return SidebarItem(view: item, plate: plate)
     }
 
-    static func shape(_ item: ListViewItem) {
+    static func shape(_ item: ListViewItem, around content: Grid) -> SidebarRowPlate {
+        let plate = SidebarRowPlate()
+        try? Grid.setColumnSpan(plate.view, Int32(max(content.columnDefinitions.count, 1)))
+        content.children.append(plate.view)
+        plate.follow(item)
         item.minHeight = 0
         item.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 1)
@@ -174,6 +195,49 @@ final class SidebarList {
         item.cornerRadius = CornerRadius(topLeft: SidebarStyle.rowCornerRadius, topRight: SidebarStyle.rowCornerRadius,
                                          bottomRight: SidebarStyle.rowCornerRadius,
                                          bottomLeft: SidebarStyle.rowCornerRadius)
+        return plate
+    }
+}
+
+struct SidebarItem {
+    let view: ListViewItem
+    let plate: SidebarRowPlate
+}
+
+@MainActor
+final class SidebarRowPlate {
+    let view = Border()
+    private var isHovering = false
+    var isChosen = false {
+        didSet { if isChosen != oldValue { draw() } }
+    }
+
+    init() {
+        view.isHitTestVisible = false
+        view.margin = Thickness(left: 0, top: 0, right: -SidebarStyle.rowTrailingPadding, bottom: 0)
+        view.cornerRadius = CornerRadius(topLeft: SidebarStyle.rowCornerRadius, topRight: SidebarStyle.rowCornerRadius,
+                                         bottomRight: SidebarStyle.rowCornerRadius,
+                                         bottomLeft: SidebarStyle.rowCornerRadius)
+        view.borderThickness = Thickness(left: SidebarStyle.outlineThickness, top: SidebarStyle.outlineThickness,
+                                         right: SidebarStyle.outlineThickness, bottom: SidebarStyle.outlineThickness)
+        draw()
+    }
+
+    func follow(_ item: ListViewItem) {
+        item.pointerEntered.addHandler { [self] _, _ in
+            isHovering = true
+            draw()
+        }
+        item.pointerExited.addHandler { [self] _, _ in
+            isHovering = false
+            draw()
+        }
+    }
+
+    private func draw() {
+        view.background = isChosen ? WindowsTheme.selectedFill.brush
+            : isHovering ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
+        view.borderBrush = isChosen ? WindowsTheme.separator.brush : SidebarStyle.clear
     }
 }
 
@@ -189,7 +253,7 @@ final class SidebarTaskRow {
         var isOffline = false
     }
 
-    let item = ListViewItem()
+    let entry: SidebarItem
     private let grid = Grid()
     private let guides = Grid()
     private let mark = Border()
@@ -200,9 +264,10 @@ final class SidebarTaskRow {
     private var hasMenu = false
 
     init(id: UUID, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
-        SidebarList.shape(item)
         grid.height = SidebarStyle.rowHeight
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        let item = ListViewItem()
+        entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
         guides.isHitTestVisible = false
         try? Grid.setColumnSpan(guides, 4)
         grid.children.append(guides)
@@ -241,7 +306,7 @@ final class SidebarTaskRow {
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
         guard !hasMenu, let actions else { return }
         hasMenu = true
-        item.contextFlyout = actions.rowMenu(for: id, family: family)
+        entry.view.contextFlyout = actions.rowMenu(for: id, family: family)
     }
 
     func show(_ state: State) {
@@ -258,7 +323,7 @@ final class SidebarTaskRow {
         }
         if before?.title != state.title {
             title.text = state.title
-            try? AutomationProperties.setName(item, state.title)
+            try? AutomationProperties.setName(entry.view, state.title)
         }
         if before?.isUnread != state.isUnread {
             title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
@@ -274,7 +339,7 @@ final class SidebarTaskRow {
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
         let help = ([state.title] + (state.hostBadge.map { [$0] } ?? []) + (state.status.map { [$0.help] } ?? []))
             .joined(separator: "\n")
-        try? ToolTipService.setToolTip(item, help)
+        try? ToolTipService.setToolTip(entry.view, help)
     }
 }
 
@@ -358,16 +423,17 @@ final class SidebarFamilySummaryRow {
         var showsMore: Bool
     }
 
-    let item = ListViewItem()
+    let entry: SidebarItem
     private let grid = Grid()
     private let words = TextBlock()
     private let end = Grid()
     private var drawn: State?
 
     init() {
-        SidebarList.shape(item)
         grid.height = SidebarStyle.secondaryLineHeight
         SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
+        let item = ListViewItem()
+        entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
         let guides = Grid()
         guides.isHitTestVisible = false
         try? Grid.setColumnSpan(guides, 2)
@@ -413,8 +479,8 @@ final class SidebarFamilySummaryRow {
         if let working = details.working { add(" · " + working) }
         end.children.clear()
         if counts.failed > 0 { end.children.append(SidebarStatusMark.view(.failed(message: nil))) }
-        try? AutomationProperties.setName(item, SidebarFamilySummary.accessibilityLabel(counts, more: state.showsMore))
-        try? ToolTipService.setToolTip(item, SidebarFamilySummary.help(counts, more: state.showsMore))
+        try? AutomationProperties.setName(entry.view, SidebarFamilySummary.accessibilityLabel(counts, more: state.showsMore))
+        try? ToolTipService.setToolTip(entry.view, SidebarFamilySummary.help(counts, more: state.showsMore))
     }
 }
 

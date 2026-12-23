@@ -182,12 +182,14 @@ final class ArchivedTasksPane {
         }
     }
 
-    private static func item(_ row: Row) -> ListViewItem {
+    private static func item(_ row: Row) -> SidebarItem {
         let session = row.record.session
         let grid = Grid()
         grid.height = 44
         grid.columnSpacing = 8
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth - 8), SidebarStyle.star])
+        let item = ListViewItem()
+        let plate = SidebarList.shape(item, around: grid)
         if let icon = HarnessIcon.element(for: session.harness, size: 14) {
             icon.horizontalAlignment = .center
             icon.verticalAlignment = .center
@@ -200,11 +202,9 @@ final class ArchivedTasksPane {
         words.children.append(SidebarStyle.label("\(row.project) · \(session.harness.displayName)", size: 11))
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
-        let item = ListViewItem()
-        SidebarList.shape(item)
         item.content = grid
         try? AutomationProperties.setName(item, "\(session.title), \(session.harness.displayName)")
-        return item
+        return SidebarItem(view: item, plate: plate)
     }
 
     private func open(_ key: String) {
