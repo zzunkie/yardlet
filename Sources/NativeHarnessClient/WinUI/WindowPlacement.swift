@@ -4,6 +4,20 @@ import WinAppSDK
 import WinSDK
 import WinUI
 
+extension Window {
+    @MainActor
+    func followTitleBarTheme(of root: FrameworkElement) {
+        let draw: @MainActor (Bool) -> Void = { [weak self] dark in
+            self?.appWindow.titleBar.preferredTheme = dark ? .dark : .light
+        }
+        draw(root.actualTheme == .dark)
+        root.actualThemeChanged.addHandler { sender, _ in
+            guard let sender, sender.isLoaded else { return }
+            draw(sender.actualTheme == .dark)
+        }
+    }
+}
+
 @MainActor
 final class WindowPlacement {
     static let minimumWidth: Double = 760

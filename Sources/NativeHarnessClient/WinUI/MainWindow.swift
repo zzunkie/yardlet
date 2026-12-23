@@ -601,7 +601,7 @@ final class MainWindow {
                 checksForUpdates: true, refreshing: model.isFollowingSessionLists
             ).offering { destination in
                 switch destination {
-                case .taskResourceUsage, .importFromOtherApps: false
+                case .importFromOtherApps: false
                 case .checkForUpdates: updater != nil
                 default: true
                 }
@@ -625,7 +625,15 @@ final class MainWindow {
         case .checkForUpdates:
             showSettings()
             settings?.checkForUpdates()
-        case .taskResourceUsage, .importFromOtherApps, .installUpdate, .updateWaiting, .cancelUpdateWait: break
+        case .taskResourceUsage: showResourceUsage()
+        case .importFromOtherApps, .installUpdate, .updateWaiting, .cancelUpdateWait: break
+        }
+    }
+
+    private func showResourceUsage() {
+        TaskResourceWindow.open(over: windowHandle, monitor: model.resourceMonitor) { [model] task in
+            model.revealTask(task)
+            model.bringForwardFromMenuBar()
         }
     }
 
@@ -646,6 +654,7 @@ final class MainWindow {
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.showHome() }
         commands.showArchived = { [weak self] in self?.showArchived() }
+        commands.showResourceUsage = { [weak self] in self?.showResourceUsage() }
         commands.importConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -1038,6 +1047,7 @@ final class MainWindow {
 
     func close() {
         for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        TaskResourceWindow.close()
         try? window.close()
     }
 

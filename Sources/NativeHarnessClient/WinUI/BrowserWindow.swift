@@ -72,7 +72,7 @@ final class BrowserWindow {
         self.scaled = scaled
         window.content = scaled.view
         WindowsTheme.follow(root)
-        followTheme()
+        window.followTitleBarTheme(of: root)
         window.appWindow.closing.addHandler { [weak self] _, args in
             guard let self, !isEnded else { return }
             args?.cancel = true
@@ -118,17 +118,6 @@ final class BrowserWindow {
             Task { @MainActor in self?.followTabs() }
         }
         if ends { dock() }
-    }
-
-    private func followTheme() {
-        let draw: @MainActor (Bool) -> Void = { [weak self] dark in
-            self?.window.appWindow.titleBar.preferredTheme = dark ? .dark : .light
-        }
-        draw(root.actualTheme == .dark)
-        root.actualThemeChanged.addHandler { sender, _ in
-            guard let sender, sender.isLoaded else { return }
-            draw(sender.actualTheme == .dark)
-        }
     }
 }
 

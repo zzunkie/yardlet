@@ -436,6 +436,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
+- **Task Resource Usage.** The account menu and the command palette open a window (`WinUI/TaskResourceWindow.swift`) with
+  the Mac's rows (`TaskResourceMonitor`). A column's head sorts by it, a second press turns the order around, and a new
+  column of numbers starts with the largest, as in Windows' Task Manager.
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
   (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
   (`WinUI/InterfaceScale.swift`); menus, flyouts and dialogs keep their size.

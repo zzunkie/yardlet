@@ -14,6 +14,7 @@ struct CommandPaletteCommands {
     var newTask: (@MainActor () -> Void)?
     var showTask: @MainActor (UUID) -> Void
     var showArchived: (@MainActor () -> Void)?
+    var showResourceUsage: (@MainActor () -> Void)?
     var importConversation: (@MainActor () -> Void)?
     var showSettings: (@MainActor (SettingsSection?) -> Void)?
 
@@ -51,6 +52,11 @@ struct CommandPaletteCommands {
                                             title: L10n.string("Archive tasks with missing folders…"),
                                             subtitle: L10n.string("Tasks"), systemName: "archivebox",
                                             action: { actions.archiveMissingFolderTasks(in: model.store.listedSessions) }))
+        }
+        if let showResourceUsage {
+            items.append(CommandPaletteItem(id: "task-resource-usage", title: L10n.string("Task Resource Usage"),
+                                            subtitle: L10n.string("See how much CPU and memory each task's processes use."),
+                                            systemName: "cpu", action: { showResourceUsage() }))
         }
         if let importConversation {
             items.append(CommandPaletteItem(id: "import-conversation", title: L10n.string("Import conversation…"),

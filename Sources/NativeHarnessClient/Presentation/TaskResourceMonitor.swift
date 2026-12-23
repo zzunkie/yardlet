@@ -15,6 +15,10 @@ final class TaskResourceMonitor {
 
         var taskID: UUID? { id.taskID }
         var cpuSortValue: Double { cpuPercent ?? -1 }
+        var cpuText: String { cpuPercent.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–" }
+        var memoryText: String {
+            ByteCountFormatter.string(fromByteCount: Int64(clamping: memoryBytes), countStyle: .memory)
+        }
 
         static func heavierFirst(_ lhs: Row, _ rhs: Row) -> Bool {
             if lhs.cpuSortValue != rhs.cpuSortValue { return lhs.cpuSortValue > rhs.cpuSortValue }
