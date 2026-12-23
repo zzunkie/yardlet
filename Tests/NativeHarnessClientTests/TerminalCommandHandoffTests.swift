@@ -24,7 +24,7 @@ final class TerminalCommandHandoffTests: XCTestCase {
         XCTAssertTrue(output.contains("HEADLESS_READY"))
         XCTAssertTrue(session.bufferText.contains("HEADLESS_READY"), "The agent reads a headless session through the emulator")
         XCTAssertTrue(output.contains("30 100"))
-        session.send(#"printf '\033[?1049h'; printf '%1100000s' '' | tr ' ' x; printf '\033[2J\033[HSTATE_AFTER_BURST\n'"# + "\r")
+        session.send(#"printf '\033[?1049h'; printf '%1100000s' '' | tr ' ' x; printf '\033[2J\033[HSTATE_%s_BURST\n' AFTER"# + "\r")
         try await waitUntil { session.bufferText.contains("STATE_AFTER_BURST") }
         var clipboardReads = 0
         session.clipboard = TerminalClipboard(read: { clipboardReads += 1; return Data("fixture".utf8) }, write: { _ in })
