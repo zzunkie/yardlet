@@ -10,6 +10,7 @@ final class WindowChrome {
 
     let surface = Grid()
     let body = Border()
+    let footer = Border()
     private let band = Border()
     private let passthrough: () -> [FrameworkElement]
     private var pointerSource: InputNonClientPointerSource?
@@ -31,7 +32,8 @@ final class WindowChrome {
 
     init(header: FrameworkElement, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
-        for height in [GridLength(value: Self.titleBarHeight, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star)] {
+        for height in [GridLength(value: Self.titleBarHeight, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star),
+                       GridLength(value: 0, gridUnitType: .auto)] {
             let row = RowDefinition()
             row.height = height
             surface.rowDefinitions.append(row)
@@ -40,6 +42,8 @@ final class WindowChrome {
         surface.children.append(band)
         try? Grid.setRow(body, 1)
         surface.children.append(body)
+        try? Grid.setRow(footer, 2)
+        surface.children.append(footer)
     }
 
     func frame(_ window: Window, title: String, subtitle: TextBlock? = nil, sidebar: FrameworkElement, content: Grid) {

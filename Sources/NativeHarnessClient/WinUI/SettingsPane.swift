@@ -22,6 +22,7 @@ final class SettingsPane {
     private let appearance = AppearanceSettings()
     private let accounts: HarnessAccountSettings
     private let harnesses: HarnessSettings
+    private let cliUpdates: CLIUpdateSettings
     private let connectors: ConnectorSettings?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
@@ -47,6 +48,7 @@ final class SettingsPane {
         accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
                                           windowHandle: windowHandle)
         harnesses = HarnessSettings(model: model, log: log, windowHandle: windowHandle)
+        cliUpdates = CLIUpdateSettings(model: model, log: log, context: context)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
@@ -84,14 +86,15 @@ final class SettingsPane {
 
     static func sections(model: AppModel) -> [SettingsSection] {
         [.general, .appearance] + (model.yardletInstructions == nil ? [] : [.instructions])
-            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote]) + [.accounts, .harnesses]
+            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote])
+            + [.accounts, .harnesses, .cliUpdates]
     }
 
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
         for more in [general.places, appearance.places, instructions?.places, connectors?.places, remote?.places,
-                     accounts.places] {
+                     accounts.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
         return places
@@ -181,6 +184,8 @@ final class SettingsPane {
             panel.children.append(accounts.view)
         case .harnesses:
             panel.children.append(harnesses.view)
+        case .cliUpdates:
+            panel.children.append(cliUpdates.view)
         case .connectors:
             if let connectors { panel.children.append(connectors.view) }
         case .instructions:

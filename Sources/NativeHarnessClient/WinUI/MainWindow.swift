@@ -18,6 +18,7 @@ final class MainWindow {
     private var actions: TaskActions?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
+    private lazy var cliUpdateNotice = CLIUpdateNoticeBar(model: model, log: log)
     private var keys: TaskKeys?
     private var splitter: SidebarSplitter?
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.mainWindowKey,
@@ -139,6 +140,7 @@ final class MainWindow {
         let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
         self.chrome = chrome
         chrome.body.child = localPanel.view
+        chrome.footer.child = cliUpdateNotice.view
         WindowChrome.styleContent(content)
         content.child = chrome.surface
         let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)

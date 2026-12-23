@@ -11,6 +11,8 @@ final class CatalogSettingRows {
     private var toggles: [String: ToggleSwitch] = [:]
     private var choices: [String: (holder: Border, shown: String)] = [:]
     private var details: [String: TextBlock] = [:]
+    private var notes: [String: String] = [:]
+    private var refusals: [String: String] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
 
     init(_ settings: [YardletSetting], log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
@@ -35,6 +37,18 @@ final class CatalogSettingRows {
                 choice.holder.child = control(for: setting, selected: value)
             }
         }
+    }
+
+    func note(_ words: String?, for setting: YardletSetting) {
+        guard notes[setting.id] != words else { return }
+        notes[setting.id] = words
+        describe(setting)
+    }
+
+    private func describe(_ setting: YardletSetting) {
+        let lines = [setting.help, notes[setting.id] ?? "", refusals[setting.id] ?? ""].filter { !$0.isEmpty }
+        details[setting.id]?.text = lines.joined(separator: "\n")
+        details[setting.id]?.visibility = lines.isEmpty ? .collapsed : .visible
     }
 
     private func row(for setting: YardletSetting) -> UIElement {
@@ -71,7 +85,8 @@ final class CatalogSettingRows {
         Task {
             let refusal = await setting.set(value, in: context())
             log.write("settings: \(setting.id) \(refusal == nil ? value : "refused")")
-            details[setting.id]?.text = [setting.help, refusal ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+            refusals[setting.id] = refusal
+            describe(setting)
             refresh()
         }
     }

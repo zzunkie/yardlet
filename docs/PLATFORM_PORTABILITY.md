@@ -391,6 +391,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that extends `Path` changes only what Windows keeps in the registry, not the environment of apps that are open, so the
   app adds the folders kept there to its own `Path` whenever it looks for a harness or starts one
   (`Platform/Windows/WindowsSearchPath.swift`): a harness installed while Yardlet runs is found without a restart.
+- **CLI updates.** Settings › CLI Updates (`WinUI/CLIUpdateSettings.swift`) and the updates themselves are the Mac's
+  (`CLIUpdateCenter`). `CLIInstallDetector` tells the Windows installs apart by where the program is. A `.cmd` that is
+  npm's shim is a global package: npm installs its newest version with `--prefix` set to the shim's folder, so the copy
+  the app runs is the one replaced, and the earlier version Yardlet keeps is the shim with its package, which run from
+  any folder. Claude Code, Grok Build and Antigravity from their own installers are one `.exe` that their `update`
+  command replaces, so Yardlet keeps a copy of it, and Hermes updates without one, as on the Mac. Codex's own installer
+  and WinGet installs count as installed by hand, so the page says to update them yourself. Windows does not let a
+  running program's file be replaced, and a harness can also run outside Yardlet, in a terminal for example, so an
+  update waits while a program it would replace is running (`Platform/Windows/WindowsRunningPrograms.swift`). Claude
+  Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. A notice below
+  the main window's content says when Yardlet went back to an earlier version (`WinUI/CLIUpdateNoticeBar.swift`). A
+  copy of the app that a check runs in the background (`QABackground`) does not start updates by itself.
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
@@ -557,8 +569,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
   Updates), Appearance (Theme), Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
-  Remote, Harness Accounts and Harnesses, in the Mac's order, with the section's title over its page. It opens on the
-  section shown last. Each page draws related settings together in one box with a divider between rows.
+  Remote, Harness Accounts, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
+  opens on the section shown last. Each page draws related settings together in one box with a divider between rows.
   Yardlet Instructions keeps its text in `instructions.md` under `.yardlet/instructions` in the home folder, as the
   Mac does, saved with `\n` line endings although the text box ends its lines with `\r`. The page follows changes made
   elsewhere, by a paired device or an agent's `update_setting`, and a finished evaluation; Open Report opens the

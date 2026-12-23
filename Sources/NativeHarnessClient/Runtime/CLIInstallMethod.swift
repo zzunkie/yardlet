@@ -53,6 +53,7 @@ struct CLISelfUpdater: Equatable, Sendable {
 enum CLIPreviousVersionRetention: Equatable, Sendable {
     case installerKeepsEarlierVersions
     case yardletCopy(root: URL, executable: URL)
+    case yardletCopyOfShim(shim: URL, package: URL)
     case none
 }
 
@@ -60,10 +61,18 @@ enum CLIInstallDetector {
     static func detect(
         harness: HarnessKind,
         executable: URL,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        lookup: ExecutableLookup = .current,
+        searchPath: @autoclosure () -> String = ExecutableLookup.current.searchPath(in: RuntimeProcessEnvironment.app)
     ) -> CLIInstallMethod {
         let resolved = executable.standardizedFileURL.resolvingSymlinksInPath()
         let components = resolved.pathComponents
+        if lookup.isWindows {
+            return windowsNpmPackage(shim: executable.standardizedFileURL, fileManager: fileManager, lookup: lookup,
+                                     searchPath: searchPath())
+                ?? selfUpdater(harness: harness, resolved: resolved, components: components, lookup: lookup)
+                    .map(CLIInstallMethod.selfUpdater) ?? .manual
+        }
         func url(_ parts: ArraySlice<String>) -> URL {
             URL(filePath: NSString.path(withComponents: Array(parts)))
         }
@@ -97,8 +106,22 @@ enum CLIInstallDetector {
                 return .npmGlobal(package: package, npm: npm, packageDirectory: url(components[...end]))
             }
         }
-        return selfUpdater(harness: harness, resolved: resolved, components: components).map(CLIInstallMethod.selfUpdater)
-            ?? .manual
+        return selfUpdater(harness: harness, resolved: resolved, components: components, lookup: lookup)
+            .map(CLIInstallMethod.selfUpdater) ?? .manual
+    }
+
+    private static func windowsNpmPackage(shim: URL, fileManager: FileManager, lookup: ExecutableLookup,
+                                          searchPath: String) -> CLIInstallMethod? {
+        guard lookup.isBatchFile(shim), let data = fileManager.contents(atPath: shim.path(percentEncoded: false)),
+              data.count <= 64 * 1024, let script = NPMCommandShim.parse(String(decoding: data, as: UTF8.self))?.script,
+              script.count > 2, script[0].lowercased() == "node_modules" else { return nil }
+        let name = Array(script[1...(script[1].hasPrefix("@") ? 2 : 1)])
+        guard script.count > name.count + 1 else { return nil }
+        let folder = shim.deletingLastPathComponent()
+        guard let npm = lookup.program(at: folder.appending(path: "npm"), fileManager: fileManager)
+            ?? lookup.find("npm", inSearchPath: searchPath, fileManager: fileManager) else { return nil }
+        let package = name.reduce(folder.appending(path: "node_modules")) { $0.appending(path: $1) }
+        return .npmGlobal(package: name.joined(separator: "/"), npm: npm, packageDirectory: package)
     }
 
     static func executable(_ resolved: URL, inside root: URL) -> URL {
@@ -106,14 +129,23 @@ enum CLIInstallDetector {
         return relative.isEmpty ? root : root.appending(path: relative)
     }
 
-    private static func selfUpdater(harness: HarnessKind, resolved: URL, components: [String]) -> CLISelfUpdater? {
+    private static func selfUpdater(harness: HarnessKind, resolved: URL, components: [String],
+                                    lookup: ExecutableLookup) -> CLISelfUpdater? {
         func parent(_ offset: Int) -> String? {
             components.indices.contains(components.count - 1 - offset) ? components[components.count - 1 - offset] : nil
         }
+        let copy = CLIPreviousVersionRetention.yardletCopy(root: resolved, executable: resolved)
+        let program = lookup.isWindows ? resolved.deletingPathExtension().lastPathComponent.lowercased()
+            : resolved.lastPathComponent
         switch harness {
-        case .antigravityCLI where resolved.lastPathComponent == "agy":
+        case .claudeCode where lookup.isWindows && program == "claude" && parent(1) == "bin" && parent(2) == ".local":
+            return CLISelfUpdater(kind: .claudeNative, updateArguments: ["update"], checkArguments: nil, retention: copy)
+        case .grokBuild where lookup.isWindows && program == "grok" && parent(1) == "bin" && parent(2) == ".grok":
+            return CLISelfUpdater(kind: .grok, updateArguments: ["update"], checkArguments: ["update", "--check", "--json"],
+                retention: copy)
+        case .antigravityCLI where program == "agy":
             return CLISelfUpdater(kind: .antigravity, updateArguments: ["update"], checkArguments: nil,
-                retention: .yardletCopy(root: resolved, executable: resolved))
+                retention: copy)
         case .claudeCode where parent(1) == "versions" && parent(2) == "claude":
             return CLISelfUpdater(kind: .claudeNative, updateArguments: ["update"], checkArguments: nil,
                 retention: .installerKeepsEarlierVersions)
@@ -125,8 +157,8 @@ enum CLIInstallDetector {
                 retention: .installerKeepsEarlierVersions)
         case .openCode where parent(1) == "bin" && parent(2) == ".opencode":
             return CLISelfUpdater(kind: .openCode, updateArguments: ["upgrade"], checkArguments: nil,
-                retention: .yardletCopy(root: resolved, executable: resolved))
-        case .hermes where components.contains("hermes-agent") && parent(1) == "bin" && parent(2) == "venv":
+                retention: copy)
+        case .hermes where components.contains("hermes-agent") && ["bin", "Scripts"].contains(parent(1)) && parent(2) == "venv":
             return CLISelfUpdater(kind: .hermes, updateArguments: ["update"], checkArguments: nil, retention: .none)
         default:
             return nil

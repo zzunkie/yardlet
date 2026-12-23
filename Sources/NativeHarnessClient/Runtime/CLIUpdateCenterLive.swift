@@ -1,7 +1,8 @@
 import Foundation
 
 extension CLIUpdateCenter {
-    static func live(model: AppModel) -> CLIUpdateCenter {
+    static func live(model: AppModel,
+                     isInUse: @escaping @Sendable (CLIUpdatePlan) async -> Bool = { _ in false }) -> CLIUpdateCenter {
         CLIUpdateCenter(dependencies: Dependencies(
             runtimes: { [weak model] in
                 guard let model else { return [:] }
@@ -19,6 +20,7 @@ extension CLIUpdateCenter {
             previousVersionsDirectory: FileManager.default.homeDirectoryForCurrentUser
                 .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
                 .appending(path: CLIRuntimeOverrides.copiesFolderName, directoryHint: .isDirectory),
+            isInUse: isInUse,
             runtimeChanged: { [weak model] harness, _ in await model?.harnessRuntimeChanged(harness) }
         ))
     }

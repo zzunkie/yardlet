@@ -77,6 +77,8 @@ struct CLIUpdatePlan: Equatable, Sendable {
         self.method = method
         let resolved = launcher.standardizedFileURL.resolvingSymlinksInPath()
         switch method {
+        case let .npmGlobal(_, _, directory) where ExecutableLookup.current.isBatchFile(launcher):
+            retention = .yardletCopyOfShim(shim: launcher.standardizedFileURL, package: directory)
         case .homebrewFormula:
             retention = .installerKeepsEarlierVersions
         case let .homebrewCask(_, _, directory), let .npmGlobal(_, _, directory):
@@ -125,13 +127,28 @@ struct CLIUpdatePlan: Equatable, Sendable {
             return CLICommand(executable: brew, arguments: ["upgrade", "--cask", token],
                 environment: Self.homebrewEnvironment, timeout: Self.updateTimeout)
         case let .npmGlobal(package, npm, _):
-            return CLICommand(executable: npm, arguments: ["install", "--global", "\(package)@latest"],
+            var folder: [String] = []
+            if case let .yardletCopyOfShim(shim, _) = retention {
+                folder = ["--prefix", ExecutableLookup.current.nativePath(shim.deletingLastPathComponent())]
+            }
+            return CLICommand(executable: npm, arguments: ["install", "--global"] + folder + ["\(package)@latest"],
                 timeout: Self.updateTimeout)
         case let .selfUpdater(updater):
             return CLICommand(executable: launcher, arguments: updater.updateArguments, timeout: Self.updateTimeout, asAgent: true)
         case .appBundled, .manual:
             return nil
         }
+    }
+
+    var programsReplaced: [URL] {
+        let folder: URL
+        switch (method, retention) {
+        case let (_, .yardletCopyOfShim(_, package)): folder = package
+        case (.selfUpdater(let updater), .yardletCopy(let root, _)) where updater.kind != .claudeNative: return [root]
+        default: return []
+        }
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+        return (files?.compactMap { $0 as? URL } ?? []).filter { $0.pathExtension.lowercased() == "exe" }
     }
 
     private static let homebrewEnvironment = ["HOMEBREW_NO_ENV_HINTS": "1", "HOMEBREW_NO_EMOJI": "1"]

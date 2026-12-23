@@ -94,11 +94,8 @@ struct CLIUpdateSettingsView: View {
         let rows = displayRows
         VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
             SettingsGroup {
-                SettingsRow(setting: .cliAutomaticUpdates, notes: lastCheckAll.map { last in
-                    [L10n.format("Checked %@ · checks every 6 hours", Calendar.current.isDateInToday(last)
-                        ? last.formatted(date: .omitted, time: .shortened)
-                        : last.formatted(date: .abbreviated, time: .shortened))]
-                } ?? []) {
+                SettingsRow(setting: .cliAutomaticUpdates,
+                            notes: lastCheckAll.map { [CLIUpdateRowPresentation.checkedText($0)] } ?? []) {
                     Toggle(YardletSetting.cliAutomaticUpdates.title, isOn: autoUpdateBinding)
                         .labelsHidden()
                         .toggleStyle(.paritySwitch)

@@ -70,6 +70,7 @@ final class CLIUpdateCenter {
         var defaults: UserDefaults
         var previousVersionsDirectory: URL
         var environment: [String: String] = ProcessInfo.processInfo.environment
+        var isInUse: @Sendable (CLIUpdatePlan) async -> Bool = { _ in false }
         var now: @MainActor () -> Date = { Date() }
         var sleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(for: .seconds(seconds), clock: .continuous)
@@ -242,7 +243,11 @@ final class CLIUpdateCenter {
             autoUpdate: isAutoUpdateEnabled, plan: plan, canVerify: dependencies.verifier.canVerify(harness),
             latest: latest, failedVersion: records[harness.rawValue]?.failedVersion, isBusy: isBusy)
         update(harness) { $0.decision = decision }
+        let isInUse = decision == .update ? await dependencies.isInUse(plan) : false
         switch decision {
+        case .update where isInUse:
+            update(harness) { $0.decision = .waitForIdle }
+            wait(harness)
         case .update: await runUpdate(plan, installed: installed)
         case .waitForIdle: wait(harness)
         case .skip: break
@@ -269,7 +274,7 @@ final class CLIUpdateCenter {
         if let previous = record.previous { candidates.append(previous) }
         let current = Self.resolvedPath(plan.launcher)
         for candidate in candidates
-        where candidate.executable != current && FileManager.default.isExecutableFile(atPath: candidate.executable) {
+        where candidate.executable != current && Self.isProgram(candidate.executable) {
             if await dependencies.verifier.verify(harness, executable: URL(filePath: candidate.executable)) == .passed {
                 await goBack(plan, failed: installed, to: candidate)
                 return
@@ -302,8 +307,8 @@ final class CLIUpdateCenter {
             switch plan.retention {
             case .installerKeepsEarlierVersions:
                 previous = CLIPreviousVersion(version: installed, executable: Self.resolvedPath(plan.launcher), isCopy: false)
-            case let .yardletCopy(root, executable):
-                previous = await keepCopy(of: root, executable: executable, version: installed, harness: harness)
+            case .yardletCopy, .yardletCopyOfShim:
+                previous = await keepCopy(plan.retention, version: installed, harness: harness)
                 guard let previous else {
                     update(harness) { $0.outcome = .updateFailed(L10n.string("Yardlet could not keep the current version")) }
                     return
@@ -338,7 +343,7 @@ final class CLIUpdateCenter {
             await dependencies.runtimeChanged(harness, plan.launcher)
         } else {
             await goBack(plan, failed: after,
-                         to: previous.flatMap { FileManager.default.isExecutableFile(atPath: $0.executable) ? $0 : nil })
+                         to: previous.flatMap { Self.isProgram($0.executable) ? $0 : nil })
         }
     }
 
@@ -398,26 +403,42 @@ final class CLIUpdateCenter {
         return plan.latest(from: await dependencies.runner.run(last), installed: installed)
     }
 
-    private func keepCopy(of root: URL, executable: URL, version: String, harness: HarnessKind) async -> CLIPreviousVersion? {
+    private func keepCopy(_ retention: CLIPreviousVersionRetention, version: String,
+                          harness: HarnessKind) async -> CLIPreviousVersion? {
         let folder = dependencies.previousVersionsDirectory
             .appending(path: harness.rawValue, directoryHint: .isDirectory)
             .appending(path: version, directoryHint: .isDirectory)
-        let copy = folder.appending(path: root.lastPathComponent)
-        let target = PathRules.current.relativePath(of: CLIInstallDetector.executable(executable, inside: root), in: root)
-            .map { $0.isEmpty ? copy : copy.appending(path: $0) } ?? copy
+        let copies: [(from: URL, to: URL)]
+        let target: URL
+        switch retention {
+        case let .yardletCopy(root, executable):
+            let copy = folder.appending(path: root.lastPathComponent)
+            copies = [(root, copy)]
+            target = PathRules.current.relativePath(of: CLIInstallDetector.executable(executable, inside: root), in: root)
+                .map { $0.isEmpty ? copy : copy.appending(path: $0) } ?? copy
+        case let .yardletCopyOfShim(shim, package):
+            guard let place = PathRules.current.relativePath(of: package, in: shim.deletingLastPathComponent()) else { return nil }
+            target = folder.appending(path: shim.lastPathComponent)
+            copies = [(package, folder.appending(path: place)), (shim, target)]
+        case .installerKeepsEarlierVersions, .none:
+            return nil
+        }
         let copied = await Task.detached(priority: .utility) { () -> Bool in
             let manager = FileManager.default
-            if manager.isExecutableFile(atPath: target.path(percentEncoded: false)) { return true }
+            if ExecutableLookup.current.isProgram(target) { return true }
             try? manager.removeItem(at: folder)
             do {
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true,
                     attributes: [.posixPermissions: 0o700])
-                try manager.copyItem(at: root, to: copy)
+                for (source, copy) in copies {
+                    try manager.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try manager.copyItem(at: source, to: copy)
+                }
             } catch {
                 try? manager.removeItem(at: folder)
                 return false
             }
-            return manager.isExecutableFile(atPath: target.path(percentEncoded: false))
+            return ExecutableLookup.current.isProgram(target)
         }.value
         return copied ? CLIPreviousVersion(version: version, executable: target.path(percentEncoded: false), isCopy: true) : nil
     }
@@ -479,6 +500,10 @@ final class CLIUpdateCenter {
         }
         queue = task
         await task.value
+    }
+
+    private static func isProgram(_ path: String) -> Bool {
+        ExecutableLookup.current.isProgram(URL(filePath: path))
     }
 
     private static func resolvedPath(_ url: URL) -> String {
@@ -563,6 +588,12 @@ struct CLIUpdateRowPresentation: Equatable {
             else if case .upToDate? = row.latest { status = L10n.string("Up to date") }
             else { status = nil }
         }
+    }
+
+    static func checkedText(_ last: Date) -> String {
+        L10n.format("Checked %@ · checks every 6 hours", Calendar.current.isDateInToday(last)
+            ? last.formatted(date: .omitted, time: .shortened)
+            : last.formatted(date: .abbreviated, time: .shortened))
     }
 
     static func newerInstallText(_ install: RuntimeSelectionStore.Install, harness: HarnessKind) -> String {

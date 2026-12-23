@@ -42,7 +42,7 @@ final class CLIRuntimeOverrides: @unchecked Sendable {
 
     func executable(for harness: HarnessKind, requested: URL) -> URL {
         guard let entry = entry(for: harness),
-              FileManager.default.isExecutableFile(atPath: entry.target) else { return requested }
+              ExecutableLookup.current.isProgram(URL(filePath: entry.target)) else { return requested }
         let standardized = requested.standardizedFileURL
         let path = standardized.path(percentEncoded: false)
         guard path == entry.launcher

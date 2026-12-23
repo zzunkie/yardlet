@@ -31,6 +31,7 @@ enum SettingsStyle {
         case .appearance: "\u{E790}"
         case .accounts: "\u{E77B}"
         case .harnesses: "\u{E81E}"
+        case .cliUpdates: "\u{E895}"
         case .connectors: "\u{E71B}"
         case .instructions: "\u{E8A5}"
         case .remote: "\u{E703}"

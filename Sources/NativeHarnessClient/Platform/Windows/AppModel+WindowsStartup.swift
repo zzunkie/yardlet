@@ -14,12 +14,20 @@ extension AppModel {
             await newestRuntimes.value
             startScheduledTasks()
             startAccountMoves()
+            startCLIUpdates()
         }
         Task {
             await linkTasksStartedInTheClaudeAppOnce()
             await newestRuntimes.value
             await followSessionListsIfDue()
         }
+    }
+
+    private func startCLIUpdates() {
+        guard cliUpdates == nil else { return }
+        let updates = CLIUpdateCenter.live(model: self) { $0.programsReplaced.contains(where: WindowsRunningPrograms.contains) }
+        cliUpdates = updates
+        if !QABackground.isOn { updates.start() }
     }
 
     func persistBeforeQuit() {
