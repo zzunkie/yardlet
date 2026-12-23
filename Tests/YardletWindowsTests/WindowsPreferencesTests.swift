@@ -44,6 +44,18 @@ final class WindowsPreferencesTests: XCTestCase {
         wait(for: [told], timeout: 1)
     }
 
+    func testARemovedValueIsGoneAtOnceEvenWhenItWasInTheFile() throws {
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        preferences.set(1.25, forKey: "zoom")
+        preferences.set("dark", forKey: "theme")
+        XCTAssertEqual(try written { $0.count == 2 } as NSDictionary, ["zoom": 1.25, "theme": "dark"])
+        preferences.removeObject(forKey: "zoom")
+        XCTAssertNil(preferences.object(forKey: "zoom"))
+        preferences.set(nil, forKey: "theme")
+        XCTAssertNil(preferences.string(forKey: "theme"))
+        XCTAssertEqual(try written { $0.isEmpty } as NSDictionary, [:])
+    }
+
     func testAChosenLanguageIsReadBack() throws {
         let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
         XCTAssertEqual(AppLanguagePreference.stored(in: preferences), .system)

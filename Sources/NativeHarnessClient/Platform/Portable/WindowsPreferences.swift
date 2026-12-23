@@ -34,12 +34,20 @@ final class WindowsPreferences: UserDefaults {
     }
 
     override func set(_ value: Any?, forKey defaultName: String) {
+        guard let value else { return removeObject(forKey: defaultName) }
         super.set(value, forKey: defaultName)
+        changed()
+    }
+
+    override func set(_ url: URL?, forKey defaultName: String) {
+        guard let url else { return removeObject(forKey: defaultName) }
+        super.set(url, forKey: defaultName)
         changed()
     }
 
     override func removeObject(forKey defaultName: String) {
         super.removeObject(forKey: defaultName)
+        if object(forKey: defaultName) != nil { _ = synchronize() }
         changed()
     }
 
