@@ -231,6 +231,7 @@ final class MainWindow {
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
         window.activated.addHandler { [weak self] _, args in
             guard let self else { return }
+            self.model.resourceMonitor.setApplicationActive(args?.windowActivationState != .deactivated)
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
             self.panes.windowChanged(isActive: args?.windowActivationState != .deactivated)
             SidebarBlink.shared.refresh()

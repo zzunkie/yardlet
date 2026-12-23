@@ -1,10 +1,5 @@
 import Foundation
 
-struct LiveProcessTable: ProcessTableReading {
-    func entries() -> [ProcessTableEntry] { [] }
-    func usage(of processID: Int32) -> ProcessUsageReading? { nil }
-}
-
 enum MacConditionReader {
     static func notices(home: URL = FileManager.default.homeDirectoryForCurrentUser) async -> [NewTaskHomeNotice] {
         var notices: [NewTaskHomeNotice] = []

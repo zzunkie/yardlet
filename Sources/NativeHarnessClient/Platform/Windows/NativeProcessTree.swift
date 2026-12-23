@@ -16,6 +16,8 @@ enum NativeProcessTree {
         ProcessJobs.shared.contain(process.processIdentifier)
     }
 
+    static var contained: [Int32: [Int32]] { ProcessJobs.shared.members() }
+
     static func interrupt(process: Process) {
         terminate(process: process)
     }
@@ -103,6 +105,32 @@ private final class ProcessJobs: @unchecked Sendable {
         TerminateJobObject(job.raw, Self.terminatedExitCode)
         CloseHandle(job.raw)
         return true
+    }
+
+    func members() -> [Int32: [Int32]] {
+        lock.withLock {
+            var members: [Int32: [Int32]] = [:]
+            for job in jobs.values { members[job.processID, default: []] += Self.processes(in: job.handle.raw) }
+            return members
+        }
+    }
+
+    private static func processes(in job: HANDLE) -> [Int32] {
+        let listed = MemoryLayout<DWORD>.stride, first = 2 * MemoryLayout<DWORD>.stride, stride = MemoryLayout<ULONG_PTR>.stride
+        var capacity = 64
+        while capacity <= 16_384 {
+            var buffer = [UInt8](repeating: 0, count: first + capacity * stride)
+            if QueryInformationJobObject(job, JobObjectBasicProcessIdList, &buffer, DWORD(buffer.count), nil) {
+                return buffer.withUnsafeBytes { bytes in
+                    (0..<min(Int(bytes.loadUnaligned(fromByteOffset: listed, as: DWORD.self)), capacity)).map {
+                        Int32(truncatingIfNeeded: bytes.loadUnaligned(fromByteOffset: first + $0 * stride, as: ULONG_PTR.self))
+                    }
+                }
+            }
+            guard GetLastError() == DWORD(ERROR_MORE_DATA) else { return [] }
+            capacity *= 4
+        }
+        return []
     }
 
     private func release(_ key: UInt) {

@@ -52,6 +52,7 @@ let otherPlatformLayers = ["Platform/Portable"]
 let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                     "Platform/Portable/PortableNotifications.swift", "Platform/Portable/PortableAccounts.swift",
                                     "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
+                                    "Platform/Portable/PortableProcessTable.swift",
                                     "Platform/Portable/PortableTrash.swift", "Platform/Portable/PortableSearchPath.swift",
                                     "Platform/Portable/PortableWorkspaceFileReplacement.swift",
                                     "Platform/Portable/PortableShell.swift", "Platform/Portable/PortableTerminalSession.swift"]

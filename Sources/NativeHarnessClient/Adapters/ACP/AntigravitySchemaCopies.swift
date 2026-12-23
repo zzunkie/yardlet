@@ -18,6 +18,7 @@ struct AntigravitySchemaCopies: Sendable {
 
     func counting(_ executableURLs: some Sequence<URL>) -> AntigravitySchemaCopies {
         let names = executableURLs.flatMap { [$0.lastPathComponent, $0.resolvingSymlinksInPath().lastPathComponent] }
+            .map { $0.lowercased().hasSuffix(".exe") ? String($0.dropLast(4)) : $0 }
         return AntigravitySchemaCopies(directory: directory, table: table,
                                        executableNames: executableNames.union(names.filter { !$0.isEmpty }))
     }

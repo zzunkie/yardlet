@@ -73,10 +73,15 @@ The Windows layer provides `NativeProcessTree` (`Platform/Windows/NativeProcessT
 `WorkspaceFileReplacement` (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`), `NativeTerminalSession`
 (`Platform/Windows/WindowsTerminalSession.swift`) and `ShellLaunchEnvironment.userLoginShell`
 (`Platform/Windows/WindowsShell.swift`), so the Windows app leaves
-`PortableProcesses.swift`, `PortableRemoteHost.swift`, `PortableNotifications.swift`, `PortableAccounts.swift`,
+`PortableProcesses.swift`, `PortableProcessTable.swift`, `PortableRemoteHost.swift`, `PortableNotifications.swift`, `PortableAccounts.swift`,
 `PortableScopedFiles.swift`, `PortableWorkspaceFileReplacement.swift`, `PortableTerminalSession.swift` and
 `PortableShell.swift` out (`portableFilesWindowsReplaces` in
-`Package.swift`).
+`Package.swift`). `LiveProcessTable` is there too (`Platform/Windows/WindowsProcessTable.swift`): Toolhelp for the
+processes, `GetProcessTimes` and the private working set for what they use, `GetExtendedTcpTable` for the ports they listen
+on. Windows does not give a process whose parent ended to another one, so such a process counts as a child of the one Yardlet
+started if it is in its job object. The variables of a process are read from its memory, and only for processes Yardlet
+started: another app's memory is never opened. The memory saver uses the table to keep the runtime of a task whose server
+is still running.
 
 `Platform/POSIX/` holds `ScopedFiles` and `WorkspaceFileReplacement`, written once on the calls Darwin and Glibc share,
 so the Linux host reads Claude Code's transcripts and saves a reviewed file with the Mac's own code. A read opens the

@@ -10,6 +10,7 @@ extension AppModel {
         }
         startHarnessMemorySaver()
         followClaudeContextLimit()
+        resourceMonitor.start()
         startRoutingEvaluationLoop()
         Task {
             await newestRuntimes.value
