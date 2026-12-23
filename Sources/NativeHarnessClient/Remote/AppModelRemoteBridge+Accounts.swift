@@ -205,9 +205,7 @@ extension AppModelRemoteBridge {
 
     func readAndWatchHostAccounts(in model: AppModel) -> RemoteAccountsState {
         let state = observeHostAccountsIfNeeded(in: model)
-        if watchesHostAccounts {
-            answeredHostAccounts = state
-        }
+        if watchesHostAccounts { publishHostAccountsIfChanged(state) }
         return state
     }
 
@@ -229,10 +227,14 @@ extension AppModelRemoteBridge {
 
     func hostAccountsMayHaveChanged() {
         guard watchesHostAccounts, let model else { return }
-        let next = observeHostAccountsIfNeeded(in: model)
-        guard next != answeredHostAccounts else { return }
-        answeredHostAccounts = next
-        changeHandler?(.hostAccounts)
+        publishHostAccountsIfChanged(observeHostAccountsIfNeeded(in: model))
+    }
+
+    private func publishHostAccountsIfChanged(_ state: RemoteAccountsState) {
+        guard state != answeredHostAccounts else { return }
+        let isFirstRead = answeredHostAccounts == nil
+        answeredHostAccounts = state
+        if !isFirstRead { changeHandler?(.hostAccounts) }
     }
 
     func hostAccountsState(in model: AppModel) -> RemoteAccountsState {

@@ -2964,7 +2964,8 @@ leaves those sections out of a remote host's Settings. Phones may ignore the fla
   target identifier (`settingId` or `accountId`, `<harness>:<choiceId>`, connector `id`, or
   `<action>:<connector id>`), never account labels, emails or credentials.
 - `hostAccountsChanged`: sent to connections watching `hostAccounts` when the host's accounts,
-  runtime selections, connectors, related preferences or the device's `settings` permission change.
+  runtime selections, connectors, related preferences or the device's `settings` permission change,
+  including when another device's command made the change.
 
 #### Connector setup from a remote desktop
 

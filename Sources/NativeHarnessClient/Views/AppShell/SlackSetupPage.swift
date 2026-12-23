@@ -125,7 +125,7 @@ struct SlackSetupPage: View {
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(note)
             }
             Spacer(minLength: 6)
-            if let slack, !busy { ConnectorManageButtons(center: center, record: slack) }
+            if let slack, !busy { ConnectorManageButtons(center: center, record: slack) { error = nil } }
             if busy {
                 ProgressView().controlSize(.small)
             } else if slack?.status != .connected || !clientID.isEmpty {

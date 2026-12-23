@@ -115,7 +115,7 @@ struct ZoomSetupPage: View {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
                     }
                     Spacer(minLength: 6)
-                    if !busy { ConnectorManageButtons(center: center, record: record) }
+                    if !busy { ConnectorManageButtons(center: center, record: record) { error = nil } }
                 }
             }
             HStack {

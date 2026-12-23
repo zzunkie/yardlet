@@ -163,6 +163,11 @@ struct ConnectorsView: View {
                 Text("Tasks stop using it, and the sign-in and settings Yardlet saved for it are deleted.")
             }
         }
+        .onChange(of: session.hostAccounts) { _, next in
+            guard let removing else { return }
+            let current = next?.connectors.first { $0.id == removing.id }
+            if next?.editable != true || current?.offers(.remove) != true { self.removing = nil }
+        }
         .onChange(of: setupController.activeSignIn) { _, next in
             if let next {
                 if activeSheet == nil {

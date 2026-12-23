@@ -3266,6 +3266,49 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAConnectorChangeFromOneDeviceIsAnnouncedOnceToTheOthers() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteBridgeTests")))
+        let github = ConnectorRecord(name: "GitHub", slug: "github", serverURL: URL(string: "https://api.githubcopilot.com/mcp/")!,
+                                     authorization: .oauth, status: .connected, presetID: "github")
+        let center = ConnectorCenter(environment: .init(
+            repository: InMemoryConnectorRepository(records: [github]), credentials: InMemoryConnectorCredentialStore(),
+            http: URLSessionConnectorTransport(), userAgent: nil, sha256: { $0 }, clientVersion: "test"))
+        let model = AppModel(
+            store: SessionStore(repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, candidates: { _ in [] }),
+            connections: ProviderConnectionStore(fileURL: nil, snapshotCacheURL: nil, defaults: defaults),
+            preferences: defaults, restoresIndexOnLaunch: false)
+        model.connectorCenter = center
+        let bridge = AppModelRemoteBridge(model: model)
+        let signals = SignalRecorder()
+        bridge.setChangeHandler { signals.record($0) }
+        func announced() async throws -> Int {
+            try await Task.sleep(for: .milliseconds(200))
+            return signals.changes.filter { $0 == .hostAccounts }.count
+        }
+        let id = github.id.uuidString
+
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(true)
+        _ = try await bridge.hostAccounts(refreshHarnesses: []).get()
+        var count = try await announced()
+        XCTAssertEqual(count, 0, "The first read is an answer, not a change")
+        _ = try await bridge.setHostConnector(id: id, enabled: false).get()
+        count = try await announced()
+        XCTAssertEqual(count, 1)
+        _ = try await bridge.hostConnectorAction(id: id, action: .disconnect, confirmed: false).get()
+        count = try await announced()
+        XCTAssertEqual(count, 2)
+        _ = try await bridge.hostConnectorAction(id: id, action: .remove, confirmed: true).get()
+        count = try await announced()
+        XCTAssertEqual(count, 3)
+        _ = try await bridge.hostAccounts(refreshHarnesses: []).get()
+        count = try await announced()
+        XCTAssertEqual(count, 3)
+
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(false)
+        await model.shutdown()
+    }
+
     private static func model(sessions: [SessionRecord], transcripts: [UUID: [TranscriptEntry]],
                               queues: [UUID: [QueuedFollowUp]] = [:], schedules: [ScheduledTask] = [],
                               archived: [SessionRecord] = [], modelCatalogs: HarnessModelCatalogStore? = nil) throws -> AppModel {
