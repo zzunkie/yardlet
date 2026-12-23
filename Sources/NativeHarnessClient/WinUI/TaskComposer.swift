@@ -42,7 +42,7 @@ final class TaskComposer {
     var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
     var onOpenSideChat: (() -> Void)?
 
-    enum Place { case task, home, sideChat }
+    enum Place { case task, home, sideChat, panelTask }
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }

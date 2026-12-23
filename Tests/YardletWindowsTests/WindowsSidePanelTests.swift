@@ -29,9 +29,9 @@ final class WindowsSidePanelTests: XCTestCase {
     private typealias Tabs = TaskSurfaceNavigationProjection
 
     func testEveryTabTheTaskKeepsHasItsPlaceInThePanel() {
-        let page = Tabs.browserTabID(UUID())
+        let page = Tabs.browserTabID(UUID()), task = UUID()
         XCTAssertNil(TaskSidePanel.Mode(tab: nil))
-        XCTAssertNil(TaskSidePanel.Mode(tab: Tabs.taskTabID(UUID())))
+        XCTAssertEqual(TaskSidePanel.Mode(tab: Tabs.taskTabID(task)), .task(task))
         XCTAssertNil(TaskSidePanel.Mode(tab: TaskPanelDetail.surfaceID))
         XCTAssertEqual(TaskSidePanel.Mode(tab: "diff"), .review)
         XCTAssertEqual(TaskSidePanel.Mode(tab: "files"), .files)
@@ -91,6 +91,39 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertFalse(state.fileTabs.reader(for: paths[0], in: folder) === state.fileTabs.reader(for: paths[1], in: folder))
         state.closeSidePanelTabs([Tabs.fileTabID(paths[0])])
         XCTAssertEqual(state.panels.trailingSurfaceID, Tabs.fileTabID(paths[1]))
+    }
+
+    @MainActor
+    func testTheOtherTasksAreOfferedButNotThePanelsOwn() {
+        let tasks = (1...3).map { index in
+            SessionRecord(harness: index == 2 ? .claudeCode : .codex, workspaceURL: URL(filePath: "C:/work/app"),
+                          runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: "Task \(index)")
+        }
+        let offered = SidePanelTasks(record: { id in tasks.first { $0.id == id } }, choices: { tasks },
+                                     projectName: { _ in "app" }, pane: { nil })
+        let tabs = offered.tabs(besides: tasks[0].id)
+        XCTAssertEqual(tabs.map(\.title), ["Task 2", "Task 3"])
+        XCTAssertEqual(tabs.map(\.detail), ["app", "app"])
+        XCTAssertEqual(tabs.map(\.harness), [.claudeCode, .codex])
+        XCTAssertEqual(tabs.map { Tabs.taskID(inTab: $0.id) }, [tasks[1].id, tasks[2].id])
+        XCTAssertEqual(offered.tabs(besides: UUID(), limit: 2).count, 2)
+        XCTAssertEqual(SidePanelLauncherList.shown(tabs, query: " task 3 ").map(\.title), ["Task 3"])
+    }
+
+    @MainActor
+    func testTheTabOfATaskThatIsGoneIsNotKeptOpen() {
+        let task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work/app"),
+                                 runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: "Task")
+        var isRestoring = false
+        let tasks = SidePanelTasks(record: { $0 == task.id ? task : nil }, choices: { [] }, projectName: { _ in "" },
+                                   pane: { nil }, isRestoring: { isRestoring })
+        let gone = Tabs.taskTabID(UUID()), kept = Tabs.showing(Tabs.taskTabID(task.id), in: .init())
+        XCTAssertNil(tasks.goneTab(in: .init()))
+        XCTAssertNil(tasks.goneTab(in: kept))
+        XCTAssertNil(tasks.goneTab(in: Tabs.showing("files", in: Tabs.showing(gone, in: kept))))
+        XCTAssertEqual(tasks.goneTab(in: Tabs.showing(gone, in: kept)), gone)
+        isRestoring = true
+        XCTAssertNil(tasks.goneTab(in: Tabs.showing(gone, in: kept)))
     }
 
     func testTheNewTabPageLeadsWithReviewOnlyInARepository() {

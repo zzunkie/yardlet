@@ -141,6 +141,11 @@ final class MainWindow {
         actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView($0) }
         actions.canOpenInSplitView = { [weak self] in self?.canOpenInSplitView($0) ?? false }
+        actions.openInSidePanel = { [weak self] in self?.surface.sidePanel.openTask($0) }
+        actions.canOpenInSidePanel = { [weak self] id in
+            guard let self, self.shown == .task else { return false }
+            return self.surface.sidePanel.canOpenTask(id)
+        }
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
             self.show(.task(id))

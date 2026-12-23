@@ -17,6 +17,8 @@ final class TaskActions {
     var openSplitInNewTab: (@MainActor (UUID) -> Void)?
     var openInSplitView: (@MainActor (UUID) -> Void)?
     var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
+    var openInSidePanel: (@MainActor (UUID) -> Void)?
+    var canOpenInSidePanel: @MainActor (UUID) -> Bool = { _ in true }
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
@@ -80,6 +82,11 @@ final class TaskActions {
             if let openInSplitView = self.openInSplitView {
                 let item = Self.item(L10n.string("Open in Split View")) { openInSplitView(id) }
                 item.isEnabled = self.canOpenInSplitView(id)
+                menu.items.append(item)
+            }
+            if let openInSidePanel = self.openInSidePanel {
+                let item = Self.item(L10n.string("Open in Side Panel")) { openInSidePanel(id) }
+                item.isEnabled = self.canOpenInSidePanel(id)
                 menu.items.append(item)
             }
             if self.model != nil {

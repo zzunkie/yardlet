@@ -31,6 +31,7 @@ final class TaskSurfacePane {
     private let window: Window
     private let signIn: HarnessSignIn
     private lazy var sideChat = makeSideChat()
+    private lazy var panelTask = makePanelTask()
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
     private lazy var railFeed = RailFeed(model: model, controls: agentControls)
@@ -105,6 +106,7 @@ final class TaskSurfacePane {
 
     private func connectSideChat() {
         sidePanel.sideChat = { [weak self] in self?.sideChat }
+        sidePanel.tasks = SidePanelTasks(model: model) { [weak self] in self?.panelTask }
         composer.onOpenSideChat = { [weak self] in self?.sidePanel.openSideChat() }
     }
 
@@ -114,6 +116,31 @@ final class TaskSurfacePane {
         beside.timeline.links = timeline.links
         beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
         return SideChatPane(model: model, conversation: beside, log: log)
+    }
+
+    private func makePanelTask() -> SidePanelTaskPane {
+        let beside = TaskConversationPane(model: model, conversations: conversations, signIn: signIn, log: log,
+                                          window: window, place: .panelTask)
+        beside.timeline.links = ConversationLinks(
+            openTask: { [weak self, weak beside] link, place in
+                if let task = beside?.session { self?.openTask(link, in: place, from: task) }
+            },
+            openFile: { [weak self, weak beside] url in
+                if let task = beside?.session { self?.openFile(url, of: task) }
+            },
+            openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
+        return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
+    }
+
+    private func openFile(_ url: URL, of task: SessionRecord) {
+        if let folder = WorkspaceFileLocation.folder(url, in: task.workspaceURL) {
+            WindowsFileExplorer.open(folder)
+            return
+        }
+        guard task.workspaceURL != session?.workspaceURL else { return sidePanel.openFile(url) }
+        window.openTask(task.id)
+        if !model.taskWorkspaces.state(for: task.id).openFileTab(url, in: task.workspaceURL) { WindowsBeep.refuse() }
     }
 
     private func connectTerminal() {
@@ -138,18 +165,21 @@ final class TaskSurfacePane {
         terminal.onLeave = { [weak self] in self?.composer.focus() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
-                                           openTask: { [weak self] in self?.openTask($0, in: $1) },
+                                           openTask: { [weak self] link, place in
+                                               if let self, let task = self.session { self.openTask(link, in: place, from: task) }
+                                           },
                                            openFile: { [weak self] in self?.sidePanel.openFile($0) },
                                            openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
                                            pages: EmbeddedPageActions(draft: { [weak self] in self?.composer.add($0) }))
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
 
-    private func openTask(_ link: TaskLink, in place: TaskLinkPlace?) {
-        guard let session = model.store.sessions.first(where: { $0.id == sessionID }) else { return }
+    private func openTask(_ link: TaskLink, in place: TaskLinkPlace?, from session: SessionRecord) {
+        let owner = sessionID
         Task {
             if case let .conversation(id) = link,
                let subagent = await model.antigravitySubagents(of: session).first(where: { UUID(uuidString: $0.conversationID) == id }) {
+                guard session.id == sessionID else { return window.openTask(session.id) }
                 sidePanel.open(.panel(.antigravitySubagent(subagent.conversationID, title: subagent.displayTitle)))
                 return
             }
@@ -158,7 +188,8 @@ final class TaskSurfacePane {
             switch place {
             case .newTab: window.actions()?.openInNewTab?(task.id)
             case .splitView: window.actions()?.openInSplitView?(task.id)
-            case .sidePanel, nil: window.openTask(task.id)
+            case .sidePanel: if owner == sessionID { sidePanel.openTask(task.id) }
+            case nil: window.openTask(task.id)
             }
         }
     }

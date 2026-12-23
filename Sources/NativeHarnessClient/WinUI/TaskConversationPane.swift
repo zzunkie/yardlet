@@ -123,7 +123,7 @@ final class TaskConversationPane {
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
                     !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) },
                     session.map { model.canBranch($0) } ?? false,
-                    place == .task ? session.flatMap { model.conversationPlaceRequests[$0.id] } : nil)
+                    place == .sideChat ? nil : session.flatMap { model.conversationPlaceRequests[$0.id] })
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -133,7 +133,7 @@ final class TaskConversationPane {
         onRead(session)
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
-            if let session { log.write("\(place == .sideChat ? "side chat" : "showing"): \(session.title)") }
+            if let session { log.write("\(placeWord): \(session.title)") }
             composer.show(session?.id)
             timeline.suggestions = session.map { session in
                 model.taskSuggestionActions(for: session, askForFolder: window.askForFolder,
@@ -160,6 +160,14 @@ final class TaskConversationPane {
                 loggedAnswer = line
                 log.write(line)
             }
+        }
+    }
+
+    private var placeWord: String {
+        switch place {
+        case .sideChat: "side chat"
+        case .panelTask: "panel task"
+        case .task, .home: "showing"
         }
     }
 

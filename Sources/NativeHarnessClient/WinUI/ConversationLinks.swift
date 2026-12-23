@@ -52,7 +52,7 @@ struct ConversationLinks {
     @MainActor
     func menu(for url: URL, text: String) -> MenuFlyout {
         let menu = MenuFlyout()
-        var places = ConversationLinkPlaces(taskPlaces: [.newTab, .splitView], browserPanel: openInPanel)
+        var places = ConversationLinkPlaces(taskPlaces: [.newTab, .splitView, .sidePanel], browserPanel: openInPanel)
         if let openTask { places.task = { link, _, place in openTask(link, place) } }
         let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: true, places: places, workspace: workspace,
                                                 runs: WindowsFileExplorer.runs)
