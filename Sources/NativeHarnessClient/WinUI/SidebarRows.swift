@@ -346,8 +346,14 @@ final class SidebarTaskRow {
         item.pointerEntered.addHandler { [weak self] _, args in
             if args?.pointer?.pointerDeviceType != .touch { self?.hover(true) }
         }
-        item.pointerExited.addHandler { [weak self] _, _ in self?.hover(false) }
-        item.unloaded.addHandler { [weak self] _, _ in self?.hover(false) }
+        item.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let args, args.pointer?.pointerDeviceType != .touch,
+                  let place = try? args.getCurrentPoint(self.entry.view).position else { return }
+            self.point(atEnd: Double(place.x) >= self.entry.view.actualWidth - Double(SidebarHoverCardMetrics.immediateWidth))
+        }
+        item.pointerExited.addHandler { [weak self] _, _ in self?.leave() }
+        item.unloaded.addHandler { [weak self] _, _ in self?.leave() }
+        item.contextRequested.addHandler { [weak self] _, _ in self?.actions?.hoverCard?.dismiss() }
         grid.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let open = isSplit ? self.actions?.openSplitInNewTab : self.actions?.openInNewTab,
                   let pressed = try? args.getCurrentPoint(self.grid).properties,
@@ -367,6 +373,23 @@ final class SidebarTaskRow {
         var startNested: (@MainActor () -> Void)?
         if !isSplit, actions.startsNestedTasks { startNested = { [weak actions] in actions?.startNested(under: id) } }
         end.offer(menu: menu, startNested: startNested)
+        end.onButton = { [weak actions] in actions?.hoverCard?.dismiss() }
+    }
+
+    private var hoverContent: SidebarHoverCardContent? {
+        isSplit ? nil : actions?.hoverContent(of: id, status: drawn?.status, facts: end.facts)
+    }
+
+    func shows(_ title: String) -> Bool { drawn?.title == title }
+
+    func point(atEnd: Bool) {
+        guard let card = actions?.hoverCard, let content = hoverContent else { return }
+        card.pointed(at: entry.view, content: content, atEnd: atEnd)
+    }
+
+    func leave() {
+        hover(false)
+        actions?.hoverCard?.left(id)
     }
 
     func hover(_ isOver: Bool) {
@@ -419,14 +442,18 @@ final class SidebarTaskRow {
 
     private func describe() {
         guard let state = drawn else { return }
+        let spoken = [state.status?.accessibilityName].compactMap(\.self) + end.facts.spoken(worktree: state.worktree)
+        try? AutomationProperties.setItemStatus(entry.view, spoken.joined(separator: ", "))
+        if let card = actions?.hoverCard, !isSplit {
+            if card.follows(id), let content = hoverContent { card.changed(content) }
+            return
+        }
         let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
         var help = [state.title]
         help += [state.subtitle, state.hostBadge].compactMap(\.self)
         help += status
         help += end.facts.help(worktree: state.worktree)
         try? ToolTipService.setToolTip(entry.view, help.joined(separator: "\n"))
-        let spoken = [state.status?.accessibilityName].compactMap(\.self) + end.facts.spoken(worktree: state.worktree)
-        try? AutomationProperties.setItemStatus(entry.view, spoken.joined(separator: ", "))
     }
 
     private static func icon(_ mark: Mark) -> UIElement? {

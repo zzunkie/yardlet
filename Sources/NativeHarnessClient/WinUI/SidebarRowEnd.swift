@@ -30,6 +30,7 @@ final class SidebarRowEnd {
     let view = Grid()
     private(set) var facts = SidebarRowFacts()
     var onFacts: @MainActor () -> Void = {}
+    var onButton: @MainActor () -> Void = {}
     private let read: @MainActor () -> SidebarRowFacts
     private let marks = StackPanel()
     private var reads = 0
@@ -110,12 +111,16 @@ final class SidebarRowEnd {
         options.click.addHandler { [weak self] sender, _ in
             guard let self, let menu = self.menu, let button = sender as? FrameworkElement else { return }
             self.isMenuOpen = true
+            self.onButton()
             try? menu.showAt(button)
         }
         row.children.append(options)
         if startNested != nil {
             let nested = Self.button("\u{E710}", name: L10n.string("New nested task"))
-            nested.click.addHandler { [weak self] _, _ in self?.startNested?() }
+            nested.click.addHandler { [weak self] _, _ in
+                self?.onButton()
+                self?.startNested?()
+            }
             row.children.append(nested)
         }
         buttons = row

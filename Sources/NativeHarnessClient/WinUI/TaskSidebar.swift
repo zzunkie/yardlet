@@ -124,6 +124,12 @@ final class TaskSidebar {
         make(footer: footer)
         if case let .local(model) = source {
             pullRequests = SidebarPullRequestLooks(model: model) { [weak self] in self?.tasksInView() ?? [] }
+#if DEBUG
+            QASidebarHover.start { [weak self] in
+                guard let self else { return [] }
+                return Array(self.pinnedRows.values) + Array(self.local.rows.values)
+            }
+#endif
         }
         follow()
     }
@@ -309,6 +315,7 @@ final class TaskSidebar {
         }
         scroller.unloaded.addHandler { [weak self] _, _ in self?.pointerIsOverList(false) }
         scroller.viewChanged.addHandler { [weak self] _, args in
+            self?.actions.hoverCard?.scrolled()
             if args?.isIntermediate == false { self?.pullRequests?.rowsChanged() }
             guard let self, self.isListAtTop != (self.scroller.verticalOffset <= 1) else { return }
             self.isListAtTop.toggle()

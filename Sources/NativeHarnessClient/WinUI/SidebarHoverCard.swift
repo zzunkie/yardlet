@@ -1,0 +1,199 @@
+import Foundation
+import Observation
+import UWP
+import WindowsFoundation
+import WinSDK
+import WinUI
+
+@MainActor
+final class SidebarHoverCard {
+    private let state = SidebarHoverCardState(pointerLocation: SidebarHoverCard.pointer)
+    private let root: @MainActor () -> Grid?
+    private let card = Grid()
+    private let lines = StackPanel()
+    private let shadow = CardShadow(cornerRadius: SidebarHoverCard.radius, fill: WindowsTheme.elevated)
+    private var drawn: SidebarHoverCardContent?
+    private var isPlaced = false
+    private static let radius: Double = 10
+
+    init(root: @escaping @MainActor () -> Grid?) {
+        self.root = root
+        shadow.isRaised = true
+        card.children.append(shadow.view)
+        let outline = Border()
+        outline.background = WindowsTheme.elevated.brush
+        outline.borderBrush = WindowsTheme.separator.brush
+        outline.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        outline.cornerRadius = ConversationStyle.corners(Self.radius)
+        outline.padding = Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        lines.spacing = 4
+        outline.child = lines
+        card.children.append(outline)
+        card.width = Double(SidebarHoverCardMetrics.width) + 20
+        card.horizontalAlignment = .left
+        card.verticalAlignment = .top
+        card.pointerEntered.addHandler { [weak self] _, _ in self?.state.cardHovered(true) }
+        card.pointerExited.addHandler { [weak self] _, _ in self?.state.cardHovered(false) }
+        follow()
+    }
+
+    func pointed(at row: FrameworkElement, content: SidebarHoverCardContent, atEnd: Bool) {
+        guard let root = root(), let corner = try? row.transformToVisual(root)?.transformPoint(Point(x: 0, y: 0)) else { return }
+        state.rowHovered(content, frame: CGRect(x: Double(corner.x), y: Double(corner.y), width: row.actualWidth,
+                                                height: row.actualHeight), atEnd: atEnd)
+    }
+
+    func left(_ task: Foundation.UUID) { state.rowLeft(task) }
+
+    func follows(_ task: Foundation.UUID) -> Bool { state.card?.content.taskID == task }
+
+    func changed(_ content: SidebarHoverCardContent) { state.rowChanged(content) }
+
+    func scrolled() { state.sidebarScrolled() }
+
+    func dismiss() { state.dismiss() }
+
+    private static func pointer() -> CGPoint {
+        var place = POINT()
+        GetCursorPos(&place)
+        return CGPoint(x: Double(place.x), y: Double(place.y))
+    }
+
+    private func follow() {
+        let shown = withObservationTracking {
+            state.card
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        draw(shown)
+    }
+
+    private func draw(_ shown: SidebarHoverCardState.Card?) {
+        guard let shown, let root = root() else { return remove() }
+        if drawn != shown.content {
+            drawn = shown.content
+            fill(shown.content)
+            QAEventLog.shared.write("hover card: \(shown.content.title), \(lines.children.size) lines")
+        }
+        if !isPlaced {
+            isPlaced = true
+            try? Grid.setColumnSpan(card, max(1, Int32(root.columnDefinitions.size)))
+            try? Grid.setRowSpan(card, max(1, Int32(root.rowDefinitions.size)))
+            root.children.append(card)
+        }
+        try? card.measure(Size(width: Float(card.width), height: .infinity))
+        let margin = Double(SidebarHoverCardMetrics.margin)
+        let lowest = root.actualHeight - margin - Double(card.desiredSize.height)
+        card.margin = Thickness(left: shown.rowFrame.maxX + Double(SidebarHoverCardMetrics.gap),
+                                top: max(margin, min(shown.rowFrame.minY, lowest)), right: 0, bottom: 0)
+    }
+
+    private func remove() {
+        guard isPlaced else { return }
+        isPlaced = false
+        var index: UInt32 = 0
+        if let root = root(), root.children.indexOf(card, &index) { root.children.removeAt(index) }
+    }
+
+    private func fill(_ content: SidebarHoverCardContent) {
+        lines.children.clear()
+        let title = words(content.title, tone: WindowsTheme.text, wraps: 3)
+        title.fontWeight = UWP.FontWeight(weight: 500)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 2)
+        lines.children.append(title)
+        lines.children.append(line(icon(ComposerParts.Glyph.folder), place(content)))
+        if let worktree = content.worktree {
+            lines.children.append(line(icon(ConversationStyle.Glyph.branch), stack([
+                words(L10n.format("Worktree %@", worktree)), words(content.folder, tone: WindowsTheme.secondaryText)
+            ])))
+        }
+        let harness = HarnessIcon.element(for: content.harness, size: 12) ?? icon(ConversationStyle.Glyph.message)
+        lines.children.append(line(harness, account(content)))
+        if let status = content.status {
+            let tone = status.status.isProblem ? WindowsTheme.text : WindowsTheme.secondaryText
+            lines.children.append(line(SidebarStatusMark.view(status.status), words(status.text, tone: tone, wraps: 0)))
+        }
+        if content.isScheduledRun {
+            lines.children.append(line(icon(ConversationStyle.Glyph.clock), words(L10n.string("Scheduled task"))))
+        }
+        if let percent = content.cpuPercent {
+            lines.children.append(line(icon("\u{E950}"), words(SidebarCPUWords.help(percent), wraps: 0)))
+        }
+        if let pullRequest = content.pullRequest { lines.children.append(link(pullRequest)) }
+    }
+
+    private func place(_ content: SidebarHoverCardContent) -> FrameworkElement {
+        let name = words(content.projectName ?? L10n.string("Chats"))
+        guard content.worktree == nil else { return name }
+        let row = Grid()
+        row.columnSpacing = 6
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.6
+        row.children.append(name)
+        let folder = words(content.folder, tone: WindowsTheme.secondaryText)
+        try? Grid.setColumn(folder, 1)
+        row.children.append(folder)
+        return row
+    }
+
+    private func account(_ content: SidebarHoverCardContent) -> FrameworkElement {
+        guard let name = content.accountName else { return words(content.harness.displayName) }
+        let first = words("\(content.harness.displayName) · \(name)")
+        guard let reason = content.accountReason else { return first }
+        return stack([first, words(reason, tone: WindowsTheme.secondaryText, wraps: 0)])
+    }
+
+    private func link(_ pullRequest: TaskPullRequestRowMark) -> FrameworkElement {
+        let button = Button()
+        let mark = ComposerParts.glyph(PullRequestTones.glyph(pullRequest.glyph), size: 11,
+                                       color: PullRequestTones.colors(pullRequest.tone).text)
+        button.content = line(mark, words(pullRequest.help))
+        ComposerParts.styleFlat(button, radius: 5)
+        button.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        button.margin = Thickness(left: -4, top: 0, right: -4, bottom: 0)
+        button.horizontalAlignment = .stretch
+        button.horizontalContentAlignment = .left
+        button.isTabStop = false
+        try? AutomationProperties.setName(button, pullRequest.openTitle)
+        try? AutomationProperties.setItemStatus(button, pullRequest.accessibilityName)
+        let url = pullRequest.url
+        button.click.addHandler { [weak self] _, _ in
+            self?.dismiss()
+            _ = WindowsBrowser.openLink(url)
+        }
+        return button
+    }
+
+    private func icon(_ glyph: String) -> FrameworkElement { ComposerParts.glyph(glyph, size: 11) }
+
+    private func words(_ text: String, tone: ThemeColor = WindowsTheme.text, wraps lineLimit: Int32 = 1) -> TextBlock {
+        let block = ComposerParts.label(text, size: 13, color: tone, weight: 400)
+        block.maxLines = lineLimit
+        block.textWrapping = lineLimit == 1 ? .noWrap : .wrap
+        return block
+    }
+
+    private func stack(_ parts: [TextBlock]) -> StackPanel {
+        let stack = StackPanel()
+        for part in parts { stack.children.append(part) }
+        return stack
+    }
+
+    private func line(_ mark: FrameworkElement, _ content: FrameworkElement) -> Grid {
+        let row = Grid()
+        row.columnSpacing = 6
+        SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.star])
+        let cell = Border()
+        cell.height = 20
+        cell.verticalAlignment = .top
+        mark.horizontalAlignment = .center
+        mark.verticalAlignment = .center
+        cell.child = mark
+        row.children.append(cell)
+        content.minHeight = 20
+        content.verticalAlignment = .center
+        try? Grid.setColumn(content, 1)
+        row.children.append(content)
+        return row
+    }
+}

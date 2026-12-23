@@ -136,6 +136,7 @@ final class MainWindow {
             self.showHome()
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
+        actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.session($0)) }
         actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView($0) }
@@ -270,6 +271,7 @@ final class MainWindow {
             self.model.resourceMonitor.setApplicationActive(args?.windowActivationState != .deactivated)
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
             self.panes.windowChanged(isActive: args?.windowActivationState != .deactivated)
+            if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
             SidebarBlink.shared.refresh()
             if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
         }
