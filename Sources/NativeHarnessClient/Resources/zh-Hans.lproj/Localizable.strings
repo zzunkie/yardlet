@@ -1628,7 +1628,9 @@
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "已保留“%@”的工作树，因为 %@ 包含其他分支上没有的提交。";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "已保留“%@”的工作树，因为其中包含任何分支上都没有的提交。";
 "Couldn't remove the worktree of “%@”: %@" = "无法移除“%@”的工作树：%@";
+"“%@” can't be deleted. A program may still be using it." = "无法删除“%@”。可能仍有程序正在使用它。";
 "Recreated the worktree of “%@” from %@." = "已基于 %2$@ 重新创建“%1$@”的工作树。";
+"Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@." = "已基于 %2$@ 重新创建“%1$@”的工作树。旧文件夹中剩余的内容现已移至 %3$@。";
 "Task folder not found" = "找不到任务文件夹";
 "This task's folder %@ no longer exists." = "此任务的文件夹 %@ 已不存在。";
 "This task's worktree %@ was removed. Its branch %@ is still there." = "此任务的工作树 %@ 已被移除，其分支 %@ 仍然保留。";

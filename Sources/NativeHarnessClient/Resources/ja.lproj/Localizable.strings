@@ -1628,7 +1628,9 @@
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "「%@」のワークツリーを保持しました（%@ に他のブランチにないコミットがあるため）。";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "どのブランチにもないコミットがあるため、「%@」のワークツリーを保持しました。";
 "Couldn't remove the worktree of “%@”: %@" = "「%@」のワークツリーを削除できませんでした: %@";
+"“%@” can't be deleted. A program may still be using it." = "「%@」を削除できません。まだ使用中のプログラムがある可能性があります。";
 "Recreated the worktree of “%@” from %@." = "「%@」のワークツリーを %@ から再作成しました。";
+"Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@." = "「%1$@」のワークツリーを %2$@ から再作成しました。以前のフォルダに残っていた項目は %3$@ に移動しました。";
 "Task folder not found" = "タスクフォルダが見つかりません";
 "This task's folder %@ no longer exists." = "このタスクのフォルダ %@ は存在しません。";
 "This task's worktree %@ was removed. Its branch %@ is still there." = "このタスクのワークツリー %@ は削除されました。ブランチ %@ は残っています。";

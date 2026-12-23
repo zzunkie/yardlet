@@ -41,8 +41,7 @@ final class NewTaskPane {
     private var textInDraft: String?
     private var settingsGeneration = 0
     private var followGeneration = 0
-    private var isInRepository = false
-    private var repositoryFolder: URL?
+    private var repository: (folder: URL?, contains: Bool) = (nil, false)
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
     private var ticking: Task<Void, Never>?
@@ -73,6 +72,7 @@ final class NewTaskPane {
         var limit: PlanLimit?
         var hasRuntime: Bool
         var send: ComposerSendKeys.Choice
+        var worktree: Bool?
     }
 
     init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
@@ -326,7 +326,8 @@ final class NewTaskPane {
         let folder = draft.startsChat ? nil : draft.workspaceURL
         let place = NewTaskHomeFrame.Place(
             folder: folder, git: folder == folderGit.folder ? folderGit.state : .none,
-            projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat)
+            projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat,
+            isInRepository: worktreeChoice != nil, startsInNewWorktree: worktreeChoice == true)
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
                                 conditions: conditions)
         return (reading, activity.sessions)
@@ -354,7 +355,25 @@ final class NewTaskPane {
                         needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
-                        send: ComposerSendKeys.shared.choice)
+                        send: ComposerSendKeys.shared.choice, worktree: worktreeChoice)
+    }
+
+    private func isInRepository(_ folder: URL?) -> Bool {
+        if folder != repository.folder {
+            repository = (folder, folder.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false)
+        }
+        return repository.contains
+    }
+
+    private var worktreeChoice: Bool? {
+        guard !draft.startsChat, let project = selectedProjectID, isInRepository(draft.workspaceURL) else { return nil }
+        return draft.startsInNewWorktree(projectID: project)
+    }
+
+    private func startInNewWorktree(_ chosen: Bool) {
+        guard let project = selectedProjectID else { return }
+        log.write("new task worktree: \(chosen ? "new" : "local")")
+        draft.setStartsInNewWorktree(chosen, projectID: project)
     }
 
     private func showRecent(withRows: Bool) {
@@ -409,7 +428,9 @@ final class NewTaskPane {
             _ = try? card.field.focus(.programmatic)
         case let .openSchedule(id):
             onOpenSchedule?(id)
-        case .useNewWorktree, .openEvent:
+        case .useNewWorktree:
+            startInNewWorktree(true)
+        case .openEvent:
             break
         }
     }
@@ -464,13 +485,8 @@ final class NewTaskPane {
     }
 
     private func showTitle() {
-        let folder = draft.startsChat ? nil : draft.workspaceURL
-        if folder != repositoryFolder {
-            repositoryFolder = folder
-            isInRepository = folder.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false
-        }
         let kind = NewTaskHeroTitleKind(startsChat: draft.startsChat, workspaceURL: draft.workspaceURL,
-                                        isInRepository: isInRepository,
+                                        isInRepository: isInRepository(draft.startsChat ? nil : draft.workspaceURL),
                                         projectName: { [model] in model.projects.displayName(for: $0) })
         let chip: (title: String, glyph: String)? = draft.workspaceURL != nil ? nil
             : draft.startsChat ? (L10n.string("Chat (no project)"), "\u{E8BD}")
@@ -551,6 +567,11 @@ final class NewTaskPane {
         card.leading.children.append(attachments.plusButton)
         card.leading.children.append(harnessControl())
         if let harness { card.leading.children.append(accountControl(harness)) }
+        if let choice = worktreeChoice {
+            card.leading.children.append(NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in
+                self?.startInNewWorktree($0)
+            })
+        }
         if let options { for control in chips.leading(options) { card.leading.children.append(control) } }
         card.trailing.children.clear()
         if let options { for control in chips.trailing(options) { card.trailing.children.append(control) } }
@@ -737,8 +758,10 @@ final class NewTaskPane {
             return
         }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
-                                                connection: model.connections.selected(for: harness)) else { return }
-        log.write("new task: \(harness.displayName)\(begun.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")")
+                                                connection: model.connections.selected(for: harness),
+                                                startsInNewWorktree: worktreeChoice == true) else { return }
+        log.write("new task: \(harness.displayName)\(begun.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")"
+            + (begun.startsInNewWorktree ? ", in a new worktree" : ""))
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
         showControls()

@@ -302,11 +302,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   line, opens the task. Each panel is drawn again only when what
   it shows changes. While no project has anything to show, the recent tasks are there instead; Import conversation…
   stands over either, since Windows has no File menu. Scheduled tasks are listed as on the Mac, and one opens in
-  Scheduled tasks. The Mac's worktree rows, token usage band and the
-  chosen folder's rows over the title are the Mac's alone. At its foot are
+  Scheduled tasks. Over the title stand what runs low, the usage summary and the chosen folder's rows
+  (`WinUI/HomeNotices.swift`), one of which turns on New worktree while another task runs in that folder. At its foot are
   the Mac's large title (`NewTaskHeroTitleKind`), whose project name opens the project menu, the chip that chooses
   where a task without a project starts, and the composer card, whose bottom row holds the harness with its mark (a
-  harness whose CLI Yardlet found), the account, the permission and the model, and Start task. Where the task works
+  harness whose CLI Yardlet found), the account, whether a project in a Git repository is worked on locally or in a new
+  worktree, the permission and the model, and Start task. Where the task works
   is a project, a folder chosen in Windows' own folder dialog (`Platform/Windows/WindowsFolderPicker.swift`) or a
   chat with no project, and the model, effort and permission are what the harness takes before its task exists, from
   the menus the Mac's controls read and with the Mac's question before a choice that skips asking. A harness whose
@@ -946,7 +947,7 @@ adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). 
 credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
-in a message while it works (`request_user_input_async`); and a new task's account, attachments and worktree. Until the app is installed with a Start menu shortcut, its notifications carry the
+in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the

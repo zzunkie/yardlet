@@ -1693,7 +1693,9 @@
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "Kept the worktree of “%@” because %@ has commits that aren't on another branch.";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "Kept the worktree of “%@” because it has commits that aren't on any branch.";
 "Couldn't remove the worktree of “%@”: %@" = "Couldn't remove the worktree of “%@”: %@";
+"“%@” can't be deleted. A program may still be using it." = "“%@” can't be deleted. A program may still be using it.";
 "Recreated the worktree of “%@” from %@." = "Recreated the worktree of “%@” from %@.";
+"Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@." = "Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@.";
 "Task folder not found" = "Task folder not found";
 "This task's folder %@ no longer exists." = "This task's folder %@ no longer exists.";
 "This task's worktree %@ was removed. Its branch %@ is still there." = "This task's worktree %@ was removed. Its branch %@ is still there.";

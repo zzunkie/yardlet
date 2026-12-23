@@ -147,6 +147,8 @@ final class NewTaskHomeFrame {
         var git = NewTaskFolderGitState.none
         var projectID: UUID?
         var startsChat = false
+        var isInRepository = false
+        var startsInNewWorktree = false
     }
 
     func read(_ activity: NewTaskHomeActivity, hasProjects: Bool, place: Place, replyTaskID: UUID?,
@@ -174,7 +176,8 @@ final class NewTaskHomeFrame {
     private func folderRows(_ activity: NewTaskHomeActivity, _ place: Place) -> [NewTaskFolderRow] {
         let pullRequests = pullRequests
         return NewTaskHomeListsProjection.folderRows(
-            folder: place.folder, startsChat: place.startsChat, isInRepository: false, startsInNewWorktree: false,
+            folder: place.folder, startsChat: place.startsChat,
+            isInRepository: place.isInRepository, startsInNewWorktree: place.startsInNewWorktree,
             git: place.git, sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
             pullRequest: activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) })
             .filter(\.isOfferedOnHome).prefix(NewTaskHomeListsLayout.folderLines).map { $0 }

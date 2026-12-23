@@ -106,6 +106,7 @@ enum TaskWorktreeCleanup: Equatable, Sendable {
 
 enum TaskWorktreeRestoration: Equatable, Sendable {
     case recreated
+    case recreatedBeside(leftovers: String)
     case notNeeded
     case repositoryMissing(String)
     case branchMissing(String?)

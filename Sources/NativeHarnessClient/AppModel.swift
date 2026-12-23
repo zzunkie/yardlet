@@ -2548,6 +2548,9 @@ final class AppModel {
             nil
         case .recreated:
             L10n.format("Recreated the worktree of “%@” from %@.", session.title, session.branch ?? "")
+        case let .recreatedBeside(leftovers):
+            L10n.format("Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@.",
+                        session.title, session.branch ?? "", leftovers)
         case let .repositoryMissing(path):
             L10n.format("Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.",
                         session.title, path)

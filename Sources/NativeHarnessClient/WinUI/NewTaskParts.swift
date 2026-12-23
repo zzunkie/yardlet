@@ -143,6 +143,25 @@ enum NewTaskParts {
         return button
     }
 
+    static func worktreeControl(startsInNew: Bool, choose: @escaping @MainActor (Bool) -> Void) -> Button {
+        let title = L10n.string(startsInNew ? "New worktree" : "Local")
+        let button = ComposerParts.control(title: title, glyph: startsInNew ? RailCards.Glyph.branch : RailCards.Glyph.computer,
+                                           chevron: true, name: L10n.string("Where to run") + ", " + title)
+        try? ToolTipService.setToolTip(button, L10n.string("Select where to run the task"))
+        let menu = MenuFlyout()
+        menu.placement = .top
+        for (words, value) in [("Work locally", false), ("New worktree", true)] {
+            let item = RadioMenuFlyoutItem()
+            item.text = L10n.string(words)
+            item.groupName = "worktree"
+            item.isChecked = value == startsInNew
+            item.click.addHandler { _, _ in choose(value) }
+            menu.items.append(item)
+        }
+        button.flyout = menu
+        return button
+    }
+
     static func recentRow(_ session: SessionRecord, place: String,
                           open: @escaping @MainActor () -> Void) -> Button {
         let button = Button()

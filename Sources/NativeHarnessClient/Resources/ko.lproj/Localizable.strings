@@ -1628,7 +1628,9 @@
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "%2$@에 다른 브랜치에 없는 커밋이 있어 “%1$@”의 워크트리를 남겨 두었습니다.";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "어느 브랜치에도 없는 커밋이 있어 “%@”의 워크트리를 남겨 두었습니다.";
 "Couldn't remove the worktree of “%@”: %@" = "“%@”의 워크트리를 삭제하지 못했습니다: %@";
+"“%@” can't be deleted. A program may still be using it." = "“%@” 항목을 삭제할 수 없습니다. 아직 사용 중인 프로그램이 있을 수 있습니다.";
 "Recreated the worktree of “%@” from %@." = "%2$@에서 “%1$@”의 워크트리를 다시 만들었습니다.";
+"Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@." = "%2$@에서 “%1$@”의 워크트리를 다시 만들었습니다. 이전 폴더에 남아 있던 항목은 %3$@(으)로 옮겼습니다.";
 "Task folder not found" = "작업 폴더가 없습니다";
 "This task's folder %@ no longer exists." = "이 작업의 폴더(%@)가 더 이상 없습니다.";
 "This task's worktree %@ was removed. Its branch %@ is still there." = "이 작업의 워크트리 폴더(%1$@)가 지워졌습니다. %2$@ 브랜치는 남아 있습니다.";

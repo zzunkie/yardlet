@@ -128,6 +128,17 @@ extension WindowsHomeTests {
         ])
     }
 
+    func testARunningTaskInTheFolderOffersANewWorktree() {
+        let running = task("Badges", minutesAgo: 3, status: .running)
+        func rows(_ inNewWorktree: Bool) -> [NewTaskFolderRow] {
+            NewTaskHomeListsProjection.folderRows(
+                folder: folder, startsChat: false, isInRepository: true, startsInNewWorktree: inNewWorktree, git: .none,
+                sessions: [running]).filter(\.isOfferedOnHome)
+        }
+        XCTAssertEqual(rows(false).map(\.action), [.useNewWorktree])
+        XCTAssertTrue(rows(true).isEmpty)
+    }
+
     func testTheClosestLimitsComeFirst() {
         func line(_ name: String, _ percents: [Double], runsOut: [String: Date] = [:]) -> TokenUsageLimitLine {
             TokenUsageLimitLine(id: name, account: name, address: name, harness: .claudeCode, windows: percents.map {
